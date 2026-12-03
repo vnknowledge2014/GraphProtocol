@@ -9206,3 +9206,358 @@ permit (
         json!(false)
     );
 }
+
+// spec: GQL-051, FLOW-008, FLOW-009, FLOW-012, REC-009
+#[tokio::test]
+async fn wp_m8_18_failed_and_canceled_steps_propagate_taint_receipt_risk_and_gql051_partial() {
+    use gap_sec::session_risk::SessionRiskKey;
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let sdl = r#"
+type shop_Customer @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0) {
+    id: ID!
+    name: String!
+}
+type ext_FeedItem @branch(id: "ext", uid: "018bcfe5-6c03-7030-8303-030303030303", protocol: REST, trust: T2) {
+    id: ID!
+    payload: JSON
+}
+type Query {
+    strictCustomer(id: Int!): shop_Customer! @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0)
+    failingCustomer(id: Int!): shop_Customer! @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0)
+    untrustedFeed: ext_FeedItem! @branch(id: "ext", uid: "018bcfe5-6c03-7030-8303-030303030303", protocol: REST, trust: T2)
+}
+"#;
+    let valid_schema = with_gap_builtins(sdl).expect("valid SDL");
+    let s_uid = shop_uid();
+    let e_uid = ext_uid();
+    let shop = Arc::new(BranchDescriptor {
+        uid: s_uid,
+        id: "shop".parse::<BranchId>().unwrap(),
+        protocol: Protocol::Grpc,
+        trust: TrustTier::T0,
+        endpoint: Endpoint {
+            uri: "https://shop.internal:8443".to_owned(),
+            transport: "grpc".to_owned(),
+        },
+        spec_hash: [0x11; 32],
+        pinned_desc_hash: [0x12; 32],
+        capabilities: Capabilities {
+            foreach_batch: true,
+            idempotency: true,
+            ..Capabilities::default()
+        },
+        limits: BranchLimits::default(),
+        synopsis: "Shop".to_owned(),
+        operations: vec![
+            make_op(
+                "shop",
+                "strictCustomer",
+                OpKind::Query,
+                SideEffectLevel::None,
+                "strictCustomer(id: Int!): shop_Customer!",
+                0x01,
+            ),
+            make_op(
+                "shop",
+                "failingCustomer",
+                OpKind::Query,
+                SideEffectLevel::None,
+                "failingCustomer(id: Int!): shop_Customer!",
+                0x02,
+            ),
+        ],
+        status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: false,
+    });
+    let ext = Arc::new(BranchDescriptor {
+        uid: e_uid,
+        id: "ext".parse::<BranchId>().unwrap(),
+        protocol: Protocol::Rest,
+        trust: TrustTier::T2,
+        endpoint: Endpoint {
+            uri: "https://ext.internal".to_owned(),
+            transport: "http".to_owned(),
+        },
+        spec_hash: [0x31; 32],
+        pinned_desc_hash: [0x32; 32],
+        capabilities: Capabilities {
+            foreach_batch: true,
+            idempotency: true,
+            ..Capabilities::default()
+        },
+        limits: BranchLimits::default(),
+        synopsis: "Ext".to_owned(),
+        operations: vec![make_op(
+            "ext",
+            "untrustedFeed",
+            OpKind::Query,
+            SideEffectLevel::None,
+            "untrustedFeed: ext_FeedItem!",
+            0x04,
+        )],
+        status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: false,
+    });
+    let mut owners = BTreeMap::new();
+    owners.insert(FieldCoordinate::new("Query", "strictCustomer"), s_uid);
+    owners.insert(FieldCoordinate::new("Query", "failingCustomer"), s_uid);
+    owners.insert(FieldCoordinate::new("Query", "untrustedFeed"), e_uid);
+    let ownership = FieldOwnership::new(owners);
+
+    let t2_read_policy = r#"
+permit (
+    principal,
+    action == Action::"Execute",
+    resource
+) when {
+    principal.tenant == resource.tenant
+        && resource.sideEffect == "NONE"
+        && resource.trust == "T2"
+};
+"#;
+    let policy = Arc::new(
+        CompiledPolicySet::compile(
+            DEFAULT_CEDAR_SCHEMA,
+            &[DEFAULT_CEDAR_POLICIES, t2_read_policy],
+        )
+        .unwrap(),
+    );
+    let mut snap_owned = Snapshot::empty_for_tenant(1, TenantId::new("acme").unwrap());
+    snap_owned.policy_version = policy.policy_version_u64();
+    snap_owned.branches.insert(s_uid, shop);
+    snap_owned.branches.insert(e_uid, ext);
+    snap_owned.schema = Arc::new(valid_schema.into_inner());
+    snap_owned.ownership = Arc::new(ownership);
+    snap_owned.branch_set_hash = [0xBB; 32];
+    let snap = Arc::new(snap_owned);
+
+    let signing_key = Ed25519SigningKey::from_seed([0x66; 32]).unwrap();
+    let verifying_key = signing_key.verifying_key().unwrap();
+
+    // Case 1: `PlanNode::Sequence` runs T2 read successfully then fails on leaf 2 ->
+    // `Failed` arm MUST propagate taint, receipt bindings, and SessionRiskTracker, with `partial = false`
+    // because zero step data was returned.
+    let shop_fail_conn = MockConnector::new().on_query(|req, _| {
+        if req.operation == "failingCustomer" {
+            return Err(gap_core::error::NgcErrorInfo::new(
+                gap_core::error::NgcErrorCode::Unavailable,
+                "simulated downstream branch failure",
+            ));
+        }
+        Ok(common::stream_rows(vec![
+            json!({ "id": "c1", "name": "Alice" }),
+        ]))
+    });
+    let ext_ok_conn = MockConnector::new().on_query(|_, _| {
+        Ok(common::stream_rows(vec![
+            json!({ "id": "ext-1", "payload": { "msg": "untrusted" } }),
+        ]))
+    });
+    let reg1 = Arc::new(
+        ConnectorRegistry::builder()
+            .register(
+                s_uid,
+                common::make_in_process_branch(shop_fail_conn, clock.clone()),
+                16,
+            )
+            .register(
+                e_uid,
+                common::make_in_process_branch(ext_ok_conn, clock.clone()),
+                16,
+            )
+            .build(),
+    );
+    let risk1 = Arc::new(SessionRiskTracker::with_clock(
+        SessionRiskConfig::default(),
+        clock.clone(),
+    ));
+    let mut deps1 = PipelineRuntimeDeps::new(reg1);
+    deps1.clock = clock.clone();
+    deps1.policy = Some(Arc::clone(&policy));
+    deps1.session_risk = Some(Arc::clone(&risk1));
+    deps1.receipt_signing_key = Some(signing_key.clone());
+    let exec1 = PipelineExecutor::new(deps1);
+
+    let (_, t2_pipe) = compile_pipe(
+        &snap,
+        r#"query { gap { pipeline(input: { steps: [{ id: "f", gapql: "{ untrustedFeed { id payload } }" }] }) { state } } }"#,
+        &serde_json::Map::new(),
+        &PlanConfig::default(),
+    );
+    let t2_node = t2_pipe.waves[0].steps[0].node.clone();
+    let (fail_plan, mut fail_pipe) = compile_pipe(
+        &snap,
+        r#"query { gap { pipeline(input: { steps: [{ id: "s1", gapql: "{ failingCustomer(id: 1) { id name } }" }] }) { state partial steps { id status } } } }"#,
+        &serde_json::Map::new(),
+        &PlanConfig::default(),
+    );
+    let fail_node = fail_pipe.waves[0].steps[0].node.clone();
+    fail_pipe.waves[0].steps[0].node = PlanNode::Sequence {
+        nodes: vec![t2_node.clone(), fail_node],
+    };
+    let mut ctx1 = PipelineExecContext::new(
+        Arc::clone(&snap),
+        fail_plan,
+        fail_pipe,
+        operator_principal("acme", "agent-m8-18"),
+        Instant::now() + Duration::from_secs(5),
+    );
+    ctx1.pipeline.context_id = Some("ctx-fail-t2-seq".to_owned());
+    ctx1.request_receipt = true;
+    ctx1.sync_read_receipts = true;
+
+    let res1 = exec1.execute(&ctx1).await;
+    assert_eq!(res1.state, TaskStatus::Failed);
+    assert!(
+        !res1.partial,
+        "sole failed step with zero populated data must have partial=false under GQL-051"
+    );
+    assert_eq!(res1.errors.len(), 1);
+    assert!(
+        res1.step_runtime_records["s1"].taint.untrusted_input,
+        "Failed arm must propagate executed T2 sibling taint into step_runtime_records"
+    );
+    let (flags1, _) = risk1
+        .peek(&SessionRiskKey {
+            tenant: TenantId::new("acme").unwrap(),
+            principal_id: "agent-m8-18".to_owned(),
+            context_id: "ctx-fail-t2-seq".to_owned(),
+        })
+        .expect("Failed arm must commit executed T2 sibling into SessionRiskTracker");
+    assert!(flags1.a_ingested_untrusted);
+    let rcp1 = res1.receipt.expect("receipt on failed step");
+    verify_execution_receipt_json(
+        &serde_json::to_string(&rcp1).unwrap(),
+        &verifying_key,
+        &ReceiptVerifyOptions::default(),
+    )
+    .expect("failed receipt verifies");
+    assert_eq!(
+        rcp1["credentialSubject"]["taintSummary"]["untrustedInput"],
+        json!(true)
+    );
+    assert!(
+        rcp1["credentialSubject"]["branches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["operationId"] == "ext.untrustedFeed"),
+        "failed receipt must record executed T2 branch binding: {rcp1}"
+    );
+
+    // Case 2: Wave 0 (`s0`) succeeds with T0 data; Wave 1 (`s1`) runs T2 leaf which triggers
+    // cancellation before leaf 2 -> `Canceled` arm MUST propagate taint, receipt bindings,
+    // SessionRiskTracker, and `partial = true` (since Wave 0 populated data).
+    let cancel2 = CancellationToken::new();
+    let cancel2_trigger = cancel2.clone();
+    let shop_ok_conn = MockConnector::new().on_query(|_, _| {
+        Ok(common::stream_rows(vec![
+            json!({ "id": "c1", "name": "Alice" }),
+        ]))
+    });
+    let ext_cancel_conn = MockConnector::new().on_query(move |_, _| {
+        cancel2_trigger.cancel();
+        Ok(common::stream_rows(vec![
+            json!({ "id": "ext-2", "payload": { "msg": "t2-before-cancel" } }),
+        ]))
+    });
+    let reg2 = Arc::new(
+        ConnectorRegistry::builder()
+            .register(
+                s_uid,
+                common::make_in_process_branch(shop_ok_conn, clock.clone()),
+                16,
+            )
+            .register(
+                e_uid,
+                common::make_in_process_branch(ext_cancel_conn, clock.clone()),
+                16,
+            )
+            .build(),
+    );
+    let risk2 = Arc::new(SessionRiskTracker::with_clock(
+        SessionRiskConfig::default(),
+        clock.clone(),
+    ));
+    let mut deps2 = PipelineRuntimeDeps::new(reg2);
+    deps2.clock = clock.clone();
+    deps2.policy = Some(Arc::clone(&policy));
+    deps2.session_risk = Some(Arc::clone(&risk2));
+    deps2.receipt_signing_key = Some(signing_key.clone());
+    let exec2 = PipelineExecutor::new(deps2);
+
+    let (w2_plan, mut w2_pipe) = compile_pipe(
+        &snap,
+        r#"query { gap { pipeline(input: { steps: [
+            { id: "s0", gapql: "{ strictCustomer(id: 1) { id name } }" },
+            { id: "s1", dependsOn: ["s0"], gapql: "{ strictCustomer(id: 2) { id name } }" }
+        ] }) { state partial steps { id status data } } } }"#,
+        &serde_json::Map::new(),
+        &PlanConfig::default(),
+    );
+    let s1_t0_node = w2_pipe.waves[1].steps[0].node.clone();
+    w2_pipe.waves[1].steps[0].node = PlanNode::Sequence {
+        nodes: vec![t2_node, s1_t0_node],
+    };
+    let mut ctx2 = PipelineExecContext::new(
+        Arc::clone(&snap),
+        w2_plan,
+        w2_pipe,
+        operator_principal("acme", "agent-m8-18"),
+        Instant::now() + Duration::from_secs(5),
+    );
+    ctx2.cancel = cancel2;
+    ctx2.pipeline.context_id = Some("ctx-cancel-t2-w1".to_owned());
+    ctx2.request_receipt = true;
+    ctx2.sync_read_receipts = true;
+
+    let res2 = exec2.execute(&ctx2).await;
+    assert_eq!(res2.state, TaskStatus::Canceled);
+    assert!(
+        res2.partial,
+        "Wave 0 populated data + Wave 1 Canceled must set partial=true under GQL-051"
+    );
+    assert!(
+        res2.errors.iter().any(|e| e.code() == ErrorCode::Cancelled),
+        "Canceled arm must record GAP_CANCELLED in top-level errors: {:?}",
+        res2.errors
+    );
+    assert!(
+        res2.step_runtime_records["s1"].taint.untrusted_input,
+        "Canceled arm must propagate executed T2 sibling taint into step_runtime_records"
+    );
+    let (flags2, _) = risk2
+        .peek(&SessionRiskKey {
+            tenant: TenantId::new("acme").unwrap(),
+            principal_id: "agent-m8-18".to_owned(),
+            context_id: "ctx-cancel-t2-w1".to_owned(),
+        })
+        .expect("Canceled arm must commit executed T2 sibling into SessionRiskTracker");
+    assert!(flags2.a_ingested_untrusted);
+    let rcp2 = res2.receipt.expect("receipt on canceled wave-1 pipeline");
+    verify_execution_receipt_json(
+        &serde_json::to_string(&rcp2).unwrap(),
+        &verifying_key,
+        &ReceiptVerifyOptions::default(),
+    )
+    .expect("canceled receipt verifies");
+    assert_eq!(
+        rcp2["credentialSubject"]["taintSummary"]["untrustedInput"],
+        json!(true)
+    );
+    let branches2 = rcp2["credentialSubject"]["branches"].as_array().unwrap();
+    assert!(
+        branches2
+            .iter()
+            .any(|b| b["operationId"] == "shop.strictCustomer")
+            && branches2
+                .iter()
+                .any(|b| b["operationId"] == "ext.untrustedFeed"),
+        "canceled receipt must record both Wave 0 shop and Wave 1 executed ext bindings: {rcp2}"
+    );
+}

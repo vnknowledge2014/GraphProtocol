@@ -47,6 +47,7 @@ use gap_exec::mutate::{
     PendingApproval, bound_idempotency_key, canonical_args_hash, verify_approval_proof,
 };
 use gap_exec::pipeline::{PipelineExecContext, PipelineExecutor, PipelineRuntimeDeps};
+use gap_exec::response::{gql051_partial, gql051_partial_flag, pipeline_result_partial};
 use gap_exec::tasks::{
     GapqlStepRunner, SubmitTaskInput, TaskEngine, TaskEngineConfig, TaskErrorView, TaskFuture,
     TaskListFilter, TaskStatePayload, TaskStatus, TaskStepApprovalRequest,
@@ -4471,6 +4472,105 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
             let active_policy = self.active_policy();
             let authz_ctx = self.caller_authz_context(&ctx, req.principal);
 
+            // Pre-collect `gap` subfields across all root selections, and when `is_mutation`,
+            // complete ALL argument validation & Step-0 authorization BEFORE any mutation
+            // side effect executes (`ADR-035 §3`).
+            let mut precollected_gap_subs: VecDeque<
+                GapResult<Vec<gap_transport::m8_runtime::CollectedGraphqlField<'_>>>,
+            > = VecDeque::new();
+            for rf in &root_fields {
+                if rf.name == "gap" {
+                    precollected_gap_subs.push_back(
+                        gap_transport::m8_runtime::collect_active_graphql_fields(
+                            &req.snapshot.schema,
+                            &req.validated.document,
+                            gap_type,
+                            &rf.child_selections,
+                            &merged_vars,
+                        ),
+                    );
+                }
+            }
+
+            let mut validated_mutations: VecDeque<ValidatedGapMutation> = VecDeque::new();
+            if is_mutation {
+                let mut pre_errors: Vec<GraphqlError> = Vec::new();
+                let mut pre_data_map = Map::new();
+                let mut gap_idx: usize = 0;
+                for rf in &root_fields {
+                    match rf.name.as_str() {
+                        "__typename" => {
+                            pre_data_map.insert(
+                                rf.response_key.clone(),
+                                Value::String(root_type.to_owned()),
+                            );
+                        }
+                        "gap" => {
+                            let res_ref = precollected_gap_subs.get(gap_idx);
+                            gap_idx += 1;
+                            match res_ref {
+                                Some(Ok(subs)) => {
+                                    let mut gap_obj = Map::new();
+                                    for sf in subs {
+                                        if sf.name == "__typename" {
+                                            gap_obj.insert(
+                                                sf.response_key.clone(),
+                                                Value::String(gap_type.to_owned()),
+                                            );
+                                            continue;
+                                        }
+                                        let args = extract_field_args(sf.field, &merged_vars);
+                                        match self.validate_gap_mutation_subfield(
+                                            &ctx,
+                                            &req,
+                                            sf.name.as_str(),
+                                            &args,
+                                        ) {
+                                            Ok(validated) => {
+                                                validated_mutations.push_back(validated);
+                                                gap_obj
+                                                    .insert(sf.response_key.clone(), Value::Null);
+                                            }
+                                            Err(err) => {
+                                                gap_obj
+                                                    .insert(sf.response_key.clone(), Value::Null);
+                                                pre_errors.push(GraphqlError::from(err));
+                                            }
+                                        }
+                                    }
+                                    pre_data_map
+                                        .insert(rf.response_key.clone(), Value::Object(gap_obj));
+                                }
+                                Some(Err(err)) => {
+                                    pre_data_map.insert(rf.response_key.clone(), Value::Null);
+                                    pre_errors.push(GraphqlError::from(err.clone()));
+                                }
+                                None => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if !pre_errors.is_empty() {
+                    let data_val = Value::Object(pre_data_map);
+                    let partial = gql051_partial(Some(&data_val), &pre_errors, false);
+                    return Some(ExecResponse {
+                        data: Some(data_val),
+                        errors: pre_errors,
+                        extensions: GapExtensions {
+                            generation: req.snapshot.generation,
+                            cost: CostSummary {
+                                planned: 1,
+                                actual: 0,
+                            },
+                            partial,
+                            receipt: None,
+                            provenance: Vec::new(),
+                        },
+                    });
+                }
+            }
+
             for rf in root_fields {
                 let field_name = rf.name.as_str();
                 let response_key = rf.response_key;
@@ -4589,21 +4689,15 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
                         }
                     }
                     "gap" => {
-                        let sub_fields =
-                            match gap_transport::m8_runtime::collect_active_graphql_fields(
-                                &req.snapshot.schema,
-                                &req.validated.document,
-                                gap_type,
-                                &rf.child_selections,
-                                &merged_vars,
-                            ) {
-                                Ok(subs) => subs,
-                                Err(err) => {
-                                    data_map.insert(response_key, Value::Null);
-                                    errors.push(GraphqlError::from(err));
-                                    continue;
-                                }
-                            };
+                        let sub_fields = match precollected_gap_subs.pop_front() {
+                            Some(Ok(subs)) => subs,
+                            Some(Err(err)) => {
+                                data_map.insert(response_key, Value::Null);
+                                errors.push(GraphqlError::from(err));
+                                continue;
+                            }
+                            None => Vec::new(),
+                        };
                         let mut gap_obj = Map::new();
                         for sf in sub_fields {
                             let sub_name = sf.name.as_str();
@@ -4613,9 +4707,28 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
                                 continue;
                             }
                             executed_any = true;
-                            let args = extract_field_args(sf.field, &merged_vars);
-                            let sub_res = self
-                                .dispatch_gap_subfield(
+                            let sub_res = if is_mutation {
+                                match validated_mutations.pop_front() {
+                                    Some(validated) => {
+                                        self.execute_validated_gap_mutation(
+                                            &ctx,
+                                            &req,
+                                            validated,
+                                            &mut receipt_override,
+                                            &mut provenance,
+                                            &mut errors,
+                                            &mut extra_partial,
+                                        )
+                                        .await
+                                    }
+                                    None => Err(GapError::new(
+                                        ErrorCode::Internal,
+                                        "missing pre-validated built-in mutation payload",
+                                    )),
+                                }
+                            } else {
+                                let args = extract_field_args(sf.field, &merged_vars);
+                                self.dispatch_gap_subfield(
                                     &ctx,
                                     &req,
                                     sub_name,
@@ -4625,7 +4738,8 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
                                     &mut errors,
                                     &mut extra_partial,
                                 )
-                                .await;
+                                .await
+                            };
                             match sub_res {
                                 Ok(v) => {
                                     let projected_res = if let Some(ret_ty) =
@@ -4683,11 +4797,11 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
                 }
             }
 
-            // Propagate partial status from resumed `runPipeline` (`FLOW-009`, `GQL-051`).
-            let partial =
-                extra_partial || (!errors.is_empty() && data_map.values().any(|v| !v.is_null()));
+            // Canonical `GQL-051` partial rule (`ADR-035 §2`, `FLOW-009`, `GQL-051`).
+            let data_val = Value::Object(data_map);
+            let partial = gql051_partial(Some(&data_val), &errors, extra_partial);
             Some(ExecResponse {
-                data: Some(Value::Object(data_map)),
+                data: Some(data_val),
                 errors,
                 extensions: GapExtensions {
                     generation: req.snapshot.generation,
@@ -4704,7 +4818,374 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
     }
 }
 
+/// Pre-validated built-in `GapMutation` subfield payload (`ADR-035 §3`).
+///
+/// Constructed for EVERY active mutation subfield before any mutation executes so that
+/// argument validation or Step-0 Cedar denial on subfield `N` prevents subfield `1..N-1`
+/// from committing side effects.
+enum ValidatedGapMutation {
+    SubmitTask {
+        parsed: Box<SubmitTaskInput>,
+        task_ctx: Box<RequestContext>,
+    },
+    CancelTask {
+        tid: TaskId,
+        reason: Option<String>,
+    },
+    DecideApproval {
+        raw_id: String,
+        approval_id: Option<String>,
+        approved: bool,
+        reason: Option<String>,
+    },
+    ProposeSource {
+        input: ProposeSourceInput,
+    },
+    DecideProposal {
+        input: DecideProposalInput,
+    },
+}
+
 impl ServerBuiltinDispatcher {
+    /// Parses, validates, and Step-0 authorizes a single `GapMutation` subfield without
+    /// performing any side effects (`ADR-035 §3`).
+    fn validate_gap_mutation_subfield(
+        &self,
+        ctx: &RequestContext,
+        req: &BuiltinExecRequest<'_>,
+        sub_name: &str,
+        args: &Map<String, Value>,
+    ) -> GapResult<ValidatedGapMutation> {
+        match sub_name {
+            "submitTask" => {
+                let input_val = args
+                    .get("input")
+                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input`"))?;
+                let mut parsed = parse_submit_task_input(input_val)?;
+                if parsed.context_id.is_none() {
+                    parsed.context_id = req.context_id.map(str::to_owned);
+                }
+                if let Some(ref policy) = self.active_policy() {
+                    let step0_authz_ctx = self.caller_authz_context(ctx, req.principal);
+                    gap_transport::m8_runtime::authorize_submit_task_steps_step_zero(
+                        &ctx.snapshot,
+                        policy.as_ref(),
+                        req.principal,
+                        req.request_id,
+                        &step0_authz_ctx,
+                        req.persisted_store,
+                        &parsed.steps,
+                    )?;
+                }
+                validate_submit_task_steps_runtime(
+                    &ctx.snapshot,
+                    &parsed.steps,
+                    req.persisted_store,
+                )?;
+                if parsed.saga {
+                    validate_task_saga_compensations(
+                        &ctx.snapshot,
+                        &mut parsed.steps,
+                        req.persisted_store,
+                    )?;
+                }
+                let task_ctx =
+                    merge_submit_task_idempotency_key(ctx, parsed.idempotency_key.as_deref())?;
+                Ok(ValidatedGapMutation::SubmitTask {
+                    parsed: Box::new(parsed),
+                    task_ctx: Box::new(task_ctx),
+                })
+            }
+            "cancelTask" => {
+                let raw_id = args
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `id`"))?;
+                let tid: TaskId = raw_id
+                    .parse()
+                    .map_err(|_| GapError::new(ErrorCode::ValidationError, "invalid task id"))?;
+                let reason = args
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                Ok(ValidatedGapMutation::CancelTask { tid, reason })
+            }
+            "decideApproval" => {
+                let raw_id = args
+                    .get("taskId")
+                    .or_else(|| args.get("id"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `taskId`"))?;
+                let tid: TaskId = raw_id
+                    .parse()
+                    .map_err(|_| GapError::new(ErrorCode::ValidationError, "invalid `taskId`"))?;
+                let approval_id = args
+                    .get("approvalId")
+                    .and_then(Value::as_str)
+                    .map(str::trim);
+                if let Some("") = approval_id {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        "empty `approvalId`",
+                    ));
+                }
+                let approved = args
+                    .get("approved")
+                    .and_then(Value::as_bool)
+                    .or_else(|| {
+                        args.get("decision").and_then(Value::as_str).map(|d| {
+                            d.eq_ignore_ascii_case("APPROVE") || d.eq_ignore_ascii_case("APPROVED")
+                        })
+                    })
+                    .ok_or_else(|| {
+                        GapError::new(ErrorCode::ValidationError, "missing `approved`")
+                    })?;
+                if self.approval_gate.is_none() {
+                    return Err(GapError::new(
+                        ErrorCode::Internal,
+                        "approval gate is not configured",
+                    ));
+                }
+                if let Some(expected_aid) = approval_id
+                    && let Ok(Some(rec)) = self.task_store.get_task(&ctx.tenant_scope(), tid)
+                    && rec.status == TaskStatus::InputRequired
+                {
+                    let actual_aid = serde_json::from_str::<PendingApproval>(&rec.payload_json)
+                        .ok()
+                        .map(|p| p.approval_id.to_string())
+                        .or_else(|| {
+                            serde_json::from_str::<TaskStatePayload>(&rec.payload_json)
+                                .ok()
+                                .and_then(|t| t.pending_approval.map(|pa| pa.id))
+                        });
+                    if let Some(actual) = actual_aid
+                        && actual != expected_aid
+                    {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            "approvalId does not match pending approval",
+                        ));
+                    }
+                }
+                let reason = args
+                    .get("reason")
+                    .or_else(|| args.get("note"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                Ok(ValidatedGapMutation::DecideApproval {
+                    raw_id: raw_id.to_owned(),
+                    approval_id: approval_id.map(str::to_owned),
+                    approved,
+                    reason,
+                })
+            }
+            "proposeSource" => {
+                let input_val = args
+                    .get("input")
+                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input`"))?;
+                let input = parse_propose_source_input(input_val)?;
+                Ok(ValidatedGapMutation::ProposeSource { input })
+            }
+            "decideProposal" => {
+                let input = parse_decide_proposal_input(args)?;
+                Ok(ValidatedGapMutation::DecideProposal { input })
+            }
+            other => Err(GapError::new(
+                ErrorCode::UnsupportedFeature,
+                format!("built-in field `gap.{other}` is not supported"),
+            )),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    async fn execute_validated_gap_mutation(
+        &self,
+        ctx: &RequestContext,
+        req: &BuiltinExecRequest<'_>,
+        validated: ValidatedGapMutation,
+        receipt_override: &mut Option<Value>,
+        provenance: &mut Vec<ResponseProvenance>,
+        extra_errors: &mut Vec<GraphqlError>,
+        extra_partial: &mut bool,
+    ) -> GapResult<Value> {
+        match validated {
+            ValidatedGapMutation::SubmitTask { parsed, task_ctx } => {
+                let parsed = *parsed;
+                let task_ctx = *task_ctx;
+                let strategy = parsed.strategy;
+                let step_specs = parsed.steps.clone();
+                let collector = (req.request_receipt && self.receipt_config.receipts_enabled)
+                    .then(gap_ngc_sdk::peer::PeerReceiptCollector::new);
+                let mut view = if strategy == TaskStrategy::Single {
+                    if let Some(ref coll) = collector {
+                        gap_ngc_sdk::peer::scope_peer_receipt_collection(
+                            coll.clone(),
+                            self.task_engine.submit_and_run(&task_ctx, parsed),
+                        )
+                        .await?
+                    } else {
+                        self.task_engine.submit_and_run(&task_ctx, parsed).await?
+                    }
+                } else {
+                    self.task_engine.gap_submit_task(&task_ctx, parsed)?
+                };
+                if strategy == TaskStrategy::Single {
+                    provenance.extend(self.load_task_provenance(
+                        &ctx.tenant_scope(),
+                        &ctx.snapshot,
+                        view.id,
+                        Some(req.persisted_store),
+                    ));
+                } else {
+                    let step0_policy = self.active_policy();
+                    let step0_authz_ctx = self.caller_authz_context(ctx, req.principal);
+                    provenance.extend(collect_task_step_provenance_with_policy(
+                        &ctx.snapshot,
+                        &step_specs,
+                        req.persisted_store,
+                        step0_policy
+                            .as_deref()
+                            .map(|p| (p, req.principal, &step0_authz_ctx)),
+                    ));
+                }
+                let collected_peer_receipts = collector.map(|c| c.drain()).unwrap_or_default();
+                if req.request_receipt && self.receipt_config.receipts_enabled {
+                    if matches!(
+                        view.state,
+                        TaskStatus::Submitted | TaskStatus::Working | TaskStatus::InputRequired
+                    ) {
+                        if let Some(pending_val) =
+                            self.build_pending_task_receipt(req.request_id, Some(view.id))
+                        {
+                            *receipt_override = Some(pending_val);
+                        }
+                    } else if let Some(receipt_val) = self.get_or_build_task_receipt_vc(
+                        ctx,
+                        req.request_id,
+                        req.principal,
+                        req.persisted_store,
+                        &view,
+                        &step_specs,
+                        &collected_peer_receipts,
+                        None,
+                    ) {
+                        let raw_jcs =
+                            serde_json::to_string(&receipt_val).unwrap_or_else(|_| "{}".to_owned());
+                        let digest_hex = gap_ql::sha256_hex(raw_jcs.as_bytes());
+                        view.artifacts.push(gap_exec::tasks::TaskArtifactView {
+                            id: format!("receipt-{}", view.id),
+                            name: Some("execution-receipt.vc.json".to_owned()),
+                            media_type: "application/vc+ld+json".to_owned(),
+                            data: Some(receipt_val.clone()),
+                            uri: None,
+                            sha256: Some(digest_hex),
+                        });
+                        *receipt_override = Some(receipt_val);
+                    }
+                }
+                Ok(task_view_to_graphql_json(&view))
+            }
+            ValidatedGapMutation::CancelTask { tid, reason } => {
+                let view = self
+                    .cancel_task_with_saga_rollback(ctx, tid, reason.as_deref())
+                    .await?;
+                provenance.extend(self.load_task_provenance(
+                    &ctx.tenant_scope(),
+                    &ctx.snapshot,
+                    tid,
+                    Some(req.persisted_store),
+                ));
+                if req.request_receipt && self.receipt_config.receipts_enabled {
+                    let stored_payload = self
+                        .task_store
+                        .get_task(&ctx.tenant_scope(), tid)
+                        .ok()
+                        .flatten()
+                        .and_then(|rec| TaskStatePayload::from_record(&rec).ok());
+                    let step_specs = stored_payload
+                        .as_ref()
+                        .map(|p| p.spec_steps.clone())
+                        .unwrap_or_default();
+                    let approval_rec = stored_payload
+                        .as_ref()
+                        .and_then(|p| p.approval_record.clone());
+                    let task_principal = stored_payload
+                        .as_ref()
+                        .and_then(|p| p.principal.clone())
+                        .unwrap_or_else(|| req.principal.clone());
+                    if let Some(receipt_val) = self.get_or_build_task_receipt_vc(
+                        ctx,
+                        req.request_id,
+                        &task_principal,
+                        req.persisted_store,
+                        &view,
+                        &step_specs,
+                        &[],
+                        approval_rec.as_ref(),
+                    ) {
+                        *receipt_override = Some(receipt_val);
+                    }
+                }
+                Ok(task_view_to_graphql_json(&view))
+            }
+            ValidatedGapMutation::DecideApproval {
+                raw_id,
+                approval_id,
+                approved,
+                reason,
+            } => {
+                self.decide_approval_with_idempotency(
+                    ctx,
+                    req.principal,
+                    &raw_id,
+                    approval_id.as_deref(),
+                    approved,
+                    reason.as_deref(),
+                    req.request_receipt,
+                    receipt_override,
+                    provenance,
+                    extra_errors,
+                    extra_partial,
+                )
+                .await
+            }
+            ValidatedGapMutation::ProposeSource { input } => {
+                let cisg = propose_source_graphql(
+                    &self.proposal_service,
+                    &ctx.tenant_scope(),
+                    &req.principal.id,
+                    input,
+                    req.request_id,
+                )?;
+                Ok(cisg_to_serde(&cisg))
+            }
+            ValidatedGapMutation::DecideProposal { input } => {
+                let caller = admin_caller(req.principal);
+                let proposal_id = input.id;
+                let cisg = decide_proposal_graphql(
+                    &self.proposal_service,
+                    &ctx.tenant_scope(),
+                    &caller,
+                    input,
+                    req.request_id,
+                )?;
+                let mut val = cisg_to_serde(&cisg);
+                if let Ok(Some(prop)) = self
+                    .proposal_service
+                    .get_proposal(&ctx.tenant_scope(), proposal_id)
+                    && prop.status == ProposalStatus::Promoting
+                    && self
+                        .promote_approved_joins(&ctx.tenant_scope(), &caller.principal, &prop)
+                        .unwrap_or(false)
+                    && let Value::Object(ref mut obj) = val
+                {
+                    obj.insert("status".to_owned(), Value::String("ACTIVE".to_owned()));
+                }
+                Ok(val)
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn dispatch_gap_subfield(
         &self,
@@ -4809,176 +5290,6 @@ impl ServerBuiltinDispatcher {
                 }
                 Ok(conn_val)
             }
-            "submitTask" => {
-                let input_val = args
-                    .get("input")
-                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input`"))?;
-                let mut parsed = parse_submit_task_input(input_val)?;
-                if parsed.context_id.is_none() {
-                    parsed.context_id = req.context_id.map(str::to_owned);
-                }
-                if let Some(ref policy) = self.active_policy() {
-                    let step0_authz_ctx = self.caller_authz_context(ctx, req.principal);
-                    gap_transport::m8_runtime::authorize_submit_task_steps_step_zero(
-                        &ctx.snapshot,
-                        policy.as_ref(),
-                        req.principal,
-                        req.request_id,
-                        &step0_authz_ctx,
-                        req.persisted_store,
-                        &parsed.steps,
-                    )?;
-                }
-                validate_submit_task_steps_runtime(
-                    &ctx.snapshot,
-                    &parsed.steps,
-                    req.persisted_store,
-                )?;
-                if parsed.saga {
-                    validate_task_saga_compensations(
-                        &ctx.snapshot,
-                        &mut parsed.steps,
-                        req.persisted_store,
-                    )?;
-                }
-                let task_ctx =
-                    merge_submit_task_idempotency_key(ctx, parsed.idempotency_key.as_deref())?;
-                let strategy = parsed.strategy;
-                let step_specs = parsed.steps.clone();
-                let collector = (req.request_receipt && self.receipt_config.receipts_enabled)
-                    .then(gap_ngc_sdk::peer::PeerReceiptCollector::new);
-                let mut view = if strategy == TaskStrategy::Single {
-                    if let Some(ref coll) = collector {
-                        gap_ngc_sdk::peer::scope_peer_receipt_collection(
-                            coll.clone(),
-                            self.task_engine.submit_and_run(&task_ctx, parsed),
-                        )
-                        .await?
-                    } else {
-                        self.task_engine.submit_and_run(&task_ctx, parsed).await?
-                    }
-                } else {
-                    self.task_engine.gap_submit_task(&task_ctx, parsed)?
-                };
-                if strategy == TaskStrategy::Single {
-                    provenance.extend(self.load_task_provenance(
-                        &ctx.tenant_scope(),
-                        &ctx.snapshot,
-                        view.id,
-                        Some(req.persisted_store),
-                    ));
-                } else {
-                    let step0_policy = self.active_policy();
-                    let step0_authz_ctx = self.caller_authz_context(ctx, req.principal);
-                    provenance.extend(collect_task_step_provenance_with_policy(
-                        &ctx.snapshot,
-                        &step_specs,
-                        req.persisted_store,
-                        step0_policy
-                            .as_deref()
-                            .map(|p| (p, req.principal, &step0_authz_ctx)),
-                    ));
-                }
-                let collected_peer_receipts = collector.map(|c| c.drain()).unwrap_or_default();
-                if req.request_receipt && self.receipt_config.receipts_enabled {
-                    if matches!(
-                        view.state,
-                        TaskStatus::Submitted | TaskStatus::Working | TaskStatus::InputRequired
-                    ) {
-                        if let Some(pending_val) =
-                            self.build_pending_task_receipt(req.request_id, Some(view.id))
-                        {
-                            *receipt_override = Some(pending_val);
-                        }
-                    } else if let Some(receipt_val) = self.get_or_build_task_receipt_vc(
-                        ctx,
-                        req.request_id,
-                        req.principal,
-                        req.persisted_store,
-                        &view,
-                        &step_specs,
-                        &collected_peer_receipts,
-                        None,
-                    ) {
-                        let raw_jcs =
-                            serde_json::to_string(&receipt_val).unwrap_or_else(|_| "{}".to_owned());
-                        let digest_hex = gap_ql::sha256_hex(raw_jcs.as_bytes());
-                        view.artifacts.push(gap_exec::tasks::TaskArtifactView {
-                            id: format!("receipt-{}", view.id),
-                            name: Some("execution-receipt.vc.json".to_owned()),
-                            media_type: "application/vc+ld+json".to_owned(),
-                            data: Some(receipt_val.clone()),
-                            uri: None,
-                            sha256: Some(digest_hex),
-                        });
-                        *receipt_override = Some(receipt_val);
-                    }
-                }
-                Ok(task_view_to_graphql_json(&view))
-            }
-            "cancelTask" => {
-                let raw_id = args
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `id`"))?;
-                let tid: TaskId = raw_id
-                    .parse()
-                    .map_err(|_| GapError::new(ErrorCode::ValidationError, "invalid task id"))?;
-                let reason = args.get("reason").and_then(Value::as_str);
-                let view = self
-                    .cancel_task_with_saga_rollback(ctx, tid, reason)
-                    .await?;
-                provenance.extend(self.load_task_provenance(
-                    &ctx.tenant_scope(),
-                    &ctx.snapshot,
-                    tid,
-                    Some(req.persisted_store),
-                ));
-                if req.request_receipt && self.receipt_config.receipts_enabled {
-                    let stored_payload = self
-                        .task_store
-                        .get_task(&ctx.tenant_scope(), tid)
-                        .ok()
-                        .flatten()
-                        .and_then(|rec| TaskStatePayload::from_record(&rec).ok());
-                    let step_specs = stored_payload
-                        .as_ref()
-                        .map(|p| p.spec_steps.clone())
-                        .unwrap_or_default();
-                    let approval_rec = stored_payload
-                        .as_ref()
-                        .and_then(|p| p.approval_record.clone());
-                    let task_principal = stored_payload
-                        .as_ref()
-                        .and_then(|p| p.principal.clone())
-                        .unwrap_or_else(|| req.principal.clone());
-                    if let Some(receipt_val) = self.get_or_build_task_receipt_vc(
-                        ctx,
-                        req.request_id,
-                        &task_principal,
-                        req.persisted_store,
-                        &view,
-                        &step_specs,
-                        &[],
-                        approval_rec.as_ref(),
-                    ) {
-                        *receipt_override = Some(receipt_val);
-                    }
-                }
-                Ok(task_view_to_graphql_json(&view))
-            }
-            "decideApproval" => {
-                self.execute_decide_approval(
-                    ctx,
-                    req,
-                    args,
-                    receipt_override,
-                    provenance,
-                    extra_errors,
-                    extra_partial,
-                )
-                .await
-            }
             "proposals" => {
                 let caller = admin_caller(req.principal);
                 let filter = parse_proposal_filter(args)?;
@@ -4991,44 +5302,18 @@ impl ServerBuiltinDispatcher {
                 )?;
                 Ok(cisg_to_serde(&cisg))
             }
-            "proposeSource" => {
-                let input_val = args
-                    .get("input")
-                    .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input`"))?;
-                let input = parse_propose_source_input(input_val)?;
-                let cisg = propose_source_graphql(
-                    &self.proposal_service,
-                    &ctx.tenant_scope(),
-                    &req.principal.id,
-                    input,
-                    req.request_id,
-                )?;
-                Ok(cisg_to_serde(&cisg))
-            }
-            "decideProposal" => {
-                let caller = admin_caller(req.principal);
-                let input = parse_decide_proposal_input(args)?;
-                let proposal_id = input.id;
-                let cisg = decide_proposal_graphql(
-                    &self.proposal_service,
-                    &ctx.tenant_scope(),
-                    &caller,
-                    input,
-                    req.request_id,
-                )?;
-                let mut val = cisg_to_serde(&cisg);
-                if let Ok(Some(prop)) = self
-                    .proposal_service
-                    .get_proposal(&ctx.tenant_scope(), proposal_id)
-                    && prop.status == ProposalStatus::Promoting
-                    && self
-                        .promote_approved_joins(&ctx.tenant_scope(), &caller.principal, &prop)
-                        .unwrap_or(false)
-                    && let Value::Object(ref mut obj) = val
-                {
-                    obj.insert("status".to_owned(), Value::String("ACTIVE".to_owned()));
-                }
-                Ok(val)
+            "submitTask" | "cancelTask" | "decideApproval" | "proposeSource" | "decideProposal" => {
+                let validated = self.validate_gap_mutation_subfield(ctx, req, sub_name, args)?;
+                self.execute_validated_gap_mutation(
+                    ctx,
+                    req,
+                    validated,
+                    receipt_override,
+                    provenance,
+                    extra_errors,
+                    extra_partial,
+                )
+                .await
             }
             other => Err(GapError::new(
                 ErrorCode::UnsupportedFeature,
@@ -5720,62 +6005,6 @@ impl ServerBuiltinDispatcher {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn execute_decide_approval(
-        &self,
-        ctx: &RequestContext,
-        req: &BuiltinExecRequest<'_>,
-        args: &Map<String, Value>,
-        receipt_override: &mut Option<Value>,
-        provenance: &mut Vec<ResponseProvenance>,
-        extra_errors: &mut Vec<GraphqlError>,
-        extra_partial: &mut bool,
-    ) -> GapResult<Value> {
-        let raw_id = args
-            .get("taskId")
-            .or_else(|| args.get("id"))
-            .and_then(Value::as_str)
-            .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `taskId`"))?;
-        let approval_id = args
-            .get("approvalId")
-            .and_then(Value::as_str)
-            .map(str::trim);
-        if let Some("") = approval_id {
-            return Err(GapError::new(
-                ErrorCode::ValidationError,
-                "empty `approvalId`",
-            ));
-        }
-        let approved = args
-            .get("approved")
-            .and_then(Value::as_bool)
-            .or_else(|| {
-                args.get("decision").and_then(Value::as_str).map(|d| {
-                    d.eq_ignore_ascii_case("APPROVE") || d.eq_ignore_ascii_case("APPROVED")
-                })
-            })
-            .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `approved`"))?;
-        let reason = args
-            .get("reason")
-            .or_else(|| args.get("note"))
-            .and_then(Value::as_str);
-
-        self.decide_approval_with_idempotency(
-            ctx,
-            req.principal,
-            raw_id,
-            approval_id,
-            approved,
-            reason,
-            req.request_receipt,
-            receipt_override,
-            provenance,
-            extra_errors,
-            extra_partial,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
     async fn decide_approval_with_idempotency(
         &self,
         ctx: &RequestContext,
@@ -6150,6 +6379,7 @@ impl ServerBuiltinDispatcher {
                         pipe_res.receipt = None;
                         pipe_res.errors.push(GraphqlError::from(err));
                     }
+                    pipe_res.partial = pipeline_result_partial(&pipe_res, false, false);
                     *extra_partial |= pipe_res.partial;
                     extra_errors.extend(pipe_res.errors.iter().cloned());
 
@@ -7267,12 +7497,14 @@ impl TaskBackend for ServerBuiltinDispatcher {
                 )
                 .await?;
             let mut extensions = provenance_to_extensions(provenance);
-            if extra_partial || !extra_errors.is_empty() {
+            let partial =
+                gql051_partial_flag(extra_partial, !extra_errors.is_empty(), extra_partial);
+            if partial || !extra_errors.is_empty() {
                 let gap_entry = extensions
                     .entry("gap".to_owned())
                     .or_insert_with(|| Value::Object(Map::new()));
                 if let Value::Object(gap_obj) = gap_entry {
-                    if extra_partial {
+                    if partial {
                         gap_obj.insert("partial".to_owned(), Value::Bool(true));
                     }
                     if !extra_errors.is_empty()

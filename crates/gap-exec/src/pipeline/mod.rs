@@ -107,7 +107,6 @@ pub struct PriorLeafOutcome {
     pub(crate) actual_cost: u64,
     pub(crate) completed_mutations: Vec<executor::CompletedMutationRecord>,
     pub(crate) used_approval_proof: Option<ApprovalProof>,
-    pub(crate) partial: bool,
     pub(crate) touched_ops: Vec<gap_sec::audit::receipt::ReceiptBranchBinding>,
 }
 

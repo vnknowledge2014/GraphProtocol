@@ -64,6 +64,10 @@ use crate::mutate::{
     MutationTarget, PendingApproval, PendingBoundStep, bound_idempotency_key, canonical_args_hash,
     is_sensitive_arg_key, redact_sensitive_json, verify_approval_proof,
 };
+use crate::response::{
+    PendingStepApproval, ResponseAccumulator, StepExecutionAccounting, StepOutcomeKind,
+    StepOutcomeUpdate,
+};
 use crate::traverse::{TraverseExecContext, execute_traverse};
 
 /// Executes compiled [`DataflowPipelineNode`](gap_plan::DataflowPipelineNode) DAGs deterministically
@@ -75,8 +79,8 @@ pub struct PipelineExecutor {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletedMutationRecord {
-    step_id: String,
-    forward_idem_key: String,
+    pub(crate) step_id: String,
+    pub(crate) forward_idem_key: String,
     operation: String,
     #[allow(dead_code)]
     forward_side_effect: SideEffectLevel,
@@ -116,7 +120,6 @@ struct StepRunSuccess {
     approval_deferred: bool,
     used_approval_proof: Option<ApprovalProof>,
     skipped: bool,
-    partial: bool,
     touched_ops: Vec<ReceiptBranchBinding>,
     completed_leaf_outcomes: BTreeMap<String, super::PriorLeafOutcome>,
     active_step_vars: Vec<serde_json::Map<String, serde_json::Value>>,
@@ -148,14 +151,40 @@ enum StepRunOutcome {
         errors: Vec<GraphqlError>,
         actual_cost: u64,
         touched_ops: Vec<ReceiptBranchBinding>,
+        executed_ops: Vec<ReceiptBranchBinding>,
         completed_mutations: Vec<CompletedMutationRecord>,
+        used_approval_proof: Option<ApprovalProof>,
+        active_step_vars: Vec<serde_json::Map<String, serde_json::Value>>,
     },
     Canceled {
         errors: Vec<GraphqlError>,
         actual_cost: u64,
         touched_ops: Vec<ReceiptBranchBinding>,
+        executed_ops: Vec<ReceiptBranchBinding>,
         completed_mutations: Vec<CompletedMutationRecord>,
+        used_approval_proof: Option<ApprovalProof>,
+        active_step_vars: Vec<serde_json::Map<String, serde_json::Value>>,
     },
+}
+
+impl StepRunOutcome {
+    fn failed_pre_call(errors: Vec<GraphqlError>, touched_ops: Vec<ReceiptBranchBinding>) -> Self {
+        Self::Failed {
+            errors,
+            actual_cost: 0,
+            touched_ops,
+            executed_ops: Vec::new(),
+            completed_mutations: Vec::new(),
+            used_approval_proof: None,
+            active_step_vars: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FallbackProvenanceMode {
+    None,
+    ProvenanceOnly,
 }
 
 fn collect_step_static_touched_ops(
@@ -167,65 +196,50 @@ fn collect_step_static_touched_ops(
     map.into_values().collect()
 }
 
-fn push_static_step_provenance(
+fn collect_static_step_fallback(
     step: &PipelineStepPlan,
     ctx: &PipelineExecContext,
-    step_provenance: &mut Vec<super::PipelineStepProvenance>,
-    step_runtime_records: Option<&mut BTreeMap<String, super::PipelineStepRuntimeRecord>>,
+    include_runtime_bindings: bool,
+) -> (
+    Vec<super::PipelineStepProvenance>,
+    Vec<ReceiptBranchBinding>,
 ) {
     let mut map = BTreeMap::new();
     super::receipt::collect_step_receipt_bindings(step, ctx, &mut map);
     if map.is_empty() {
-        let prov = super::PipelineStepProvenance {
-            step_id: step.step_id.clone(),
-            branch: "gap".to_owned(),
-            operation: "gap.noop".to_owned(),
-            trust: "T0".to_owned(),
-        };
-        if !step_provenance.contains(&prov) {
-            step_provenance.push(prov);
-        }
-        return;
+        return (
+            vec![super::PipelineStepProvenance {
+                step_id: step.step_id.clone(),
+                branch: "gap".to_owned(),
+                operation: "gap.noop".to_owned(),
+                trust: "T0".to_owned(),
+            }],
+            Vec::new(),
+        );
     }
-    let mut rt_opt = step_runtime_records.map(|m| m.entry(step.step_id.clone()).or_default());
+    let mut prov = Vec::with_capacity(map.len());
+    let mut bindings = Vec::new();
     for b in map.into_values() {
-        let prov = super::PipelineStepProvenance {
+        let entry = super::PipelineStepProvenance {
             step_id: step.step_id.clone(),
             branch: b.branch_id.clone(),
             operation: b.operation_id.clone(),
             trust: b.trust_tier.clone(),
         };
-        if !step_provenance.contains(&prov) {
-            step_provenance.push(prov);
+        if !prov.contains(&entry) {
+            prov.push(entry);
         }
-        if let Some(ref mut rt) = rt_opt
-            && !rt
-                .bindings
-                .iter()
-                .any(|ex| ex.branch_uid == b.branch_uid && ex.operation_id == b.operation_id)
-        {
-            rt.bindings.push(b);
+        if include_runtime_bindings {
+            bindings.push(b);
         }
     }
-}
-
-fn push_step_top_errors(
-    top_errors: &mut Vec<GraphqlError>,
-    step_id: &str,
-    errors: &[GraphqlError],
-) {
-    for err in errors {
-        let mut copy = err.clone();
-        if copy.path.is_none() {
-            copy.path = Some(vec![PathSegment::Field(step_id.to_owned())]);
-        }
-        top_errors.push(copy);
-    }
+    (prov, bindings)
 }
 
 struct RegistryMutationTarget<'a> {
     registry: &'a ConnectorRegistry,
     branch_uid: BranchUid,
+    invoked: Arc<AtomicBool>,
 }
 
 impl MutationTarget for RegistryMutationTarget<'_> {
@@ -240,6 +254,7 @@ impl MutationTarget for RegistryMutationTarget<'_> {
                 + '_,
         >,
     > {
+        self.invoked.store(true, Ordering::Release);
         let uid = self.branch_uid;
         Box::pin(async move {
             match self.registry.call_mutate(&uid, request, scope).await {
@@ -688,21 +703,8 @@ impl PipelineExecutor {
         let fallback_executed = step_fallback_flag.load(Ordering::Acquire);
         match outcome {
             StepRunOutcome::Executed(ok) => {
-                let all_null_data = match &ok.data {
-                    None | Some(serde_json::Value::Null) => true,
-                    Some(serde_json::Value::Array(arr)) => arr.iter().all(|item| match item {
-                        serde_json::Value::Null => true,
-                        serde_json::Value::Object(map) => {
-                            map.values().all(serde_json::Value::is_null)
-                        }
-                        _ => false,
-                    }),
-                    Some(serde_json::Value::Object(map)) => {
-                        map.values().all(serde_json::Value::is_null)
-                    }
-                    _ => false,
-                };
-                let step_failed = !ok.errors.is_empty() && all_null_data;
+                let step_failed =
+                    !ok.errors.is_empty() && !crate::response::has_populated_data(ok.data.as_ref());
                 if fallback_executed {
                     record_foreach_step_fallback_audit(&pctx, &self.deps, step_id, step_failed);
                 }
@@ -861,53 +863,43 @@ impl PipelineExecutor {
                     SideEffectLevel::Irreversible => "IRREVERSIBLE",
                     SideEffectLevel::Unknown => "UNKNOWN",
                 };
-                let ordered_steps = ordered_step_ids
-                    .iter()
-                    .map(|id| PipelineStepOutcome {
-                        id: id.clone(),
-                        status: if id == &step_id {
-                            PipelineStepStatus::InputRequired
-                        } else {
-                            PipelineStepStatus::Skipped
-                        },
-                        data: None,
-                        errors: Vec::new(),
-                    })
-                    .collect();
-                let mut out = PipelineExecResult {
-                    task_id: Some(pending.task_id.to_string()),
-                    state: TaskStatus::InputRequired,
-                    steps: ordered_steps,
-                    partial: false,
-                    pending_approval: Some(PipelinePendingApproval {
-                        id: pending.approval_id.to_string(),
-                        action: pending.operation,
-                        summary: pending.summary,
-                        side_effect: se_str.to_owned(),
-                        expires_at: pending.expires_at,
-                    }),
-                    receipt: None,
+                let mut acc = ResponseAccumulator::new(
+                    ordered_step_ids,
+                    ctx.pipeline.fail_fast,
+                    ctx.pipeline.saga,
+                );
+                acc.apply(StepOutcomeUpdate {
+                    step_id,
+                    kind: StepOutcomeKind::InputRequired {
+                        approval: Some(PendingStepApproval {
+                            task_id: pending.task_id.to_string(),
+                            pending: PipelinePendingApproval {
+                                id: pending.approval_id.to_string(),
+                                action: pending.operation,
+                                summary: pending.summary,
+                                side_effect: se_str.to_owned(),
+                                expires_at: pending.expires_at,
+                            },
+                            proof_key,
+                        }),
+                        completed_leaf_outcomes: BTreeMap::new(),
+                    },
                     errors: Vec::new(),
-                    actual_cost: 0,
-                    step_provenance: Vec::new(),
-                    step_runtime_records: BTreeMap::new(),
-                    settled_step_ids: BTreeSet::new(),
-                    suspended_step_id: Some(step_id),
-                    suspended_proof_key: proof_key,
-                    completed_leaf_outcomes: BTreeMap::new(),
-                    completed_mutations: Vec::new(),
-                    pending_receipt_subject: None,
-                    per_key_fallback_used: false,
-                };
+                    accounting: StepExecutionAccounting::default(),
+                });
+                acc.fill_remaining_steps(|_| (Vec::new(), Vec::new()));
+                acc.seed_receipt_metadata(taint_summary, Vec::new());
+                let finished = acc.finish(false);
+                let mut out = finished.result;
                 match compose_pipeline_receipt_with_template(
                     ctx,
                     &self.deps,
                     &out,
                     PipelineReceiptInput {
-                        decision: ReceiptDecision::PartialAllow,
-                        taint_summary,
-                        approval_proof: None,
-                        touched_ops: Vec::new(),
+                        decision: finished.receipt_decision,
+                        taint_summary: finished.receipt_taint,
+                        approval_proof: finished.used_approval_proof,
+                        touched_ops: finished.touched_ops,
                         peer_receipts: peer_collector
                             .map(gap_ngc_sdk::peer::PeerReceiptCollector::drain)
                             .unwrap_or_default(),
@@ -937,27 +929,8 @@ impl PipelineExecutor {
             }
         };
 
-        let mut step_outcomes: BTreeMap<String, PipelineStepOutcome> = BTreeMap::new();
-        let mut step_outputs: BTreeMap<String, Option<serde_json::Value>> = BTreeMap::new();
-        let mut settled_step_ids: BTreeSet<String> = BTreeSet::new();
-        let mut completed_mutations: Vec<CompletedMutationRecord> = Vec::new();
-        let mut touched_ops: BTreeMap<(String, String), ReceiptBranchBinding> = BTreeMap::new();
-        let mut step_provenance: Vec<super::PipelineStepProvenance> = Vec::new();
-        let mut step_runtime_records: BTreeMap<String, super::PipelineStepRuntimeRecord> =
-            BTreeMap::new();
-        let mut used_approval_proof: Option<ApprovalProof> = None;
-        let mut top_errors: Vec<GraphqlError> = Vec::new();
-        let mut partial = false;
-        let mut actual_cost: u64 = 0;
-        let mut final_state = TaskStatus::Completed;
-        let mut pending_approval: Option<PipelinePendingApproval> = None;
-        let mut approval_task_id: Option<String> = None;
-        let mut suspended_step_id: Option<String> = None;
-        let mut suspended_proof_key: Option<String> = None;
-        let mut completed_leaf_outcomes: BTreeMap<String, super::PriorLeafOutcome> =
-            BTreeMap::new();
-        let mut executed_taint = TaintSummary::default();
-        let mut receipt_taint = TaintSummary::default();
+        let mut acc =
+            ResponseAccumulator::new(ordered_step_ids, ctx.pipeline.fail_fast, ctx.pipeline.saga);
         let per_key_fallback_flag = Arc::new(AtomicBool::new(false));
 
         let exec_cancel = ctx.cancel.child_token();
@@ -965,98 +938,103 @@ impl PipelineExecutor {
 
         'wave_loop: for wave in &ctx.pipeline.waves {
             if ctx.cancel.is_cancelled() || exec_cancel.is_cancelled() {
-                final_state = if ctx.cancel.is_cancelled() {
+                let is_canceled = ctx.cancel.is_cancelled();
+                acc.set_state(if is_canceled {
                     TaskStatus::Canceled
                 } else {
                     TaskStatus::Failed
-                };
+                });
+                let mut emitted_cancel_err = false;
                 for step in &wave.steps {
-                    if !step_outcomes.contains_key(&step.step_id) {
-                        if final_state == TaskStatus::Canceled {
-                            push_static_step_provenance(
-                                step,
-                                ctx,
-                                &mut step_provenance,
-                                Some(&mut step_runtime_records),
-                            );
-                        }
-                        step_outcomes.insert(
-                            step.step_id.clone(),
-                            PipelineStepOutcome {
-                                id: step.step_id.clone(),
-                                status: if final_state == TaskStatus::Canceled {
-                                    PipelineStepStatus::Canceled
-                                } else {
-                                    PipelineStepStatus::Skipped
+                    if !acc.has_step(&step.step_id) {
+                        if is_canceled {
+                            let (fallback_provenance, fallback_runtime_bindings) =
+                                collect_static_step_fallback(step, ctx, true);
+                            let step_errors = if !emitted_cancel_err {
+                                emitted_cancel_err = true;
+                                vec![GraphqlError::new(
+                                    ErrorCode::Cancelled,
+                                    "pipeline request cancelled",
+                                )]
+                            } else {
+                                Vec::new()
+                            };
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Canceled,
+                                errors: step_errors,
+                                accounting: StepExecutionAccounting {
+                                    fallback_provenance,
+                                    fallback_runtime_bindings,
+                                    ..StepExecutionAccounting::default()
                                 },
-                                data: None,
+                            });
+                        } else {
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Skipped { settled: false },
                                 errors: Vec::new(),
-                            },
-                        );
+                                accounting: StepExecutionAccounting::default(),
+                            });
+                        }
                     }
                 }
-                if ctx.pipeline.saga && !completed_mutations.is_empty() {
+                if ctx.pipeline.saga && !acc.completed_mutations().is_empty() {
+                    let mut rollback_errors = Vec::new();
                     self.run_saga_rollback(
                         ctx,
                         &pipeline_idem_key,
                         &saga_id,
                         &effective_context_id,
-                        executed_taint,
-                        &completed_mutations,
-                        &mut top_errors,
+                        acc.executed_taint(),
+                        acc.completed_mutations(),
+                        &mut rollback_errors,
                     )
                     .await;
+                    acc.extend_top_errors(rollback_errors);
                 }
                 break;
             }
 
             // Check request deadline before starting wave (FLOW-010).
             if let Err(dl_err) = check_wave_deadline(ctx.deadline, &ctx.limits, &wave.steps) {
-                partial = !step_outcomes.is_empty();
-                final_state = TaskStatus::Failed;
-                if let Some(first_step) = wave.steps.first() {
-                    push_step_top_errors(
-                        &mut top_errors,
-                        &first_step.step_id,
-                        std::slice::from_ref(&dl_err),
-                    );
-                } else {
-                    top_errors.push(dl_err.clone());
+                acc.set_state(TaskStatus::Failed);
+                if wave.steps.is_empty() {
+                    acc.push_top_error(dl_err.clone());
                 }
                 for (idx, step) in wave.steps.iter().enumerate() {
-                    if !step_outcomes.contains_key(&step.step_id) {
-                        push_static_step_provenance(
-                            step,
-                            ctx,
-                            &mut step_provenance,
-                            Some(&mut step_runtime_records),
-                        );
-                        step_outcomes.insert(
-                            step.step_id.clone(),
-                            PipelineStepOutcome {
-                                id: step.step_id.clone(),
-                                status: PipelineStepStatus::Failed,
-                                data: None,
-                                errors: if idx == 0 {
-                                    vec![dl_err.clone()]
-                                } else {
-                                    Vec::new()
-                                },
+                    if !acc.has_step(&step.step_id) {
+                        let (fallback_provenance, fallback_runtime_bindings) =
+                            collect_static_step_fallback(step, ctx, true);
+                        acc.apply(StepOutcomeUpdate {
+                            step_id: step.step_id.clone(),
+                            kind: StepOutcomeKind::Failed { settled: false },
+                            errors: if idx == 0 {
+                                vec![dl_err.clone()]
+                            } else {
+                                Vec::new()
                             },
-                        );
+                            accounting: StepExecutionAccounting {
+                                fallback_provenance,
+                                fallback_runtime_bindings,
+                                ..StepExecutionAccounting::default()
+                            },
+                        });
                     }
                 }
-                if ctx.pipeline.saga && !completed_mutations.is_empty() {
+                if ctx.pipeline.saga && !acc.completed_mutations().is_empty() {
+                    let mut rollback_errors = Vec::new();
                     self.run_saga_rollback(
                         ctx,
                         &pipeline_idem_key,
                         &saga_id,
                         &effective_context_id,
-                        executed_taint,
-                        &completed_mutations,
-                        &mut top_errors,
+                        acc.executed_taint(),
+                        acc.completed_mutations(),
+                        &mut rollback_errors,
                     )
                     .await;
+                    acc.extend_top_errors(rollback_errors);
                 }
                 break;
             }
@@ -1069,27 +1047,17 @@ impl PipelineExecutor {
             for step in &wave.steps {
                 let unmet_dep = step.depends_on.iter().any(|dep| {
                     !matches!(
-                        step_outcomes.get(dep).map(|o| o.status),
+                        acc.step_outcomes().get(dep).map(|o| o.status),
                         Some(PipelineStepStatus::Completed)
                     )
                 });
                 if unmet_dep {
-                    partial = true;
-                    settled_step_ids.insert(step.step_id.clone());
-                    step_runtime_records.insert(
-                        step.step_id.clone(),
-                        super::PipelineStepRuntimeRecord::default(),
-                    );
-                    step_outcomes.insert(
-                        step.step_id.clone(),
-                        PipelineStepOutcome {
-                            id: step.step_id.clone(),
-                            status: PipelineStepStatus::Skipped,
-                            data: None,
-                            errors: Vec::new(),
-                        },
-                    );
-                    step_outputs.insert(step.step_id.clone(), None);
+                    acc.apply(StepOutcomeUpdate {
+                        step_id: step.step_id.clone(),
+                        kind: StepOutcomeKind::Skipped { settled: true },
+                        errors: Vec::new(),
+                        accounting: StepExecutionAccounting::default(),
+                    });
                     continue;
                 }
 
@@ -1101,11 +1069,6 @@ impl PipelineExecutor {
                             | PipelineStepStatus::Skipped
                     )
                 {
-                    if !prior.errors.is_empty() || prior.status == PipelineStepStatus::Failed {
-                        partial = true;
-                        push_step_top_errors(&mut top_errors, &step.step_id, &prior.errors);
-                    }
-                    settled_step_ids.insert(step.step_id.clone());
                     match prior.status {
                         PipelineStepStatus::Completed => {
                             let base_vars = resolve_step_base_variables(step, &ctx.variables)
@@ -1116,7 +1079,7 @@ impl PipelineExecutor {
                             match resolve_step_bindings(
                                 &step.node,
                                 base_vars.clone(),
-                                &step_outputs,
+                                acc.step_outputs(),
                                 &ctx.snapshot.schema,
                                 ctx.max_pipeline_fanout,
                             ) {
@@ -1176,142 +1139,93 @@ impl PipelineExecutor {
                                     active_vars.push(base_vars);
                                 }
                             }
-                            let mut step_rt = super::PipelineStepRuntimeRecord::default();
-                            for (k, b) in step_bindings {
-                                let prov = super::PipelineStepProvenance {
-                                    step_id: step.step_id.clone(),
-                                    branch: b.branch_id.clone(),
-                                    operation: b.operation_id.clone(),
-                                    trust: b.trust_tier.clone(),
-                                };
-                                if !step_provenance.contains(&prov) {
-                                    step_provenance.push(prov);
-                                }
-                                step_rt.bindings.push(b.clone());
-                                touched_ops.entry(k).or_insert(b);
-                            }
-                            step_outputs.insert(step.step_id.clone(), prior.data.clone());
-                            step_outcomes.insert(step.step_id.clone(), prior.clone());
-                            for rec in &ctx.prior_completed_mutations {
-                                if rec.step_id == step.step_id {
-                                    push_unique_mutation(&mut completed_mutations, rec.clone());
-                                }
-                            }
-                            let s_bound = BTreeSet::new();
-                            for s_vars in &active_vars {
-                                let active_trust = node_active_trust_tier(
-                                    &ctx.snapshot,
-                                    &step.node,
-                                    s_vars,
-                                    &s_bound,
-                                    step.trust_tier,
-                                );
-                                let risk_input = build_active_step_risk_input_with_runtime(
-                                    &ctx.snapshot,
-                                    step,
-                                    &step_map,
-                                    &ctx.variables,
-                                    Some(s_vars),
-                                    Some(&step_outcomes),
-                                    Some(&step_runtime_records),
-                                );
-                                let ancestor_has_t2 = risk_input
-                                    .ancestor_metadata
-                                    .iter()
-                                    .any(|(t, _)| *t == TrustTier::T2);
-                                let ancestor_bound_t1 =
-                                    !matches!(risk_input.side_effect, SideEffectLevel::None)
-                                        && risk_input.has_dataflow_binding
-                                        && risk_input
-                                            .ancestor_metadata
-                                            .iter()
-                                            .any(|(t, _)| *t == TrustTier::T1);
-                                if active_trust == TrustTier::T2
-                                    || node_has_active_t2_branch(
-                                        &ctx.snapshot,
-                                        &step.node,
-                                        s_vars,
-                                        &s_bound,
-                                    )
-                                    || ancestor_has_t2
-                                    || ancestor_bound_t1
-                                {
-                                    executed_taint.untrusted_input = true;
-                                    receipt_taint.untrusted_input = true;
-                                    step_rt.taint.untrusted_input = true;
-                                } else if active_trust == TrustTier::T1
-                                    || node_has_active_t1_branch(
-                                        &ctx.snapshot,
-                                        &step.node,
-                                        s_vars,
-                                        &s_bound,
-                                    )
-                                {
-                                    receipt_taint.untrusted_input = true;
-                                    step_rt.taint.untrusted_input = true;
-                                }
-                                if node_has_active_sensitive_field(
-                                    &ctx.snapshot,
-                                    &step.node,
-                                    s_vars,
-                                    &s_bound,
-                                ) || (has_any_active_leaf(&step.node, s_vars, &s_bound)
-                                    && !node_has_any_schema_root_field(
-                                        &ctx.snapshot,
-                                        &step.node,
-                                        s_vars,
-                                        &s_bound,
-                                    )
-                                    && ActionRiskContribution::is_sensitive_classification(
-                                        &step.classification,
-                                    ))
-                                {
-                                    executed_taint.sensitive_access = true;
-                                    receipt_taint.sensitive_access = true;
-                                    step_rt.taint.sensitive_access = true;
-                                }
-                                if !matches!(
-                                    strongest_active_mutate_side_effect(
-                                        &ctx.snapshot,
-                                        step,
-                                        s_vars,
-                                        &s_bound,
-                                    ),
-                                    SideEffectLevel::None
-                                ) {
-                                    executed_taint.side_effect = true;
-                                    receipt_taint.side_effect = true;
-                                    step_rt.taint.side_effect = true;
-                                    step_rt.has_mutation_op = true;
-                                }
-                                step_rt.risk_metadata.push((
-                                    risk_input.step_trust,
-                                    risk_input.step_classification.clone(),
-                                ));
-                                if let Some(ref tracker) = self.deps.session_risk {
-                                    let _ = tracker.evaluate_pipeline_step(
-                                        &ctx.principal,
-                                        &effective_context_id,
-                                        &risk_input,
-                                        true,
-                                    );
-                                }
-                            }
-                            step_runtime_records.insert(step.step_id.clone(), step_rt);
-                        }
-                        PipelineStepStatus::Failed | PipelineStepStatus::Skipped => {
-                            step_outputs.insert(step.step_id.clone(), None);
-                            step_outcomes.insert(step.step_id.clone(), prior.clone());
-                            step_runtime_records.insert(
-                                step.step_id.clone(),
-                                ctx.prior_step_runtime_records
-                                    .get(&step.step_id)
-                                    .cloned()
-                                    .unwrap_or_default(),
+                            let bindings_vec: Vec<ReceiptBranchBinding> =
+                                step_bindings.into_values().collect();
+                            let prior_muts: Vec<CompletedMutationRecord> = ctx
+                                .prior_completed_mutations
+                                .iter()
+                                .filter(|rec| rec.step_id == step.step_id)
+                                .cloned()
+                                .collect();
+                            let accounting = self.compute_executed_step_accounting(
+                                ctx,
+                                step,
+                                &step_map,
+                                &acc,
+                                &effective_context_id,
+                                bindings_vec.clone(),
+                                &bindings_vec,
+                                &active_vars,
+                                0,
+                                prior_muts,
+                                None,
+                                FallbackProvenanceMode::None,
                             );
-                            if prior.status == PipelineStepStatus::Failed {
-                                push_static_step_provenance(step, ctx, &mut step_provenance, None);
-                            }
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Completed {
+                                    data: prior.data.clone(),
+                                },
+                                errors: prior.errors.clone(),
+                                accounting,
+                            });
+                        }
+                        PipelineStepStatus::Failed => {
+                            let prior_rt = ctx
+                                .prior_step_runtime_records
+                                .get(&step.step_id)
+                                .cloned()
+                                .unwrap_or_default();
+                            let prior_muts: Vec<CompletedMutationRecord> = ctx
+                                .prior_completed_mutations
+                                .iter()
+                                .filter(|rec| rec.step_id == step.step_id)
+                                .cloned()
+                                .collect();
+                            let (fallback_provenance, _) = if prior_rt.bindings.is_empty() {
+                                collect_static_step_fallback(step, ctx, false)
+                            } else {
+                                (Vec::new(), Vec::new())
+                            };
+                            let executed_taint = TaintSummary {
+                                untrusted_input: prior_rt
+                                    .risk_metadata
+                                    .iter()
+                                    .any(|(t, _)| *t == TrustTier::T2)
+                                    || prior_rt.bindings.iter().any(|b| b.trust_tier == "T2"),
+                                sensitive_access: prior_rt.taint.sensitive_access,
+                                side_effect: prior_rt.taint.side_effect
+                                    || prior_rt.has_mutation_op
+                                    || !prior_muts.is_empty(),
+                            };
+                            let mut receipt_taint = prior_rt.taint;
+                            receipt_taint.side_effect |= !prior_muts.is_empty();
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Failed { settled: true },
+                                errors: prior.errors.clone(),
+                                accounting: StepExecutionAccounting {
+                                    touched_ops: prior_rt.bindings,
+                                    fallback_provenance,
+                                    fallback_runtime_bindings: Vec::new(),
+                                    executed_taint,
+                                    receipt_taint,
+                                    risk_metadata: prior_rt.risk_metadata,
+                                    has_mutation_op: prior_rt.has_mutation_op
+                                        || !prior_muts.is_empty(),
+                                    actual_cost: 0,
+                                    completed_mutations: prior_muts,
+                                    used_approval_proof: None,
+                                },
+                            });
+                        }
+                        PipelineStepStatus::Skipped => {
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Skipped { settled: true },
+                                errors: prior.errors.clone(),
+                                accounting: StepExecutionAccounting::default(),
+                            });
                         }
                         PipelineStepStatus::Canceled | PipelineStepStatus::InputRequired => {}
                     }
@@ -1323,29 +1237,18 @@ impl PipelineExecutor {
                     Ok(v) => v,
                     Err(err) => {
                         wave_had_failure = true;
-                        partial = true;
-                        push_step_top_errors(
-                            &mut top_errors,
-                            &step.step_id,
-                            std::slice::from_ref(&err),
-                        );
-                        settled_step_ids.insert(step.step_id.clone());
-                        push_static_step_provenance(
-                            step,
-                            ctx,
-                            &mut step_provenance,
-                            Some(&mut step_runtime_records),
-                        );
-                        step_outcomes.insert(
-                            step.step_id.clone(),
-                            PipelineStepOutcome {
-                                id: step.step_id.clone(),
-                                status: PipelineStepStatus::Failed,
-                                data: None,
-                                errors: vec![err],
+                        let (fallback_provenance, fallback_runtime_bindings) =
+                            collect_static_step_fallback(step, ctx, true);
+                        acc.apply(StepOutcomeUpdate {
+                            step_id: step.step_id.clone(),
+                            kind: StepOutcomeKind::Failed { settled: true },
+                            errors: vec![err],
+                            accounting: StepExecutionAccounting {
+                                fallback_provenance,
+                                fallback_runtime_bindings,
+                                ..StepExecutionAccounting::default()
                             },
-                        );
-                        step_outputs.insert(step.step_id.clone(), None);
+                        });
                         continue;
                     }
                 };
@@ -1364,26 +1267,17 @@ impl PipelineExecutor {
                 match resolve_step_bindings(
                     &step.node,
                     base_vars,
-                    &step_outputs,
+                    acc.step_outputs(),
                     &ctx.snapshot.schema,
                     ctx.max_pipeline_fanout,
                 ) {
                     Ok(BoundStepInput::Skip) => {
-                        settled_step_ids.insert(step.step_id.clone());
-                        step_runtime_records.insert(
-                            step.step_id.clone(),
-                            super::PipelineStepRuntimeRecord::default(),
-                        );
-                        step_outcomes.insert(
-                            step.step_id.clone(),
-                            PipelineStepOutcome {
-                                id: step.step_id.clone(),
-                                status: PipelineStepStatus::Skipped,
-                                data: None,
-                                errors: Vec::new(),
-                            },
-                        );
-                        step_outputs.insert(step.step_id.clone(), None);
+                        acc.apply(StepOutcomeUpdate {
+                            step_id: step.step_id.clone(),
+                            kind: StepOutcomeKind::Skipped { settled: true },
+                            errors: Vec::new(),
+                            accounting: StepExecutionAccounting::default(),
+                        });
                     }
                     Ok(bound) => {
                         if step_has_side_effect {
@@ -1394,76 +1288,66 @@ impl PipelineExecutor {
                     }
                     Err(err) => {
                         wave_had_failure = true;
-                        partial = true;
-                        push_step_top_errors(
-                            &mut top_errors,
-                            &step.step_id,
-                            std::slice::from_ref(&err),
-                        );
-                        settled_step_ids.insert(step.step_id.clone());
-                        push_static_step_provenance(
-                            step,
-                            ctx,
-                            &mut step_provenance,
-                            Some(&mut step_runtime_records),
-                        );
-                        step_outcomes.insert(
-                            step.step_id.clone(),
-                            PipelineStepOutcome {
-                                id: step.step_id.clone(),
-                                status: PipelineStepStatus::Failed,
-                                data: None,
-                                errors: vec![err],
+                        let (fallback_provenance, fallback_runtime_bindings) =
+                            collect_static_step_fallback(step, ctx, true);
+                        acc.apply(StepOutcomeUpdate {
+                            step_id: step.step_id.clone(),
+                            kind: StepOutcomeKind::Failed { settled: true },
+                            errors: vec![err],
+                            accounting: StepExecutionAccounting {
+                                fallback_provenance,
+                                fallback_runtime_bindings,
+                                ..StepExecutionAccounting::default()
                             },
-                        );
-                        step_outputs.insert(step.step_id.clone(), None);
+                        });
                     }
                 }
             }
 
             if wave_had_failure && (ctx.pipeline.fail_fast || ctx.pipeline.saga) {
-                final_state = TaskStatus::Failed;
+                acc.set_state(TaskStatus::Failed);
                 exec_cancel.cancel();
                 for (step, _) in to_run_reads.into_iter().chain(to_run_mutations) {
-                    step_outcomes.insert(
-                        step.step_id.clone(),
-                        PipelineStepOutcome {
-                            id: step.step_id.clone(),
-                            status: PipelineStepStatus::Skipped,
-                            data: None,
-                            errors: Vec::new(),
-                        },
-                    );
+                    acc.apply(StepOutcomeUpdate {
+                        step_id: step.step_id.clone(),
+                        kind: StepOutcomeKind::Skipped { settled: false },
+                        errors: Vec::new(),
+                        accounting: StepExecutionAccounting::default(),
+                    });
                 }
-                if ctx.pipeline.saga && !completed_mutations.is_empty() {
+                if ctx.pipeline.saga && !acc.completed_mutations().is_empty() {
+                    let mut rollback_errors = Vec::new();
                     self.run_saga_rollback(
                         ctx,
                         &pipeline_idem_key,
                         &saga_id,
                         &effective_context_id,
-                        executed_taint,
-                        &completed_mutations,
-                        &mut top_errors,
+                        acc.executed_taint(),
+                        acc.completed_mutations(),
+                        &mut rollback_errors,
                     )
                     .await;
+                    acc.extend_top_errors(rollback_errors);
                 }
                 break;
             }
 
             if to_run_reads.is_empty() && to_run_mutations.is_empty() {
                 if wave_had_failure && ctx.pipeline.saga {
-                    final_state = TaskStatus::Failed;
-                    if !completed_mutations.is_empty() {
+                    acc.set_state(TaskStatus::Failed);
+                    if !acc.completed_mutations().is_empty() {
+                        let mut rollback_errors = Vec::new();
                         self.run_saga_rollback(
                             ctx,
                             &pipeline_idem_key,
                             &saga_id,
                             &effective_context_id,
-                            executed_taint,
-                            &completed_mutations,
-                            &mut top_errors,
+                            acc.executed_taint(),
+                            acc.completed_mutations(),
+                            &mut rollback_errors,
                         )
                         .await;
+                        acc.extend_top_errors(rollback_errors);
                     }
                     break;
                 }
@@ -1492,15 +1376,15 @@ impl PipelineExecutor {
                         step,
                         &step_map,
                         &effective_context_id,
-                        &settled_step_ids,
-                        &step_outcomes,
-                        &step_runtime_records,
-                        executed_taint,
+                        acc.settled_step_ids(),
+                        acc.step_outcomes(),
+                        acc.step_runtime_records(),
+                        acc.executed_taint(),
                     );
                     if let Some(pre) = step_risks.get(&step.step_id)
                         && !step.dataflow_ancestors.iter().any(|aid| {
-                            step_outcomes.contains_key(aid)
-                                || step_runtime_records.contains_key(aid)
+                            acc.step_outcomes().contains_key(aid)
+                                || acc.step_runtime_records().contains_key(aid)
                         })
                     {
                         // Preserve any Step-0 conservative flags while ancestors remain unsettled.
@@ -1546,346 +1430,158 @@ impl PipelineExecutor {
                     match outcome {
                         StepRunOutcome::Executed(boxed_ok) => {
                             let ok = *boxed_ok;
-                            actual_cost = actual_cost.saturating_add(ok.actual_cost);
-                            let mut step_rt = super::PipelineStepRuntimeRecord::default();
-                            for b in ok.touched_ops {
-                                let prov = super::PipelineStepProvenance {
-                                    step_id: step.step_id.clone(),
-                                    branch: b.branch_id.clone(),
-                                    operation: b.operation_id.clone(),
-                                    trust: b.trust_tier.clone(),
-                                };
-                                if !step_provenance.contains(&prov) {
-                                    step_provenance.push(prov);
-                                }
-                                step_rt.bindings.push(b.clone());
-                                touched_ops
-                                    .entry((b.branch_uid.clone(), b.operation_id.clone()))
-                                    .or_insert(b);
-                            }
-                            if ok.used_approval_proof.is_some() && used_approval_proof.is_none() {
-                                used_approval_proof = ok.used_approval_proof;
-                            }
                             if let Some((task_id_str, pending, proof_key)) = ok.approval_required {
-                                if ok.partial || !ok.errors.is_empty() {
-                                    partial = true;
-                                    push_step_top_errors(
-                                        &mut top_errors,
-                                        &step.step_id,
-                                        &ok.errors,
-                                    );
-                                }
-                                extend_unique_mutations(
-                                    &mut completed_mutations,
-                                    ok.completed_mutations,
-                                );
-                                completed_leaf_outcomes.extend(ok.completed_leaf_outcomes);
                                 suspended_for_approval = true;
-                                final_state = TaskStatus::InputRequired;
-                                if approval_task_id.is_none() {
-                                    approval_task_id = Some(task_id_str);
-                                    pending_approval = Some(pending);
-                                    suspended_step_id = Some(step.step_id.clone());
-                                    suspended_proof_key = proof_key;
-                                }
-                                commit_paused_step_executed_siblings(
-                                    &ctx.snapshot,
+                                let executed_ops = ok.touched_ops.clone();
+                                let accounting = self.compute_executed_step_accounting(
+                                    ctx,
                                     step,
                                     &step_map,
-                                    &ctx.variables,
-                                    &step_outcomes,
-                                    &step_runtime_records,
-                                    &ok.active_step_vars,
-                                    self.deps.session_risk.as_deref(),
-                                    &ctx.principal,
+                                    &acc,
                                     &effective_context_id,
-                                    &mut executed_taint,
-                                    &mut receipt_taint,
-                                    &mut step_rt,
-                                );
-                                step_runtime_records.insert(step.step_id.clone(), step_rt);
-                                step_outcomes.insert(
-                                    step.step_id.clone(),
-                                    PipelineStepOutcome {
-                                        id: step.step_id.clone(),
-                                        status: PipelineStepStatus::InputRequired,
-                                        data: None,
-                                        errors: ok.errors,
-                                    },
-                                );
-                                step_outputs.insert(step.step_id.clone(), None);
-                                continue;
-                            }
-                            if ok.approval_deferred {
-                                if ok.partial || !ok.errors.is_empty() {
-                                    partial = true;
-                                    push_step_top_errors(
-                                        &mut top_errors,
-                                        &step.step_id,
-                                        &ok.errors,
-                                    );
-                                }
-                                extend_unique_mutations(
-                                    &mut completed_mutations,
+                                    ok.touched_ops,
+                                    &executed_ops,
+                                    &ok.active_step_vars,
+                                    ok.actual_cost,
                                     ok.completed_mutations,
+                                    ok.used_approval_proof,
+                                    FallbackProvenanceMode::None,
                                 );
-                                completed_leaf_outcomes.extend(ok.completed_leaf_outcomes);
-                                suspended_for_approval = true;
-                                final_state = TaskStatus::InputRequired;
-                                commit_paused_step_executed_siblings(
-                                    &ctx.snapshot,
-                                    step,
-                                    &step_map,
-                                    &ctx.variables,
-                                    &step_outcomes,
-                                    &step_runtime_records,
-                                    &ok.active_step_vars,
-                                    self.deps.session_risk.as_deref(),
-                                    &ctx.principal,
-                                    &effective_context_id,
-                                    &mut executed_taint,
-                                    &mut receipt_taint,
-                                    &mut step_rt,
-                                );
-                                step_runtime_records.insert(step.step_id.clone(), step_rt);
-                                step_outcomes.insert(
-                                    step.step_id.clone(),
-                                    PipelineStepOutcome {
-                                        id: step.step_id.clone(),
-                                        status: PipelineStepStatus::InputRequired,
-                                        data: None,
-                                        errors: ok.errors,
+                                acc.apply(StepOutcomeUpdate {
+                                    step_id: step.step_id.clone(),
+                                    kind: StepOutcomeKind::InputRequired {
+                                        approval: Some(PendingStepApproval {
+                                            task_id: task_id_str,
+                                            pending,
+                                            proof_key,
+                                        }),
+                                        completed_leaf_outcomes: ok.completed_leaf_outcomes,
                                     },
-                                );
-                                step_outputs.insert(step.step_id.clone(), None);
-                                continue;
-                            }
-                            if ok.partial || !ok.errors.is_empty() {
-                                partial = true;
-                                push_step_top_errors(&mut top_errors, &step.step_id, &ok.errors);
-                            }
-                            if ok.skipped {
-                                settled_step_ids.insert(step.step_id.clone());
-                                step_runtime_records.insert(
-                                    step.step_id.clone(),
-                                    super::PipelineStepRuntimeRecord::default(),
-                                );
-                                step_outcomes.insert(
-                                    step.step_id.clone(),
-                                    PipelineStepOutcome {
-                                        id: step.step_id.clone(),
-                                        status: PipelineStepStatus::Skipped,
-                                        data: None,
-                                        errors: ok.errors,
-                                    },
-                                );
-                                step_outputs.insert(step.step_id.clone(), None);
-                                continue;
-                            }
-                            settled_step_ids.insert(step.step_id.clone());
-                            extend_unique_mutations(
-                                &mut completed_mutations,
-                                ok.completed_mutations,
-                            );
-                            step_outputs.insert(step.step_id.clone(), ok.data.clone());
-                            step_outcomes.insert(
-                                step.step_id.clone(),
-                                PipelineStepOutcome {
-                                    id: step.step_id.clone(),
-                                    status: PipelineStepStatus::Completed,
-                                    data: ok.data,
                                     errors: ok.errors,
-                                },
-                            );
-
-                            // Commit monotonic SessionRiskTracker flags across all actually executed step leaves (`FLOW-008`).
-                            let s_bound = BTreeSet::new();
-                            for s_vars in &ok.active_step_vars {
-                                let active_trust = node_active_trust_tier(
-                                    &ctx.snapshot,
-                                    &step.node,
-                                    s_vars,
-                                    &s_bound,
-                                    step.trust_tier,
-                                );
-                                let risk_input = build_active_step_risk_input_with_runtime(
-                                    &ctx.snapshot,
+                                    accounting,
+                                });
+                            } else if ok.approval_deferred {
+                                suspended_for_approval = true;
+                                let executed_ops = ok.touched_ops.clone();
+                                let accounting = self.compute_executed_step_accounting(
+                                    ctx,
                                     step,
                                     &step_map,
-                                    &ctx.variables,
-                                    Some(s_vars),
-                                    Some(&step_outcomes),
-                                    Some(&step_runtime_records),
+                                    &acc,
+                                    &effective_context_id,
+                                    ok.touched_ops,
+                                    &executed_ops,
+                                    &ok.active_step_vars,
+                                    ok.actual_cost,
+                                    ok.completed_mutations,
+                                    ok.used_approval_proof,
+                                    FallbackProvenanceMode::None,
                                 );
-                                let ancestor_has_t2 = risk_input
-                                    .ancestor_metadata
-                                    .iter()
-                                    .any(|(t, _)| *t == TrustTier::T2);
-                                let ancestor_bound_t1 =
-                                    !matches!(risk_input.side_effect, SideEffectLevel::None)
-                                        && risk_input.has_dataflow_binding
-                                        && risk_input
-                                            .ancestor_metadata
-                                            .iter()
-                                            .any(|(t, _)| *t == TrustTier::T1);
-                                if active_trust == TrustTier::T2
-                                    || node_has_active_t2_branch(
-                                        &ctx.snapshot,
-                                        &step.node,
-                                        s_vars,
-                                        &s_bound,
-                                    )
-                                    || ancestor_has_t2
-                                    || ancestor_bound_t1
-                                {
-                                    executed_taint.untrusted_input = true;
-                                    receipt_taint.untrusted_input = true;
-                                    step_rt.taint.untrusted_input = true;
-                                } else if active_trust == TrustTier::T1
-                                    || node_has_active_t1_branch(
-                                        &ctx.snapshot,
-                                        &step.node,
-                                        s_vars,
-                                        &s_bound,
-                                    )
-                                {
-                                    receipt_taint.untrusted_input = true;
-                                    step_rt.taint.untrusted_input = true;
-                                }
-                                if node_has_active_sensitive_field(
-                                    &ctx.snapshot,
-                                    &step.node,
-                                    s_vars,
-                                    &s_bound,
-                                ) || (has_any_active_leaf(&step.node, s_vars, &s_bound)
-                                    && !node_has_any_schema_root_field(
-                                        &ctx.snapshot,
-                                        &step.node,
-                                        s_vars,
-                                        &s_bound,
-                                    )
-                                    && ActionRiskContribution::is_sensitive_classification(
-                                        &step.classification,
-                                    ))
-                                {
-                                    executed_taint.sensitive_access = true;
-                                    receipt_taint.sensitive_access = true;
-                                    step_rt.taint.sensitive_access = true;
-                                }
-                                if !matches!(
-                                    strongest_active_mutate_side_effect(
-                                        &ctx.snapshot,
-                                        step,
-                                        s_vars,
-                                        &s_bound,
-                                    ),
-                                    SideEffectLevel::None
-                                ) {
-                                    executed_taint.side_effect = true;
-                                    receipt_taint.side_effect = true;
-                                    step_rt.taint.side_effect = true;
-                                    step_rt.has_mutation_op = true;
-                                }
-                                step_rt.risk_metadata.push((
-                                    risk_input.step_trust,
-                                    risk_input.step_classification.clone(),
-                                ));
-                                if let Some(ref tracker) = self.deps.session_risk {
-                                    let _ = tracker.evaluate_pipeline_step(
-                                        &ctx.principal,
-                                        &effective_context_id,
-                                        &risk_input,
-                                        true,
-                                    );
-                                }
+                                acc.apply(StepOutcomeUpdate {
+                                    step_id: step.step_id.clone(),
+                                    kind: StepOutcomeKind::InputRequired {
+                                        approval: None,
+                                        completed_leaf_outcomes: ok.completed_leaf_outcomes,
+                                    },
+                                    errors: ok.errors,
+                                    accounting,
+                                });
+                            } else if ok.skipped {
+                                acc.apply(StepOutcomeUpdate {
+                                    step_id: step.step_id.clone(),
+                                    kind: StepOutcomeKind::Skipped { settled: true },
+                                    errors: ok.errors,
+                                    accounting: StepExecutionAccounting {
+                                        actual_cost: ok.actual_cost,
+                                        used_approval_proof: ok.used_approval_proof,
+                                        ..StepExecutionAccounting::default()
+                                    },
+                                });
+                            } else {
+                                let executed_ops = ok.touched_ops.clone();
+                                let accounting = self.compute_executed_step_accounting(
+                                    ctx,
+                                    step,
+                                    &step_map,
+                                    &acc,
+                                    &effective_context_id,
+                                    ok.touched_ops,
+                                    &executed_ops,
+                                    &ok.active_step_vars,
+                                    ok.actual_cost,
+                                    ok.completed_mutations,
+                                    ok.used_approval_proof,
+                                    FallbackProvenanceMode::None,
+                                );
+                                acc.apply(StepOutcomeUpdate {
+                                    step_id: step.step_id.clone(),
+                                    kind: StepOutcomeKind::Completed { data: ok.data },
+                                    errors: ok.errors,
+                                    accounting,
+                                });
                             }
-                            step_runtime_records.insert(step.step_id.clone(), step_rt);
                         }
                         StepRunOutcome::Failed {
                             errors,
                             actual_cost: sc,
                             touched_ops: tops,
+                            executed_ops,
                             completed_mutations: muts,
+                            used_approval_proof: proof,
+                            active_step_vars,
                         } => {
-                            actual_cost = actual_cost.saturating_add(sc);
-                            extend_unique_mutations(&mut completed_mutations, muts);
-                            let mut fail_rt = super::PipelineStepRuntimeRecord::default();
-                            if tops.is_empty() {
-                                push_static_step_provenance(step, ctx, &mut step_provenance, None);
-                            } else {
-                                for b in tops {
-                                    let prov = super::PipelineStepProvenance {
-                                        step_id: step.step_id.clone(),
-                                        branch: b.branch_id.clone(),
-                                        operation: b.operation_id.clone(),
-                                        trust: b.trust_tier.clone(),
-                                    };
-                                    if !step_provenance.contains(&prov) {
-                                        step_provenance.push(prov);
-                                    }
-                                    fail_rt.bindings.push(b.clone());
-                                    touched_ops
-                                        .entry((b.branch_uid.clone(), b.operation_id.clone()))
-                                        .or_insert(b);
-                                }
-                            }
-                            step_runtime_records.insert(step.step_id.clone(), fail_rt);
                             wave_had_failure = true;
-                            partial = true;
-                            push_step_top_errors(&mut top_errors, &step.step_id, &errors);
-                            settled_step_ids.insert(step.step_id.clone());
-                            step_outputs.insert(step.step_id.clone(), None);
-                            step_outcomes.insert(
-                                step.step_id.clone(),
-                                PipelineStepOutcome {
-                                    id: step.step_id.clone(),
-                                    status: PipelineStepStatus::Failed,
-                                    data: None,
-                                    errors,
-                                },
+                            let accounting = self.compute_executed_step_accounting(
+                                ctx,
+                                step,
+                                &step_map,
+                                &acc,
+                                &effective_context_id,
+                                tops,
+                                &executed_ops,
+                                &active_step_vars,
+                                sc,
+                                muts,
+                                proof,
+                                FallbackProvenanceMode::ProvenanceOnly,
                             );
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Failed { settled: true },
+                                errors,
+                                accounting,
+                            });
                         }
                         StepRunOutcome::Canceled {
                             errors,
                             actual_cost: sc,
                             touched_ops: tops,
+                            executed_ops,
                             completed_mutations: muts,
+                            used_approval_proof: proof,
+                            active_step_vars,
                         } => {
-                            actual_cost = actual_cost.saturating_add(sc);
-                            extend_unique_mutations(&mut completed_mutations, muts);
-                            let mut cancel_rt = super::PipelineStepRuntimeRecord::default();
-                            if tops.is_empty() {
-                                push_static_step_provenance(step, ctx, &mut step_provenance, None);
-                            } else {
-                                for b in tops {
-                                    let prov = super::PipelineStepProvenance {
-                                        step_id: step.step_id.clone(),
-                                        branch: b.branch_id.clone(),
-                                        operation: b.operation_id.clone(),
-                                        trust: b.trust_tier.clone(),
-                                    };
-                                    if !step_provenance.contains(&prov) {
-                                        step_provenance.push(prov);
-                                    }
-                                    cancel_rt.bindings.push(b.clone());
-                                    touched_ops
-                                        .entry((b.branch_uid.clone(), b.operation_id.clone()))
-                                        .or_insert(b);
-                                }
-                            }
-                            step_runtime_records.insert(step.step_id.clone(), cancel_rt);
                             canceled_in_wave = true;
-                            push_step_top_errors(&mut top_errors, &step.step_id, &errors);
-                            step_outputs.insert(step.step_id.clone(), None);
-                            step_outcomes.insert(
-                                step.step_id.clone(),
-                                PipelineStepOutcome {
-                                    id: step.step_id.clone(),
-                                    status: PipelineStepStatus::Canceled,
-                                    data: None,
-                                    errors,
-                                },
+                            let accounting = self.compute_executed_step_accounting(
+                                ctx,
+                                step,
+                                &step_map,
+                                &acc,
+                                &effective_context_id,
+                                tops,
+                                &executed_ops,
+                                &active_step_vars,
+                                sc,
+                                muts,
+                                proof,
+                                FallbackProvenanceMode::ProvenanceOnly,
                             );
+                            acc.apply(StepOutcomeUpdate {
+                                step_id: step.step_id.clone(),
+                                kind: StepOutcomeKind::Canceled,
+                                errors,
+                                accounting,
+                            });
                         }
                     }
                 }
@@ -1893,23 +1589,32 @@ impl PipelineExecutor {
                 // Refresh `completed_mutations` risk/taint for steps in this wave using settled runtime state
                 // so speculative Wave-0 flags from unexecuted sibling branches (e.g. all-false FOREACH_ITEM)
                 // never poison rollback (`FLOW-006`, `FLOW-008`, `FLOW-011`).
-                for rec in &mut completed_mutations {
-                    if !wave.steps.iter().any(|s| s.step_id == rec.step_id) {
-                        continue;
-                    }
-                    if let Some(step_plan) = step_map.get(&rec.step_id) {
+                let wave_updates: Vec<(usize, i64, bool)> = acc
+                    .completed_mutations()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, rec)| {
+                        if !wave.steps.iter().any(|s| s.step_id == rec.step_id) {
+                            return None;
+                        }
+                        let step_plan = step_map.get(&rec.step_id)?;
                         let rt_ctx = self.evaluate_step_runtime_authz_ctx(
                             ctx,
                             step_plan,
                             &step_map,
                             &effective_context_id,
-                            &settled_step_ids,
-                            &step_outcomes,
-                            &step_runtime_records,
-                            executed_taint,
+                            acc.settled_step_ids(),
+                            acc.step_outcomes(),
+                            acc.step_runtime_records(),
+                            acc.executed_taint(),
                         );
-                        rec.risk_score = rt_ctx.risk_score;
-                        rec.tainted_dataflow = rt_ctx.tainted_dataflow;
+                        Some((idx, rt_ctx.risk_score, rt_ctx.tainted_dataflow))
+                    })
+                    .collect();
+                for (idx, risk_score, tainted_dataflow) in wave_updates {
+                    if let Some(rec) = acc.completed_mutations_mut().get_mut(idx) {
+                        rec.risk_score = risk_score;
+                        rec.tainted_dataflow = tainted_dataflow;
                     }
                 }
 
@@ -1917,7 +1622,7 @@ impl PipelineExecutor {
                     && wave_had_failure
                     && (ctx.pipeline.saga || ctx.pipeline.fail_fast)
                 {
-                    if let Some(tid_str) = approval_task_id.take()
+                    if let Some(tid_str) = acc.abort_pending_approval()
                         && let Some(ref gate) = self.deps.approval_gate
                         && let Ok(tid) = tid_str.parse()
                     {
@@ -1934,179 +1639,105 @@ impl PipelineExecutor {
                             Some("aborted by sibling step failure"),
                         );
                     }
-                    pending_approval = None;
-                    suspended_step_id = None;
-                    suspended_proof_key = None;
-                    completed_leaf_outcomes.clear();
-                    for outcome in step_outcomes.values_mut() {
-                        if outcome.status == PipelineStepStatus::InputRequired {
-                            outcome.status = PipelineStepStatus::Failed;
-                        }
-                    }
-                    if ctx.pipeline.saga && !completed_mutations.is_empty() {
+                    if ctx.pipeline.saga && !acc.completed_mutations().is_empty() {
+                        let mut rollback_errors = Vec::new();
                         self.run_saga_rollback(
                             ctx,
                             &pipeline_idem_key,
                             &saga_id,
                             &effective_context_id,
-                            executed_taint,
-                            &completed_mutations,
-                            &mut top_errors,
+                            acc.executed_taint(),
+                            acc.completed_mutations(),
+                            &mut rollback_errors,
                         )
                         .await;
+                        acc.extend_top_errors(rollback_errors);
                     }
-                    final_state = TaskStatus::Failed;
                     exec_cancel.cancel();
                     break 'wave_loop;
                 }
                 if suspended_for_approval {
-                    final_state = TaskStatus::InputRequired;
+                    acc.set_state(TaskStatus::InputRequired);
                     break 'wave_loop;
                 }
                 if ctx.cancel.is_cancelled() {
-                    if ctx.pipeline.saga && !completed_mutations.is_empty() {
+                    if ctx.pipeline.saga && !acc.completed_mutations().is_empty() {
+                        let mut rollback_errors = Vec::new();
                         self.run_saga_rollback(
                             ctx,
                             &pipeline_idem_key,
                             &saga_id,
                             &effective_context_id,
-                            executed_taint,
-                            &completed_mutations,
-                            &mut top_errors,
+                            acc.executed_taint(),
+                            acc.completed_mutations(),
+                            &mut rollback_errors,
                         )
                         .await;
+                        acc.extend_top_errors(rollback_errors);
                     }
-                    final_state = TaskStatus::Canceled;
+                    acc.set_state(TaskStatus::Canceled);
                     break 'wave_loop;
                 }
                 if wave_had_failure {
                     if ctx.pipeline.saga {
-                        final_state = TaskStatus::Failed;
-                        if !completed_mutations.is_empty() {
+                        acc.set_state(TaskStatus::Failed);
+                        if !acc.completed_mutations().is_empty() {
+                            let mut rollback_errors = Vec::new();
                             self.run_saga_rollback(
                                 ctx,
                                 &pipeline_idem_key,
                                 &saga_id,
                                 &effective_context_id,
-                                executed_taint,
-                                &completed_mutations,
-                                &mut top_errors,
+                                acc.executed_taint(),
+                                acc.completed_mutations(),
+                                &mut rollback_errors,
                             )
                             .await;
+                            acc.extend_top_errors(rollback_errors);
                         }
                         break 'wave_loop;
                     }
                     if ctx.pipeline.fail_fast {
-                        final_state = TaskStatus::Failed;
+                        acc.set_state(TaskStatus::Failed);
                         exec_cancel.cancel();
                         break 'wave_loop;
                     }
                 }
                 if canceled_in_wave {
-                    if ctx.pipeline.saga && !completed_mutations.is_empty() {
+                    if ctx.pipeline.saga && !acc.completed_mutations().is_empty() {
+                        let mut rollback_errors = Vec::new();
                         self.run_saga_rollback(
                             ctx,
                             &pipeline_idem_key,
                             &saga_id,
                             &effective_context_id,
-                            executed_taint,
-                            &completed_mutations,
-                            &mut top_errors,
+                            acc.executed_taint(),
+                            acc.completed_mutations(),
+                            &mut rollback_errors,
                         )
                         .await;
+                        acc.extend_top_errors(rollback_errors);
                     }
-                    final_state = TaskStatus::Canceled;
+                    acc.set_state(TaskStatus::Canceled);
                     break 'wave_loop;
                 }
             }
         }
 
         // Fill in any remaining unexecuted steps (after break due to failFast / INPUT_REQUIRED / cancel).
-        for step_id in &ordered_step_ids {
-            if !step_outcomes.contains_key(step_id) {
-                let st = if final_state == TaskStatus::Canceled {
-                    if let Some(step) = step_map.get(step_id.as_str()) {
-                        push_static_step_provenance(
-                            step,
-                            ctx,
-                            &mut step_provenance,
-                            Some(&mut step_runtime_records),
-                        );
-                    }
-                    PipelineStepStatus::Canceled
-                } else {
-                    PipelineStepStatus::Skipped
-                };
-                step_outcomes.insert(
-                    step_id.clone(),
-                    PipelineStepOutcome {
-                        id: step_id.clone(),
-                        status: st,
-                        data: None,
-                        errors: Vec::new(),
-                    },
-                );
-            }
-        }
-
-        // Determine final PipelineResult.state (`COMPLETED`, `FAILED`, `CANCELED`, `INPUT_REQUIRED`).
-        if final_state == TaskStatus::Completed {
-            let any_failed = step_outcomes
-                .values()
-                .any(|o| o.status == PipelineStepStatus::Failed);
-            let any_completed = step_outcomes
-                .values()
-                .any(|o| o.status == PipelineStepStatus::Completed);
-            if any_failed && (!any_completed || ctx.pipeline.fail_fast || ctx.pipeline.saga) {
-                final_state = TaskStatus::Failed;
-            }
-        }
-
-        let ordered_steps: Vec<PipelineStepOutcome> = ordered_step_ids
-            .iter()
-            .filter_map(|id| step_outcomes.get(id).cloned())
-            .collect();
-
-        let receipt_decision = match final_state {
-            TaskStatus::Completed if !partial => ReceiptDecision::Allow,
-            TaskStatus::Completed | TaskStatus::InputRequired => ReceiptDecision::PartialAllow,
-            _ => ReceiptDecision::Deny,
-        };
-
-        let step_order_idx: BTreeMap<&str, usize> = ordered_step_ids
-            .iter()
-            .enumerate()
-            .map(|(idx, id)| (id.as_str(), idx))
-            .collect();
-        step_provenance.sort_by_key(|p| {
-            step_order_idx
-                .get(p.step_id.as_str())
-                .copied()
-                .unwrap_or(usize::MAX)
+        acc.fill_remaining_steps(|step_id| {
+            step_map.get(step_id).map_or_else(
+                || (Vec::new(), Vec::new()),
+                |step| collect_static_step_fallback(step, ctx, true),
+            )
         });
 
         let per_key_fallback_used = per_key_fallback_flag.load(Ordering::Acquire);
-        let mut out = PipelineExecResult {
-            task_id: approval_task_id,
-            state: final_state,
-            steps: ordered_steps,
-            partial,
-            pending_approval,
-            receipt: None,
-            errors: top_errors,
-            actual_cost,
-            step_provenance,
-            step_runtime_records,
-            settled_step_ids,
-            suspended_step_id,
-            suspended_proof_key,
-            completed_leaf_outcomes,
-            completed_mutations,
-            pending_receipt_subject: None,
-            per_key_fallback_used,
-        };
+        let finished = acc.finish(per_key_fallback_used);
+        let mut out = finished.result;
+        let receipt_decision = finished.receipt_decision;
+        let receipt_taint = finished.receipt_taint;
 
-        let branches_vec: Vec<ReceiptBranchBinding> = touched_ops.into_values().collect();
         match compose_pipeline_receipt_with_template(
             ctx,
             &self.deps,
@@ -2114,8 +1745,8 @@ impl PipelineExecutor {
             PipelineReceiptInput {
                 decision: receipt_decision,
                 taint_summary: receipt_taint,
-                approval_proof: used_approval_proof,
-                touched_ops: branches_vec,
+                approval_proof: finished.used_approval_proof,
+                touched_ops: finished.touched_ops,
                 peer_receipts: peer_collector
                     .map(gap_ngc_sdk::peer::PeerReceiptCollector::drain)
                     .unwrap_or_default(),
@@ -2149,6 +1780,158 @@ impl PipelineExecutor {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn compute_executed_step_accounting(
+        &self,
+        ctx: &PipelineExecContext,
+        step: &PipelineStepPlan,
+        step_map: &BTreeMap<String, &PipelineStepPlan>,
+        acc: &ResponseAccumulator,
+        effective_context_id: &str,
+        touched_ops: Vec<ReceiptBranchBinding>,
+        executed_ops: &[ReceiptBranchBinding],
+        active_step_vars: &[serde_json::Map<String, serde_json::Value>],
+        actual_cost: u64,
+        completed_mutations: Vec<CompletedMutationRecord>,
+        used_approval_proof: Option<ApprovalProof>,
+        fallback_mode: FallbackProvenanceMode,
+    ) -> StepExecutionAccounting {
+        let (fallback_provenance, fallback_runtime_bindings) = if touched_ops.is_empty() {
+            match fallback_mode {
+                FallbackProvenanceMode::None => (Vec::new(), Vec::new()),
+                FallbackProvenanceMode::ProvenanceOnly => {
+                    collect_static_step_fallback(step, ctx, false)
+                }
+            }
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        let mut executed_taint = TaintSummary::default();
+        let mut receipt_taint = TaintSummary::default();
+        let mut risk_metadata = Vec::new();
+        let mut has_mutation_op = false;
+
+        if !executed_ops.is_empty() && !active_step_vars.is_empty() {
+            let s_bound = BTreeSet::new();
+            let binding_trust_floor = executed_ops.iter().fold(TrustTier::T0, |acc_t, b| {
+                let t = match b.trust_tier.as_str() {
+                    "T2" => TrustTier::T2,
+                    "T1" => TrustTier::T1,
+                    _ => TrustTier::T0,
+                };
+                max_trust(acc_t, t)
+            });
+            for s_vars in active_step_vars {
+                let leaf_trust = executed_bindings_active_trust_tier(
+                    &ctx.snapshot,
+                    &step.node,
+                    s_vars,
+                    &s_bound,
+                    executed_ops,
+                );
+                let step_trust = max_trust(leaf_trust, binding_trust_floor);
+                let sensitive = executed_bindings_has_sensitive_field(
+                    &ctx.snapshot,
+                    &step.node,
+                    s_vars,
+                    &s_bound,
+                    executed_ops,
+                ) || (has_any_active_leaf(&step.node, s_vars, &s_bound)
+                    && !node_has_any_schema_root_field(
+                        &ctx.snapshot,
+                        &step.node,
+                        s_vars,
+                        &s_bound,
+                    )
+                    && ActionRiskContribution::is_sensitive_classification(&step.classification));
+                let side_effect = executed_bindings_strongest_mutate_side_effect(
+                    &ctx.snapshot,
+                    step,
+                    s_vars,
+                    &s_bound,
+                    executed_ops,
+                );
+                let base_risk = build_active_step_risk_input_with_runtime(
+                    &ctx.snapshot,
+                    step,
+                    step_map,
+                    &ctx.variables,
+                    Some(s_vars),
+                    Some(acc.step_outcomes()),
+                    Some(acc.step_runtime_records()),
+                );
+                let risk_input = PipelineStepRiskInput {
+                    step_trust,
+                    step_classification: if sensitive {
+                        "confidential".to_owned()
+                    } else {
+                        "normal".to_owned()
+                    },
+                    side_effect,
+                    has_dataflow_binding: base_risk.has_dataflow_binding,
+                    ancestor_metadata: base_risk.ancestor_metadata,
+                };
+                let ancestor_has_t2 = risk_input
+                    .ancestor_metadata
+                    .iter()
+                    .any(|(t, _)| *t == TrustTier::T2);
+                let ancestor_bound_t1 = !matches!(risk_input.side_effect, SideEffectLevel::None)
+                    && risk_input.has_dataflow_binding
+                    && risk_input
+                        .ancestor_metadata
+                        .iter()
+                        .any(|(t, _)| *t == TrustTier::T1);
+                if risk_input.step_trust == TrustTier::T2 || ancestor_has_t2 || ancestor_bound_t1 {
+                    executed_taint.untrusted_input = true;
+                    receipt_taint.untrusted_input = true;
+                } else if risk_input.step_trust == TrustTier::T1 {
+                    receipt_taint.untrusted_input = true;
+                }
+                if sensitive {
+                    executed_taint.sensitive_access = true;
+                    receipt_taint.sensitive_access = true;
+                }
+                if !matches!(risk_input.side_effect, SideEffectLevel::None) {
+                    executed_taint.side_effect = true;
+                    receipt_taint.side_effect = true;
+                    has_mutation_op = true;
+                }
+                risk_metadata.push((
+                    risk_input.step_trust,
+                    risk_input.step_classification.clone(),
+                ));
+                if let Some(ref tracker) = self.deps.session_risk {
+                    let _ = tracker.evaluate_pipeline_step(
+                        &ctx.principal,
+                        effective_context_id,
+                        &risk_input,
+                        true,
+                    );
+                }
+            }
+        }
+
+        if !completed_mutations.is_empty() {
+            executed_taint.side_effect = true;
+            receipt_taint.side_effect = true;
+            has_mutation_op = true;
+        }
+
+        StepExecutionAccounting {
+            touched_ops,
+            fallback_provenance,
+            fallback_runtime_bindings,
+            executed_taint,
+            receipt_taint,
+            risk_metadata,
+            has_mutation_op,
+            actual_cost,
+            completed_mutations,
+            used_approval_proof,
+        }
+    }
+
     fn aborted_result_with_ops(
         &self,
         ctx: &PipelineExecContext,
@@ -2158,50 +1941,29 @@ impl PipelineExecutor {
         taint_summary: TaintSummary,
         touched_ops: Vec<ReceiptBranchBinding>,
     ) -> PipelineExecResult {
-        let step_status = if state == TaskStatus::Canceled {
-            PipelineStepStatus::Canceled
-        } else {
-            PipelineStepStatus::Skipped
-        };
-        let mut steps = Vec::new();
+        let mut ordered_step_ids = Vec::new();
         for wave in &ctx.pipeline.waves {
             for step in &wave.steps {
-                steps.push(PipelineStepOutcome {
-                    id: step.step_id.clone(),
-                    status: step_status,
-                    data: None,
-                    errors: Vec::new(),
-                });
+                ordered_step_ids.push(step.step_id.clone());
             }
         }
-        let mut out = PipelineExecResult {
-            task_id: None,
-            state,
-            steps,
-            partial: false,
-            pending_approval: None,
-            receipt: None,
-            errors,
-            actual_cost: 0,
-            step_provenance: Vec::new(),
-            step_runtime_records: BTreeMap::new(),
-            settled_step_ids: BTreeSet::new(),
-            suspended_step_id: None,
-            suspended_proof_key: None,
-            completed_leaf_outcomes: BTreeMap::new(),
-            completed_mutations: Vec::new(),
-            pending_receipt_subject: None,
-            per_key_fallback_used: false,
-        };
+        let mut acc =
+            ResponseAccumulator::new(ordered_step_ids, ctx.pipeline.fail_fast, ctx.pipeline.saga);
+        acc.set_state(state);
+        acc.extend_top_errors(errors);
+        acc.fill_remaining_steps(|_| (Vec::new(), Vec::new()));
+        acc.seed_receipt_metadata(taint_summary, touched_ops);
+        let finished = acc.finish(false);
+        let mut out = finished.result;
         match compose_pipeline_receipt_with_template(
             ctx,
             &self.deps,
             &out,
             PipelineReceiptInput {
                 decision,
-                taint_summary,
-                approval_proof: None,
-                touched_ops,
+                taint_summary: finished.receipt_taint,
+                approval_proof: finished.used_approval_proof,
+                touched_ops: finished.touched_ops,
                 peer_receipts: Vec::new(),
                 per_key_fallback_used: false,
             },
@@ -3780,7 +3542,6 @@ impl PipelineExecutor {
                 approval_deferred: false,
                 used_approval_proof: None,
                 skipped: true,
-                partial: false,
                 touched_ops: Vec::new(),
                 completed_leaf_outcomes: BTreeMap::new(),
                 active_step_vars: Vec::new(),
@@ -3801,12 +3562,26 @@ impl PipelineExecutor {
                         step.step_id.clone(),
                     )
                     .await;
-                if let StepRunOutcome::Executed(ref mut ok) = res {
-                    ok.active_step_vars = if ok.touched_ops.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![step_vars]
-                    };
+                match &mut res {
+                    StepRunOutcome::Executed(ok) => {
+                        if ok.active_step_vars.is_empty() && !ok.touched_ops.is_empty() {
+                            ok.active_step_vars = vec![step_vars];
+                        }
+                    }
+                    StepRunOutcome::Failed {
+                        executed_ops,
+                        active_step_vars,
+                        ..
+                    }
+                    | StepRunOutcome::Canceled {
+                        executed_ops,
+                        active_step_vars,
+                        ..
+                    } => {
+                        if active_step_vars.is_empty() && !executed_ops.is_empty() {
+                            *active_step_vars = vec![step_vars];
+                        }
+                    }
                 }
                 res
             }
@@ -3815,15 +3590,13 @@ impl PipelineExecutor {
                 item_vars,
             } => {
                 let PlanNode::BatchBind(ref batch_bind) = step.node else {
-                    return StepRunOutcome::Failed {
-                        errors: vec![GraphqlError::new(
+                    return StepRunOutcome::failed_pre_call(
+                        vec![GraphqlError::new(
                             ErrorCode::Internal,
                             "Batch bound input without BatchBind node",
                         )],
-                        actual_cost: 0,
-                        touched_ops: collect_step_static_touched_ops(step, ctx),
-                        completed_mutations: Vec::new(),
-                    };
+                        collect_step_static_touched_ops(step, ctx),
+                    );
                 };
                 let inner_node = match batch_bind.child.as_ref() {
                     PlanNode::DataflowBind(d) => d.child.as_ref(),
@@ -3874,10 +3647,13 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: prior.used_approval_proof.clone(),
                     skipped: false,
-                    partial: prior.partial,
                     touched_ops: prior.touched_ops.clone(),
                     completed_leaf_outcomes: BTreeMap::new(),
-                    active_step_vars: Vec::new(),
+                    active_step_vars: if prior.touched_ops.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![step_vars.clone()]
+                    },
                 }));
             }
             match node {
@@ -3993,8 +3769,11 @@ impl PipelineExecutor {
                                         "step sequence cancelled",
                                     )],
                                     actual_cost: 0,
-                                    touched_ops: collect_step_static_touched_ops(step, ctx),
+                                    touched_ops: Vec::new(),
+                                    executed_ops: Vec::new(),
                                     completed_mutations: Vec::new(),
+                                    used_approval_proof: None,
+                                    active_step_vars: Vec::new(),
                                 },
                             ));
                             break;
@@ -4073,15 +3852,15 @@ impl PipelineExecutor {
                     )
                     .await
                 }
-                PlanNode::Join(_) | PlanNode::DataflowPipeline(_) => StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::new(
-                        ErrorCode::UnsupportedFeature,
-                        "unsupported nested plan node inside pipeline step",
-                    )],
-                    actual_cost: 0,
-                    touched_ops: collect_step_static_touched_ops(step, ctx),
-                    completed_mutations: Vec::new(),
-                },
+                PlanNode::Join(_) | PlanNode::DataflowPipeline(_) => {
+                    StepRunOutcome::failed_pre_call(
+                        vec![GraphqlError::new(
+                            ErrorCode::UnsupportedFeature,
+                            "unsupported nested plan node inside pipeline step",
+                        )],
+                        collect_step_static_touched_ops(step, ctx),
+                    )
+                }
             }
         })
     }
@@ -4117,19 +3896,13 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
                     touched_ops: Vec::new(),
                     completed_leaf_outcomes: BTreeMap::new(),
                     active_step_vars: Vec::new(),
                 }));
             }
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: fetch_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], fetch_touched);
             }
         }
 
@@ -4146,26 +3919,19 @@ impl PipelineExecutor {
                 authz_ctx,
                 &mut runtime_poly_rules,
             ) {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: fetch_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], fetch_touched);
             }
         }
 
         let Some(field_def) = lookup_root_query_field(&ctx.snapshot.schema, &fetch.operation)
         else {
-            return StepRunOutcome::Failed {
-                errors: vec![GraphqlError::new(
+            return StepRunOutcome::failed_pre_call(
+                vec![GraphqlError::new(
                     ErrorCode::UnknownField,
                     format!("unknown root field `Query.{}`", fetch.operation),
                 )],
-                actual_cost: 0,
-                touched_ops: fetch_touched,
-                completed_mutations: Vec::new(),
-            };
+                fetch_touched,
+            );
         };
 
         let effective_fetch = effective_fetch_with_unpacked_vars(fetch, step_vars);
@@ -4181,12 +3947,7 @@ impl PipelineExecutor {
         }) {
             Ok(a) => a,
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: fetch_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], fetch_touched);
             }
         };
 
@@ -4205,12 +3966,7 @@ impl PipelineExecutor {
             ) {
                 Ok(triple) => triple,
                 Err(err) => {
-                    return StepRunOutcome::Failed {
-                        errors: vec![err],
-                        actual_cost: 0,
-                        touched_ops: fetch_touched,
-                        completed_mutations: Vec::new(),
-                    };
+                    return StepRunOutcome::failed_pre_call(vec![err], fetch_touched);
                 }
             };
 
@@ -4288,15 +4044,16 @@ impl PipelineExecutor {
                         errors: vec![GraphqlError::from(gap_err)],
                         actual_cost: 0,
                         touched_ops: fetch_touched,
+                        executed_ops: Vec::new(),
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: Vec::new(),
                     };
                 }
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::from(gap_err)],
-                    actual_cost: 0,
-                    touched_ops: fetch_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::from(gap_err)],
+                    fetch_touched,
+                );
             }
             Err(BranchQueryError::Connector(ngc_err)) => {
                 let mapped = remap_branch_timeout_if_request_deadline(
@@ -4314,15 +4071,21 @@ impl PipelineExecutor {
                     return StepRunOutcome::Canceled {
                         errors: vec![mapped],
                         actual_cost: base_weight,
-                        touched_ops: fetch_touched,
+                        touched_ops: fetch_touched.clone(),
+                        executed_ops: fetch_touched,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: vec![step_vars.clone()],
                     };
                 }
                 return StepRunOutcome::Failed {
                     errors: vec![mapped],
                     actual_cost: base_weight,
-                    touched_ops: fetch_touched,
+                    touched_ops: fetch_touched.clone(),
+                    executed_ops: fetch_touched,
                     completed_mutations: Vec::new(),
+                    used_approval_proof: None,
+                    active_step_vars: vec![step_vars.clone()],
                 };
             }
         };
@@ -4387,13 +4150,15 @@ impl PipelineExecutor {
                     StepRunOutcome::Failed {
                         errors,
                         actual_cost: base_weight.saturating_add(rows_observed),
-                        touched_ops: leaf_touched,
+                        touched_ops: leaf_touched.clone(),
+                        executed_ops: leaf_touched,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: vec![step_vars.clone()],
                     }
                 } else {
                     StepRunOutcome::Executed(Box::new(StepRunSuccess {
                         data: Some(serde_json::Value::Object(obj)),
-                        partial: !errors.is_empty(),
                         errors,
                         actual_cost: base_weight.saturating_add(rows_observed),
                         completed_mutations: Vec::new(),
@@ -4403,7 +4168,7 @@ impl PipelineExecutor {
                         skipped: false,
                         touched_ops: leaf_touched,
                         completed_leaf_outcomes: BTreeMap::new(),
-                        active_step_vars: Vec::new(),
+                        active_step_vars: vec![step_vars.clone()],
                     }))
                 }
             }
@@ -4427,15 +4192,21 @@ impl PipelineExecutor {
                     StepRunOutcome::Canceled {
                         errors,
                         actual_cost: base_weight.saturating_add(rows_observed),
-                        touched_ops: leaf_touched,
+                        touched_ops: leaf_touched.clone(),
+                        executed_ops: leaf_touched,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: vec![step_vars.clone()],
                     }
                 } else {
                     StepRunOutcome::Failed {
                         errors,
                         actual_cost: base_weight.saturating_add(rows_observed),
-                        touched_ops: leaf_touched,
+                        touched_ops: leaf_touched.clone(),
+                        executed_ops: leaf_touched,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: vec![step_vars.clone()],
                     }
                 }
             }
@@ -4445,8 +4216,11 @@ impl PipelineExecutor {
             } => StepRunOutcome::Failed {
                 errors: vec![error],
                 actual_cost: base_weight.saturating_add(rows_observed),
-                touched_ops: leaf_touched,
+                touched_ops: leaf_touched.clone(),
+                executed_ops: leaf_touched,
                 completed_mutations: Vec::new(),
+                used_approval_proof: None,
+                active_step_vars: vec![step_vars.clone()],
             },
         }
     }
@@ -4470,26 +4244,22 @@ impl PipelineExecutor {
         let fetch = match inner_node {
             PlanNode::Fetch(f) => f,
             PlanNode::Traverse(_) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::new(
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::new(
                         ErrorCode::JoinNotBatchable,
                         "FOREACH_ITEM targeting gap.traverse is not batchable",
                     )],
-                    actual_cost: 0,
-                    touched_ops: collect_step_static_touched_ops(step, ctx),
-                    completed_mutations: Vec::new(),
-                };
+                    collect_step_static_touched_ops(step, ctx),
+                );
             }
             _ => {
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::new(
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::new(
                         ErrorCode::UnsupportedFeature,
                         "FOREACH_ITEM step requires a single Fetch target",
                     )],
-                    actual_cost: 0,
-                    touched_ops: collect_step_static_touched_ops(step, ctx),
-                    completed_mutations: Vec::new(),
-                };
+                    collect_step_static_touched_ops(step, ctx),
+                );
             }
         };
 
@@ -4503,15 +4273,13 @@ impl PipelineExecutor {
 
         let Some(field_def) = lookup_root_query_field(&ctx.snapshot.schema, &fetch.operation)
         else {
-            return StepRunOutcome::Failed {
-                errors: vec![GraphqlError::new(
+            return StepRunOutcome::failed_pre_call(
+                vec![GraphqlError::new(
                     ErrorCode::UnknownField,
                     format!("unknown root field `Query.{}`", fetch.operation),
                 )],
-                actual_cost: 0,
-                touched_ops: single_batch_touched,
-                completed_mutations: Vec::new(),
-            };
+                single_batch_touched,
+            );
         };
 
         let branch_supports_foreach = ctx
@@ -4520,18 +4288,16 @@ impl PipelineExecutor {
             .get(&fetch.branch_uid)
             .is_none_or(|b| b.capabilities.foreach_batch);
         if (max_batch_size == 0 || !branch_supports_foreach) && !ctx.allow_per_key_fallback {
-            return StepRunOutcome::Failed {
-                errors: vec![GraphqlError::new(
+            return StepRunOutcome::failed_pre_call(
+                vec![GraphqlError::new(
                     ErrorCode::JoinNotBatchable,
                     format!(
                         "branch `{}` does not support foreach batching",
                         fetch.branch
                     ),
                 )],
-                actual_cost: 0,
-                touched_ops: single_batch_touched,
-                completed_mutations: Vec::new(),
-            };
+                single_batch_touched,
+            );
         }
 
         let fallback_mode =
@@ -4539,8 +4305,8 @@ impl PipelineExecutor {
         if fallback_mode {
             let fallback_cap = ctx.max_pipeline_fanout.min(16);
             if item_vars.len() > fallback_cap {
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::new(
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::new(
                         ErrorCode::JoinLimitExceeded,
                         format!(
                             "FOREACH_ITEM per-key fallback unique batch size {} exceeds cap {}",
@@ -4548,10 +4314,8 @@ impl PipelineExecutor {
                             fallback_cap
                         ),
                     )],
-                    actual_cost: 0,
-                    touched_ops: single_batch_touched,
-                    completed_mutations: Vec::new(),
-                };
+                    single_batch_touched,
+                );
             }
         }
 
@@ -4573,12 +4337,7 @@ impl PipelineExecutor {
         ) {
             Ok(a) => a,
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: single_batch_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], single_batch_touched);
             }
         };
         let mut per_item_bound_args: Vec<(
@@ -4603,12 +4362,7 @@ impl PipelineExecutor {
             }) {
                 Ok(a) => a,
                 Err(err) => {
-                    return StepRunOutcome::Failed {
-                        errors: vec![err],
-                        actual_cost: 0,
-                        touched_ops: single_batch_touched,
-                        completed_mutations: Vec::new(),
-                    };
+                    return StepRunOutcome::failed_pre_call(vec![err], single_batch_touched);
                 }
             };
             per_item_bound_args.push((merged_vars, bound));
@@ -4628,12 +4382,7 @@ impl PipelineExecutor {
                     results_array[global_idx] = serde_json::Value::Object(serde_json::Map::new());
                 }
                 Err(err) => {
-                    return StepRunOutcome::Failed {
-                        errors: vec![err],
-                        actual_cost: 0,
-                        touched_ops: single_batch_touched,
-                        completed_mutations: Vec::new(),
-                    };
+                    return StepRunOutcome::failed_pre_call(vec![err], single_batch_touched);
                 }
             }
         }
@@ -4647,7 +4396,6 @@ impl PipelineExecutor {
                 approval_deferred: false,
                 used_approval_proof: None,
                 skipped: false,
-                partial: false,
                 touched_ops: Vec::new(),
                 completed_leaf_outcomes: BTreeMap::new(),
                 active_step_vars: Vec::new(),
@@ -4667,12 +4415,7 @@ impl PipelineExecutor {
                     authz_ctx,
                     &mut runtime_poly_rules,
                 ) {
-                    return StepRunOutcome::Failed {
-                        errors: vec![err],
-                        actual_cost: 0,
-                        touched_ops: single_batch_touched,
-                        completed_mutations: Vec::new(),
-                    };
+                    return StepRunOutcome::failed_pre_call(vec![err], single_batch_touched);
                 }
             }
         }
@@ -4705,13 +4448,18 @@ impl PipelineExecutor {
 
         let mut step_errors: Vec<GraphqlError> = Vec::new();
         let mut actual_cost: u64 = 0;
-        let mut any_partial = false;
+        let mut dispatched_step_vars: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
 
         for chunk in included_items.chunks(chunk_size) {
             let chunk_vars: Vec<&serde_json::Map<String, serde_json::Value>> =
                 chunk.iter().map(|(_, mv, _)| mv).collect();
             let proto_selection = build_proto_selection_for_batch(&fetch.selection, &chunk_vars);
             if cancel.is_cancelled() {
+                let executed_ops = if dispatched_step_vars.is_empty() {
+                    Vec::new()
+                } else {
+                    batch_touched_ops.clone()
+                };
                 return StepRunOutcome::Canceled {
                     errors: vec![GraphqlError::new(
                         ErrorCode::Cancelled,
@@ -4719,7 +4467,10 @@ impl PipelineExecutor {
                     )],
                     actual_cost,
                     touched_ops: batch_touched_ops,
+                    executed_ops,
                     completed_mutations: Vec::new(),
+                    used_approval_proof: None,
+                    active_step_vars: dispatched_step_vars,
                 };
             }
             let (call_deadline, deadline_unix_ms, request_deadline_bound) =
@@ -4732,11 +4483,19 @@ impl PipelineExecutor {
                 ) {
                     Ok(triple) => triple,
                     Err(err) => {
+                        let executed_ops = if dispatched_step_vars.is_empty() {
+                            Vec::new()
+                        } else {
+                            batch_touched_ops.clone()
+                        };
                         return StepRunOutcome::Failed {
                             errors: vec![err],
                             actual_cost,
                             touched_ops: batch_touched_ops,
+                            executed_ops,
                             completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
                         };
                     }
                 };
@@ -4807,24 +4566,39 @@ impl PipelineExecutor {
                 .open_query(&fetch.branch_uid, query_req, call_scope)
                 .await
             {
-                Ok(s) => s,
+                Ok(s) => {
+                    dispatched_step_vars.extend(chunk.iter().map(|(_, mv, _)| mv.clone()));
+                    s
+                }
                 Err(BranchQueryError::Registry(gap_err)) => {
+                    let executed_ops = if dispatched_step_vars.is_empty() {
+                        Vec::new()
+                    } else {
+                        batch_touched_ops.clone()
+                    };
                     if gap_err.code() == ErrorCode::Cancelled {
                         return StepRunOutcome::Canceled {
                             errors: vec![GraphqlError::from(gap_err)],
                             actual_cost,
                             touched_ops: batch_touched_ops,
+                            executed_ops,
                             completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
                         };
                     }
                     return StepRunOutcome::Failed {
                         errors: vec![GraphqlError::from(gap_err)],
                         actual_cost,
                         touched_ops: batch_touched_ops,
+                        executed_ops,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: dispatched_step_vars,
                     };
                 }
                 Err(BranchQueryError::Connector(ngc_err)) => {
+                    dispatched_step_vars.extend(chunk.iter().map(|(_, mv, _)| mv.clone()));
                     let mapped = remap_branch_timeout_if_request_deadline(
                         map_ngc_error(
                             &ngc_err,
@@ -4840,15 +4614,21 @@ impl PipelineExecutor {
                         return StepRunOutcome::Canceled {
                             errors: vec![mapped],
                             actual_cost: actual_cost.saturating_add(base_weight),
-                            touched_ops: batch_touched_ops,
+                            touched_ops: batch_touched_ops.clone(),
+                            executed_ops: batch_touched_ops,
                             completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
                         };
                     }
                     return StepRunOutcome::Failed {
                         errors: vec![mapped],
                         actual_cost: actual_cost.saturating_add(base_weight),
-                        touched_ops: batch_touched_ops,
+                        touched_ops: batch_touched_ops.clone(),
+                        executed_ops: batch_touched_ops,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: dispatched_step_vars,
                     };
                 }
             };
@@ -4927,15 +4707,21 @@ impl PipelineExecutor {
                     return StepRunOutcome::Canceled {
                         errors: vec![err],
                         actual_cost: actual_cost.saturating_add(base_weight),
-                        touched_ops: batch_touched_ops,
+                        touched_ops: batch_touched_ops.clone(),
+                        executed_ops: batch_touched_ops,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: dispatched_step_vars,
                     };
                 }
                 return StepRunOutcome::Failed {
                     errors: vec![err],
                     actual_cost: actual_cost.saturating_add(base_weight),
-                    touched_ops: batch_touched_ops,
+                    touched_ops: batch_touched_ops.clone(),
+                    executed_ops: batch_touched_ops,
                     completed_mutations: Vec::new(),
+                    used_approval_proof: None,
+                    active_step_vars: dispatched_step_vars,
                 };
             }
 
@@ -4944,7 +4730,6 @@ impl PipelineExecutor {
             for (local_idx, (global_idx, merged_vars, _)) in chunk.iter().enumerate() {
                 let global_idx = *global_idx;
                 if let Some(err) = per_local_err[local_idx].take() {
-                    any_partial = true;
                     step_errors.push(err);
                     results_array[global_idx] = serde_json::Value::Null;
                     continue;
@@ -4996,7 +4781,6 @@ impl PipelineExecutor {
                             );
                         }
                         if !errors.is_empty() {
-                            any_partial = true;
                             step_errors.extend(errors);
                         }
                         let mut item_obj = serde_json::Map::new();
@@ -5008,7 +4792,6 @@ impl PipelineExecutor {
                         rows_observed,
                     } => {
                         actual_cost = actual_cost.saturating_add(rows_observed);
-                        any_partial = true;
                         step_errors.extend(errors);
                         results_array[global_idx] = serde_json::Value::Null;
                     }
@@ -5020,38 +4803,43 @@ impl PipelineExecutor {
                         return StepRunOutcome::Failed {
                             errors: vec![error],
                             actual_cost,
-                            touched_ops: batch_touched_ops,
+                            touched_ops: batch_touched_ops.clone(),
+                            executed_ops: batch_touched_ops,
                             completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
                         };
                     }
                 }
             }
         }
 
-        let all_null_data = results_array.iter().all(|item| match item {
-            serde_json::Value::Null => true,
-            serde_json::Value::Object(map) => map.values().all(serde_json::Value::is_null),
-            _ => false,
-        });
-        if !step_errors.is_empty() && all_null_data {
+        let results_val = serde_json::Value::Array(results_array);
+        if !step_errors.is_empty() && !crate::response::value_has_populated_data(&results_val) {
             if step_errors.iter().any(|e| e.code() == ErrorCode::Cancelled) {
                 return StepRunOutcome::Canceled {
                     errors: step_errors,
                     actual_cost,
-                    touched_ops: batch_touched_ops,
+                    touched_ops: batch_touched_ops.clone(),
+                    executed_ops: batch_touched_ops,
                     completed_mutations: Vec::new(),
+                    used_approval_proof: None,
+                    active_step_vars: dispatched_step_vars,
                 };
             }
             return StepRunOutcome::Failed {
                 errors: step_errors,
                 actual_cost,
-                touched_ops: batch_touched_ops,
+                touched_ops: batch_touched_ops.clone(),
+                executed_ops: batch_touched_ops,
                 completed_mutations: Vec::new(),
+                used_approval_proof: None,
+                active_step_vars: dispatched_step_vars,
             };
         }
 
         StepRunOutcome::Executed(Box::new(StepRunSuccess {
-            data: Some(serde_json::Value::Array(results_array)),
+            data: Some(results_val),
             errors: step_errors,
             actual_cost,
             completed_mutations: Vec::new(),
@@ -5059,7 +4847,6 @@ impl PipelineExecutor {
             approval_deferred: false,
             used_approval_proof: None,
             skipped: false,
-            partial: any_partial,
             touched_ops: batch_touched_ops,
             completed_leaf_outcomes: BTreeMap::new(),
             active_step_vars,
@@ -5086,32 +4873,24 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
                     touched_ops: Vec::new(),
                     completed_leaf_outcomes: BTreeMap::new(),
                     active_step_vars: Vec::new(),
                 }));
             }
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: traverse_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], traverse_touched);
             }
         }
 
         let Some(ref store) = self.deps.context_store else {
-            return StepRunOutcome::Failed {
-                errors: vec![GraphqlError::new(
+            return StepRunOutcome::failed_pre_call(
+                vec![GraphqlError::new(
                     ErrorCode::UnsupportedFeature,
                     "no ContextStore configured for pipeline gap.traverse step",
                 )],
-                actual_cost: 0,
-                touched_ops: traverse_touched,
-                completed_mutations: Vec::new(),
-            };
+                traverse_touched,
+            );
         };
 
         let mut vars_btree = std::collections::BTreeMap::new();
@@ -5125,12 +4904,10 @@ impl PipelineExecutor {
         ) {
             Ok(p) => p,
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::from(err)],
-                    actual_cost: 0,
-                    touched_ops: traverse_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::from(err)],
+                    traverse_touched,
+                );
             }
         };
 
@@ -5169,17 +4946,19 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
                     touched_ops: traverse_touched,
                     completed_leaf_outcomes: BTreeMap::new(),
-                    active_step_vars: Vec::new(),
+                    active_step_vars: vec![step_vars.clone()],
                 }))
             }
             Err(err) => StepRunOutcome::Failed {
                 errors: vec![GraphqlError::from(err)],
                 actual_cost: 0,
-                touched_ops: traverse_touched,
+                touched_ops: traverse_touched.clone(),
+                executed_ops: traverse_touched,
                 completed_mutations: Vec::new(),
+                used_approval_proof: None,
+                active_step_vars: vec![step_vars.clone()],
             },
         }
     }
@@ -5216,19 +4995,13 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
                     touched_ops: Vec::new(),
                     completed_leaf_outcomes: BTreeMap::new(),
                     active_step_vars: Vec::new(),
                 }));
             }
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: mutate_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], mutate_touched);
             }
         }
 
@@ -5245,26 +5018,19 @@ impl PipelineExecutor {
                 authz_ctx,
                 &mut runtime_poly_rules,
             ) {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: mutate_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], mutate_touched);
             }
         }
 
         let Some(field_def) = lookup_root_mutation_field(&ctx.snapshot.schema, &m_node.operation)
         else {
-            return StepRunOutcome::Failed {
-                errors: vec![GraphqlError::new(
+            return StepRunOutcome::failed_pre_call(
+                vec![GraphqlError::new(
                     ErrorCode::UnknownField,
                     format!("unknown root field `Mutation.{}`", m_node.operation),
                 )],
-                actual_cost: 0,
-                touched_ops: mutate_touched,
-                completed_mutations: Vec::new(),
-            };
+                mutate_touched,
+            );
         };
 
         let effective_mutate = effective_mutate_with_unpacked_vars(m_node, step_vars);
@@ -5280,12 +5046,7 @@ impl PipelineExecutor {
         }) {
             Ok(a) => a,
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: mutate_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], mutate_touched);
             }
         };
 
@@ -5323,12 +5084,7 @@ impl PipelineExecutor {
         ) {
             Ok(triple) => triple,
             Err(err) => {
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: 0,
-                    touched_ops: mutate_touched,
-                    completed_mutations: Vec::new(),
-                };
+                return StepRunOutcome::failed_pre_call(vec![err], mutate_touched);
             }
         };
         let deadline_ms = u64::try_from(
@@ -5407,26 +5163,22 @@ impl PipelineExecutor {
                     .iter()
                     .any(|d| d.id == grant.decided_by);
             if grant_four_eyes && grant_self_or_delegator {
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::new(
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::new(
                         ErrorCode::Forbidden,
                         "four-eyes policy prohibits self-approval",
                     )],
-                    actual_cost: 0,
-                    touched_ops: mutate_touched,
-                    completed_mutations: Vec::new(),
-                };
+                    mutate_touched,
+                );
             }
             let Some(ref gate) = self.deps.approval_gate else {
-                return StepRunOutcome::Failed {
-                    errors: vec![GraphqlError::new(
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::new(
                         ErrorCode::Internal,
                         "approval gate is not configured for bound step grant",
                     )],
-                    actual_cost: 0,
-                    touched_ops: mutate_touched,
-                    completed_mutations: Vec::new(),
-                };
+                    mutate_touched,
+                );
             };
             match gate.mint_bound_step_proof(
                 grant,
@@ -5440,12 +5192,10 @@ impl PipelineExecutor {
                     approval_proof = Some(minted);
                 }
                 Err(err) => {
-                    return StepRunOutcome::Failed {
-                        errors: vec![GraphqlError::from(err)],
-                        actual_cost: 0,
-                        touched_ops: mutate_touched,
-                        completed_mutations: Vec::new(),
-                    };
+                    return StepRunOutcome::failed_pre_call(
+                        vec![GraphqlError::from(err)],
+                        mutate_touched,
+                    );
                 }
             }
         }
@@ -5466,12 +5216,10 @@ impl PipelineExecutor {
             None => match gap_sec::authz::CompiledPolicySet::default_builtin() {
                 Ok(p) => Arc::new(p),
                 Err(err) => {
-                    return StepRunOutcome::Failed {
-                        errors: vec![GraphqlError::from(err)],
-                        actual_cost: 0,
-                        touched_ops: mutate_touched,
-                        completed_mutations: Vec::new(),
-                    };
+                    return StepRunOutcome::failed_pre_call(
+                        vec![GraphqlError::from(err)],
+                        mutate_touched,
+                    );
                 }
             },
         };
@@ -5528,9 +5276,11 @@ impl PipelineExecutor {
             cancel: cancel.child_token(),
         };
 
+        let target_invoked = Arc::new(AtomicBool::new(false));
         let target = RegistryMutationTarget {
             registry: &self.deps.registry,
             branch_uid: m_node.branch_uid,
+            invoked: Arc::clone(&target_invoked),
         };
 
         match mut_pipeline.execute(mut_req, &target).await {
@@ -5541,6 +5291,47 @@ impl PipelineExecutor {
                 approval_verified,
                 ..
             }) => {
+                let comp_records = if was_replayed {
+                    // Already-committed mutations replayed from IdempotencyStore must never be
+                    // added to this run's saga rollback list (`FLOW-011`, `RUN-072`).
+                    Vec::new()
+                } else if let Some(comp_info) = leaf_comp {
+                    let comp_op_name = comp_info
+                        .qualified_op
+                        .split_once('.')
+                        .map_or(comp_info.qualified_op.as_str(), |(_, n)| n);
+                    let comp_class = lookup_root_mutation_field(&ctx.snapshot.schema, comp_op_name)
+                        .map_or_else(
+                            || "normal".to_owned(),
+                            |fd| field_and_return_type_classification(&ctx.snapshot.schema, fd),
+                        );
+                    vec![CompletedMutationRecord {
+                        step_id: step.step_id.clone(),
+                        forward_idem_key: idem_key.to_owned(),
+                        operation: qualified_op,
+                        forward_side_effect: side_effect,
+                        resolved_args: args_json,
+                        compensate_operation: comp_info.qualified_op,
+                        comp_branch: comp_info.branch_slug,
+                        comp_branch_uid: comp_info.branch_uid,
+                        comp_trust_tier: comp_info.trust_tier,
+                        comp_status: comp_info.branch_status,
+                        comp_side_effect: comp_info.side_effect,
+                        comp_group: comp_info.group,
+                        comp_supports_idempotency: comp_info.supports_idempotency,
+                        compensation_token,
+                        classification: comp_class,
+                        risk_score: rec_risk_score,
+                        tainted_dataflow: rec_tainted_dataflow,
+                    }]
+                } else {
+                    Vec::new()
+                };
+                let verified_proof = if approval_verified {
+                    approval_proof
+                } else {
+                    None
+                };
                 let has_pii_scope = principal_has_pii_read(&ctx.principal, &ctx.delegators);
                 let mut leaf_errors: Vec<GraphqlError> = Vec::new();
                 let mut projected =
@@ -5581,14 +5372,11 @@ impl PipelineExecutor {
                                 return StepRunOutcome::Failed {
                                     errors: vec![err],
                                     actual_cost: 1,
-                                    touched_ops: vec![super::receipt::build_binding_for_op(
-                                        m_node.branch_uid,
-                                        m_node.branch.as_str(),
-                                        &m_node.operation,
-                                        step,
-                                        ctx,
-                                    )],
-                                    completed_mutations: Vec::new(),
+                                    touched_ops: mutate_touched.clone(),
+                                    executed_ops: mutate_touched,
+                                    completed_mutations: comp_records,
+                                    used_approval_proof: verified_proof,
+                                    active_step_vars: vec![step_vars.clone()],
                                 };
                             }
                         }
@@ -5596,65 +5384,18 @@ impl PipelineExecutor {
                 let _ = &mut projected;
                 let mut obj = serde_json::Map::new();
                 obj.insert(m_node.response_key.clone(), projected);
-                let comp_records = if was_replayed {
-                    // Already-committed mutations replayed from IdempotencyStore must never be
-                    // added to this run's saga rollback list (`FLOW-011`, `RUN-072`).
-                    Vec::new()
-                } else if let Some(comp_info) = leaf_comp {
-                    let comp_op_name = comp_info
-                        .qualified_op
-                        .split_once('.')
-                        .map_or(comp_info.qualified_op.as_str(), |(_, n)| n);
-                    let comp_class = lookup_root_mutation_field(&ctx.snapshot.schema, comp_op_name)
-                        .map_or_else(
-                            || "normal".to_owned(),
-                            |fd| field_and_return_type_classification(&ctx.snapshot.schema, fd),
-                        );
-                    vec![CompletedMutationRecord {
-                        step_id: step.step_id.clone(),
-                        forward_idem_key: idem_key.to_owned(),
-                        operation: qualified_op,
-                        forward_side_effect: side_effect,
-                        resolved_args: args_json,
-                        compensate_operation: comp_info.qualified_op,
-                        comp_branch: comp_info.branch_slug,
-                        comp_branch_uid: comp_info.branch_uid,
-                        comp_trust_tier: comp_info.trust_tier,
-                        comp_status: comp_info.branch_status,
-                        comp_side_effect: comp_info.side_effect,
-                        comp_group: comp_info.group,
-                        comp_supports_idempotency: comp_info.supports_idempotency,
-                        compensation_token,
-                        classification: comp_class,
-                        risk_score: rec_risk_score,
-                        tainted_dataflow: rec_tainted_dataflow,
-                    }]
-                } else {
-                    Vec::new()
-                };
                 StepRunOutcome::Executed(Box::new(StepRunSuccess {
                     data: Some(serde_json::Value::Object(obj)),
-                    partial: !leaf_errors.is_empty(),
                     errors: leaf_errors,
                     actual_cost: 1,
                     completed_mutations: comp_records,
                     approval_required: None,
                     approval_deferred: false,
-                    used_approval_proof: if approval_verified {
-                        approval_proof
-                    } else {
-                        None
-                    },
+                    used_approval_proof: verified_proof,
                     skipped: false,
-                    touched_ops: vec![super::receipt::build_binding_for_op(
-                        m_node.branch_uid,
-                        m_node.branch.as_str(),
-                        &m_node.operation,
-                        step,
-                        ctx,
-                    )],
+                    touched_ops: mutate_touched,
                     completed_leaf_outcomes: BTreeMap::new(),
-                    active_step_vars: Vec::new(),
+                    active_step_vars: vec![step_vars.clone()],
                 }))
             }
             Ok(MutationExecutionResult::DryRun { dry_run_report, .. }) => {
@@ -5669,16 +5410,9 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
-                    touched_ops: vec![super::receipt::build_binding_for_op(
-                        m_node.branch_uid,
-                        m_node.branch.as_str(),
-                        &m_node.operation,
-                        step,
-                        ctx,
-                    )],
+                    touched_ops: mutate_touched,
                     completed_leaf_outcomes: BTreeMap::new(),
-                    active_step_vars: Vec::new(),
+                    active_step_vars: vec![step_vars.clone()],
                 }))
             }
             Ok(MutationExecutionResult::ApprovalRequired { pending }) => {
@@ -5707,7 +5441,6 @@ impl PipelineExecutor {
                     approval_deferred: false,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
                     touched_ops: Vec::new(),
                     completed_leaf_outcomes: BTreeMap::new(),
                     active_step_vars: Vec::new(),
@@ -5723,19 +5456,32 @@ impl PipelineExecutor {
                     approval_deferred: true,
                     used_approval_proof: None,
                     skipped: false,
-                    partial: false,
                     touched_ops: Vec::new(),
                     completed_leaf_outcomes: BTreeMap::new(),
                     active_step_vars: Vec::new(),
                 }))
             }
             Err(err) => {
+                let was_invoked = target_invoked.load(Ordering::Acquire);
+                let executed_ops = if was_invoked {
+                    mutate_touched.clone()
+                } else {
+                    Vec::new()
+                };
+                let active_step_vars = if was_invoked {
+                    vec![step_vars.clone()]
+                } else {
+                    Vec::new()
+                };
                 if err.code() == ErrorCode::Cancelled {
                     StepRunOutcome::Canceled {
                         errors: vec![GraphqlError::from(err)],
                         actual_cost: 0,
                         touched_ops: mutate_touched,
+                        executed_ops,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars,
                     }
                 } else {
                     let mapped = remap_branch_timeout_if_request_deadline(
@@ -5749,7 +5495,10 @@ impl PipelineExecutor {
                         errors: vec![mapped],
                         actual_cost: 0,
                         touched_ops: mutate_touched,
+                        executed_ops,
                         completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars,
                     }
                 }
             }
@@ -5911,6 +5660,7 @@ impl PipelineExecutor {
             let target = RegistryMutationTarget {
                 registry: &self.deps.registry,
                 branch_uid: rec.comp_branch_uid,
+                invoked: Arc::new(AtomicBool::new(false)),
             };
 
             let comp_failure_msg = match mut_pipeline.execute(comp_req, &target).await {
@@ -6912,23 +6662,6 @@ fn principal_to_store_caller(principal: &Principal) -> gap_store::Caller {
     caller
 }
 
-fn push_unique_mutation(out: &mut Vec<CompletedMutationRecord>, rec: CompletedMutationRecord) {
-    if !out.iter().any(|existing| {
-        existing.step_id == rec.step_id && existing.forward_idem_key == rec.forward_idem_key
-    }) {
-        out.push(rec);
-    }
-}
-
-fn extend_unique_mutations(
-    out: &mut Vec<CompletedMutationRecord>,
-    records: Vec<CompletedMutationRecord>,
-) {
-    for rec in records {
-        push_unique_mutation(out, rec);
-    }
-}
-
 fn combine_multi_leaf_outcomes(
     outcomes: Vec<(String, StepRunOutcome)>,
     _sequential: bool,
@@ -6943,8 +6676,8 @@ fn combine_multi_leaf_outcomes(
     let mut approval_required = None;
     let mut approval_deferred = false;
     let mut used_approval_proof = None;
-    let mut partial = false;
     let mut touched_ops = Vec::new();
+    let mut executed_ops = Vec::new();
     let mut active_step_vars = Vec::new();
     let mut had_failed = false;
     let mut had_canceled = false;
@@ -6956,25 +6689,41 @@ fn combine_multi_leaf_outcomes(
                 errors: e,
                 actual_cost: c,
                 touched_ops: t,
+                executed_ops: ex,
                 completed_mutations: m,
+                used_approval_proof: p,
+                active_step_vars: av,
             } => {
                 had_canceled = true;
                 errors.extend(e);
                 actual_cost = actual_cost.saturating_add(c);
                 touched_ops.extend(t);
+                executed_ops.extend(ex);
                 completed_mutations.extend(m);
+                if p.is_some() && used_approval_proof.is_none() {
+                    used_approval_proof = p;
+                }
+                active_step_vars.extend(av);
             }
             StepRunOutcome::Failed {
                 errors: e,
                 actual_cost: c,
                 touched_ops: t,
+                executed_ops: ex,
                 completed_mutations: m,
+                used_approval_proof: p,
+                active_step_vars: av,
             } => {
                 had_failed = true;
                 errors.extend(e);
                 actual_cost = actual_cost.saturating_add(c);
                 touched_ops.extend(t);
+                executed_ops.extend(ex);
                 completed_mutations.extend(m);
+                if p.is_some() && used_approval_proof.is_none() {
+                    used_approval_proof = p;
+                }
+                active_step_vars.extend(av);
             }
             StepRunOutcome::Executed(boxed_ok) => {
                 let ok = *boxed_ok;
@@ -6982,12 +6731,10 @@ fn combine_multi_leaf_outcomes(
                 errors.extend(ok.errors.iter().cloned());
                 completed_mutations.extend(ok.completed_mutations.iter().cloned());
                 let leaf_touched = ok.touched_ops.clone();
-                touched_ops.extend(ok.touched_ops);
+                touched_ops.extend(ok.touched_ops.iter().cloned());
+                executed_ops.extend(ok.touched_ops);
                 active_step_vars.extend(ok.active_step_vars);
                 completed_leaf_outcomes.extend(ok.completed_leaf_outcomes);
-                if ok.partial {
-                    partial = true;
-                }
                 if ok.used_approval_proof.is_some() && used_approval_proof.is_none() {
                     used_approval_proof = ok.used_approval_proof.clone();
                 }
@@ -7008,7 +6755,6 @@ fn combine_multi_leaf_outcomes(
                             actual_cost: ok.actual_cost,
                             completed_mutations: ok.completed_mutations,
                             used_approval_proof: ok.used_approval_proof,
-                            partial: ok.partial,
                             touched_ops: leaf_touched,
                         },
                     );
@@ -7044,7 +6790,10 @@ fn combine_multi_leaf_outcomes(
             errors,
             actual_cost,
             touched_ops,
+            executed_ops,
             completed_mutations,
+            used_approval_proof,
+            active_step_vars,
         };
     }
     if had_canceled {
@@ -7069,7 +6818,10 @@ fn combine_multi_leaf_outcomes(
             errors,
             actual_cost,
             touched_ops,
+            executed_ops,
             completed_mutations,
+            used_approval_proof,
+            active_step_vars,
         };
     }
 
@@ -7087,7 +6839,6 @@ fn combine_multi_leaf_outcomes(
         approval_deferred,
         used_approval_proof,
         skipped: false,
-        partial,
         touched_ops,
         completed_leaf_outcomes: if is_paused {
             completed_leaf_outcomes
@@ -7381,119 +7132,6 @@ fn executed_bindings_strongest_mutate_side_effect(
         }
     }
     strongest
-}
-
-#[allow(clippy::too_many_arguments)]
-fn commit_paused_step_executed_siblings(
-    snapshot: &Snapshot,
-    step: &PipelineStepPlan,
-    step_map: &BTreeMap<String, &PipelineStepPlan>,
-    outer_variables: &serde_json::Map<String, serde_json::Value>,
-    step_outcomes: &BTreeMap<String, PipelineStepOutcome>,
-    step_runtime_records: &BTreeMap<String, super::PipelineStepRuntimeRecord>,
-    active_step_vars: &[serde_json::Map<String, serde_json::Value>],
-    session_risk: Option<&gap_sec::session_risk::SessionRiskTracker>,
-    principal: &Principal,
-    effective_context_id: &str,
-    executed_taint: &mut TaintSummary,
-    receipt_taint: &mut TaintSummary,
-    step_rt: &mut super::PipelineStepRuntimeRecord,
-) {
-    if step_rt.bindings.is_empty() || active_step_vars.is_empty() {
-        return;
-    }
-    let s_bound = BTreeSet::new();
-    let binding_trust_floor = step_rt.bindings.iter().fold(TrustTier::T0, |acc, b| {
-        let t = match b.trust_tier.as_str() {
-            "T2" => TrustTier::T2,
-            "T1" => TrustTier::T1,
-            _ => TrustTier::T0,
-        };
-        max_trust(acc, t)
-    });
-    for s_vars in active_step_vars {
-        let leaf_trust = executed_bindings_active_trust_tier(
-            snapshot,
-            &step.node,
-            s_vars,
-            &s_bound,
-            &step_rt.bindings,
-        );
-        let step_trust = max_trust(leaf_trust, binding_trust_floor);
-        let sensitive = executed_bindings_has_sensitive_field(
-            snapshot,
-            &step.node,
-            s_vars,
-            &s_bound,
-            &step_rt.bindings,
-        ) || (has_any_active_leaf(&step.node, s_vars, &s_bound)
-            && !node_has_any_schema_root_field(snapshot, &step.node, s_vars, &s_bound)
-            && ActionRiskContribution::is_sensitive_classification(&step.classification));
-        let side_effect = executed_bindings_strongest_mutate_side_effect(
-            snapshot,
-            step,
-            s_vars,
-            &s_bound,
-            &step_rt.bindings,
-        );
-        let base_risk = build_active_step_risk_input_with_runtime(
-            snapshot,
-            step,
-            step_map,
-            outer_variables,
-            Some(s_vars),
-            Some(step_outcomes),
-            Some(step_runtime_records),
-        );
-        let risk_input = PipelineStepRiskInput {
-            step_trust,
-            step_classification: if sensitive {
-                "confidential".to_owned()
-            } else {
-                "normal".to_owned()
-            },
-            side_effect,
-            has_dataflow_binding: base_risk.has_dataflow_binding,
-            ancestor_metadata: base_risk.ancestor_metadata,
-        };
-        let ancestor_has_t2 = risk_input
-            .ancestor_metadata
-            .iter()
-            .any(|(t, _)| *t == TrustTier::T2);
-        let ancestor_bound_t1 = !matches!(risk_input.side_effect, SideEffectLevel::None)
-            && risk_input.has_dataflow_binding
-            && risk_input
-                .ancestor_metadata
-                .iter()
-                .any(|(t, _)| *t == TrustTier::T1);
-        if risk_input.step_trust == TrustTier::T2 || ancestor_has_t2 || ancestor_bound_t1 {
-            executed_taint.untrusted_input = true;
-            receipt_taint.untrusted_input = true;
-            step_rt.taint.untrusted_input = true;
-        } else if risk_input.step_trust == TrustTier::T1 {
-            receipt_taint.untrusted_input = true;
-            step_rt.taint.untrusted_input = true;
-        }
-        if sensitive {
-            executed_taint.sensitive_access = true;
-            receipt_taint.sensitive_access = true;
-            step_rt.taint.sensitive_access = true;
-        }
-        if !matches!(risk_input.side_effect, SideEffectLevel::None) {
-            executed_taint.side_effect = true;
-            receipt_taint.side_effect = true;
-            step_rt.taint.side_effect = true;
-            step_rt.has_mutation_op = true;
-        }
-        step_rt.risk_metadata.push((
-            risk_input.step_trust,
-            risk_input.step_classification.clone(),
-        ));
-        if let Some(tracker) = session_risk {
-            let _ =
-                tracker.evaluate_pipeline_step(principal, effective_context_id, &risk_input, true);
-        }
-    }
 }
 
 fn node_active_trust_tier(

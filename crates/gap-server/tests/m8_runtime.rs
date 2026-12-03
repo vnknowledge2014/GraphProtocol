@@ -26136,3 +26136,311 @@ resource_indicator = "https://node-b.internal"
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), b_task).await;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(3), sts_task).await;
 }
+
+// spec: GQL-051, FLOW-008, FLOW-009, FLOW-012, REC-009
+#[tokio::test]
+async fn wp_m8_18_validate_before_execute_rejects_mixed_and_invalid_mutations_with_zero_side_effects()
+ {
+    let dir = TempDir::new().unwrap();
+    let policies_dir = setup_policies_dir(dir.path());
+    let toml_text = build_server_toml(
+        dir.path(),
+        Some(&policies_dir),
+        true,
+        false,
+        false,
+        "T0",
+        false,
+    );
+    let sf = load_server_file(dir.path(), &toml_text);
+    let mutated = Arc::new(Mutex::new(Vec::<String>::new()));
+    let assembled = assemble(
+        &sf,
+        &MockShopFactory {
+            mutated: Arc::clone(&mutated),
+        },
+    )
+    .await
+    .expect("assemble server");
+    let app = router(Arc::clone(&assembled.app_state));
+
+    // 1. Mixed direct branch mutation (`createOrder`) + active `gap.runPipeline` (including via
+    // GraphQL default variable `$skipDirect: Boolean! = false`) MUST be rejected BEFORE any
+    // mutation executes (0 upstream calls).
+    let (st_1, body_1) = post_json(
+        &app,
+        "/graphql",
+        "key-operator",
+        json!({
+            "query": r#"mutation($skipDirect: Boolean! = false) {
+                createOrder(sku: "mixed-direct") @skip(if: $skipDirect) { id sku }
+                gap {
+                    runPipeline(input: {
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"mixed-pipe\") { id sku } }" }]
+                    }) { state partial steps { id status } }
+                }
+            }"#
+        }),
+    )
+    .await;
+    assert_eq!(st_1, StatusCode::UNPROCESSABLE_ENTITY, "case 1: {body_1}");
+    assert_eq!(
+        body_1["errors"][0]["extensions"]["code"], "GAP_UNSUPPORTED_FEATURE",
+        "case 1: {body_1}"
+    );
+    assert!(
+        mutated.lock().unwrap().is_empty(),
+        "case 1 must execute 0 upstream mutations: {:?}",
+        mutated.lock().unwrap()
+    );
+
+    // 2. Mixed direct branch mutation (`createOrder`) + `@skip(if: true) runPipeline` + active
+    // `gap.submitTask` MUST be rejected BEFORE any mutation executes (0 upstream calls, 0 tasks).
+    let (st_2, body_2) = post_json(
+        &app,
+        "/graphql",
+        "key-operator",
+        json!({
+            "query": r#"mutation {
+                createOrder(sku: "direct-with-skipped-pipe") { id sku }
+                gap {
+                    runPipeline(input: {
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"skipped-pipe\") { id sku } }" }]
+                    }) @skip(if: true) { state }
+                    submitTask(input: {
+                        strategy: SINGLE
+                        steps: [{ id: "t0", gapql: "mutation { createOrder(sku: \"task-step\") { id sku } }" }]
+                    }) { id state }
+                }
+            }"#
+        }),
+    )
+    .await;
+    assert_eq!(st_2, StatusCode::UNPROCESSABLE_ENTITY, "case 2: {body_2}");
+    assert_eq!(
+        body_2["errors"][0]["extensions"]["code"], "GAP_UNSUPPORTED_FEATURE",
+        "case 2: {body_2}"
+    );
+    assert!(
+        mutated.lock().unwrap().is_empty(),
+        "case 2 must execute 0 upstream mutations: {:?}",
+        mutated.lock().unwrap()
+    );
+
+    // 3. Unauthorized caller on case 2 still receives `403 GAP_FORBIDDEN` BEFORE execution.
+    let (st_3, body_3) = post_json(
+        &app,
+        "/graphql",
+        "key-readonly",
+        json!({
+            "query": r#"mutation {
+                createOrder(sku: "unauth-mixed") { id sku }
+                gap {
+                    runPipeline(input: {
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"skipped\") { id sku } }" }]
+                    }) @skip(if: true) { state }
+                    submitTask(input: {
+                        strategy: SINGLE
+                        steps: [{ id: "t0", gapql: "{ orders(first: 1) { id } }" }]
+                    }) { id state }
+                }
+            }"#
+        }),
+    )
+    .await;
+    assert_eq!(st_3, StatusCode::FORBIDDEN, "case 3: {body_3}");
+    assert_eq!(
+        body_3["errors"][0]["extensions"]["code"], "GAP_FORBIDDEN",
+        "case 3: {body_3}"
+    );
+    assert!(
+        mutated.lock().unwrap().is_empty(),
+        "case 3 must execute 0 upstream mutations: {:?}",
+        mutated.lock().unwrap()
+    );
+
+    // 4. `gap.runPipeline` with conflicting `Idempotency-Key` header vs input MUST be rejected
+    // BEFORE executing any pipeline mutation step (0 upstream calls).
+    let req_4 = Request::builder()
+        .method("POST")
+        .uri("/graphql")
+        .header(CONTENT_TYPE, "application/json")
+        .header(AUTHORIZATION, "Bearer key-operator")
+        .header("Idempotency-Key", "hdr-idem-wp-m8-18")
+        .body(Body::from(
+            serde_json::to_vec(&json!({
+                "query": r#"mutation {
+                    gap {
+                        runPipeline(input: {
+                            idempotencyKey: "input-idem-different"
+                            steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"idem-conflict\") { id sku } }" }]
+                        }) { state partial }
+                    }
+                }"#
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let resp_4 = app.clone().oneshot(req_4).await.unwrap();
+    let bytes_4 = axum::body::to_bytes(resp_4.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    let body_4: Value = serde_json::from_slice(&bytes_4).unwrap_or(Value::Null);
+    assert_eq!(
+        body_4["errors"][0]["extensions"]["code"], "GAP_IDEMPOTENCY_CONFLICT",
+        "case 4: {body_4}"
+    );
+    assert_eq!(
+        body_4["extensions"]["gap"]["partial"], false,
+        "case 4: {body_4}"
+    );
+    assert!(
+        mutated.lock().unwrap().is_empty(),
+        "case 4 must execute 0 upstream mutations: {:?}",
+        mutated.lock().unwrap()
+    );
+
+    // 5. Multi-subfield built-in mutation (`submitTask(strategy: SINGLE)` + invalid
+    // `decideApproval(taskId: "not-a-uuid")`) MUST fail validation BEFORE executing `submitTask`
+    // (0 upstream mutations, 0 created tasks, `extensions.gap.partial == false`).
+    let (st_5, body_5) = post_json(
+        &app,
+        "/graphql",
+        "key-admin",
+        json!({
+            "query": r#"mutation {
+                gap {
+                    t1: submitTask(input: {
+                        strategy: SINGLE
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"should-not-run\") { id sku } }" }]
+                    }) { id state }
+                    t2: decideApproval(
+                        taskId: "not-a-valid-uuid"
+                        approvalId: "appr-1"
+                        decision: APPROVE
+                    ) { id state }
+                }
+            }"#
+        }),
+    )
+    .await;
+    assert_eq!(st_5, StatusCode::OK, "case 5: {body_5}");
+    assert!(
+        body_5["data"]["gap"]["t1"].is_null(),
+        "case 5 submitTask must NOT execute when sibling decideApproval fails validation: {body_5}"
+    );
+    assert!(
+        body_5["data"]["gap"]["t2"].is_null(),
+        "case 5 decideApproval must be null: {body_5}"
+    );
+    assert_eq!(
+        body_5["errors"][0]["extensions"]["code"], "GAP_VALIDATION_ERROR",
+        "case 5: {body_5}"
+    );
+    assert_eq!(
+        body_5["extensions"]["gap"]["partial"], false,
+        "case 5 all-null gap mutation response must have partial=false under GQL-051: {body_5}"
+    );
+    assert!(
+        mutated.lock().unwrap().is_empty(),
+        "case 5 must execute 0 upstream mutations: {:?}",
+        mutated.lock().unwrap()
+    );
+
+    // Verify 0 tasks were persisted in the task store across all 5 rejected mutation requests.
+    let (st_tasks, body_tasks) = post_json(
+        &app,
+        "/graphql",
+        "key-admin",
+        json!({ "query": "{ gap { tasks { nodes { id state } } } }" }),
+    )
+    .await;
+    assert_eq!(st_tasks, StatusCode::OK, "tasks check: {body_tasks}");
+    assert_eq!(
+        body_tasks["data"]["gap"]["tasks"]["nodes"]
+            .as_array()
+            .map(Vec::len),
+        Some(0),
+        "rejected mutations must create 0 tasks: {body_tasks}"
+    );
+
+    // 6. Dev-mode (no policy store) MUST also reject case 2 before executing `createOrder`.
+    let dev_dir = TempDir::new().unwrap();
+    let dev_toml = build_server_toml(dev_dir.path(), None, true, false, false, "T0", false);
+    let dev_sf = load_server_file(dev_dir.path(), &dev_toml);
+    let dev_mutated = Arc::new(Mutex::new(Vec::<String>::new()));
+    let dev_assembled = assemble(
+        &dev_sf,
+        &MockShopFactory {
+            mutated: Arc::clone(&dev_mutated),
+        },
+    )
+    .await
+    .expect("assemble dev server");
+    let dev_app = router(Arc::clone(&dev_assembled.app_state));
+    let (st_6, body_6) = post_json(
+        &dev_app,
+        "/graphql",
+        "key-operator",
+        json!({
+            "query": r#"mutation {
+                createOrder(sku: "dev-direct-with-skipped-pipe") { id sku }
+                gap {
+                    runPipeline(input: {
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"dev-pipe\") { id sku } }" }]
+                    }) @skip(if: true) { state }
+                    submitTask(input: {
+                        strategy: SINGLE
+                        steps: [{ id: "t0", gapql: "mutation { createOrder(sku: \"dev-task\") { id sku } }" }]
+                    }) { id state }
+                }
+            }"#
+        }),
+    )
+    .await;
+    assert_eq!(st_6, StatusCode::UNPROCESSABLE_ENTITY, "case 6: {body_6}");
+    assert_eq!(
+        body_6["errors"][0]["extensions"]["code"], "GAP_UNSUPPORTED_FEATURE",
+        "case 6: {body_6}"
+    );
+    assert!(
+        dev_mutated.lock().unwrap().is_empty(),
+        "case 6 dev-mode mixed mutation must execute 0 upstream mutations: {:?}",
+        dev_mutated.lock().unwrap()
+    );
+
+    // 7. Pure `gap.pipeline` with zero populated step data (an all-skipped `{}` step plus a
+    // failed step) MUST report `partial = false` in BOTH `data.gap.pipeline.partial` AND
+    // `extensions.gap.partial` under the single canonical `GQL-051` rule (`ADR-035 §2`).
+    let (st_7, body_7) = post_json(
+        &app,
+        "/graphql",
+        "key-operator",
+        json!({
+            "query": r#"query {
+                gap {
+                    pipeline(input: {
+                        steps: [
+                            { id: "empty", gapql: "query { orders(first: 1) @skip(if: true) { id } }" },
+                            { id: "s1", dependsOn: ["empty"], gapql: "query($id: ID!) { order(id: $id) { id } }", bindings: [{ fromStep: "empty", path: "/missing", toVar: "id", mode: VALUE, onMissing: FAIL }] }
+                        ]
+                    }) { state partial steps { id status data } }
+                }
+            }"#
+        }),
+    )
+    .await;
+    assert_eq!(st_7, StatusCode::OK, "case 7: {body_7}");
+    assert_eq!(
+        body_7["data"]["gap"]["pipeline"]["steps"][1]["status"], "FAILED",
+        "case 7: {body_7}"
+    );
+    assert_eq!(
+        body_7["data"]["gap"]["pipeline"]["partial"], false,
+        "case 7 empty-skipped + failed step has zero populated data -> pipeline.partial must be false: {body_7}"
+    );
+    assert_eq!(
+        body_7["extensions"]["gap"]["partial"], false,
+        "case 7 extensions.gap.partial must match canonical GQL-051 (false, not true on PipelineResult wrapper): {body_7}"
+    );
+}
