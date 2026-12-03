@@ -22,7 +22,7 @@ const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
 
 /// Checks whether a JSON key name represents secret/credential material (`RUN-071`).
 #[must_use]
-fn is_sensitive_arg_key(key: &str) -> bool {
+pub fn is_sensitive_arg_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     lower.contains("secret")
         || lower.contains("password")
@@ -58,7 +58,8 @@ fn canonicalize_json(val: &serde_json::Value) -> serde_json::Value {
 }
 
 /// Recursively clones `val` while masking sensitive keys (`RUN-071`, `INV-15`).
-fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
+#[must_use]
+pub fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
     match val {
         serde_json::Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
@@ -282,6 +283,54 @@ impl ApprovalReplayGuard {
     }
 }
 
+/// Disclosed bound-variable mutation step covered by a suspended pipeline approval (`FLOW-008`, `FLOW-011`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingBoundStep {
+    /// Pipeline step identifier.
+    pub step_id: String,
+    /// Target branch slug.
+    pub target_branch: String,
+    /// Target qualified operation (`<branch>.<name>`).
+    pub operation: String,
+    /// Deterministic per-leaf idempotency key (`<pipeline_idem_key>:<step_id>`).
+    pub idempotency_key: String,
+    /// Verified side-effect level.
+    pub side_effect: SideEffectLevel,
+    /// Whether `decided_by != requester_id` is mandatory for this step.
+    pub four_eyes: bool,
+    /// Deterministic redacted argument template (`RUN-071`, `SEC-085`).
+    pub redacted_template: String,
+}
+
+/// Authorized per-step bound-variable approval grant minted upon `decideApproval(APPROVE)`
+/// (`FLOW-008`, `FLOW-011`, `NGC-032`).
+///
+/// Strictly binds `(step_id, operation, idempotency_key)` to the human reviewer's
+/// `approval_id`, `decided_by`, and `decided_at` (never a wildcard).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundStepApprovalGrant {
+    /// Approval identifier (`UUIDv7`) from the parent `PendingApproval`.
+    pub approval_id: String,
+    /// Original requesting principal ID.
+    pub requester_id: String,
+    /// Original requesting principal's delegation actor IDs (`SEC-012`, `INV-04`).
+    pub requester_delegation: Vec<String>,
+    /// Authenticated human approver principal ID.
+    pub decided_by: String,
+    /// Approval decision timestamp.
+    pub decided_at: Timestamp,
+    /// Covered pipeline step identifier.
+    pub step_id: String,
+    /// Covered qualified mutation operation (`<branch>.<name>`).
+    pub operation: String,
+    /// Covered deterministic per-leaf idempotency key.
+    pub idempotency_key: String,
+    /// Whether distinct-approver (`four_eyes`) enforcement applies.
+    pub four_eyes: bool,
+    /// Expiration timestamp inherited from `PendingApproval`.
+    pub expires_at: Timestamp,
+}
+
 /// Durable metadata attached to a pending approval task (`RUN-071`, `RUN-085`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingApproval {
@@ -291,6 +340,9 @@ pub struct PendingApproval {
     pub task_id: TaskId,
     /// Requesting principal ID (checked against four-eyes approver).
     pub requester_id: String,
+    /// Requesting principal's delegation actor IDs (checked against four-eyes approver, `SEC-012`, `INV-04`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requester_delegation: Vec<String>,
     /// Target operation (`<branch>.<name>`).
     pub operation: String,
     /// Deterministic hex digest of canonical arguments.
@@ -303,10 +355,34 @@ pub struct PendingApproval {
     pub side_effect: SideEffectLevel,
     /// Whether `decided_by != requester_id` is mandatory.
     pub four_eyes: bool,
+    /// Additional bound-variable mutation steps disclosed in the pipeline approval scope (`FLOW-008`, `FLOW-011`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bound_steps: Vec<PendingBoundStep>,
     /// Approval creation timestamp.
     pub created_at: Timestamp,
     /// Expiration timestamp (`created_at + 24h`, `RUN-085`).
     pub expires_at: Timestamp,
+    /// Explicit rejection reason when rejected via `decideApproval(DENY)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected_reason: Option<String>,
+}
+
+/// Pre-check outcome for `decideApproval(DENY)` before saga rollback runs (`FLOW-011`, `RUN-074`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalRejectionPrep {
+    /// Approval already expired (`reason = "approval_expired"`); returned before terminal
+    /// store transition so saga rollback can run prior to [`ApprovalGate::finalize_rejection`].
+    Expired {
+        /// Current `INPUT_REQUIRED` task record.
+        task: TaskRecord,
+    },
+    /// Validated `INPUT_REQUIRED` task ready for saga rollback and terminal `Rejected`/`Failed` finalization.
+    Ready {
+        /// Current `INPUT_REQUIRED` task record.
+        task: TaskRecord,
+        /// Effective rejection reason.
+        reason: String,
+    },
 }
 
 /// Human decision on a pending approval task (`RUN-071`, `RUN-085`).
@@ -393,12 +469,135 @@ impl ApprovalGate {
         idempotency_key: &str,
         four_eyes: bool,
     ) -> GapResult<PendingApproval> {
+        self.request_approval_with_delegation(
+            tenant,
+            requester_id,
+            &[],
+            target_branch,
+            operation,
+            side_effect,
+            args,
+            idempotency_key,
+            four_eyes,
+        )
+    }
+
+    /// Opens an approval task recording `requester_delegation` actor IDs for four-eyes enforcement (`INV-04`, `SEC-012`).
+    ///
+    /// # Errors
+    ///
+    /// Returns storage/validation errors mapped into [`GapError`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_approval_with_delegation(
+        &self,
+        tenant: &TenantScope,
+        requester_id: &str,
+        requester_delegation: &[String],
+        target_branch: &str,
+        operation: &str,
+        side_effect: SideEffectLevel,
+        args: &serde_json::Value,
+        idempotency_key: &str,
+        four_eyes: bool,
+    ) -> GapResult<PendingApproval> {
+        self.request_approval_with_bound_steps_and_delegation(
+            tenant,
+            requester_id,
+            requester_delegation,
+            target_branch,
+            operation,
+            side_effect,
+            args,
+            idempotency_key,
+            four_eyes,
+            Vec::new(),
+        )
+    }
+
+    /// Opens an approval task in `SUBMITTED -> WORKING -> INPUT_REQUIRED`, disclosing both
+    /// the primary static mutation and any bound-variable pipeline mutation steps in the
+    /// deterministic approval summary (`FLOW-008`, `FLOW-011`, `RUN-071`, `SEC-085`).
+    ///
+    /// # Errors
+    ///
+    /// Returns storage/validation errors mapped into [`GapError`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_approval_with_bound_steps(
+        &self,
+        tenant: &TenantScope,
+        requester_id: &str,
+        target_branch: &str,
+        operation: &str,
+        side_effect: SideEffectLevel,
+        args: &serde_json::Value,
+        idempotency_key: &str,
+        four_eyes: bool,
+        bound_steps: Vec<PendingBoundStep>,
+    ) -> GapResult<PendingApproval> {
+        self.request_approval_with_bound_steps_and_delegation(
+            tenant,
+            requester_id,
+            &[],
+            target_branch,
+            operation,
+            side_effect,
+            args,
+            idempotency_key,
+            four_eyes,
+            bound_steps,
+        )
+    }
+
+    /// Opens an approval task with bound-variable step disclosures and explicit requester delegation
+    /// actor IDs for four-eyes enforcement (`FLOW-008`, `FLOW-011`, `RUN-071`, `SEC-012`, `INV-04`).
+    ///
+    /// # Errors
+    ///
+    /// Returns storage/validation errors mapped into [`GapError`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_approval_with_bound_steps_and_delegation(
+        &self,
+        tenant: &TenantScope,
+        requester_id: &str,
+        requester_delegation: &[String],
+        target_branch: &str,
+        operation: &str,
+        side_effect: SideEffectLevel,
+        args: &serde_json::Value,
+        idempotency_key: &str,
+        four_eyes: bool,
+        bound_steps: Vec<PendingBoundStep>,
+    ) -> GapResult<PendingApproval> {
         let now = self.clock.now_timestamp();
         let expires_at = Timestamp::from_unix_millis(now.unix_millis().saturating_add(self.ttl_ms))
             .map_err(|_| GapError::new(ErrorCode::ValidationError, "approval expiry overflow"))?;
         let args_hash = canonical_args_hash(operation, args);
         let args_hash_hex = hex_encode(&args_hash);
-        let summary = deterministic_approval_summary(operation, target_branch, side_effect, args);
+        let mut summary =
+            deterministic_approval_summary(operation, target_branch, side_effect, args);
+        if !bound_steps.is_empty() {
+            let mut parts = Vec::with_capacity(bound_steps.len());
+            for bs in &bound_steps {
+                let se_label = match bs.side_effect {
+                    SideEffectLevel::None => "NONE",
+                    SideEffectLevel::Reversible => "REVERSIBLE",
+                    SideEffectLevel::Irreversible => "IRREVERSIBLE",
+                    SideEffectLevel::Unknown => "UNKNOWN",
+                };
+                parts.push(format!(
+                    "step `{}` `{}` on branch `{}` (sideEffect={se_label}, idempotencyKey=`{}`): template={}",
+                    bs.step_id,
+                    bs.operation,
+                    bs.target_branch,
+                    bs.idempotency_key,
+                    bs.redacted_template
+                ));
+            }
+            summary.push_str("; bound_steps=[");
+            summary.push_str(&parts.join(", "));
+            summary.push(']');
+        }
+        let effective_four_eyes = four_eyes || bound_steps.iter().any(|b| b.four_eyes);
         let approval_id = ApprovalId::new_v7();
         let task_id = TaskId::new_v7();
 
@@ -406,14 +605,17 @@ impl ApprovalGate {
             approval_id,
             task_id,
             requester_id: requester_id.to_owned(),
+            requester_delegation: requester_delegation.to_vec(),
             operation: operation.to_owned(),
             args_hash_hex,
             idempotency_key: idempotency_key.to_owned(),
             summary,
             side_effect,
-            four_eyes,
+            four_eyes: effective_four_eyes,
+            bound_steps,
             created_at: now,
             expires_at,
+            rejected_reason: None,
         };
         let payload_json = serde_json::to_string(&pending).map_err(|err| {
             GapError::new(
@@ -493,6 +695,32 @@ impl ApprovalGate {
         approve: bool,
         rejection_reason: Option<&str>,
     ) -> GapResult<ApprovalDecisionOutcome> {
+        self.decide_approval_with_actors(
+            tenant,
+            task_id,
+            approver_id,
+            &[],
+            approve,
+            rejection_reason,
+        )
+    }
+
+    /// Resolves a pending approval task enforcing four-eyes across both requester and approver
+    /// delegation actor lists (`RUN-071`, `RUN-085`, `SEC-012`, `INV-04`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::TaskNotFound`] when missing, [`ErrorCode::TaskInvalidState`] if not in
+    /// `INPUT_REQUIRED`, or [`ErrorCode::Forbidden`] when `four_eyes` self-approval across actors/delegators is attempted.
+    pub fn decide_approval_with_actors(
+        &self,
+        tenant: &TenantScope,
+        task_id: TaskId,
+        approver_id: &str,
+        approver_delegation: &[&str],
+        approve: bool,
+        rejection_reason: Option<&str>,
+    ) -> GapResult<ApprovalDecisionOutcome> {
         let now = self.clock.now_timestamp();
         let record = self
             .store
@@ -507,13 +735,54 @@ impl ApprovalGate {
             ));
         }
 
-        let pending: PendingApproval =
-            serde_json::from_str(&record.payload_json).map_err(|_| {
-                GapError::new(ErrorCode::Internal, "corrupt pending approval task payload")
-            })?;
+        let (pending, mut task_payload): (PendingApproval, Option<crate::tasks::TaskStatePayload>) =
+            if let Ok(p) = serde_json::from_str::<PendingApproval>(&record.payload_json) {
+                (p, None)
+            } else if let Ok(tp) =
+                serde_json::from_str::<crate::tasks::TaskStatePayload>(&record.payload_json)
+            {
+                let Some(p) = tp.pending_approval_detail.clone() else {
+                    return Err(GapError::new(
+                        ErrorCode::TaskInvalidState,
+                        "task is not awaiting approval input",
+                    ));
+                };
+                (p, Some(tp))
+            } else {
+                return Err(GapError::new(
+                    ErrorCode::Internal,
+                    "corrupt pending approval task payload",
+                ));
+            };
 
         if now >= pending.expires_at {
             let expired_reason = "approval_expired".to_owned();
+            let updated_payload_json = if let Some(ref mut tp) = task_payload {
+                tp.pending_approval = None;
+                tp.pending_approval_detail = None;
+                tp.pending_approval_step_id = None;
+                for s in &mut tp.steps {
+                    if s.state == TaskStatus::InputRequired {
+                        s.state = TaskStatus::Rejected;
+                        s.error = Some(crate::tasks::TaskErrorView {
+                            code: "GAP_FORBIDDEN".to_owned(),
+                            message: "approval expired".to_owned(),
+                            retryable: false,
+                            reason: Some(expired_reason.clone()),
+                        });
+                    }
+                }
+                tp.error = Some(crate::tasks::TaskErrorView {
+                    code: "GAP_FORBIDDEN".to_owned(),
+                    message: "approval expired".to_owned(),
+                    retryable: false,
+                    reason: Some(expired_reason.clone()),
+                });
+                tp.last_seq = tp.last_seq.saturating_add(1);
+                serde_json::to_string(tp).ok()
+            } else {
+                None
+            };
             let (rejected, _) = self
                 .store
                 .transition_task(
@@ -521,7 +790,7 @@ impl ApprovalGate {
                     &TaskTransitionRequest {
                         task_id,
                         to_status: TaskStatus::Rejected,
-                        payload_json: None,
+                        payload_json: updated_payload_json,
                         lease_owner: Some(None),
                         lease_expires_at: Some(None),
                         event_payload_json: serde_json::json!({
@@ -539,7 +808,14 @@ impl ApprovalGate {
             });
         }
 
-        if pending.four_eyes && approver_id == pending.requester_id {
+        if pending.four_eyes
+            && actors_overlap(
+                &pending.requester_id,
+                &pending.requester_delegation,
+                approver_id,
+                approver_delegation,
+            )
+        {
             return Err(GapError::new(
                 ErrorCode::Forbidden,
                 "four-eyes policy prohibits self-approval by requester",
@@ -548,6 +824,34 @@ impl ApprovalGate {
 
         if !approve {
             let reason = rejection_reason.unwrap_or("denied_by_reviewer").to_owned();
+            let updated_payload_json = if let Some(ref mut tp) = task_payload {
+                tp.pending_approval = None;
+                tp.pending_approval_detail = None;
+                tp.pending_approval_step_id = None;
+                for s in &mut tp.steps {
+                    if s.state == TaskStatus::InputRequired {
+                        s.state = TaskStatus::Rejected;
+                        s.error = Some(crate::tasks::TaskErrorView {
+                            code: "GAP_FORBIDDEN".to_owned(),
+                            message: reason.clone(),
+                            retryable: false,
+                            reason: Some("approval_rejected".to_owned()),
+                        });
+                    }
+                }
+                tp.error = Some(crate::tasks::TaskErrorView {
+                    code: "GAP_FORBIDDEN".to_owned(),
+                    message: reason.clone(),
+                    retryable: false,
+                    reason: Some("approval_rejected".to_owned()),
+                });
+                tp.last_seq = tp.last_seq.saturating_add(1);
+                serde_json::to_string(tp).ok()
+            } else {
+                let mut rejected_pending = pending;
+                rejected_pending.rejected_reason = Some(reason.clone());
+                serde_json::to_string(&rejected_pending).ok()
+            };
             let (rejected, _) = self
                 .store
                 .transition_task(
@@ -555,7 +859,7 @@ impl ApprovalGate {
                     &TaskTransitionRequest {
                         task_id,
                         to_status: TaskStatus::Rejected,
-                        payload_json: None,
+                        payload_json: updated_payload_json,
                         lease_owner: Some(None),
                         lease_expires_at: Some(None),
                         event_payload_json: serde_json::json!({
@@ -592,6 +896,19 @@ impl ApprovalGate {
             &pending.idempotency_key,
         )?;
 
+        let (updated_payload_json, lease_owner, lease_expires_at) =
+            if let Some(ref mut tp) = task_payload {
+                tp.pending_approval = None;
+                tp.pending_approval_detail = None;
+                tp.last_seq = tp.last_seq.saturating_add(1);
+                (serde_json::to_string(tp).ok(), Some(None), Some(None))
+            } else {
+                (
+                    None,
+                    Some(Some("mutation-pipeline".to_owned())),
+                    Some(Some(pending.expires_at)),
+                )
+            };
         let (working, _) = self
             .store
             .transition_task(
@@ -599,9 +916,9 @@ impl ApprovalGate {
                 &TaskTransitionRequest {
                     task_id,
                     to_status: TaskStatus::Working,
-                    payload_json: None,
-                    lease_owner: Some(Some("mutation-pipeline".to_owned())),
-                    lease_expires_at: Some(Some(pending.expires_at)),
+                    payload_json: updated_payload_json,
+                    lease_owner,
+                    lease_expires_at,
                     event_payload_json: serde_json::json!({
                         "phase": "approved",
                         "approvalId": approval_id_str,
@@ -618,4 +935,449 @@ impl ApprovalGate {
             proof,
         })
     }
+
+    /// Validates an approval rejection (`INPUT_REQUIRED`, expiry, `four_eyes`) before saga rollback
+    /// runs so compensation failures can still transition the task to `FAILED` (`FLOW-011`, `RUN-074`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::TaskNotFound`], [`ErrorCode::TaskInvalidState`], [`ErrorCode::Forbidden`],
+    /// or [`ErrorCode::Internal`] on invalid state/four-eyes/store failure.
+    pub fn prepare_rejection(
+        &self,
+        tenant: &TenantScope,
+        task_id: TaskId,
+        approver_id: &str,
+        rejection_reason: Option<&str>,
+    ) -> GapResult<ApprovalRejectionPrep> {
+        self.prepare_rejection_with_actors(tenant, task_id, approver_id, &[], rejection_reason)
+    }
+
+    /// Validates an approval rejection enforcing four-eyes across both requester and approver
+    /// delegation actor lists (`FLOW-011`, `RUN-074`, `SEC-012`, `INV-04`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::TaskNotFound`], [`ErrorCode::TaskInvalidState`], [`ErrorCode::Forbidden`],
+    /// or [`ErrorCode::Internal`] on invalid state/four-eyes/store failure.
+    pub fn prepare_rejection_with_actors(
+        &self,
+        tenant: &TenantScope,
+        task_id: TaskId,
+        approver_id: &str,
+        approver_delegation: &[&str],
+        rejection_reason: Option<&str>,
+    ) -> GapResult<ApprovalRejectionPrep> {
+        let now = self.clock.now_timestamp();
+        let record = self
+            .store
+            .get_task(tenant, task_id)
+            .map_err(|e| e.into_gap_error("approval-get"))?
+            .ok_or_else(|| GapError::new(ErrorCode::TaskNotFound, "approval task not found"))?;
+
+        if record.status != TaskStatus::InputRequired {
+            return Err(GapError::new(
+                ErrorCode::TaskInvalidState,
+                "task is not awaiting approval input",
+            ));
+        }
+
+        let pending: PendingApproval =
+            if let Ok(p) = serde_json::from_str::<PendingApproval>(&record.payload_json) {
+                p
+            } else if let Ok(tp) =
+                serde_json::from_str::<crate::tasks::TaskStatePayload>(&record.payload_json)
+            {
+                let Some(p) = tp.pending_approval_detail else {
+                    return Err(GapError::new(
+                        ErrorCode::TaskInvalidState,
+                        "task is not awaiting approval input",
+                    ));
+                };
+                p
+            } else {
+                return Err(GapError::new(
+                    ErrorCode::Internal,
+                    "corrupt pending approval task payload",
+                ));
+            };
+
+        if now >= pending.expires_at {
+            return Ok(ApprovalRejectionPrep::Expired { task: record });
+        }
+
+        if pending.four_eyes
+            && actors_overlap(
+                &pending.requester_id,
+                &pending.requester_delegation,
+                approver_id,
+                approver_delegation,
+            )
+        {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "four-eyes policy prohibits self-approval by requester",
+            ));
+        }
+
+        let reason = rejection_reason.unwrap_or("denied_by_reviewer").to_owned();
+        Ok(ApprovalRejectionPrep::Ready {
+            task: record,
+            reason,
+        })
+    }
+
+    /// Checks whether an `INPUT_REQUIRED` approval task has already expired without transitioning
+    /// it yet, allowing callers to execute saga compensation before calling
+    /// [`ApprovalGate::finalize_rejection`] (`FLOW-011`, `RUN-085`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::TaskNotFound`] or [`ErrorCode::Internal`] on lookup/decode failure.
+    pub fn prepare_if_expired(
+        &self,
+        tenant: &TenantScope,
+        task_id: TaskId,
+    ) -> GapResult<Option<TaskRecord>> {
+        let now = self.clock.now_timestamp();
+        let record = self
+            .store
+            .get_task(tenant, task_id)
+            .map_err(|e| e.into_gap_error("approval-get"))?
+            .ok_or_else(|| GapError::new(ErrorCode::TaskNotFound, "approval task not found"))?;
+        if record.status != TaskStatus::InputRequired {
+            return Ok(None);
+        }
+        let pending: PendingApproval =
+            if let Ok(p) = serde_json::from_str::<PendingApproval>(&record.payload_json) {
+                p
+            } else if let Ok(tp) =
+                serde_json::from_str::<crate::tasks::TaskStatePayload>(&record.payload_json)
+            {
+                let Some(p) = tp.pending_approval_detail else {
+                    return Ok(None);
+                };
+                p
+            } else {
+                return Ok(None);
+            };
+        if now >= pending.expires_at {
+            Ok(Some(record))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Finalizes a prepared approval rejection into either `TaskStatus::Rejected` or
+    /// `TaskStatus::Failed` (when saga compensation failed / needs manual intervention)
+    /// (`FLOW-011`, `RUN-074`, `RUN-084`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::TaskNotFound`], [`ErrorCode::TaskInvalidState`], or [`ErrorCode::Internal`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn finalize_rejection(
+        &self,
+        tenant: &TenantScope,
+        task_id: TaskId,
+        approver_id: &str,
+        reason: &str,
+        saga_comp_err: Option<&str>,
+        override_payload: Option<crate::tasks::TaskStatePayload>,
+    ) -> GapResult<TaskRecord> {
+        let now = self.clock.now_timestamp();
+        let record = self
+            .store
+            .get_task(tenant, task_id)
+            .map_err(|e| e.into_gap_error("approval-get"))?
+            .ok_or_else(|| GapError::new(ErrorCode::TaskNotFound, "approval task not found"))?;
+
+        let to_status = if saga_comp_err.is_some() {
+            TaskStatus::Failed
+        } else {
+            TaskStatus::Rejected
+        };
+        let is_expired = reason == "approval_expired";
+        let err_message = if is_expired {
+            "approval expired".to_owned()
+        } else {
+            reason.to_owned()
+        };
+        let err_reason = if is_expired {
+            "approval_expired".to_owned()
+        } else {
+            "approval_rejected".to_owned()
+        };
+
+        let updated_payload_json = if let Some(mut tp) = override_payload {
+            tp.pending_approval = None;
+            tp.pending_approval_detail = None;
+            tp.pending_approval_step_id = None;
+            tp.error = Some(if let Some(cerr) = saga_comp_err {
+                crate::tasks::TaskErrorView {
+                    code: ErrorCode::BranchError.as_str().to_owned(),
+                    message: cerr.to_owned(),
+                    retryable: false,
+                    reason: Some("needs_manual_intervention".to_owned()),
+                }
+            } else {
+                crate::tasks::TaskErrorView {
+                    code: "GAP_FORBIDDEN".to_owned(),
+                    message: err_message,
+                    retryable: false,
+                    reason: Some(err_reason),
+                }
+            });
+            tp.last_seq = tp.last_seq.saturating_add(1);
+            serde_json::to_string(&tp).ok()
+        } else if let Ok(mut tp) =
+            serde_json::from_str::<crate::tasks::TaskStatePayload>(&record.payload_json)
+        {
+            tp.pending_approval = None;
+            tp.pending_approval_detail = None;
+            tp.pending_approval_step_id = None;
+            for s in &mut tp.steps {
+                if s.state == TaskStatus::InputRequired {
+                    s.state = to_status;
+                    s.error = Some(if let Some(cerr) = saga_comp_err {
+                        crate::tasks::TaskErrorView {
+                            code: ErrorCode::BranchError.as_str().to_owned(),
+                            message: cerr.to_owned(),
+                            retryable: false,
+                            reason: Some("needs_manual_intervention".to_owned()),
+                        }
+                    } else {
+                        crate::tasks::TaskErrorView {
+                            code: "GAP_FORBIDDEN".to_owned(),
+                            message: err_message.clone(),
+                            retryable: false,
+                            reason: Some(err_reason.clone()),
+                        }
+                    });
+                }
+            }
+            tp.error = Some(if let Some(cerr) = saga_comp_err {
+                crate::tasks::TaskErrorView {
+                    code: ErrorCode::BranchError.as_str().to_owned(),
+                    message: cerr.to_owned(),
+                    retryable: false,
+                    reason: Some("needs_manual_intervention".to_owned()),
+                }
+            } else {
+                crate::tasks::TaskErrorView {
+                    code: "GAP_FORBIDDEN".to_owned(),
+                    message: err_message,
+                    retryable: false,
+                    reason: Some(err_reason),
+                }
+            });
+            tp.last_seq = tp.last_seq.saturating_add(1);
+            serde_json::to_string(&tp).ok()
+        } else if let Ok(mut pending) =
+            serde_json::from_str::<PendingApproval>(&record.payload_json)
+        {
+            pending.rejected_reason = if is_expired {
+                None
+            } else {
+                Some(reason.to_owned())
+            };
+            serde_json::to_string(&pending).ok()
+        } else {
+            None
+        };
+
+        let event_payload_json = if let Some(cerr) = saga_comp_err {
+            serde_json::json!({
+                "phase": "failed",
+                "reason": "needs_manual_intervention",
+                "message": cerr,
+                "rejectionReason": reason,
+                "decidedBy": approver_id,
+            })
+            .to_string()
+        } else {
+            serde_json::json!({
+                "phase": "rejected",
+                "reason": reason,
+                "decidedBy": approver_id,
+            })
+            .to_string()
+        };
+
+        let (final_rec, _) = self
+            .store
+            .transition_task(
+                tenant,
+                &TaskTransitionRequest {
+                    task_id,
+                    to_status,
+                    payload_json: updated_payload_json,
+                    lease_owner: Some(None),
+                    lease_expires_at: Some(None),
+                    event_payload_json,
+                    now,
+                },
+            )
+            .map_err(|e| e.into_gap_error("approval-reject"))?;
+        Ok(final_rec)
+    }
+
+    /// Extracts authorized [`BoundStepApprovalGrant`] entries from an approved pipeline
+    /// [`TaskRecord`] and its primary [`ApprovalProof`], verifying `approval_id`, timestamp,
+    /// and `four_eyes` (`FLOW-008`, `FLOW-011`, `NGC-032`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::Internal`] if the task payload cannot be decoded, or
+    /// [`ErrorCode::Forbidden`] if `approval_id` mismatches, `decided_at` is missing, or
+    /// `four_eyes` self-approval is violated.
+    pub fn bound_step_grants_for_approval(
+        &self,
+        task: &TaskRecord,
+        proof: &ApprovalProof,
+    ) -> GapResult<Vec<BoundStepApprovalGrant>> {
+        let pending: PendingApproval = serde_json::from_str(&task.payload_json).map_err(|_| {
+            GapError::new(ErrorCode::Internal, "corrupt pending approval task payload")
+        })?;
+        let expected_id = pending.approval_id.to_string();
+        if proof.approval_id != expected_id {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "approval proof id does not match pending task",
+            ));
+        }
+        if pending.bound_steps.is_empty() {
+            return Ok(Vec::new());
+        }
+        let decided_at = proof
+            .decided_at
+            .as_ref()
+            .and_then(|ts| {
+                let nanos = i128::from(ts.seconds) * 1_000_000_000 + i128::from(ts.nanos);
+                Timestamp::from_unix_nanos(nanos).ok()
+            })
+            .ok_or_else(|| {
+                GapError::new(ErrorCode::Forbidden, "approval proof missing timestamp")
+            })?;
+        let mut grants = Vec::with_capacity(pending.bound_steps.len());
+        for bs in &pending.bound_steps {
+            let require_four_eyes = pending.four_eyes || bs.four_eyes;
+            if require_four_eyes
+                && (proof.decided_by == pending.requester_id
+                    || pending
+                        .requester_delegation
+                        .iter()
+                        .any(|d| d == &proof.decided_by))
+            {
+                return Err(GapError::new(
+                    ErrorCode::Forbidden,
+                    "four-eyes policy prohibits self-approval by requester",
+                ));
+            }
+            grants.push(BoundStepApprovalGrant {
+                approval_id: expected_id.clone(),
+                requester_id: pending.requester_id.clone(),
+                requester_delegation: pending.requester_delegation.clone(),
+                decided_by: proof.decided_by.clone(),
+                decided_at,
+                step_id: bs.step_id.clone(),
+                operation: bs.operation.clone(),
+                idempotency_key: bs.idempotency_key.clone(),
+                four_eyes: require_four_eyes,
+                expires_at: pending.expires_at,
+            });
+        }
+        Ok(grants)
+    }
+
+    /// Mints a step-specific [`ApprovalProof`] bound to `(operation, canonical_args_hash, idempotency_key)`
+    /// for a bound-variable mutation step authorized by `grant` (`FLOW-008`, `FLOW-011`, `NGC-032`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::Forbidden`] if the grant is expired, mismatches `(operation, idempotency_key)`,
+    /// or violates `four_eyes`.
+    pub fn mint_bound_step_proof(
+        &self,
+        grant: &BoundStepApprovalGrant,
+        requester_id: &str,
+        operation: &str,
+        resolved_args: &serde_json::Value,
+        idempotency_key: &str,
+        require_four_eyes: bool,
+    ) -> GapResult<ApprovalProof> {
+        let now = self.clock.now_timestamp();
+        if now >= grant.expires_at {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "bound step approval grant has expired",
+            ));
+        }
+        if grant.operation != operation || grant.idempotency_key != idempotency_key {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "bound step approval grant does not match operation or idempotency key",
+            ));
+        }
+        if (require_four_eyes || grant.four_eyes)
+            && (grant.decided_by == requester_id
+                || grant.decided_by == grant.requester_id
+                || grant
+                    .requester_delegation
+                    .iter()
+                    .any(|d| d == &grant.decided_by))
+        {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "four-eyes policy prohibits self-approval",
+            ));
+        }
+        let args_hash = canonical_args_hash(operation, resolved_args);
+        sign_approval_proof(
+            &self.signing_key,
+            &grant.approval_id,
+            &grant.decided_by,
+            grant.decided_at,
+            operation,
+            args_hash,
+            idempotency_key,
+        )
+    }
+}
+
+fn actors_overlap(
+    requester_id: &str,
+    requester_delegation: &[String],
+    approver_id: &str,
+    approver_delegation: &[&str],
+) -> bool {
+    let approver_matches = |target: &str| -> bool {
+        !target.is_empty() && (approver_id == target || approver_delegation.contains(&target))
+    };
+    approver_matches(requester_id)
+        || requester_delegation
+            .iter()
+            .any(|d| approver_matches(d.as_str()))
+}
+
+/// Bounds a derived idempotency key (`base:suffix`) to `MAX_IDEMPOTENCY_KEY_BYTES` (256),
+/// preserving `{base}:{suffix}` verbatim when within bounds and falling back to a
+/// deterministic BLAKE3 digest (`idk:<64-hex>`) when longer (`RUN-072`, `FLOW-011`).
+#[must_use]
+pub fn bound_idempotency_key(base: &str, suffix: &str) -> String {
+    let candidate = if suffix.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}:{suffix}")
+    };
+    if candidate.len() <= gap_store::idempotency::MAX_IDEMPOTENCY_KEY_BYTES {
+        return candidate;
+    }
+    let mut preimage = Vec::with_capacity(base.len() + suffix.len() + 14);
+    preimage.extend_from_slice(b"gap.idem.v1\0");
+    preimage.extend_from_slice(base.as_bytes());
+    preimage.push(0);
+    preimage.extend_from_slice(suffix.as_bytes());
+    let hex = hex_encode(&blake3_hash(&preimage));
+    format!("idk:{hex}")
 }

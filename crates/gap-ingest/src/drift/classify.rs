@@ -16,6 +16,9 @@ use gap_proto::ngc::v1::{
 };
 use gap_ql::schema::{validate_branch_sdl_reserved_names, with_gap_builtins};
 use gap_ql::sha256_bytes;
+use gap_sec::audit::jcs::to_rfc8785_jcs;
+use gap_sec::crypto::blake3_hash;
+use gap_sec::json::JsonValue;
 
 use crate::cisg::UntrustedText;
 
@@ -213,7 +216,7 @@ pub fn pin_connector_description(
         canonical_op_sigs.join("\n")
     );
     let canonical_schema_hash = sha256_bytes(canonical_schema_payload.as_bytes());
-    let pinned_desc_hash = sha256_bytes(desc_hash_inputs.join("\n").as_bytes());
+    let pinned_desc_hash = blake3_hash(desc_hash_inputs.join("\n").as_bytes());
     let raw_payload_hash = compute_raw_payload_hash(description);
 
     Ok(PinnedConnectorSnapshot {
@@ -361,7 +364,7 @@ fn build_pinned_operation(op: &OperationDescriptor) -> PinnedOperation {
     for (k, v) in &sanitized_annotations {
         desc_lines.push(format!("ann={k}={v}"));
     }
-    let desc_hash = sha256_bytes(desc_lines.join("\n").as_bytes());
+    let desc_hash = blake3_hash(desc_lines.join("\n").as_bytes());
 
     let signature_payload = format!(
         "name={};kind={};side={};idem={};in={:?};out={:?}",
@@ -1649,4 +1652,359 @@ fn hex32(bytes: &[u8; 32]) -> String {
         let _ = std::fmt::Write::write_str(&mut out, &format!("{b:02x}"));
     }
     out
+}
+
+struct ProstDebugParser<'a> {
+    src: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> ProstDebugParser<'a> {
+    const fn new(src: &'a str) -> Self {
+        Self {
+            src: src.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.src.len() && self.src[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn starts_with(&self, prefix: &str) -> bool {
+        self.src[self.pos..].starts_with(prefix.as_bytes())
+    }
+
+    fn expect(&mut self, prefix: &str) -> Result<(), DriftClassificationError> {
+        self.skip_ws();
+        if self.starts_with(prefix) {
+            self.pos += prefix.len();
+            Ok(())
+        } else {
+            Err(DriftClassificationError::InvalidSchema(format!(
+                "expected `{prefix}` in prost Struct debug representation"
+            )))
+        }
+    }
+
+    fn parse_quoted_string(&mut self) -> Result<String, DriftClassificationError> {
+        self.skip_ws();
+        self.expect("\"")?;
+        let mut out = String::new();
+        while self.pos < self.src.len() {
+            let b = self.src[self.pos];
+            self.pos += 1;
+            match b {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    if self.pos >= self.src.len() {
+                        return Err(DriftClassificationError::InvalidSchema(
+                            "unterminated escape in prost StringValue".to_owned(),
+                        ));
+                    }
+                    let esc = self.src[self.pos];
+                    self.pos += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'0' => out.push('\0'),
+                        b'\'' => out.push('\''),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            self.expect("{")?;
+                            let start = self.pos;
+                            while self.pos < self.src.len() && self.src[self.pos] != b'}' {
+                                self.pos += 1;
+                            }
+                            let hex =
+                                std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| {
+                                    DriftClassificationError::InvalidSchema(
+                                        "invalid utf-8 escape".to_owned(),
+                                    )
+                                })?;
+                            self.expect("}")?;
+                            let code = u32::from_str_radix(hex, 16).map_err(|_| {
+                                DriftClassificationError::InvalidSchema(
+                                    "invalid unicode escape".to_owned(),
+                                )
+                            })?;
+                            let ch = char::from_u32(code).ok_or_else(|| {
+                                DriftClassificationError::InvalidSchema(
+                                    "invalid unicode scalar".to_owned(),
+                                )
+                            })?;
+                            out.push(ch);
+                        }
+                        other => out.push(char::from(other)),
+                    }
+                }
+                _ => {
+                    let start = self.pos - 1;
+                    let s = std::str::from_utf8(&self.src[start..]).map_err(|_| {
+                        DriftClassificationError::InvalidSchema("invalid utf-8".to_owned())
+                    })?;
+                    let ch = s.chars().next().ok_or_else(|| {
+                        DriftClassificationError::InvalidSchema("unexpected EOF".to_owned())
+                    })?;
+                    self.pos = start + ch.len_utf8();
+                    out.push(ch);
+                }
+            }
+        }
+        Err(DriftClassificationError::InvalidSchema(
+            "unterminated quoted string in prost Struct".to_owned(),
+        ))
+    }
+
+    fn parse_struct(&mut self, depth: usize) -> Result<JsonValue, DriftClassificationError> {
+        if depth > 64 {
+            return Err(DriftClassificationError::InvalidSchema(
+                "JSON schema nesting exceeds maximum depth (64)".to_owned(),
+            ));
+        }
+        self.expect("Struct")?;
+        self.expect("{")?;
+        self.expect("fields:")?;
+        self.expect("{")?;
+        let mut map = BTreeMap::new();
+        loop {
+            self.skip_ws();
+            if self.starts_with("}") {
+                self.pos += 1;
+                break;
+            }
+            let key = self.parse_quoted_string()?;
+            self.expect(":")?;
+            let val = self.parse_value(depth)?;
+            map.insert(key, val);
+            self.skip_ws();
+            if self.starts_with(",") {
+                self.pos += 1;
+            }
+        }
+        self.expect("}")?;
+        Ok(JsonValue::Object(map))
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Result<JsonValue, DriftClassificationError> {
+        if depth > 64 {
+            return Err(DriftClassificationError::InvalidSchema(
+                "JSON schema nesting exceeds maximum depth (64)".to_owned(),
+            ));
+        }
+        self.expect("Value")?;
+        self.expect("{")?;
+        self.expect("kind:")?;
+        self.skip_ws();
+        let out = if self.starts_with("None") {
+            self.pos += 4;
+            JsonValue::Null
+        } else {
+            self.expect("Some(")?;
+            self.skip_ws();
+            let val = if self.starts_with("NullValue(") {
+                self.pos += "NullValue(".len();
+                while self.pos < self.src.len() && self.src[self.pos] != b')' {
+                    self.pos += 1;
+                }
+                self.expect(")")?;
+                JsonValue::Null
+            } else if self.starts_with("BoolValue(") {
+                self.pos += "BoolValue(".len();
+                self.skip_ws();
+                let b = if self.starts_with("true") {
+                    self.pos += 4;
+                    true
+                } else {
+                    self.expect("false")?;
+                    false
+                };
+                self.expect(")")?;
+                JsonValue::Bool(b)
+            } else if self.starts_with("NumberValue(") {
+                self.pos += "NumberValue(".len();
+                let start = self.pos;
+                while self.pos < self.src.len() && self.src[self.pos] != b')' {
+                    self.pos += 1;
+                }
+                let raw = std::str::from_utf8(&self.src[start..self.pos])
+                    .map_err(|_| {
+                        DriftClassificationError::InvalidSchema("invalid number utf-8".to_owned())
+                    })?
+                    .trim();
+                self.expect(")")?;
+                let n = raw.parse::<f64>().map_err(|_| {
+                    DriftClassificationError::InvalidSchema("invalid prost NumberValue".to_owned())
+                })?;
+                if !n.is_finite() {
+                    return Err(DriftClassificationError::InvalidSchema(
+                        "non-finite float in operation schema".to_owned(),
+                    ));
+                }
+                JsonValue::Float(n)
+            } else if self.starts_with("StringValue(") {
+                self.pos += "StringValue(".len();
+                let s = self.parse_quoted_string()?;
+                self.expect(")")?;
+                JsonValue::String(s)
+            } else if self.starts_with("StructValue(") {
+                self.pos += "StructValue(".len();
+                let st = self.parse_struct(depth + 1)?;
+                self.expect(")")?;
+                st
+            } else if self.starts_with("ListValue(") {
+                if depth + 1 > 64 {
+                    return Err(DriftClassificationError::InvalidSchema(
+                        "JSON schema nesting exceeds maximum depth (64)".to_owned(),
+                    ));
+                }
+                self.pos += "ListValue(".len();
+                self.expect("ListValue")?;
+                self.expect("{")?;
+                self.expect("values:")?;
+                self.expect("[")?;
+                let mut items = Vec::new();
+                loop {
+                    self.skip_ws();
+                    if self.starts_with("]") {
+                        self.pos += 1;
+                        break;
+                    }
+                    items.push(self.parse_value(depth + 1)?);
+                    self.skip_ws();
+                    if self.starts_with(",") {
+                        self.pos += 1;
+                    }
+                }
+                self.expect("}")?;
+                self.expect(")")?;
+                JsonValue::Array(items)
+            } else {
+                return Err(DriftClassificationError::InvalidSchema(
+                    "unsupported prost Value kind".to_owned(),
+                ));
+            };
+            self.expect(")")?;
+            val
+        };
+        self.expect("}")?;
+        Ok(out)
+    }
+}
+
+/// Independently computes canonical RFC 8785 JCS + BLAKE3 `desc_hash` (`32` bytes) for a single
+/// [`OperationDescriptor`], aligned with `PeerConnector::describe` (`FED-005`, `SEC-082`).
+///
+/// # Errors
+///
+/// Returns [`DriftClassificationError::InvalidSchema`] on non-finite schema numbers, excessive
+/// nesting (`> 64`), or canonical JSON serialization failure.
+pub fn compute_peer_operation_desc_hash_blake3(
+    op: &OperationDescriptor,
+) -> Result<[u8; 32], DriftClassificationError> {
+    let input_val = match op.input_schema.as_ref() {
+        Some(s) => ProstDebugParser::new(&format!("{s:?}")).parse_struct(0)?,
+        None => JsonValue::Null,
+    };
+    let output_val = match op.output_schema.as_ref() {
+        Some(s) => ProstDebugParser::new(&format!("{s:?}")).parse_struct(0)?,
+        None => JsonValue::Null,
+    };
+
+    let mut anns = BTreeMap::new();
+    for (k, v) in &op.annotations {
+        if !matches!(
+            k.as_str(),
+            "gap.peer.node_id"
+                | "gap.peer.branch_id"
+                | "gap.peer.spec_hash"
+                | "gap.peer.remote_operation"
+                | "gap.peer.desc_hash"
+        ) {
+            anns.insert(k.clone(), JsonValue::String(v.clone()));
+        }
+    }
+
+    let mut payload = BTreeMap::new();
+    payload.insert("name".to_owned(), JsonValue::String(op.name.clone()));
+    payload.insert("kind".to_owned(), JsonValue::Int(i64::from(op.kind)));
+    payload.insert(
+        "description".to_owned(),
+        JsonValue::String(op.description.clone()),
+    );
+    payload.insert(
+        "side_effect_hint".to_owned(),
+        JsonValue::Int(i64::from(op.side_effect_hint)),
+    );
+    payload.insert(
+        "cost_weight".to_owned(),
+        JsonValue::Int(i64::from(op.cost_weight)),
+    );
+    payload.insert(
+        "compensation_operation".to_owned(),
+        JsonValue::String(op.compensation_operation.clone()),
+    );
+    payload.insert("input_schema".to_owned(), input_val);
+    payload.insert("output_schema".to_owned(), output_val);
+    payload.insert("annotations".to_owned(), JsonValue::Object(anns));
+
+    let jcs = to_rfc8785_jcs(&JsonValue::Object(payload))
+        .map_err(|err| DriftClassificationError::InvalidSchema(err.to_string()))?;
+    Ok(blake3_hash(jcs.as_bytes()))
+}
+
+/// Independently computes canonical RFC 8785 JCS + BLAKE3 `desc_hash` (`32` bytes) over an entire
+/// [`ConnectorDescription`] (`schema_sdl` + operations), never trusting peer `spec_hash` (`FED-005`).
+///
+/// # Errors
+///
+/// Returns [`DriftClassificationError::InvalidSchema`] if any operation or JCS serialization fails.
+pub fn compute_peer_description_desc_hash_blake3(
+    desc: &ConnectorDescription,
+) -> Result<[u8; 32], DriftClassificationError> {
+    let mut ops_map = BTreeMap::new();
+    for op in &desc.operations {
+        let op_hash = compute_peer_operation_desc_hash_blake3(op)?;
+        ops_map.insert(op.name.clone(), JsonValue::String(hex32(&op_hash)));
+    }
+    let mut root = BTreeMap::new();
+    root.insert(
+        "schema_sdl".to_owned(),
+        JsonValue::String(desc.schema_sdl.clone()),
+    );
+    root.insert("operations".to_owned(), JsonValue::Object(ops_map));
+    let jcs = to_rfc8785_jcs(&JsonValue::Object(root))
+        .map_err(|err| DriftClassificationError::InvalidSchema(err.to_string()))?;
+    Ok(blake3_hash(jcs.as_bytes()))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod peer_hash_unit_tests {
+    use super::*;
+
+    // spec: FED-005, INV-08, SEC-082
+    #[test]
+    fn prost_debug_parser_handles_escapes_es6_floats_and_utf16_jcs() {
+        let debug_str = concat!(
+            "Struct { fields: {",
+            "\"\\u{ffff}\": Value { kind: Some(NumberValue(1e21)) }, ",
+            "\"\\u{1f600}\": Value { kind: Some(NumberValue(-0.0)) }, ",
+            "\"pow63\": Value { kind: Some(NumberValue(9223372036854775808.0)) }, ",
+            "\"esc\": Value { kind: Some(StringValue(\"a\\0b\\'c\\\"d\\\\e\")) }",
+            "} }"
+        );
+        let parsed = ProstDebugParser::new(debug_str)
+            .parse_struct(0)
+            .expect("parse prost debug struct");
+        let jcs = to_rfc8785_jcs(&parsed).expect("rfc8785 jcs");
+        assert_eq!(
+            jcs,
+            "{\"esc\":\"a\\u0000b'c\\\"d\\\\e\",\"pow63\":9223372036854776000,\"\u{1F600}\":0,\"\u{FFFF}\":1e+21}"
+        );
+    }
 }

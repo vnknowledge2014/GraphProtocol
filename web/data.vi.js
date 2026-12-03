@@ -348,6 +348,12 @@ window.GAP_DATA = {
   ],
 
   gapbench: {
+    discovery_scaling: {
+      10: { dTools: 1904, gTools: 651, dUnc: 1904, gUnc: 651, dCac: 1904, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 2 },
+      50: { dTools: 10066, gTools: 651, dUnc: 10066, gUnc: 651, dCac: 10066, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 5 },
+      200: { dTools: 40586, gTools: 651, dUnc: 40586, gUnc: 651, dCac: 40586, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 20 },
+      1000: { dTools: 203421, gTools: 651, dUnc: 203421, gUnc: 651, dCac: 203421, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 100 }
+    },
     api_lookup: {
       10: { dTools: 1904, gTools: 651, dUnc: 2041.6, gUnc: 5823.0, dCac: 547.2, gCac: 4691.9, dTurns: 1.0, gTurns: 2.0, dLat: 0.029, gLat: 1.190 },
       50: { dTools: 10066, gTools: 651, dUnc: 10205.5, gUnc: 5859.5, dCac: 2385.2, gCac: 4728.0, dTurns: 1.0, gTurns: 2.0, dLat: 0.022, gLat: 1.987 },
@@ -364,6 +370,173 @@ window.GAP_DATA = {
       24: { dTools: 700, gTools: 651, dUnc: 141681.3, gUnc: 1187.4, dCac: 137810.4, gCac: 660.4, dTurns: 11.0, gTurns: 1.0, dLat: 0.980, gLat: 2.266 }
     }
   },
+
+  homeCalcUi: {
+    exactAnchorBadge: "Mốc đo thực ADR-021",
+    interpolatedBadge: "Nội suy tuyến tính giữa hai mốc ADR-021",
+    toolsUnit: "tools",
+    tokUnit: "tok",
+    directLabel: "Direct-MCP",
+    gapLabel: "Cổng GAP",
+    savingsLabel: "Tiết kiệm token",
+    ratioLabel: "Tỷ lệ tối ưu",
+    turnsLabel: "Số lượt LLM",
+    schemaLabel: "Schema tools/list",
+    cacheNotApplicable: "Chi phí schema tools/list được đo trực tiếp trước bước Prompt Cache.",
+    suiteNotes: {
+      cross_branch_join: "Join liên nhánh (customer + orders + notes): GAP gom lô @join DataLoader (2 lượt thay vì 4).",
+      discovery_scaling: "Thuế schema tools/list: GAP giữ cố định 651 tokens dù số lượng công cụ N tăng tới 1.000.",
+      api_lookup: "Tra cứu API 1 bước: đối chứng trung thực ADR-021 khi Direct-MCP bật cache nhỏ hơn ở N <= 50."
+    }
+  },
+
+  progressiveRunnerSteps: [
+    {
+      id: "l0",
+      tabLabel: "L0: __metaGraph",
+      title: "Tầng L0 — Danh mục Nhánh Rút gọn (gap_describe { overview: true })",
+      endpoint: "POST /mcp",
+      tokensLabel: "~58 tokens (2 nhánh, <= 24 tok/nhánh)",
+      invariants: "GQL-022 · tools/list cố định 651 tokens",
+      summary: "Bắt đầu bằng danh mục tóm tắt các nhánh đã đăng ký mà không tải toàn bộ JSON Schema. Mỗi nhánh chỉ tốn <= 24 tokens.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_describe",
+          arguments: { overview: true }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              overview: {
+                generation: 1,
+                tokensEstimate: 58,
+                branches: [
+                  { id: "notes", protocol: "MCP", trust: "T1", status: "ACTIVE", operationCount: 1 },
+                  { id: "shop", protocol: "REST", trust: "T1", status: "ACTIVE", operationCount: 4 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l1",
+      tabLabel: "L1: __search",
+      title: "Tầng L1 — Tìm kiếm Lai Lọc quyền Cedar (gap_search)",
+      endpoint: "POST /mcp",
+      tokensLabel: "~190 tokens (top-3 kết quả hợp lệ)",
+      invariants: "INV-05 (Lọc quyền trước xếp hạng) · ARC-002",
+      summary: "Tìm kiếm thao tác theo ý định bằng BM25 + HNSW. GAP áp dụng Cedar visibility bitset TRƯỚC khi chấm điểm để không rò rỉ quyền.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_search",
+          arguments: { query: "customer order notes", limit: 5 }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 2,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              __search: {
+                abstained: false,
+                hits: [
+                  { branch: "shop", kind: "QUERY", name: "customer", path: "Query.customer", score: 0.96 },
+                  { branch: "shop", kind: "QUERY", name: "orders", path: "Query.orders", score: 0.91 },
+                  { branch: "notes", kind: "QUERY", name: "customer_notes", path: "Query.customer_notes", score: 0.89 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l2",
+      tabLabel: "L2: __type",
+      title: "Tầng L2 — Tải SDL Kiểu Dữ liệu Theo Yêu cầu (gap_describe { types })",
+      endpoint: "POST /mcp",
+      tokensLabel: "~145 tokens (2 kiểu dữ liệu)",
+      invariants: "INV-08 (Ghim desc_hash) · GQL-001",
+      summary: "Chỉ nạp định nghĩa GraphQL SDL cho đúng hai kiểu đã chọn (shop_CustomersResult, shop_OrdersResult) thay vì 203.421 tokens.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_describe",
+          arguments: { types: ["shop_CustomersResult", "shop_OrdersResult"], depth: 1 }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 3,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              sdl: "type shop_CustomersResult { id: Int! name: String! tier: shop_CustomersResultTier! }\ntype shop_OrdersResult { customer_id: Int! id: Int! status: shop_OrdersResultStatus! total_cents: Int! }"
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l3",
+      tabLabel: "L3: Thực thi",
+      title: "Tầng L3 — Thực thi GAP-QL Gộp Liên nhánh",
+      endpoint: "POST /graphql",
+      tokensLabel: "1 request gộp (thay vì 4 lượt Direct-MCP)",
+      invariants: "INV-01 · INV-04 (Cedar) · INV-18 (BatchJoin)",
+      summary: "Gọi 1 truy vấn định kiểu gộp REST shop và MCP notes. Request được ghim vào snapshot generation 1 với Zero-ML trên hot path.",
+      requestJson: {
+        query: "{ customer(id: 1) { id name tier } orders(customer_id: 1) { id total_cents status } customer_notes(customer_id: 1) }"
+      },
+      responseJson: {
+        data: {
+          customer: { id: 1, name: "Ada Lovelace", tier: "vip" },
+          orders: [
+            { id: 101, status: "paid", total_cents: 4200 },
+            { id: 103, status: "pending", total_cents: 8500 }
+          ],
+          customer_notes: {
+            customer_id: 1,
+            notes: [{ customer_id: 1, note_id: "n-1", summary: "Prefers consolidated monthly invoice" }]
+          }
+        },
+        extensions: { gap: { cost: { actual: 7, planned: 306 }, generation: 1, partial: false } }
+      }
+    }
+  ],
 
   playgroundScenarios: [
     {

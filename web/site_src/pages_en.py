@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .diagrams import (
     svg_batch_join,
+    svg_execution_dataflow,
     svg_mental_model,
     svg_progressive_levels,
     svg_three_planes,
@@ -65,6 +66,196 @@ def build_en_part1() -> dict[str, dict]:
   </a>
 </div>
 <p style="margin-top:0.5rem;">Already know the basics? Jump straight to the <a href="{esc(u('quickstart'))}">10-minute Quickstart</a> or the <a href="{esc(u('playground'))}">Interactive Lab &amp; Calculator</a>.</p>""",
+            },
+            {
+                "id": "token-calculator",
+                "h2": "Interactive Token Calculator (N = 10..1,000)",
+                "subheadings": [],
+                "html": """<p>Drag the catalog scale slider from <code>N=10</code> to <code>N=1,000</code> tools to compare flat GAP token usage against Direct-MCP schema explosion using measured <code>ADR-021</code> <code>GAPBench</code> anchors.</p>
+<div class="subcard home-calc-card">
+  <div class="home-calc-controls">
+    <div class="control-row">
+      <label for="home-tok-suite"><strong>Workload:</strong></label>
+      <select id="home-tok-suite">
+        <option value="cross_branch_join" selected>Cross-Branch Join (4 turns Direct vs 2 turns GAP)</option>
+        <option value="discovery_scaling">Schema-Only tools/list Prompt Tax</option>
+        <option value="api_lookup">Single-Step API Lookup (Honest Small-N Tradeoff)</option>
+      </select>
+      <label class="home-tok-check" for="home-tok-cached">
+        <input id="home-tok-cached" type="checkbox" />
+        <span>0.10x Prompt Cache</span>
+      </label>
+    </div>
+    <div class="tok-slider-wrap">
+      <label for="home-tok-n"><strong>Tool Catalog Scale (N):</strong></label>
+      <input id="home-tok-n" type="range" min="10" max="1000" step="10" value="1000" aria-valuetext="1,000 tools" />
+      <output id="home-tok-n-val" for="home-tok-n" class="pill">1,000</output>
+    </div>
+    <div class="chip-group tok-presets" role="group" aria-label="Measured ADR-021 tool-scale presets">
+      <span class="tok-presets-lbl">ADR-021 anchors:</span>
+      <button type="button" class="chip home-tok-preset" data-n="10" aria-pressed="false">N = 10</button>
+      <button type="button" class="chip home-tok-preset" data-n="50" aria-pressed="false">N = 50</button>
+      <button type="button" class="chip home-tok-preset" data-n="200" aria-pressed="false">N = 200</button>
+      <button type="button" class="chip home-tok-preset" data-n="1000" aria-pressed="true">N = 1,000</button>
+    </div>
+  </div>
+  <div class="home-calc-grid">
+    <div id="home-tok-output" class="home-tok-output" aria-live="polite">
+      <div class="tok-meta-row">
+        <span class="pill tok-anchor-pill">Measured ADR-021 anchor</span>
+        <span class="tok-suite-note">Cross-branch join (customer + orders + notes): GAP uses @join DataLoader batching (2 turns vs 4).</span>
+      </div>
+      <div class="bar-row">
+        <span>Direct-MCP:</span>
+        <div class="bar-track"><div class="bar-fill direct" style="inline-size:100%"></div></div>
+        <strong>814,959.8 tok</strong>
+      </div>
+      <div class="bar-row">
+        <span>GAP Facade:</span>
+        <div class="bar-track"><div class="bar-fill" style="inline-size:2.5%"></div></div>
+        <strong>8,547.9 tok</strong>
+      </div>
+      <div class="tok-stats-row">
+        <span><strong>Token savings:</strong> <strong style="color:var(--ok);">99.0% (95.3x fewer)</strong></span>
+        <span><strong>tools/list schema:</strong> 203,421 vs <strong>651 tok</strong></span>
+        <span><strong>Agent turns:</strong> 4 vs <strong>2</strong></span>
+      </div>
+    </div>
+    <figure class="diagram-frame tok-chart-frame">
+      <svg id="home-tok-chart" class="tok-curve-svg" role="img" aria-label="Token scaling curve from N=10 to N=1,000 comparing Direct-MCP and GAP" viewBox="0 0 560 210" width="560" height="210" xmlns="http://www.w3.org/2000/svg">
+        <title>Token Scaling Curve (N = 10 to 1,000)</title>
+        <desc>Line chart showing Direct-MCP steep linear token growth versus flat GAP token usage from 10 to 1,000 tools.</desc>
+        <line x1="64" y1="28" x2="536" y2="28" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="100" x2="536" y2="100" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="172" x2="536" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <line x1="64" y1="28" x2="64" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <text id="home-tok-ymax" x="58" y="32" text-anchor="end" fill="var(--muted)" font-size="10">815k</text>
+        <text id="home-tok-ymid" x="58" y="104" text-anchor="end" fill="var(--muted)" font-size="10">407k</text>
+        <text x="58" y="175" text-anchor="end" fill="var(--muted)" font-size="10">0</text>
+        <text x="64" y="192" text-anchor="start" fill="var(--muted)" font-size="10">N=10</text>
+        <text x="177" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">250</text>
+        <text x="298" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">500</text>
+        <text x="418" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">750</text>
+        <text x="536" y="192" text-anchor="end" fill="var(--muted)" font-size="10">N=1,000</text>
+        <line x1="68" y1="13" x2="86" y2="13" stroke="var(--warn)" stroke-width="3"/>
+        <text x="92" y="17" fill="var(--warn)" font-size="11" font-weight="700">Direct-MCP</text>
+        <line x1="184" y1="13" x2="202" y2="13" stroke="var(--ok)" stroke-width="3"/>
+        <text x="208" y="17" fill="var(--ok)" font-size="11" font-weight="700">GAP Facade</text>
+        <path id="home-tok-path-direct" d="M 64.0 170.4 L 83.1 164.7 L 154.6 143.1 L 536.0 28.0" fill="none" stroke="var(--warn)" stroke-width="2.5" stroke-linejoin="round"/>
+        <path id="home-tok-path-gap" d="M 64.0 170.5 L 83.1 170.5 L 154.6 170.5 L 536.0 170.5" fill="none" stroke="var(--ok)" stroke-width="2.75" stroke-linejoin="round"/>
+        <line id="home-tok-cursor" x1="536" y1="28" x2="536" y2="172" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <circle id="home-tok-dot-direct" cx="536.0" cy="28.0" r="5" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>
+        <circle id="home-tok-dot-gap" cx="536.0" cy="170.5" r="5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
+      </svg>
+      <figcaption class="diagram-caption">Piecewise linear scaling curve across ADR-021 anchors (N = 10, 50, 200, 1,000).</figcaption>
+    </figure>
+  </div>
+</div>""",
+            },
+            {
+                "id": "execution-dataflow",
+                "h2": "Zero-ML Hot-Path Execution Flow",
+                "subheadings": [],
+                "html": """<p>Every gateway request traverses four strictly deterministic stages on Plane 1: <strong>Request</strong> pinning via <code>ArcSwap</code>, <strong>Cedar Permit</strong> policy check (<code>&lt; 0.1 ms</code>, <code>INV-04</code>), <strong>Execute Branch</strong> with <code>BatchJoin</code> and <code>EgressGuard</code>, and 1:1 <strong>Response</strong> with <code>BLAKE3</code> audit append. Zero ML runs on this hot path (<code>ARC-002</code> / <code>INV-03</code>).</p>
+<div class="df-toolbar">
+  <button type="button" id="home-dataflow-toggle" class="btn btn-sm" data-pause="Pause animation" data-play="Play animation">Pause animation</button>
+</div>"""
+                + svg_execution_dataflow("en")
+                + """<div class="df-legend" aria-label="Execution flow stage summary">
+  <span class="pill">1. Request (ArcSwap ~15 ns)</span>
+  <span class="pill df-pill-ok">2. Cedar Permit (Zero-ML · &lt;0.1 ms)</span>
+  <span class="pill">3. Execute Branch (BatchJoin + SSRF Guard)</span>
+  <span class="pill df-pill-ok">4. Response (1:1 JSON + BLAKE3)</span>
+</div>""",
+            },
+            {
+                "id": "progressive-query-runner",
+                "h2": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3)",
+                "subheadings": [],
+                "html": """<p>Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls).</p>
+<div id="home-l-runner" class="l-runner">
+  <div class="l-runner-bar">
+    <div id="home-l-tablist" class="tablist" role="tablist" aria-label="Progressive disclosure steps L0 through L3">
+      <button type="button" role="tab" id="home-l-tab-0" data-step="0" aria-selected="true">L0: __metaGraph</button>
+      <button type="button" role="tab" id="home-l-tab-1" data-step="1" aria-selected="false" tabindex="-1">L1: __search</button>
+      <button type="button" role="tab" id="home-l-tab-2" data-step="2" aria-selected="false" tabindex="-1">L2: __type</button>
+      <button type="button" role="tab" id="home-l-tab-3" data-step="3" aria-selected="false" tabindex="-1">L3: Execute</button>
+    </div>
+    <div class="l-runner-actions">
+      <button type="button" id="home-l-prev" class="btn btn-sm" disabled>Previous</button>
+      <button type="button" id="home-l-next" class="btn btn-sm btn-primary">Next Step</button>
+      <button type="button" id="home-l-reset" class="btn btn-sm">Reset</button>
+    </div>
+  </div>
+  <div id="home-l-panel" class="tabpanel-card l-runner-panel" role="tabpanel" aria-labelledby="home-l-tab-0" tabindex="0">
+    <div class="l-panel-head">
+      <h3 id="home-l-title">Level L0 — Compact Branch Directory (gap_describe { overview: true })</h3>
+      <div class="l-panel-pills">
+        <span id="home-l-endpoint" class="pill">POST /mcp</span>
+        <span id="home-l-tokens" class="pill l-tok-pill">~58 tokens (2 branches, &lt;= 24 tok/branch)</span>
+      </div>
+    </div>
+    <p id="home-l-meta" class="l-meta" aria-live="polite">Step 1 of 4 · GQL-022 · Fixed 651-token tools/list</p>
+    <p id="home-l-summary" class="l-summary">Start by listing registered branches without dumping full JSON schemas. Each branch synopsis stays capped at &lt;= 24 tokens.</p>
+    <div class="qb-panes">
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Request Payload</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-req" aria-label="Copy request payload">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Request Payload" tabindex="0"><code id="home-l-req" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "gap_describe",
+    "arguments": { "overview": true }
+  }
+}</code></pre>
+      </figure>
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Canned Gateway Response</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-resp" aria-label="Copy response payload">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Canned Gateway Response" tabindex="0"><code id="home-l-resp" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "structuredContent": {
+      "data": {
+        "overview": {
+          "generation": 1,
+          "tokensEstimate": 58,
+          "branches": [
+            { "id": "notes", "protocol": "MCP", "trust": "T1", "status": "ACTIVE", "operationCount": 1 },
+            { "id": "shop", "protocol": "REST", "trust": "T1", "status": "ACTIVE", "operationCount": 4 }
+          ]
+        }
+      }
+    }
+  }
+}</code></pre>
+      </figure>
+    </div>
+  </div>
+</div>""",
             },
             {
                 "id": "core-capabilities",

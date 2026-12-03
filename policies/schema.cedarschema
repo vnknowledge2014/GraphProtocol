@@ -24,7 +24,8 @@ entity Element in [Branch] {
     group: String,
     branch: String,
     classification: String,
-    status: String
+    status: String,
+    space?: String
 };
 
 entity Operation in [Branch] {
@@ -35,7 +36,20 @@ entity Operation in [Branch] {
     group: String,
     branch: String,
     classification: String,
-    status: String
+    status: String,
+    space?: String
+};
+
+entity EmbeddingSpace in [Branch] {
+    id: String,
+    tenant: String,
+    trust: String,
+    sideEffect: String,
+    group?: String,
+    branch: String,
+    classification: String,
+    status: String,
+    space: String
 };
 
 entity Task {
@@ -63,7 +77,7 @@ entity Proposal {
 
 action Discover, Execute, Traverse, Mutate, SubmitTask, DecideApproval, CancelTask, ProposeSource, DecideProposal, AdminSchema, AdminIngest, AdminImpersonate, AdminPolicy appliesTo {
     principal: [Principal],
-    resource: [Element, Operation, Branch, Tenant, Task, Approval, Proposal],
+    resource: [Element, Operation, Branch, EmbeddingSpace, Tenant, Task, Approval, Proposal],
     context: {
         tenant: String,
         time: Long,
@@ -71,6 +85,8 @@ action Discover, Execute, Traverse, Mutate, SubmitTask, DecideApproval, CancelTa
         riskScore: Long,
         approved: Bool,
         approverIsDifferent: Bool,
+        taintedDataflow: Bool,
+        isCompensation: Bool,
         scopes: Set<String>
     }
 };

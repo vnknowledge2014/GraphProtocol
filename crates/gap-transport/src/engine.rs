@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service};
 
 use crate::app::AppState;
+use crate::m8_runtime::RuntimeExecAttribution;
 use crate::operation::NegotiatedMedia;
 use crate::pipeline::{
     AuthzLayer, OperationLayer, OperationRequest, PipelineError, PipelineOutput, PlanLayer,
@@ -40,6 +41,45 @@ impl TransportEngine {
     pub fn new(state: Arc<AppState>) -> Self {
         Self { state }
     }
+
+    /// Returns a reference to the shared transport [`AppState`].
+    #[must_use]
+    pub fn state(&self) -> &Arc<AppState> {
+        &self.state
+    }
+
+    /// Executes a GraphQL request and returns the response together with runtime branch/taint
+    /// attribution captured during execution (`REC-003`, `REC-009`, `SEC-021`).
+    pub async fn execute_with_runtime_attribution(
+        &self,
+        ctx: &RequestContext,
+        req: GraphqlRequest,
+    ) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
+        run_with_attribution(
+            Arc::clone(&self.state),
+            ctx,
+            req,
+            std::collections::BTreeSet::new(),
+        )
+        .await
+    }
+
+    /// Executes an internal task-step GraphQL request, promoting variables in
+    /// `promote_non_null_vars` whose resolved runtime values are non-null (`FLOW-003`, `FLOW-004`).
+    pub async fn execute_task_step_with_runtime_attribution(
+        &self,
+        ctx: &RequestContext,
+        req: GraphqlRequest,
+        promote_non_null_vars: &std::collections::BTreeSet<String>,
+    ) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
+        run_with_attribution(
+            Arc::clone(&self.state),
+            ctx,
+            req,
+            promote_non_null_vars.clone(),
+        )
+        .await
+    }
 }
 
 impl GraphqlEngine for TransportEngine {
@@ -48,20 +88,33 @@ impl GraphqlEngine for TransportEngine {
         ctx: &'a RequestContext,
         req: GraphqlRequest,
     ) -> BoxFuture<'a, GraphqlResponse> {
-        Box::pin(run(Arc::clone(&self.state), ctx, req))
+        Box::pin(async move {
+            run_with_attribution(
+                Arc::clone(&self.state),
+                ctx,
+                req,
+                std::collections::BTreeSet::new(),
+            )
+            .await
+            .0
+        })
     }
 }
 
-async fn run(
+async fn run_with_attribution(
     state: Arc<AppState>,
     ctx: &RequestContext,
     mut req: GraphqlRequest,
-) -> GraphqlResponse {
+    promote_non_null_vars: std::collections::BTreeSet<String>,
+) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
     clamp_deadline_to_context(ctx, &mut req);
     let body = match serde_json::to_vec(&req) {
         Ok(bytes) => Bytes::from(bytes),
         Err(_) => {
-            return error_response(GapError::new(ErrorCode::Internal, "cannot encode request"));
+            return (
+                error_response(GapError::new(ErrorCode::Internal, "cannot encode request")),
+                None,
+            );
         }
     };
 
@@ -105,9 +158,12 @@ async fn run(
             raw_uri_query: None,
             body_bytes: body,
             cancel,
+            idempotency_key: ctx.idempotency_key.as_ref().map(|k| k.as_str().to_owned()),
+            auth_session_id: format!("facade:{}:{}", ctx.tenant.as_str(), ctx.principal.id),
+            promote_non_null_vars,
         })
         .await;
-    response_from(result)
+    response_from_with_attribution(result)
 }
 
 /// The pipeline derives the request deadline from `extensions.gap.deadlineMs` (`RUN-030`): the facade's own
@@ -132,25 +188,36 @@ fn clamp_deadline_to_context(ctx: &RequestContext, req: &mut GraphqlRequest) {
     }
 }
 
-fn response_from(result: Result<PipelineOutput, PipelineError>) -> GraphqlResponse {
+fn response_from_with_attribution(
+    result: Result<PipelineOutput, PipelineError>,
+) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
     match result {
-        Ok(PipelineOutput::Assembled(payload)) => parse_wire_body(&payload.body_bytes)
-            .unwrap_or_else(|| {
+        Ok(PipelineOutput::Assembled(payload)) => {
+            let attr = payload.runtime_attribution;
+            let resp = parse_wire_body(&payload.body_bytes).unwrap_or_else(|| {
                 error_response(GapError::new(
                     ErrorCode::Internal,
                     "the pipeline produced a response that is not a GraphQL object",
                 ))
-            }),
-        Ok(PipelineOutput::Sse(_)) => error_response(GapError::new(
-            ErrorCode::Internal,
-            "unexpected event stream from the pipeline",
-        )),
-        Err(PipelineError::GraphqlRequest { errors, .. }) => GraphqlResponse {
-            data: None,
-            errors,
-            extensions: Map::new(),
-        },
-        Err(PipelineError::Transport { error, .. }) => error_response(error),
+            });
+            (resp, attr)
+        }
+        Ok(PipelineOutput::Sse(_)) => (
+            error_response(GapError::new(
+                ErrorCode::Internal,
+                "unexpected event stream from the pipeline",
+            )),
+            None,
+        ),
+        Err(PipelineError::GraphqlRequest { errors, .. }) => (
+            GraphqlResponse {
+                data: None,
+                errors,
+                extensions: Map::new(),
+            },
+            None,
+        ),
+        Err(PipelineError::Transport { error, .. }) => (error_response(error), None),
     }
 }
 

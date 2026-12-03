@@ -647,6 +647,14 @@ mod tests {
                         runtime.handle = Box::new((runtime.handle, fake_mcp));
                         Ok(runtime)
                     }
+                    BranchProtocol::Vector | BranchProtocol::Peer => {
+                        Err(BranchBuildError::ConnectorInit {
+                            branch_id: branch.id.clone(),
+                            reason:
+                                "vector and peer branches are not supported by FakeBranchFactory"
+                                    .to_owned(),
+                        })
+                    }
                 }
             })
         }
@@ -710,6 +718,9 @@ mod tests {
             synopsis: synopsis.to_owned(),
             operations: ops,
             status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         }
     }
 
@@ -921,7 +932,16 @@ mod tests {
         assert!(!res.candidates.is_empty());
 
         // Assemble full gateway without S1 weights and confirm /healthz, /graphql, and /mcp remain green (`INV-17`).
-        let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+        let skeleton_dir = repo_root().join("examples/walking-skeleton");
+        let isolated_dir = dir.path().join("walking-skeleton-isolated");
+        std::fs::create_dir_all(&isolated_dir).unwrap();
+        std::fs::copy(skeleton_dir.join("gap.toml"), isolated_dir.join("gap.toml")).unwrap();
+        std::fs::copy(
+            skeleton_dir.join("shop.openapi.json"),
+            isolated_dir.join("shop.openapi.json"),
+        )
+        .unwrap();
+        let sf = ServerFile::load(isolated_dir.join("gap.toml")).unwrap();
         let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
         let app = gap_transport::router(Arc::clone(&assembled.app_state));
 

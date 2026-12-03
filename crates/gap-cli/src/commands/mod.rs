@@ -13,6 +13,7 @@
 //! - [`EXIT_NOT_FOUND`] (`4`): Requested task, model ID, snapshot file, or resource not found.
 
 pub mod doctor_full;
+pub mod receipt;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -109,6 +110,8 @@ pub enum FullCommand {
     Policy(PolicyCmdArgs),
     /// Verify BLAKE3 hash chains and export W3C PROV-O audit logs (`SEC-092`, `SEC-093`).
     Audit(AuditCmdArgs),
+    /// Verify W3C VC v2.0 execution receipts and export receipt signing public keys (`REC-010`).
+    Receipt(receipt::ReceiptCmdArgs),
     /// Calibrate routing temperature and conformal abstention thresholds (`RTE-068`).
     Calibrate {
         /// Arguments forwarded to the calibration CLI engine.
@@ -560,6 +563,7 @@ where
         FullCommand::Snapshot(cmd) => handle_snapshot(cmd, json_mode, stdout, stderr),
         FullCommand::Policy(cmd) => handle_policy(cmd, json_mode, stdout, stderr),
         FullCommand::Audit(cmd) => handle_audit(cmd, json_mode, stdout, stderr),
+        FullCommand::Receipt(cmd) => receipt::handle_receipt(cmd, json_mode, stdout, stderr),
         FullCommand::Calibrate { args } => {
             let mut out_buf = Vec::new();
             let mut err_buf = Vec::new();
@@ -953,6 +957,27 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
                 };
                 (Protocol::Mcp, url, tr, [0u8; 32])
             }
+            BranchProtocol::Vector => (
+                Protocol::Custom,
+                branch
+                    .vector
+                    .as_ref()
+                    .map_or_else(String::new, |v| v.endpoint.clone()),
+                "vector".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Peer => (
+                Protocol::Custom,
+                branch
+                    .peer
+                    .as_ref()
+                    .map_or_else(String::new, |p| p.endpoint.clone()),
+                branch.peer.as_ref().map_or_else(
+                    || "grpc".to_owned(),
+                    |p| format!("{:?}", p.transport).to_ascii_lowercase(),
+                ),
+                [0u8; 32],
+            ),
         };
 
         let desc = Arc::new(BranchDescriptor {
@@ -968,6 +993,9 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
             synopsis: branch.id.as_str().to_owned(),
             operations: ops,
             status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         });
         snap.branches.insert(uid, desc);
     }
@@ -1071,6 +1099,9 @@ fn snapshot_from_json_descriptor(val: &Value) -> Result<Snapshot, String> {
             synopsis: id_str.to_owned(),
             operations,
             status,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         });
         snap.branches.insert(uid, desc);
     }

@@ -7,6 +7,7 @@ license.workspace = true
 description = "Inbound AG-UI v1.0 event-stream and interrupt-resume facade mounted at /ag-ui (L4)."
 
 [dependencies]
+apollo-compiler.workspace = true
 bytes.workspace = true
 gap-core.workspace = true
 gap-ql.workspace = true

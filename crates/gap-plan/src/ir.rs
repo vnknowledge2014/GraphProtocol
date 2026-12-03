@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use gap_core::ids::{ApprovalId, BranchId, BranchUid};
-use gap_ql::CostEstimate;
+use gap_core::ids::{ApprovalId, BranchId, BranchUid, OperationId};
+use gap_core::snapshot::{BranchStatus, OpKind, SideEffect, TrustTier};
+use gap_ql::{CostEstimate, MissingBindingPolicy, PointerSegment};
 use serde::{Deserialize, Serialize};
 
 /// Static `GQL-041` query cost attached to a compiled [`Plan`] (`RUN-005`).
@@ -70,6 +71,10 @@ pub struct SelectionField {
     /// Optional GraphQL field alias.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias: Option<String>,
+    /// Optional fragment `type_condition` (`... on ConcreteType`) when narrowed from an
+    /// `Interface` or `Union` parent type (`SEC-021`, `FLOW-007`, `RUN-061`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_condition: Option<String>,
     /// Conditional `@skip` / `@include` directives attached to this field (or inherited from an
     /// enclosing fragment spread / inline fragment).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -86,6 +91,7 @@ impl SelectionField {
         Self {
             name: name.into(),
             alias: None,
+            type_condition: None,
             directives: Vec::new(),
             children: Vec::new(),
         }
@@ -201,6 +207,9 @@ pub struct TraverseNode {
     pub selection: Vec<SelectionField>,
     /// Top-level response key.
     pub response_key: String,
+    /// Conditional `@skip` / `@include` directives attached to `gap` or `traverse`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<SelectionDirective>,
 }
 
 /// Branch mutation plan node (`RUN-010`, `ADR-015`; declared in `WP-M1-06`, planned in `M6`).
@@ -218,6 +227,10 @@ pub struct MutateNode {
     pub selection: Vec<SelectionField>,
     /// Top-level response key.
     pub response_key: String,
+    /// Conditional `@skip` / `@include` directives attached to this root field (or inherited from
+    /// an enclosing root fragment).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<SelectionDirective>,
     /// Whether `@dryRun` was requested (`RUN-073`).
     pub dry_run: bool,
 }
@@ -232,6 +245,191 @@ pub struct GateNode {
     pub summary: String,
     /// Gated plan subtree executed only after approval.
     pub child: PlanNode,
+}
+
+/// Planned `VALUE` binding extracted from an upstream pipeline step (`FLOW-003`, `FLOW-005`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValueBindingPlan {
+    /// Upstream producer step ID.
+    pub from_step: String,
+    /// Original validated JSON-Pointer string.
+    pub path: String,
+    /// Pre-parsed [`PointerSegment`] sequence.
+    pub segments: Vec<PointerSegment>,
+    /// Target variable name in the consuming step (without `$`).
+    pub to_var: String,
+    /// Declared GraphQL input type of `$toVar`, if known statically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_var_type: Option<String>,
+    /// Policy applied when the extracted value is missing or `null`.
+    pub on_missing: MissingBindingPolicy,
+}
+
+/// Planned `FOREACH_ITEM` batched binding extracted from an upstream pipeline step (`FLOW-005`,
+/// `FLOW-006`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchBindingPlan {
+    /// Upstream producer step ID.
+    pub from_step: String,
+    /// Original validated JSON-Pointer string.
+    pub path: String,
+    /// Pre-parsed [`PointerSegment`] sequence.
+    pub segments: Vec<PointerSegment>,
+    /// Target variable name in the consuming step (without `$`).
+    pub to_var: String,
+    /// Declared GraphQL input type of `$toVar`, if known statically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_var_type: Option<String>,
+    /// Policy applied when the extracted list is missing or empty.
+    pub on_missing: MissingBindingPolicy,
+}
+
+/// Scalar/object/list `VALUE` binding wrapper around a step execution node (`FLOW-005`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataflowBindNode {
+    /// Identifier of the consuming pipeline step.
+    pub step_id: String,
+    /// Deterministically sorted `VALUE` bindings (`(to_var, from_step, path)`).
+    pub bindings: Vec<ValueBindingPlan>,
+    /// Wrapped step plan node.
+    pub child: Box<PlanNode>,
+}
+
+/// Batched `FOREACH_ITEM` binding wrapper around a step execution node (`FLOW-005`, `FLOW-006`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchBindNode {
+    /// Identifier of the consuming pipeline step.
+    pub step_id: String,
+    /// Target branch slug for batch dispatch.
+    pub target_branch: BranchId,
+    /// Target branch UID for batch dispatch.
+    pub target_branch_uid: BranchUid,
+    /// Maximum batch size advertised by `target_branch`.
+    pub max_batch_size: u32,
+    /// Whether `allow_per_key_fallback = true` was required (`<= 16` items cap).
+    pub per_key_fallback_used: bool,
+    /// Pre-computed worst-case multiplicative fanout (`FLOW-005`).
+    pub effective_fanout: u64,
+    /// Deterministically sorted `FOREACH_ITEM` bindings (`(to_var, from_step, path)`).
+    pub bindings: Vec<BatchBindingPlan>,
+    /// Wrapped step plan node.
+    pub child: Box<PlanNode>,
+}
+
+/// Compiled plan for a single step inside a [`DataflowPipelineNode`] (`FLOW-005`, `FLOW-008`,
+/// `FLOW-011`, `FLOW-012`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStepPlan {
+    /// Unique step identifier.
+    pub step_id: String,
+    /// Zero-based topological wave index.
+    pub wave_index: usize,
+    /// Sorted deduplicated dependency step IDs (`dependsOn ∪ bindings[*].from_step`).
+    pub depends_on: Vec<String>,
+    /// Primary owning branch slug.
+    pub branch: BranchId,
+    /// Primary owning branch UUIDv7.
+    pub branch_uid: BranchUid,
+    /// Pinned branch trust tier (`T0`/`T1`/`T2`).
+    pub trust_tier: TrustTier,
+    /// Pinned branch status (`ACTIVE`/`DRIFT`/`QUARANTINED`/`DISABLED`).
+    pub branch_status: BranchStatus,
+    /// Primary target operation identifier (`<branch>.<name>`).
+    pub operation_id: OperationId,
+    /// Operation kind (`QUERY`/`MUTATION`).
+    pub operation_kind: OpKind,
+    /// Pinned side-effect metadata (`ADR-015`).
+    pub side_effect: SideEffect,
+    /// Whether the operation is marked idempotent (`NGC-030`).
+    pub idempotent: bool,
+    /// Optional `@compensate(with: ...)` operation identifier for sagas (`FLOW-011`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compensate_operation: Option<String>,
+    /// Static sensitivity classification (`"normal"`, `"pii"`, `"confidential"`).
+    pub classification: String,
+    /// Sorted transitive dataflow ancestor step IDs (for `FLOW-008` Rule-of-Two taint).
+    pub dataflow_ancestors: Vec<String>,
+    /// Hex-encoded `blake3-256` `spec_hash` of the owning branch (`FLOW-012`).
+    pub spec_hash_hex: String,
+    /// Hex-encoded `blake3-256` `pinned_desc_hash` of the owning branch (`FLOW-012`).
+    pub pinned_desc_hash_hex: String,
+    /// Hex-encoded `blake3-256` `desc_hash` of the operation (`FLOW-012`).
+    pub operation_desc_hash_hex: String,
+    /// Variable-independent template arguments from `PipelineStepInput.variables`.
+    pub step_variables: BTreeMap<String, ArgValue>,
+    /// Worst-case multiplicative fanout (`>= 1`).
+    pub effective_fanout: u64,
+    /// Unmultiplied `GQL-041` cost of one execution of this step.
+    pub step_cost: u64,
+    /// Total weighted cost (`effective_fanout * step_cost`).
+    pub total_step_cost: u64,
+    /// Compiled step execution node (`Fetch`, `Mutate`, `Parallel`, wrapped in `DataflowBind` / `BatchBind`).
+    pub node: PlanNode,
+}
+
+/// Deterministic topological wave of independent pipeline steps (`FLOW-002`, `FLOW-005`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineWavePlan {
+    /// Zero-based topological wave index.
+    pub wave_index: usize,
+    /// Steps in this wave, sorted deterministically by `(step_id, branch, operation_id)`.
+    pub steps: Vec<PipelineStepPlan>,
+}
+
+/// Root IR node for a compiled `GapQuery.pipeline` or `GapMutation.runPipeline` DAG (`FLOW-005`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DataflowPipelineNode {
+    /// Top-level response key (`alias` or `"pipeline"` / `"runPipeline"`).
+    pub response_key: String,
+    /// Optional caller-supplied `contextId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_id: Option<String>,
+    /// `true` for `GapMutation.runPipeline`, `false` for `GapQuery.pipeline`.
+    pub is_mutation: bool,
+    /// Whether `failFast` is enabled (`FLOW-009`).
+    pub fail_fast: bool,
+    /// Whether reverse `@compensate` saga rollback is enabled (`FLOW-011`).
+    pub saga: bool,
+    /// Optional pipeline-level idempotency key (`FLOW-011`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+    /// Outer `GQL-041` selection cost.
+    pub outer_cost: u64,
+    /// Maximum `effective_fanout` across all steps in the pipeline.
+    pub max_effective_fanout: u64,
+    /// Combined `GQL-041` pipeline cost (`outer_cost + sum_s effective_fanout(s) * step_cost(s)`).
+    pub total_cost: u64,
+    /// Ordered topological execution waves.
+    pub waves: Vec<PipelineWavePlan>,
+}
+
+/// Compiled variable-independent pipeline plan paired with snapshot policy metadata (`FLOW-005`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelinePlan {
+    /// Compiled dataflow DAG IR node.
+    pub pipeline: DataflowPipelineNode,
+    /// Selected GraphQL operation name, if any.
+    pub operation_name: Option<String>,
+    /// Static `GQL-041` cost summary and warnings.
+    pub cost: PlanCost,
+    /// Sorted, deduplicated branches touched across all steps.
+    pub branches: Vec<BranchId>,
+    /// Pinned Cedar policy version (`TM-22`).
+    pub policy_version: u64,
+}
+
+impl PipelinePlan {
+    /// Converts this [`PipelinePlan`] into a unified [`Plan`] (`FLOW-005`).
+    #[must_use]
+    pub fn into_plan(self) -> Plan {
+        Plan {
+            root: PlanNode::DataflowPipeline(Box::new(self.pipeline)),
+            operation_name: self.operation_name,
+            cost: self.cost,
+            branches: self.branches,
+            policy_version: self.policy_version,
+        }
+    }
 }
 
 /// Execution plan tree node (`RUN-010`).
@@ -265,6 +463,12 @@ pub enum PlanNode {
     Mutate(Box<MutateNode>),
     /// Policy approval gate (`RUN-071`; declared only in `WP-M1-06`).
     Gate(Box<GateNode>),
+    /// Bounded static acyclic dataflow pipeline (`FLOW-005`).
+    DataflowPipeline(Box<DataflowPipelineNode>),
+    /// Scalar/object/list `VALUE` step binding wrapper (`FLOW-005`).
+    DataflowBind(Box<DataflowBindNode>),
+    /// Batched `FOREACH_ITEM` step binding wrapper (`FLOW-005`, `FLOW-006`).
+    BatchBind(Box<BatchBindNode>),
 }
 
 /// Compiled, immutable, variable-independent GAP-QL execution plan (`RUN-010`, `RUN-013`, `RUN-014`).
@@ -341,5 +545,117 @@ mod tests {
             plan_hash(&p),
             blake3::hash(compact.as_bytes()).to_hex().to_string()
         );
+    }
+
+    // spec: FLOW-005, RUN-010
+    #[test]
+    fn dataflow_pipeline_ir_nodes_roundtrip_serde_and_hash() {
+        let shop: BranchId = "shop".parse().expect("shop");
+        let uid = BranchUid::parse("018bcfe5-6c01-7010-8101-010101010101").expect("uid");
+        let op_id: OperationId = "shop.customer".parse().expect("op");
+        let fetch = PlanNode::Fetch(Fetch {
+            branch: shop.clone(),
+            branch_uid: uid,
+            operation: "customer".to_owned(),
+            arguments: BTreeMap::from([("id".to_owned(), ArgValue::Variable("cid".to_owned()))]),
+            selection: vec![SelectionField::leaf("id")],
+            response_key: "customer".to_owned(),
+            directives: Vec::new(),
+            pushdown: Pushdown::default(),
+        });
+        let bound = PlanNode::DataflowBind(Box::new(DataflowBindNode {
+            step_id: "s2".to_owned(),
+            bindings: vec![ValueBindingPlan {
+                from_step: "s1".to_owned(),
+                path: "/customers/0/id".to_owned(),
+                segments: vec![
+                    PointerSegment::Key("customers".to_owned()),
+                    PointerSegment::Key("0".to_owned()),
+                    PointerSegment::Key("id".to_owned()),
+                ],
+                to_var: "cid".to_owned(),
+                to_var_type: Some("Int!".to_owned()),
+                on_missing: MissingBindingPolicy::Skip,
+            }],
+            child: Box::new(fetch),
+        }));
+        let batched = PlanNode::BatchBind(Box::new(BatchBindNode {
+            step_id: "s2".to_owned(),
+            target_branch: shop.clone(),
+            target_branch_uid: uid,
+            max_batch_size: 100,
+            per_key_fallback_used: false,
+            effective_fanout: 10,
+            bindings: vec![BatchBindingPlan {
+                from_step: "s1".to_owned(),
+                path: "/customers/[*]/id".to_owned(),
+                segments: vec![
+                    PointerSegment::Key("customers".to_owned()),
+                    PointerSegment::Wildcard,
+                    PointerSegment::Key("id".to_owned()),
+                ],
+                to_var: "cid".to_owned(),
+                to_var_type: Some("Int!".to_owned()),
+                on_missing: MissingBindingPolicy::Skip,
+            }],
+            child: Box::new(bound),
+        }));
+        let step = PipelineStepPlan {
+            step_id: "s2".to_owned(),
+            wave_index: 1,
+            depends_on: vec!["s1".to_owned()],
+            branch: shop.clone(),
+            branch_uid: uid,
+            trust_tier: TrustTier::T0,
+            branch_status: BranchStatus::Active,
+            operation_id: op_id,
+            operation_kind: OpKind::Query,
+            side_effect: SideEffect {
+                level: gap_core::snapshot::SideEffectLevel::None,
+                verified: true,
+                requires_approval: false,
+            },
+            idempotent: true,
+            compensate_operation: None,
+            classification: "normal".to_owned(),
+            dataflow_ancestors: vec!["s1".to_owned()],
+            spec_hash_hex: "11".repeat(32),
+            pinned_desc_hash_hex: "22".repeat(32),
+            operation_desc_hash_hex: "33".repeat(32),
+            step_variables: BTreeMap::new(),
+            effective_fanout: 10,
+            step_cost: 2,
+            total_step_cost: 20,
+            node: batched,
+        };
+        let pipe = Plan {
+            root: PlanNode::DataflowPipeline(Box::new(DataflowPipelineNode {
+                response_key: "pipeline".to_owned(),
+                context_id: Some("ctx".to_owned()),
+                is_mutation: false,
+                fail_fast: false,
+                saga: false,
+                idempotency_key: None,
+                outer_cost: 10,
+                max_effective_fanout: 10,
+                total_cost: 30,
+                waves: vec![PipelineWavePlan {
+                    wave_index: 1,
+                    steps: vec![step],
+                }],
+            })),
+            operation_name: None,
+            cost: PlanCost {
+                planned_cost: 30,
+                effective_budget: None,
+                warnings: Vec::new(),
+            },
+            branches: vec![shop],
+            policy_version: 1,
+        };
+        let encoded = serde_json::to_string(&pipe).expect("serialize");
+        let decoded: Plan = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded, pipe);
+        assert_eq!(plan_hash(&decoded), plan_hash(&pipe));
     }
 }

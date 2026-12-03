@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -606,6 +606,8 @@ impl<D: Driver> SqlConnector<D> {
         let scope_owned = scope.clone();
         let upstream_calls = Arc::new(AtomicU32::new(0));
         let calls_for_complete = Arc::clone(&upstream_calls);
+        let row_cap_truncated = Arc::new(AtomicBool::new(false));
+        let row_cap_truncated_for_complete = Arc::clone(&row_cap_truncated);
 
         let mut fetch_names = selected_names.clone();
         if !fetch_names.is_empty() {
@@ -624,6 +626,7 @@ impl<D: Driver> SqlConnector<D> {
             let selected_names = selected_names.clone();
             let fetch_names = fetch_names.clone();
             let upstream_calls = Arc::clone(&upstream_calls);
+            let row_cap_truncated = Arc::clone(&row_cap_truncated);
 
             async move {
                 let mut outcomes: Vec<Option<NgcResult<Vec<prost_types::Struct>>>> =
@@ -665,11 +668,13 @@ impl<D: Driver> SqlConnector<D> {
                     };
 
                     upstream_calls.fetch_add(1, Ordering::AcqRel);
-                    let row_cap = op_cfg.row_cap.max(1) as usize;
+                    let per_slot_cap = usize::try_from(op_cfg.row_cap.max(1)).unwrap_or(usize::MAX);
+                    let batch_row_cap = valid_positions.len().saturating_mul(per_slot_cap);
+                    let fetch_cap = batch_row_cap.saturating_add(1);
                     let rows = match shared
                         .exec_bound(
                             stmt,
-                            row_cap,
+                            fetch_cap,
                             op_cfg.statement_timeout_ms,
                             op_cfg.simulated_latency_ms,
                             &scope_owned,
@@ -702,11 +707,13 @@ impl<D: Driver> SqlConnector<D> {
                         }
                     };
 
+                    let driver_truncated = rows.len() > batch_row_cap;
+                    let key_count = valid_positions.len();
                     let key_col = &op_cfg.key_columns[0];
                     let selected_refs: Vec<&str> =
                         selected_names.iter().map(String::as_str).collect();
                     for (pos, param) in valid_positions {
-                        let matched: Vec<prost_types::Struct> = rows
+                        let mut matched: Vec<prost_types::Struct> = rows
                             .iter()
                             .filter(|row| {
                                 row.get(key_col.as_str())
@@ -715,7 +722,22 @@ impl<D: Driver> SqlConnector<D> {
                             .cloned()
                             .map(|row| row_to_struct(&op_cfg, row, &selected_refs))
                             .collect();
-                        outcomes[pos] = Some(Ok(matched));
+                        if matched.len() > per_slot_cap {
+                            matched.truncate(per_slot_cap);
+                            row_cap_truncated.store(true, Ordering::Release);
+                            outcomes[pos] = Some(Ok(matched));
+                        } else if driver_truncated && key_count > 1 && matched.len() < per_slot_cap
+                        {
+                            // Driver stopped at `fetch_cap` before all keys could be verified;
+                            // never emit false-empty or silently truncated trailing slots (`CMP-050`).
+                            row_cap_truncated.store(true, Ordering::Release);
+                            outcomes[pos] = Some(Err(NgcErrorInfo::new(
+                                NgcErrorCode::ResourceExhausted,
+                                "foreach batch exceeded total row_cap bound before all keys could be verified",
+                            )));
+                        } else {
+                            outcomes[pos] = Some(Ok(matched));
+                        }
                     }
                 }
 
@@ -734,10 +756,15 @@ impl<D: Driver> SqlConnector<D> {
             }
         })?;
 
+        let max_response_bytes = self.shared.config.max_response_bytes;
         let (chunk_stream, _) = run.into_parts();
         struct ForeachStreamState {
             chunks: BoxStream<RowSetChunk>,
             upstream_calls: Arc<AtomicU32>,
+            row_cap_truncated: Arc<AtomicBool>,
+            max_response_bytes: u64,
+            acc_bytes: u64,
+            truncated: bool,
             rows_total: u64,
             done: bool,
         }
@@ -746,6 +773,10 @@ impl<D: Driver> SqlConnector<D> {
             ForeachStreamState {
                 chunks: chunk_stream,
                 upstream_calls: calls_for_complete,
+                row_cap_truncated: row_cap_truncated_for_complete,
+                max_response_bytes,
+                acc_bytes: 0,
+                truncated: false,
                 rows_total: 0,
                 done: false,
             },
@@ -754,8 +785,30 @@ impl<D: Driver> SqlConnector<D> {
                     return None;
                 }
                 match st.chunks.next().await {
-                    Some(Ok(chunk)) => {
-                        st.rows_total = st.rows_total.saturating_add(chunk.rows.len() as u64);
+                    Some(Ok(mut chunk)) => {
+                        if chunk.error.is_none() {
+                            if st.truncated {
+                                chunk.rows.clear();
+                            } else if st.max_response_bytes > 0 && !chunk.rows.is_empty() {
+                                let mut keep_count = 0_usize;
+                                for row in &chunk.rows {
+                                    let row_bytes = u64::try_from(encoded_prost_struct_len(row))
+                                        .unwrap_or(u64::MAX);
+                                    if st.acc_bytes.saturating_add(row_bytes)
+                                        > st.max_response_bytes
+                                    {
+                                        st.truncated = true;
+                                        break;
+                                    }
+                                    st.acc_bytes = st.acc_bytes.saturating_add(row_bytes);
+                                    keep_count += 1;
+                                }
+                                if st.truncated {
+                                    chunk.rows.truncate(keep_count);
+                                }
+                            }
+                            st.rows_total = st.rows_total.saturating_add(chunk.rows.len() as u64);
+                        }
                         Some((
                             Ok(QueryResponse {
                                 chunk: Some(query_response::Chunk::Rows(chunk)),
@@ -769,11 +822,13 @@ impl<D: Driver> SqlConnector<D> {
                     }
                     None => {
                         st.done = true;
+                        let truncated =
+                            st.truncated || st.row_cap_truncated.load(Ordering::Acquire);
                         Some((
                             Ok(QueryResponse {
                                 chunk: Some(query_response::Chunk::Complete(Complete {
                                     next_cursor: String::new(),
-                                    truncated: false,
+                                    truncated,
                                     rows_total: st.rows_total,
                                     upstream_calls: st.upstream_calls.load(Ordering::Acquire),
                                     latency_us: 0,

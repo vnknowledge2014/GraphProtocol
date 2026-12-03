@@ -332,3 +332,179 @@ async fn http3_enforces_max_connections_and_drains_inflight_request_on_shutdown(
 
     h3_task.await.unwrap().expect("clean shutdown after drain");
 }
+
+// spec: FED-008, SEC-001
+#[tokio::test]
+async fn fed_008_sec_001_live_tcp_and_http3_mtls_propagate_peer_tls_evidence() {
+    use gap_ngc_sdk::peer::current_peer_tls_evidence;
+    use gap_transport::{TcpTlsConfig, serve_tls};
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair, SanType};
+    use rustls_pki_types::pem::PemObject as _;
+    use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+
+    // 1. Build ephemeral CA + server cert (localhost/127.0.0.1) + client cert (SPIFFE SAN).
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_key = KeyPair::generate().unwrap();
+    let ca = CertifiedIssuer::self_signed(ca_params, ca_key).unwrap();
+    let ca_pem = ca.pem();
+
+    let srv_params =
+        CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
+    let srv_key = KeyPair::generate().unwrap();
+    let srv_cert = srv_params.signed_by(&srv_key, &ca).unwrap();
+    let srv_cert_pem = srv_cert.pem();
+    let srv_key_pem = srv_key.serialize_pem();
+
+    let mut cli_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    cli_params.subject_alt_names = vec![SanType::URI(
+        "spiffe://cluster.local/ns/gap/sa/agg".try_into().unwrap(),
+    )];
+    let cli_key = KeyPair::generate().unwrap();
+    let cli_cert = cli_params.signed_by(&cli_key, &ca).unwrap();
+    let cli_cert_pem = cli_cert.pem();
+    let cli_key_pem = cli_key.serialize_pem();
+
+    let app = Router::new().route(
+        "/tls-evidence",
+        get(|| async {
+            let ev = current_peer_tls_evidence().expect("peer TLS evidence scoped");
+            axum::Json(json!({
+                "chain_verified": ev.chain_verified,
+                "san_uris": ev.san_uris,
+                "has_thumbprint": ev.sha256_thumbprint.is_some(),
+            }))
+        }),
+    );
+
+    // 2. Verify live HTTP/3 mTLS propagates PeerTlsEvidence into handler.
+    let h3_tls = Http3TlsConfig::from_pem_with_client_ca(
+        srv_cert_pem.as_bytes(),
+        srv_key_pem.as_bytes(),
+        Some(ca_pem.as_bytes()),
+        true,
+    )
+    .expect("http3 mTLS config");
+    let udp_socket = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind UDP");
+    let h3_addr = udp_socket.local_addr().expect("h3 addr");
+    let (tx_h3, rx_h3) = oneshot::channel::<()>();
+    let h3_task = tokio::spawn(serve_http3(
+        udp_socket,
+        h3_tls,
+        app.clone(),
+        async move {
+            let _ = rx_h3.await;
+        },
+        Http3ServeOptions::default(),
+    ));
+
+    let mut h3_client = Http3Client::connect_mtls_pem(
+        h3_addr,
+        "localhost",
+        ca_pem.as_bytes(),
+        cli_cert_pem.as_bytes(),
+        cli_key_pem.as_bytes(),
+    )
+    .await
+    .expect("http3 mTLS client connects");
+    let (h3_head, h3_body) = h3_client
+        .request(
+            Request::builder()
+                .method(Method::GET)
+                .uri("https://localhost/tls-evidence")
+                .body(Bytes::new())
+                .unwrap(),
+        )
+        .await
+        .expect("http3 mTLS request");
+    assert_eq!(h3_head.status(), StatusCode::OK);
+    let h3_json: Value = serde_json::from_slice(&h3_body).unwrap();
+    assert_eq!(h3_json["chain_verified"], true);
+    assert_eq!(
+        h3_json["san_uris"],
+        json!(["spiffe://cluster.local/ns/gap/sa/agg"])
+    );
+    assert_eq!(h3_json["has_thumbprint"], true);
+    drop(h3_client);
+    let _ = tx_h3.send(());
+    h3_task.await.unwrap().expect("clean h3 shutdown");
+
+    // 3. Verify live TCP mTLS (`serve_tls`) propagates PeerTlsEvidence into handler.
+    let tcp_tls = TcpTlsConfig::from_pem(
+        srv_cert_pem.as_bytes(),
+        srv_key_pem.as_bytes(),
+        Some(ca_pem.as_bytes()),
+        true,
+    )
+    .expect("tcp mTLS config");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind TCP");
+    let tcp_addr = listener.local_addr().expect("tcp addr");
+    let (tx_tcp, rx_tcp) = oneshot::channel::<()>();
+    let tcp_task = tokio::spawn(serve_tls(
+        listener,
+        app,
+        async move {
+            let _ = rx_tcp.await;
+        },
+        ServeOptions::default(),
+        tcp_tls,
+    ));
+
+    let ca_certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(ca_pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    for c in ca_certs {
+        roots.add(c).unwrap();
+    }
+    let cli_certs: Vec<CertificateDer<'static>> =
+        CertificateDer::pem_slice_iter(cli_cert_pem.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+    let cli_key_der = PrivateKeyDer::from_pem_slice(cli_key_pem.as_bytes()).unwrap();
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut client_cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_client_auth_cert(cli_certs, cli_key_der)
+        .unwrap();
+    client_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+
+    let tcp_stream = tokio::net::TcpStream::connect(tcp_addr).await.unwrap();
+    let mut std_stream = tcp_stream.into_std().unwrap();
+    std_stream.set_nonblocking(false).unwrap();
+    let text_resp = tokio::task::spawn_blocking(move || {
+        let mut tls_conn = rustls::ClientConnection::new(
+            Arc::new(client_cfg),
+            ServerName::try_from("localhost").unwrap(),
+        )
+        .unwrap();
+        let mut io = rustls::Stream::new(&mut tls_conn, &mut std_stream);
+        std::io::Write::write_all(
+            &mut io,
+            b"GET /tls-evidence HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+        std::io::Write::flush(&mut io).unwrap();
+        let mut raw_resp = Vec::new();
+        std::io::Read::read_to_end(&mut io, &mut raw_resp).unwrap();
+        String::from_utf8(raw_resp).unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(
+        text_resp.starts_with("HTTP/1.1 200"),
+        "tcp mTLS resp: {text_resp}"
+    );
+    let body_start = text_resp.find("\r\n\r\n").unwrap() + 4;
+    let tcp_json: Value = serde_json::from_str(&text_resp[body_start..]).unwrap();
+    assert_eq!(tcp_json["chain_verified"], true);
+    assert_eq!(
+        tcp_json["san_uris"],
+        json!(["spiffe://cluster.local/ns/gap/sa/agg"])
+    );
+    assert_eq!(tcp_json["has_thumbprint"], true);
+    let _ = tx_tcp.send(());
+    tcp_task.await.unwrap().expect("clean tcp tls shutdown");
+}

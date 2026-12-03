@@ -254,6 +254,75 @@ impl SdlBuilder {
             _ => "JSON".to_owned(),
         }
     }
+
+    fn sdl_input_type_for_schema(&mut self, hint: &str, schema: &Value, required: bool) -> String {
+        let base = self.sdl_input_base_for_schema(hint, schema);
+        if required && base != "JSON" && !base.ends_with('!') {
+            format!("{base}!")
+        } else {
+            base
+        }
+    }
+
+    fn sdl_input_base_for_schema(&mut self, hint: &str, schema: &Value) -> String {
+        let Some(obj) = schema.as_object() else {
+            return "JSON".to_owned();
+        };
+
+        let type_str = match obj.get("type") {
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).find(|t| *t != "null"),
+            _ => None,
+        };
+
+        match type_str {
+            Some("integer") => "Int".to_owned(),
+            Some("number") => "Float".to_owned(),
+            Some("boolean") => "Boolean".to_owned(),
+            Some("string") => "String".to_owned(),
+            Some("array") => {
+                if let Some(items) = obj.get("items") {
+                    let elem = self.sdl_input_type_for_schema(&format!("{hint}Item"), items, true);
+                    format!("[{elem}]")
+                } else {
+                    "[JSON]".to_owned()
+                }
+            }
+            Some("object") | None if obj.contains_key("properties") => {
+                let Some(props) = obj.get("properties").and_then(Value::as_object) else {
+                    return "JSON".to_owned();
+                };
+                if props.is_empty() {
+                    return "JSON".to_owned();
+                }
+                let required_set: BTreeSet<&str> = obj
+                    .get("required")
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+
+                let mut used_fields = BTreeSet::new();
+                let mut rendered_fields = Vec::with_capacity(props.len());
+                for (prop_name, prop_schema) in props {
+                    let field_name = sanitize_field_name(prop_name, &mut used_fields);
+                    let child_hint = format!("{hint}_{}", to_pascal_case(prop_name));
+                    let is_req = required_set.contains(prop_name.as_str());
+                    let field_ty = self.sdl_input_type_for_schema(&child_hint, prop_schema, is_req);
+                    rendered_fields.push(format!("{field_name}: {field_ty}"));
+                }
+                let canonical = format!("INPUT:{}", rendered_fields.join(";"));
+                if let Some(existing) = self.body_to_name.get(&canonical) {
+                    return existing.clone();
+                }
+                let name = self.allocate_type_name(hint);
+                let body = format!("input {name} {{\n  {}\n}}", rendered_fields.join("\n  "));
+                self.body_to_name.insert(canonical, name.clone());
+                self.definitions.insert(name.clone(), body);
+                name
+            }
+            _ => "JSON".to_owned(),
+        }
+    }
 }
 
 fn schema_allows_null(schema: &Value) -> bool {
@@ -297,12 +366,22 @@ fn normalize_to_json_schema_2020_12(node: &Value) -> Value {
 }
 
 fn build_input_json_schema(op: &ExtractedOperation) -> Value {
-    let mut props = Map::with_capacity(op.parameters.len());
+    let mut props =
+        Map::with_capacity(op.parameters.len() + usize::from(op.request_body.is_some()));
     let mut required = Vec::new();
     for p in &op.parameters {
         props.insert(p.name.clone(), normalize_to_json_schema_2020_12(&p.schema));
         if p.required {
             required.push(Value::String(p.name.clone()));
+        }
+    }
+    if let Some(ref rb) = op.request_body {
+        props.insert(
+            "input".to_owned(),
+            normalize_to_json_schema_2020_12(&rb.schema),
+        );
+        if rb.required {
+            required.push(Value::String("input".to_owned()));
         }
     }
     let mut root = Map::new();
@@ -397,7 +476,8 @@ pub fn build_schema_bundle(
     let mut sdl = SdlBuilder::default();
     let mut operations = BTreeMap::new();
     let mut descriptors = Vec::with_capacity(extraction.operations.len());
-    let mut query_fields = Vec::with_capacity(extraction.operations.len());
+    let mut query_fields = Vec::new();
+    let mut mutation_fields = Vec::new();
 
     for op in &extraction.operations {
         let input_json_schema = build_input_json_schema(op);
@@ -420,10 +500,15 @@ pub fn build_schema_bundle(
                 )
             })?;
 
-        let mut args_sdl = Vec::with_capacity(op.parameters.len());
+        let mut args_sdl = Vec::with_capacity(op.parameters.len() + 1);
         for param in &op.parameters {
             let arg_ty = build_arg_sdl_type(&mut sdl, &op.name, param);
             args_sdl.push(format!("{}: {arg_ty}", param.sdl_arg_name));
+        }
+        if let Some(ref rb) = op.request_body {
+            let input_hint = format!("{}Input", to_pascal_case(&op.name));
+            let input_ty = sdl.sdl_input_type_for_schema(&input_hint, &rb.schema, rb.required);
+            args_sdl.push(format!("input: {input_ty}"));
         }
 
         let type_hint = op
@@ -446,19 +531,39 @@ pub fn build_schema_bundle(
                     format!("[{elem}]!")
                 } else {
                     // Keyed reads may return 0 rows on upstream 404, so keep them nullable in SDL.
-                    let non_null = op.key_fields.is_empty();
+                    let non_null =
+                        op.key_fields.is_empty() && op.method == crate::extract::HttpMethod::Get;
                     sdl.sdl_type_for_schema(&type_hint, resp_schema, non_null)
                 }
             }
             None => "JSON".to_owned(),
         };
 
-        let field_sig = if args_sdl.is_empty() {
+        let is_mutation = op.method != crate::extract::HttpMethod::Get;
+        let se_hint = match op.side_effect {
+            crate::extract::OpenApiSideEffect::None => SideEffectHint::SeNone,
+            crate::extract::OpenApiSideEffect::Reversible => SideEffectHint::SeReversible,
+            crate::extract::OpenApiSideEffect::Irreversible => SideEffectHint::SeIrreversible,
+        };
+        let mut field_sig = if args_sdl.is_empty() {
             format!("  {}: {return_sdl}", op.name)
         } else {
             format!("  {}({}): {return_sdl}", op.name, args_sdl.join(", "))
         };
-        query_fields.push(field_sig);
+        if is_mutation {
+            let se_str = match op.side_effect {
+                crate::extract::OpenApiSideEffect::None => "NONE",
+                crate::extract::OpenApiSideEffect::Reversible => "REVERSIBLE",
+                crate::extract::OpenApiSideEffect::Irreversible => "IRREVERSIBLE",
+            };
+            field_sig.push_str(&format!(" @sideEffect(level: {se_str})"));
+            if let Some(ref comp) = op.compensate {
+                field_sig.push_str(&format!(" @compensate(with: \"{comp}\")"));
+            }
+            mutation_fields.push(field_sig);
+        } else {
+            query_fields.push(field_sig);
+        }
 
         let mut annotations = HashMap::with_capacity(4);
         annotations.insert(
@@ -469,7 +574,7 @@ pub fn build_schema_bundle(
                 "emulated".to_owned()
             },
         );
-        annotations.insert("openapi.method".to_owned(), "GET".to_owned());
+        annotations.insert("openapi.method".to_owned(), op.method.as_str().to_owned());
         annotations.insert("openapi.path".to_owned(), op.path_template.clone());
         annotations.insert(
             "openapi.operation_id".to_owned(),
@@ -480,14 +585,18 @@ pub fn build_schema_bundle(
 
         let descriptor = OperationDescriptor {
             name: op.name.clone(),
-            kind: OpKind::Query as i32,
+            kind: if is_mutation {
+                OpKind::Mutation as i32
+            } else {
+                OpKind::Query as i32
+            },
             description: op.summary.clone(),
             input_schema: Some(input_struct),
             output_schema: Some(output_struct),
-            side_effect_hint: SideEffectHint::SeNone as i32,
-            idempotent_hint: true,
-            supports_dry_run: false,
-            compensation_operation: String::new(),
+            side_effect_hint: se_hint as i32,
+            idempotent_hint: !is_mutation,
+            supports_dry_run: is_mutation,
+            compensation_operation: op.compensate.clone().unwrap_or_default(),
             examples: Vec::new(),
             cost_weight: 1,
             pagination: if op.has_offset_pagination {
@@ -513,6 +622,12 @@ pub fn build_schema_bundle(
     let mut sdl_blocks: Vec<String> = sdl.definitions.into_values().collect();
     if !query_fields.is_empty() {
         sdl_blocks.push(format!("type Query {{\n{}\n}}", query_fields.join("\n")));
+    }
+    if !mutation_fields.is_empty() {
+        sdl_blocks.push(format!(
+            "type Mutation {{\n{}\n}}",
+            mutation_fields.join("\n")
+        ));
     }
     let schema_sdl = sdl_blocks.join("\n\n");
 

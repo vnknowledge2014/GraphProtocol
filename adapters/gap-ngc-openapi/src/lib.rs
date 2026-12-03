@@ -17,13 +17,14 @@
 //! # Native Batching (`CMP-032`, `NGC-020`, `NGC-026`)
 //!
 //! Single-keyed reads carrying `x-gap-in-param` batch `foreach` calls through the declared target
-//! `GET` endpoint. `x-gap-in-param.key_field` MUST be a unique key (at most one row per key).
-//! When the batch target declares an integer `limit` query parameter, effective `max_batch_size`
-//! (and `Describe.limits.max_batch_size`) is capped at `limit.maximum` and each batch call sends
-//! `limit = <distinct keys in call>` so server-side default page sizes cannot truncate trailing
-//! keys into false absences. Non-key per-index variables shared with the batch target are grouped
-//! deterministically; unsupported non-key variables fail only their own index with
-//! `INVALID_ARGUMENT`.
+//! `GET` endpoint. When the batch target declares an integer `limit` query parameter, effective
+//! `max_batch_size` (and `Describe.limits.max_batch_size`) is capped at `limit.maximum` and each
+//! batch call sends an explicit `limit` (`limit.maximum`, or `max(max_page_size, distinct_keys)`
+//! when `limit.maximum` is absent) so server-side default page sizes and multi-row-per-key results
+//! cannot silently truncate trailing keys into false absences (and `Complete.truncated` is flagged
+//! if the upstream still hits the cap without offset pagination). Non-key per-index variables shared
+//! with the batch target are grouped deterministically; unsupported non-key variables fail only their
+//! own index with `INVALID_ARGUMENT`.
 //!
 //! # Offset Pagination Lookahead (`NGC-021`, `NGC-022`, `CMP-030`, `CMP-032`)
 //!

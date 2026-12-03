@@ -88,7 +88,10 @@ async fn run_single_fixture(
 
     let (verdict, detail) = match &fixture.execution {
         FixtureExecution::Single { request, expect } => {
-            match driver.execute(request, bearer_token).await {
+            match driver
+                .execute_for_fixture(fixture, request, bearer_token)
+                .await
+            {
                 Ok(observed) => match observed.matches(expect) {
                     Ok(()) => (Verdict::Pass, None),
                     Err(mismatch) => (
@@ -105,7 +108,10 @@ async fn run_single_fixture(
         FixtureExecution::Steps(steps) => {
             let mut outcome = (Verdict::Pass, None);
             for (step_idx, step) in steps.iter().enumerate() {
-                match driver.execute(&step.request, bearer_token).await {
+                match driver
+                    .execute_for_fixture(fixture, &step.request, bearer_token)
+                    .await
+                {
                     Ok(observed) => {
                         if let Err(mismatch) = observed.matches(&step.expect) {
                             outcome = (

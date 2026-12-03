@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCAN_DIRS = ("crates", "adapters", "tests", "conformance")
 SKIP_DIRS = {"target", "node_modules", "__pycache__", ".git"}
 
-# Technical tokens that match [A-Z]{2,3}-\d{2,3} in prose if bolded, never GAP spec areas.
+# Technical tokens that match [A-Z]{2,4}-\d{2,3} in prose if bolded, never GAP spec areas.
 NON_REQ_PREFIXES = frozenset(
     {"SHA", "AES", "UTF", "RSA", "TLS", "DNS", "TCP", "UDP", "CPU", "GPU", "RAM", "HTTP"}
 )
@@ -46,8 +46,8 @@ HR_RE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 LIST_ITEM_RE = re.compile(r"^(?P<indent>[ \t]*)(?:[-*+]|\d+[.)])\s+(?P<rest>.*)$")
 TABLE_SEP_RE = re.compile(r"^\s*\|[\s:-]+(?:\|[\s:-]+)*\|?\s*$")
 TABLE_REQ_RE = re.compile(r"^\s*\|\s*`?((?:INV|TM)-\d{2,3})`?\s*\|(.*)$")
-BOLD_REQ_RE = re.compile(r"\*\*([A-Z]{2,3})-(\d{2,3})\b(?:(?!\*\*)[^\n])*\*\*")
-LEADING_BOLD_REQ_RE = re.compile(r"^\s*\*\*([A-Z]{2,3})-(\d{2,3})\b(?:(?!\*\*)[^\n])*\*\*")
+BOLD_REQ_RE = re.compile(r"\*\*([A-Z]{2,4})-(\d{2,3})\b(?:(?!\*\*)[^\n])*\*\*")
+LEADING_BOLD_REQ_RE = re.compile(r"^\s*\*\*([A-Z]{2,4})-(\d{2,3})\b(?:(?!\*\*)[^\n])*\*\*")
 
 MUST_RE = re.compile(r"\bMUST(?:\s+NOT)?\b")
 WITHDRAWN_RE = re.compile(r"\(withdrawn\)", re.IGNORECASE)

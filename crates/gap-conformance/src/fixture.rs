@@ -26,6 +26,12 @@ pub enum ConformanceClass {
     FacadeMcp,
     /// Inbound/outbound A2A v1.0 facade (`Facade-A2A`).
     FacadeA2a,
+    /// Inbound AG-UI SSE streaming facade (`Facade-AGUI`).
+    FacadeAgui,
+    /// Vector database search connector contract (`Vector`).
+    Vector,
+    /// Multi-step `@pipeline` composition (`Pipeline`).
+    Pipeline,
     /// Native Graph Connector contract (`NGC`).
     Ngc,
 }
@@ -42,6 +48,9 @@ impl ConformanceClass {
             Self::Secure => "Secure",
             Self::FacadeMcp => "Facade-MCP",
             Self::FacadeA2a => "Facade-A2A",
+            Self::FacadeAgui => "Facade-AGUI",
+            Self::Vector => "Vector",
+            Self::Pipeline => "Pipeline",
             Self::Ngc => "NGC",
         }
     }
@@ -56,7 +65,7 @@ impl fmt::Display for ConformanceClass {
 /// Error returned when parsing an unknown [`ConformanceClass`] name.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error(
-    "unknown conformance class `{0}` (expected one of: Core, Discovery, Federation, Tasks, Secure, Facade-MCP, Facade-A2A, NGC)"
+    "unknown conformance class `{0}` (expected one of: Core, Discovery, Federation, Tasks, Secure, Facade-MCP, Facade-A2A, Facade-AGUI, Vector, Pipeline, NGC)"
 )]
 pub struct UnknownConformanceClass(pub String);
 
@@ -72,6 +81,9 @@ impl FromStr for ConformanceClass {
             "Secure" => Ok(Self::Secure),
             "Facade-MCP" => Ok(Self::FacadeMcp),
             "Facade-A2A" => Ok(Self::FacadeA2a),
+            "Facade-AGUI" => Ok(Self::FacadeAgui),
+            "Vector" => Ok(Self::Vector),
+            "Pipeline" => Ok(Self::Pipeline),
             "NGC" => Ok(Self::Ngc),
             other => Err(UnknownConformanceClass(other.to_owned())),
         }
@@ -700,7 +712,7 @@ mod tests {
 
     // spec: GQL-002, NGC-091 (VER-010)
     #[test]
-    fn accepts_exact_eight_conformance_classes_from_literal_list() {
+    fn accepts_exact_conformance_classes_from_literal_list() {
         let tmp = TempDir::new().expect("tempdir");
         // Literal list per review policy (never derived from implementation constants).
         let valid_classes = [
@@ -711,6 +723,9 @@ mod tests {
             ("Secure", ConformanceClass::Secure),
             ("Facade-MCP", ConformanceClass::FacadeMcp),
             ("Facade-A2A", ConformanceClass::FacadeA2a),
+            ("Facade-AGUI", ConformanceClass::FacadeAgui),
+            ("Vector", ConformanceClass::Vector),
+            ("Pipeline", ConformanceClass::Pipeline),
             ("NGC", ConformanceClass::Ngc),
         ];
 

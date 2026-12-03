@@ -15,6 +15,27 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Choose Your Learning Track GAP Documentation Hub 651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 5,013 req/s QUIC throughput 28.86 ms recovery after SIGKILL 32 layered Rust crates, zero ML on hot path Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands. Beginner · 8 min Learn GraphQL &amp; GAP Basics Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, ! guarantees, and an interactive Query-to-JSON B"
   },
   {
+    "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#token-calculator",
+    "snippet": "Drag the catalog scale slider from N=10 to N=1,000 tools to compare flat GAP token usage against Direct-MCP schema explosion using measured ADR-021 GAPBench anchors. Workload: Cross-Branch J",
+    "keywords": "Interactive Token Calculator (N = 10..1,000) GAP Documentation Hub Drag the catalog scale slider from N=10 to N=1,000 tools to compare flat GAP token usage against Direct-MCP schema explosion using measured ADR-021 GAPBench anchors. Workload: Cross-Branch Join (4 turns Direct vs 2 turns GAP) Schema-Only tools/list Prompt Tax Single-Step API Lookup (Honest Small-N Tradeoff) 0.10x Prompt Cache Tool Catalog Scale (N): 1,000 ADR-021 anchors: N = 10 N = 50 N = 200 N = 1,000 Measured ADR-021 anchor Cross-branch join ("
+  },
+  {
+    "title": "Zero-ML Hot-Path Execution Flow — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#execution-dataflow",
+    "snippet": "Every gateway request traverses four strictly deterministic stages on Plane 1: Request pinning via ArcSwap , Cedar Permit policy check ( &lt; 0.1 ms , INV-04 ), Execute Branch with BatchJoin",
+    "keywords": "Zero-ML Hot-Path Execution Flow GAP Documentation Hub Every gateway request traverses four strictly deterministic stages on Plane 1: Request pinning via ArcSwap , Cedar Permit policy check ( &lt; 0.1 ms , INV-04 ), Execute Branch with BatchJoin and EgressGuard , and 1:1 Response with BLAKE3 audit append. Zero ML runs on this hot path ( ARC-002 / INV-03 ). Pause animation 4-Stage Hot-Path Execution Flow: Request → Cedar Permit → Execute Branch → Response (Zero-ML) Plane 1 Zero-ML deterministic execut"
+  },
+  {
+    "title": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3) — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#progressive-query-runner",
+    "snippet": "Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls). L0: __metaGraph L1: __search L2: ",
+    "keywords": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3) GAP Documentation Hub Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls). L0: __metaGraph L1: __search L2: __type L3: Execute Previous Next Step Reset Level L0 — Compact Branch Directory (gap_describe { overview: true }) POST /mcp ~58 tokens (2 branches, &lt;= 24 tok/branch) Step 1 of 4 · GQL-022 · Fixed 651-token tools/list Start by listing registered branches wit"
+  },
+  {
     "title": "The 4 Problems GAP Solves — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#core-capabilities",

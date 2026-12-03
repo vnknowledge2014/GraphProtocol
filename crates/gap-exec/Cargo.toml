@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Deterministic ML-free execution engine: batched foreach joins, mutations, sagas, traversals, and durable tasks (L3)."
 
+[lib]
+bench = false                       # otherwise `cargo bench -- --quick` reaches libtest and fails
+
 [features]
 incremental = []
 
@@ -31,5 +34,10 @@ tower.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+criterion = { workspace = true, features = ["cargo_bench_support"] }
 proptest.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
+
+[[bench]]
+name = "pipeline_bench"
+harness = false

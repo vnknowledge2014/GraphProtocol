@@ -116,11 +116,63 @@ pub enum PathSegment {
     Param(String),
 }
 
-/// Extracted read (`GET`) operation ready for schema generation and request building.
+/// Supported HTTP methods for OpenAPI operations (`CMP-030`, `FLOW-001`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HttpMethod {
+    /// HTTP `GET` (read-only).
+    Get,
+    /// HTTP `POST` (mutation).
+    Post,
+    /// HTTP `PUT` (mutation).
+    Put,
+    /// HTTP `PATCH` (mutation).
+    Patch,
+    /// HTTP `DELETE` (mutation).
+    Delete,
+}
+
+impl HttpMethod {
+    /// Returns the uppercase HTTP method token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+        }
+    }
+}
+
+/// Declared OpenAPI `x-gap-side-effect` level (`ADR-015`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenApiSideEffect {
+    /// No side effects (`GET`).
+    #[default]
+    None,
+    /// Reversible mutation (supports compensation).
+    Reversible,
+    /// Irreversible mutation.
+    Irreversible,
+}
+
+/// Parsed JSON `requestBody` specification on a mutating OpenAPI operation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestBodySpec {
+    /// Whether the `requestBody` is marked `required: true`.
+    pub required: bool,
+    /// Inlined JSON Schema of `application/json` body.
+    pub schema: Value,
+}
+
+/// Extracted OpenAPI operation ready for schema generation and request building.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtractedOperation {
     /// Unique, sanitized operation identifier (`[A-Za-z_][A-Za-z0-9_]*`, `NGC-012`, `GQL-004`).
     pub name: String,
+    /// HTTP method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`).
+    pub method: HttpMethod,
     /// Original `operationId` from the OpenAPI document, if present.
     pub raw_operation_id: Option<String>,
     /// Raw OpenAPI path template (always begins with `'/'`).
@@ -131,6 +183,12 @@ pub struct ExtractedOperation {
     pub summary: String,
     /// Deterministic parameter list.
     pub parameters: Vec<ParameterSpec>,
+    /// Optional `application/json` request body schema for mutating operations.
+    pub request_body: Option<RequestBodySpec>,
+    /// Declared side-effect classification (`x-gap-side-effect`).
+    pub side_effect: OpenApiSideEffect,
+    /// Declared compensation operation name (`x-gap-compensate`).
+    pub compensate: Option<String>,
     /// Path parameter names when this operation is a keyed read.
     pub key_fields: Vec<String>,
     /// `true` when the operation declares both `limit` (`maximum >= 2` if bounded) and `offset` integer query parameters.
@@ -604,7 +662,7 @@ fn collect_merged_raw_params(
 
 /// Deterministically extracts read (`GET`) operations from `doc` (`ING-010`, `CMP-030`, `CMP-032`).
 pub fn extract_operations(doc: &OpenApiDocument) -> Result<Extraction, ExtractError> {
-    extract_operations_with_auth_query(doc, None)
+    extract_operations_with_options(doc, None, false)
 }
 
 /// Deterministically extracts read (`GET`) operations from `doc`, skipping any operation whose
@@ -612,6 +670,16 @@ pub fn extract_operations(doc: &OpenApiDocument) -> Result<Extraction, ExtractEr
 pub fn extract_operations_with_auth_query(
     doc: &OpenApiDocument,
     reserved_query_param: Option<&str>,
+) -> Result<Extraction, ExtractError> {
+    extract_operations_with_options(doc, reserved_query_param, false)
+}
+
+/// Deterministically extracts OpenAPI operations from `doc`, optionally including mutating HTTP
+/// methods (`POST`/`PUT`/`PATCH`/`DELETE`) when `include_mutations` is `true` (`FLOW-001`, `FLOW-011`).
+pub fn extract_operations_with_options(
+    doc: &OpenApiDocument,
+    reserved_query_param: Option<&str>,
+    include_mutations: bool,
 ) -> Result<Extraction, ExtractError> {
     let Some(paths_obj) = doc.root().get("paths").and_then(Value::as_object) else {
         return Err(ExtractError::MissingField("paths"));
@@ -631,11 +699,19 @@ pub fn extract_operations_with_auth_query(
         };
 
         for &method in HTTP_METHODS {
-            if method == "get" {
+            let method_enum = match method {
+                "get" => Some(HttpMethod::Get),
+                "post" if include_mutations => Some(HttpMethod::Post),
+                "put" if include_mutations => Some(HttpMethod::Put),
+                "patch" if include_mutations => Some(HttpMethod::Patch),
+                "delete" if include_mutations => Some(HttpMethod::Delete),
+                _ => None,
+            };
+            let Some(op_val) = path_obj.get(method) else {
                 continue;
-            }
-            if let Some(non_get_val) = path_obj.get(method) {
-                let op_id = non_get_val
+            };
+            let Some(method_kind) = method_enum else {
+                let op_id = op_val
                     .as_object()
                     .and_then(|o| o.get("operationId"))
                     .and_then(Value::as_str)
@@ -647,416 +723,34 @@ pub fn extract_operations_with_auth_query(
                     operation_id: op_id,
                     reason: format!("non-GET method `{upper}` is unsupported in v0"),
                 });
-            }
-        }
-
-        let Some(get_val) = path_obj.get("get") else {
-            continue;
-        };
-        let Some(op_obj) = get_val.as_object() else {
-            return Err(ExtractError::InvalidStructure(format!(
-                "`GET {path_template}` operation must be an object"
-            )));
-        };
-        let raw_op_id = op_obj
-            .get("operationId")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-
-        let segments = match parse_path_template(path_template) {
-            Ok(s) => s,
-            Err(reason) => {
-                skipped.push(SkippedOperation {
-                    path: path_template.clone(),
-                    method: "GET".to_owned(),
-                    operation_id: raw_op_id,
-                    reason,
-                });
                 continue;
-            }
-        };
-
-        let raw_params = collect_merged_raw_params(doc, path_obj, op_obj)?;
-        let mut skip_reason: Option<String> = None;
-        let mut path_params_by_name: BTreeMap<String, ParameterSpec> = BTreeMap::new();
-        let mut query_params: Vec<ParameterSpec> = Vec::new();
-        let mut header_params: Vec<ParameterSpec> = Vec::new();
-        let mut seen_arg_wire_names: BTreeSet<String> = BTreeSet::new();
-        let mut used_sdl_args: BTreeSet<String> = BTreeSet::new();
-
-        for p_val in raw_params {
-            let Some(p_obj) = p_val.as_object() else {
-                skip_reason = Some("parameter is not an object".to_owned());
-                break;
             };
-            let Some(p_name) = p_obj
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            else {
-                skip_reason = Some("parameter is missing a non-empty `name`".to_owned());
-                break;
+            let Some(op_obj) = op_val.as_object() else {
+                return Err(ExtractError::InvalidStructure(format!(
+                    "`{} {path_template}` operation must be an object",
+                    method_kind.as_str()
+                )));
             };
-            let Some(p_in) = p_obj.get("in").and_then(Value::as_str) else {
-                skip_reason = Some(format!("parameter `{p_name}` is missing `in`"));
-                break;
-            };
-
-            if p_in == "query"
-                && reserved_query_param
-                    .is_some_and(|reserved| p_name.eq_ignore_ascii_case(reserved))
-            {
-                skip_reason = Some("auth_parameter_collision".to_owned());
-                break;
-            }
-
-            if p_in == "cookie" {
-                skip_reason = Some(format!("cookie parameter `{p_name}` is unsupported in v0"));
-                break;
-            }
-
-            if p_in == "header" {
-                let lower = p_name.to_ascii_lowercase();
-                if IGNORED_OPENAPI_HEADERS.contains(&lower.as_str()) {
-                    continue;
-                }
-                if FORBIDDEN_OPENAPI_HEADERS.contains(&lower.as_str()) {
-                    skip_reason = Some(format!(
-                        "forbidden header parameter `{p_name}` cannot be set by connector"
-                    ));
-                    break;
-                }
-                if !is_rfc7230_token(p_name) {
-                    skip_reason = Some(format!(
-                        "header parameter `{p_name}` is not a valid RFC 7230 token"
-                    ));
-                    break;
-                }
-            }
-
-            if p_obj.contains_key("content") {
-                skip_reason = Some(format!(
-                    "parameter `{p_name}` uses `content` serialization, unsupported in v0"
-                ));
-                break;
-            }
-
-            let raw_style = p_obj.get("style").and_then(Value::as_str);
-            if raw_style == Some("deepObject") {
-                skip_reason = Some(format!(
-                    "parameter `{p_name}` uses unsupported `deepObject` style"
-                ));
-                break;
-            }
-
-            let Some(schema_val) = p_obj.get("schema") else {
-                skip_reason = Some(format!("parameter `{p_name}` is missing `schema`"));
-                break;
-            };
-            let shape = match parse_param_shape(schema_val) {
-                Ok(s) => s,
-                Err(reason) => {
-                    skip_reason = Some(format!("parameter `{p_name}`: {reason}"));
-                    break;
-                }
-            };
-
-            let required_flag = p_obj
-                .get("required")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-
-            match p_in {
-                "path" => {
-                    if !matches!(raw_style, None | Some("simple")) {
-                        skip_reason =
-                            Some(format!("path parameter `{p_name}` uses unsupported style"));
-                        break;
-                    }
-                    if p_obj.get("required").and_then(Value::as_bool) == Some(false) {
-                        skip_reason = Some(format!(
-                            "path parameter `{p_name}` must have `required: true`"
-                        ));
-                        break;
-                    }
-                    if !matches!(shape, ParamShape::Scalar(_)) {
-                        skip_reason = Some(format!(
-                            "path parameter `{p_name}` must have a scalar schema"
-                        ));
-                        break;
-                    }
-                    if !seen_arg_wire_names.insert(p_name.to_owned()) {
-                        skip_reason = Some(format!(
-                            "duplicate parameter name `{p_name}` across locations"
-                        ));
-                        break;
-                    }
-                    let sdl_arg_name = sanitize_graphql_arg_name(p_name, &mut used_sdl_args);
-                    path_params_by_name.insert(
-                        p_name.to_owned(),
-                        ParameterSpec {
-                            name: p_name.to_owned(),
-                            sdl_arg_name,
-                            location: ParamLocation::Path,
-                            style: ParamStyle::Simple,
-                            required: true,
-                            shape,
-                            schema: schema_val.clone(),
-                        },
-                    );
-                }
-                "query" => {
-                    if !matches!(raw_style, None | Some("form")) {
-                        skip_reason =
-                            Some(format!("query parameter `{p_name}` uses unsupported style"));
-                        break;
-                    }
-                    let explode = p_obj
-                        .get("explode")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true);
-                    if !seen_arg_wire_names.insert(p_name.to_owned()) {
-                        skip_reason = Some(format!(
-                            "duplicate parameter name `{p_name}` across locations"
-                        ));
-                        break;
-                    }
-                    let sdl_arg_name = sanitize_graphql_arg_name(p_name, &mut used_sdl_args);
-                    query_params.push(ParameterSpec {
-                        name: p_name.to_owned(),
-                        sdl_arg_name,
-                        location: ParamLocation::Query,
-                        style: ParamStyle::Form { explode },
-                        required: required_flag,
-                        shape,
-                        schema: schema_val.clone(),
-                    });
-                }
-                "header" => {
-                    if !matches!(raw_style, None | Some("simple")) {
-                        skip_reason = Some(format!(
-                            "header parameter `{p_name}` uses unsupported style"
-                        ));
-                        break;
-                    }
-                    if !matches!(shape, ParamShape::Scalar(_)) {
-                        skip_reason = Some(format!(
-                            "header parameter `{p_name}` must have a scalar schema"
-                        ));
-                        break;
-                    }
-                    if !seen_arg_wire_names.insert(p_name.to_owned()) {
-                        skip_reason = Some(format!(
-                            "duplicate parameter name `{p_name}` across locations"
-                        ));
-                        break;
-                    }
-                    let sdl_arg_name = sanitize_graphql_arg_name(p_name, &mut used_sdl_args);
-                    header_params.push(ParameterSpec {
-                        name: p_name.to_owned(),
-                        sdl_arg_name,
-                        location: ParamLocation::Header,
-                        style: ParamStyle::Simple,
-                        required: required_flag,
-                        shape,
-                        schema: schema_val.clone(),
-                    });
-                }
-                other => {
-                    skip_reason = Some(format!("unsupported parameter location `{other}`"));
-                    break;
-                }
-            }
+            extract_single_operation(
+                doc,
+                path_template,
+                path_obj,
+                op_obj,
+                method_kind,
+                reserved_query_param,
+                &mut used_names,
+                &mut operations,
+                &mut skipped,
+                &mut notes,
+            )?;
         }
-
-        if let Some(reason) = skip_reason {
-            skipped.push(SkippedOperation {
-                path: path_template.clone(),
-                method: "GET".to_owned(),
-                operation_id: raw_op_id,
-                reason,
-            });
-            continue;
-        }
-
-        // Order path parameters strictly by path-template appearance and verify 1-to-1 match.
-        let mut ordered_path_params = Vec::new();
-        let mut key_fields = Vec::new();
-        let mut template_mismatch: Option<String> = None;
-        for seg in &segments {
-            if let PathSegment::Param(slot) = seg {
-                if let Some(spec) = path_params_by_name.remove(slot) {
-                    key_fields.push(slot.clone());
-                    ordered_path_params.push(spec);
-                } else {
-                    template_mismatch = Some(format!(
-                        "path placeholder `{{{slot}}}` has no declared path parameter"
-                    ));
-                    break;
-                }
-            }
-        }
-        if template_mismatch.is_none() && !path_params_by_name.is_empty() {
-            template_mismatch =
-                Some("declared path parameter does not appear in path template".to_owned());
-        }
-        if let Some(reason) = template_mismatch {
-            skipped.push(SkippedOperation {
-                path: path_template.clone(),
-                method: "GET".to_owned(),
-                operation_id: raw_op_id,
-                reason,
-            });
-            continue;
-        }
-
-        query_params.sort_by(|a, b| a.name.cmp(&b.name));
-        header_params.sort_by(|a, b| {
-            a.name
-                .to_ascii_lowercase()
-                .cmp(&b.name.to_ascii_lowercase())
-        });
-
-        let limit_param = query_params
-            .iter()
-            .find(|p| p.name == "limit" && p.shape == ParamShape::Scalar(ParamPrimitive::Integer));
-        let has_offset = query_params
-            .iter()
-            .any(|p| p.name == "offset" && p.shape == ParamShape::Scalar(ParamPrimitive::Integer));
-
-        let (has_offset_pagination, limit_maximum, limit_minimum) =
-            if let (true, Some(lim_spec)) = (has_offset, limit_param) {
-                let raw_max_opt = lim_spec
-                    .schema
-                    .get("maximum")
-                    .and_then(Value::as_f64)
-                    .filter(|f| f.is_finite());
-                let raw_min_opt = lim_spec
-                    .schema
-                    .get("minimum")
-                    .and_then(Value::as_f64)
-                    .filter(|f| f.is_finite());
-
-                let parsed_max: Result<Option<u32>, ()> = match raw_max_opt {
-                    None => Ok(None),
-                    Some(max_f) => {
-                        let max_floor = max_f.floor();
-                        if max_floor < 2.0 {
-                            Err(())
-                        } else {
-                            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                            let max_u32 = if max_floor >= f64::from(u32::MAX) {
-                                u32::MAX
-                            } else {
-                                max_floor as u32
-                            };
-                            Ok(Some(max_u32))
-                        }
-                    }
-                };
-
-                let parsed_min: Option<u32> = match raw_min_opt {
-                    None => Some(1),
-                    Some(min_f) if min_f <= 1.0 => Some(1),
-                    Some(min_f) => {
-                        let min_ceil = min_f.ceil();
-                        if min_ceil > f64::from(u32::MAX) {
-                            None
-                        } else {
-                            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                            let min_u32 = min_ceil as u32;
-                            Some(min_u32)
-                        }
-                    }
-                };
-
-                match (parsed_max, parsed_min) {
-                    (Ok(opt_max), Some(min_u32))
-                        if opt_max.is_none_or(|max_u32| min_u32 <= max_u32) =>
-                    {
-                        (true, opt_max, Some(min_u32))
-                    }
-                    _ => {
-                        notes.push(ExtractionNote {
-                            path: path_template.clone(),
-                            method: "GET".to_owned(),
-                            operation_id: raw_op_id.clone(),
-                            reason: "pagination_unavailable_limit_maximum".to_owned(),
-                        });
-                        (false, None, None)
-                    }
-                }
-            } else {
-                (false, None, None)
-            };
-
-        let sort_param = query_params
-            .iter()
-            .find(|p| p.name == "sort" && p.shape == ParamShape::Scalar(ParamPrimitive::String));
-        let has_sort = sort_param.is_some();
-        let sort_allowed_values = sort_param
-            .and_then(|p| p.schema.get("enum"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            });
-
-        let native_batch = match op_obj.get("x-gap-in-param") {
-            Some(ext) => {
-                let parsed = parse_native_batch(ext)?;
-                if key_fields.len() != 1 {
-                    return Err(ExtractError::InvalidStructure(format!(
-                        "`x-gap-in-param` on `{path_template}` requires a single-keyed path read"
-                    )));
-                }
-                Some(parsed)
-            }
-            None => None,
-        };
-
-        let (response_type_hint, response_schema) = extract_response_schema(doc, op_obj)?;
-
-        let mut parameters = Vec::with_capacity(
-            ordered_path_params.len() + query_params.len() + header_params.len(),
-        );
-        parameters.extend(ordered_path_params);
-        parameters.extend(query_params);
-        parameters.extend(header_params);
-
-        let raw_summary = op_obj
-            .get("summary")
-            .and_then(Value::as_str)
-            .or_else(|| op_obj.get("description").and_then(Value::as_str))
-            .unwrap_or("");
-        let summary = clip_summary(raw_summary);
-        let name = make_operation_name(raw_op_id.as_deref(), &segments, &mut used_names);
-
-        operations.push(ExtractedOperation {
-            name,
-            raw_operation_id: raw_op_id,
-            path_template: path_template.clone(),
-            segments,
-            summary,
-            parameters,
-            key_fields,
-            has_offset_pagination,
-            limit_maximum,
-            limit_minimum,
-            has_sort,
-            sort_allowed_values,
-            native_batch,
-            response_type_hint,
-            response_schema,
-        });
     }
 
     // Cross-validate every `x-gap-in-param` target against extracted GET operations and resolve
     // `limit` capping for server-side paginated batch endpoints (`CMP-032`).
     let params_by_path: BTreeMap<String, Vec<ParameterSpec>> = operations
         .iter()
+        .filter(|op| op.method == HttpMethod::Get)
         .map(|op| (op.path_template.clone(), op.parameters.clone()))
         .collect();
 
@@ -1120,6 +814,458 @@ pub fn extract_operations_with_auth_query(
             notes,
         },
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn extract_single_operation(
+    doc: &OpenApiDocument,
+    path_template: &str,
+    path_obj: &Map<String, Value>,
+    op_obj: &Map<String, Value>,
+    method_kind: HttpMethod,
+    reserved_query_param: Option<&str>,
+    used_names: &mut BTreeSet<String>,
+    operations: &mut Vec<ExtractedOperation>,
+    skipped: &mut Vec<SkippedOperation>,
+    notes: &mut Vec<ExtractionNote>,
+) -> Result<(), ExtractError> {
+    let raw_op_id = op_obj
+        .get("operationId")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+
+    let segments = match parse_path_template(path_template) {
+        Ok(s) => s,
+        Err(reason) => {
+            skipped.push(SkippedOperation {
+                path: path_template.to_owned(),
+                method: method_kind.as_str().to_owned(),
+                operation_id: raw_op_id,
+                reason,
+            });
+            return Ok(());
+        }
+    };
+
+    let raw_params = collect_merged_raw_params(doc, path_obj, op_obj)?;
+    let mut skip_reason: Option<String> = None;
+    let mut path_params_by_name: BTreeMap<String, ParameterSpec> = BTreeMap::new();
+    let mut query_params: Vec<ParameterSpec> = Vec::new();
+    let mut header_params: Vec<ParameterSpec> = Vec::new();
+    let mut seen_arg_wire_names: BTreeSet<String> = BTreeSet::new();
+    let mut used_sdl_args: BTreeSet<String> = BTreeSet::new();
+
+    for p_val in raw_params {
+        let Some(p_obj) = p_val.as_object() else {
+            skip_reason = Some("parameter is not an object".to_owned());
+            break;
+        };
+        let Some(p_name) = p_obj
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            skip_reason = Some("parameter is missing a non-empty `name`".to_owned());
+            break;
+        };
+        let Some(p_in) = p_obj.get("in").and_then(Value::as_str) else {
+            skip_reason = Some(format!("parameter `{p_name}` is missing `in`"));
+            break;
+        };
+
+        if p_in == "query"
+            && reserved_query_param.is_some_and(|reserved| p_name.eq_ignore_ascii_case(reserved))
+        {
+            skip_reason = Some("auth_parameter_collision".to_owned());
+            break;
+        }
+
+        if p_in == "cookie" {
+            skip_reason = Some(format!("cookie parameter `{p_name}` is unsupported in v0"));
+            break;
+        }
+
+        if p_in == "header" {
+            let lower = p_name.to_ascii_lowercase();
+            if IGNORED_OPENAPI_HEADERS.contains(&lower.as_str()) {
+                continue;
+            }
+            if FORBIDDEN_OPENAPI_HEADERS.contains(&lower.as_str()) {
+                skip_reason = Some(format!(
+                    "forbidden header parameter `{p_name}` cannot be set by connector"
+                ));
+                break;
+            }
+            if !is_rfc7230_token(p_name) {
+                skip_reason = Some(format!(
+                    "header parameter `{p_name}` is not a valid RFC 7230 token"
+                ));
+                break;
+            }
+        }
+
+        if p_obj.contains_key("content") {
+            skip_reason = Some(format!(
+                "parameter `{p_name}` uses `content` serialization, unsupported in v0"
+            ));
+            break;
+        }
+
+        let raw_style = p_obj.get("style").and_then(Value::as_str);
+        if raw_style == Some("deepObject") {
+            skip_reason = Some(format!(
+                "parameter `{p_name}` uses unsupported `deepObject` style"
+            ));
+            break;
+        }
+
+        let Some(schema_val) = p_obj.get("schema") else {
+            skip_reason = Some(format!("parameter `{p_name}` is missing `schema`"));
+            break;
+        };
+        let shape = match parse_param_shape(schema_val) {
+            Ok(s) => s,
+            Err(reason) => {
+                skip_reason = Some(format!("parameter `{p_name}`: {reason}"));
+                break;
+            }
+        };
+
+        let required_flag = p_obj
+            .get("required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        match p_in {
+            "path" => {
+                if !matches!(raw_style, None | Some("simple")) {
+                    skip_reason = Some(format!("path parameter `{p_name}` uses unsupported style"));
+                    break;
+                }
+                if p_obj.get("required").and_then(Value::as_bool) == Some(false) {
+                    skip_reason = Some(format!(
+                        "path parameter `{p_name}` must have `required: true`"
+                    ));
+                    break;
+                }
+                if !matches!(shape, ParamShape::Scalar(_)) {
+                    skip_reason = Some(format!(
+                        "path parameter `{p_name}` must have a scalar schema"
+                    ));
+                    break;
+                }
+                if !seen_arg_wire_names.insert(p_name.to_owned()) {
+                    skip_reason = Some(format!(
+                        "duplicate parameter name `{p_name}` across locations"
+                    ));
+                    break;
+                }
+                let sdl_arg_name = sanitize_graphql_arg_name(p_name, &mut used_sdl_args);
+                path_params_by_name.insert(
+                    p_name.to_owned(),
+                    ParameterSpec {
+                        name: p_name.to_owned(),
+                        sdl_arg_name,
+                        location: ParamLocation::Path,
+                        style: ParamStyle::Simple,
+                        required: true,
+                        shape,
+                        schema: schema_val.clone(),
+                    },
+                );
+            }
+            "query" => {
+                if !matches!(raw_style, None | Some("form")) {
+                    skip_reason =
+                        Some(format!("query parameter `{p_name}` uses unsupported style"));
+                    break;
+                }
+                let explode = p_obj
+                    .get("explode")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if !seen_arg_wire_names.insert(p_name.to_owned()) {
+                    skip_reason = Some(format!(
+                        "duplicate parameter name `{p_name}` across locations"
+                    ));
+                    break;
+                }
+                let sdl_arg_name = sanitize_graphql_arg_name(p_name, &mut used_sdl_args);
+                query_params.push(ParameterSpec {
+                    name: p_name.to_owned(),
+                    sdl_arg_name,
+                    location: ParamLocation::Query,
+                    style: ParamStyle::Form { explode },
+                    required: required_flag,
+                    shape,
+                    schema: schema_val.clone(),
+                });
+            }
+            "header" => {
+                if !matches!(raw_style, None | Some("simple")) {
+                    skip_reason = Some(format!(
+                        "header parameter `{p_name}` uses unsupported style"
+                    ));
+                    break;
+                }
+                if !matches!(shape, ParamShape::Scalar(_)) {
+                    skip_reason = Some(format!(
+                        "header parameter `{p_name}` must have a scalar schema"
+                    ));
+                    break;
+                }
+                if !seen_arg_wire_names.insert(p_name.to_owned()) {
+                    skip_reason = Some(format!(
+                        "duplicate parameter name `{p_name}` across locations"
+                    ));
+                    break;
+                }
+                let sdl_arg_name = sanitize_graphql_arg_name(p_name, &mut used_sdl_args);
+                header_params.push(ParameterSpec {
+                    name: p_name.to_owned(),
+                    sdl_arg_name,
+                    location: ParamLocation::Header,
+                    style: ParamStyle::Simple,
+                    required: required_flag,
+                    shape,
+                    schema: schema_val.clone(),
+                });
+            }
+            other => {
+                skip_reason = Some(format!("unsupported parameter location `{other}`"));
+                break;
+            }
+        }
+    }
+
+    if let Some(reason) = skip_reason {
+        skipped.push(SkippedOperation {
+            path: path_template.to_owned(),
+            method: method_kind.as_str().to_owned(),
+            operation_id: raw_op_id,
+            reason,
+        });
+        return Ok(());
+    }
+
+    // Order path parameters strictly by path-template appearance and verify 1-to-1 match.
+    let mut ordered_path_params = Vec::new();
+    let mut key_fields = Vec::new();
+    let mut template_mismatch: Option<String> = None;
+    for seg in &segments {
+        if let PathSegment::Param(slot) = seg {
+            if let Some(spec) = path_params_by_name.remove(slot) {
+                key_fields.push(slot.clone());
+                ordered_path_params.push(spec);
+            } else {
+                template_mismatch = Some(format!(
+                    "path placeholder `{{{slot}}}` has no declared path parameter"
+                ));
+                break;
+            }
+        }
+    }
+    if template_mismatch.is_none() && !path_params_by_name.is_empty() {
+        template_mismatch =
+            Some("declared path parameter does not appear in path template".to_owned());
+    }
+    if let Some(reason) = template_mismatch {
+        skipped.push(SkippedOperation {
+            path: path_template.to_owned(),
+            method: method_kind.as_str().to_owned(),
+            operation_id: raw_op_id,
+            reason,
+        });
+        return Ok(());
+    }
+
+    query_params.sort_by(|a, b| a.name.cmp(&b.name));
+    header_params.sort_by(|a, b| {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+    });
+
+    let limit_param = query_params
+        .iter()
+        .find(|p| p.name == "limit" && p.shape == ParamShape::Scalar(ParamPrimitive::Integer));
+    let has_offset = query_params
+        .iter()
+        .any(|p| p.name == "offset" && p.shape == ParamShape::Scalar(ParamPrimitive::Integer));
+
+    let (has_offset_pagination, limit_maximum, limit_minimum) = if let (true, Some(lim_spec)) =
+        (has_offset, limit_param)
+    {
+        let raw_max_opt = lim_spec
+            .schema
+            .get("maximum")
+            .and_then(Value::as_f64)
+            .filter(|f| f.is_finite());
+        let raw_min_opt = lim_spec
+            .schema
+            .get("minimum")
+            .and_then(Value::as_f64)
+            .filter(|f| f.is_finite());
+
+        let parsed_max: Result<Option<u32>, ()> = match raw_max_opt {
+            None => Ok(None),
+            Some(max_f) => {
+                let max_floor = max_f.floor();
+                if max_floor < 2.0 {
+                    Err(())
+                } else {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let max_u32 = if max_floor >= f64::from(u32::MAX) {
+                        u32::MAX
+                    } else {
+                        max_floor as u32
+                    };
+                    Ok(Some(max_u32))
+                }
+            }
+        };
+
+        let parsed_min: Option<u32> = match raw_min_opt {
+            None => Some(1),
+            Some(min_f) if min_f <= 1.0 => Some(1),
+            Some(min_f) => {
+                let min_ceil = min_f.ceil();
+                if min_ceil > f64::from(u32::MAX) {
+                    None
+                } else {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let min_u32 = min_ceil as u32;
+                    Some(min_u32)
+                }
+            }
+        };
+
+        match (parsed_max, parsed_min) {
+            (Ok(opt_max), Some(min_u32)) if opt_max.is_none_or(|max_u32| min_u32 <= max_u32) => {
+                (true, opt_max, Some(min_u32))
+            }
+            _ => {
+                notes.push(ExtractionNote {
+                    path: path_template.to_owned(),
+                    method: method_kind.as_str().to_owned(),
+                    operation_id: raw_op_id.clone(),
+                    reason: "pagination_unavailable_limit_maximum".to_owned(),
+                });
+                (false, None, None)
+            }
+        }
+    } else {
+        (false, None, None)
+    };
+
+    let sort_param = query_params
+        .iter()
+        .find(|p| p.name == "sort" && p.shape == ParamShape::Scalar(ParamPrimitive::String));
+    let has_sort = sort_param.is_some();
+    let sort_allowed_values = sort_param
+        .and_then(|p| p.schema.get("enum"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        });
+
+    let native_batch = match op_obj.get("x-gap-in-param") {
+        Some(ext) => {
+            let parsed = parse_native_batch(ext)?;
+            if key_fields.len() != 1 {
+                return Err(ExtractError::InvalidStructure(format!(
+                    "`x-gap-in-param` on `{path_template}` requires a single-keyed path read"
+                )));
+            }
+            Some(parsed)
+        }
+        None => None,
+    };
+
+    let (response_type_hint, response_schema) = extract_response_schema(doc, op_obj)?;
+
+    let mut parameters =
+        Vec::with_capacity(ordered_path_params.len() + query_params.len() + header_params.len());
+    parameters.extend(ordered_path_params);
+    parameters.extend(query_params);
+    parameters.extend(header_params);
+
+    let raw_summary = op_obj
+        .get("summary")
+        .and_then(Value::as_str)
+        .or_else(|| op_obj.get("description").and_then(Value::as_str))
+        .unwrap_or("");
+    let summary = clip_summary(raw_summary);
+    let name = make_operation_name(raw_op_id.as_deref(), &segments, used_names);
+
+    let request_body = if method_kind == HttpMethod::Get {
+        None
+    } else {
+        op_obj
+            .get("requestBody")
+            .and_then(Value::as_object)
+            .and_then(|rb| {
+                let required = rb.get("required").and_then(Value::as_bool).unwrap_or(false);
+                let schema = rb
+                    .get("content")
+                    .and_then(Value::as_object)
+                    .and_then(|c| c.get("application/json"))
+                    .and_then(Value::as_object)
+                    .and_then(|m| m.get("schema"))
+                    .cloned()?;
+                Some(RequestBodySpec { required, schema })
+            })
+    };
+    let side_effect = if method_kind == HttpMethod::Get {
+        OpenApiSideEffect::None
+    } else {
+        match op_obj
+            .get("x-gap-side-effect")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_uppercase())
+            .as_deref()
+        {
+            Some("NONE") => OpenApiSideEffect::None,
+            Some("REVERSIBLE") => OpenApiSideEffect::Reversible,
+            _ => OpenApiSideEffect::Irreversible,
+        }
+    };
+    let compensate = if method_kind == HttpMethod::Get {
+        None
+    } else {
+        op_obj
+            .get("x-gap-compensate")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+
+    operations.push(ExtractedOperation {
+        name,
+        method: method_kind,
+        raw_operation_id: raw_op_id,
+        path_template: path_template.to_owned(),
+        segments,
+        summary,
+        parameters,
+        request_body,
+        side_effect,
+        compensate,
+        key_fields,
+        has_offset_pagination,
+        limit_maximum,
+        limit_minimum,
+        has_sort,
+        sort_allowed_values,
+        native_batch,
+        response_type_hint,
+        response_schema,
+    });
+    Ok(())
 }
 
 #[cfg(test)]

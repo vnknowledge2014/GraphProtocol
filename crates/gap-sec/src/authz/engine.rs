@@ -50,6 +50,8 @@ pub struct ResourceAttributes {
     pub status: BranchStatus,
     /// Requester principal ID when resource is an `Approval`.
     pub requester: String,
+    /// Vector embedding space identifier (`SEC-022`, `VEC-008`).
+    pub space: Option<String>,
 }
 
 impl ResourceAttributes {
@@ -73,6 +75,32 @@ impl ResourceAttributes {
             classification: "normal".to_owned(),
             status: BranchStatus::Active,
             requester: String::new(),
+            space: None,
+        }
+    }
+
+    /// Builds resource attributes for a vector `EmbeddingSpace` (`SEC-021`, `VEC-008`).
+    #[must_use]
+    pub fn embedding_space(
+        space: impl Into<String>,
+        tenant: TenantId,
+        branch: impl Into<String>,
+        trust: TrustTier,
+        side_effect: SideEffectLevel,
+    ) -> Self {
+        let space_id = space.into();
+        Self {
+            kind: ResourceKind::EmbeddingSpace,
+            id: space_id.clone(),
+            tenant,
+            trust,
+            side_effect,
+            group: String::new(),
+            branch: branch.into(),
+            classification: "normal".to_owned(),
+            status: BranchStatus::Active,
+            requester: String::new(),
+            space: Some(space_id),
         }
     }
 
@@ -121,8 +149,18 @@ pub struct AuthzContext {
     pub approved: bool,
     /// Whether approver differs from requester (`four-eyes`, `RUN-071`).
     pub approver_is_different: bool,
+    /// Whether this request carries tainted cross-step dataflow (`FLOW-008`, `SEC-022`).
+    pub tainted_dataflow: bool,
+    /// Whether this authorization evaluation is for a saga compensation rollback (`FLOW-011`).
+    pub is_compensation: bool,
     /// Context-level effective scopes.
     pub scopes: BTreeSet<String>,
+}
+
+impl Default for AuthzContext {
+    fn default() -> Self {
+        Self::minimal(TenantId::default_tenant())
+    }
 }
 
 impl AuthzContext {
@@ -136,6 +174,8 @@ impl AuthzContext {
             risk_score,
             approved: false,
             approver_is_different: false,
+            tainted_dataflow: false,
+            is_compensation: false,
             scopes: req_ctx.principal.scopes.clone(),
         }
     }
@@ -150,6 +190,8 @@ impl AuthzContext {
             risk_score: 0,
             approved: false,
             approver_is_different: false,
+            tainted_dataflow: false,
+            is_compensation: false,
             scopes: BTreeSet::new(),
         }
     }
@@ -483,17 +525,27 @@ fn policy_matches(
     if !match_resource(&policy.resource, resource) {
         return false;
     }
+    let mut indeterminate = false;
     for (kind, expr) in &policy.clauses {
-        let Some(EvalValue::Bool(val)) = eval_expr(expr, principal, resource, context) else {
-            return false;
-        };
-        let satisfied = match kind {
-            ClauseKind::When => val,
-            ClauseKind::Unless => !val,
-        };
-        if !satisfied {
-            return false;
+        match eval_expr(expr, principal, resource, context) {
+            Some(EvalValue::Bool(val)) => {
+                let satisfied = match kind {
+                    ClauseKind::When => val,
+                    ClauseKind::Unless => !val,
+                };
+                if !satisfied {
+                    return false;
+                }
+            }
+            _ => {
+                indeterminate = true;
+            }
         }
+    }
+    if indeterminate {
+        // Fail closed on unresolved evaluation errors/missing optional attributes:
+        // a `permit` never grants access on an error, and a `forbid` never silently drops out.
+        return matches!(policy.effect, Effect::Forbid);
     }
     true
 }
@@ -569,52 +621,110 @@ fn eval_expr(
             Some(EvalValue::Set(out))
         }
         Expr::Attr { root, attr } => eval_attr(*root, attr, principal, resource, context),
+        Expr::RootEntity(AttrRoot::Principal) => Some(EvalValue::Entity(EntityUid {
+            entity_type: "Principal".to_owned(),
+            id: principal.id.clone(),
+        })),
+        Expr::RootEntity(AttrRoot::Resource) => Some(EvalValue::Entity(EntityUid {
+            entity_type: resource.kind.as_str().to_owned(),
+            id: resource.id.clone(),
+        })),
+        Expr::RootEntity(AttrRoot::Context) => None,
+        Expr::Has { root, attr } => Some(EvalValue::Bool(
+            eval_attr(*root, attr, principal, resource, context).is_some(),
+        )),
         Expr::Not(inner) => match eval_expr(inner, principal, resource, context)? {
             EvalValue::Bool(b) => Some(EvalValue::Bool(!b)),
             _ => None,
         },
-        Expr::And(lhs, rhs) => {
-            let EvalValue::Bool(a) = eval_expr(lhs, principal, resource, context)? else {
-                return None;
-            };
-            if !a {
-                return Some(EvalValue::Bool(false));
+        Expr::And(lhs, rhs) => match eval_expr(lhs, principal, resource, context) {
+            Some(EvalValue::Bool(false)) => Some(EvalValue::Bool(false)),
+            Some(EvalValue::Bool(true)) => match eval_expr(rhs, principal, resource, context) {
+                Some(EvalValue::Bool(b)) => Some(EvalValue::Bool(b)),
+                _ => None,
+            },
+            None => {
+                if matches!(
+                    eval_expr(rhs, principal, resource, context),
+                    Some(EvalValue::Bool(false))
+                ) {
+                    Some(EvalValue::Bool(false))
+                } else {
+                    None
+                }
             }
-            let EvalValue::Bool(b) = eval_expr(rhs, principal, resource, context)? else {
-                return None;
-            };
-            Some(EvalValue::Bool(b))
-        }
-        Expr::Or(lhs, rhs) => {
-            let EvalValue::Bool(a) = eval_expr(lhs, principal, resource, context)? else {
-                return None;
-            };
-            if a {
-                return Some(EvalValue::Bool(true));
+            _ => None,
+        },
+        Expr::Or(lhs, rhs) => match eval_expr(lhs, principal, resource, context) {
+            Some(EvalValue::Bool(true)) => Some(EvalValue::Bool(true)),
+            Some(EvalValue::Bool(false)) => match eval_expr(rhs, principal, resource, context) {
+                Some(EvalValue::Bool(b)) => Some(EvalValue::Bool(b)),
+                _ => None,
+            },
+            None => {
+                if matches!(
+                    eval_expr(rhs, principal, resource, context),
+                    Some(EvalValue::Bool(true))
+                ) {
+                    Some(EvalValue::Bool(true))
+                } else {
+                    None
+                }
             }
-            let EvalValue::Bool(b) = eval_expr(rhs, principal, resource, context)? else {
-                return None;
-            };
-            Some(EvalValue::Bool(b))
-        }
+            _ => None,
+        },
         Expr::Cmp { op, lhs, rhs } => {
             let l = eval_expr(lhs, principal, resource, context)?;
             let r = eval_expr(rhs, principal, resource, context)?;
             eval_cmp(*op, &l, &r).map(EvalValue::Bool)
         }
         Expr::In { lhs, rhs } => {
-            let l = eval_expr(lhs, principal, resource, context)?;
+            let EvalValue::Entity(lhs_uid) = eval_expr(lhs, principal, resource, context)? else {
+                return None;
+            };
             let r = eval_expr(rhs, principal, resource, context)?;
-            match (l, r) {
-                (item, EvalValue::Set(set)) => Some(EvalValue::Bool(set.contains(&item))),
-                _ => Some(EvalValue::Bool(false)),
+            match (&**lhs, r) {
+                (Expr::RootEntity(AttrRoot::Resource), EvalValue::Entity(uid)) => Some(
+                    EvalValue::Bool(match_resource(&ResourceConstraint::In(uid), resource)),
+                ),
+                (Expr::RootEntity(AttrRoot::Principal), EvalValue::Entity(uid)) => Some(
+                    EvalValue::Bool(match_principal(&PrincipalConstraint::In(uid), principal)),
+                ),
+                (_, EvalValue::Entity(rhs_uid)) => Some(EvalValue::Bool(lhs_uid == rhs_uid)),
+                (lhs_expr, EvalValue::Set(set)) => {
+                    let mut uids = Vec::with_capacity(set.len());
+                    for item in set {
+                        let EvalValue::Entity(uid) = item else {
+                            return None;
+                        };
+                        uids.push(uid);
+                    }
+                    let matched = match lhs_expr {
+                        Expr::RootEntity(AttrRoot::Resource) => uids
+                            .into_iter()
+                            .any(|uid| match_resource(&ResourceConstraint::In(uid), resource)),
+                        Expr::RootEntity(AttrRoot::Principal) => uids
+                            .into_iter()
+                            .any(|uid| match_principal(&PrincipalConstraint::In(uid), principal)),
+                        _ => uids.into_iter().any(|uid| lhs_uid == uid),
+                    };
+                    Some(EvalValue::Bool(matched))
+                }
+                _ => None,
             }
         }
         Expr::Contains { target, item } => {
             let t = eval_expr(target, principal, resource, context)?;
             let i = eval_expr(item, principal, resource, context)?;
             match t {
-                EvalValue::Set(set) => Some(EvalValue::Bool(set.contains(&i))),
+                EvalValue::Set(set) => {
+                    if let Some(first) = set.first()
+                        && std::mem::discriminant(first) != std::mem::discriminant(&i)
+                    {
+                        return None;
+                    }
+                    Some(EvalValue::Bool(set.contains(&i)))
+                }
                 _ => None,
             }
         }
@@ -626,6 +736,12 @@ fn eval_expr(
                 return None;
             };
             Some(EvalValue::Bool(s.starts_with(&p)))
+        }
+        Expr::Like { lhs, pattern } => {
+            let EvalValue::String(s) = eval_expr(lhs, principal, resource, context)? else {
+                return None;
+            };
+            Some(EvalValue::Bool(pattern.matches(&s)))
         }
     }
 }
@@ -661,6 +777,7 @@ fn eval_attr(
             "classification" => Some(EvalValue::String(resource.classification.clone())),
             "status" => Some(EvalValue::String(resource.status_str().to_owned())),
             "requester" => Some(EvalValue::String(resource.requester.clone())),
+            "space" => resource.space.clone().map(EvalValue::String),
             _ => None,
         },
         AttrRoot::Context => match attr {
@@ -670,6 +787,8 @@ fn eval_attr(
             "riskScore" => Some(EvalValue::Long(context.risk_score)),
             "approved" => Some(EvalValue::Bool(context.approved)),
             "approverIsDifferent" => Some(EvalValue::Bool(context.approver_is_different)),
+            "taintedDataflow" => Some(EvalValue::Bool(context.tainted_dataflow)),
+            "isCompensation" => Some(EvalValue::Bool(context.is_compensation)),
             "scopes" => Some(EvalValue::Set(
                 context
                     .scopes
@@ -693,10 +812,22 @@ fn attr_value_to_eval(v: &AttrValue) -> EvalValue {
     }
 }
 
+fn eval_values_equal(lhs: &EvalValue, rhs: &EvalValue) -> Option<bool> {
+    if std::mem::discriminant(lhs) != std::mem::discriminant(rhs) {
+        return None;
+    }
+    match (lhs, rhs) {
+        (EvalValue::Set(a), EvalValue::Set(b)) => {
+            Some(a.iter().all(|item| b.contains(item)) && b.iter().all(|item| a.contains(item)))
+        }
+        _ => Some(lhs == rhs),
+    }
+}
+
 fn eval_cmp(op: CmpOp, lhs: &EvalValue, rhs: &EvalValue) -> Option<bool> {
     match op {
-        CmpOp::Eq => Some(lhs == rhs),
-        CmpOp::Ne => Some(lhs != rhs),
+        CmpOp::Eq => eval_values_equal(lhs, rhs),
+        CmpOp::Ne => eval_values_equal(lhs, rhs).map(|eq| !eq),
         CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge => {
             let (EvalValue::Long(a), EvalValue::Long(b)) = (lhs, rhs) else {
                 return None;

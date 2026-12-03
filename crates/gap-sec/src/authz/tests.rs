@@ -589,3 +589,669 @@ fn authz_decision_log_captures_all_denies_all_mutations_and_samples_reads() {
         "unexpected sample count: {sampled}"
     );
 }
+
+// spec: SEC-021, SEC-022, VEC-008, INV-04
+#[test]
+fn embedding_space_schema_entity_and_actions_authorize_correctly() {
+    let compiled = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[DEFAULT_CEDAR_POLICIES])
+        .expect("built-in schema and policies should compile");
+    assert!(compiled.schema().has_entity("EmbeddingSpace"));
+
+    let acme = tenant("acme");
+    let beta = tenant("beta");
+    let ctx = AuthzContext::minimal(acme.clone());
+
+    let reader = principal_with_groups(
+        "agent-reader",
+        PrincipalKind::Agent,
+        acme.clone(),
+        &["agents-readonly"],
+    );
+    let operator =
+        principal_with_groups("op-1", PrincipalKind::Human, acme.clone(), &["operators"]);
+
+    let space_active = ResourceAttributes::embedding_space(
+        "docs_public",
+        acme.clone(),
+        "vec_main",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Discover, &space_active, &ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Execute, &space_active, &ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+
+    let mut space_inactive = space_active.clone();
+    space_inactive.status = BranchStatus::Disabled;
+    for action in [
+        AuthzAction::Discover,
+        AuthzAction::Execute,
+        AuthzAction::Mutate,
+    ] {
+        let res = compiled.evaluate_single(&operator, action, &space_inactive, &ctx);
+        assert_eq!(res.decision, DecisionKind::Deny);
+        assert!(
+            res.determining_policies
+                .iter()
+                .any(|id| id == "forbid-embedding-space-inactive")
+        );
+    }
+
+    let space_t2 = ResourceAttributes::embedding_space(
+        "untrusted_corpus",
+        acme.clone(),
+        "vec_ext",
+        TrustTier::T2,
+        SideEffectLevel::Reversible,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&operator, AuthzAction::Mutate, &space_t2, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+
+    let space_beta = ResourceAttributes::embedding_space(
+        "beta_private",
+        beta,
+        "vec_beta",
+        TrustTier::T0,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Execute, &space_beta, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+
+    let custom_policy = r#"
+@id("permit-space-scoped-docs")
+permit (
+    principal,
+    action == Action::"Execute",
+    resource is EmbeddingSpace
+) when {
+    resource in Branch::"vec_main"
+        && resource.space == "docs_public"
+        && principal.tenant == resource.tenant
+};
+"#;
+    let custom = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[custom_policy])
+        .expect("EmbeddingSpace policy using resource is/in/space must compile");
+    let anon = Principal::new("anon", PrincipalKind::Agent, acme.clone());
+    assert_eq!(
+        custom
+            .evaluate_single(&anon, AuthzAction::Execute, &space_active, &ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+    let other_space = ResourceAttributes::embedding_space(
+        "other_space",
+        acme,
+        "vec_main",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        custom
+            .evaluate_single(&anon, AuthzAction::Execute, &other_space, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+}
+
+// spec: SEC-022, FLOW-008, INV-04
+#[test]
+fn tainted_dataflow_context_forbids_unapproved_mutation_and_allows_four_eyes_approval() {
+    let compiled = CompiledPolicySet::compile(
+        DEFAULT_CEDAR_SCHEMA,
+        &[DEFAULT_CEDAR_POLICIES, AUTO_APPROVE_POLICY],
+    )
+    .expect("built-in policies with taintedDataflow must compile");
+
+    let acme = tenant("acme");
+    let operator =
+        principal_with_groups("op-1", PrincipalKind::Human, acme.clone(), &["operators"]);
+    let reversible_upsert = ResourceAttributes::operation(
+        "vec.upsertPoints",
+        acme.clone(),
+        "vec_main",
+        TrustTier::T1,
+        SideEffectLevel::Reversible,
+    );
+
+    let mut clean_ctx = AuthzContext::minimal(acme.clone());
+    clean_ctx.risk_score = 20;
+    assert_eq!(
+        compiled
+            .evaluate_single(
+                &operator,
+                AuthzAction::Mutate,
+                &reversible_upsert,
+                &clean_ctx
+            )
+            .decision,
+        DecisionKind::Allow
+    );
+
+    let mut tainted_unapproved = clean_ctx.clone();
+    tainted_unapproved.tainted_dataflow = true;
+    let deny_unapproved = compiled.evaluate_single(
+        &operator,
+        AuthzAction::Mutate,
+        &reversible_upsert,
+        &tainted_unapproved,
+    );
+    assert_eq!(deny_unapproved.decision, DecisionKind::Deny);
+    assert!(
+        deny_unapproved
+            .determining_policies
+            .iter()
+            .any(|id| id == "forbid-mutate-tainted-dataflow")
+    );
+
+    let mut self_approved = tainted_unapproved.clone();
+    self_approved.approved = true;
+    self_approved.approver_is_different = false;
+    assert_eq!(
+        compiled
+            .evaluate_single(
+                &operator,
+                AuthzAction::Mutate,
+                &reversible_upsert,
+                &self_approved
+            )
+            .decision,
+        DecisionKind::Deny
+    );
+
+    let mut four_eyes_approved = tainted_unapproved;
+    four_eyes_approved.approved = true;
+    four_eyes_approved.approver_is_different = true;
+    assert_eq!(
+        compiled
+            .evaluate_single(
+                &operator,
+                AuthzAction::Mutate,
+                &reversible_upsert,
+                &four_eyes_approved
+            )
+            .decision,
+        DecisionKind::Allow
+    );
+}
+
+// spec: SEC-020, SEC-022, INV-04
+#[test]
+fn sec_020_inv_04_cedar_static_type_validation_rejects_mismatched_and_invalid_expressions() {
+    let invalid_policies = [
+        (
+            "resource != str",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource != "str" };"#,
+        ),
+        (
+            "!(resource == str)",
+            r#"permit (principal, action == Action::"Execute", resource) when { !(resource == "str") };"#,
+        ),
+        (
+            "!(resource in str)",
+            r#"permit (principal, action == Action::"Execute", resource) when { !(resource in "str") };"#,
+        ),
+        (
+            "resource in str",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource in "vec_main" };"#,
+        ),
+        (
+            "principal in Branch",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal in Branch::"vec_main" };"#,
+        ),
+        (
+            "resource in Group",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource in Group::"admins" };"#,
+        ),
+        (
+            "principal.scopes in str",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal.scopes in "read:all" };"#,
+        ),
+        (
+            "resource.space in SetString",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource.space in ["a", "b"] };"#,
+        ),
+        (
+            "123 == resource.status",
+            r#"permit (principal, action == Action::"Execute", resource) when { 123 == resource.status };"#,
+        ),
+        (
+            "123 != resource.status",
+            r#"permit (principal, action == Action::"Execute", resource) when { 123 != resource.status };"#,
+        ),
+        (
+            "str <= context.riskScore",
+            r#"permit (principal, action == Action::"Execute", resource) when { "100" <= context.riskScore };"#,
+        ),
+        (
+            "resource.status < str",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource.status < "z" };"#,
+        ),
+        (
+            "resource < 5",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource < 5 };"#,
+        ),
+        (
+            "principal == 5",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal == 5 };"#,
+        ),
+        (
+            "principal == Group",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal == Group::"admins" };"#,
+        ),
+        (
+            "principal.tenant == context.riskScore",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal.tenant == context.riskScore };"#,
+        ),
+        (
+            "bare resource in when",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource };"#,
+        ),
+        (
+            "bare string in when",
+            r#"permit (principal, action == Action::"Execute", resource) when { "ok" };"#,
+        ),
+        (
+            "negated non-bool attr",
+            r#"permit (principal, action == Action::"Execute", resource) when { !(resource.status) };"#,
+        ),
+        (
+            "non-bool in &&",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource.status && true };"#,
+        ),
+        (
+            "contains with int item",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal.scopes.contains(123) };"#,
+        ),
+        (
+            "startsWith with int prefix",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource.status.startsWith(123) };"#,
+        ),
+        (
+            "principal != str",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal != "str" };"#,
+        ),
+        (
+            "principal in [Branch]",
+            r#"permit (principal, action == Action::"Execute", resource) when { principal in [Branch::"vec_main"] };"#,
+        ),
+        (
+            "resource in [Group]",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource in [Group::"admins"] };"#,
+        ),
+        (
+            "negated attr type mismatch",
+            r#"permit (principal, action == Action::"Execute", resource) when { !(resource.status == 123) };"#,
+        ),
+        (
+            "heterogeneous set",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource in [Branch::"vec_main", "str"] };"#,
+        ),
+    ];
+
+    for (label, policy) in invalid_policies {
+        let err = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy])
+            .expect_err(&format!("{label} must fail static Cedar validation"));
+        assert_eq!(
+            err.code(),
+            ErrorCode::ValidationError,
+            "expected ValidationError for `{label}`, got {err:?}"
+        );
+    }
+
+    // Valid symmetric comparisons, entity equality, and entity-in-set must compile cleanly.
+    let valid_policy = r#"
+permit (
+    principal,
+    action == Action::"Execute",
+    resource
+) when {
+    principal == Principal::"alice"
+        && resource in [Branch::"vec_main", Branch::"vec_alt"]
+        && principal in [Group::"agents-readonly"]
+        && 80 > context.riskScore
+        && "ACTIVE" == resource.status
+        && resource.id.startsWith("vec.")
+        && (!(resource has space) || resource.space != "secret_docs")
+};
+"#;
+    CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[valid_policy])
+        .expect("valid symmetric Cedar expressions must compile");
+}
+
+// spec: SEC-020, SEC-022, VEC-008, INV-04
+#[test]
+fn inv_04_forbid_with_optional_space_none_and_or_clause_never_fails_open() {
+    let acme = tenant("acme");
+    let reader = principal_with_groups(
+        "agent-reader",
+        PrincipalKind::Agent,
+        acme.clone(),
+        &["agents-readonly"],
+    );
+    let op_no_space = ResourceAttributes::operation(
+        "orders.get",
+        acme.clone(),
+        "commerce",
+        TrustTier::T0,
+        SideEffectLevel::None,
+    );
+    assert!(op_no_space.space.is_none());
+
+    // 1) `forbid (...) when { resource.space == "restricted" || context.taintedDataflow }`
+    // MUST NOT fail open when `resource.space` is None and `taintedDataflow` is true (or false).
+    let policy_or = r#"
+@id("permit-all-exec")
+permit (principal, action == Action::"Execute", resource) when { principal.tenant == resource.tenant };
+
+@id("forbid-restricted-or-tainted")
+forbid (principal, action == Action::"Execute", resource) when {
+    resource.space == "restricted" || context.taintedDataflow
+};
+"#;
+    let compiled_or = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_or])
+        .expect("or-forbid policy compiles");
+    let mut tainted_ctx = AuthzContext::minimal(acme.clone());
+    tainted_ctx.tainted_dataflow = true;
+    let deny_tainted =
+        compiled_or.evaluate_single(&reader, AuthzAction::Execute, &op_no_space, &tainted_ctx);
+    assert_eq!(deny_tainted.decision, DecisionKind::Deny);
+    assert!(
+        deny_tainted
+            .determining_policies
+            .iter()
+            .any(|id| id == "forbid-restricted-or-tainted")
+    );
+
+    let clean_ctx = AuthzContext::minimal(acme.clone());
+    let deny_unresolved =
+        compiled_or.evaluate_single(&reader, AuthzAction::Execute, &op_no_space, &clean_ctx);
+    assert_eq!(
+        deny_unresolved.decision,
+        DecisionKind::Deny,
+        "unguarded missing optional attribute in forbid must fail closed"
+    );
+
+    // 2) `forbid (...) when { resource.space != "public" }` when `space` is None must fail closed.
+    let policy_ne = r#"
+@id("permit-all-exec")
+permit (principal, action == Action::"Execute", resource) when { principal.tenant == resource.tenant };
+
+@id("forbid-non-public-space")
+forbid (principal, action == Action::"Execute", resource) when {
+    resource.space != "public"
+};
+"#;
+    let compiled_ne = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_ne])
+        .expect("ne-forbid policy compiles");
+    let deny_ne =
+        compiled_ne.evaluate_single(&reader, AuthzAction::Execute, &op_no_space, &clean_ctx);
+    assert_eq!(deny_ne.decision, DecisionKind::Deny);
+    assert!(
+        deny_ne
+            .determining_policies
+            .iter()
+            .any(|id| id == "forbid-non-public-space")
+    );
+
+    // 2b) Negated unguarded optional attribute in `permit` (`!(resource.space == "secret")`)
+    // when `space` is None must also fail closed (`Deny`), never inverting `None` to `true`.
+    let policy_neg_permit = r#"
+@id("permit-unguarded-not-secret")
+permit (principal, action == Action::"Execute", resource) when {
+    principal.tenant == resource.tenant && !(resource.space == "secret")
+};
+"#;
+    let compiled_neg_permit =
+        CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_neg_permit])
+            .expect("negated permit policy compiles");
+    assert_eq!(
+        compiled_neg_permit
+            .evaluate_single(&reader, AuthzAction::Execute, &op_no_space, &clean_ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+
+    // 3) Proper `has` guard `(resource has space) && resource.space == "secret_docs"` allows
+    // resources with `space: None` and `space: Some("public_docs")`, while denying `"secret_docs"`.
+    let policy_has = r#"
+@id("permit-non-secret")
+permit (
+    principal,
+    action == Action::"Execute",
+    resource
+) when {
+    principal.tenant == resource.tenant
+        && (!(resource has space) || resource.space != "secret_docs")
+};
+
+@id("forbid-secret-space")
+forbid (
+    principal,
+    action == Action::"Execute",
+    resource
+) when {
+    (resource has space) && resource.space == "secret_docs"
+};
+"#;
+    let compiled_has = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_has])
+        .expect("has-guarded policy must compile");
+    assert_eq!(
+        compiled_has
+            .evaluate_single(&reader, AuthzAction::Execute, &op_no_space, &clean_ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+    let space_public = ResourceAttributes::embedding_space(
+        "public_docs",
+        acme.clone(),
+        "vec_main",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        compiled_has
+            .evaluate_single(&reader, AuthzAction::Execute, &space_public, &clean_ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+    let space_secret = ResourceAttributes::embedding_space(
+        "secret_docs",
+        acme,
+        "vec_main",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    let deny_secret =
+        compiled_has.evaluate_single(&reader, AuthzAction::Execute, &space_secret, &clean_ctx);
+    assert_eq!(deny_secret.decision, DecisionKind::Deny);
+    assert!(
+        deny_secret
+            .determining_policies
+            .iter()
+            .any(|id| id == "forbid-secret-space")
+    );
+}
+
+// spec: FLOW-007, SEC-020, SEC-022, SEC-023, INV-04
+#[test]
+fn cedar_like_operator_patterns_escapes_precedence_and_fail_closed() {
+    let acme = tenant("acme");
+    let mut reader = Principal::new("reader-1", PrincipalKind::Agent, acme.clone());
+    reader.scopes.insert("read:customers".to_owned());
+    let ctx = AuthzContext::minimal(acme.clone());
+
+    // 1. E2E FLOW-007 & SEC-023 pattern: `!(resource.id like "*orders*")` and `resource.id like "*customers*"`.
+    let policy_flow007 = r#"
+@id("permit-customers-not-orders")
+permit (
+    principal,
+    action == Action::"Execute",
+    resource
+) when {
+    principal.tenant == resource.tenant
+        && principal.scopes.contains("read:customers")
+        && !(resource.id like "*orders*")
+};
+
+@id("forbid-orders-like")
+forbid (
+    principal,
+    action == Action::"Execute",
+    resource
+) when {
+    resource.id like "*orders*"
+};
+"#;
+    let compiled = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_flow007])
+        .expect("like policy should compile");
+
+    let customers_op = ResourceAttributes::operation(
+        "shop.customers",
+        acme.clone(),
+        "shop",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    let orders_op = ResourceAttributes::operation(
+        "shop.orders",
+        acme.clone(),
+        "shop",
+        TrustTier::T1,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        compiled
+            .evaluate_single(&reader, AuthzAction::Execute, &customers_op, &ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+    let denied = compiled.evaluate_single(&reader, AuthzAction::Execute, &orders_op, &ctx);
+    assert_eq!(denied.decision, DecisionKind::Deny);
+    assert!(
+        denied
+            .determining_policies
+            .contains(&"forbid-orders-like".to_owned())
+    );
+
+    // 2. Escapes: `\*` matches literal `*`, `\\*` matches literal `\` followed by wildcard, `?` is literal.
+    let escape_policy = r#"
+@id("permit-escaped-star")
+permit (principal, action == Action::"Execute", resource) when {
+    resource.id like "file\*.txt"
+};
+@id("permit-escaped-backslash-star")
+permit (principal, action == Action::"Execute", resource) when {
+    resource.id like "dir\\*.log"
+};
+@id("permit-literal-question")
+permit (principal, action == Action::"Execute", resource) when {
+    resource.id like "item?1"
+};
+@id("permit-multi-star-utf8")
+permit (principal, action == Action::"Execute", resource) when {
+    resource.id like "a*b*c" || resource.id like "café*订单"
+};
+"#;
+    let compiled_esc = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[escape_policy])
+        .expect("escape policy compiles");
+    let check_id = |id: &str| {
+        let res = ResourceAttributes::operation(
+            id,
+            acme.clone(),
+            "b",
+            TrustTier::T0,
+            SideEffectLevel::None,
+        );
+        compiled_esc
+            .evaluate_single(&reader, AuthzAction::Execute, &res, &ctx)
+            .decision
+            == DecisionKind::Allow
+    };
+    assert!(check_id("file*.txt"));
+    assert!(!check_id("file123.txt"));
+    assert!(check_id("dir\\anything.log"));
+    assert!(check_id("dir\\.log"));
+    assert!(!check_id("dir/anything.log"));
+    assert!(check_id("item?1"));
+    assert!(!check_id("itemX1"));
+    assert!(check_id("a_mid_b_end_c"));
+    assert!(!check_id("a"));
+    assert!(check_id("café_123_订单"));
+    assert!(!check_id("café_123_order"));
+
+    // 3. No-overlap check: `"a*a"` must NOT match `"a"`.
+    let overlap_pol = r#"
+permit (principal, action == Action::"Execute", resource) when { resource.id like "a*a" };
+"#;
+    let compiled_overlap =
+        CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[overlap_pol]).expect("compiles");
+    let res_a =
+        ResourceAttributes::operation("a", acme.clone(), "b", TrustTier::T0, SideEffectLevel::None);
+    let res_aa = ResourceAttributes::operation(
+        "aa",
+        acme.clone(),
+        "b",
+        TrustTier::T0,
+        SideEffectLevel::None,
+    );
+    assert_eq!(
+        compiled_overlap
+            .evaluate_single(&reader, AuthzAction::Execute, &res_a, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+    assert_eq!(
+        compiled_overlap
+            .evaluate_single(&reader, AuthzAction::Execute, &res_aa, &ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+
+    // 4. Optional attribute `resource.space` (`None`) fails closed in both `permit` and `forbid`.
+    let space_like_pol = r#"
+@id("permit-all")
+permit (principal, action == Action::"Execute", resource) when { principal.tenant == resource.tenant };
+@id("forbid-space-like")
+forbid (principal, action == Action::"Execute", resource) when { resource.space like "*secret*" };
+"#;
+    let compiled_space =
+        CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[space_like_pol]).expect("compiles");
+    assert_eq!(
+        compiled_space
+            .evaluate_single(&reader, AuthzAction::Execute, &customers_op, &ctx)
+            .decision,
+        DecisionKind::Deny
+    );
+
+    // 5. Invalid syntax/type/escapes rejected at compile time.
+    for bad in [
+        r#"permit (principal, action, resource) when { !resource.id like "*a*" };"#,
+        r#"permit (principal, action, resource) when { context.riskScore like "*1*" };"#,
+        r#"permit (principal, action, resource) when { resource.id like resource.branch };"#,
+        r#"permit (principal, action, resource) when { resource.id like ("*a*") };"#,
+        r#"permit (principal, action, resource) when { resource.id like 123 };"#,
+        r#"permit (principal, action, resource) when { resource.id like "bad\q" };"#,
+        r#"permit (principal, action, resource) when { resource.id like "bad\?" };"#,
+    ] {
+        let err = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[bad])
+            .expect_err("invalid like policy must fail compilation");
+        assert_eq!(err.code(), ErrorCode::ValidationError, "bad policy: {bad}");
+    }
+}

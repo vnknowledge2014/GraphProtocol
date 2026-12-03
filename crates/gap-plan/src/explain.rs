@@ -58,6 +58,15 @@ fn collect_pushdowns(node: &PlanNode, out: &mut BTreeSet<String>) {
             collect_pushdowns(&join.rhs, out);
         }
         PlanNode::Gate(gate) => collect_pushdowns(&gate.child, out),
+        PlanNode::DataflowBind(bind) => collect_pushdowns(&bind.child, out),
+        PlanNode::BatchBind(bind) => collect_pushdowns(&bind.child, out),
+        PlanNode::DataflowPipeline(pipe) => {
+            for wave in &pipe.waves {
+                for step in &wave.steps {
+                    collect_pushdowns(&step.node, out);
+                }
+            }
+        }
         PlanNode::Traverse(_) | PlanNode::Mutate(_) => {}
     }
 }

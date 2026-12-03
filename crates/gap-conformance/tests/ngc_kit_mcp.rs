@@ -177,8 +177,13 @@ async fn ngc_kit_mcp_http_over_loopback_sockets() {
         let _ = axum::serve(rest, app).await;
     });
 
-    let post =
-        ReqwestPost::new(&format!("http://{rest_addr}/mcp"), None, false).expect("reqwest client");
+    let post = ReqwestPost::new_with_egress_allow(
+        &format!("http://{rest_addr}/mcp"),
+        None,
+        true,
+        &["127.0.0.1".to_owned()],
+    )
+    .expect("reqwest client");
     let connector = McpConnector::new(Arc::new(HttpTransport::new(post, 4 << 20)), config())
         .expect("connector");
     let grpc = tokio::net::TcpListener::bind("127.0.0.1:0")

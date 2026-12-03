@@ -1,0 +1,35 @@
+{
+  "name": "dataflow pipeline executes sequential bound steps with receipt",
+  "class": ["Pipeline"],
+  "spec": ["FLOW-001", "FLOW-007", "FLOW-012", "REC-006"],
+  "schema": "fixtures/pipeline.graphql",
+  "principal": "operator",
+  "request": {
+    "query": "query { gap { pipeline(input: { steps: [{ id: \"s1\", gapql: \"query { stepFetch(id: \\\"1\\\") { id status } }\" }, { id: \"s2\", dependsOn: [\"s1\"], gapql: \"query ($id: ID!) { lookupDetail(id: $id) { id status } }\", bindings: [{ fromStep: \"s1\", path: \"/stepFetch/0/id\", toVar: \"id\", mode: VALUE, onMissing: FAIL }] }] }) { state partial steps { id status } } } }",
+    "extensions": {
+      "gap": {
+        "features": ["executionReceipt"],
+        "requires": ["executionReceipt"]
+      }
+    }
+  },
+  "expect": {
+    "status": 200,
+    "errors": [],
+    "data": {
+      "gap": {
+        "pipeline": {
+          "state": "COMPLETED",
+          "partial": false
+        }
+      }
+    },
+    "extensions": {
+      "gap": {
+        "receipt": {
+          "type": ["VerifiableCredential", "GapExecutionReceipt"]
+        }
+      }
+    }
+  }
+}

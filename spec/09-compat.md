@@ -43,7 +43,7 @@ Purpose: any MCP host (Claude Code, Antigravity, Cursor, …) gets GAP's progres
 - **CMP-028 (Untrusted spotlighting & secret redaction).** Text from `T2` (and spotlighted `T1`) branches emitted inside `TOOL_CALL_RESULT`, `TEXT_MESSAGE_CONTENT`, or `RUN_ERROR` MUST remain sanitized and wrapped in escaped `<gap:untrusted>` tags (CMP-007), and no secrets or bearer credentials MAY appear in event `metadata` (`INV-15`).
 
 ## 4. Peer GAP nodes
-A GAP node is both a client and an NGC connector (NGC-042): its supergraph can be mounted as a branch of another node, enabling hierarchical federation. Trust tier of a peer defaults to T2 until approved; joins across peers require approval (ADR-012).
+A GAP node is both a client and an NGC connector (NGC-042): its supergraph can be mounted as a branch of another node, enabling hierarchical federation. Trust tier of a peer defaults to T2 until approved; joins across peers require approval (ADR-012). Normative multi-node supergraph federation contracts (`FED-001`..`FED-012`, `ADR-032`) and the `adapters/gap-ngc-peer` connector are specified in `spec/13-federation.md`.
 
 ## 5. Reference connectors (adapters/)
 ### 5.1 OpenAPI/REST (`gap-ngc-openapi`) — **CMP-030..**
@@ -63,6 +63,10 @@ Forward rewritten selection sets to an upstream GraphQL endpoint; namespace type
 - **CMP-060** Only allow-listed binaries (SEC-062); each operation is an `argv` template; arguments substituted as separate argv elements (never through a shell); environment scrubbed; sandboxed (SEC-070); stdout parsed as JSON when `--json`-style flag configured else returned as bounded text; exit codes mapped to errors; operations default to side effect `UNKNOWN`.
 ### 5.6 Code & docs graph (`gap-ngc-code`)
 Implements ING §8 as a native-traverse connector (`capabilities.native_traverse = true`) over `ContextStore`; supports `asOf` and incremental updates via file watcher (debounced 500 ms) in dev profile.
+### 5.7 Vector stores (`gap-ngc-vector`)
+Implements `gap_ngc_sdk::Connector` at Layer `L4` (zero ML dependencies, `ARC-002`) for external vector databases (Qdrant, PostgreSQL `pgvector`, Chroma) with mandatory `tenant_id` and Cedar `EmbeddingSpace` pre-filter pushdown before ANN ranking, finite `f32` validation, `foreach` batching, and `<gap:untrusted>` provenance (`spec/11-vector.md`, `VEC-001`..`VEC-012`, `ADR-030`).
+### 5.8 Peer GAP nodes (`gap-ngc-peer`)
+Implements outbound hierarchical supergraph federation (`NGC-042`) at Layer `L4` over mTLS + RFC 8693 Token Exchange with dual Cedar evaluation, `<peer_id>_<peer_branch>_*` namespace ingestion, tenant-salted `Sketch` cross-node `@join` verification, batched `QueryRequest.foreach`, and `INV-20` loop/hop guards (`spec/13-federation.md`, `FED-001`..`FED-012`, `ADR-032`).
 
 ## 6. Conformance fixtures
 - `conformance/mcp/*.json`: JSON-RPC transcripts `{name, class:["Facade-MCP"], spec:[…], steps:[{send, expect}]}` including statelessness (two interleaved requests, no session), tools/list size, error mapping, spotlighting, budget truncation, auth challenge.

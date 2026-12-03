@@ -384,6 +384,9 @@ impl BranchDescriptorBuilder {
             synopsis,
             operations: self.operations,
             status: self.status,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         })
     }
 

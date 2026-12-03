@@ -501,6 +501,8 @@ pub fn enforce_operation_limits(
         &mut visited_frags,
     )?;
 
+    crate::pipeline::check_pipeline_ast_limits_in_op(&validated.document, op, limits)?;
+
     Ok(DocumentMetrics {
         body_bytes,
         variables_count,

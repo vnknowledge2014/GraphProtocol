@@ -12,5 +12,7 @@ pub use provider::{
     KeychainBackend, MacOsSecurityCliBackend, OsKeychainVault, RotatingVault, SecretKey, Vault,
     VaultError,
 };
-pub use redactor::{REDACTED_TOKEN, Redactor};
+pub use redactor::{
+    REDACTED_TOKEN, Redactor, contains_builtin_secret_pattern, segment_starts_or_embeds_jose_header,
+};
 pub use secret::{SecretBytes, SecretString};

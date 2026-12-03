@@ -1,5 +1,6 @@
 //! Incremental GraphQL response assembly (`RUN-060`, `GQL-051`) and `RUN-061` policy/PII redaction seam.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -105,7 +106,8 @@ pub(crate) fn json_value_compact_len(val: &serde_json::Value) -> usize {
 }
 
 /// Lock-free incremental response byte budget shared across all fetches of a single `ExecRequest` (`RUN-060`, `INV-02`).
-pub(crate) struct ResponseSizeBudget {
+#[derive(Debug)]
+pub struct ResponseSizeBudget {
     used: AtomicUsize,
     cap: usize,
     abort_cancel: CancellationToken,
@@ -113,7 +115,7 @@ pub(crate) struct ResponseSizeBudget {
 
 impl ResponseSizeBudget {
     #[must_use]
-    pub(crate) fn new(cap: usize, abort_cancel: CancellationToken) -> Self {
+    pub fn new(cap: usize, abort_cancel: CancellationToken) -> Self {
         Self {
             used: AtomicUsize::new(0),
             cap,
@@ -213,7 +215,7 @@ pub(crate) fn too_large_error(cap: usize, path: &[PathSegment]) -> GraphqlError 
 ///
 /// Returns `Ok(true)` if the field/fetch is included, `Ok(false)` if skipped, or
 /// `Err(GraphqlError)` (`GAP_VALIDATION_ERROR`) if a directive variable is missing, null, or non-boolean.
-pub(crate) fn eval_directives_included(
+pub fn eval_directives_included(
     directives: &[SelectionDirective],
     variables: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<bool, GraphqlError> {
@@ -313,22 +315,87 @@ fn lookup_field_def<'a>(
     }
 }
 
+/// Returns `true` when `runtime_typename` is a valid concrete runtime type for `expected_parent_type`
+/// (exact `Object` match, `Union` member, or direct/transitive `Interface` implementor) (`SEC-111`).
+#[must_use]
+pub fn schema_type_matches(
+    schema: &Schema,
+    expected_parent_type: &str,
+    runtime_typename: &str,
+) -> bool {
+    if expected_parent_type == runtime_typename {
+        return true;
+    }
+    if let Some(ExtendedType::Union(union_ty)) = schema.types.get(expected_parent_type) {
+        return union_ty
+            .members
+            .iter()
+            .any(|m| m.name.as_str() == runtime_typename);
+    }
+    if let Some(ExtendedType::Interface(_)) = schema.types.get(expected_parent_type)
+        && let Some(ExtendedType::Object(obj)) = schema.types.get(runtime_typename)
+    {
+        let mut seen = BTreeSet::new();
+        let mut queue: Vec<&str> = obj
+            .implements_interfaces
+            .iter()
+            .map(|i| i.name.as_str())
+            .collect();
+        while let Some(iface_name) = queue.pop() {
+            if iface_name == expected_parent_type {
+                return true;
+            }
+            if seen.insert(iface_name)
+                && let Some(ExtendedType::Interface(iface)) = schema.types.get(iface_name)
+            {
+                for parent_iface in &iface.implements_interfaces {
+                    queue.push(parent_iface.name.as_str());
+                }
+            }
+        }
+        return false;
+    }
+    false
+}
+
 fn resolve_concrete_typename<'a>(
     schema: &'a Schema,
     declared_type: &'a str,
     st: &prost_types::Struct,
-) -> &'a str {
+) -> Result<&'a str, GraphqlError> {
     if matches!(
         schema.types.get(declared_type),
         Some(ExtendedType::Interface(_) | ExtendedType::Union(_))
-    ) && let Some(prost_types::Value {
-        kind: Some(prost_types::value::Kind::StringValue(hint)),
-    }) = st.fields.get("__typename")
-        && let Some((key, ExtendedType::Object(_))) = schema.types.get_key_value(hint.as_str())
+    ) && let Some(raw_hint) = st.fields.get("__typename").filter(|v| !prost_is_null(v))
     {
-        return key.as_str();
+        let prost_types::Value {
+            kind: Some(prost_types::value::Kind::StringValue(hint)),
+        } = raw_hint
+        else {
+            return Err(GraphqlError::new(
+                ErrorCode::TypeMismatch,
+                format!("connector returned non-string `__typename` for `{declared_type}`"),
+            ));
+        };
+        let Some((key, ExtendedType::Object(_))) = schema.types.get_key_value(hint.as_str()) else {
+            return Err(GraphqlError::new(
+                ErrorCode::TypeMismatch,
+                format!(
+                    "connector returned unknown or non-object `__typename` `{hint}` for `{declared_type}`"
+                ),
+            ));
+        };
+        if !schema_type_matches(schema, declared_type, key.as_str()) {
+            return Err(GraphqlError::new(
+                ErrorCode::TypeMismatch,
+                format!(
+                    "connector returned `__typename` `{hint}` which does not belong to `{declared_type}`"
+                ),
+            ));
+        }
+        return Ok(key.as_str());
     }
-    declared_type
+    Ok(declared_type)
 }
 
 fn prost_is_null(val: &prost_types::Value) -> bool {
@@ -734,7 +801,15 @@ impl AssemblyCtx<'_> {
         path: &mut Vec<PathSegment>,
     ) -> Result<serde_json::Value, ProjErr> {
         let obj_cp = self.tracker.checkpoint();
-        let concrete_type = resolve_concrete_typename(&self.snapshot.schema, declared_type, st);
+        let concrete_type =
+            match resolve_concrete_typename(&self.snapshot.schema, declared_type, st) {
+                Ok(ty) => ty,
+                Err(err) => {
+                    self.errors.push(err.with_path(path.clone()));
+                    self.tracker.rollback_to(obj_cp);
+                    return Err(ProjErr::NullBubble);
+                }
+            };
 
         // Flatten slice of `&SelectionField` to evaluate `@skip`/`@include` and merge duplicate response keys.
         let mut merged: Vec<MergedSelection<'_>> = Vec::with_capacity(selections.len());
@@ -742,6 +817,23 @@ impl AssemblyCtx<'_> {
             let included = eval_directives_included(&sel.directives, self.variables)
                 .map_err(ProjErr::Validation)?;
             if !included {
+                continue;
+            }
+            if let Some(ref tc) = sel.type_condition
+                && concrete_type != declared_type
+                && !schema_type_matches(&self.snapshot.schema, tc, concrete_type)
+            {
+                continue;
+            }
+            if concrete_type != declared_type
+                && sel.name != "__typename"
+                && matches!(
+                    self.snapshot.schema.types.get(concrete_type),
+                    Some(ExtendedType::Object(_))
+                )
+                && lookup_field_def(&self.snapshot.schema, concrete_type, sel.name.as_str())
+                    .is_none()
+            {
                 continue;
             }
             let rkey = sel.response_key();
@@ -869,7 +961,8 @@ impl AssemblyCtx<'_> {
     fn extract_root_scalar_from_row(
         &mut self,
         st: &prost_types::Struct,
-        fetch: &Fetch,
+        operation: &str,
+        response_key: &str,
         scalar_name: &str,
         is_non_null: bool,
         path: &[PathSegment],
@@ -878,8 +971,8 @@ impl AssemblyCtx<'_> {
             if st.fields.len() == 1
                 && let Some(unwrapped) = st
                     .fields
-                    .get(&fetch.operation)
-                    .or_else(|| st.fields.get(&fetch.response_key))
+                    .get(operation)
+                    .or_else(|| st.fields.get(response_key))
             {
                 return self.project_raw_json_value(unwrapped, path);
             }
@@ -888,8 +981,8 @@ impl AssemblyCtx<'_> {
 
         let candidate = st
             .fields
-            .get(&fetch.response_key)
-            .or_else(|| st.fields.get(&fetch.operation))
+            .get(response_key)
+            .or_else(|| st.fields.get(operation))
             .or_else(|| st.fields.get("value"))
             .or_else(|| {
                 if st.fields.len() == 1 {
@@ -904,10 +997,7 @@ impl AssemblyCtx<'_> {
                 self.errors.push(
                     GraphqlError::new(
                         ErrorCode::BranchError,
-                        format!(
-                            "non-null scalar root field `{}` resolved to null",
-                            fetch.response_key
-                        ),
+                        format!("non-null scalar root field `{response_key}` resolved to null"),
                     )
                     .with_path(path.to_vec()),
                 );
@@ -920,6 +1010,110 @@ impl AssemblyCtx<'_> {
         };
 
         self.project_leaf_scalar(val, scalar_name, is_non_null, path)
+    }
+
+    fn project_untyped_selection_struct(
+        &mut self,
+        st: &prost_types::Struct,
+        selections: &[&SelectionField],
+        path: &mut Vec<PathSegment>,
+    ) -> Result<serde_json::Value, ProjErr> {
+        if selections.is_empty() {
+            return self.project_raw_json_struct(st, path);
+        }
+        let mut merged: Vec<MergedSelection<'_>> = Vec::with_capacity(selections.len());
+        for &sel in selections {
+            let included = eval_directives_included(&sel.directives, self.variables)
+                .map_err(ProjErr::Validation)?;
+            if !included {
+                continue;
+            }
+            let rkey = sel.response_key();
+            if let Some(existing) = merged.iter_mut().find(|m| m.response_key == rkey) {
+                existing.children.extend(sel.children.iter());
+            } else {
+                merged.push(MergedSelection {
+                    response_key: rkey,
+                    name: sel.name.as_str(),
+                    children: sel.children.iter().collect(),
+                });
+            }
+        }
+        self.tracker
+            .try_reserve(2, path)
+            .map_err(ProjErr::TooLarge)?;
+        let mut out_map = serde_json::Map::with_capacity(merged.len());
+        for ms in merged {
+            if ms.name == "__typename" || out_map.contains_key(ms.response_key) {
+                continue;
+            }
+            path.push(PathSegment::Field(ms.response_key.to_owned()));
+            let comma = usize::from(!out_map.is_empty());
+            let key_header = comma
+                .saturating_add(json_escaped_str_len(ms.response_key))
+                .saturating_add(1);
+            if let Err(e) = self.tracker.try_reserve(key_header, path) {
+                path.pop();
+                return Err(ProjErr::TooLarge(e));
+            }
+            let projected = match st.fields.get(ms.name) {
+                None => {
+                    self.tracker
+                        .try_reserve(4, path)
+                        .map_err(ProjErr::TooLarge)?;
+                    serde_json::Value::Null
+                }
+                Some(raw_val) => {
+                    if ms.children.is_empty() {
+                        self.project_raw_json_value(raw_val, path)?
+                    } else {
+                        self.project_untyped_selection_value(raw_val, &ms.children, path)?
+                    }
+                }
+            };
+            out_map.insert(ms.response_key.to_owned(), projected);
+            path.pop();
+        }
+        Ok(serde_json::Value::Object(out_map))
+    }
+
+    fn project_untyped_selection_value(
+        &mut self,
+        val: &prost_types::Value,
+        selections: &[&SelectionField],
+        path: &mut Vec<PathSegment>,
+    ) -> Result<serde_json::Value, ProjErr> {
+        match &val.kind {
+            None | Some(prost_types::value::Kind::NullValue(_)) => {
+                self.tracker
+                    .try_reserve(4, path)
+                    .map_err(ProjErr::TooLarge)?;
+                Ok(serde_json::Value::Null)
+            }
+            Some(prost_types::value::Kind::StructValue(st)) => {
+                self.project_untyped_selection_struct(st, selections, path)
+            }
+            Some(prost_types::value::Kind::ListValue(list)) => {
+                self.tracker
+                    .try_reserve(2, path)
+                    .map_err(ProjErr::TooLarge)?;
+                let mut out = Vec::with_capacity(list.values.len());
+                for (idx, item) in list.values.iter().enumerate() {
+                    path.push(PathSegment::Index(idx));
+                    if idx > 0
+                        && let Err(e) = self.tracker.try_reserve(1, path)
+                    {
+                        path.pop();
+                        return Err(ProjErr::TooLarge(e));
+                    }
+                    let projected = self.project_untyped_selection_value(item, selections, path);
+                    path.pop();
+                    out.push(projected?);
+                }
+                Ok(serde_json::Value::Array(out))
+            }
+            _ => self.project_raw_json_value(val, path),
+        }
     }
 }
 
@@ -1086,7 +1280,8 @@ pub(crate) async fn consume_and_project_fetch(
                                     let elem_non_null = elem_ty.is_non_null();
                                     match ctx.extract_root_scalar_from_row(
                                         row_st,
-                                        fetch,
+                                        &fetch.operation,
+                                        &fetch.response_key,
                                         tname.as_str(),
                                         elem_non_null,
                                         &path,
@@ -1148,7 +1343,20 @@ pub(crate) async fn consume_and_project_fetch(
                             }
                         }
                     }
-                    Some(query_response::Chunk::Complete(_)) => break,
+                    Some(query_response::Chunk::Complete(comp)) => {
+                        if comp.truncated {
+                            drop(stream);
+                            return FetchAssemblyOutcome::TooLarge {
+                                error: GraphqlError::new(
+                                    ErrorCode::ResponseTooLarge,
+                                    "branch response exceeded connector max_response_bytes and was truncated",
+                                )
+                                .with_path(root_path.clone()),
+                                rows_observed,
+                            };
+                        }
+                        break;
+                    }
                     None => {}
                 }
             }
@@ -1236,7 +1444,8 @@ pub(crate) async fn consume_and_project_fetch(
                             } else {
                                 ctx.extract_root_scalar_from_row(
                                     row_st,
-                                    fetch,
+                                    &fetch.operation,
+                                    &fetch.response_key,
                                     tname,
                                     root_is_non_null,
                                     &path,
@@ -1273,7 +1482,20 @@ pub(crate) async fn consume_and_project_fetch(
                             }
                         }
                     }
-                    Some(query_response::Chunk::Complete(_)) => break,
+                    Some(query_response::Chunk::Complete(comp)) => {
+                        if comp.truncated {
+                            drop(stream);
+                            return FetchAssemblyOutcome::TooLarge {
+                                error: GraphqlError::new(
+                                    ErrorCode::ResponseTooLarge,
+                                    "branch response exceeded connector max_response_bytes and was truncated",
+                                )
+                                .with_path(root_path.clone()),
+                                rows_observed,
+                            };
+                        }
+                        break;
+                    }
                     None => {}
                 }
             }
@@ -1385,6 +1607,97 @@ fn apply_root_redaction(
     }
 }
 
+/// Input parameters for projecting a single RHS `@join` `foreach` row (`FED-007`, `RUN-060`).
+pub struct ForeachProjectionInput<'a> {
+    pub snapshot: &'a Snapshot,
+    pub operation: &'a str,
+    pub branch_id: Option<&'a str>,
+    pub fallback_type: Option<&'a str>,
+    pub lhs_is_json: bool,
+    pub response_key: &'a str,
+    pub selection: &'a [SelectionField],
+    pub variables: &'a serde_json::Map<String, serde_json::Value>,
+    pub redactor: &'a dyn ResponseRedactor,
+    pub budget: &'a ResponseSizeBudget,
+}
+
+/// Outcome of projecting a single RHS `@join` `foreach` row against the GraphQL selection set.
+#[derive(Debug)]
+pub enum ForeachRowProjection {
+    Value {
+        value: serde_json::Value,
+        errors: Vec<GraphqlError>,
+    },
+    NullBubble {
+        errors: Vec<GraphqlError>,
+    },
+    TooLarge(GraphqlError),
+    Validation(GraphqlError),
+}
+
+/// Projects a single RHS `prost_types::Struct` row returned by a `@join` `foreach` batch call
+/// against `selection` and the RHS schema return type, enforcing aliases, `@include`/`@skip`,
+/// polymorphic `__typename` validation, and `ResponseSizeBudget` (`FED-007`, `RUN-060`, `SEC-111`).
+#[must_use]
+pub fn project_joined_rhs_row(
+    input: &ForeachProjectionInput<'_>,
+    row_st: &prost_types::Struct,
+) -> ForeachRowProjection {
+    let mut ctx = AssemblyCtx {
+        snapshot: input.snapshot,
+        variables: input.variables,
+        redactor: input.redactor,
+        tracker: LocalSizeTracker::new(input.budget),
+        errors: Vec::new(),
+    };
+    let sel_refs: Vec<&SelectionField> = input.selection.iter().collect();
+    let mut path = vec![PathSegment::Field(input.response_key.to_owned())];
+    let query_type_name = input
+        .snapshot
+        .schema
+        .root_operation(apollo_compiler::ast::OperationType::Query)
+        .map_or("Query", |n| n.as_str());
+
+    let root_fd = lookup_field_def(&input.snapshot.schema, query_type_name, input.operation)
+        .or_else(|| {
+            input.branch_id.and_then(|bid| {
+                let prefixed = format!("{bid}_{}", input.operation);
+                lookup_field_def(&input.snapshot.schema, query_type_name, &prefixed)
+            })
+        });
+    let elem_type = root_fd
+        .map(|fd| fd.ty.inner_named_type().as_str())
+        .or(input.fallback_type);
+
+    let proj_res = match elem_type {
+        Some(_tname) if input.selection.is_empty() && input.lhs_is_json => {
+            ctx.project_raw_json_struct(row_st, &path)
+        }
+        Some(tname) if is_composite_schema_type(&input.snapshot.schema, tname) => {
+            ctx.project_object_struct(row_st, tname, &sel_refs, &mut path)
+        }
+        Some(tname) => ctx.extract_root_scalar_from_row(
+            row_st,
+            input.operation,
+            input.response_key,
+            tname,
+            false,
+            &path,
+        ),
+        None => ctx.project_untyped_selection_struct(row_st, &sel_refs, &mut path),
+    };
+
+    match proj_res {
+        Ok(value) => ForeachRowProjection::Value {
+            value,
+            errors: ctx.errors,
+        },
+        Err(ProjErr::NullBubble) => ForeachRowProjection::NullBubble { errors: ctx.errors },
+        Err(ProjErr::TooLarge(err)) => ForeachRowProjection::TooLarge(err),
+        Err(ProjErr::Validation(err)) => ForeachRowProjection::Validation(err),
+    }
+}
+
 /// Reserves a failed root fetch's outcome when the fetch failed before opening a stream (e.g.
 /// expired deadline or saturated bulkhead).
 pub(crate) fn pre_stream_failed_fetch_outcome(
@@ -1452,5 +1765,145 @@ mod tests {
                 "byte mismatch for {sample:?}"
             );
         }
+    }
+
+    // spec: SEC-021, SEC-023, SEC-111, RUN-061
+    #[test]
+    fn resolve_concrete_typename_rejects_spoofed_interface_and_union_types() {
+        let sdl = r#"
+            interface Node { id: ID! }
+            interface Account implements Node { id: ID! }
+            type UserRecord implements Account & Node { id: ID! secret: String }
+            type PublicNote { id: ID! text: String }
+            union EntityHit = UserRecord
+            type Query {
+                accounts: [Account!]!
+                hits: [EntityHit!]!
+            }
+        "#;
+        let schema = Schema::parse_and_validate(sdl, "test.graphql").expect("schema");
+
+        // Transitive interface implementation is accepted.
+        assert!(schema_type_matches(&schema, "Node", "UserRecord"));
+        assert!(schema_type_matches(&schema, "Account", "UserRecord"));
+        assert!(!schema_type_matches(&schema, "Account", "PublicNote"));
+        assert!(!schema_type_matches(&schema, "EntityHit", "PublicNote"));
+        assert!(!schema_type_matches(&schema, "UserRecord", "PublicNote"));
+
+        let mut spoof_st = prost_types::Struct::default();
+        spoof_st.fields.insert(
+            "__typename".to_owned(),
+            prost_types::Value {
+                kind: Some(prost_types::value::Kind::StringValue(
+                    "PublicNote".to_owned(),
+                )),
+            },
+        );
+
+        let err_iface = resolve_concrete_typename(&schema, "Account", &spoof_st)
+            .expect_err("non-implementing typename on Interface must fail");
+        assert_eq!(err_iface.extensions.code, ErrorCode::TypeMismatch);
+
+        let err_union = resolve_concrete_typename(&schema, "EntityHit", &spoof_st)
+            .expect_err("non-member typename on Union must fail");
+        assert_eq!(err_union.extensions.code, ErrorCode::TypeMismatch);
+
+        // Object type ignores spoofed __typename and forces declared_type.
+        let ok_obj = resolve_concrete_typename(&schema, "UserRecord", &spoof_st)
+            .expect("Object type keeps declared_type");
+        assert_eq!(ok_obj, "UserRecord");
+
+        // Valid member/implementor is accepted.
+        let mut valid_st = prost_types::Struct::default();
+        valid_st.fields.insert(
+            "__typename".to_owned(),
+            prost_types::Value {
+                kind: Some(prost_types::value::Kind::StringValue(
+                    "UserRecord".to_owned(),
+                )),
+            },
+        );
+        assert_eq!(
+            resolve_concrete_typename(&schema, "Node", &valid_st).expect("valid transitive"),
+            "UserRecord"
+        );
+        assert_eq!(
+            resolve_concrete_typename(&schema, "EntityHit", &valid_st).expect("valid union"),
+            "UserRecord"
+        );
+    }
+
+    // spec: FED-007, SEC-021, SEC-111
+    #[test]
+    fn project_joined_rhs_row_projects_aliases_and_drops_unselected_fields() {
+        let sdl = r#"
+            type crm_Customer {
+                id: ID!
+                email: String
+                secretNote: String
+            }
+            type Query {
+                customerById(id: ID!): crm_Customer
+            }
+        "#;
+        let schema = Schema::parse_and_validate(sdl, "join.graphql")
+            .expect("schema")
+            .into_inner();
+        let mut snap = Snapshot::empty(1);
+        snap.schema = std::sync::Arc::new(schema);
+
+        let mut st = prost_types::Struct::default();
+        for (k, v) in [
+            ("id", "cust-0"),
+            ("email", "alice@secret-domain.com"),
+            ("secretNote", "TOP_SECRET_CRM_NOTE"),
+            ("extraColumn", "SHOULD_NOT_LEAK"),
+        ] {
+            st.fields.insert(
+                k.to_owned(),
+                prost_types::Value {
+                    kind: Some(prost_types::value::Kind::StringValue(v.to_owned())),
+                },
+            );
+        }
+
+        let selection = vec![
+            SelectionField::leaf("id"),
+            SelectionField {
+                name: "email".to_owned(),
+                alias: Some("leakedEmail".to_owned()),
+                type_condition: None,
+                directives: Vec::new(),
+                children: Vec::new(),
+            },
+        ];
+        let vars = serde_json::Map::new();
+        let budget = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let out = project_joined_rhs_row(
+            &ForeachProjectionInput {
+                snapshot: &snap,
+                operation: "customerById",
+                branch_id: Some("crm"),
+                fallback_type: None,
+                lhs_is_json: false,
+                response_key: "cust",
+                selection: &selection,
+                variables: &vars,
+                redactor: &NoopResponseRedactor,
+                budget: &budget,
+            },
+            &st,
+        );
+        let ForeachRowProjection::Value { value, errors } = out else {
+            panic!("expected projected value, got {out:?}");
+        };
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        assert_eq!(
+            value,
+            json!({
+                "id": "cust-0",
+                "leakedEmail": "alice@secret-domain.com"
+            })
+        );
     }
 }

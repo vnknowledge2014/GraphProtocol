@@ -420,3 +420,146 @@ async fn hostile_connectors_endless_stream_and_giant_row_bounded_safely() {
         json!(["ping"])
     );
 }
+
+// spec: NGC-027, RUN-060, VEC-012
+#[tokio::test]
+async fn complete_truncated_true_emits_response_too_large() {
+    use gap_ngc_sdk::error::json_map_to_prost_struct;
+    use gap_proto::ngc::v1::{Complete, QueryResponse, RowSetChunk, query_response};
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let (snapshot, _) = build_two_branch_snapshot();
+
+    let trunc_mock = MockConnector::new().on_query(|req, _scope| {
+        let row = if req.operation.contains("ping") {
+            json!({ "value": "pong" })
+        } else {
+            json!({ "id": "o-1", "sku": "SKU-1" })
+        };
+        let mut map = serde_json::Map::new();
+        if let Some(obj) = row.as_object() {
+            map = obj.clone();
+        }
+        Ok(Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![json_map_to_prost_struct(&map)],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    truncated: true,
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ])))
+    });
+
+    let exec = ExecLayer::new(Arc::new(
+        ConnectorRegistry::builder()
+            .register(
+                shop_uid(),
+                make_in_process_branch(trunc_mock, clock.clone()),
+                8,
+            )
+            .build(),
+    ))
+    .with_clock(clock);
+
+    // 1. List root field (`Type::List` assembly path)
+    let orders_plan = compile_plan(&snapshot, "{ orders { id sku } }", &serde_json::Map::new());
+    let orders_resp = exec
+        .execute(ExecRequest::new(
+            snapshot.clone(),
+            orders_plan,
+            Instant::now() + Duration::from_secs(5),
+        ))
+        .await;
+    assert_eq!(orders_resp.data, None);
+    assert_eq!(
+        orders_resp.errors[0].code(),
+        ErrorCode::ResponseTooLarge,
+        "list Complete.truncated=true must emit GAP_RESPONSE_TOO_LARGE: {:?}",
+        orders_resp.errors
+    );
+    assert_eq!(
+        serde_json::to_value(&orders_resp.errors[0].path).unwrap(),
+        json!(["orders"])
+    );
+
+    // 2. Named scalar root field (`Type::Named` assembly path)
+    let ping_plan = compile_plan(&snapshot, "{ ping }", &serde_json::Map::new());
+    let ping_resp = exec
+        .execute(ExecRequest::new(
+            snapshot,
+            ping_plan,
+            Instant::now() + Duration::from_secs(5),
+        ))
+        .await;
+    assert_eq!(ping_resp.data, None);
+    assert_eq!(
+        ping_resp.errors[0].code(),
+        ErrorCode::ResponseTooLarge,
+        "named Complete.truncated=true must emit GAP_RESPONSE_TOO_LARGE: {:?}",
+        ping_resp.errors
+    );
+    assert_eq!(
+        serde_json::to_value(&ping_resp.errors[0].path).unwrap(),
+        json!(["ping"])
+    );
+}
+
+// spec: INV-12, RUN-031
+#[tokio::test]
+async fn execute_foreach_join_propagates_cancelled_error_under_partial_mode() {
+    use gap_core::error::GapError;
+    use gap_exec::join::{
+        DuplicateKeyPolicy, ForeachBatchFetcher, ForeachChunkOutput, JoinErrorMode, JoinExecConfig,
+        execute_foreach_join,
+    };
+    use gap_plan::ir::{JoinCardinality, JoinKeyPair};
+    use tokio_util::sync::CancellationToken;
+
+    struct CancelledFetcher;
+    impl ForeachBatchFetcher for CancelledFetcher {
+        fn fetch_batch(
+            &self,
+            _keys: Vec<Vec<serde_json::Value>>,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = gap_core::error::GapResult<ForeachChunkOutput>>
+                    + Send
+                    + '_,
+            >,
+        > {
+            Box::pin(async {
+                Err(GapError::new(
+                    ErrorCode::Cancelled,
+                    "upstream cancelled join batch",
+                ))
+            })
+        }
+    }
+
+    let lhs = vec![json!({ "id": "c1" }), json!({ "id": "c2" })];
+    let mut cfg = JoinExecConfig::with_defaults(
+        "orders",
+        "orders",
+        JoinCardinality::OneToMany,
+        vec![JoinKeyPair {
+            from: "id".to_owned(),
+            to: "customer_id".to_owned(),
+        }],
+    );
+    cfg.on_duplicate = DuplicateKeyPolicy::First;
+    cfg.on_error = JoinErrorMode::Partial;
+    let cancel = CancellationToken::new();
+    let err = execute_foreach_join(lhs, &cfg, &CancelledFetcher, None, &cancel)
+        .await
+        .expect_err("Cancelled error must return Err immediately even under Partial mode");
+    assert_eq!(err.code(), ErrorCode::Cancelled);
+}

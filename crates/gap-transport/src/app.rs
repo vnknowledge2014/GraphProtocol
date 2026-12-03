@@ -14,17 +14,33 @@ use axum::extract::State;
 use axum::http::{HeaderValue, Method, Request, Response, StatusCode};
 use axum::routing::any;
 use gap_core::clock::{Clock, SystemClock};
-use gap_core::context::TraceCtx;
+use gap_core::context::{Principal, TraceCtx};
 use gap_core::error::{ErrorCode, GapError};
-use gap_core::traits::HttpModule;
-use gap_exec::ConnectorRegistry;
+use gap_core::ids::TenantId;
+use gap_core::snapshot::Snapshot;
+use gap_core::traits::{BoxFuture, HttpModule};
+use gap_exec::pipeline::{PipelineExecContext, PipelineRuntimeDeps};
+use gap_exec::{
+    ConnectorRegistry, ExecLimits, ExecResponse, NoopResponseRedactor, ResponseRedactor,
+};
 use gap_plan::PlanCache;
-use gap_ql::{EmptyPersistedStore, PersistedOperationStore};
+use gap_proto::ngc::v1::ApprovalProof;
+use gap_ql::{EmptyPersistedStore, PersistedOperationStore, ValidatedOperation};
+use gap_sec::audit::anchor::AnchorProof;
+use gap_sec::audit::receipt::{PendingReceipt, ReceiptCredentialSubject};
+use gap_sec::authz::{DecisionLogger, PolicyStore};
+use gap_sec::crypto::Ed25519SigningKey;
+use gap_sec::session_risk::{SessionRiskConfig, SessionRiskTracker};
 use gap_snapshot::SnapshotHandle;
+use serde_json::{Map, Value};
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service};
 
-use crate::config::{ApiKeyVerifier, Blake3ApiKeyVerifier, ConfigValidationError, TransportConfig};
+use crate::config::{
+    ApiKeyVerifier, Blake3ApiKeyVerifier, ConfigValidationError, ReceiptRuntimeConfig,
+    TransportConfig,
+};
 use crate::gateway::{
     AdmissionPolicy, AllowAllAdmission, resolve_request_id, resolve_trace_context,
 };
@@ -42,6 +58,198 @@ pub struct RequestCorrelation {
     pub request_id: String,
     /// W3C trace context (`OPS-010`).
     pub trace: TraceCtx,
+}
+
+/// Metadata returned after appending a synchronous audit record (`REC-007`, `SEC-090`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditRecordMeta {
+    /// 1-based monotonic audit sequence number within the tenant chain.
+    pub seq: u64,
+    /// Lowercase 64-hex BLAKE3 digest of previous record.
+    pub prev_hash_hex: String,
+    /// Lowercase 64-hex BLAKE3 digest of this record.
+    pub record_hash_hex: String,
+    /// Lowercase 64-hex keyed `auditChainCommitment` (`REC-008`).
+    pub chain_commitment_hex: String,
+}
+
+/// Material required to sign a finalized `GapExecutionReceipt` once a `BATCHED_ASYNC` read record
+/// commits on [`NonBlockingAuditSequencer`](gap_store::audit::NonBlockingAuditSequencer) (`REC-007`).
+#[derive(Clone)]
+pub struct AsyncReceiptSpec {
+    /// VC issuer identifier.
+    pub issuer: String,
+    /// Verification method URI.
+    pub verification_method: String,
+    /// Signing key identifier for `AuditAnchor` v2.
+    pub key_id: String,
+    /// Whether `AuditAnchor` v2 omits plaintext `chain_id`.
+    pub pseudonymous_chain_id: bool,
+    /// Whether `AuditAnchor` v2 inclusion proofs are attached.
+    pub anchor_v2_enabled: bool,
+    /// Ed25519 signing key.
+    pub signing_key: Ed25519SigningKey,
+    /// Pre-populated credential subject (`audit_seq`, `audit_prev_hash`, `audit_record_hash`,
+    /// `audit_chain_commitment`, and `anchor_proof` are filled upon commit).
+    pub subject_template: ReceiptCredentialSubject,
+}
+
+impl fmt::Debug for AsyncReceiptSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsyncReceiptSpec")
+            .field("issuer", &self.issuer)
+            .field("key_id", &self.key_id)
+            .field("anchor_v2_enabled", &self.anchor_v2_enabled)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Lock-free bridge to `NonBlockingAuditSequencer` + `AnchorScheduler` (`REC-004`, `REC-007`, `INV-02`).
+pub trait AuditSequencerHook: Send + Sync + fmt::Debug {
+    /// Returns the 64-hex `auditChainCommitment` for `tenant`.
+    fn ensure_chain_commitment(&self, tenant: &TenantId) -> Result<String, GapError>;
+
+    /// Enqueues a `BATCHED_ASYNC` read record and returns a provisional [`PendingReceipt`].
+    #[allow(clippy::too_many_arguments)]
+    fn append_standard_async(
+        &self,
+        tenant: &TenantId,
+        actor_chain: Vec<String>,
+        action: &str,
+        resource: &str,
+        decision: &str,
+        details_json: &str,
+        request_id: &str,
+        plan_hash: &str,
+        pending_anchor_uri: &str,
+        task_id: Option<String>,
+    ) -> Result<PendingReceipt, GapError>;
+
+    /// Associates an [`AsyncReceiptSpec`] with a pending `receipt_id` so the finalized VC is
+    /// signed once the async audit batch commits (`REC-007`).
+    fn register_async_receipt_spec(
+        &self,
+        _tenant: &TenantId,
+        _receipt_id: &str,
+        _spec: AsyncReceiptSpec,
+    ) {
+    }
+
+    /// Resolves a finalized (or awaits pending batch commit for) `GapExecutionReceipt` VC JSON by
+    /// `receipt_id`, scoped strictly to `tenant` (`REC-006`, `REC-007`, `INV-09`).
+    fn get_async_receipt<'a>(
+        &'a self,
+        _tenant: &'a TenantId,
+        _receipt_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<serde_json::Value>, GapError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Enqueues onto the isolated `sync_read_receipts` lane and waits for commit.
+    fn append_sync_read_receipt(
+        &self,
+        tenant: &TenantId,
+        actor_chain: Vec<String>,
+        action: &str,
+        resource: &str,
+        decision: &str,
+        details_json: &str,
+    ) -> Result<AuditRecordMeta, GapError>;
+
+    /// Appends a synchronous `Privileged` audit record (mutations/approvals/admin).
+    fn append_privileged(
+        &self,
+        tenant: &TenantId,
+        actor_chain: Vec<String>,
+        action: &str,
+        resource: &str,
+        decision: &str,
+        details_json: &str,
+    ) -> Result<AuditRecordMeta, GapError>;
+
+    /// Anchors an `AuditAnchorV2` epoch if due and returns the inclusion proof for `seq`.
+    fn maybe_anchor_and_inclusion_proof(
+        &self,
+        tenant: &TenantId,
+        seq: u64,
+        signing_key: &Ed25519SigningKey,
+        key_id: &str,
+        pseudonymous_chain_id: bool,
+    ) -> Result<Option<AnchorProof>, GapError>;
+}
+
+/// Request handed to [`BuiltinDispatcherHook`] for `Query.__search`, `Query.__metaGraph`,
+/// `Query.gap.*`, and `Mutation.gap.*` built-in operations.
+pub struct BuiltinExecRequest<'a> {
+    /// Request correlation identifier.
+    pub request_id: &'a str,
+    /// Authenticated caller principal (`SEC-010`).
+    pub principal: &'a Principal,
+    /// Pinned supergraph snapshot (`INV-01`).
+    pub snapshot: &'a Arc<Snapshot>,
+    /// Validated executable GAP-QL operation.
+    pub validated: &'a ValidatedOperation,
+    /// Caller variables JSON map.
+    pub raw_variables: &'a Map<String, Value>,
+    /// Persisted operation store for resolving `persistedOperationId` task steps (`REC-009`).
+    pub persisted_store: &'a dyn PersistedOperationStore,
+    /// Whether `extensions.gap.{features,requires}` requested `executionReceipt` (`REC-006`).
+    pub request_receipt: bool,
+    /// Whether `sync_read_receipts` is enabled (`REC-007`).
+    pub sync_read_receipts: bool,
+    /// Request deadline (`RUN-030`).
+    pub deadline: Instant,
+    /// Cooperative cancellation token (`INV-12`).
+    pub cancel: CancellationToken,
+    /// Execution limits.
+    pub limits: ExecLimits,
+    /// Optional `ApprovalProof`s carried on request extensions.
+    pub approval_proofs: std::collections::BTreeMap<String, ApprovalProof>,
+    /// Optional client `Idempotency-Key` header (`RUN-072`).
+    pub idempotency_key: Option<&'a str>,
+    /// Optional `extensions.gap.contextId` for session risk correlation (`FLOW-008`).
+    pub context_id: Option<&'a str>,
+}
+
+/// Lock-free hook dispatching built-in GraphQL control-plane operations and suspended `INPUT_REQUIRED`
+/// pipelines (`gap.submitTask`, `gap.decideApproval`, `gap.proposeSource`, `gap.metaGraph`, `__search`, etc.).
+pub trait BuiltinDispatcherHook: Send + Sync + fmt::Debug {
+    /// Executes a built-in `Query`/`Mutation` operation, returning `None` if not a built-in.
+    fn execute_builtin<'a>(
+        &'a self,
+        req: BuiltinExecRequest<'a>,
+    ) -> BoxFuture<'a, Option<ExecResponse>>;
+
+    /// Stores a suspended `INPUT_REQUIRED` pipeline context for later resumption via `gap.decideApproval`.
+    fn register_suspended_pipeline(
+        &self,
+        tenant: &TenantId,
+        task_id: &str,
+        step_id: &str,
+        approval_id: &str,
+        pctx: PipelineExecContext,
+    );
+
+    /// Stores a suspended `INPUT_REQUIRED` pipeline context along with the exact leaf
+    /// `approval_proofs` key (`{step_id}:{response_key}`) so multi-mutation steps bind proofs
+    /// per mutation leaf (`FLOW-008`, `RUN-071`, `FLOW-011`).
+    fn register_suspended_pipeline_with_proof_key(
+        &self,
+        tenant: &TenantId,
+        task_id: &str,
+        step_id: &str,
+        _proof_key: Option<&str>,
+        approval_id: &str,
+        pctx: PipelineExecContext,
+    ) {
+        self.register_suspended_pipeline(tenant, task_id, step_id, approval_id, pctx);
+    }
+}
+
+/// Handler for inbound NGC Peer HTTP RPCs mounted at `/gap/ngc/v1/*` (`FED-002`).
+pub trait PeerInboundHandler: Send + Sync + fmt::Debug {
+    /// Serves an inbound `/gap/ngc/v1/*` HTTP request.
+    fn handle<'a>(&'a self, req: Request<Body>) -> BoxFuture<'a, Response<Body>>;
 }
 
 /// Shared immutable/lock-free transport state passed to [`router`] (`Brief §3.2`, `INV-02`).
@@ -66,6 +274,24 @@ pub struct AppState {
     pub admission: Arc<dyn AdmissionPolicy>,
     /// Protocol facades mounted by path prefix (`ARC-007`: `gap-mcp`, `gap-a2a`).
     pub modules: Vec<Arc<dyn HttpModule>>,
+    /// Lock-free hot-swappable Cedar policy store (`SEC-020`, `INV-04`, `INV-02`).
+    pub policy_store: Option<Arc<PolicyStore>>,
+    /// Monotonic Rule-of-Two session risk tracker (`SEC-084`, `FLOW-008`).
+    pub session_risk: Arc<SessionRiskTracker>,
+    /// Optional Cedar decision logger (`SEC-024`).
+    pub decision_logger: Option<Arc<dyn DecisionLogger>>,
+    /// Field-level PII/policy response redactor (`RUN-061`).
+    pub redactor: Arc<dyn ResponseRedactor>,
+    /// Shared execution dependencies for `DataflowPipeline` and `MutationPipeline`.
+    pub pipeline_deps: Option<PipelineRuntimeDeps>,
+    /// Receipt signing, anchoring, and sequencing configuration (`REC-001`..`REC-008`).
+    pub receipt_config: ReceiptRuntimeConfig,
+    /// Lock-free bridge to `NonBlockingAuditSequencer` + `AnchorScheduler` (`REC-007`).
+    pub audit_sequencer: Option<Arc<dyn AuditSequencerHook>>,
+    /// Built-in GraphQL control-plane dispatcher (`TaskEngine`, `ProposalService`, `Discovery`).
+    pub builtin_dispatcher: Option<Arc<dyn BuiltinDispatcherHook>>,
+    /// Optional inbound `/gap/ngc/v1/*` handler (`FED-002`; fails closed when `None`).
+    pub peer_inbound: Option<Arc<dyn PeerInboundHandler>>,
 }
 
 impl fmt::Debug for AppState {
@@ -78,6 +304,9 @@ impl fmt::Debug for AppState {
             .field("metrics", &self.metrics)
             .field("api_key_verifier", &self.api_key_verifier)
             .field("admission", &self.admission)
+            .field("has_policy_store", &self.policy_store.is_some())
+            .field("receipt_config", &self.receipt_config)
+            .field("has_peer_inbound", &self.peer_inbound.is_some())
             .field(
                 "modules",
                 &self
@@ -101,17 +330,31 @@ impl AppState {
         config: TransportConfig,
         metrics: Arc<TransportMetrics>,
     ) -> Self {
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let session_risk = Arc::new(SessionRiskTracker::with_clock(
+            SessionRiskConfig::default(),
+            Arc::clone(&clock),
+        ));
         Self {
             snapshot,
             registry,
             plan_cache,
             config,
             metrics,
-            clock: Arc::new(SystemClock),
+            clock,
             persisted_store: Arc::new(EmptyPersistedStore),
             api_key_verifier: Arc::new(Blake3ApiKeyVerifier),
             admission: Arc::new(AllowAllAdmission),
             modules: Vec::new(),
+            policy_store: None,
+            session_risk,
+            decision_logger: None,
+            redactor: Arc::new(NoopResponseRedactor),
+            pipeline_deps: None,
+            receipt_config: ReceiptRuntimeConfig::default(),
+            audit_sequencer: None,
+            builtin_dispatcher: None,
+            peer_inbound: None,
         }
     }
 
@@ -170,6 +413,69 @@ impl AppState {
     #[must_use]
     pub fn with_http_module(mut self, module: Arc<dyn HttpModule>) -> Self {
         self.modules.push(module);
+        self
+    }
+
+    /// Injects a lock-free Cedar [`PolicyStore`] (`SEC-020`, `INV-04`).
+    #[must_use]
+    pub fn with_policy_store(mut self, store: Arc<PolicyStore>) -> Self {
+        self.policy_store = Some(store);
+        self
+    }
+
+    /// Injects a shared [`SessionRiskTracker`] (`SEC-084`, `FLOW-008`).
+    #[must_use]
+    pub fn with_session_risk(mut self, tracker: Arc<SessionRiskTracker>) -> Self {
+        self.session_risk = tracker;
+        self
+    }
+
+    /// Injects a Cedar [`DecisionLogger`] (`SEC-024`).
+    #[must_use]
+    pub fn with_decision_logger(mut self, logger: Arc<dyn DecisionLogger>) -> Self {
+        self.decision_logger = Some(logger);
+        self
+    }
+
+    /// Injects a [`ResponseRedactor`] (`RUN-061`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<dyn ResponseRedactor>) -> Self {
+        self.redactor = redactor;
+        self
+    }
+
+    /// Injects shared [`PipelineRuntimeDeps`] for `DataflowPipeline` and `MutationPipeline`.
+    #[must_use]
+    pub fn with_pipeline_deps(mut self, deps: PipelineRuntimeDeps) -> Self {
+        self.pipeline_deps = Some(deps);
+        self
+    }
+
+    /// Injects [`ReceiptRuntimeConfig`].
+    #[must_use]
+    pub fn with_receipt_config(mut self, cfg: ReceiptRuntimeConfig) -> Self {
+        self.receipt_config = cfg;
+        self
+    }
+
+    /// Injects an [`AuditSequencerHook`] (`REC-007`).
+    #[must_use]
+    pub fn with_audit_sequencer(mut self, hook: Arc<dyn AuditSequencerHook>) -> Self {
+        self.audit_sequencer = Some(hook);
+        self
+    }
+
+    /// Injects a [`BuiltinDispatcherHook`] (`gap.*` / `__search` / `__metaGraph`).
+    #[must_use]
+    pub fn with_builtin_dispatcher(mut self, hook: Arc<dyn BuiltinDispatcherHook>) -> Self {
+        self.builtin_dispatcher = Some(hook);
+        self
+    }
+
+    /// Mounts the inbound `/gap/ngc/v1/*` peer handler (`FED-002`).
+    #[must_use]
+    pub fn with_peer_inbound(mut self, handler: Arc<dyn PeerInboundHandler>) -> Self {
+        self.peer_inbound = Some(handler);
         self
     }
 }
@@ -346,8 +652,24 @@ pub(crate) async fn not_found_handler(req: Request<Body>) -> Response<Body> {
     )
 }
 
-/// Builds the `axum::Router` serving `/graphql`, `/graphql/stream`, `/healthz`, `/readyz`, and
-/// `/metrics` (`Brief §3.2`, `OPS-002`).
+async fn peer_ngc_endpoint(
+    State(state): State<Arc<AppState>>,
+    req: Request<Body>,
+) -> Response<Body> {
+    let Some(handler) = state.peer_inbound.as_ref() else {
+        let request_id = correlation_id_from_req(&req);
+        return build_transport_error_response(
+            StatusCode::FORBIDDEN,
+            None,
+            GapError::new(ErrorCode::Forbidden, "inbound NGC peer service is disabled"),
+            &request_id,
+        );
+    };
+    handler.handle(req).await
+}
+
+/// Builds the `axum::Router` serving `/graphql`, `/graphql/stream`, `/healthz`, `/readyz`,
+/// `/metrics`, and fail-closed `/gap/ngc/v1/*` + `/gap.ngc.v1.Connector/*` (`Brief §3.2`, `OPS-002`, `FED-002`).
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/graphql", any(graphql_endpoint))
@@ -355,6 +677,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/healthz", any(guarded_healthz))
         .route("/readyz", any(guarded_readyz))
         .route("/metrics", any(guarded_metrics))
+        .route("/gap/ngc/v1/{*rpc}", any(peer_ngc_endpoint))
+        .route("/gap.ngc.v1.Connector/{*rpc}", any(peer_ngc_endpoint))
         .fallback(crate::modules::module_or_not_found)
         .with_state(Arc::clone(&state))
         .layer(RouterTelemetryLayer { state })

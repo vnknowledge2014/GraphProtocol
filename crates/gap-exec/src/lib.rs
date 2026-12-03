@@ -60,6 +60,7 @@ pub mod exec;
 pub mod join;
 pub(crate) mod lockfree;
 pub mod mutate;
+pub mod pipeline;
 pub mod saga;
 pub mod shadow;
 pub mod tasks;

@@ -6,12 +6,14 @@ use std::collections::{HashMap, HashSet};
 use apollo_compiler::Name;
 use apollo_compiler::Schema;
 use apollo_compiler::ast::Value;
+use apollo_compiler::executable::Selection;
 use apollo_compiler::introspection::{check_max_depth, partial_execute};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::validation::Valid;
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_core::ids::STANDARD_INTROSPECTION_NAMES;
 
-use crate::validate::validate_against_projected_schema;
+use crate::validate::{ValidatedOperation, validate_against_projected_schema};
 
 /// Caller visibility predicate evaluated during schema projection, validation, self-repair hint
 /// generation, and GraphQL introspection (`GQL-062`, `GQL-070`, `INV-05`).
@@ -297,7 +299,15 @@ pub fn project_schema_with_join_mode(
     visibility: &dyn Visibility,
     allow_non_active_joins: bool,
 ) -> Valid<Schema> {
-    let mut projected: Schema = (**schema).clone();
+    project_schema_with_join_mode_ref(schema, visibility, allow_non_active_joins)
+}
+
+fn project_schema_with_join_mode_ref(
+    schema: &Schema,
+    visibility: &dyn Visibility,
+    allow_non_active_joins: bool,
+) -> Valid<Schema> {
+    let mut projected: Schema = schema.clone();
 
     let query_root_name = projected
         .schema_definition
@@ -509,6 +519,142 @@ pub fn project_schema_with_join_mode(
         }
     }
 
+    // Step 3: Reachability pruning from surviving root operation types, built-in scalars, and
+    // directive definitions so types orphaned by hidden fields never leak via `__schema`/`__type`
+    // (`GQL-024`, `GQL-062`, `INV-05`).
+    let mut reachable: HashSet<Name> = HashSet::new();
+    let mut queue: Vec<Name> = Vec::new();
+    let enqueue = |name: &Name, reachable: &mut HashSet<Name>, queue: &mut Vec<Name>| {
+        if reachable.insert(name.clone()) {
+            queue.push(name.clone());
+        }
+    };
+
+    for ty_name in projected.types.keys() {
+        let raw = ty_name.as_str();
+        if is_always_retained_type(raw) || matches!(raw, "DateTime" | "JSON" | "Cursor") {
+            enqueue(ty_name, &mut reachable, &mut queue);
+        }
+    }
+    if let Some(ref q) = projected.schema_definition.query
+        && projected.types.contains_key(&q.name)
+    {
+        enqueue(&q.name, &mut reachable, &mut queue);
+    }
+    if let Some(ref m) = projected.schema_definition.mutation
+        && projected.types.contains_key(&m.name)
+    {
+        enqueue(&m.name, &mut reachable, &mut queue);
+    }
+    if let Some(ref s) = projected.schema_definition.subscription
+        && projected.types.contains_key(&s.name)
+    {
+        enqueue(&s.name, &mut reachable, &mut queue);
+    }
+    for dir_def in projected.directive_definitions.values() {
+        for arg in &dir_def.arguments {
+            let arg_ty = arg.ty.inner_named_type();
+            if projected.types.contains_key(arg_ty) {
+                enqueue(arg_ty, &mut reachable, &mut queue);
+            }
+        }
+    }
+
+    // Pre-index interface -> implementing types so reachable interfaces retain their implementers.
+    let mut interface_impls: HashMap<Name, Vec<Name>> = HashMap::new();
+    for (ty_name, ext_ty) in &projected.types {
+        match ext_ty {
+            ExtendedType::Object(obj) => {
+                for iface in &obj.implements_interfaces {
+                    interface_impls
+                        .entry(iface.name.clone())
+                        .or_default()
+                        .push(ty_name.clone());
+                }
+            }
+            ExtendedType::Interface(iface) => {
+                for parent_iface in &iface.implements_interfaces {
+                    interface_impls
+                        .entry(parent_iface.name.clone())
+                        .or_default()
+                        .push(ty_name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    while let Some(curr) = queue.pop() {
+        let Some(ext_ty) = projected.types.get(&curr) else {
+            continue;
+        };
+        match ext_ty {
+            ExtendedType::Scalar(_) | ExtendedType::Enum(_) => {}
+            ExtendedType::Object(obj) => {
+                for iface in &obj.implements_interfaces {
+                    if projected.types.contains_key(&iface.name) {
+                        enqueue(&iface.name, &mut reachable, &mut queue);
+                    }
+                }
+                for fdef in obj.fields.values() {
+                    let ret_ty = fdef.ty.inner_named_type();
+                    if projected.types.contains_key(ret_ty) {
+                        enqueue(ret_ty, &mut reachable, &mut queue);
+                    }
+                    for arg in &fdef.arguments {
+                        let arg_ty = arg.ty.inner_named_type();
+                        if projected.types.contains_key(arg_ty) {
+                            enqueue(arg_ty, &mut reachable, &mut queue);
+                        }
+                    }
+                }
+            }
+            ExtendedType::Interface(iface) => {
+                for parent_iface in &iface.implements_interfaces {
+                    if projected.types.contains_key(&parent_iface.name) {
+                        enqueue(&parent_iface.name, &mut reachable, &mut queue);
+                    }
+                }
+                if let Some(impls) = interface_impls.get(&curr) {
+                    for imp in impls {
+                        if projected.types.contains_key(imp) {
+                            enqueue(imp, &mut reachable, &mut queue);
+                        }
+                    }
+                }
+                for fdef in iface.fields.values() {
+                    let ret_ty = fdef.ty.inner_named_type();
+                    if projected.types.contains_key(ret_ty) {
+                        enqueue(ret_ty, &mut reachable, &mut queue);
+                    }
+                    for arg in &fdef.arguments {
+                        let arg_ty = arg.ty.inner_named_type();
+                        if projected.types.contains_key(arg_ty) {
+                            enqueue(arg_ty, &mut reachable, &mut queue);
+                        }
+                    }
+                }
+            }
+            ExtendedType::Union(u) => {
+                for member in &u.members {
+                    if projected.types.contains_key(&member.name) {
+                        enqueue(&member.name, &mut reachable, &mut queue);
+                    }
+                }
+            }
+            ExtendedType::InputObject(inp) => {
+                for fdef in inp.fields.values() {
+                    let field_ty = fdef.ty.inner_named_type();
+                    if projected.types.contains_key(field_ty) {
+                        enqueue(field_ty, &mut reachable, &mut queue);
+                    }
+                }
+            }
+        }
+    }
+
+    projected.types.retain(|k, _| reachable.contains(k));
+
     Valid::assume_valid(projected)
 }
 
@@ -541,7 +687,8 @@ pub fn execute_visible_introspection(
     variables: &serde_json::Map<String, serde_json::Value>,
     visibility: &dyn Visibility,
 ) -> GapResult<serde_json::Value> {
-    let introspect_schema = project_introspection_schema(schema, visibility);
+    let introspect_schema =
+        project_schema_with_join_mode_ref(schema, visibility, visibility.has_admin_schema());
     let validated = validate_against_projected_schema(
         &introspect_schema,
         query,
@@ -594,6 +741,174 @@ pub fn execute_visible_introspection(
     })
 }
 
+fn is_introspection_root_selection(sel: &Selection) -> bool {
+    matches!(
+        sel,
+        Selection::Field(f) if STANDARD_INTROSPECTION_NAMES.contains(&f.name.as_str())
+    )
+}
+
+fn target_operation_mut<'a>(
+    doc: &'a mut apollo_compiler::ExecutableDocument,
+    operation_name: Option<&str>,
+) -> Option<&'a mut apollo_compiler::Node<apollo_compiler::executable::Operation>> {
+    match operation_name {
+        None => doc.operations.anonymous.as_mut(),
+        Some(name) => doc.operations.named.get_mut(name),
+    }
+}
+
+/// Returns `true` if the selected operation contains any standard GraphQL introspection root
+/// fields (`__schema`, `__type`, `__typename`) (`GQL-024`).
+#[must_use]
+pub fn has_introspection_root_fields(validated: &ValidatedOperation) -> bool {
+    let Some(op) = validated.operation() else {
+        return false;
+    };
+    op.selection_set
+        .selections
+        .iter()
+        .any(is_introspection_root_selection)
+}
+
+/// Splits standard GraphQL introspection root fields (`__schema`, `__type`, `__typename`) out of
+/// `validated` so `gap-plan` can plan the remaining branch fields while introspection is executed
+/// separately (`GQL-024`, `VEC-004`).
+///
+/// Returns `(Some(branch_op), has_introspection)` when branch root fields remain, or
+/// `(None, true)` when the operation selects only introspection root fields.
+pub fn split_introspection_from_operation(
+    validated: &ValidatedOperation,
+) -> GapResult<(Option<ValidatedOperation>, bool)> {
+    if !has_introspection_root_fields(validated) {
+        return Ok((Some(validated.clone()), false));
+    }
+    let mut doc = (*validated.document).clone();
+    let Some(op_node) = target_operation_mut(&mut doc, validated.operation_name.as_deref()) else {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "validated operation handle is missing target operation",
+        ));
+    };
+    let op = op_node.make_mut();
+    op.selection_set
+        .selections
+        .retain(|sel| !is_introspection_root_selection(sel));
+    if op.selection_set.selections.is_empty() {
+        return Ok((None, true));
+    }
+    Ok((
+        Some(ValidatedOperation {
+            document: Valid::assume_valid(doc),
+            operation_name: validated.operation_name.clone(),
+            coerced_variables: validated.coerced_variables.clone(),
+        }),
+        true,
+    ))
+}
+
+/// Executes only the standard GraphQL introspection root selections (`__schema`, `__type`,
+/// `__typename`) of `validated` against a caller-filtered projection of `schema` (`GQL-024`,
+/// `GQL-062`, `INV-05`, `VEC-004`).
+pub fn execute_introspection_selections(
+    schema: &Schema,
+    validated: &ValidatedOperation,
+    visibility: &dyn Visibility,
+) -> GapResult<serde_json::Map<String, serde_json::Value>> {
+    let Some(op) = validated.operation() else {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "validated operation handle is missing target operation",
+        ));
+    };
+    let intro_fields: Vec<&apollo_compiler::Node<apollo_compiler::executable::Field>> = op
+        .selection_set
+        .selections
+        .iter()
+        .filter_map(|sel| match sel {
+            Selection::Field(f) if STANDARD_INTROSPECTION_NAMES.contains(&f.name.as_str()) => {
+                Some(f)
+            }
+            _ => None,
+        })
+        .collect();
+    if intro_fields.is_empty() {
+        return Ok(serde_json::Map::new());
+    }
+
+    // Fast path for `__typename`-only root queries (avoids cloning `Schema`).
+    if intro_fields.iter().all(|f| f.name.as_str() == "__typename") {
+        let ty_name = op.object_type().as_str();
+        let mut out = serde_json::Map::with_capacity(intro_fields.len());
+        for f in intro_fields {
+            let key = f
+                .alias
+                .as_ref()
+                .map_or_else(|| f.name.as_str(), |a| a.as_str())
+                .to_owned();
+            out.insert(key, serde_json::Value::String(ty_name.to_owned()));
+        }
+        return Ok(out);
+    }
+
+    let introspect_schema =
+        project_schema_with_join_mode_ref(schema, visibility, visibility.has_admin_schema());
+    let mut intro_doc = (*validated.document).clone();
+    let Some(op_node) = target_operation_mut(&mut intro_doc, validated.operation_name.as_deref())
+    else {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "validated operation handle is missing target operation",
+        ));
+    };
+    op_node
+        .make_mut()
+        .selection_set
+        .selections
+        .retain(is_introspection_root_selection);
+    let valid_intro_doc = Valid::assume_valid(intro_doc);
+    let intro_op = valid_intro_doc
+        .operations
+        .get(validated.operation_name.as_deref())
+        .map(|o| &**o)
+        .map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "introspection operation missing after split",
+            )
+        })?;
+    check_max_depth(&valid_intro_doc, intro_op).map_err(|req_err| {
+        GapError::new(ErrorCode::DepthExceeded, req_err.message().to_string())
+    })?;
+
+    let resp = partial_execute(
+        &introspect_schema,
+        &introspect_schema.implementers_map(),
+        &valid_intro_doc,
+        intro_op,
+        &validated.coerced_variables,
+    )
+    .map_err(|req_err| GapError::new(ErrorCode::ValidationError, req_err.message().to_string()))?;
+
+    if let Some(first_err) = resp.errors.first() {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            first_err.message.clone(),
+        ));
+    }
+
+    let serde_val = serde_json::to_value(&resp.data).map_err(|ser_err| {
+        GapError::new(
+            ErrorCode::Internal,
+            format!("failed to serialize introspection response: {ser_err}"),
+        )
+    })?;
+    match serde_val {
+        serde_json::Value::Object(map) => Ok(map),
+        _ => Ok(serde_json::Map::new()),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -602,6 +917,61 @@ mod tests {
     use super::*;
     use crate::schema::with_gap_builtins;
     use crate::validate::validate_query_with_visibility;
+
+    // spec: GQL-024, VEC-004
+    #[test]
+    fn split_and_execute_mixed_introspection_selections() {
+        let schema = with_gap_builtins(
+            r#"
+            input SearchInput { space: String! }
+            type Query { searchVectors(input: SearchInput!): [String!]! }
+            "#,
+        )
+        .unwrap();
+        let validated = validate_query_with_visibility(
+            &schema,
+            r#"{ s: searchVectors(input: { space: "docs" }) t: __type(name: "SearchInput") { name } tn: __typename }"#,
+            &AllowAllVisibility::default(),
+        )
+        .unwrap();
+
+        assert!(has_introspection_root_fields(&validated));
+        let (branch_op, has_intro) = split_introspection_from_operation(&validated).unwrap();
+        assert!(has_intro);
+        let branch_op = branch_op.expect("branch operation remains");
+        assert!(!has_introspection_root_fields(&branch_op));
+        assert_eq!(
+            branch_op
+                .operation()
+                .unwrap()
+                .selection_set
+                .selections
+                .len(),
+            1
+        );
+
+        let intro_data =
+            execute_introspection_selections(&schema, &validated, &AllowAllVisibility::default())
+                .unwrap();
+        assert_eq!(intro_data["t"]["name"], "SearchInput");
+        assert_eq!(intro_data["tn"], "Query");
+        assert!(!intro_data.contains_key("s"));
+
+        // Introspection-only query returns `(None, true)` and fast-paths `__typename`.
+        let intro_only = validate_query_with_visibility(
+            &schema,
+            "{ __typename }",
+            &AllowAllVisibility::default(),
+        )
+        .unwrap();
+        let (none_op, has_intro_only) = split_introspection_from_operation(&intro_only).unwrap();
+        assert!(none_op.is_none());
+        assert!(has_intro_only);
+        let tn_data =
+            execute_introspection_selections(&schema, &intro_only, &AllowAllVisibility::default())
+                .unwrap();
+        assert_eq!(tn_data["__typename"], "Query");
+    }
 
     // spec: GQL-062, GQL-070, GQL-072
     #[test]

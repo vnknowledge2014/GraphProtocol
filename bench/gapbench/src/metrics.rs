@@ -179,6 +179,79 @@ pub struct GateSummary {
     pub all_evaluated_gates_pass: bool,
 }
 
+/// Measured M8 capability suite row (`ADR-021`, `WP-M8-11`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct M8SuiteRow {
+    /// M8 suite identifier (`receipts`, `vector`, `pipeline`, `federation`).
+    pub suite: String,
+    /// Sweep parameter `N` (`10`, `50`, `200`).
+    pub n: usize,
+    /// Workload identifier.
+    pub workload: String,
+    /// Fixed deterministic PRNG seed (`SplitMix64`).
+    pub seed: u64,
+    /// Total executed operations in this measurement cell.
+    pub ops_count: usize,
+    /// Median (`p50`) latency in milliseconds.
+    pub p50_latency_ms: f64,
+    /// 95th-percentile (`p95`) latency in milliseconds.
+    pub p95_latency_ms: f64,
+    /// 99th-percentile (`p99`) latency in milliseconds.
+    pub p99_latency_ms: f64,
+    /// Measured throughput (`ops / sec`).
+    pub throughput_ops_per_sec: f64,
+    /// Upstream calls issued by the batched GAP implementation (`INV-18`).
+    pub upstream_calls_batched: usize,
+    /// Upstream calls issued by the unbatched N+1 baseline.
+    pub upstream_calls_unbatched: usize,
+    /// Client/gateway round-trips in batched mode.
+    pub round_trips_batched: usize,
+    /// Client/gateway round-trips in unbatched baseline mode.
+    pub round_trips_unbatched: usize,
+    /// Normative spec invariants verified by this cell.
+    pub invariants_verified: Vec<String>,
+    /// Whether all structural and invariant checks passed.
+    pub passed: bool,
+}
+
+/// Binary M8 capability gate summary (`ADR-021`, `WP-M8-11`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct M8GateSummary {
+    /// Whether the `receipts` suite ran.
+    pub receipts_evaluated: bool,
+    /// `REC-001` / `REC-004`: W3C VC v2.0 `eddsa-jcs-2022` + `AuditAnchorV2` Merkle inclusion pass.
+    pub receipts_vc_and_merkle_pass: bool,
+    /// `REC-007` / `INV-02`: `BATCHED_ASYNC` non-blocking read sequencing pass.
+    pub receipts_nonblocking_async_pass: bool,
+    /// Whether the `vector` suite ran.
+    pub vector_evaluated: bool,
+    /// `VEC-007` / `VEC-008` / `INV-18`: Cedar pre-filter + batched `foreach` pass.
+    pub vector_batching_and_prefilter_pass: bool,
+    /// Whether the `pipeline` suite ran.
+    pub pipeline_evaluated: bool,
+    /// `FLOW-006` / `FLOW-008` / `INV-18`: `FOREACH_ITEM` batching + Rule-of-Two taint pass.
+    pub pipeline_foreach_and_taint_pass: bool,
+    /// Whether the `federation` suite ran.
+    pub federation_evaluated: bool,
+    /// `FED-007` / `FED-009` / `INV-18` / `INV-20`: peer batching + loop/hop guard + sketch + coalescing pass.
+    pub federation_batching_and_inv20_pass: bool,
+    /// Conjunction of all evaluated M8 gates.
+    pub all_m8_gates_pass: bool,
+}
+
+/// Focused M8 benchmark bundle written to `m8_suites.json` when M8 suites are executed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct M8SuitesBundle {
+    /// Schema identifier.
+    pub schema_version: String,
+    /// Build, host, git commit, and invocation metadata.
+    pub environment: EnvironmentInfo,
+    /// Measured M8 suite rows.
+    pub m8_suites: Vec<M8SuiteRow>,
+    /// Evaluated M8 gate verdicts.
+    pub m8_gates: M8GateSummary,
+}
+
 /// Complete JSON report serialized to `baseline.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GapBenchReport {
@@ -192,6 +265,12 @@ pub struct GapBenchReport {
     pub suite_comparisons: Vec<SuiteComparisonRow>,
     /// Evaluated M2 / M1 gate verdicts.
     pub gates: GateSummary,
+    /// Optional M8 suite rows (`ADR-021`, `WP-M8-11`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub m8_suites: Vec<M8SuiteRow>,
+    /// Optional M8 gate verdicts (`ADR-021`, `WP-M8-11`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub m8_gates: Option<M8GateSummary>,
 }
 
 /// Executes the full GAP-Bench v1 sweep across `n_values` and `suite_filter`.
@@ -199,6 +278,24 @@ pub async fn run_benchmark(
     agent: &BenchAgent,
     suite_filter: SuiteFilter,
     n_values: &[usize],
+) -> Result<GapBenchReport, BenchError> {
+    run_benchmark_inner(agent, suite_filter, n_values, true).await
+}
+
+/// Executes the core v1 GAP-Bench suites (`api_lookup`, `cross_branch_join`, `code_graph`)
+/// without running the M8 capability suites.
+pub async fn run_v1_benchmark(
+    agent: &BenchAgent,
+    n_values: &[usize],
+) -> Result<GapBenchReport, BenchError> {
+    run_benchmark_inner(agent, SuiteFilter::All, n_values, false).await
+}
+
+async fn run_benchmark_inner(
+    agent: &BenchAgent,
+    suite_filter: SuiteFilter,
+    n_values: &[usize],
+    include_m8: bool,
 ) -> Result<GapBenchReport, BenchError> {
     if n_values.is_empty() {
         return Err(BenchError::Cli(
@@ -339,7 +436,17 @@ pub async fn run_benchmark(
         suite_comparisons.push(build_comparison_row("code_graph", 24, direct, gap));
     }
 
-    let gates = evaluate_gates(&discovery_scaling, &suite_comparisons);
+    let (m8_suites, m8_gates) = if include_m8 && suite_filter.includes_any_m8() {
+        let (rows, gates_summary) = crate::m8::run_m8_suites(suite_filter, n_values).await?;
+        (rows, Some(gates_summary))
+    } else {
+        (Vec::new(), None)
+    };
+
+    let mut gates = evaluate_gates(&discovery_scaling, &suite_comparisons);
+    if let Some(ref mg) = m8_gates {
+        gates.all_evaluated_gates_pass &= mg.all_m8_gates_pass;
+    }
 
     Ok(GapBenchReport {
         schema_version: "gapbench/v1".to_owned(),
@@ -355,6 +462,8 @@ pub async fn run_benchmark(
         discovery_scaling,
         suite_comparisons,
         gates,
+        m8_suites,
+        m8_gates,
     })
 }
 
@@ -364,20 +473,21 @@ async fn measure_search_slo(sg: &SyntheticSupergraph) -> Result<(f64, f64, f64),
     let mut latencies_ms = Vec::with_capacity(sg.search_cases.len());
     let mut hits_at_10 = 0usize;
 
-    // Warm up allocator / index access once so p95 reflects steady-state retrieval.
-    if let Some(first) = sg.search_cases.first() {
+    // Warm up allocator / index access across several queries so p95 reflects steady-state retrieval.
+    for warm in sg.search_cases.iter().take(5) {
         let _ = sg
             .discovery
             .search(
                 &ctx,
                 SearchRequest {
-                    query: first.query.clone(),
+                    query: warm.query.clone(),
                     first: 10,
                     ..SearchRequest::default()
                 },
             )
             .await?;
     }
+    tokio::task::yield_now().await;
 
     for case in &sg.search_cases {
         let started = Instant::now();
@@ -615,7 +725,7 @@ fn evaluate_gates(
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn percentile(values: &[f64], q: f64) -> f64 {
+pub(crate) fn percentile(values: &[f64], q: f64) -> f64 {
     if values.is_empty() {
         return 0.0;
     }
@@ -640,7 +750,7 @@ fn capture_git_commit() -> String {
     }
 }
 
-/// Writes `baseline.json` and `README.md` into `out_dir`.
+/// Writes `baseline.json`, `README.md`, and (when M8 suites ran) `m8_suites.json` into `out_dir`.
 pub fn write_report_bundle(out_dir: &Path, report: &GapBenchReport) -> Result<(), BenchError> {
     fs::create_dir_all(out_dir)?;
     let json_path = out_dir.join("baseline.json");
@@ -648,6 +758,19 @@ pub fn write_report_bundle(out_dir: &Path, report: &GapBenchReport) -> Result<()
 
     let json_body = serde_json::to_string_pretty(report)?;
     fs::write(&json_path, json_body)?;
+
+    if !report.m8_suites.is_empty()
+        && let Some(ref m8_gates) = report.m8_gates
+    {
+        let m8_bundle = M8SuitesBundle {
+            schema_version: "gapbench-m8/v1".to_owned(),
+            environment: report.environment.clone(),
+            m8_suites: report.m8_suites.clone(),
+            m8_gates: m8_gates.clone(),
+        };
+        let m8_json = serde_json::to_string_pretty(&m8_bundle)?;
+        fs::write(out_dir.join("m8_suites.json"), m8_json)?;
+    }
 
     let md_body = render_markdown_report(report);
     fs::write(&readme_path, md_body)?;
@@ -803,6 +926,100 @@ pub fn render_markdown_report(report: &GapBenchReport) -> String {
             row.gap.p50_latency_ms,
             row.gap.p95_latency_ms,
         );
+    }
+
+    if let Some(ref mg) = report.m8_gates {
+        let _ = writeln!(md);
+        let _ = writeln!(md, "## M8 Capability Gate Verdicts (`WP-M8-11`)");
+        let _ = writeln!(md);
+        let _ = writeln!(md, "| Capability | Invariants | Verdict |");
+        let _ = writeln!(md, "|---|---|---|");
+        if mg.receipts_evaluated {
+            let _ = writeln!(
+                md,
+                "| Execution Receipts (`eddsa-jcs-2022` + Merkle v2) | `REC-001`, `REC-002`, `REC-004` | **{}** |",
+                if mg.receipts_vc_and_merkle_pass {
+                    "PASS"
+                } else {
+                    "FAIL"
+                }
+            );
+            let _ = writeln!(
+                md,
+                "| Non-Blocking Read Sequencing (`BATCHED_ASYNC`) | `REC-007`, `INV-02` | **{}** |",
+                if mg.receipts_nonblocking_async_pass {
+                    "PASS"
+                } else {
+                    "FAIL"
+                }
+            );
+        }
+        if mg.vector_evaluated {
+            let _ = writeln!(
+                md,
+                "| Vector NGC Adapter (Cedar Pre-Filter + `foreach`) | `VEC-007`, `VEC-008`, `INV-18` | **{}** |",
+                if mg.vector_batching_and_prefilter_pass {
+                    "PASS"
+                } else {
+                    "FAIL"
+                }
+            );
+        }
+        if mg.pipeline_evaluated {
+            let _ = writeln!(
+                md,
+                "| Dataflow Pipeline (`FOREACH_ITEM` + Rule-of-Two) | `FLOW-006`, `FLOW-008`, `INV-18` | **{}** |",
+                if mg.pipeline_foreach_and_taint_pass {
+                    "PASS"
+                } else {
+                    "FAIL"
+                }
+            );
+        }
+        if mg.federation_evaluated {
+            let _ = writeln!(
+                md,
+                "| Supergraph Federation (`foreach` + `INV-20` + Sketch) | `FED-006`, `FED-007`, `FED-009`, `FED-012`, `INV-20` | **{}** |",
+                if mg.federation_batching_and_inv20_pass {
+                    "PASS"
+                } else {
+                    "FAIL"
+                }
+            );
+        }
+    }
+
+    if !report.m8_suites.is_empty() {
+        let _ = writeln!(md);
+        let _ = writeln!(
+            md,
+            "## M8 Deterministic Suites (`Receipts`, `Vector`, `Pipeline`, `Federation`)"
+        );
+        let _ = writeln!(md);
+        let _ = writeln!(
+            md,
+            "| Suite | `N` | Workload | Ops | p50 (ms) | p95 (ms) | p99 (ms) | Throughput (ops/s) | Upstream Calls (Batched / Unbatched) | Round-Trips (B / U) | Verdict |"
+        );
+        let _ = writeln!(md, "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|");
+        for row in &report.m8_suites {
+            let _ = writeln!(
+                md,
+                "| `{}` | {} | `{}` | {} | {:.3} | {:.3} | {:.3} | {:.1} | {} / {} | {} / {} | **{}** |",
+                row.suite,
+                row.n,
+                row.workload,
+                row.ops_count,
+                row.p50_latency_ms,
+                row.p95_latency_ms,
+                row.p99_latency_ms,
+                row.throughput_ops_per_sec,
+                row.upstream_calls_batched,
+                row.upstream_calls_unbatched,
+                row.round_trips_batched,
+                row.round_trips_unbatched,
+                if row.passed { "PASS" } else { "FAIL" },
+            );
+        }
     }
     md
 }

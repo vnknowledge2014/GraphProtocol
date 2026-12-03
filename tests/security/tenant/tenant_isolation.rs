@@ -160,8 +160,7 @@ fn find_newest_rlib_candidates(deps_dir: &Path, prefix: &str) -> Vec<PathBuf> {
             let path = entry.path();
             let name = path.file_name()?.to_str()?;
             if name.starts_with(prefix) && name.ends_with(".rlib") {
-                let modified = entry
-                    .metadata()
+                let modified = fs::metadata(&path)
                     .and_then(|m| m.modified())
                     .unwrap_or(SystemTime::UNIX_EPOCH);
                 Some((modified, path))
@@ -569,28 +568,92 @@ fn sec_010_untrusted_x_tenant_and_body_hints_ignored_unless_impersonate() {
     );
 }
 
+fn populate_deps_farm(profile_dir: &Path, deps_farm: &Path) {
+    let mut search_dirs: Vec<PathBuf> = Vec::new();
+    let legacy_deps = profile_dir.join("deps");
+    if legacy_deps.is_dir() {
+        search_dirs.push(legacy_deps);
+    }
+    let build_dir = profile_dir.join("build");
+    if let Ok(pkgs) = fs::read_dir(&build_dir) {
+        for pkg in pkgs.flatten() {
+            let pkg_path = pkg.path();
+            if !pkg_path.is_dir() {
+                continue;
+            }
+            if let Ok(hashes) = fs::read_dir(&pkg_path) {
+                for hash in hashes.flatten() {
+                    let out_dir = hash.path().join("out");
+                    if out_dir.is_dir() {
+                        search_dirs.push(out_dir);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut artifacts: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for dir in search_dirs {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let is_artifact = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|ext| matches!(ext, "rlib" | "rmeta" | "dylib" | "so"));
+                if is_artifact && path.is_file() {
+                    let modified = entry
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(SystemTime::UNIX_EPOCH);
+                    artifacts.push((modified, path));
+                }
+            }
+        }
+    }
+    artifacts.sort_by_key(|a| std::cmp::Reverse(a.0));
+
+    for (_, src) in artifacts {
+        if let Some(file_name) = src.file_name() {
+            let dst = deps_farm.join(file_name);
+            if !dst.exists() {
+                #[cfg(unix)]
+                let _ = std::os::unix::fs::symlink(&src, &dst);
+                #[cfg(not(unix))]
+                let _ = fs::copy(&src, &dst);
+            }
+        }
+    }
+}
+
 // spec: INV-19, INV-09
 // TM-09
 #[test]
 fn inv_19_compile_fail_proves_store_apis_require_non_forgeable_tenant_scope() {
     let current_exe = std::env::current_exe().expect("current_exe");
-    let mut deps_dir = current_exe.parent().expect("deps parent").to_path_buf();
-    if deps_dir.file_name().and_then(|s| s.to_str()) != Some("deps") {
-        let candidate = deps_dir.join("deps");
-        if candidate.is_dir() {
-            deps_dir = candidate;
-        }
-    }
-    assert!(
-        deps_dir.is_dir(),
-        "expected Cargo deps dir at {}",
-        deps_dir.display()
-    );
-
-    let store_rlibs = find_newest_rlib_candidates(&deps_dir, "libgap_store-");
-    assert!(!store_rlibs.is_empty(), "libgap_store-*.rlib missing");
+    let exe_dir = current_exe.parent().expect("deps parent");
+    let profile_dir = if exe_dir.file_name().and_then(|s| s.to_str()) == Some("deps") {
+        exe_dir.parent().unwrap_or(exe_dir).to_path_buf()
+    } else if let Some(build_anc) = current_exe
+        .ancestors()
+        .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("build"))
+    {
+        build_anc.parent().unwrap_or(exe_dir).to_path_buf()
+    } else {
+        exe_dir.to_path_buf()
+    };
 
     let scratch = tempfile::tempdir().expect("tempdir");
+    let deps_dir = scratch.path().join("deps");
+    fs::create_dir_all(&deps_dir).expect("create deps farm");
+    populate_deps_farm(&profile_dir, &deps_dir);
+
+    let store_rlibs = find_newest_rlib_candidates(&deps_dir, "libgap_store-");
+    assert!(
+        !store_rlibs.is_empty(),
+        "libgap_store-*.rlib missing under {}",
+        profile_dir.display()
+    );
     let ok_src = scratch.path().join("positive_control.rs");
     let ok_out = scratch.path().join("libpositive_control.rmeta");
     fs::write(

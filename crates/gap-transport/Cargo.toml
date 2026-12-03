@@ -8,6 +8,7 @@ description = "HTTP/2 GraphQL-over-HTTP, graphql-sse, gRPC, and stdio transport 
 
 # The dependency set of WP-M1-08 is fixed by work/context/m1-08-brief.md section 2; it was resolved offline before dispatch.
 [dependencies]
+apollo-compiler.workspace = true
 axum.workspace = true
 blake3.workspace = true
 bytes.workspace = true
@@ -15,6 +16,7 @@ futures-util.workspace = true
 gap-balance.workspace = true
 gap-core.workspace = true
 gap-exec.workspace = true
+gap-ngc-sdk.workspace = true
 gap-plan.workspace = true
 gap-proto.workspace = true
 gap-ql.workspace = true
@@ -25,6 +27,7 @@ h3-quinn.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper-util = { workspace = true, features = ["http1", "http2", "server-auto", "server-graceful", "service", "tokio"] }
+prost-types.workspace = true
 quinn.workspace = true
 rcgen.workspace = true
 rustls.workspace = true

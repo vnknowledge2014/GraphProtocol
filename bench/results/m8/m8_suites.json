@@ -1,0 +1,357 @@
+{
+  "schema_version": "gapbench-m8/v1",
+  "environment": {
+    "git_commit": "2a511b1",
+    "os": "macos",
+    "arch": "x86_64",
+    "build_profile": "release",
+    "agent_mode": "scripted",
+    "n_sweep": [
+      10,
+      50,
+      200
+    ],
+    "suite_filter": "all"
+  },
+  "m8_suites": [
+    {
+      "suite": "receipts",
+      "n": 10,
+      "workload": "vc_eddsa_jcs_2022_and_merkle_v2",
+      "seed": 5134473342761304065,
+      "ops_count": 10,
+      "p50_latency_ms": 2.467813,
+      "p95_latency_ms": 2.751396,
+      "p99_latency_ms": 2.751396,
+      "throughput_ops_per_sec": 395.35323942165195,
+      "upstream_calls_batched": 0,
+      "upstream_calls_unbatched": 0,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "REC-001",
+        "REC-002",
+        "REC-004",
+        "REC-008"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "receipts",
+      "n": 10,
+      "workload": "nonblocking_batched_async_vs_sync_read_receipts",
+      "seed": 5134473342761304065,
+      "ops_count": 10,
+      "p50_latency_ms": 0.034287,
+      "p95_latency_ms": 0.08624899999999999,
+      "p99_latency_ms": 0.08624899999999999,
+      "throughput_ops_per_sec": 23222.60023454826,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "REC-007",
+        "INV-02"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "receipts",
+      "n": 50,
+      "workload": "vc_eddsa_jcs_2022_and_merkle_v2",
+      "seed": 5134473342761304065,
+      "ops_count": 50,
+      "p50_latency_ms": 2.4589019999999997,
+      "p95_latency_ms": 2.696968,
+      "p99_latency_ms": 2.762359,
+      "throughput_ops_per_sec": 402.65155065501057,
+      "upstream_calls_batched": 0,
+      "upstream_calls_unbatched": 0,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "REC-001",
+        "REC-002",
+        "REC-004",
+        "REC-008"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "receipts",
+      "n": 50,
+      "workload": "nonblocking_batched_async_vs_sync_read_receipts",
+      "seed": 5134473342761304065,
+      "ops_count": 50,
+      "p50_latency_ms": 0.03344,
+      "p95_latency_ms": 0.036407,
+      "p99_latency_ms": 0.073004,
+      "throughput_ops_per_sec": 27805.939014902317,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "REC-007",
+        "INV-02"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "receipts",
+      "n": 200,
+      "workload": "vc_eddsa_jcs_2022_and_merkle_v2",
+      "seed": 5134473342761304065,
+      "ops_count": 200,
+      "p50_latency_ms": 2.537052,
+      "p95_latency_ms": 2.727496,
+      "p99_latency_ms": 3.070881,
+      "throughput_ops_per_sec": 390.2095259315204,
+      "upstream_calls_batched": 0,
+      "upstream_calls_unbatched": 0,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "REC-001",
+        "REC-002",
+        "REC-004",
+        "REC-008"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "receipts",
+      "n": 200,
+      "workload": "nonblocking_batched_async_vs_sync_read_receipts",
+      "seed": 5134473342761304065,
+      "ops_count": 200,
+      "p50_latency_ms": 0.034554999999999995,
+      "p95_latency_ms": 0.043373,
+      "p99_latency_ms": 0.070176,
+      "throughput_ops_per_sec": 26674.533875857785,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "REC-007",
+        "INV-02"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "vector",
+      "n": 10,
+      "workload": "cedar_prefilter_and_foreach_batch_search",
+      "seed": 5134473342761304065,
+      "ops_count": 30,
+      "p50_latency_ms": 1.3391309999999998,
+      "p95_latency_ms": 1.7409050000000001,
+      "p99_latency_ms": 1.7409050000000001,
+      "throughput_ops_per_sec": 6723.526785634244,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "VEC-007",
+        "VEC-008",
+        "INV-09",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "vector",
+      "n": 50,
+      "workload": "cedar_prefilter_and_foreach_batch_search",
+      "seed": 5134473342761304065,
+      "ops_count": 150,
+      "p50_latency_ms": 4.84333,
+      "p95_latency_ms": 5.000916,
+      "p99_latency_ms": 5.000916,
+      "throughput_ops_per_sec": 10280.698010047532,
+      "upstream_calls_batched": 2,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "VEC-007",
+        "VEC-008",
+        "INV-09",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "vector",
+      "n": 200,
+      "workload": "cedar_prefilter_and_foreach_batch_search",
+      "seed": 5134473342761304065,
+      "ops_count": 600,
+      "p50_latency_ms": 18.248719,
+      "p95_latency_ms": 18.407451,
+      "p99_latency_ms": 18.407451,
+      "throughput_ops_per_sec": 11043.599745268328,
+      "upstream_calls_batched": 8,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "VEC-007",
+        "VEC-008",
+        "INV-09",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "pipeline",
+      "n": 10,
+      "workload": "foreach_item_batched_and_rule_of_two",
+      "seed": 5134473342761304065,
+      "ops_count": 30,
+      "p50_latency_ms": 0.295284,
+      "p95_latency_ms": 0.602318,
+      "p99_latency_ms": 0.602318,
+      "throughput_ops_per_sec": 23394.986922202308,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "FLOW-006",
+        "FLOW-008",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "pipeline",
+      "n": 50,
+      "workload": "foreach_item_batched_and_rule_of_two",
+      "seed": 5134473342761304065,
+      "ops_count": 150,
+      "p50_latency_ms": 0.755097,
+      "p95_latency_ms": 0.9278879999999999,
+      "p99_latency_ms": 0.9278879999999999,
+      "throughput_ops_per_sec": 57497.89845181158,
+      "upstream_calls_batched": 2,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "FLOW-006",
+        "FLOW-008",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "pipeline",
+      "n": 200,
+      "workload": "foreach_item_batched_and_rule_of_two",
+      "seed": 5134473342761304065,
+      "ops_count": 600,
+      "p50_latency_ms": 2.539768,
+      "p95_latency_ms": 2.6007249999999997,
+      "p99_latency_ms": 2.6007249999999997,
+      "throughput_ops_per_sec": 73744.6177183489,
+      "upstream_calls_batched": 8,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "FLOW-006",
+        "FLOW-008",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "federation",
+      "n": 10,
+      "workload": "peer_foreach_batch_inv20_sketch_and_coalesce",
+      "seed": 5134473342761304065,
+      "ops_count": 30,
+      "p50_latency_ms": 0.990407,
+      "p95_latency_ms": 0.992281,
+      "p99_latency_ms": 0.992281,
+      "throughput_ops_per_sec": 10365.300842491653,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "FED-006",
+        "FED-007",
+        "FED-009",
+        "FED-012",
+        "INV-18",
+        "INV-20"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "federation",
+      "n": 50,
+      "workload": "peer_foreach_batch_inv20_sketch_and_coalesce",
+      "seed": 5134473342761304065,
+      "ops_count": 150,
+      "p50_latency_ms": 3.141971,
+      "p95_latency_ms": 3.1717619999999997,
+      "p99_latency_ms": 3.1717619999999997,
+      "throughput_ops_per_sec": 15908.61750720024,
+      "upstream_calls_batched": 2,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "FED-006",
+        "FED-007",
+        "FED-009",
+        "FED-012",
+        "INV-18",
+        "INV-20"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "federation",
+      "n": 200,
+      "workload": "peer_foreach_batch_inv20_sketch_and_coalesce",
+      "seed": 5134473342761304065,
+      "ops_count": 600,
+      "p50_latency_ms": 9.889443,
+      "p95_latency_ms": 11.023316999999999,
+      "p99_latency_ms": 11.023316999999999,
+      "throughput_ops_per_sec": 19574.601497815882,
+      "upstream_calls_batched": 8,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "FED-006",
+        "FED-007",
+        "FED-009",
+        "FED-012",
+        "INV-18",
+        "INV-20"
+      ],
+      "passed": true
+    }
+  ],
+  "m8_gates": {
+    "receipts_evaluated": true,
+    "receipts_vc_and_merkle_pass": true,
+    "receipts_nonblocking_async_pass": true,
+    "vector_evaluated": true,
+    "vector_batching_and_prefilter_pass": true,
+    "pipeline_evaluated": true,
+    "pipeline_foreach_and_taint_pass": true,
+    "federation_evaluated": true,
+    "federation_batching_and_inv20_pass": true,
+    "all_m8_gates_pass": true
+  }
+}

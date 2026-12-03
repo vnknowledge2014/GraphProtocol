@@ -56,6 +56,22 @@ impl Http3TlsConfig {
     /// Returns [`io::ErrorKind::InvalidInput`] if PEM decoding fails, no certificates are present,
     /// or the keypair cannot configure TLS 1.3.
     pub fn from_pem(cert_pem: &[u8], key_pem: &[u8]) -> io::Result<Self> {
+        Self::from_pem_with_client_ca(cert_pem, key_pem, None, false)
+    }
+
+    /// Parses PEM-encoded certificate chain, private key, and optional client-CA PEM to enforce
+    /// mTLS client certificate verification over HTTP/3 (`FED-008`, `SEC-001`, `OPS-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] if PEM decoding fails, no certificates are present,
+    /// or the CA / keypair cannot configure TLS 1.3.
+    pub fn from_pem_with_client_ca(
+        cert_pem: &[u8],
+        key_pem: &[u8],
+        client_ca_pem: Option<&[u8]>,
+        require_client_cert: bool,
+    ) -> io::Result<Self> {
         let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|err| invalid(&format!("invalid HTTP/3 TLS certificate PEM: {err}")))?;
@@ -69,12 +85,26 @@ impl Http3TlsConfig {
             .map_err(|err| invalid(&format!("invalid HTTP/3 TLS private key PEM: {err}")))?;
 
         let provider = Arc::new(quinn::rustls::crypto::ring::default_provider());
-        let mut tls_config = quinn::rustls::ServerConfig::builder_with_provider(provider)
+        let builder = quinn::rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&quinn::rustls::version::TLS13])
-            .map_err(|err| invalid(&format!("failed to configure TLS 1.3 for HTTP/3: {err}")))?
-            .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .map_err(|err| invalid(&format!("invalid HTTP/3 TLS keypair: {err}")))?;
+            .map_err(|err| invalid(&format!("failed to configure TLS 1.3 for HTTP/3: {err}")))?;
+
+        let mut tls_config = if let Some(ca_pem) = client_ca_pem {
+            let verifier = crate::tls_evidence::build_client_cert_verifier(
+                provider,
+                ca_pem,
+                require_client_cert,
+            )?;
+            builder
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(certs, key)
+                .map_err(|err| invalid(&format!("invalid HTTP/3 TLS keypair: {err}")))?
+        } else {
+            builder
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .map_err(|err| invalid(&format!("invalid HTTP/3 TLS keypair: {err}")))?
+        };
 
         // `OPS-005`: Disable TLS 1.3 0-RTT early data so mutations and MCP tool calls cannot replay.
         tls_config.max_early_data_size = 0;
@@ -107,6 +137,37 @@ impl Http3TlsConfig {
         Ok((certified.cert.pem(), certified.signing_key.serialize_pem()))
     }
 
+    /// Generates an ephemeral self-signed PEM `(cert_pem, key_pem)` pair with an additional
+    /// SAN URI (e.g. `spiffe://cluster.local/ns/gap/sa/peer`) strictly for development or test
+    /// fixtures (`FED-008`, `OPS-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] if `alt_names` is empty, `spiffe_uri` is invalid,
+    /// or certificate generation fails.
+    pub fn self_signed_pem_with_spiffe_for_dev(
+        alt_names: &[String],
+        spiffe_uri: &str,
+    ) -> io::Result<(String, String)> {
+        if alt_names.is_empty() {
+            return Err(invalid(
+                "self_signed_pem_with_spiffe_for_dev requires at least one SAN entry",
+            ));
+        }
+        let mut params = rcgen::CertificateParams::new(alt_names.to_vec())
+            .map_err(|err| invalid(&format!("invalid SAN alt_names: {err}")))?;
+        let uri: rcgen::string::Ia5String = spiffe_uri
+            .try_into()
+            .map_err(|err| invalid(&format!("invalid SPIFFE URI `{spiffe_uri}`: {err}")))?;
+        params.subject_alt_names.push(rcgen::SanType::URI(uri));
+        let key = rcgen::KeyPair::generate()
+            .map_err(|err| invalid(&format!("failed to generate dev TLS keypair: {err}")))?;
+        let cert = params
+            .self_signed(&key)
+            .map_err(|err| invalid(&format!("failed to sign dev TLS cert: {err}")))?;
+        Ok((cert.pem(), key.serialize_pem()))
+    }
+
     /// Generates an ephemeral self-signed certificate for `alt_names` strictly for `profile = "dev"`
     /// (`OPS-005`) and returns `(Http3TlsConfig, cert_der_bytes)`.
     ///
@@ -114,6 +175,20 @@ impl Http3TlsConfig {
     ///
     /// Returns [`io::ErrorKind::InvalidInput`] if `alt_names` is empty or certificate generation fails.
     pub fn self_signed_for_dev(alt_names: &[String]) -> io::Result<(Self, Vec<u8>)> {
+        Self::self_signed_for_dev_with_client_ca(alt_names, None, false)
+    }
+
+    /// Generates an ephemeral self-signed dev certificate with optional mTLS client-CA verification
+    /// (`OPS-005`, `FED-008`) and returns `(Http3TlsConfig, cert_der_bytes)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] if `alt_names` is empty or certificate generation fails.
+    pub fn self_signed_for_dev_with_client_ca(
+        alt_names: &[String],
+        client_ca_pem: Option<&[u8]>,
+        require_client_cert: bool,
+    ) -> io::Result<(Self, Vec<u8>)> {
         if alt_names.is_empty() {
             return Err(invalid(
                 "self_signed_for_dev requires at least one SAN entry",
@@ -124,7 +199,12 @@ impl Http3TlsConfig {
         let cert_der = certified.cert.der().as_ref().to_vec();
         let cert_pem = certified.cert.pem();
         let key_pem = certified.signing_key.serialize_pem();
-        let tls = Self::from_pem(cert_pem.as_bytes(), key_pem.as_bytes())?;
+        let tls = Self::from_pem_with_client_ca(
+            cert_pem.as_bytes(),
+            key_pem.as_bytes(),
+            client_ca_pem,
+            require_client_cert,
+        )?;
         Ok((tls, cert_der))
     }
 }
@@ -293,6 +373,11 @@ async fn handle_http3_connection(
         }
     };
 
+    let peer_tls_evidence = quinn_conn
+        .peer_identity()
+        .and_then(|any| any.downcast::<Vec<CertificateDer<'static>>>().ok())
+        .and_then(|certs| crate::tls_evidence::extract_peer_tls_evidence(Some(&certs)));
+
     let mut h3_conn: h3::server::Connection<h3_quinn::Connection, Bytes> =
         match h3::server::Connection::new(h3_quinn::Connection::new(quinn_conn)).await {
             Ok(conn) => conn,
@@ -310,8 +395,13 @@ async fn handle_http3_connection(
                 match accepted {
                     Ok(Some(resolver)) => {
                         let app_clone = app.clone();
+                        let evidence = peer_tls_evidence.clone();
                         streams.spawn(async move {
-                            handle_http3_stream(resolver, app_clone, max_body_bytes).await;
+                            gap_ngc_sdk::peer::with_peer_tls_evidence(
+                                evidence,
+                                handle_http3_stream(resolver, app_clone, max_body_bytes),
+                            )
+                            .await;
                         });
                     }
                     Ok(None) => break,
@@ -464,6 +554,79 @@ impl Drop for Http3Client {
 }
 
 impl Http3Client {
+    /// Connects to an mTLS HTTP/3 server at `server_addr`, verifying the server against `ca_pem`
+    /// and presenting `(client_cert_pem, client_key_pem)` (`FED-008`, `SEC-001`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if PEM parsing, TLS verification, UDP socket binding, or QUIC/HTTP/3
+    /// handshake fails.
+    pub async fn connect_mtls_pem(
+        server_addr: SocketAddr,
+        server_name: &str,
+        ca_pem: &[u8],
+        client_cert_pem: &[u8],
+        client_key_pem: &[u8],
+    ) -> io::Result<Self> {
+        let ca_certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(ca_pem)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| invalid(&format!("invalid CA PEM: {err}")))?;
+        let mut roots = quinn::rustls::RootCertStore::empty();
+        for cert in ca_certs {
+            roots
+                .add(cert)
+                .map_err(|err| invalid(&format!("invalid CA certificate: {err}")))?;
+        }
+        let client_certs: Vec<CertificateDer<'static>> =
+            CertificateDer::pem_slice_iter(client_cert_pem)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|err| invalid(&format!("invalid client cert PEM: {err}")))?;
+        let client_key = PrivateKeyDer::from_pem_slice(client_key_pem)
+            .map_err(|err| invalid(&format!("invalid client key PEM: {err}")))?;
+
+        let provider = Arc::new(quinn::rustls::crypto::ring::default_provider());
+        let mut tls_client = quinn::rustls::ClientConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&quinn::rustls::version::TLS13])
+            .map_err(|err| invalid(&format!("TLS 1.3 client setup failed: {err}")))?
+            .with_root_certificates(roots)
+            .with_client_auth_cert(client_certs, client_key)
+            .map_err(|err| invalid(&format!("invalid mTLS client keypair: {err}")))?;
+        tls_client.alpn_protocols = vec![b"h3".to_vec()];
+        tls_client.enable_early_data = false;
+
+        let quic_client = QuicClientConfig::try_from(tls_client)
+            .map_err(|err| invalid(&format!("QUIC client TLS config failed: {err}")))?;
+
+        let bind_addr: SocketAddr = if server_addr.is_ipv4() {
+            SocketAddr::from(([127, 0, 0, 1], 0))
+        } else {
+            SocketAddr::from(([0_u16; 8], 0))
+        };
+        let mut endpoint = quinn::Endpoint::client(bind_addr)?;
+        endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(quic_client)));
+
+        let connecting = endpoint
+            .connect(server_addr, server_name)
+            .map_err(|err| io::Error::other(format!("QUIC connect error: {err}")))?;
+        let conn = connecting
+            .await
+            .map_err(|err| io::Error::other(format!("QUIC handshake failed: {err}")))?;
+
+        let (mut driver, send_request) = h3::client::new(h3_quinn::Connection::new(conn))
+            .await
+            .map_err(|err| io::Error::other(format!("HTTP/3 client setup failed: {err}")))?;
+
+        let driver_task = tokio::spawn(async move {
+            let _ = future::poll_fn(|cx| driver.poll_close(cx)).await;
+        });
+
+        Ok(Self {
+            send_request,
+            endpoint,
+            driver_task,
+        })
+    }
+
     /// Connects to a dual-stack HTTP/3 server at `server_addr` trusting `trusted_cert_der` (`SNI = server_name`).
     ///
     /// # Errors

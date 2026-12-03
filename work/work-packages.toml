@@ -1440,3 +1440,372 @@ acceptance = [
   "python3 tools/check_layers.py",
   "python3 tools/wp.py validate",
 ]
+
+# ============================================================== M8 v1.1 (Receipts, Vector, Pipeline, Federation)
+[[wp]]
+id = "WP-M8-01"
+title = "Promote DRAFT-M8-01..04 to official specs, ADR-029..032, work packages, and WP/spec tooling"
+milestone = "M8"
+role = "analyzer"
+size = "M"
+depends_on = ["WP-M7-13", "WP-M0-05"]
+owns = [
+  "spec/00-conventions.md",
+  "spec/02-gap-ql.md",
+  "spec/07-security.md",
+  "spec/09-compat.md",
+  "spec/10-receipts.md",
+  "spec/11-vector.md",
+  "spec/12-pipeline.md",
+  "spec/13-federation.md",
+  "docs/01-DECISIONS.md",
+  "docs/decisions/2026-11-21-m8-*.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "work/steps/WP-M8-01.md",
+  "work/handoffs/WP-M8-01.md",
+  "work/dag/m8.json",
+  "tools/wp.py",
+  "tools/test_wp.py",
+  "tools/check_refs.py",
+  "tools/test_check_refs.py",
+  "tools/spec_trace.py",
+  "tools/test_spec_trace.py",
+]
+spec_refs = ["ARC-004", "ADR-022", "ADR-029", "ADR-030", "ADR-031", "ADR-032", "REC-*", "VEC-*", "FLOW-*", "FED-*"]
+deliverables = [
+  "spec/10-receipts.md (REC-001..010), spec/11-vector.md (VEC-001..012), spec/12-pipeline.md (FLOW-001..012), spec/13-federation.md (FED-001..012) plus updates to spec/{00,02,07,09}.md",
+  "ADR-029..032 in docs/01-DECISIONS.md and Accepted status in docs/decisions/2026-11-21-m8-*.md",
+  "WP-M8-01..WP-M8-13 in work/work-packages.toml, work/status.toml, work/dag/m8.json, and updated tools/{wp.py,test_wp.py,check_refs.py,test_check_refs.py,spec_trace.py,test_spec_trace.py}",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+  "python3 tools/check_layers.py",
+  "python3 tools/spec_trace.py --warn",
+  "python3 -c \"import sys,unittest; s=unittest.defaultTestLoader.discover('tools',pattern='test_*.py'); r=unittest.TextTestRunner(verbosity=1).run(s); sys.exit(0 if r.wasSuccessful() and not r.skipped and r.testsRun>0 else 1)\"",
+]
+
+[[wp]]
+id = "WP-M8-02"
+title = "Workspace deps, GapConfig, Builtin GraphQL SDL, Cedar EmbeddingSpace/taintedDataflow, and M8 adapter skeletons"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-01"]
+owns = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "tools/layers.toml",
+  "tools/test_check_layers.py",
+  "crates/gap-core/Cargo.toml",
+  "crates/gap-core/src/**",
+  "crates/gap-ql/Cargo.toml",
+  "crates/gap-ql/schema/**",
+  "crates/gap-ql/tests/m8_builtin_sdl.rs",
+  "crates/gap-sec/Cargo.toml",
+  "crates/gap-sec/src/authz/**",
+  "crates/gap-sec/src/session_risk/mod.rs",
+  "policies/**",
+  "proto/gap/ngc/v1/ngc.proto",
+  "crates/gap-proto/**",
+  "docs/config.schema.json",
+  "adapters/gap-ngc-vector/Cargo.toml",
+  "adapters/gap-ngc-vector/src/lib.rs",
+  "adapters/gap-ngc-peer/Cargo.toml",
+  "adapters/gap-ngc-peer/src/lib.rs",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/wiring_s1.rs",
+  "crates/gap-server/tests/**",
+  "crates/gap-server/examples/**",
+  "crates/gap-cli/src/commands/mod.rs",
+  "tests/upgrade/upgrade.rs",
+  "tests/soak/soak.rs",
+]
+spec_refs = ["ARC-001", "ARC-002", "REC-007", "VEC-001", "VEC-003", "VEC-006", "VEC-008", "FLOW-001", "FLOW-008", "FED-002", "ADR-029", "ADR-030", "ADR-031", "ADR-032"]
+deliverables = [
+  "BranchProtocol::{Vector, Peer}, GapConfig [federation] and [audit] sections, and regenerated docs/config.schema.json",
+  "builtin.graphql SDL additions (GapQuery.pipeline, GapMutation.runPipeline, SubmitTaskInput.saga, TaskStepInput, Provenance.embeddingOwner)",
+  "Cedar EmbeddingSpace entity, ResourceAttributes.space, AuthzContext.tainted_dataflow, policies/{schema.cedarschema,default.cedar}",
+  "Scaffolded adapters/gap-ngc-vector & adapters/gap-ngc-peer (L4, forbid(unsafe_code)), tools/layers.toml + test_check_layers.py updated to 34 crates, cargo deny clean",
+]
+acceptance = [
+  "cargo build --workspace --locked",
+  "cargo deny check advisories bans licenses sources",
+  "python3 tools/check_layers.py",
+  "python3 -m unittest discover -s tools -p 'test_check_layers.py'",
+  "cargo nextest run -p gap-core -p gap-sec -p gap-ql -p gap-proto",
+]
+
+[[wp]]
+id = "WP-M8-03"
+title = "Execution receipts core (W3C VC v2.0 eddsa-jcs-2022, AuditAnchor v2) and non-blocking read sequencing"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-02"]
+owns = [
+  "crates/gap-sec/src/audit/**",
+  "crates/gap-store/Cargo.toml",
+  "crates/gap-store/src/audit/**",
+]
+spec_refs = ["REC-001", "REC-002", "REC-003", "REC-004", "REC-005", "REC-007", "REC-008", "INV-01", "INV-02", "INV-04", "INV-08", "INV-09", "INV-14", "INV-15", "INV-19", "SEC-023", "SEC-041", "SEC-090", "SEC-091", "ADR-029"]
+deliverables = [
+  "W3C VC v2.0 eddsa-jcs-2022 ExecutionReceipt signer/verifier (base-10 string u64s, BLAKE3 binding tuple, zero custom signing prefix, SEC-023/SEC-041 suppression)",
+  "AuditAnchor v2 (gap.audit.anchor.v2:) with O(log W) Merkle inclusion proofs, auditChainCommitment, and pseudonymous_chain_id",
+  "Non-blocking read sequencing (BATCHED_ASYNC PendingReceipt + isolated MPSC sync_read_receipts writer without sharing SqliteAuditLog Mutex)",
+]
+acceptance = [
+  "cargo nextest run -p gap-sec -p gap-store -E 'test(audit) or test(receipt)'",
+  "cargo clippy -p gap-sec -p gap-store --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M8-04"
+title = "Offline receipt verification CLI (gap receipt verify / pubkey export) and receipt security tests"
+milestone = "M8"
+role = "coder"
+size = "S"
+depends_on = ["WP-M8-03"]
+owns = [
+  "crates/gap-cli/src/commands/**",
+  "crates/gap-cli/tests/**",
+  "tests/security/receipts/**",
+]
+spec_refs = ["REC-010", "REC-002", "REC-004", "ADR-029"]
+deliverables = [
+  "`gap receipt verify <file> --pubkey <pem|jwk> [--anchor] [--require-anchor] [--expected-spec-hash] [--expected-policy-version]` and `gap receipt pubkey export`",
+  "Offline receipt tamper/anchor/canonical-u64 test suite in tests/security/receipts/ wired via crates/gap-cli/tests/",
+]
+acceptance = [
+  "cargo nextest run -p gap-cli",
+  "cargo clippy -p gap-cli --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M8-05"
+title = "Vector NGC adapter (adapters/gap-ngc-vector: Qdrant, pgvector, Chroma, Cedar pre-filter, foreach)"
+milestone = "M8"
+role = "coder"
+size = "L"
+depends_on = ["WP-M8-02"]
+owns = ["adapters/gap-ngc-vector/**"]
+spec_refs = ["VEC-001", "VEC-002", "VEC-003", "VEC-004", "VEC-005", "VEC-006", "VEC-007", "VEC-008", "VEC-009", "VEC-010", "VEC-011", "VEC-012", "ARC-001", "ARC-002", "INV-03", "INV-04", "INV-05", "INV-09", "INV-15", "INV-18", "ADR-030"]
+deliverables = [
+  "L4 Connector implementing QdrantBackend, PgVectorBackend, and ChromaBackend (in-process/mock protocol servers in tests)",
+  "Mandatory tenant_id + Cedar EmbeddingSpace pre-filter pushdown before ANN ranking, safe metadata_schema predicate compiler",
+  "Finite f32 validation, PermissionDenied oracle suppression, batched foreach, EgressGuard + Vault, <gap:untrusted> spotlighting, <=300-char error clamping",
+]
+acceptance = [
+  "cargo nextest run -p gap-ngc-vector",
+  "cargo clippy -p gap-ngc-vector --all-targets -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M8-06"
+title = "Dataflow pipeline static AST validation, GQL-060 enforcement, and deterministic PipelinePlan"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-02"]
+owns = [
+  "crates/gap-ql/src/**",
+  "crates/gap-ql/tests/**",
+  "crates/gap-plan/src/**",
+  "crates/gap-plan/tests/**",
+]
+spec_refs = ["FLOW-001", "FLOW-002", "FLOW-003", "FLOW-004", "FLOW-005", "GQL-001", "GQL-002", "GQL-004", "GQL-041", "GQL-060", "GQL-061", "ARC-002", "INV-03", "ADR-009", "ADR-019", "ADR-031"]
+deliverables = [
+  "Static AST validator forbidding structural $vars, cycles, scripting, nested pipelines, and mutations in Query.gap.pipeline; GQL-060 safelist enforcement",
+  "Deterministic variable-independent PipelinePlan (DataflowBind/BatchBind), ADR-009 PlanCacheKey, multiplicative GQL-041 cost ceiling (max_pipeline_steps=16, max_pipeline_fanout=1000)",
+]
+acceptance = [
+  "cargo nextest run -p gap-ql -p gap-plan",
+  "cargo clippy -p gap-ql -p gap-plan --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M8-07"
+title = "Dataflow pipeline execution, FOREACH_ITEM batching, Rule-of-Two taint propagation, sagas, and REC-009 composition"
+milestone = "M8"
+role = "coder"
+size = "L"
+depends_on = ["WP-M8-03", "WP-M8-06"]
+owns = [
+  "crates/gap-exec/src/**",
+  "crates/gap-exec/tests/**",
+  "crates/gap-sec/src/session_risk/**",
+]
+spec_refs = ["FLOW-003", "FLOW-006", "FLOW-007", "FLOW-008", "FLOW-009", "FLOW-010", "FLOW-011", "FLOW-012", "REC-009", "INV-11", "INV-12", "INV-14", "INV-18", "RUN-020", "RUN-024", "RUN-030", "RUN-031", "RUN-032", "RUN-070", "RUN-071", "RUN-074", "SEC-084", "TM-05", "ADR-015", "ADR-029", "ADR-031"]
+deliverables = [
+  "DAG wave executor supporting VALUE/FOREACH_ITEM bindings (JSON-pointer, scalar JSON type checks, JCS dedup, QueryRequest.foreach chunking, allow_per_key_fallback=false)",
+  "Pre-execution per-step Cedar authz, monotonic SessionRiskTracker + static Rule-of-Two taint propagation (taintedDataflow: Bool -> INPUT_REQUIRED)",
+  "PARTIAL vs failFast errors, <50ms cancel propagation with RAII InFlightGuard, saga reverse @compensate, and REC-009 GapExecutionReceipt composition",
+]
+acceptance = [
+  "cargo nextest run -p gap-exec -p gap-sec",
+  "cargo clippy -p gap-exec -p gap-sec --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M8-08"
+title = "Outbound NGC peer federation adapter (adapters/gap-ngc-peer: mTLS, RFC 8693 Token Exchange, INV-20)"
+milestone = "M8"
+role = "coder"
+size = "L"
+depends_on = ["WP-M8-02"]
+owns = ["adapters/gap-ngc-peer/**"]
+spec_refs = ["FED-001", "FED-002", "FED-005", "FED-006", "FED-007", "FED-008", "FED-009", "FED-010", "ARC-001", "ARC-002", "INV-03", "INV-04", "INV-09", "INV-11", "INV-12", "INV-18", "INV-19", "INV-20", "NGC-042", "SEC-011", "SEC-012", "SEC-083", "SEC-084", "ADR-032"]
+deliverables = [
+  "L4 Connector over gap.ngc.v1.Connector with mTLS SPIFFE + RFC 8693 TokenExchangeClient (zero client bearer passthrough) + EgressGuard",
+  "INV-20 CallContext loop/hop guards (trace_path, max_hops=4), T2 default isolation, Sketch/QueryRequest.foreach/MutateRequest forwarding",
+]
+acceptance = [
+  "cargo nextest run -p gap-ngc-peer",
+  "cargo clippy -p gap-ngc-peer --all-targets -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M8-09"
+title = "Inbound NgcPeerService core, federated ingestion/Sketch/drift, bounded ElementIndex, and subgraph coalescing"
+milestone = "M8"
+role = "coder"
+size = "L"
+depends_on = ["WP-M8-06", "WP-M8-08"]
+owns = [
+  "crates/gap-ngc-sdk/src/**",
+  "crates/gap-ngc-sdk/tests/**",
+  "crates/gap-ingest/src/**",
+  "crates/gap-ingest/tests/**",
+  "crates/gap-snapshot/src/**",
+  "crates/gap-snapshot/tests/**",
+  "crates/gap-plan/src/**",
+  "crates/gap-plan/tests/**",
+]
+spec_refs = ["FED-002", "FED-003", "FED-004", "FED-005", "FED-006", "FED-007", "FED-008", "FED-009", "FED-011", "FED-012", "INV-01", "INV-02", "INV-05", "INV-06", "INV-08", "INV-20", "GQL-022", "ING-040", "ING-041", "ING-050", "ING-052", "ING-053", "ADR-010", "ADR-012", "ADR-013", "ADR-032"]
+deliverables = [
+  "Inbound NgcPeerService trait/handler in gap-ngc-sdk enforcing INV-20 CallContext, dual Cedar, and batched QueryRequest.foreach",
+  "<peer_id>_<peer_branch>_* namespace ingestion (G1..G9), desc_hash drift -> DRIFT, tenant-salted Sketch cross-node @join verification, bounded ElementIndex discovery",
+  "Optional gap.peer.subgraph_query single-hop selection coalescing in gap-plan",
+]
+acceptance = [
+  "cargo nextest run -p gap-ngc-sdk -p gap-ingest -p gap-snapshot -p gap-plan",
+  "cargo clippy -p gap-ngc-sdk -p gap-ingest -p gap-snapshot -p gap-plan --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M8-10"
+title = "Transport AuthzService & AppState wiring, DefaultBranchFactory, MCP/AG-UI facades, and M8 conformance"
+milestone = "M8"
+role = "coder"
+size = "L"
+depends_on = ["WP-M8-04", "WP-M8-05", "WP-M8-07", "WP-M8-09"]
+owns = [
+  "crates/gap-transport/**",
+  "crates/gap-server/**",
+  "adapters/gap-mcp/**",
+  "adapters/gap-agui/**",
+  "crates/gap-conformance/**",
+  "conformance/**",
+]
+spec_refs = ["REC-006", "REC-007", "VEC-011", "FLOW-007", "FLOW-012", "FED-002", "FED-007", "FED-008", "FED-009", "FED-010", "FED-011", "CMP-004", "CMP-028", "RUN-086", "SEC-021", "SEC-023", "INV-02", "INV-04", "ARC-007", "OPS-001", "ADR-029", "ADR-030", "ADR-031", "ADR-032"]
+deliverables = [
+  "Replace gap-transport AuthzService stub with real CompiledPolicySet + SessionRiskTracker + AuditLog + ApprovalGate + TaskEngine in AppState",
+  "Wire extensions.gap.features=['executionReceipt'] & receipt delivery across /graphql, /mcp, Task, and AG-UI; wire DefaultBranchFactory for Vector/Peer and inbound NgcPeerService",
+  "M8 conformance fixtures and gap-conformance runner support for Core, Vector, Pipeline, and Federation",
+]
+acceptance = [
+  "cargo nextest run -p gap-transport -p gap-server -p gap-mcp -p gap-agui -p gap-conformance",
+  "cargo run -p gap-conformance -- --class Core --offline conformance/gql",
+  "cargo clippy -p gap-transport -p gap-server -p gap-mcp -p gap-agui -p gap-conformance --all-targets -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M8-11"
+title = "Deterministic M8 Criterion & GAP-Bench benchmarks and M8 adversarial verification matrix"
+milestone = "M8"
+role = "tester"
+size = "M"
+depends_on = ["WP-M8-10"]
+owns = [
+  "bench/gapbench/**",
+  "bench/results/gapbench/**",
+  "bench/results/m8/**",
+  "crates/gap-sec/Cargo.toml",
+  "crates/gap-sec/benches/**",
+  "crates/gap-exec/Cargo.toml",
+  "crates/gap-exec/benches/**",
+  "adapters/gap-ngc-vector/Cargo.toml",
+  "adapters/gap-ngc-vector/benches/**",
+  "adapters/gap-ngc-peer/Cargo.toml",
+  "adapters/gap-ngc-peer/benches/**",
+  "crates/gap-server/tests/m8_adversarial.rs",
+  "tests/m8_adversarial/**",
+]
+spec_refs = ["ADR-021", "REC-001", "REC-007", "VEC-007", "FLOW-006", "FED-007", "FED-009", "INV-18", "INV-20", "SEC-100"]
+deliverables = [
+  "Criterion [[bench]] targets and deterministic GAP-Bench M8 suites covering Receipts, Vector, Pipeline, and Federation",
+  "Recorded benchmark JSON artifacts under bench/results/m8/ and M8 adversarial regression tests in tests/m8_adversarial/",
+]
+acceptance = [
+  "cargo bench --workspace --bench '*' --offline -- --quick",
+  "cargo run -p gapbench -- --scripted --suite all --n 10,50,200 --out bench/results/m8",
+  "cargo nextest run -p gap-server --test m8_adversarial",
+]
+
+[[wp]]
+id = "WP-M8-12"
+title = "Synchronous updates to docs, book, bilingual EN/VI web portal, and LaTeX/HTML/PDF paper"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-11"]
+owns = [
+  "docs/guides/**",
+  "docs/hosts/**",
+  "docs/benchmarks/**",
+  "docs/paper/**",
+  "docs/ste100/**",
+  "docs/02-PLAN.md",
+  "book/**",
+  "web/**",
+  "paper/**",
+  "README.md",
+]
+spec_refs = ["OPS-001", "OPS-040", "CMP-008", "CMP-009", "ADR-021", "ADR-029", "ADR-030", "ADR-031", "ADR-032"]
+deliverables = [
+  "Updated docs/{guides,hosts,benchmarks,paper,ste100}, book/, and README.md covering M8 v1.1 capabilities and measured benchmarks",
+  "Updated bilingual EN/VI web/ (preserving 12 modified files and all 3 interactive Home widgets) and updated paper/{main.tex,references.bib,figures,gap-paper.pdf,gap-paper.html}",
+]
+acceptance = [
+  "mdbook build book && mdbook test book",
+  "python3 web/build_site.py --check",
+  "python3 paper/scripts/validate_tex.py",
+]
+
+[[wp]]
+id = "WP-M8-13"
+title = "Milestone M8 gate report, traceability matrix regeneration, and full verification"
+milestone = "M8"
+role = "reviewer"
+size = "S"
+depends_on = ["WP-M8-11", "WP-M8-12"]
+owns = [
+  "docs/gates/M8.md",
+  "docs/traceability.md",
+  "CHANGELOG.md",
+]
+spec_refs = ["REC-001", "VEC-001", "FLOW-001", "FED-001", "SEC-100", "SEC-101", "OPS-040", "OPS-041", "ADR-029", "ADR-030", "ADR-031", "ADR-032"]
+deliverables = [
+  "docs/gates/M8.md with measured evidence links, updated docs/traceability.md, CHANGELOG.md v1.1 notes, and verified non-disruption of running services",
+]
+acceptance = [
+  "test -f docs/gates/M8.md",
+  "python3 tools/spec_trace.py --strict",
+  "python3 tools/check_refs.py",
+  "python3 tools/check_layers.py",
+  "python3 tools/wp.py validate",
+  "just verify",
+]

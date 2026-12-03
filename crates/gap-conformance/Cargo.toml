@@ -18,13 +18,16 @@ blake3.workspace = true
 bytes.workspace = true
 clap = { workspace = true, features = ["derive"] }
 futures-util.workspace = true
+gap-agui.workspace = true
 gap-core.workspace = true
 gap-exec.workspace = true
 gap-ngc-sdk.workspace = true
 gap-plan.workspace = true
 gap-proto.workspace = true
 gap-ql.workspace = true
+gap-sec.workspace = true
 gap-snapshot.workspace = true
+gap-store.workspace = true
 gap-transport.workspace = true
 http-body-util.workspace = true
 prost.workspace = true
@@ -34,15 +37,20 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util.workspace = true
 toml.workspace = true
 tonic.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
+uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
 axum.workspace = true
+gap-agui.workspace = true
 gap-ngc-openapi.workspace = true
+gap-ngc-peer.workspace = true
 gap-ngc-sql.workspace = true
+gap-ngc-vector.workspace = true
 gap-mcp.workspace = true
 gap-testkit.workspace = true
 proptest.workspace = true

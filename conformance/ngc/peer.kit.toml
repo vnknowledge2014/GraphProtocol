@@ -1,0 +1,34 @@
+# NGC connector conformance profile for `gap-ngc-peer` (`WP-M8-10`, `NGC-091`, `FED-001`..`FED-010`).
+# Format reference: `conformance/ngc/README.md`.
+
+name = "peer-remote"
+
+[timing]
+deadline_ms = 200
+grace_ms = 2000
+
+[read]
+operation = "customer"
+key_var = "id"
+keys = [1, 2, 3, 4, 5, 6]
+absent_key = 999
+failing_key = "not-an-id"
+row_key = "id"
+upstream_batch = 50
+
+[slow]
+operation = "slow"
+calls = 8
+
+[mutate]
+operation = "create_order"
+arguments = { sku = "kit-sku-1" }
+
+[size]
+operation = "blobs"
+expected_total_rows = 40
+resumable = false
+
+[errors.invalid_query]
+operation = "customer"
+arguments = { id = "oops" }

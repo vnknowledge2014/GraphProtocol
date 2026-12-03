@@ -34,7 +34,7 @@ calls = 8
 [mutate]
 operation = "create_order"
 
-# Size-truncation probe (`customers`): 12 rows exceeding the test connector's 768 B response cap (`NGC-027`).
+# Size-truncation probe (`customers`): 12 rows exceeding the test connector's 1152 B response cap (`NGC-027`).
 [size]
 operation = "customers"
 expected_total_rows = 12

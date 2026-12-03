@@ -41,6 +41,19 @@ fn repo_root() -> PathBuf {
         .expect("canonical repo root")
 }
 
+fn load_isolated_skeleton() -> (TempDir, ServerFile) {
+    let dir = TempDir::new().expect("tempdir");
+    let skeleton = repo_root().join("examples/walking-skeleton");
+    fs::copy(skeleton.join("gap.toml"), dir.path().join("gap.toml")).unwrap();
+    fs::copy(
+        skeleton.join("shop.openapi.json"),
+        dir.path().join("shop.openapi.json"),
+    )
+    .unwrap();
+    let sf = ServerFile::load(dir.path().join("gap.toml")).unwrap();
+    (dir, sf)
+}
+
 fn find_branch<'a>(
     snapshot: &'a Snapshot,
     id: &BranchId,
@@ -193,6 +206,13 @@ impl BranchFactory for FakeBranchFactory {
                     runtime.handle = Box::new((runtime.handle, fake_mcp));
                     Ok(runtime)
                 }
+                BranchProtocol::Vector | BranchProtocol::Peer => {
+                    Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason: "vector and peer branches are not supported by FakeBranchFactory"
+                            .to_owned(),
+                    })
+                }
             }
         })
     }
@@ -201,8 +221,7 @@ impl BranchFactory for FakeBranchFactory {
 // spec: ARC-002, ARC-007, OPS-001, INV-01
 #[tokio::test]
 async fn assemble_walking_skeleton_with_fake_upstreams_composes_generation_one() {
-    let skeleton_toml = repo_root().join("examples/walking-skeleton/gap.toml");
-    let sf = ServerFile::load(&skeleton_toml).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
 
     let assembled = assemble(&sf, &FakeBranchFactory)
         .await
@@ -235,8 +254,7 @@ async fn assemble_walking_skeleton_with_fake_upstreams_composes_generation_one()
 // spec: OPS-001, INV-01
 #[tokio::test]
 async fn branch_uid_is_deterministic_across_repeated_assemblies_and_honours_explicit_uid() {
-    let skeleton_toml = repo_root().join("examples/walking-skeleton/gap.toml");
-    let sf = ServerFile::load(&skeleton_toml).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
 
     let first = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let second = assemble(&sf, &FakeBranchFactory).await.unwrap();
@@ -425,6 +443,70 @@ url = "http://127.0.0.1:9102/mcp"
     match err {
         AssembleError::Branch(BranchBuildError::Describe { branch_id, .. }) => {
             assert_eq!(branch_id.as_str(), "broken_notes");
+        }
+        other => panic!("expected BranchBuildError::Describe, got: {other:?}"),
+    }
+}
+
+#[derive(Debug)]
+struct ReservedNameDescribeConnector;
+
+impl Connector for ReservedNameDescribeConnector {
+    async fn describe(
+        &self,
+        _req: DescribeRequest,
+        _scope: CallScope,
+    ) -> NgcResult<DescribeResponse> {
+        let mut details = serde_json::Map::new();
+        details.insert(
+            "gap_code".to_owned(),
+            serde_json::Value::String("GAP_RESERVED_NAME".to_owned()),
+        );
+        Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "peer operation `__evil` uses reserved `__` prefix (GQL-004)",
+        )
+        .with_details(details))
+    }
+
+    async fn health(&self, _req: HealthRequest, _scope: CallScope) -> NgcResult<HealthResponse> {
+        Ok(HealthResponse::default())
+    }
+
+    async fn query(
+        &self,
+        _req: QueryRequest,
+        _scope: CallScope,
+    ) -> NgcResult<BoxStream<QueryResponse>> {
+        Err(NgcErrorInfo::new(
+            NgcErrorCode::Unimplemented,
+            "unused in test",
+        ))
+    }
+}
+
+// spec: FED-003
+#[tokio::test]
+async fn wrap_connector_preserves_gap_code_from_describe_error_details() {
+    let branch_id = BranchId::new("peer1").unwrap();
+    let err = wrap_connector(&branch_id, ReservedNameDescribeConnector)
+        .await
+        .expect_err("reserved `__` prefix Describe error must fail startup");
+    let rendered = err.to_string();
+    assert!(
+        rendered.contains("GAP_RESERVED_NAME"),
+        "BranchBuildError::Describe must preserve details[\"gap_code\"], got: {rendered}"
+    );
+    match err {
+        BranchBuildError::Describe {
+            branch_id: bid,
+            reason,
+        } => {
+            assert_eq!(bid.as_str(), "peer1");
+            assert!(
+                reason.contains("GAP_RESERVED_NAME") && reason.contains("__evil"),
+                "reason must contain both GAP_RESERVED_NAME and original message, got: {reason}"
+            );
         }
         other => panic!("expected BranchBuildError::Describe, got: {other:?}"),
     }
@@ -744,7 +826,7 @@ impl BranchFactory for SmallBulkheadFactory {
 
 #[tokio::test]
 async fn the_branch_bulkhead_is_the_max_in_flight_the_connector_describes() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &SmallBulkheadFactory).await.unwrap();
     let shop = derive_branch_uid(&BranchId::new("shop").unwrap());
     assert_eq!(assembled.app_state.registry.max_in_flight(&shop), Some(7));
@@ -899,4 +981,44 @@ base_url = "http://127.0.0.1:9101"
     assert!(!assembled_ort.discovery.using_s1);
     assert_eq!(assembled_ort.discovery.router_id(), "baseline");
     assert!(assembled_ort.discovery.degraded_startup_warning.is_some());
+}
+
+// spec: SEC-075, TM-06
+#[tokio::test]
+async fn default_branch_factory_mcp_blocks_ssrf_metadata_and_rfc1918_via_egress_guard() {
+    let tmp = TempDir::new().unwrap();
+    let uid = derive_branch_uid(&BranchId::new("mcp_ssrf").unwrap());
+
+    for (name, url, allow_insecure) in [
+        ("metadata", "http://169.254.169.254/mcp", false),
+        ("rfc1918", "http://10.0.0.5:8080/mcp", true),
+    ] {
+        let toml_path = tmp.path().join(format!("{name}.toml"));
+        fs::write(
+            &toml_path,
+            format!(
+                r#"
+profile = "dev"
+
+[[branches]]
+id = "mcp_ssrf"
+protocol = "mcp"
+[branches.mcp]
+transport = "http"
+url = "{url}"
+allow_insecure = {allow_insecure}
+"#
+            ),
+        )
+        .unwrap();
+        let sf = ServerFile::load(&toml_path).unwrap();
+        let err = DefaultBranchFactory
+            .build_branch(&sf, 0, &sf.config().branches[0], uid)
+            .await
+            .expect_err("MCP SSRF target must be rejected by EgressGuard");
+        assert!(
+            matches!(err, BranchBuildError::ConnectorInit { .. }),
+            "expected ConnectorInit egress error for {name}, got: {err:?}"
+        );
+    }
 }

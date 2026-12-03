@@ -16,6 +16,7 @@ use gap_core::config::{
 };
 use gap_core::error::ErrorCode;
 use gap_core::ids::{BranchId, BranchUid};
+use gap_core::joingraph::JoinGraph;
 use gap_core::secret::SecretString;
 use gap_core::snapshot::{BranchDescriptor, BranchStatus, Endpoint, Protocol, Snapshot};
 use gap_core::traits::BoxFuture;
@@ -43,12 +44,12 @@ use gap_ngc_sdk::testing::in_memory_grpc;
 use gap_plan::{PlanCache, PlanCacheConfig};
 use gap_proto::ngc::v1::{ConnectorDescription, DescribeRequest};
 use gap_snapshot::{
-    BranchInput, CompositionWarning, PublishError, SnapshotBuilder, SnapshotHandle, compose,
+    BranchInput, CompositionWarning, PublishError, SnapshotHandle, compose_with_active_joins,
 };
 use gap_transport::config::HARD_MAX_DEADLINE;
 use gap_transport::{
     ApiKeyRecord, AppState, ConfigValidationError, DEFAULT_MAX_DEADLINE, Http3TlsConfig,
-    TransportConfig, TransportEngine, TransportMetrics,
+    TcpTlsConfig, TransportConfig, TransportEngine, TransportMetrics,
 };
 use http::header::{HeaderName, HeaderValue};
 use thiserror::Error;
@@ -110,6 +111,16 @@ impl fmt::Debug for ServerFile {
     }
 }
 
+fn is_runtime_helper_gap_env(key: &str) -> bool {
+    matches!(
+        key,
+        "GAP_CONFIG"
+            | "GAP_DRIFT_POLL_INTERVAL_MS"
+            | "GAP_PEER_SUBJECT_ASSERTION"
+            | "GAP_WORKER_NO_NETWORK"
+    ) || key.starts_with("GAP_VAULT_")
+}
+
 impl ServerFile {
     /// Loads `gap.toml` from `path` with process `GAP_*` environment overrides and verifies all
     /// referenced branch files exist and are readable.
@@ -120,7 +131,17 @@ impl ServerFile {
     /// document is missing or unreadable.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ServerConfigError> {
         let path_ref = path.as_ref();
-        let config = GapConfig::load_from_path_with_process_env(path_ref)?;
+        let raw_toml = fs::read_to_string(path_ref).map_err(|err| ConfigError::Io {
+            path: path_ref.display().to_string(),
+            reason: err.kind().to_string(),
+        })?;
+        let proc_vars: Vec<(String, String)> = std::env::vars()
+            .filter(|(k, _)| !is_runtime_helper_gap_env(k))
+            .collect();
+        let config = GapConfig::from_toml_and_env(
+            &raw_toml,
+            proc_vars.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+        )?;
         Self::from_loaded(path_ref, config, None)
     }
 
@@ -151,7 +172,10 @@ impl ServerFile {
         })?;
         let config = GapConfig::from_toml_and_env(
             &raw_toml,
-            env_map.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+            env_map
+                .iter()
+                .filter(|(k, _)| !is_runtime_helper_gap_env(k))
+                .map(|(k, v)| (k.as_str(), v.as_str())),
         )?;
         Self::from_loaded(path_ref, config, Some(env_map))
     }
@@ -250,6 +274,10 @@ impl ServerFile {
         self.openapi_documents.get(branch_id).map(Vec::as_slice)
     }
 
+    pub(crate) fn env_overrides_clone(&self) -> Option<BTreeMap<String, String>> {
+        self.env_overrides.clone()
+    }
+
     /// Resolves a [`SecretRef`] into a redacted [`SecretString`] without ever echoing secret material
     /// in errors (`INV-15`).
     ///
@@ -315,11 +343,9 @@ impl ServerFile {
                 }
                 Ok(SecretString::new(trimmed.to_owned()))
             }
-            SecretRef::Vault { .. } => Err(BranchBuildError::SecretResolution {
-                field_path: field_path.to_owned(),
-                reference,
-                reason: "vault secret providers are not available in M1 (WP-M6-07)".to_owned(),
-            }),
+            SecretRef::Vault { provider, name } => crate::runtime_m8::resolve_vault_reference(
+                self, provider, name, None, field_path, &reference,
+            ),
         }
     }
 }
@@ -517,11 +543,17 @@ async fn build_default_openapi_branch(
         branch_id: branch_id.clone(),
         reason: err.to_string(),
     })?;
-    let upstream = HttpUpstream::new(validated_url, DEFAULT_MAX_UPSTREAM_BODY_BYTES, false)
-        .map_err(|err| BranchBuildError::ConnectorInit {
-            branch_id: branch_id.clone(),
-            reason: err.to_string(),
-        })?;
+    let upstream = HttpUpstream::new_with_egress(
+        validated_url,
+        DEFAULT_MAX_UPSTREAM_BODY_BYTES,
+        false,
+        spec.allow_insecure_upstream,
+        &[],
+    )
+    .map_err(|err| BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: err.to_string(),
+    })?;
     let cfg = OpenApiConfig {
         connector_id: branch_id.to_string(),
         base_url: spec.base_url.clone(),
@@ -531,6 +563,7 @@ async fn build_default_openapi_branch(
         max_in_flight: spec.max_in_flight.unwrap_or(DEFAULT_MAX_IN_FLIGHT),
         max_page_size: spec.max_page_size.unwrap_or(DEFAULT_MAX_PAGE_SIZE),
         max_response_bytes: server_file.config().limits.max_response_body_bytes,
+        enable_mutations: true,
         ..OpenApiConfig::default()
     };
     let connector = OpenApiConnector::from_document_bytes(doc_bytes, cfg, &creds, upstream)
@@ -565,12 +598,12 @@ async fn build_default_mcp_branch(
             let secret_field = format!("branches[{branch_index}].mcp.auth.secret");
             match spec.auth.kind {
                 BranchAuthKind::None => {
-                    let post = ReqwestPost::new(url, None, spec.allow_insecure).map_err(|err| {
-                        BranchBuildError::ConnectorInit {
-                            branch_id: branch_id.clone(),
-                            reason: err.to_string(),
-                        }
-                    })?;
+                    let post =
+                        ReqwestPost::new_with_egress_allow(url, None, spec.allow_insecure, &[])
+                            .map_err(|err| BranchBuildError::ConnectorInit {
+                                branch_id: branch_id.clone(),
+                                reason: err.to_string(),
+                            })?;
                     let transport = Arc::new(HttpTransport::new(post, mcp_cfg.max_frame_bytes));
                     let connector = McpConnector::new(transport, mcp_cfg).map_err(|err| {
                         BranchBuildError::ConnectorInit {
@@ -589,12 +622,16 @@ async fn build_default_mcp_branch(
                     };
                     let secret = server_file.resolve_secret(secret_ref, &secret_field)?;
                     mcp_cfg.redact.push(secret.expose_secret().to_owned());
-                    let post = ReqwestPost::new(url, Some(secret), spec.allow_insecure).map_err(
-                        |err| BranchBuildError::ConnectorInit {
-                            branch_id: branch_id.clone(),
-                            reason: err.to_string(),
-                        },
-                    )?;
+                    let post = ReqwestPost::new_with_egress_allow(
+                        url,
+                        Some(secret),
+                        spec.allow_insecure,
+                        &[],
+                    )
+                    .map_err(|err| BranchBuildError::ConnectorInit {
+                        branch_id: branch_id.clone(),
+                        reason: err.to_string(),
+                    })?;
                     let transport = Arc::new(HttpTransport::new(post, mcp_cfg.max_frame_bytes));
                     let connector = McpConnector::new(transport, mcp_cfg).map_err(|err| {
                         BranchBuildError::ConnectorInit {
@@ -646,18 +683,22 @@ async fn build_default_mcp_branch(
                     mcp_cfg.redact.push(secret.expose_secret().to_owned());
 
                     // Enforce identical URL + loopback/cleartext-credentials policy as bearer tokens.
-                    let _guard = ReqwestPost::new(url, Some(secret.clone()), spec.allow_insecure)
-                        .map_err(|err| BranchBuildError::ConnectorInit {
+                    let _guard = ReqwestPost::new_with_egress_allow(
+                        url,
+                        Some(secret.clone()),
+                        spec.allow_insecure,
+                        &[],
+                    )
+                    .map_err(|err| BranchBuildError::ConnectorInit {
                         branch_id: branch_id.clone(),
                         reason: err.to_string(),
                     })?;
                     let inner =
-                        ReqwestPost::new(url, None, spec.allow_insecure).map_err(|err| {
-                            BranchBuildError::ConnectorInit {
+                        ReqwestPost::new_with_egress_allow(url, None, spec.allow_insecure, &[])
+                            .map_err(|err| BranchBuildError::ConnectorInit {
                                 branch_id: branch_id.clone(),
                                 reason: err.to_string(),
-                            }
-                        })?;
+                            })?;
                     let post = ApiKeyHttpPost {
                         inner,
                         header_name: parsed_name.as_str().to_owned(),
@@ -751,6 +792,38 @@ impl BranchFactory for DefaultBranchFactory {
                     };
                     build_default_mcp_branch(server_file, branch_index, &branch.id, spec).await
                 }
+                BranchProtocol::Vector => {
+                    let Some(spec) = branch.vector.as_ref() else {
+                        return Err(BranchBuildError::ConnectorInit {
+                            branch_id: branch.id.clone(),
+                            reason: format!("missing `branches[{branch_index}].vector` table"),
+                        });
+                    };
+                    crate::runtime_m8::build_default_vector_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Peer => {
+                    let Some(spec) = branch.peer.as_ref() else {
+                        return Err(BranchBuildError::ConnectorInit {
+                            branch_id: branch.id.clone(),
+                            reason: format!("missing `branches[{branch_index}].peer` table"),
+                        });
+                    };
+                    crate::runtime_m8::build_default_peer_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
             }
         })
     }
@@ -770,9 +843,24 @@ pub async fn wrap_connector<C: Connector>(
     let response = grpc_client
         .describe(DescribeRequest::default())
         .await
-        .map_err(|err| BranchBuildError::Describe {
-            branch_id: branch_id.clone(),
-            reason: err.message().to_owned(),
+        .map_err(|err| {
+            let gap_code = err
+                .details
+                .as_ref()
+                .and_then(|d| d.get("gap_code"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let reason = match gap_code {
+                Some(code) if !err.message().contains(code) => {
+                    format!("[{code}] {}", err.message())
+                }
+                _ => err.message().to_owned(),
+            };
+            BranchBuildError::Describe {
+                branch_id: branch_id.clone(),
+                reason,
+            }
         })?;
     let description = response
         .description
@@ -842,6 +930,7 @@ pub struct Assembled {
     branch_handles: Vec<BranchKeepAlive>,
     http3_tls: Option<Http3TlsConfig>,
     http3_dev_cert_der: Option<Vec<u8>>,
+    tcp_tls: Option<TcpTlsConfig>,
 }
 
 impl Assembled {
@@ -849,6 +938,12 @@ impl Assembled {
     #[must_use]
     pub const fn http3_tls(&self) -> Option<&Http3TlsConfig> {
         self.http3_tls.as_ref()
+    }
+
+    /// Resolved TCP TLS/mTLS configuration when TCP TLS or mandatory federation mTLS is enabled (`FED-008`, `SEC-001`).
+    #[must_use]
+    pub const fn tcp_tls(&self) -> Option<&TcpTlsConfig> {
+        self.tcp_tls.as_ref()
     }
 
     /// Ephemeral self-signed DER certificate generated only in `profile = "dev"` when explicit TLS
@@ -909,6 +1004,29 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
                 },
             ),
         },
+        BranchProtocol::Vector => (
+            Protocol::Custom,
+            Endpoint {
+                uri: branch
+                    .vector
+                    .as_ref()
+                    .map_or_else(String::new, |v| v.endpoint.clone()),
+                transport: "vector".to_owned(),
+            },
+        ),
+        BranchProtocol::Peer => (
+            Protocol::Custom,
+            Endpoint {
+                uri: branch
+                    .peer
+                    .as_ref()
+                    .map_or_else(String::new, |p| p.endpoint.clone()),
+                transport: branch.peer.as_ref().map_or_else(
+                    || "grpc".to_owned(),
+                    |p| format!("{:?}", p.transport).to_ascii_lowercase(),
+                ),
+            },
+        ),
     }
 }
 
@@ -921,6 +1039,21 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
 pub async fn assemble(
     server_file: &ServerFile,
     factory: &dyn BranchFactory,
+) -> Result<Assembled, AssembleError> {
+    assemble_with_persisted_store(server_file, factory, Arc::new(gap_ql::EmptyPersistedStore)).await
+}
+
+/// Assembles [`Assembled`] from `server_file` using `factory` and an explicit
+/// [`gap_ql::PersistedOperationStore`] (`Brief §3.2`, `GQL-061`).
+///
+/// # Errors
+///
+/// Returns [`AssembleError`] if any branch fails to build/describe, supergraph composition fails, or
+/// transport/facade validation fails.
+pub async fn assemble_with_persisted_store(
+    server_file: &ServerFile,
+    factory: &dyn BranchFactory,
+    persisted_store: Arc<dyn gap_ql::PersistedOperationStore>,
 ) -> Result<Assembled, AssembleError> {
     let cfg = server_file.config();
     let mut branch_inputs = Vec::with_capacity(cfg.branches.len());
@@ -945,22 +1078,27 @@ pub async fn assemble(
         branch_handles.push(runtime.handle);
     }
 
-    let composition = compose(&branch_inputs).map_err(|err| {
-        let code = err.code();
-        let branch = err
-            .branch_id
-            .as_ref()
-            .map_or_else(|| "<supergraph>".to_owned(), ToString::to_string);
-        AssembleError::Composition {
-            branch,
-            code,
-            message: err.error.to_string(),
-        }
-    })?;
-    let warnings = composition.warnings.clone();
+    let fed_comp =
+        compose_with_active_joins(&branch_inputs, &JoinGraph::empty()).map_err(|err| {
+            let code = err.code();
+            let branch = err
+                .branch_id
+                .as_ref()
+                .map_or_else(|| "<supergraph>".to_owned(), ToString::to_string);
+            AssembleError::Composition {
+                branch,
+                code,
+                message: err.error.to_string(),
+            }
+        })?;
+    let warnings = fed_comp.composition.warnings.clone();
 
-    let desc_by_uid: BTreeMap<BranchUid, &Arc<BranchDescriptor>> =
-        composition.branches.iter().map(|d| (d.uid, d)).collect();
+    let desc_by_uid: BTreeMap<BranchUid, &Arc<BranchDescriptor>> = fed_comp
+        .composition
+        .branches
+        .iter()
+        .map(|d| (d.uid, d))
+        .collect();
     let mut registry_builder = ConnectorRegistry::builder();
     for (uid, client) in built_clients {
         let max_in_flight = desc_by_uid
@@ -972,10 +1110,32 @@ pub async fn assemble(
     let registry = Arc::new(registry_builder.build());
 
     let base_snapshot = Snapshot::empty_for_tenant(0, cfg.gateway.default_tenant.clone());
-    let initial_snapshot = SnapshotBuilder::new(&base_snapshot, composition)
-        .builder("gap-server")
-        .build();
-    let snapshot_handle = Arc::new(SnapshotHandle::new(initial_snapshot));
+    let initial_snapshot = crate::runtime_m8::build_indexed_snapshot(
+        &base_snapshot,
+        fed_comp.composition,
+        fed_comp.joins,
+        &branch_inputs,
+        cfg,
+    );
+    let m8_bundle = crate::runtime_m8::init_m8_runtime_bundle(
+        server_file,
+        initial_snapshot,
+        Arc::clone(&registry),
+        &branch_inputs,
+        &fed_comp.pending_joins,
+    )?;
+    let snapshot_handle = m8_bundle.publisher.handle();
+    crate::runtime_m8::verify_proposed_peer_joins_at_startup_with_config(
+        Some(server_file),
+        &snapshot_handle.pin(),
+        &registry,
+        &m8_bundle.proposal_service,
+        &branch_inputs,
+        &fed_comp.pending_joins,
+        m8_bundle.tenant_salt,
+        cfg.profile,
+    )
+    .await;
 
     let draining = Arc::new(AtomicBool::new(false));
     let plan_cache = Arc::new(PlanCache::new(PlanCacheConfig::default()));
@@ -1014,14 +1174,32 @@ pub async fn assemble(
     transport_config.default_tenant = cfg.gateway.default_tenant.clone();
     transport_config.operation_mode = cfg.gateway.operation_mode;
 
-    let engine_state = Arc::new(AppState::try_new(
+    let attach_m8 = |mut state: AppState| -> AppState {
+        if let Some(ref ps) = m8_bundle.policy_store {
+            state = state.with_policy_store(Arc::clone(ps));
+        }
+        if let Some(ref dl) = m8_bundle.decision_logger {
+            state = state.with_decision_logger(Arc::clone(dl));
+        }
+        state
+            .with_persisted_store(Arc::clone(&persisted_store))
+            .with_session_risk(Arc::clone(&m8_bundle.session_risk))
+            .with_pipeline_deps(m8_bundle.pipeline_deps.clone())
+            .with_receipt_config(m8_bundle.receipt_config.clone())
+            .with_audit_sequencer(Arc::clone(&m8_bundle.audit_sequencer))
+            .with_builtin_dispatcher(Arc::clone(&m8_bundle.builtin_dispatcher)
+                as Arc<dyn gap_transport::BuiltinDispatcherHook>)
+    };
+
+    let engine_state = Arc::new(attach_m8(AppState::try_new(
         Arc::clone(&snapshot_handle),
         Arc::clone(&registry),
         Arc::clone(&plan_cache),
         transport_config.clone(),
         Arc::clone(&metrics),
-    )?);
+    )?));
     let engine = TransportEngine::new(engine_state);
+    let _ = m8_bundle.engine_slot.set(Arc::new(engine.clone()));
 
     let visibility: Arc<dyn Visibility> = match cfg.profile {
         Profile::Prod => Arc::new(HideT2),
@@ -1040,6 +1218,7 @@ pub async fn assemble(
     let facade = McpFacade::builder(Arc::new(engine.clone()))
         .visibility(visibility)
         .config(facade_cfg)
+        .tasks(Arc::clone(&m8_bundle.builtin_dispatcher) as Arc<dyn gap_mcp::inbound::TaskBackend>)
         .build()?;
 
     let s1_cfg = S1WiringConfig::from_server_file(server_file)?;
@@ -1061,25 +1240,44 @@ pub async fn assemble(
         .with_discovery(discovery.as_discovery_service());
 
     let app_state = Arc::new(
-        AppState::try_new(
+        attach_m8(AppState::try_new(
             Arc::clone(&snapshot_handle),
             registry,
             plan_cache,
             transport_config,
             metrics,
-        )?
+        )?)
+        .with_peer_inbound(Arc::clone(&m8_bundle.peer_inbound))
         .with_http_module(Arc::new(facade.clone()))
         .with_http_module(Arc::new(agui_facade)),
     );
+    branch_handles.push(m8_bundle.drift_handle);
+    branch_handles.push(Box::new(m8_bundle.publisher));
+
+    let fed_client_ca_pem = if cfg.federation.inbound_enabled
+        && let Some(ref ca_ref) = cfg.federation.mtls.ca_cert_secret
+    {
+        Some(
+            server_file
+                .resolve_secret(ca_ref, "federation.mtls.ca_cert_secret")?
+                .expose_secret()
+                .as_bytes()
+                .to_vec(),
+        )
+    } else {
+        None
+    };
 
     let (http3_tls, http3_dev_cert_der) = if let (Some(cert_ref), Some(key_ref)) =
         (&cfg.server.tls_cert_secret, &cfg.server.tls_key_secret)
     {
         let cert_sec = server_file.resolve_secret(cert_ref, "server.tls_cert_secret")?;
         let key_sec = server_file.resolve_secret(key_ref, "server.tls_key_secret")?;
-        let tls = Http3TlsConfig::from_pem(
+        let tls = Http3TlsConfig::from_pem_with_client_ca(
             cert_sec.expose_secret().as_bytes(),
             key_sec.expose_secret().as_bytes(),
+            fed_client_ca_pem.as_deref(),
+            cfg.federation.mtls.require_client_cert,
         )
         .map_err(|err| AssembleError::Http3Tls(err.to_string()))?;
         (Some(tls), None)
@@ -1088,10 +1286,11 @@ pub async fn assemble(
             tracing::warn!(
                 "`server.http3_listen` configured without TLS secrets in `dev` profile; generating ephemeral self-signed TLS 1.3 certificate"
             );
-            let (tls, cert_der) = Http3TlsConfig::self_signed_for_dev(&[
-                "localhost".to_owned(),
-                "127.0.0.1".to_owned(),
-            ])
+            let (tls, cert_der) = Http3TlsConfig::self_signed_for_dev_with_client_ca(
+                &["localhost".to_owned(), "127.0.0.1".to_owned()],
+                fed_client_ca_pem.as_deref(),
+                cfg.federation.mtls.require_client_cert,
+            )
             .map_err(|err| AssembleError::Http3Tls(err.to_string()))?;
             (Some(tls), Some(cert_der))
         } else {
@@ -1102,6 +1301,46 @@ pub async fn assemble(
         }
     } else {
         (None, None)
+    };
+
+    let has_server_pem =
+        cfg.server.tls_cert_secret.is_some() && cfg.server.tls_key_secret.is_some();
+    let has_fed_pem =
+        cfg.federation.mtls.cert_secret.is_some() && cfg.federation.mtls.key_secret.is_some();
+    let want_tcp_tls = (cfg.federation.inbound_enabled
+        && cfg.federation.mtls.require_client_cert
+        && (has_server_pem || has_fed_pem))
+        || (has_server_pem && cfg.server.http3_listen.is_none());
+    let tcp_tls = if want_tcp_tls {
+        let (cert_ref, cert_field, key_ref, key_field) =
+            match (&cfg.server.tls_cert_secret, &cfg.server.tls_key_secret) {
+                (Some(c), Some(k)) => (c, "server.tls_cert_secret", k, "server.tls_key_secret"),
+                _ => match (
+                    &cfg.federation.mtls.cert_secret,
+                    &cfg.federation.mtls.key_secret,
+                ) {
+                    (Some(c), Some(k)) => (
+                        c,
+                        "federation.mtls.cert_secret",
+                        k,
+                        "federation.mtls.key_secret",
+                    ),
+                    _ => unreachable!("checked above"),
+                },
+            };
+        let cert_sec = server_file.resolve_secret(cert_ref, cert_field)?;
+        let key_sec = server_file.resolve_secret(key_ref, key_field)?;
+        Some(
+            TcpTlsConfig::from_pem(
+                cert_sec.expose_secret().as_bytes(),
+                key_sec.expose_secret().as_bytes(),
+                fed_client_ca_pem.as_deref(),
+                cfg.federation.mtls.require_client_cert,
+            )
+            .map_err(|err| AssembleError::Http3Tls(err.to_string()))?,
+        )
+    } else {
+        None
     };
 
     Ok(Assembled {
@@ -1116,6 +1355,7 @@ pub async fn assemble(
         branch_handles,
         http3_tls,
         http3_dev_cert_der,
+        tcp_tls,
     })
 }
 

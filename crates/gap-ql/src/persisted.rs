@@ -301,6 +301,10 @@ fn selections_contain_task_submission(selections: &[Selection], inside_gap_ns: b
     false
 }
 
+pub(crate) fn ast_contains_mutation_or_task_submission_pub(ast_doc: &ast::Document) -> bool {
+    ast_contains_mutation_or_task_submission(ast_doc)
+}
+
 fn ast_contains_mutation_or_task_submission(ast_doc: &ast::Document) -> bool {
     for def in &ast_doc.definitions {
         match def {
@@ -352,7 +356,10 @@ pub fn enforce_operation_mode(
             }
         }
         OperationMode::Hybrid => {
-            if is_registered || !ast_contains_mutation_or_task_submission(ast_doc) {
+            if is_registered
+                || !ast_contains_mutation_or_task_submission(ast_doc)
+                || crate::pipeline::check_hybrid_pipeline_operation_mode(ast_doc)?
+            {
                 Ok(())
             } else {
                 Err(GapError::new(

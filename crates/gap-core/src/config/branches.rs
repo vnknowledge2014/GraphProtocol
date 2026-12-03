@@ -22,6 +22,10 @@ pub enum BranchProtocol {
     Openapi,
     /// A Model Context Protocol server (`gap-mcp` outbound).
     Mcp,
+    /// An external vector store (`gap-ngc-vector`, `VEC-001`).
+    Vector,
+    /// A federated peer GAP node (`gap-ngc-peer`, `FED-002`).
+    Peer,
 }
 
 /// How a branch authenticates to its upstream.
@@ -109,15 +113,113 @@ pub struct McpBranchSpec {
     pub auth: BranchAuthSpec,
 }
 
+/// Supported external vector store backend implementations (`VEC-002`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum VectorBackendKind {
+    /// Qdrant vector database (gRPC / HTTP).
+    Qdrant,
+    /// PostgreSQL `pgvector` extension.
+    Pgvector,
+    /// Chroma HTTP vector store.
+    Chroma,
+}
+
+/// `[branches.vector]`: an external vector store branch (`VEC-001`..`VEC-012`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VectorBranchSpec {
+    /// Vector backend implementation (`qdrant`, `pgvector`, or `chroma`).
+    pub backend: VectorBackendKind,
+    /// Backend endpoint URL or DSN without inline credentials (`INV-15`).
+    pub endpoint: String,
+    /// Permit cleartext `http://` to a non-loopback host.
+    #[serde(default)]
+    pub allow_insecure: bool,
+    /// Explicit outbound egress allow-list (`VEC-010`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress_allow: Vec<String>,
+    /// Connector-enforced concurrent in-flight RPC cap (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_in_flight: Option<u32>,
+    /// Largest search page the connector advertises (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_page_size: Option<u32>,
+    /// Maximum `foreach` batch size (`>= 1`, `VEC-007`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_batch_size: Option<u32>,
+    /// Upstream authentication (`SecretRef` only, `INV-15`).
+    #[serde(default)]
+    pub auth: BranchAuthSpec,
+    /// Optional TLS CA certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Optional client TLS certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional client TLS private key secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
+}
+
+/// Wire transport for an outbound federated GAP peer node (`FED-002`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PeerTransportKind {
+    /// Native `gap.ngc.v1.Connector` over mTLS gRPC (`NGC-001`).
+    #[default]
+    Grpc,
+    /// HTTP/2 `POST /ngc` fallback transport (`FED-002`).
+    Http,
+}
+
+/// `[branches.peer]`: an outbound federated peer GAP node (`FED-001`..`FED-012`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PeerBranchSpec {
+    /// Transport protocol (`grpc` or `http`).
+    #[serde(default)]
+    pub transport: PeerTransportKind,
+    /// Peer endpoint (`http://` or `https://`, without inline credentials).
+    pub endpoint: String,
+    /// Permit cleartext `http://` to a non-loopback host.
+    #[serde(default)]
+    pub allow_insecure: bool,
+    /// Obtain scoped RFC 8693 exchanged token instead of service-only identity (`FED-008`).
+    #[serde(default)]
+    pub needs_end_user_delegation: bool,
+    /// RFC 8707 audience/resource indicator for token exchange (`FED-008`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_indicator: Option<String>,
+    /// Connector-enforced concurrent in-flight RPC cap (`>= 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_in_flight: Option<u32>,
+    /// Maximum `foreach` batch size (`>= 1`, `FED-007`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_batch_size: Option<u32>,
+    /// Optional mTLS CA certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Optional mTLS client certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional mTLS client private key secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
+    /// Pinned SPIFFE workload identity expected on the peer's mTLS certificate (`FED-008`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_spiffe_id: Option<String>,
+}
+
 /// One `[[branches]]` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchSpec {
     /// Unique branch slug.
     pub id: BranchId,
-    /// Wire protocol; selects which of `openapi` / `mcp` must be present.
+    /// Wire protocol; selects which of `openapi` / `mcp` / `vector` / `peer` must be present.
     pub protocol: BranchProtocol,
-    /// Trust tier (`ADR-013`); `T1` when absent.
+    /// Trust tier (`ADR-013`); `T2` for `peer` (`FED-005`) and `T1` otherwise when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust: Option<TrustTier>,
     /// Explicit stable branch UUIDv7; derived from `id` when absent.
@@ -129,13 +231,22 @@ pub struct BranchSpec {
     /// MCP settings (`protocol = "mcp"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<McpBranchSpec>,
+    /// Vector store settings (`protocol = "vector"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector: Option<VectorBranchSpec>,
+    /// Federated GAP peer settings (`protocol = "peer"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<PeerBranchSpec>,
 }
 
 impl BranchSpec {
-    /// Effective trust tier (`T1` unless configured).
+    /// Effective trust tier (`T2` by default for `peer` per `FED-005`, `T1` otherwise when unset).
     #[must_use]
     pub fn trust_tier(&self) -> TrustTier {
-        self.trust.unwrap_or(TrustTier::T1)
+        self.trust.unwrap_or(match self.protocol {
+            BranchProtocol::Peer => TrustTier::T2,
+            BranchProtocol::Openapi | BranchProtocol::Mcp | BranchProtocol::Vector => TrustTier::T1,
+        })
     }
 }
 
@@ -166,10 +277,27 @@ fn is_hex64(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_http_url(text: &str) -> bool {
+pub(super) fn is_http_url(text: &str) -> bool {
     let rest = text
         .strip_prefix("http://")
         .or_else(|| text.strip_prefix("https://"));
+    rest.is_some_and(|r| {
+        !r.is_empty() && !r.starts_with('/') && !r.chars().any(char::is_whitespace)
+    })
+}
+
+pub(super) fn has_embedded_userinfo(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    authority.contains('@')
+}
+
+fn is_postgres_url(text: &str) -> bool {
+    let rest = text
+        .strip_prefix("postgres://")
+        .or_else(|| text.strip_prefix("postgresql://"));
     rest.is_some_and(|r| {
         !r.is_empty() && !r.starts_with('/') && !r.chars().any(char::is_whitespace)
     })
@@ -285,6 +413,90 @@ fn check_mcp(path: &str, spec: &McpBranchSpec) -> Result<(), ConfigError> {
     }
 }
 
+fn check_vector(path: &str, spec: &VectorBranchSpec) -> Result<(), ConfigError> {
+    let endpoint_ok = match spec.backend {
+        VectorBackendKind::Qdrant | VectorBackendKind::Chroma => is_http_url(&spec.endpoint),
+        VectorBackendKind::Pgvector => {
+            is_postgres_url(&spec.endpoint) || is_http_url(&spec.endpoint)
+        }
+    };
+    if !endpoint_ok || has_embedded_userinfo(&spec.endpoint) {
+        return Err(invalid(
+            format!("{path}.endpoint"),
+            "must be a valid vector backend URL without embedded credentials (INV-15)",
+        ));
+    }
+    for (field, value) in [
+        ("max_in_flight", spec.max_in_flight),
+        ("max_page_size", spec.max_page_size),
+        ("max_batch_size", spec.max_batch_size),
+    ] {
+        if value == Some(0) {
+            return Err(invalid(format!("{path}.{field}"), "must be at least 1"));
+        }
+    }
+    if spec.tls_cert_secret.is_some() != spec.tls_key_secret.is_some() {
+        return Err(invalid(
+            format!("{path}.tls_cert_secret"),
+            "tls_cert_secret and tls_key_secret must either both be set or both omitted (INV-15)",
+        ));
+    }
+    if spec
+        .egress_allow
+        .iter()
+        .any(|h| h.trim().is_empty() || h.chars().any(char::is_whitespace))
+    {
+        return Err(invalid(
+            format!("{path}.egress_allow"),
+            "egress_allow entries must be non-empty host[:port] values without whitespace",
+        ));
+    }
+    check_auth(path, &spec.auth)
+}
+
+fn check_peer(path: &str, spec: &PeerBranchSpec) -> Result<(), ConfigError> {
+    if !is_http_url(&spec.endpoint) || has_embedded_userinfo(&spec.endpoint) {
+        return Err(invalid(
+            format!("{path}.endpoint"),
+            "must be an http:// or https:// URL without embedded credentials (INV-15)",
+        ));
+    }
+    for (field, value) in [
+        ("max_in_flight", spec.max_in_flight),
+        ("max_batch_size", spec.max_batch_size),
+    ] {
+        if value == Some(0) {
+            return Err(invalid(format!("{path}.{field}"), "must be at least 1"));
+        }
+    }
+    if spec.needs_end_user_delegation
+        && spec
+            .resource_indicator
+            .as_deref()
+            .is_none_or(|r| r.trim().is_empty())
+    {
+        return Err(invalid(
+            format!("{path}.resource_indicator"),
+            "needs_end_user_delegation = true requires a non-empty RFC 8707 resource_indicator",
+        ));
+    }
+    if spec.tls_cert_secret.is_some() != spec.tls_key_secret.is_some() {
+        return Err(invalid(
+            format!("{path}.tls_cert_secret"),
+            "tls_cert_secret and tls_key_secret must either both be set or both omitted (INV-15)",
+        ));
+    }
+    if let Some(spiffe) = &spec.pinned_spiffe_id
+        && (spiffe.trim().is_empty() || spiffe.chars().any(char::is_whitespace))
+    {
+        return Err(invalid(
+            format!("{path}.pinned_spiffe_id"),
+            "pinned_spiffe_id must be a non-empty URI without whitespace",
+        ));
+    }
+    Ok(())
+}
+
 /// Validates the branch inventory and the API keys (cross-entry and per-entry rules).
 ///
 /// # Errors
@@ -307,34 +519,86 @@ pub fn validate_branches_and_keys(
         {
             return Err(invalid(format!("{path}.uid"), "duplicate branch uid"));
         }
-        match (branch.protocol, &branch.openapi, &branch.mcp) {
-            (BranchProtocol::Openapi, Some(spec), None) => {
+        let (expected_table, check_forbidden) = match branch.protocol {
+            BranchProtocol::Openapi => (
+                "openapi",
+                [
+                    ("mcp", branch.mcp.is_some()),
+                    ("vector", branch.vector.is_some()),
+                    ("peer", branch.peer.is_some()),
+                ],
+            ),
+            BranchProtocol::Mcp => (
+                "mcp",
+                [
+                    ("openapi", branch.openapi.is_some()),
+                    ("vector", branch.vector.is_some()),
+                    ("peer", branch.peer.is_some()),
+                ],
+            ),
+            BranchProtocol::Vector => (
+                "vector",
+                [
+                    ("openapi", branch.openapi.is_some()),
+                    ("mcp", branch.mcp.is_some()),
+                    ("peer", branch.peer.is_some()),
+                ],
+            ),
+            BranchProtocol::Peer => (
+                "peer",
+                [
+                    ("openapi", branch.openapi.is_some()),
+                    ("mcp", branch.mcp.is_some()),
+                    ("vector", branch.vector.is_some()),
+                ],
+            ),
+        };
+        for (other, present) in check_forbidden {
+            if present {
+                return Err(invalid(
+                    format!("{path}.{other}"),
+                    format!(
+                        "protocol = \"{expected_table}\" must not carry a [branches.{other}] table"
+                    ),
+                ));
+            }
+        }
+        match branch.protocol {
+            BranchProtocol::Openapi => {
+                let Some(spec) = branch.openapi.as_ref() else {
+                    return Err(invalid(
+                        format!("{path}.openapi"),
+                        "protocol = \"openapi\" needs a [branches.openapi] table",
+                    ));
+                };
                 check_openapi(&format!("{path}.openapi"), spec)?;
             }
-            (BranchProtocol::Mcp, None, Some(spec)) => check_mcp(&format!("{path}.mcp"), spec)?,
-            (BranchProtocol::Openapi, None, _) => {
-                return Err(invalid(
-                    format!("{path}.openapi"),
-                    "protocol = \"openapi\" needs a [branches.openapi] table",
-                ));
+            BranchProtocol::Mcp => {
+                let Some(spec) = branch.mcp.as_ref() else {
+                    return Err(invalid(
+                        format!("{path}.mcp"),
+                        "protocol = \"mcp\" needs a [branches.mcp] table",
+                    ));
+                };
+                check_mcp(&format!("{path}.mcp"), spec)?;
             }
-            (BranchProtocol::Mcp, _, None) => {
-                return Err(invalid(
-                    format!("{path}.mcp"),
-                    "protocol = \"mcp\" needs a [branches.mcp] table",
-                ));
+            BranchProtocol::Vector => {
+                let Some(spec) = branch.vector.as_ref() else {
+                    return Err(invalid(
+                        format!("{path}.vector"),
+                        "protocol = \"vector\" needs a [branches.vector] table",
+                    ));
+                };
+                check_vector(&format!("{path}.vector"), spec)?;
             }
-            (BranchProtocol::Openapi, Some(_), Some(_)) => {
-                return Err(invalid(
-                    format!("{path}.mcp"),
-                    "protocol = \"openapi\" must not carry a [branches.mcp] table",
-                ));
-            }
-            (BranchProtocol::Mcp, Some(_), Some(_)) => {
-                return Err(invalid(
-                    format!("{path}.openapi"),
-                    "protocol = \"mcp\" must not carry a [branches.openapi] table",
-                ));
+            BranchProtocol::Peer => {
+                let Some(spec) = branch.peer.as_ref() else {
+                    return Err(invalid(
+                        format!("{path}.peer"),
+                        "protocol = \"peer\" needs a [branches.peer] table",
+                    ));
+                };
+                check_peer(&format!("{path}.peer"), spec)?;
             }
         }
     }
@@ -342,16 +606,21 @@ pub fn validate_branches_and_keys(
     let mut key_ids = BTreeSet::new();
     for (i, key) in api_keys.iter().enumerate() {
         let path = format!("api_keys[{i}]");
-        let id_ok = !key.id.is_empty()
-            && key.id.len() <= 64
-            && key
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+        let is_spiffe_uri = key.id.starts_with("spiffe://")
+            && key.id.len() > "spiffe://".len()
+            && key.id.len() <= 256
+            && !key.id.chars().any(char::is_whitespace);
+        let id_ok = is_spiffe_uri
+            || (!key.id.is_empty()
+                && key.id.len() <= 64
+                && key
+                    .id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')));
         if !id_ok {
             return Err(invalid(
                 format!("{path}.id"),
-                "must be 1..=64 characters of [A-Za-z0-9_.-]",
+                "must be 1..=64 characters of [A-Za-z0-9_.-] or a valid spiffe:// URI",
             ));
         }
         if !key_ids.insert(key.id.as_str()) {
@@ -572,5 +841,76 @@ scopes = ["read"]
         ] {
             assert!(matches!(parse(text), Err(ConfigError::Parse(_))), "{text}");
         }
+    }
+
+    // spec: OPS-001, VEC-001, FED-002, FED-005, INV-15
+    #[test]
+    fn m8_vector_and_peer_branch_protocols_validate_and_redact_secrets() {
+        let toml_text = r#"
+profile = "dev"
+
+[[branches]]
+id = "vec-docs"
+protocol = "vector"
+[branches.vector]
+backend = "qdrant"
+endpoint = "https://qdrant.internal:6334"
+egress_allow = ["qdrant.internal:6334"]
+max_in_flight = 8
+max_page_size = 50
+max_batch_size = 64
+[branches.vector.auth]
+kind = "bearer"
+secret = "env://QDRANT_KEY"
+
+[[branches]]
+id = "peer-eu"
+protocol = "peer"
+[branches.peer]
+transport = "grpc"
+endpoint = "https://peer-eu.internal:8443"
+needs_end_user_delegation = true
+resource_indicator = "https://peer-eu.internal"
+max_in_flight = 16
+max_batch_size = 128
+pinned_spiffe_id = "spiffe://prod.gap/ns/eu"
+"#;
+        let cfg = parse(toml_text).expect("valid vector & peer branches");
+        assert_eq!(cfg.branches.len(), 2);
+        assert_eq!(cfg.branches[0].protocol, BranchProtocol::Vector);
+        assert_eq!(cfg.branches[0].trust_tier(), TrustTier::T1);
+        assert_eq!(cfg.branches[1].protocol, BranchProtocol::Peer);
+        assert_eq!(cfg.branches[1].trust_tier(), TrustTier::T2);
+        let serialized = toml::to_string(&cfg).expect("serializes");
+        assert_eq!(parse(&serialized).expect("re-parses"), cfg);
+
+        assert_eq!(
+            path_of(parse("[[branches]]\nid = \"vv\"\nprotocol = \"vector\"\n")),
+            "branches[0].vector"
+        );
+        assert_eq!(
+            path_of(parse("[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n")),
+            "branches[0].peer"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"vv\"\nprotocol = \"vector\"\n[branches.vector]\nbackend = \"chroma\"\nendpoint = \"http://127.0.0.1:8000\"\nmax_batch_size = 0\n"
+            )),
+            "branches[0].vector.max_batch_size"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\nneeds_end_user_delegation = true\n"
+            )),
+            "branches[0].peer.resource_indicator"
+        );
+
+        let canary = "pg-pass-CANARY-987654";
+        let dsn_err = parse(&format!(
+            "[[branches]]\nid = \"pg\"\nprotocol = \"vector\"\n[branches.vector]\nbackend = \"pgvector\"\nendpoint = \"postgres://app:{canary}@db.internal:5432/vec\"\n"
+        ))
+        .expect_err("embedded userinfo in vector endpoint must fail")
+        .to_string();
+        assert!(!dsn_err.contains(canary), "{dsn_err}");
     }
 }

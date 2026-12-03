@@ -261,6 +261,12 @@ pub struct BranchDescriptor {
     pub operations: Vec<Arc<OperationDescriptor>>,
     /// Administrative/drift lifecycle state.
     pub status: BranchStatus,
+    /// Advertised connector node categories (`VEC-003`, `GQL-031`).
+    pub node_categories: Vec<String>,
+    /// Advertised connector edge predicates (`GQL-031`).
+    pub edge_predicates: Vec<String>,
+    /// Whether the peer branch supports `gap.peer.subgraph_query` selection coalescing (`FED-012`).
+    pub subgraph_query: bool,
 }
 
 /// Group of interchangeable replica operations across branches (`ADR-006`, `spec/01-architecture.md` §4).
@@ -614,6 +620,9 @@ mod tests {
             synopsis: "Billing invoices and ledger".to_owned(),
             operations: vec![op],
             status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         })
     }
 

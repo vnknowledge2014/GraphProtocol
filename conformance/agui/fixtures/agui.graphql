@@ -1,0 +1,8 @@
+type Customer {
+  id: ID!
+  name: String!
+}
+
+type Query {
+  customer(id: Int!): Customer
+}

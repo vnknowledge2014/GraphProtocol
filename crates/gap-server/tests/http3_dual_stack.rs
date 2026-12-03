@@ -149,6 +149,13 @@ impl BranchFactory for FakeBranchFactory {
                     runtime.handle = Box::new((runtime.handle, fake_mcp));
                     Ok(runtime)
                 }
+                BranchProtocol::Vector | BranchProtocol::Peer => {
+                    Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason: "vector and peer branches are not supported by FakeBranchFactory"
+                            .to_owned(),
+                    })
+                }
             }
         })
     }

@@ -39,6 +39,7 @@
 
 pub mod assemble;
 pub mod run;
+pub mod runtime_m8;
 pub mod wiring_s1;
 
 pub use assemble::{

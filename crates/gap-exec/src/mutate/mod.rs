@@ -8,12 +8,13 @@ pub mod pipeline;
 mod tests;
 
 pub use approval::{
-    ApprovalDecisionOutcome, ApprovalGate, ApprovalReplayGuard, PendingApproval,
-    canonical_args_hash, deterministic_approval_summary, sign_approval_proof,
-    verify_approval_proof,
+    ApprovalDecisionOutcome, ApprovalGate, ApprovalRejectionPrep, ApprovalReplayGuard,
+    BoundStepApprovalGrant, PendingApproval, PendingBoundStep, bound_idempotency_key,
+    canonical_args_hash, deterministic_approval_summary, is_sensitive_arg_key,
+    redact_sensitive_json, sign_approval_proof, verify_approval_proof,
 };
 pub use pipeline::{
-    IDEMPOTENCY_POLL_INTERVAL_MS, MutationExecutionRequest, MutationExecutionResult,
-    MutationPipeline, MutationPipelineConfig, MutationTarget, SdkMutationTarget,
-    json_to_prost_struct, prost_struct_to_json,
+    DEFAULT_MUTATION_COST_UNITS, IDEMPOTENCY_POLL_INTERVAL_MS, MutationExecutionRequest,
+    MutationExecutionResult, MutationPipeline, MutationPipelineConfig, MutationTarget,
+    SdkMutationTarget, json_to_prost_struct, prost_struct_to_json,
 };

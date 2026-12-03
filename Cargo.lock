@@ -918,6 +918,7 @@ dependencies = [
 name = "gap-agui"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
  "bytes",
  "gap-core",
  "gap-ql",
@@ -979,16 +980,21 @@ dependencies = [
  "bytes",
  "clap",
  "futures-util",
+ "gap-agui",
  "gap-core",
  "gap-exec",
  "gap-mcp",
  "gap-ngc-openapi",
+ "gap-ngc-peer",
  "gap-ngc-sdk",
  "gap-ngc-sql",
+ "gap-ngc-vector",
  "gap-plan",
  "gap-proto",
  "gap-ql",
+ "gap-sec",
  "gap-snapshot",
+ "gap-store",
  "gap-testkit",
  "gap-transport",
  "http-body-util",
@@ -1002,10 +1008,12 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "toml",
  "tonic",
  "tower",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -1034,6 +1042,7 @@ name = "gap-exec"
 version = "0.1.0"
 dependencies = [
  "apollo-compiler",
+ "criterion",
  "futures-util",
  "gap-balance",
  "gap-core",
@@ -1225,6 +1234,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gap-ngc-peer"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "futures-util",
+ "gap-core",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "gap-ngc-sdk"
 version = "0.1.0"
 dependencies = [
@@ -1233,6 +1259,7 @@ dependencies = [
  "futures-util",
  "gap-core",
  "gap-proto",
+ "gap-sec",
  "http",
  "http-body-util",
  "hyper-util",
@@ -1264,6 +1291,23 @@ dependencies = [
  "gap-sec",
  "prost-types",
  "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "gap-ngc-vector"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "futures-util",
+ "gap-core",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1338,6 +1382,7 @@ dependencies = [
 name = "gap-sec"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "gap-core",
 ]
 
@@ -1345,9 +1390,11 @@ dependencies = [
 name = "gap-server"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
  "axum",
  "blake3",
  "bytes",
+ "futures-util",
  "gap-a2a",
  "gap-agui",
  "gap-balance",
@@ -1362,8 +1409,10 @@ dependencies = [
  "gap-ngc-graphql",
  "gap-ngc-grpc",
  "gap-ngc-openapi",
+ "gap-ngc-peer",
  "gap-ngc-sdk",
  "gap-ngc-sql",
+ "gap-ngc-vector",
  "gap-plan",
  "gap-proto",
  "gap-ql",
@@ -1376,6 +1425,7 @@ dependencies = [
  "http",
  "hyper-util",
  "proptest",
+ "prost-types",
  "schemars",
  "serde",
  "serde_json",
@@ -1384,6 +1434,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "tonic",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -1448,6 +1499,7 @@ dependencies = [
 name = "gap-transport"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
  "axum",
  "blake3",
  "bytes",
@@ -1468,6 +1520,7 @@ dependencies = [
  "http-body-util",
  "hyper-util",
  "proptest",
+ "prost-types",
  "quinn",
  "rcgen",
  "rustls",
@@ -1486,17 +1539,21 @@ dependencies = [
 name = "gapbench"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "blake3",
  "futures-util",
  "gap-core",
  "gap-exec",
  "gap-index",
  "gap-mcp",
+ "gap-ngc-peer",
  "gap-ngc-sdk",
+ "gap-ngc-vector",
  "gap-plan",
  "gap-proto",
  "gap-ql",
  "gap-route",
+ "gap-sec",
  "gap-snapshot",
  "gap-store",
  "gap-transport",

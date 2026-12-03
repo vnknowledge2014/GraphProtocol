@@ -1,11 +1,12 @@
 //! Step-graph validation, topological wave scheduling, and peer hop/loop checks (`RUN-082`, `RUN-083`, `INV-20`).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use gap_core::context::RequestContext;
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_ql::SafeJsonPointer;
 
-use super::types::{TaskStepSpec, TaskStrategy};
+use super::types::{TaskStepKind, TaskStepSpec, TaskStrategy};
 
 /// Validates task step dependencies for `strategy` and returns execution waves of step indices.
 ///
@@ -58,9 +59,26 @@ pub fn validate_submission_steps(
                 ));
             }
         }
+        if let TaskStepKind::PersistedOperationId {
+            ref persisted_operation_id,
+            ..
+        } = step.kind
+            && (persisted_operation_id.len() != 64
+                || !persisted_operation_id
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+        {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "task step `{}` persistedOperationId must be 64 lowercase hex characters",
+                    step.id
+                ),
+            ));
+        }
     }
 
-    match strategy {
+    let waves = match strategy {
         TaskStrategy::Single => {
             if steps.len() != 1 {
                 return Err(GapError::new(
@@ -77,7 +95,7 @@ pub fn validate_submission_steps(
                     "SINGLE task step cannot declare dependsOn edges",
                 ));
             }
-            Ok(vec![vec![0]])
+            vec![vec![0]]
         }
         TaskStrategy::Parallel => {
             for step in steps {
@@ -91,7 +109,7 @@ pub fn validate_submission_steps(
                     ));
                 }
             }
-            Ok(vec![(0..steps.len()).collect()])
+            vec![(0..steps.len()).collect()]
         }
         TaskStrategy::Sequential => {
             for (idx, step) in steps.iter().enumerate() {
@@ -111,10 +129,64 @@ pub fn validate_submission_steps(
                     ));
                 }
             }
-            Ok((0..steps.len()).map(|i| vec![i]).collect())
+            (0..steps.len()).map(|i| vec![i]).collect()
         }
-        TaskStrategy::Dag => topological_waves(steps, &id_to_idx),
+        TaskStrategy::Dag => topological_waves(steps, &id_to_idx)?,
+    };
+
+    // Validate TaskBindingSpec pointers and ancestor order (`FLOW-001`, `FLOW-003`).
+    let mut wave_of = vec![0usize; steps.len()];
+    for (w_idx, wave) in waves.iter().enumerate() {
+        for &s_idx in wave {
+            wave_of[s_idx] = w_idx;
+        }
     }
+    for (idx, step) in steps.iter().enumerate() {
+        if step.bindings.is_empty() {
+            continue;
+        }
+        let mut ancestors = BTreeSet::new();
+        if strategy == TaskStrategy::Sequential {
+            for prev in &steps[..idx] {
+                ancestors.insert(prev.id.as_str());
+            }
+        } else {
+            let mut stack: Vec<&str> = step.depends_on.iter().map(String::as_str).collect();
+            while let Some(dep_id) = stack.pop() {
+                if ancestors.insert(dep_id)
+                    && let Some(&dep_idx) = id_to_idx.get(dep_id)
+                {
+                    for next_dep in &steps[dep_idx].depends_on {
+                        stack.push(next_dep.as_str());
+                    }
+                }
+            }
+        }
+        for binding in &step.bindings {
+            SafeJsonPointer::parse(&binding.path)?;
+            let Some(&from_idx) = id_to_idx.get(binding.from_step.as_str()) else {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "task step `{}` binding references unknown step `{}`",
+                        step.id, binding.from_step
+                    ),
+                ));
+            };
+            if wave_of[from_idx] >= wave_of[idx] || !ancestors.contains(binding.from_step.as_str())
+            {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "task step `{}` binding `fromStep` `{}` must be an upstream ancestor",
+                        step.id, binding.from_step
+                    ),
+                ));
+            }
+        }
+    }
+
+    Ok(waves)
 }
 
 fn topological_waves(

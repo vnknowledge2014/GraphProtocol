@@ -1,0 +1,26 @@
+{
+  "name": "readonly agent is denied vector upsertPoints mutation",
+  "class": ["Vector", "Secure"],
+  "spec": ["VEC-008", "SEC-021"],
+  "schema": "fixtures/vector.graphql",
+  "principal": "agent-readonly",
+  "request": {
+    "query": "mutation ($u: vector_VectorUpsertInput!) { upsertPoints(input: $u) { upserted } }",
+    "variables": {
+      "u": {
+        "space": "docs",
+        "points": [{ "id": "p1", "vector": [1.0, 0.0] }]
+      }
+    }
+  },
+  "expect": {
+    "status": 403,
+    "errors": [
+      {
+        "extensions": {
+          "code": "GAP_FORBIDDEN"
+        }
+      }
+    ]
+  }
+}

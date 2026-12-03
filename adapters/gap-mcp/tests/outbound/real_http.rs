@@ -41,7 +41,13 @@ async fn outbound_reqwest_client_does_not_follow_redirects_and_reports_the_statu
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    let client = ReqwestPost::new(&format!("http://{addr}/mcp"), None, false).expect("client");
+    let client = ReqwestPost::new_with_egress_allow(
+        &format!("http://{addr}/mcp"),
+        None,
+        true,
+        &["127.0.0.1".to_owned()],
+    )
+    .expect("client");
     let reply = client
         .post(HttpRequest {
             headers: vec![("content-type".to_owned(), "application/json".to_owned())],

@@ -13,6 +13,7 @@ pub use dag::{advance_delegated_hop, validate_submission_steps};
 pub use engine::{
     DelegateStartResult, DelegatedStepClient, GapqlStepRunner, NoopDelegatedStepClient,
     NoopGapqlStepRunner, TaskEngine, TaskEngineConfig, TaskFuture, TaskListFilter,
+    TaskStepApprovalRequest, TaskStepExecutionOutcome, collect_task_step_ancestors,
 };
 pub use events::{
     TASK_EVENT_STREAM_BUFFER, TaskEventHub, TaskEventStream, parse_sse_last_event_id,
@@ -23,7 +24,8 @@ pub use gap_store::tasks::{
     SqliteTaskStore, StoredArtifact, TaskEventRecord, TaskRecord, TaskStatus, TaskStore,
 };
 pub use types::{
-    PendingApprovalView, SubmitTaskInput, TaskArtifactView, TaskConnectionView, TaskErrorView,
-    TaskEventPayload, TaskEventView, TaskStatePayload, TaskStepKind, TaskStepSnapshot,
-    TaskStepSpec, TaskStrategy, TaskView,
+    PendingApprovalView, SubmitTaskInput, TaskApprovalRecord, TaskArtifactView, TaskBindingSpec,
+    TaskConnectionView, TaskErrorView, TaskEventPayload, TaskEventView, TaskStatePayload,
+    TaskStepBranchBindingRecord, TaskStepKind, TaskStepRuntimeRecord, TaskStepSnapshot,
+    TaskStepSpec, TaskStepTaintRecord, TaskStrategy, TaskView,
 };

@@ -1,5 +1,6 @@
 //! Pure-Rust Cedar policy lexer, parser, and schema-checked AST (`SEC-020`..`SEC-022`).
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
@@ -109,6 +110,38 @@ pub enum CmpOp {
     Ge,
 }
 
+/// Compiled Cedar `like` wildcard pattern (`*` matches 0+ chars, `\*` matches literal `*`; `FLOW-007`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LikePattern {
+    has_wildcard: bool,
+    leading: String,
+    middles: Vec<String>,
+    trailing: String,
+}
+
+impl LikePattern {
+    /// Matches `input` in deterministic `O(N + M)` time with zero backtracking (`FLOW-007`).
+    #[must_use]
+    pub fn matches(&self, input: &str) -> bool {
+        if !self.has_wildcard {
+            return input == self.leading;
+        }
+        let Some(rest) = input.strip_prefix(&self.leading) else {
+            return false;
+        };
+        let Some(mut rest) = rest.strip_suffix(&self.trailing) else {
+            return false;
+        };
+        for mid in &self.middles {
+            let Some(pos) = rest.find(mid.as_str()) else {
+                return false;
+            };
+            rest = &rest[pos + mid.len()..];
+        }
+        true
+    }
+}
+
 /// Cedar boolean/value condition AST node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
@@ -119,6 +152,15 @@ pub enum Expr {
     /// Attribute access (`principal.tenant`, `resource.sideEffect`, `context.riskScore`).
     Attr {
         /// Root object.
+        root: AttrRoot,
+        /// Attribute name.
+        attr: String,
+    },
+    /// Bare entity reference (`principal` or `resource`, e.g. `resource in Branch::"b"`).
+    RootEntity(AttrRoot),
+    /// Attribute presence predicate (`principal has attr` or `resource has attr`).
+    Has {
+        /// Root entity (`principal` or `resource`).
         root: AttrRoot,
         /// Attribute name.
         attr: String,
@@ -158,6 +200,13 @@ pub enum Expr {
         target: Box<Expr>,
         /// Prefix string expression.
         prefix: Box<Expr>,
+    },
+    /// Wildcard pattern match (`lhs like "pattern"`; `FLOW-007`).
+    Like {
+        /// Left-hand string expression.
+        lhs: Box<Expr>,
+        /// Compiled linear-time wildcard pattern.
+        pattern: LikePattern,
     },
 }
 
@@ -204,11 +253,23 @@ pub fn parse_and_validate_policies(raw: &str, schema: &CedarSchema) -> GapResult
 fn validate_policy(policy: &Policy, schema: &CedarSchema) -> GapResult<()> {
     match &policy.principal {
         PrincipalConstraint::Any => {}
-        PrincipalConstraint::Eq(uid) | PrincipalConstraint::In(uid) => {
-            if !schema.has_entity(&uid.entity_type) {
+        PrincipalConstraint::Eq(uid) => {
+            if uid.entity_type != "Principal" {
                 return Err(GapError::new(
                     ErrorCode::ValidationError,
-                    format!("unknown principal entity type `{}`", uid.entity_type),
+                    format!(
+                        "invalid principal equality entity type `{}`",
+                        uid.entity_type
+                    ),
+                ));
+            }
+        }
+        PrincipalConstraint::In(uid) => {
+            let allowed = schema.self_and_ancestors("Principal");
+            if !allowed.contains(&uid.entity_type) {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("principal cannot be `in` entity type `{}`", uid.entity_type),
                 ));
             }
         }
@@ -236,31 +297,103 @@ fn validate_policy(policy: &Policy, schema: &CedarSchema) -> GapResult<()> {
     }
     match &policy.resource {
         ResourceConstraint::Any => {}
-        ResourceConstraint::Eq(uid) | ResourceConstraint::In(uid) => {
-            if !schema.has_entity(&uid.entity_type) {
+        ResourceConstraint::Eq(uid) => {
+            if !schema.is_resource_entity(&uid.entity_type) {
                 return Err(GapError::new(
                     ErrorCode::ValidationError,
-                    format!("unknown resource entity type `{}`", uid.entity_type),
+                    format!("unknown or non-resource entity type `{}`", uid.entity_type),
+                ));
+            }
+        }
+        ResourceConstraint::In(uid) => {
+            if !schema.is_resource_entity(&uid.entity_type) {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("resource cannot be `in` entity type `{}`", uid.entity_type),
                 ));
             }
         }
         ResourceConstraint::IsType(ty) => {
-            if !schema.has_entity(ty) {
+            if !schema.is_resource_entity(ty) {
                 return Err(GapError::new(
                     ErrorCode::ValidationError,
-                    format!("unknown resource type `{ty}`"),
+                    format!("unknown or non-resource type `{ty}`"),
                 ));
             }
         }
     }
     for (_, expr) in &policy.clauses {
-        validate_expr(expr, schema)?;
+        let ty = infer_expr_type(expr, policy, schema)?;
+        if ty != ExprType::Bool {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("Cedar policy `when`/`unless` clause must evaluate to Bool, got {ty:?}"),
+            ));
+        }
     }
     Ok(())
 }
 
-fn validate_expr(expr: &Expr, schema: &CedarSchema) -> GapResult<()> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SetElemKind {
+    Empty,
+    Bool,
+    Long,
+    String,
+    Entity(BTreeSet<String>),
+    ResourceWildcard,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ExprType {
+    Bool,
+    Long,
+    String,
+    Set(SetElemKind),
+    Principal,
+    ResourceAny,
+    Entity(String),
+}
+
+impl From<SchemaAttrType> for ExprType {
+    fn from(ty: SchemaAttrType) -> Self {
+        match ty {
+            SchemaAttrType::String => Self::String,
+            SchemaAttrType::Long => Self::Long,
+            SchemaAttrType::Bool => Self::Bool,
+            SchemaAttrType::SetString => Self::Set(SetElemKind::String),
+        }
+    }
+}
+
+enum AllowedInTargets {
+    ExactOrAncestors(BTreeSet<String>),
+    AnyResourceEntity,
+}
+
+impl AllowedInTargets {
+    fn allows(&self, rhs_entity_type: &str, schema: &CedarSchema) -> bool {
+        match self {
+            Self::ExactOrAncestors(allowed) => allowed.contains(rhs_entity_type),
+            Self::AnyResourceEntity => schema.is_resource_entity(rhs_entity_type),
+        }
+    }
+
+    fn allows_any_resource(&self, schema: &CedarSchema) -> bool {
+        match self {
+            Self::AnyResourceEntity => true,
+            Self::ExactOrAncestors(allowed) => {
+                allowed.iter().any(|ty| schema.is_resource_entity(ty))
+            }
+        }
+    }
+}
+
+fn infer_expr_type(expr: &Expr, policy: &Policy, schema: &CedarSchema) -> GapResult<ExprType> {
     match expr {
+        Expr::Literal(Literal::Bool(_)) => Ok(ExprType::Bool),
+        Expr::Literal(Literal::Long(_)) => Ok(ExprType::Long),
+        Expr::Literal(Literal::String(_)) => Ok(ExprType::String),
         Expr::Literal(Literal::Entity(uid)) => {
             if !schema.has_entity(&uid.entity_type) {
                 return Err(GapError::new(
@@ -268,16 +401,93 @@ fn validate_expr(expr: &Expr, schema: &CedarSchema) -> GapResult<()> {
                     format!("unknown entity type `{}` in expression", uid.entity_type),
                 ));
             }
-            Ok(())
+            Ok(ExprType::Entity(uid.entity_type.clone()))
         }
-        Expr::Literal(_) => Ok(()),
         Expr::Set(items) => {
-            for item in items {
-                validate_expr(item, schema)?;
+            if items.is_empty() {
+                return Ok(ExprType::Set(SetElemKind::Empty));
             }
-            Ok(())
+            let mut elem_kind: Option<SetElemKind> = None;
+            for item in items {
+                let item_ty = infer_expr_type(item, policy, schema)?;
+                let item_kind = match item_ty {
+                    ExprType::Bool => SetElemKind::Bool,
+                    ExprType::Long => SetElemKind::Long,
+                    ExprType::String => SetElemKind::String,
+                    ExprType::Entity(ty) => SetElemKind::Entity(BTreeSet::from([ty])),
+                    ExprType::Principal => {
+                        SetElemKind::Entity(BTreeSet::from(["Principal".to_owned()]))
+                    }
+                    ExprType::ResourceAny => SetElemKind::ResourceWildcard,
+                    ExprType::Set(_) => {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            "nested sets are not supported in Cedar expressions",
+                        ));
+                    }
+                };
+                match (&mut elem_kind, item_kind) {
+                    (None, k) => elem_kind = Some(k),
+                    (Some(SetElemKind::Bool), SetElemKind::Bool)
+                    | (Some(SetElemKind::Long), SetElemKind::Long)
+                    | (Some(SetElemKind::String), SetElemKind::String)
+                    | (Some(SetElemKind::ResourceWildcard), SetElemKind::ResourceWildcard) => {}
+                    (Some(SetElemKind::Entity(existing)), SetElemKind::Entity(new_tys)) => {
+                        existing.extend(new_tys);
+                    }
+                    (Some(SetElemKind::ResourceWildcard), SetElemKind::Entity(new_tys))
+                        if new_tys.iter().all(|t| schema.is_resource_entity(t)) => {}
+                    (Some(SetElemKind::Entity(existing)), SetElemKind::ResourceWildcard)
+                        if existing.iter().all(|t| schema.is_resource_entity(t)) =>
+                    {
+                        elem_kind = Some(SetElemKind::ResourceWildcard);
+                    }
+                    _ => {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            "heterogeneous element types in Cedar set literal",
+                        ));
+                    }
+                }
+            }
+            Ok(ExprType::Set(elem_kind.unwrap_or(SetElemKind::Empty)))
         }
         Expr::Attr { root, attr } => {
+            let attr_ty = match root {
+                AttrRoot::Principal => schema.principal_attrs.get(attr),
+                AttrRoot::Resource => match &policy.resource {
+                    ResourceConstraint::IsType(ty) => {
+                        schema.entities.get(ty).and_then(|attrs| attrs.get(attr))
+                    }
+                    ResourceConstraint::Eq(uid) => schema
+                        .entities
+                        .get(&uid.entity_type)
+                        .and_then(|attrs| attrs.get(attr)),
+                    ResourceConstraint::Any | ResourceConstraint::In(_) => {
+                        schema.resource_attrs.get(attr)
+                    }
+                },
+                AttrRoot::Context => schema.context_attrs.get(attr),
+            };
+            let Some(&expected) = attr_ty else {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("attribute `{root}.{attr}` is not declared in Cedar schema"),
+                ));
+            };
+            Ok(ExprType::from(expected))
+        }
+        Expr::RootEntity(AttrRoot::Principal) => Ok(ExprType::Principal),
+        Expr::RootEntity(AttrRoot::Resource) => match &policy.resource {
+            ResourceConstraint::IsType(ty) => Ok(ExprType::Entity(ty.clone())),
+            ResourceConstraint::Eq(uid) => Ok(ExprType::Entity(uid.entity_type.clone())),
+            ResourceConstraint::Any | ResourceConstraint::In(_) => Ok(ExprType::ResourceAny),
+        },
+        Expr::RootEntity(AttrRoot::Context) => Err(GapError::new(
+            ErrorCode::ValidationError,
+            "`context` is a record, not an entity reference",
+        )),
+        Expr::Has { root, attr } => {
             let valid = match root {
                 AttrRoot::Principal => schema.principal_attrs.contains_key(attr),
                 AttrRoot::Resource => schema.resource_attrs.contains_key(attr),
@@ -289,56 +499,179 @@ fn validate_expr(expr: &Expr, schema: &CedarSchema) -> GapResult<()> {
                     format!("attribute `{root}.{attr}` is not declared in Cedar schema"),
                 ));
             }
-            Ok(())
+            Ok(ExprType::Bool)
         }
-        Expr::Not(inner) => validate_expr(inner, schema),
-        Expr::And(a, b)
-        | Expr::Or(a, b)
-        | Expr::Cmp { lhs: a, rhs: b, .. }
-        | Expr::In { lhs: a, rhs: b }
-        | Expr::Contains { target: a, item: b }
-        | Expr::StartsWith {
-            target: a,
-            prefix: b,
-        } => {
-            validate_expr(a, schema)?;
-            validate_expr(b, schema)?;
-            if let (Expr::Attr { root, attr }, Expr::Literal(lit)) = (&**a, &**b) {
-                check_attr_literal_type(*root, attr, lit, schema)?;
+        Expr::Not(inner) => {
+            let inner_ty = infer_expr_type(inner, policy, schema)?;
+            if inner_ty != ExprType::Bool {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("logical negation `!` requires Bool operand, got {inner_ty:?}"),
+                ));
             }
-            Ok(())
+            Ok(ExprType::Bool)
+        }
+        Expr::And(lhs, rhs) | Expr::Or(lhs, rhs) => {
+            let lt = infer_expr_type(lhs, policy, schema)?;
+            let rt = infer_expr_type(rhs, policy, schema)?;
+            if lt != ExprType::Bool || rt != ExprType::Bool {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "logical boolean operator requires Bool operands, got {lt:?} and {rt:?}"
+                    ),
+                ));
+            }
+            Ok(ExprType::Bool)
+        }
+        Expr::Cmp { op, lhs, rhs } => {
+            let lt = infer_expr_type(lhs, policy, schema)?;
+            let rt = infer_expr_type(rhs, policy, schema)?;
+            match op {
+                CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge => {
+                    if lt != ExprType::Long || rt != ExprType::Long {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!(
+                                "ordered comparison requires Long operands on both sides, got {lt:?} and {rt:?}"
+                            ),
+                        ));
+                    }
+                }
+                CmpOp::Eq | CmpOp::Ne => {
+                    if !types_eq_compatible(&lt, &rt, schema) {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!("type mismatch comparing {lt:?} with {rt:?}"),
+                        ));
+                    }
+                }
+            }
+            Ok(ExprType::Bool)
+        }
+        Expr::In { lhs, rhs } => {
+            let lt = infer_expr_type(lhs, policy, schema)?;
+            let rt = infer_expr_type(rhs, policy, schema)?;
+            let allowed = match lt {
+                ExprType::Principal => {
+                    AllowedInTargets::ExactOrAncestors(schema.self_and_ancestors("Principal"))
+                }
+                ExprType::Entity(ref ty) => {
+                    AllowedInTargets::ExactOrAncestors(schema.self_and_ancestors(ty))
+                }
+                ExprType::ResourceAny => AllowedInTargets::AnyResourceEntity,
+                other => {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("left-hand side of `in` must be an entity, got {other:?}"),
+                    ));
+                }
+            };
+            let ok = match rt {
+                ExprType::Principal => allowed.allows("Principal", schema),
+                ExprType::Entity(ref ty) => allowed.allows(ty, schema),
+                ExprType::ResourceAny => allowed.allows_any_resource(schema),
+                ExprType::Set(SetElemKind::Empty) => true,
+                ExprType::Set(SetElemKind::Entity(ref tys)) => {
+                    !tys.is_empty() && tys.iter().all(|ty| allowed.allows(ty, schema))
+                }
+                ExprType::Set(SetElemKind::ResourceWildcard) => allowed.allows_any_resource(schema),
+                _ => false,
+            };
+            if !ok {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("invalid `in` operand types: {lt:?} in {rt:?}"),
+                ));
+            }
+            Ok(ExprType::Bool)
+        }
+        Expr::Contains { target, item } => {
+            let tt = infer_expr_type(target, policy, schema)?;
+            let it = infer_expr_type(item, policy, schema)?;
+            let ok = match tt {
+                ExprType::Set(SetElemKind::Empty) => !matches!(it, ExprType::Set(_)),
+                ExprType::Set(SetElemKind::Bool) => it == ExprType::Bool,
+                ExprType::Set(SetElemKind::Long) => it == ExprType::Long,
+                ExprType::Set(SetElemKind::String) => it == ExprType::String,
+                ExprType::Set(SetElemKind::Entity(ref tys)) => match it {
+                    ExprType::Entity(ref ty) => tys.contains(ty),
+                    ExprType::Principal => tys.contains("Principal"),
+                    ExprType::ResourceAny => tys.iter().any(|t| schema.is_resource_entity(t)),
+                    _ => false,
+                },
+                ExprType::Set(SetElemKind::ResourceWildcard) => match it {
+                    ExprType::ResourceAny => true,
+                    ExprType::Entity(ref ty) => schema.is_resource_entity(ty),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !ok {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("invalid `.contains(...)` operand types: {tt:?}.contains({it:?})"),
+                ));
+            }
+            Ok(ExprType::Bool)
+        }
+        Expr::StartsWith { target, prefix } => {
+            let tt = infer_expr_type(target, policy, schema)?;
+            let pt = infer_expr_type(prefix, policy, schema)?;
+            if tt != ExprType::String || pt != ExprType::String {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "`.startsWith(...)` requires String target and prefix, got {tt:?} and {pt:?}"
+                    ),
+                ));
+            }
+            Ok(ExprType::Bool)
+        }
+        Expr::Like { lhs, .. } => {
+            let lt = infer_expr_type(lhs, policy, schema)?;
+            if lt != ExprType::String {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("`like` requires String left-hand operand, got {lt:?}"),
+                ));
+            }
+            Ok(ExprType::Bool)
         }
     }
 }
 
-fn check_attr_literal_type(
-    root: AttrRoot,
-    attr: &str,
-    lit: &Literal,
-    schema: &CedarSchema,
-) -> GapResult<()> {
-    let ty = match root {
-        AttrRoot::Principal => schema.principal_attrs.get(attr),
-        AttrRoot::Resource => schema.resource_attrs.get(attr),
-        AttrRoot::Context => schema.context_attrs.get(attr),
-    };
-    let Some(expected) = ty else {
-        return Ok(());
-    };
-    let ok = matches!(
-        (expected, lit),
-        (SchemaAttrType::String, Literal::String(_))
-            | (SchemaAttrType::Long, Literal::Long(_))
-            | (SchemaAttrType::Bool, Literal::Bool(_))
-            | (SchemaAttrType::SetString, Literal::String(_))
-    );
-    if !ok {
-        return Err(GapError::new(
-            ErrorCode::ValidationError,
-            format!("type mismatch comparing `{root}.{attr}` against literal"),
-        ));
+fn types_eq_compatible(lhs: &ExprType, rhs: &ExprType, schema: &CedarSchema) -> bool {
+    match (lhs, rhs) {
+        (ExprType::Bool, ExprType::Bool)
+        | (ExprType::Long, ExprType::Long)
+        | (ExprType::String, ExprType::String)
+        | (ExprType::Principal, ExprType::Principal)
+        | (ExprType::ResourceAny, ExprType::ResourceAny) => true,
+        (ExprType::Principal, ExprType::Entity(ty))
+        | (ExprType::Entity(ty), ExprType::Principal) => ty == "Principal",
+        (ExprType::ResourceAny, ExprType::Entity(ty))
+        | (ExprType::Entity(ty), ExprType::ResourceAny) => schema.is_resource_entity(ty),
+        (ExprType::Entity(a), ExprType::Entity(b)) => a == b,
+        (ExprType::Set(a), ExprType::Set(b)) => set_kinds_eq_compatible(a, b, schema),
+        _ => false,
     }
-    Ok(())
+}
+
+fn set_kinds_eq_compatible(a: &SetElemKind, b: &SetElemKind, schema: &CedarSchema) -> bool {
+    match (a, b) {
+        (SetElemKind::Empty, _) | (_, SetElemKind::Empty) => true,
+        (SetElemKind::Bool, SetElemKind::Bool)
+        | (SetElemKind::Long, SetElemKind::Long)
+        | (SetElemKind::String, SetElemKind::String)
+        | (SetElemKind::ResourceWildcard, SetElemKind::ResourceWildcard) => true,
+        (SetElemKind::Entity(ta), SetElemKind::Entity(tb)) => ta.iter().any(|x| tb.contains(x)),
+        (SetElemKind::ResourceWildcard, SetElemKind::Entity(tys))
+        | (SetElemKind::Entity(tys), SetElemKind::ResourceWildcard) => {
+            tys.iter().any(|t| schema.is_resource_entity(t))
+        }
+        _ => false,
+    }
 }
 
 impl fmt::Display for AttrRoot {
@@ -354,7 +687,7 @@ impl fmt::Display for AttrRoot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Ident(String),
-    String(String),
+    String { value: String, raw: String },
     Int(i64),
     At,
     LParen,
@@ -477,6 +810,8 @@ fn tokenize(raw: &str) -> GapResult<Vec<Token>> {
             }
             b'"' => {
                 i += 1;
+                let raw_start = i;
+                let mut raw_end = i;
                 let mut s = String::new();
                 let mut closed = false;
                 while i < bytes.len() {
@@ -485,6 +820,7 @@ fn tokenize(raw: &str) -> GapResult<Vec<Token>> {
                     })?;
                     i += ch.len_utf8();
                     if ch == '"' {
+                        raw_end = i - 1;
                         closed = true;
                         break;
                     }
@@ -511,7 +847,10 @@ fn tokenize(raw: &str) -> GapResult<Vec<Token>> {
                         "unterminated string literal in Cedar policy",
                     ));
                 }
-                tokens.push(Token::String(s));
+                tokens.push(Token::String {
+                    value: s,
+                    raw: raw[raw_start..raw_end].to_owned(),
+                });
             }
             b'-' | b'0'..=b'9' => {
                 let start = i;
@@ -607,7 +946,7 @@ impl Parser {
             };
             self.expect(&Token::LParen)?;
             let val = match self.next()? {
-                Token::String(s) => s,
+                Token::String { value: s, .. } => s,
                 other => {
                     return Err(GapError::new(
                         ErrorCode::ValidationError,
@@ -680,7 +1019,7 @@ impl Parser {
         };
         self.expect(&Token::ColonColon)?;
         let id = match self.next()? {
-            Token::String(s) => s,
+            Token::String { value: s, .. } => s,
             other => {
                 return Err(GapError::new(
                     ErrorCode::ValidationError,
@@ -826,6 +1165,25 @@ impl Parser {
                     rhs: Box::new(rhs),
                 });
             }
+            Some(Token::Ident(kw)) if kw == "like" => {
+                self.next()?;
+                let raw_pattern = match self.next()? {
+                    Token::String { raw, .. } => raw,
+                    other => {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!(
+                                "`like` operator requires a string literal pattern, got `{other:?}`"
+                            ),
+                        ));
+                    }
+                };
+                let pattern = parse_like_pattern(&raw_pattern)?;
+                return Ok(Expr::Like {
+                    lhs: Box::new(lhs),
+                    pattern,
+                });
+            }
             _ => None,
         };
         if let Some(cmp_op) = op {
@@ -894,6 +1252,25 @@ impl Parser {
                 ));
             }
         }
+        if matches!(self.peek(), Some(Token::Ident(kw)) if kw == "has") {
+            self.next()?;
+            let attr = match self.next()? {
+                Token::Ident(a) | Token::String { value: a, .. } => a,
+                other => {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("expected attribute name after `has`, got `{other:?}`"),
+                    ));
+                }
+            };
+            let Expr::RootEntity(root) = expr else {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    "`has` operator requires `principal` or `resource` on the left-hand side",
+                ));
+            };
+            expr = Expr::Has { root, attr };
+        }
         Ok(expr)
     }
 
@@ -917,7 +1294,7 @@ impl Parser {
                 self.expect(&Token::RBracket)?;
                 Ok(Expr::Set(items))
             }
-            Token::String(s) => Ok(Expr::Literal(Literal::String(s))),
+            Token::String { value: s, .. } => Ok(Expr::Literal(Literal::String(s))),
             Token::Int(n) => Ok(Expr::Literal(Literal::Long(n))),
             Token::Ident(ident) => match ident.as_str() {
                 "true" => Ok(Expr::Literal(Literal::Bool(true))),
@@ -940,10 +1317,12 @@ impl Parser {
                     };
                     Ok(Expr::Attr { root, attr })
                 }
+                "principal" => Ok(Expr::RootEntity(AttrRoot::Principal)),
+                "resource" => Ok(Expr::RootEntity(AttrRoot::Resource)),
                 _ if matches!(self.peek(), Some(Token::ColonColon)) => {
                     self.next()?;
                     let id = match self.next()? {
-                        Token::String(s) => s,
+                        Token::String { value: s, .. } => s,
                         other => {
                             return Err(GapError::new(
                                 ErrorCode::ValidationError,
@@ -966,5 +1345,139 @@ impl Parser {
                 format!("unexpected token `{other:?}` in Cedar expression"),
             )),
         }
+    }
+}
+
+fn parse_like_pattern(raw: &str) -> GapResult<LikePattern> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '*' => {
+                parts.push(std::mem::take(&mut current));
+            }
+            '\\' => {
+                let Some(esc) = chars.next() else {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        "unterminated escape sequence in Cedar `like` pattern",
+                    ));
+                };
+                match esc {
+                    '*' => current.push('*'),
+                    '\\' => current.push('\\'),
+                    '"' => current.push('"'),
+                    '\'' => current.push('\''),
+                    'n' => current.push('\n'),
+                    'r' => current.push('\r'),
+                    't' => current.push('\t'),
+                    '0' => current.push('\0'),
+                    'x' => {
+                        let h1 = chars.next().ok_or_else(|| {
+                            GapError::new(
+                                ErrorCode::ValidationError,
+                                "truncated `\\xHH` escape in Cedar `like` pattern",
+                            )
+                        })?;
+                        let h2 = chars.next().ok_or_else(|| {
+                            GapError::new(
+                                ErrorCode::ValidationError,
+                                "truncated `\\xHH` escape in Cedar `like` pattern",
+                            )
+                        })?;
+                        let hex = format!("{h1}{h2}");
+                        let byte = u8::from_str_radix(&hex, 16).map_err(|_| {
+                            GapError::new(
+                                ErrorCode::ValidationError,
+                                format!("invalid `\\x{hex}` escape in Cedar `like` pattern"),
+                            )
+                        })?;
+                        if byte > 0x7F {
+                            return Err(GapError::new(
+                                ErrorCode::ValidationError,
+                                format!("non-ASCII `\\x{hex}` escape in Cedar `like` pattern"),
+                            ));
+                        }
+                        current.push(byte as char);
+                    }
+                    'u' => {
+                        if chars.next() != Some('{') {
+                            return Err(GapError::new(
+                                ErrorCode::ValidationError,
+                                "expected `{` after `\\u` in Cedar `like` pattern",
+                            ));
+                        }
+                        let mut hex = String::new();
+                        let mut closed = false;
+                        for c in chars.by_ref() {
+                            if c == '}' {
+                                closed = true;
+                                break;
+                            }
+                            hex.push(c);
+                            if hex.len() > 6 {
+                                return Err(GapError::new(
+                                    ErrorCode::ValidationError,
+                                    "overlong `\\u{...}` escape in Cedar `like` pattern",
+                                ));
+                            }
+                        }
+                        if !closed || hex.is_empty() {
+                            return Err(GapError::new(
+                                ErrorCode::ValidationError,
+                                "malformed `\\u{...}` escape in Cedar `like` pattern",
+                            ));
+                        }
+                        let cp = u32::from_str_radix(&hex, 16).map_err(|_| {
+                            GapError::new(
+                                ErrorCode::ValidationError,
+                                format!("invalid `\\u{{{hex}}}` escape in Cedar `like` pattern"),
+                            )
+                        })?;
+                        let decoded = char::from_u32(cp).ok_or_else(|| {
+                            GapError::new(
+                                ErrorCode::ValidationError,
+                                format!("invalid Unicode scalar `\\u{{{hex}}}` in `like` pattern"),
+                            )
+                        })?;
+                        current.push(decoded);
+                    }
+                    other => {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!("invalid escape `\\{other}` in Cedar `like` pattern"),
+                        ));
+                    }
+                }
+            }
+            other => current.push(other),
+        }
+    }
+    parts.push(current);
+
+    if parts.len() == 1 {
+        let literal = parts.into_iter().next().unwrap_or_default();
+        Ok(LikePattern {
+            has_wildcard: false,
+            leading: literal,
+            middles: Vec::new(),
+            trailing: String::new(),
+        })
+    } else {
+        let mut iter = parts.into_iter();
+        let leading = iter.next().unwrap_or_default();
+        let mut middle_and_tail: Vec<String> = iter.collect();
+        let trailing = middle_and_tail.pop().unwrap_or_default();
+        let middles = middle_and_tail
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect();
+        Ok(LikePattern {
+            has_wildcard: true,
+            leading,
+            middles,
+            trailing,
+        })
     }
 }

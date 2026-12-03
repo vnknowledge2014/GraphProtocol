@@ -15,20 +15,31 @@ use gap_core::context::{Principal, TraceCtx};
 use gap_core::error::{ErrorCode, GapError};
 use gap_core::snapshot::Snapshot;
 use gap_core::telemetry::tenant_bucket;
-use gap_exec::{ExecLayer, ExecRequest, ExecResponse};
+use gap_exec::{ExecLayer, ExecResponse};
+use gap_plan::ir::{Plan, PlanCost, PlanNode};
 use gap_plan::{CachedPlan, PlanConfig, plan_hash};
-use gap_ql::{CostModelConfig, ExecutableDirectives, PersistedOperationId, ValidatedOperation};
+use gap_ql::{
+    AllowAllVisibility, CostModelConfig, ExecutableDirectives, PersistedOperationId,
+    ValidatedOperation, enforce_operation_cost,
+};
+use gap_sec::authz::{AuthzContext, CompiledPolicySet};
+use gap_sec::crypto::{blake3_hash, hex_encode};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service};
 use tracing::Instrument as _;
 
-use crate::app::{AppState, RequestCorrelation};
-use crate::config::Profile;
+use crate::app::{AppState, BuiltinExecRequest, RequestCorrelation};
 use crate::gateway::{
     AdmissionGuard, AdmissionOutcome, authenticate_headers, check_post_content_type,
     compute_request_deadline, read_body_bounded, resolve_request_id, resolve_trace_context,
+};
+use crate::m8_runtime::{
+    AuthzOutcome, OperationDispatchKind, RuntimeExecAttribution, apply_authz_outcome_to_response,
+    classify_operation, evaluate_authz, execute_direct_mutation_with_attribution,
+    execute_direct_mutation_with_root_merge, execute_pipeline_stage,
+    standard_query_runtime_attribution,
 };
 use crate::metrics::RouteLabel;
 use crate::operation::{
@@ -123,6 +134,14 @@ pub struct OperationRequest {
     pub body_bytes: Bytes,
     /// Cancellation token coupled to connection drop.
     pub cancel: CancellationToken,
+    /// Optional `Idempotency-Key` HTTP header (`RUN-073`).
+    pub idempotency_key: Option<String>,
+    /// Derived cryptographic session identifier for risk tracking (`SEC-084`).
+    pub auth_session_id: String,
+    /// Internal task-step variable names whose resolved runtime values are non-null and may be
+    /// promoted on the parsed AST (`FLOW-003`, `FLOW-004`).
+    #[doc(hidden)]
+    pub promote_non_null_vars: std::collections::BTreeSet<String>,
 }
 
 /// Typed input to `AuthzService` (`Layer 4`).
@@ -158,6 +177,22 @@ pub struct AuthzRequest {
     pub deadline: Instant,
     /// Cancellation token coupled to connection drop.
     pub cancel: CancellationToken,
+    /// Whether the operation selects `gap.pipeline` or `gap.runPipeline`.
+    pub is_pipeline: bool,
+    /// Whether the caller opted into `executionReceipt` (`REC-006`).
+    pub request_receipt: bool,
+    /// Whether `executionReceipt` appeared in `extensions.gap.requires` (`REC-006`).
+    pub requires_receipt: bool,
+    /// Optional `extensions.gap.dryRun`.
+    pub dry_run: Option<bool>,
+    /// Optional `extensions.gap.approval`.
+    pub approval: Option<serde_json::Value>,
+    /// Optional `extensions.gap.contextId`.
+    pub context_id: Option<String>,
+    /// Optional `Idempotency-Key`.
+    pub idempotency_key: Option<String>,
+    /// Derived cryptographic session identifier.
+    pub auth_session_id: String,
 }
 
 /// Typed input to `PlanService` (`Layer 5`).
@@ -165,6 +200,8 @@ pub struct AuthzRequest {
 pub struct PlanStageRequest {
     /// Authorized request payload.
     pub inner: AuthzRequest,
+    /// Cedar evaluation outcome and dispatch kind.
+    pub authz_outcome: AuthzOutcome,
 }
 
 /// Typed input to `TransportExecService` (`Layer 6`).
@@ -186,6 +223,34 @@ pub struct ExecStageRequest {
     pub deadline: Instant,
     /// Cancellation token coupled to connection drop (`RUN-031`).
     pub cancel: CancellationToken,
+    /// Authenticated caller principal.
+    pub principal: Principal,
+    /// Optional GraphQL operation name.
+    pub operation_name: Option<String>,
+    /// Dispatch category (`StandardQuery`, `Pipeline`, `DirectMutation`, `Builtin`).
+    pub dispatch_kind: OperationDispatchKind,
+    /// Cedar evaluation report & policy outcome.
+    pub authz_outcome: AuthzOutcome,
+    /// Evaluated Cedar `AuthzContext`.
+    pub authz_context: AuthzContext,
+    /// Validated executable operation.
+    pub validated: ValidatedOperation,
+    /// Extracted executable directives.
+    pub directives: ExecutableDirectives,
+    /// Pinned Cedar compiled policy set.
+    pub policy: Option<Arc<CompiledPolicySet>>,
+    /// Whether to attach `executionReceipt`.
+    pub request_receipt: bool,
+    /// Optional `extensions.gap.dryRun`.
+    pub dry_run: Option<bool>,
+    /// Optional `extensions.gap.approval`.
+    pub approval: Option<serde_json::Value>,
+    /// Optional `extensions.gap.contextId`.
+    pub context_id: Option<String>,
+    /// Optional `Idempotency-Key`.
+    pub idempotency_key: Option<String>,
+    /// Derived cryptographic session identifier.
+    pub auth_session_id: String,
 }
 
 /// Assembled wire payload produced by `TransportExecService` under `gap.assemble`.
@@ -195,6 +260,8 @@ pub struct AssembledPayload {
     pub exec_response: ExecResponse,
     /// Serialized UTF-8 JSON wire body.
     pub body_bytes: Bytes,
+    /// Runtime execution attribution for task-step provenance and VC receipt construction.
+    pub runtime_attribution: Option<RuntimeExecAttribution>,
 }
 
 /// Builds a transport/auth HTTP error response (`Content-Type: application/json; charset=utf-8`,
@@ -397,20 +464,400 @@ pub struct TransportExecService {
 
 async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> AssembledPayload {
     let exec_span = tracing::info_span!("gap.exec", gap.generation = req.snapshot.generation);
-    let exec_response = async {
-        let mut exec_layer =
-            ExecLayer::new(Arc::clone(&state.registry)).with_clock(Arc::clone(&state.clock));
-        let exec_req = ExecRequest {
-            snapshot: Arc::clone(&req.snapshot),
-            plan: Arc::clone(&req.cached_plan.plan),
-            variables: req.variables,
-            deadline: req.deadline,
-            cancel: req.cancel,
-            limits: state.config.exec,
-        };
-        match exec_layer.call(exec_req).await {
-            Ok(resp) => resp,
-            Err(never) => match never {},
+    let (exec_response, runtime_attribution) = async {
+        match req.dispatch_kind {
+            OperationDispatchKind::Pipeline => (execute_pipeline_stage(&state, &req).await, None),
+            OperationDispatchKind::DirectMutation => {
+                let (resp, attr) = execute_direct_mutation_with_attribution(&state, &req).await;
+                (resp, Some(attr))
+            }
+            OperationDispatchKind::Builtin => {
+                let is_mutation = req
+                    .validated
+                    .operation()
+                    .is_some_and(|op| op.operation_type.is_mutation());
+                if is_mutation
+                    && let Some(branch_val) =
+                        crate::m8_runtime::strip_builtin_and_skipped_root_selections(
+                            &req.validated,
+                            &req.variables,
+                            true,
+                        )
+                {
+                    if crate::m8_runtime::has_active_builtin_operation(
+                        &req.snapshot.schema,
+                        &req.validated,
+                        &req.variables,
+                    ) {
+                        return (
+                            ExecResponse {
+                                data: None,
+                                errors: vec![gap_exec::exec::GraphqlError::new(
+                                    ErrorCode::UnsupportedFeature,
+                                    "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported",
+                                )],
+                                extensions: gap_exec::exec::GapExtensions {
+                                    generation: req.snapshot.generation,
+                                    cost: gap_exec::exec::CostSummary {
+                                        planned: req.cached_plan.request_cost.planned_cost,
+                                        actual: 0,
+                                    },
+                                    partial: false,
+                                    receipt: None,
+                                    provenance: Vec::new(),
+                                },
+                            },
+                            None,
+                        );
+                    }
+                    let active_roots = req
+                        .validated
+                        .operation()
+                        .and_then(|op| {
+                            let op_sels: Vec<&apollo_compiler::executable::Selection> =
+                                op.selection_set.selections.iter().collect();
+                            crate::m8_runtime::collect_active_graphql_fields(
+                                &req.snapshot.schema,
+                                &req.validated.document,
+                                req.snapshot
+                                    .schema
+                                    .schema_definition
+                                    .mutation
+                                    .as_ref()
+                                    .map_or("Mutation", |n| n.as_str()),
+                                &op_sels,
+                                &req.variables,
+                            )
+                            .ok()
+                        })
+                        .unwrap_or_default();
+                    let mut branch_req = req.clone();
+                    branch_req.validated = branch_val;
+                    branch_req.dispatch_kind = OperationDispatchKind::DirectMutation;
+                    let (mut_resp, attr) = execute_direct_mutation_with_root_merge(
+                        &state,
+                        &branch_req,
+                        |mut_resp| {
+                            let mut root = serde_json::Map::new();
+                            let mut branch_map = match mut_resp.data.take() {
+                                Some(serde_json::Value::Object(m)) => m,
+                                _ => serde_json::Map::new(),
+                            };
+                            for rf in &active_roots {
+                                if rf.name == "__typename" {
+                                    root.insert(
+                                        rf.response_key.clone(),
+                                        serde_json::Value::String("Mutation".to_owned()),
+                                    );
+                                } else if rf.name == "gap" {
+                                    let mut gap_wrapper = serde_json::Map::new();
+                                    if let Ok(subs) = crate::m8_runtime::collect_active_graphql_fields(
+                                        &req.snapshot.schema,
+                                        &req.validated.document,
+                                        "GapMutation",
+                                        &rf.child_selections,
+                                        &req.variables,
+                                    ) {
+                                        for sf in subs {
+                                            if sf.name == "__typename" {
+                                                gap_wrapper.insert(
+                                                    sf.response_key,
+                                                    serde_json::Value::String(
+                                                        "GapMutation".to_owned(),
+                                                    ),
+                                                );
+                                            }
+                                        }
+                                    }
+                                    root.insert(
+                                        rf.response_key.clone(),
+                                        serde_json::Value::Object(gap_wrapper),
+                                    );
+                                } else if let Some(v) = branch_map.remove(&rf.response_key) {
+                                    root.insert(rf.response_key.clone(), v);
+                                }
+                            }
+                            if root.is_empty() && !branch_map.is_empty() {
+                                root = branch_map;
+                            }
+                            mut_resp.data = if root.is_empty() && !mut_resp.errors.is_empty() {
+                                None
+                            } else {
+                                Some(serde_json::Value::Object(root))
+                            };
+                        },
+                    )
+                    .await;
+                    return (mut_resp, Some(attr));
+                }
+                let mut resp = if let Some(ref hook) = state.builtin_dispatcher {
+                    let approval_proofs = req
+                        .approval
+                        .as_ref()
+                        .map(crate::m8_runtime::extract_approval_proofs)
+                        .unwrap_or_default();
+                    hook.execute_builtin(BuiltinExecRequest {
+                        request_id: &req.request_id,
+                        principal: &req.principal,
+                        snapshot: &req.snapshot,
+                        validated: &req.validated,
+                        raw_variables: &req.variables,
+                        persisted_store: state.persisted_store.as_ref(),
+                        request_receipt: req.request_receipt
+                            && state.receipt_config.receipts_enabled,
+                        sync_read_receipts: state.receipt_config.sync_read_receipts,
+                        deadline: req.deadline,
+                        cancel: req.cancel.clone(),
+                        limits: state.config.exec,
+                        approval_proofs,
+                        idempotency_key: req.idempotency_key.as_deref(),
+                        context_id: req.context_id.as_deref(),
+                    })
+                    .await
+                    .unwrap_or_else(|| ExecResponse {
+                        data: None,
+                        errors: vec![gap_exec::exec::GraphqlError::new(
+                            ErrorCode::UnsupportedFeature,
+                            "requested built-in GAP operation is not supported",
+                        )],
+                        extensions: gap_exec::exec::GapExtensions {
+                            generation: req.snapshot.generation,
+                            cost: gap_exec::exec::CostSummary {
+                                planned: req.cached_plan.request_cost.planned_cost,
+                                actual: 0,
+                            },
+                            partial: false,
+                            receipt: None,
+                            provenance: Vec::new(),
+                        },
+                    })
+                } else {
+                    ExecResponse {
+                        data: None,
+                        errors: vec![gap_exec::exec::GraphqlError::new(
+                            ErrorCode::UnsupportedFeature,
+                            "built-in GAP dispatcher is not configured",
+                        )],
+                        extensions: gap_exec::exec::GapExtensions {
+                            generation: req.snapshot.generation,
+                            cost: gap_exec::exec::CostSummary {
+                                planned: req.cached_plan.request_cost.planned_cost,
+                                actual: 0,
+                            },
+                            partial: false,
+                            receipt: None,
+                            provenance: Vec::new(),
+                        },
+                    }
+                };
+                let has_branch_plan = !matches!(
+                    req.cached_plan.plan.root,
+                    PlanNode::Parallel { ref nodes } if nodes.is_empty()
+                );
+                let (
+                    peer_receipts,
+                    branch_bindings,
+                    extra_branches,
+                    extra_taint,
+                    extra_sub_receipts,
+                ) = if has_branch_plan {
+                        let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
+                        let exec_layer = ExecLayer::new(Arc::clone(&state.registry))
+                            .with_clock(Arc::clone(&state.clock))
+                            .with_redactor(redactor);
+                        let coerced_vars =
+                            crate::m8_runtime::coerced_vars_map(&*req.validated.coerced_variables);
+                        let mut branch_req = req.clone();
+                        if let Some(branch_val) =
+                            crate::m8_runtime::strip_builtin_and_skipped_root_selections(
+                                &req.validated,
+                                &coerced_vars,
+                                true,
+                            )
+                        {
+                            branch_req.validated = branch_val;
+                        }
+                        let (mut branch_resp, prs, branch_bindings) =
+                            if req.request_receipt && state.receipt_config.receipts_enabled {
+                                let collector = gap_ngc_sdk::peer::PeerReceiptCollector::new();
+                                let collector_inner = collector.clone();
+                                let (bresp, bindings) =
+                                    gap_ngc_sdk::peer::scope_peer_receipt_collection(
+                                        collector,
+                                        crate::m8_runtime::execute_standard_plan_with_executed_branches(
+                                            &state,
+                                            &exec_layer,
+                                            &branch_req,
+                                        ),
+                                    )
+                                    .await;
+                                (bresp, collector_inner.drain(), bindings)
+                            } else {
+                                let (bresp, bindings) =
+                                    crate::m8_runtime::execute_standard_plan_with_executed_branches(
+                                        &state,
+                                        &exec_layer,
+                                        &branch_req,
+                                    )
+                                    .await;
+                                (bresp, Vec::new(), bindings)
+                            };
+                        apply_authz_outcome_to_response(
+                            &req.authz_outcome,
+                            &req.snapshot.schema,
+                            &mut branch_resp,
+                        );
+                        if let Some(serde_json::Value::Object(bmap)) = branch_resp.data {
+                            let target = resp.data.get_or_insert_with(|| {
+                                serde_json::Value::Object(serde_json::Map::new())
+                            });
+                            if let serde_json::Value::Object(rmap) = target {
+                                for (k, v) in bmap {
+                                    rmap.entry(k).or_insert(v);
+                                }
+                            }
+                        }
+                        resp.errors.extend(branch_resp.errors);
+                        resp.extensions
+                            .provenance
+                            .extend(branch_resp.extensions.provenance);
+                        for b in &branch_bindings {
+                            if !resp.extensions.provenance.iter().any(|p| {
+                                p.step_id.is_none()
+                                    && p.branch == b.branch_id
+                                    && p.operation.as_deref() == Some(b.operation_id.as_str())
+                            }) {
+                                resp.extensions.provenance.push(
+                                    gap_exec::exec::ResponseProvenance {
+                                        step_id: None,
+                                        field: None,
+                                        branch: b.branch_id.clone(),
+                                        operation: Some(b.operation_id.clone()),
+                                        trust: b.trust_tier.clone(),
+                                    },
+                                );
+                            }
+                        }
+                        resp.extensions.cost.actual = resp
+                            .extensions
+                            .cost
+                            .actual
+                            .saturating_add(branch_resp.extensions.cost.actual);
+                        if !resp.errors.is_empty()
+                            && let Some(serde_json::Value::Object(ref rmap)) = resp.data
+                            && rmap.values().any(|v| !v.is_null())
+                        {
+                            resp.extensions.partial = true;
+                        }
+                        let mut ex_branches = Vec::new();
+                        let mut ex_taint = gap_sec::audit::receipt::TaintSummary::default();
+                        let mut ex_subs = Vec::new();
+                        if req.request_receipt
+                            && state.receipt_config.receipts_enabled
+                            && let Some(existing_rcp) = resp.extensions.receipt.take()
+                            && existing_rcp.get("credentialSubject").is_some()
+                            && let Some(ref sk) = state.receipt_config.signing_key
+                            && let Ok(vk) = sk.verifying_key()
+                            && let Ok(raw_json) = serde_json::to_string(&existing_rcp)
+                            && let Ok(verified) = gap_sec::audit::receipt::verify_execution_receipt_json(
+                                &raw_json,
+                                &vk,
+                                &gap_sec::audit::receipt::ReceiptVerifyOptions::default(),
+                            )
+                        {
+                            ex_branches.extend(verified.receipt.credential_subject.branches);
+                            if let Some(ts) = verified.receipt.credential_subject.taint_summary {
+                                ex_taint.untrusted_input |= ts.untrusted_input;
+                                ex_taint.sensitive_access |= ts.sensitive_access;
+                            }
+                            if let Some(subs) = verified.receipt.credential_subject.sub_receipts {
+                                ex_subs.extend(subs);
+                            }
+                        }
+                        (prs, branch_bindings, ex_branches, ex_taint, ex_subs)
+                    } else {
+                        (
+                            Vec::new(),
+                            Vec::new(),
+                            Vec::new(),
+                            gap_sec::audit::receipt::TaintSummary::default(),
+                            Vec::new(),
+                        )
+                    };
+                let attr = if has_branch_plan {
+                    let mut a = standard_query_runtime_attribution(&req, &resp, &branch_bindings);
+                    a.branches.extend(extra_branches.clone());
+                    a.taint.untrusted_input |= extra_taint.untrusted_input;
+                    a.taint.sensitive_access |= extra_taint.sensitive_access;
+                    a.taint.side_effect |= extra_taint.side_effect;
+                    Some(a)
+                } else {
+                    None
+                };
+                if resp.extensions.cost.actual > 0 || has_branch_plan {
+                    crate::m8_runtime::attach_standard_receipt_with_extra(
+                        &state,
+                        &req,
+                        &mut resp,
+                        is_mutation,
+                        &peer_receipts,
+                        has_branch_plan.then_some(branch_bindings.as_slice()),
+                        &extra_branches,
+                        extra_taint,
+                        &extra_sub_receipts,
+                    );
+                }
+                (resp, attr)
+            }
+            OperationDispatchKind::StandardQuery => {
+                let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
+                let mut exec_layer = ExecLayer::new(Arc::clone(&state.registry))
+                    .with_clock(Arc::clone(&state.clock))
+                    .with_redactor(redactor);
+                let (mut resp, peer_receipts, executed_branches) =
+                    if req.request_receipt && state.receipt_config.receipts_enabled {
+                        let collector = gap_ngc_sdk::peer::PeerReceiptCollector::new();
+                        let collector_inner = collector.clone();
+                        let (resp, branches) = gap_ngc_sdk::peer::scope_peer_receipt_collection(
+                            collector,
+                            crate::m8_runtime::execute_standard_plan_with_executed_branches(
+                                &state,
+                                &exec_layer,
+                                &req,
+                            ),
+                        )
+                        .await;
+                        (resp, collector_inner.drain(), branches)
+                    } else {
+                        let (resp, branches) =
+                            crate::m8_runtime::execute_standard_plan_with_executed_branches(
+                                &state,
+                                &exec_layer,
+                                &req,
+                            )
+                            .await;
+                        (resp, Vec::new(), branches)
+                    };
+                apply_authz_outcome_to_response(
+                    &req.authz_outcome,
+                    &req.snapshot.schema,
+                    &mut resp,
+                );
+                let attr = standard_query_runtime_attribution(&req, &resp, &executed_branches);
+                crate::m8_runtime::attach_standard_receipt_with_extra(
+                    &state,
+                    &req,
+                    &mut resp,
+                    false,
+                    &peer_receipts,
+                    Some(&executed_branches),
+                    &[],
+                    gap_sec::audit::receipt::TaintSummary::default(),
+                    &[],
+                );
+                let _ = &mut exec_layer;
+                (resp, Some(attr))
+            }
         }
     }
     .instrument(exec_span)
@@ -435,6 +882,7 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
     AssembledPayload {
         exec_response,
         body_bytes,
+        runtime_attribution,
     }
 }
 
@@ -506,6 +954,7 @@ where
 
         Box::pin(async move {
             let authz = req.inner;
+            let authz_outcome = req.authz_outcome;
             let plan_span = tracing::info_span!(
                 "gap.plan",
                 gap.plan_cache = tracing::field::Empty,
@@ -513,18 +962,321 @@ where
             );
 
             let cached_plan = plan_span.in_scope(|| {
-                let doc_hash = persisted_id_bytes(&authz.operation_id);
+                let coerced_vars =
+                    crate::m8_runtime::coerced_vars_map(&*authz.validated.coerced_variables);
+                let doc_hash = crate::m8_runtime::mix_active_root_directive_hash(
+                    &authz.snapshot.schema,
+                    &authz.validated,
+                    &coerced_vars,
+                    persisted_id_bytes(&authz.operation_id),
+                );
                 let plan_cfg = PlanConfig {
                     limits: state.config.limits.clone(),
                     cost_model: CostModelConfig::default(),
                     request_budget_cost_units: authz.client_cost_budget,
                 };
-                let res = state.plan_cache.get_or_plan(
-                    &authz.snapshot,
-                    doc_hash,
-                    &authz.validated,
-                    &plan_cfg,
-                );
+                let res = match authz_outcome.dispatch_kind {
+                    OperationDispatchKind::Pipeline => {
+                        let allow_all = AllowAllVisibility::default();
+                        let policy_vis = authz_outcome.policy.as_deref().map(|policy| {
+                            crate::m8_runtime::RequestPolicyVisibility::new(
+                                &authz.snapshot,
+                                policy,
+                                &authz.principal,
+                                &authz_outcome.authz_context,
+                            )
+                            .with_execution(true)
+                        });
+                        let vis: &dyn gap_ql::Visibility = match policy_vis.as_ref() {
+                            Some(pv) => pv,
+                            None => &allow_all,
+                        };
+                        state.plan_cache.get_or_plan_pipeline(
+                            &authz.snapshot,
+                            doc_hash,
+                            &authz.validated,
+                            &plan_cfg,
+                            state.config.effective_operation_mode(),
+                            authz.is_registered,
+                            state.persisted_store.as_ref(),
+                            vis,
+                        )
+                    }
+                    OperationDispatchKind::StandardQuery => {
+                        let clean_op_opt =
+                            crate::m8_runtime::strip_builtin_and_skipped_root_selections(
+                                &authz.validated,
+                                &coerced_vars,
+                                false,
+                            );
+                        let Some(clean_op) = clean_op_opt else {
+                            let cost = gap_ql::CostEstimate {
+                                planned_cost: 0,
+                                effective_budget: plan_cfg.request_budget_cost_units.map(u64::from),
+                                warnings: Vec::new(),
+                            };
+                            let plan = Plan {
+                                root: PlanNode::Parallel { nodes: Vec::new() },
+                                operation_name: authz.validated.operation_name.clone(),
+                                cost: PlanCost::from(cost.clone()),
+                                branches: Vec::new(),
+                                policy_version: authz.snapshot.policy_version,
+                            };
+                            return Ok(CachedPlan {
+                                plan: Arc::new(plan),
+                                status: gap_plan::PlanCacheStatus::Hit,
+                                request_cost: cost,
+                            });
+                        };
+                        match gap_ql::split_introspection_from_operation(&clean_op) {
+                            Err(err) => Err(err),
+                            Ok((branch_op_opt, false)) => {
+                                let target_op = branch_op_opt.as_ref().unwrap_or(&clean_op);
+                                if authz.snapshot.joins.active_edge_count() > 0 {
+                                    state.plan_cache.get_or_plan_federated(
+                                        &authz.snapshot,
+                                        doc_hash,
+                                        authz.validated.operation_name.clone(),
+                                        &plan_cfg,
+                                        || {
+                                            let mut plan = gap_plan::planner::plan(
+                                                &authz.snapshot,
+                                                target_op,
+                                                &plan_cfg,
+                                            )?;
+                                            plan.root = crate::m8_runtime::fold_active_joins_in_plan(
+                                                plan.root,
+                                                &authz.snapshot,
+                                            )?;
+                                            let cost = gap_ql::CostEstimate {
+                                                planned_cost: plan.cost.planned_cost,
+                                                effective_budget: plan.cost.effective_budget,
+                                                warnings: plan.cost.warnings.clone(),
+                                            };
+                                            Ok((plan, cost))
+                                        },
+                                    )
+                                } else {
+                                    state.plan_cache.get_or_plan(
+                                        &authz.snapshot,
+                                        doc_hash,
+                                        target_op,
+                                        &plan_cfg,
+                                    )
+                                }
+                            }
+                            Ok((Some(branch_op), true)) => {
+                                match enforce_operation_cost(
+                                    &clean_op,
+                                    &plan_cfg.limits,
+                                    plan_cfg.request_budget_cost_units,
+                                    plan_cfg.cost_model,
+                                ) {
+                                    Err(err) => Err(err),
+                                    Ok(full_cost) => {
+                                        let mut res = if authz.snapshot.joins.active_edge_count() > 0
+                                        {
+                                            state.plan_cache.get_or_plan_federated(
+                                                &authz.snapshot,
+                                                doc_hash,
+                                                authz.validated.operation_name.clone(),
+                                                &plan_cfg,
+                                                || {
+                                                    let mut plan = gap_plan::planner::plan(
+                                                        &authz.snapshot,
+                                                        &branch_op,
+                                                        &plan_cfg,
+                                                    )?;
+                                                    plan.root =
+                                                        crate::m8_runtime::fold_active_joins_in_plan(
+                                                            plan.root,
+                                                            &authz.snapshot,
+                                                        )?;
+                                                    let cost = gap_ql::CostEstimate {
+                                                        planned_cost: plan.cost.planned_cost,
+                                                        effective_budget: plan.cost.effective_budget,
+                                                        warnings: plan.cost.warnings.clone(),
+                                                    };
+                                                    Ok((plan, cost))
+                                                },
+                                            )
+                                        } else {
+                                            state.plan_cache.get_or_plan(
+                                                &authz.snapshot,
+                                                doc_hash,
+                                                &branch_op,
+                                                &plan_cfg,
+                                            )
+                                        };
+                                        if let Ok(ref mut cp) = res {
+                                            cp.request_cost = full_cost;
+                                        }
+                                        res
+                                    }
+                                }
+                            }
+                            Ok((None, true)) => state.plan_cache.get_or_plan_federated(
+                                &authz.snapshot,
+                                doc_hash,
+                                authz.validated.operation_name.clone(),
+                                &plan_cfg,
+                                || {
+                                    let cost = enforce_operation_cost(
+                                        &clean_op,
+                                        &plan_cfg.limits,
+                                        plan_cfg.request_budget_cost_units,
+                                        plan_cfg.cost_model,
+                                    )?;
+                                    let plan = Plan {
+                                        root: PlanNode::Parallel { nodes: Vec::new() },
+                                        operation_name: authz.validated.operation_name.clone(),
+                                        cost: PlanCost::from(cost.clone()),
+                                        branches: Vec::new(),
+                                        policy_version: authz.snapshot.policy_version,
+                                    };
+                                    Ok((plan, cost))
+                                },
+                            ),
+                        }
+                    }
+                    OperationDispatchKind::Builtin => {
+                        let mixed_branch_op =
+                            crate::m8_runtime::strip_builtin_and_skipped_root_selections(
+                                &authz.validated,
+                                &coerced_vars,
+                                true,
+                            );
+                        if let Some(branch_op) = mixed_branch_op.as_ref().filter(|op| {
+                            op.operation().is_some_and(|inner| {
+                                inner.operation_type
+                                    == apollo_compiler::executable::OperationType::Query
+                            })
+                        }) {
+                            let full_cost = enforce_operation_cost(
+                                &authz.validated,
+                                &plan_cfg.limits,
+                                plan_cfg.request_budget_cost_units,
+                                plan_cfg.cost_model,
+                            );
+                            match full_cost {
+                                Err(err) => Err(err),
+                                Ok(fc) => {
+                                    let mut res = state.plan_cache.get_or_plan_federated(
+                                        &authz.snapshot,
+                                        doc_hash,
+                                        authz.validated.operation_name.clone(),
+                                        &plan_cfg,
+                                        || {
+                                            let mut plan = gap_plan::planner::plan(
+                                                &authz.snapshot,
+                                                branch_op,
+                                                &plan_cfg,
+                                            )?;
+                                            if authz.snapshot.joins.active_edge_count() > 0 {
+                                                plan.root =
+                                                    crate::m8_runtime::fold_active_joins_in_plan(
+                                                        plan.root,
+                                                        &authz.snapshot,
+                                                    )?;
+                                            }
+                                            let cost = gap_ql::CostEstimate {
+                                                planned_cost: plan.cost.planned_cost,
+                                                effective_budget: plan.cost.effective_budget,
+                                                warnings: plan.cost.warnings.clone(),
+                                            };
+                                            Ok((plan, cost))
+                                        },
+                                    );
+                                    if let Ok(ref mut cp) = res {
+                                        cp.request_cost = fc;
+                                    }
+                                    res
+                                }
+                            }
+                        } else if mixed_branch_op.as_ref().is_some_and(|op| {
+                            op.operation().is_some_and(|inner| {
+                                inner.operation_type
+                                    == apollo_compiler::executable::OperationType::Mutation
+                            })
+                        }) && crate::m8_runtime::has_active_builtin_operation(
+                            &authz.snapshot.schema,
+                            &authz.validated,
+                            &coerced_vars,
+                        ) {
+                            Err(GapError::new(
+                                ErrorCode::UnsupportedFeature,
+                                "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported",
+                            ))
+                        } else {
+                            state.plan_cache.get_or_plan_federated(
+                                &authz.snapshot,
+                                doc_hash,
+                                authz.validated.operation_name.clone(),
+                                &plan_cfg,
+                                || {
+                                    let cost = enforce_operation_cost(
+                                        &authz.validated,
+                                        &plan_cfg.limits,
+                                        plan_cfg.request_budget_cost_units,
+                                        plan_cfg.cost_model,
+                                    )?;
+                                    let plan = Plan {
+                                        root: PlanNode::Parallel { nodes: Vec::new() },
+                                        operation_name: authz.validated.operation_name.clone(),
+                                        cost: PlanCost::from(cost.clone()),
+                                        branches: Vec::new(),
+                                        policy_version: authz.snapshot.policy_version,
+                                    };
+                                    Ok((plan, cost))
+                                },
+                            )
+                        }
+                    }
+                    OperationDispatchKind::DirectMutation => {
+                        state.plan_cache.get_or_plan_federated(
+                            &authz.snapshot,
+                            doc_hash,
+                            authz.validated.operation_name.clone(),
+                            &plan_cfg,
+                            || {
+                                let cost = enforce_operation_cost(
+                                    &authz.validated,
+                                    &plan_cfg.limits,
+                                    plan_cfg.request_budget_cost_units,
+                                    plan_cfg.cost_model,
+                                )?;
+                                let plan = Plan {
+                                    root: PlanNode::Parallel { nodes: Vec::new() },
+                                    operation_name: authz.validated.operation_name.clone(),
+                                    cost: PlanCost::from(cost.clone()),
+                                    branches: Vec::new(),
+                                    policy_version: authz.snapshot.policy_version,
+                                };
+                                Ok((plan, cost))
+                            },
+                        )
+                    }
+                };
+                let res = match res {
+                    Ok(cp)
+                        if matches!(
+                            authz_outcome.dispatch_kind,
+                            OperationDispatchKind::StandardQuery
+                                | OperationDispatchKind::DirectMutation
+                                | OperationDispatchKind::Pipeline
+                        ) =>
+                    {
+                        crate::m8_runtime::check_plan_branches_usable(&authz.snapshot, &cp.plan)
+                            .and_then(|()| {
+                                crate::m8_runtime::check_operation_branches_usable(
+                                    &authz.snapshot,
+                                    &authz.validated,
+                                )
+                            })
+                            .map(|()| cp)
+                    }
+                    other => other,
+                };
                 if let Ok(ref cp) = res {
                     state.metrics.record_plan_cache(cp.status);
                     let ph = plan_hash(&cp.plan);
@@ -554,6 +1306,10 @@ where
             // "CoerceVariableValues"): declared defaults applied, undeclared variables dropped, input
             // coercion (`Int` for `ID`, ...) done once. The raw map would silently ignore `$x: T = default`.
             let variables = coerced_variables_to_json_map(&*authz.validated.coerced_variables);
+            let operation_name = authz.validated.operation_name.clone();
+            let authz_context = authz_outcome.authz_context.clone();
+            let policy = authz_outcome.policy.clone();
+            let dispatch_kind = authz_outcome.dispatch_kind;
             let exec_req = ExecStageRequest {
                 request_id: authz.request_id,
                 snapshot: authz.snapshot,
@@ -563,6 +1319,20 @@ where
                 sse_mode: authz.media == NegotiatedMedia::EventStream,
                 deadline: authz.deadline,
                 cancel: authz.cancel,
+                principal: authz.principal,
+                operation_name,
+                dispatch_kind,
+                authz_outcome,
+                authz_context,
+                validated: authz.validated,
+                directives: authz.directives,
+                policy,
+                request_receipt: authz.request_receipt,
+                dry_run: authz.dry_run,
+                approval: authz.approval,
+                context_id: authz.context_id,
+                idempotency_key: authz.idempotency_key,
+                auth_session_id: authz.auth_session_id,
             };
 
             inner.call(exec_req).await
@@ -585,7 +1355,7 @@ where
     }
 
     fn call(&mut self, req: AuthzRequest) -> Self::Future {
-        let profile = self.state.config.profile;
+        let state = Arc::clone(&self.state);
         let mut inner = self.inner.clone();
 
         Box::pin(async move {
@@ -596,25 +1366,37 @@ where
                 gap.denied_count = tracing::field::Empty,
             );
 
-            authz_span.in_scope(|| match profile {
-                Profile::Dev => {
-                    authz_span.record("gap.denied_count", 0_u64);
-                    Ok(())
+            let dispatch_kind = classify_operation(&req.validated, req.is_pipeline);
+            let authz_outcome = authz_span.in_scope(|| {
+                let res = evaluate_authz(&state, &req, dispatch_kind);
+                match &res {
+                    Ok(outcome) => {
+                        let denied = outcome.report.as_ref().map_or(0_u64, |r| {
+                            r.field_decisions
+                                .iter()
+                                .filter(|d| {
+                                    !matches!(
+                                        d.outcome,
+                                        gap_sec::authz::FieldDecisionOutcome::Allowed
+                                    )
+                                })
+                                .count() as u64
+                        });
+                        authz_span.record("gap.denied_count", denied);
+                    }
+                    Err(_) => {
+                        authz_span.record("gap.denied_count", 1_u64);
+                    }
                 }
-                Profile::Prod => {
-                    authz_span.record("gap.denied_count", 1_u64);
-                    Err(PipelineError::Transport {
-                        status: StatusCode::FORBIDDEN,
-                        allow: None,
-                        error: GapError::new(
-                            ErrorCode::Forbidden,
-                            "authorization denied in prod profile (WP-M6 Cedar policy stub)",
-                        ),
-                    })
-                }
+                res
             })?;
 
-            inner.call(PlanStageRequest { inner: req }).await
+            inner
+                .call(PlanStageRequest {
+                    inner: req,
+                    authz_outcome,
+                })
+                .await
         })
     }
 }
@@ -656,11 +1438,34 @@ where
                     parse_post_json_body(&req.body_bytes, state.config.max_json_depth)?
                 };
 
-                let prep = crate::operation::prepare_http_operation(
+                let pinned_policy = state.policy_store.as_ref().map(|ps| ps.pin());
+                let fallback_ctx = gap_sec::session_risk::derive_fallback_context_id(
+                    &req.principal.tenant,
+                    &req.principal.id,
+                    &req.auth_session_id,
+                );
+                let req_context_id = parsed_http
+                    .extensions
+                    .as_ref()
+                    .and_then(|ext| ext.get("gap"))
+                    .and_then(serde_json::Value::as_object)
+                    .and_then(|gap| gap.get("contextId"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&fallback_ctx);
+                let (peek_authz_ctx, _) = state.session_risk.authz_context_for_principal(
+                    &req.principal,
+                    req_context_id,
+                    gap_sec::session_risk::ActionRiskContribution::default(),
+                    false,
+                );
+
+                let prep = crate::operation::prepare_http_operation_for_caller_with_promoted_vars(
                     &req.snapshot,
                     &parsed_http,
                     &state.config,
                     state.persisted_store.as_ref(),
+                    Some((&req.principal, pinned_policy.as_deref(), &peek_authz_ctx)),
+                    &req.promote_non_null_vars,
                 )?;
 
                 validate_span.record("gap.persisted", prep.is_registered);
@@ -677,12 +1482,44 @@ where
                 Ok::<_, PipelineError>((parsed_http, prep))
             })?;
 
+            if prepared.gap_ext.requires_receipt
+                && (!state.receipt_config.receipts_enabled
+                    || state.receipt_config.signing_key.is_none()
+                    || state.audit_sequencer.is_none())
+            {
+                return Err(PipelineError::GraphqlRequest {
+                    status: StatusCode::UNPROCESSABLE_ENTITY,
+                    errors: vec![GapError::new(
+                        ErrorCode::UnsupportedFeature,
+                        "required GAP extension feature `executionReceipt` is unavailable",
+                    )],
+                });
+            }
+
             let deadline = compute_request_deadline(
                 Instant::now(),
                 prepared.gap_ext.client_deadline_ms,
                 state.config.default_deadline,
                 state.config.max_deadline,
             );
+
+            let effective_idempotency_key = match (
+                req.idempotency_key,
+                prepared.gap_ext.idempotency_key,
+            ) {
+                (Some(hdr), Some(ext)) if hdr != ext => {
+                    return Err(PipelineError::GraphqlRequest {
+                        status: StatusCode::UNPROCESSABLE_ENTITY,
+                        errors: vec![GapError::new(
+                            ErrorCode::IdempotencyConflict,
+                            "HTTP Idempotency-Key header conflicts with extensions.gap.idempotencyKey",
+                        )],
+                    });
+                }
+                (Some(hdr), _) => Some(hdr),
+                (None, Some(ext)) => Some(ext),
+                (None, None) => None,
+            };
 
             let authz_req = AuthzRequest {
                 request_id: req.request_id,
@@ -700,6 +1537,14 @@ where
                 include_tokens_estimate: prepared.gap_ext.include_tokens_estimate,
                 deadline,
                 cancel: req.cancel,
+                is_pipeline: prepared.is_pipeline,
+                request_receipt: prepared.gap_ext.request_receipt,
+                requires_receipt: prepared.gap_ext.requires_receipt,
+                dry_run: prepared.gap_ext.dry_run,
+                approval: prepared.gap_ext.approval,
+                context_id: prepared.gap_ext.context_id,
+                idempotency_key: effective_idempotency_key,
+                auth_session_id: req.auth_session_id,
             };
 
             inner.call(authz_req).await
@@ -765,13 +1610,37 @@ where
                 })?;
 
             // INV-01: Pin the supergraph snapshot ONCE per request right after authentication.
-            let snapshot = state.snapshot.pin();
+            let mut snapshot = state.snapshot.pin();
+            if snapshot.tenant_id != principal.tenant {
+                let mut tenant_scoped = (*snapshot).clone();
+                tenant_scoped.tenant_id = principal.tenant.clone();
+                snapshot = Arc::new(tenant_scoped);
+            }
             req.request_span
                 .record("gap.generation", snapshot.generation);
             req.request_span
                 .record("gap.tenant", u64::from(tenant_bucket(&principal.tenant)));
             req.request_span
                 .record("gap.principal_kind", principal.kind.as_str());
+
+            let idempotency_key = req
+                .request
+                .headers()
+                .get("idempotency-key")
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let auth_session_id = req
+                .request
+                .headers()
+                .get(header::AUTHORIZATION)
+                .or_else(|| req.request.headers().get("x-api-key"))
+                .and_then(|v| v.to_str().ok())
+                .map_or_else(
+                    || format!("anon:{}", principal.id),
+                    |raw| format!("sess:{}", hex_encode(&blake3_hash(raw.as_bytes()))),
+                );
 
             let method = req.request.method().clone();
             let (is_get, raw_uri_query, body_bytes) = if method == Method::GET {
@@ -849,6 +1718,9 @@ where
                 raw_uri_query,
                 body_bytes,
                 cancel: req.cancel,
+                idempotency_key,
+                auth_session_id,
+                promote_non_null_vars: std::collections::BTreeSet::new(),
             };
 
             let result = inner.call(op_req).await;
@@ -998,13 +1870,43 @@ where
                 match inner.call(gw_req).await {
                     Ok(PipelineOutput::Assembled(assembled)) => {
                         let _ = outer_drop_guard.disarm();
-                        let mut http_resp = Response::new(Body::from(assembled.body_bytes));
-                        *http_resp.status_mut() = StatusCode::OK;
-                        http_resp.headers_mut().insert(
-                            header::CONTENT_TYPE,
-                            HeaderValue::from_static(media.success_content_type()),
-                        );
-                        http_resp
+                        let all_validation_errors = !assembled.exec_response.errors.is_empty()
+                            && assembled
+                                .exec_response
+                                .errors
+                                .iter()
+                                .all(|e| e.extensions.code == ErrorCode::ValidationError)
+                            && assembled.exec_response.data.as_ref().is_none_or(|v| {
+                                v.is_null()
+                                    || v.as_object()
+                                        .is_some_and(|m| m.values().all(serde_json::Value::is_null))
+                            });
+                        if all_validation_errors {
+                            let body = crate::operation::serialize_errors_envelope(
+                                assembled
+                                    .exec_response
+                                    .errors
+                                    .into_iter()
+                                    .map(|e| GapError::new(e.extensions.code, e.message))
+                                    .collect(),
+                                &request_id,
+                            );
+                            let mut http_resp = Response::new(Body::from(body));
+                            *http_resp.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
+                            http_resp.headers_mut().insert(
+                                header::CONTENT_TYPE,
+                                HeaderValue::from_static(media.success_content_type()),
+                            );
+                            http_resp
+                        } else {
+                            let mut http_resp = Response::new(Body::from(assembled.body_bytes));
+                            *http_resp.status_mut() = StatusCode::OK;
+                            http_resp.headers_mut().insert(
+                                header::CONTENT_TYPE,
+                                HeaderValue::from_static(media.success_content_type()),
+                            );
+                            http_resp
+                        }
                     }
                     Ok(PipelineOutput::Sse(sse_handle)) => {
                         let http_resp = build_sse_response(sse_handle);

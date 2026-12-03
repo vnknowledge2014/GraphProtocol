@@ -146,3 +146,148 @@ fn rule_of_two_flags_decay_after_ttl_and_remain_tenant_isolated() {
     assert_eq!(after_decay.risk_score, 30);
     assert!(!after_decay.requires_human_approval);
 }
+
+// spec: FLOW-008, SEC-084, INV-09
+#[test]
+fn context_id_rotation_cannot_evade_principal_rollup_and_pipeline_taint_propagates() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let tracker = SessionRiskTracker::with_clock(SessionRiskConfig::default(), clock.clone());
+    let acme = tenant("acme");
+    let beta = tenant("beta");
+
+    let mut operator = Principal::new("agent-1", PrincipalKind::Agent, acme.clone());
+    operator.attrs.insert(
+        "groups".to_owned(),
+        AttrValue::List(vec!["operators".to_owned()]),
+    );
+
+    // 1. Standalone C in ctx-0 MUST NOT latch C onto principal rollup (so later A+B read stays < 80).
+    let (_, c_only) = tracker.authz_context_for_principal(
+        &operator,
+        "ctx-0",
+        ActionRiskContribution {
+            ingests_untrusted: false,
+            accesses_sensitive: false,
+            side_effect: SideEffectLevel::Reversible,
+        },
+        true,
+    );
+    assert_eq!(c_only.risk_score, 30);
+    assert!(!c_only.tainted_dataflow);
+
+    // 2. Read T2 in ctx-1 -> latches A onto (acme, agent-1).
+    let (ctx_a, assess_a) = tracker.authz_context_for_principal(
+        &operator,
+        "ctx-1",
+        ActionRiskContribution {
+            ingests_untrusted: true,
+            accesses_sensitive: false,
+            side_effect: SideEffectLevel::None,
+        },
+        true,
+    );
+    assert_eq!(assess_a.risk_score, 30);
+    assert!(!ctx_a.tainted_dataflow);
+
+    // 3. Rotating contextId to "ctx-2" and attempting reversible mutation MUST set tainted_dataflow = true!
+    let (mut mut_ctx, assess_rot) = tracker.authz_context_for_principal(
+        &operator,
+        "ctx-2",
+        ActionRiskContribution {
+            ingests_untrusted: false,
+            accesses_sensitive: false,
+            side_effect: SideEffectLevel::Reversible,
+        },
+        false,
+    );
+    assert!(assess_rot.tainted_dataflow);
+    assert!(assess_rot.requires_human_approval);
+    assert!(mut_ctx.tainted_dataflow);
+
+    // Verify Cedar `forbid-mutate-tainted-dataflow` denies until approved by a distinct reviewer.
+    let policy_set = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[DEFAULT_CEDAR_POLICIES])
+        .expect("compile default cedar policies");
+    let target = ResourceAttributes::operation(
+        "tickets.createTicket",
+        acme.clone(),
+        "tickets",
+        TrustTier::T1,
+        SideEffectLevel::Reversible,
+    );
+    let denied = policy_set.evaluate_single(&operator, AuthzAction::Mutate, &target, &mut_ctx);
+    assert_eq!(denied.decision, DecisionKind::Deny);
+    assert!(
+        denied
+            .determining_policies
+            .contains(&"forbid-mutate-tainted-dataflow".to_owned())
+    );
+    mut_ctx.approved = true;
+    mut_ctx.approver_is_different = true;
+    assert_eq!(
+        policy_set
+            .evaluate_single(&operator, AuthzAction::Mutate, &target, &mut_ctx)
+            .decision,
+        DecisionKind::Allow
+    );
+
+    // 4. Tenant isolation (`INV-09`): same principal_id in `beta` sees zero taint.
+    let beta_op = Principal::new("agent-1", PrincipalKind::Agent, beta);
+    let (beta_ctx, beta_assess) = tracker.authz_context_for_principal(
+        &beta_op,
+        "ctx-2",
+        ActionRiskContribution {
+            ingests_untrusted: false,
+            accesses_sensitive: false,
+            side_effect: SideEffectLevel::Reversible,
+        },
+        false,
+    );
+    assert!(!beta_ctx.tainted_dataflow);
+    assert!(!beta_assess.requires_human_approval);
+
+    // 5. Fallback contextId derivation is deterministic and non-empty.
+    let fb1 = derive_fallback_context_id(&acme, "agent-1", "conn-99");
+    let fb2 = derive_fallback_context_id(&acme, "agent-1", "conn-99");
+    let fb3 = derive_fallback_context_id(&acme, "agent-1", "conn-100");
+    assert_eq!(fb1, fb2);
+    assert_ne!(fb1, fb3);
+
+    // 6. Static pipeline step Rule-of-Two:
+    //    - T1 -> dependsOn -> T1 Mutate WITHOUT dataflow binding does NOT taint.
+    //    - T1 -> DataflowBind -> T1 Mutate DOES taint.
+    let fresh_tracker = SessionRiskTracker::with_clock(SessionRiskConfig::default(), clock);
+    let mut fresh_op = Principal::new("agent-fresh", PrincipalKind::Agent, acme);
+    fresh_op.attrs.insert(
+        "groups".to_owned(),
+        AttrValue::List(vec!["operators".to_owned()]),
+    );
+    let (no_bind_ctx, no_bind_assess) = fresh_tracker.evaluate_pipeline_step(
+        &fresh_op,
+        "pipe-ctx",
+        &PipelineStepRiskInput {
+            step_trust: TrustTier::T1,
+            step_classification: "normal".to_owned(),
+            side_effect: SideEffectLevel::Reversible,
+            has_dataflow_binding: false,
+            ancestor_metadata: vec![(TrustTier::T1, "normal".to_owned())],
+        },
+        false,
+    );
+    assert!(!no_bind_ctx.tainted_dataflow);
+    assert!(!no_bind_assess.requires_human_approval);
+
+    let (bound_t1_ctx, bound_t1_assess) = fresh_tracker.evaluate_pipeline_step(
+        &fresh_op,
+        "pipe-ctx",
+        &PipelineStepRiskInput {
+            step_trust: TrustTier::T1,
+            step_classification: "normal".to_owned(),
+            side_effect: SideEffectLevel::Reversible,
+            has_dataflow_binding: true,
+            ancestor_metadata: vec![(TrustTier::T1, "normal".to_owned())],
+        },
+        false,
+    );
+    assert!(bound_t1_ctx.tainted_dataflow);
+    assert!(bound_t1_assess.requires_human_approval);
+}

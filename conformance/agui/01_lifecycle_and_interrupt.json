@@ -9,6 +9,7 @@
     "CMP-027",
     "CMP-028"
   ],
+  "schema": "fixtures/agui.graphql",
   "request": {
     "query": "{ customer(id: 1) { id name } }"
   },

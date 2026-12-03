@@ -1,0 +1,65 @@
+{
+  "name": "vector searchVectors and upsertPoints succeed with execution receipts",
+  "class": ["Vector"],
+  "spec": ["VEC-004", "VEC-007", "REC-006"],
+  "schema": "fixtures/vector.graphql",
+  "principal": "operator",
+  "steps": [
+    {
+      "request": {
+        "query": "query ($in: vector_VectorSearchInput!) { searchVectors(input: $in) { id score payload } }",
+        "variables": {
+          "in": {
+            "space": "docs",
+            "vector": [1.0, 0.0],
+            "topK": 3
+          }
+        },
+        "extensions": {
+          "gap": {
+            "features": ["executionReceipt"],
+            "requires": ["executionReceipt"]
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "errors": [],
+        "extensions": {
+          "gap": {
+            "receipt": {
+              "type": ["VerifiableCredential", "GapExecutionReceipt"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "query": "mutation ($u: vector_VectorUpsertInput!) { upsertPoints(input: $u) { upserted } }",
+        "variables": {
+          "u": {
+            "space": "docs",
+            "points": [{ "id": "p1", "vector": [1.0, 0.0] }]
+          }
+        },
+        "extensions": {
+          "gap": {
+            "features": ["executionReceipt"]
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "errors": [],
+        "extensions": {
+          "gap": {
+            "receipt": {
+              "type": ["VerifiableCredential", "GapExecutionReceipt"]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

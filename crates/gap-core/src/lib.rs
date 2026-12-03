@@ -15,6 +15,7 @@ pub mod context;
 pub mod cursor;
 pub mod error;
 pub mod ids;
+pub mod jcs;
 pub mod joingraph;
 pub mod ord_map;
 pub mod secret;

@@ -11,7 +11,7 @@ use gap_core::clock::Clock;
 use gap_core::context::Principal;
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::{TenantId, TenantScope};
-use gap_core::snapshot::{SideEffectLevel, TrustTier};
+use gap_core::snapshot::{SideEffectLevel, Snapshot, TrustTier};
 use gap_sec::authz::{AuthzContext, CompiledPolicySet, ResourceAttributes};
 use gap_store::audit::{AuditChain, AuditEntry, AuditLog};
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,12 @@ pub struct SagaStep {
     pub compensate_operation: String,
     /// Verified side-effect classification for forward step (`NONE` or `REVERSIBLE`).
     pub side_effect: SideEffectLevel,
+    /// Trust tier for forward step (`T2` fail-closed if unknown when no snapshot is attached).
+    pub trust_tier: TrustTier,
+    /// Optional explicit trust tier for compensation step (resolved from `snapshot` when available, else fail-closed `T2`).
+    pub comp_trust_tier: Option<TrustTier>,
+    /// Optional explicit side-effect level for compensation step (resolved from `snapshot` when available, else fail-closed `Unknown`).
+    pub comp_side_effect: Option<SideEffectLevel>,
     /// Optional explicit idempotency key for forward step.
     pub idempotency_key: Option<String>,
 }
@@ -149,6 +155,8 @@ pub struct SagaRunContext {
     pub connector_supports_idempotency: bool,
     /// Per-step deadline in milliseconds.
     pub step_deadline_ms: u64,
+    /// Optional pinned snapshot used to resolve operation trust tiers and compensation side-effects.
+    pub snapshot: Option<Arc<Snapshot>>,
     /// Cancellation token.
     pub cancel: CancellationToken,
 }
@@ -219,12 +227,19 @@ impl SagaRunner {
         let mut ledger: Vec<SagaLedgerEntry> = Vec::with_capacity(steps.len());
 
         for (idx, step) in steps.iter().enumerate() {
+            let (fwd_trust, fwd_side_effect) = resolve_op_metadata(
+                ctx.snapshot.as_deref(),
+                &step.target_branch,
+                &step.operation,
+                step.trust_tier,
+                step.side_effect,
+            );
             let resource = ResourceAttributes::operation(
                 &step.operation,
                 ctx.tenant.clone(),
                 &step.target_branch,
-                TrustTier::T0,
-                step.side_effect,
+                fwd_trust,
+                fwd_side_effect,
             );
             let req = MutationExecutionRequest {
                 tenant_scope: ctx.tenant_scope.clone(),
@@ -236,7 +251,7 @@ impl SagaRunner {
                 target_branch: step.target_branch.clone(),
                 operation: step.operation.clone(),
                 arguments: step.arguments.clone(),
-                side_effect: step.side_effect,
+                side_effect: fwd_side_effect,
                 compensate_operation: Some(step.compensate_operation.clone()),
                 connector_supports_idempotency: ctx.connector_supports_idempotency,
                 connector_supports_dry_run: false,
@@ -250,6 +265,9 @@ impl SagaRunner {
                 approval_proof: None,
                 auto_approve_policies: ctx.auto_approve_policies.clone(),
                 deadline_ms: ctx.step_deadline_ms,
+                remaining_cost_units: None,
+                is_compensation: false,
+                approval_claim: None,
                 cancel: ctx.cancel.clone(),
             };
 
@@ -269,7 +287,10 @@ impl SagaRunner {
                         compensation: None,
                     });
                 }
-                Ok(MutationExecutionResult::ApprovalRequired { .. }) => {
+                Ok(
+                    MutationExecutionResult::ApprovalRequired { .. }
+                    | MutationExecutionResult::ApprovalDeferred,
+                ) => {
                     ledger.push(SagaLedgerEntry {
                         step_index: idx,
                         step_id: step.step_id.clone(),
@@ -365,33 +386,51 @@ impl SagaRunner {
                 "sagaId": ctx.saga_id,
                 "stepId": step.step_id,
             });
+            let (comp_trust, comp_side_effect) = resolve_op_metadata(
+                ctx.snapshot.as_deref(),
+                &step.target_branch,
+                &step.compensate_operation,
+                step.comp_trust_tier.unwrap_or(TrustTier::T2),
+                step.comp_side_effect.unwrap_or(SideEffectLevel::Unknown),
+            );
             let comp_res = ResourceAttributes::operation(
                 &step.compensate_operation,
                 ctx.tenant.clone(),
                 &step.target_branch,
-                TrustTier::T0,
-                SideEffectLevel::None,
+                comp_trust,
+                comp_side_effect,
             );
+            let mut comp_authz_ctx = ctx.authz_context.clone();
+            comp_authz_ctx.is_compensation = true;
+            let comp_four_eyes = comp_authz_ctx.tainted_dataflow
+                || comp_authz_ctx.risk_score >= 100
+                || matches!(
+                    comp_side_effect,
+                    SideEffectLevel::Irreversible | SideEffectLevel::Unknown
+                );
             let comp_req = MutationExecutionRequest {
                 tenant_scope: ctx.tenant_scope.clone(),
                 request_id: format!("{}:comp:{}", ctx.saga_id, step.step_id),
                 principal: ctx.principal.clone(),
                 delegators: ctx.delegators.clone(),
                 resource: comp_res,
-                authz_context: ctx.authz_context.clone(),
+                authz_context: comp_authz_ctx,
                 target_branch: step.target_branch.clone(),
                 operation: step.compensate_operation.clone(),
                 arguments: comp_args,
-                side_effect: SideEffectLevel::None,
+                side_effect: comp_side_effect,
                 compensate_operation: None,
                 connector_supports_idempotency: ctx.connector_supports_idempotency,
                 connector_supports_dry_run: false,
                 dry_run: false,
-                four_eyes: false,
+                four_eyes: comp_four_eyes,
                 idempotency_key: Some(format!("{}:comp:{}", ctx.saga_id, step.step_id)),
                 approval_proof: None,
                 auto_approve_policies: None,
                 deadline_ms: ctx.step_deadline_ms,
+                remaining_cost_units: None,
+                is_compensation: true,
+                approval_claim: None,
                 // Run compensating calls with an active token even if forward workflow cancelled.
                 cancel: CancellationToken::new(),
             };
@@ -443,6 +482,37 @@ impl SagaRunner {
     }
 }
 
+fn resolve_op_metadata(
+    snapshot: Option<&Snapshot>,
+    branch_slug: &str,
+    operation: &str,
+    fallback_trust: TrustTier,
+    fallback_side_effect: SideEffectLevel,
+) -> (TrustTier, SideEffectLevel) {
+    let Some(snap) = snapshot else {
+        return (fallback_trust, fallback_side_effect);
+    };
+    let short_name = operation
+        .split_once('.')
+        .map_or(operation, |(_, name)| name);
+    for bd in snap.branches.values() {
+        if let Some(od) = bd.operations.iter().find(|o| {
+            o.id.as_str() == operation
+                || (bd.id.as_str() == branch_slug && o.id.name() == short_name)
+        }) {
+            return (bd.trust, od.side_effect.level);
+        }
+    }
+    if let Some(bd) = snap
+        .branches
+        .values()
+        .find(|b| b.id.as_str() == branch_slug)
+    {
+        return (bd.trust, fallback_side_effect);
+    }
+    (fallback_trust, fallback_side_effect)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -454,7 +524,7 @@ mod tests {
     use gap_core::context::{AttrValue, Principal, PrincipalKind};
     use gap_core::error::NgcErrorInfo;
     use gap_core::ids::TenantId;
-    use gap_core::snapshot::SideEffectLevel;
+    use gap_core::snapshot::{SideEffectLevel, TrustTier};
     use gap_ngc_sdk::connector::{CallScope, NgcResult};
     use gap_proto::ngc::v1::{MutateRequest, MutateResponse, MutationOutcome};
     use gap_sec::authz::{AuthzContext, CompiledPolicySet};
@@ -584,6 +654,9 @@ mod tests {
                 arguments: serde_json::json!({"sku": "A1"}),
                 compensate_operation: "inventory.release".to_owned(),
                 side_effect: SideEffectLevel::Reversible,
+                trust_tier: TrustTier::T0,
+                comp_trust_tier: Some(TrustTier::T0),
+                comp_side_effect: Some(SideEffectLevel::None),
                 idempotency_key: None,
             },
             SagaStep {
@@ -593,6 +666,9 @@ mod tests {
                 arguments: serde_json::json!({"cents": 500}),
                 compensate_operation: "billing.voidHold".to_owned(),
                 side_effect: SideEffectLevel::Reversible,
+                trust_tier: TrustTier::T0,
+                comp_trust_tier: Some(TrustTier::T0),
+                comp_side_effect: Some(SideEffectLevel::None),
                 idempotency_key: None,
             },
             SagaStep {
@@ -602,6 +678,9 @@ mod tests {
                 arguments: serde_json::json!({"addr": "1 Main"}),
                 compensate_operation: "shipping.cancel".to_owned(),
                 side_effect: SideEffectLevel::Reversible,
+                trust_tier: TrustTier::T0,
+                comp_trust_tier: Some(TrustTier::T0),
+                comp_side_effect: Some(SideEffectLevel::None),
                 idempotency_key: None,
             },
         ]
@@ -624,6 +703,7 @@ mod tests {
             auto_approve_policies: None,
             connector_supports_idempotency: true,
             step_deadline_ms: 1_000,
+            snapshot: None,
             cancel: CancellationToken::new(),
         }
     }

@@ -55,6 +55,7 @@ async fn help_and_completions_cover_all_ops_044_commands_and_shells() {
         "snapshot",
         "policy",
         "audit",
+        "receipt",
         "calibrate",
         "bench",
         "ingest",
@@ -511,4 +512,218 @@ async fn ingest_tasks_purge_bench_and_serve_check_only_execute_cleanly() {
     assert_eq!(p_code, EXIT_OK, "err={p_err}");
     let p_val: Value = serde_json::from_str(&p_out).unwrap();
     assert_eq!(p_val["purged_ephemeral_nodes"], 1);
+}
+
+// spec: REC-010, REC-002, REC-004
+#[tokio::test]
+async fn receipt_help_pubkey_export_and_verify_cli_contract() {
+    use gap_sec::audit::{
+        ActorPrincipalKind, AnchorProof, AuditAnchorV2, ExecutionReceipt, ReceiptBranchBinding,
+        ReceiptCredentialSubject, ReceiptDecision, UnsignedExecutionReceipt,
+        build_merkle_inclusion, compute_chain_commitment, decode_ed25519_pubkey_auto,
+        pseudonymize_actor_id, sign_execution_receipt,
+    };
+    use gap_sec::crypto::{Ed25519SigningKey, blake3_hash, hex_decode, hex_encode};
+
+    // Help subcommands succeed with exit 0
+    for args in [
+        &["receipt", "--help"][..],
+        &["receipt", "verify", "--help"][..],
+        &["receipt", "pubkey", "--help"][..],
+        &["receipt", "pubkey", "export", "--help"][..],
+    ] {
+        let (code, stdout, stderr) = run_cmd(args).await;
+        assert_eq!(code, EXIT_OK, "args={args:?} stderr={stderr}");
+        assert!(!stdout.trim().is_empty());
+    }
+
+    // Missing config returns EXIT_NOT_FOUND (4)
+    let tmp = TempDir::new().unwrap();
+    let missing_cfg = tmp.path().join("missing-gap.toml");
+    let (miss_cfg_code, _, _) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        missing_cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(miss_cfg_code, EXIT_NOT_FOUND);
+
+    // Default config without signing_key_secret auto-creates <state_dir>/receipt-signing.key (0o600)
+    let ws1 = tmp.path().join("ws1");
+    fs::create_dir_all(&ws1).unwrap();
+    let cfg1 = ws1.join("gap.toml");
+    fs::write(
+        &cfg1,
+        r#"
+profile = "prod"
+[storage]
+sqlite_path = ".gap/state.db"
+[audit]
+key_id = "gw-test-k1"
+"#,
+    )
+    .unwrap();
+
+    let (pem_code, pem_out, pem_err) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg1.to_str().unwrap(),
+        "--format",
+        "pem",
+    ])
+    .await;
+    assert_eq!(pem_code, EXIT_OK, "stderr={pem_err}");
+    assert!(pem_out.starts_with("-----BEGIN PUBLIC KEY-----"));
+    let vk1 = decode_ed25519_pubkey_auto(&pem_out).unwrap();
+
+    let key_file = ws1.join(".gap/receipt-signing.key");
+    assert!(key_file.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&key_file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    // Second workspace generates a distinct CSPRNG key (not deterministic)
+    let ws2 = tmp.path().join("ws2");
+    fs::create_dir_all(&ws2).unwrap();
+    let cfg2 = ws2.join("gap.toml");
+    fs::write(&cfg2, "profile = \"prod\"\n").unwrap();
+    let (pem2_code, pem2_out, _) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg2.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(pem2_code, EXIT_OK);
+    let vk2 = decode_ed25519_pubkey_auto(&pem2_out).unwrap();
+    assert_ne!(vk1.as_bytes(), vk2.as_bytes());
+
+    // Exporting again from ws1 reads the same persisted key and emits matching JWK with kid
+    let jwk_out_path = tmp.path().join("exported.jwk");
+    let (jwk_code, jwk_stdout, jwk_err) = run_cmd(&[
+        "--json",
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg1.to_str().unwrap(),
+        "--format",
+        "jwk",
+        "--out",
+        jwk_out_path.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(jwk_code, EXIT_OK, "stderr={jwk_err}");
+    let jwk_status: Value = serde_json::from_str(&jwk_stdout).unwrap();
+    assert_eq!(jwk_status["ok"], true);
+    let jwk_raw = fs::read_to_string(&jwk_out_path).unwrap();
+    let jwk_val: Value = serde_json::from_str(&jwk_raw).unwrap();
+    assert_eq!(jwk_val["kty"], "OKP");
+    assert_eq!(jwk_val["crv"], "Ed25519");
+    assert_eq!(jwk_val["kid"], "gw-test-k1");
+    assert_eq!(
+        decode_ed25519_pubkey_auto(&jwk_raw).unwrap().as_bytes(),
+        vk1.as_bytes()
+    );
+
+    // Sign a receipt using the persisted seed and verify with both PEM & JWK + anchor
+    let seed_hex = fs::read_to_string(&key_file).unwrap();
+    let seed_vec = hex_decode(seed_hex.trim()).unwrap();
+    let seed: [u8; 32] = seed_vec.try_into().unwrap();
+    let sk = Ed25519SigningKey::from_seed(seed).unwrap();
+    let ts = Timestamp::from_unix_millis(1_763_730_000_000).unwrap();
+    let chain_comm = compute_chain_commitment(b"tenant-salt", "tenant:acme");
+    let leaf0 = blake3_hash(b"rec-1");
+    let leaf1 = blake3_hash(b"rec-2");
+    let (root, inclusion) = build_merkle_inclusion(&[leaf0, leaf1], 1).unwrap();
+    let anchor =
+        AuditAnchorV2::sign(ts, chain_comm, None, root, 10, leaf1, 11, "gw-test-k1", &sk).unwrap();
+    let spec_hex = hex_encode(&blake3_hash(b"spec"));
+    let pol_hex = hex_encode(&blake3_hash(b"policy"));
+    let unsigned = UnsignedExecutionReceipt {
+        id: Some("urn:uuid:01934f1a-7c80-7a10-9c22-44118822aabb".to_owned()),
+        issuer: "did:web:gateway.example.com".to_owned(),
+        valid_from: ts,
+        credential_subject: ReceiptCredentialSubject {
+            id: "urn:gap:exec:req-cli-1".to_owned(),
+            audit_chain_commitment: hex_encode(&chain_comm),
+            request_id: "req-cli-1".to_owned(),
+            snapshot_generation: 42,
+            branch_set_hash: hex_encode(&blake3_hash(b"bset")),
+            plan_hash: hex_encode(&blake3_hash(b"plan")),
+            policy_version_u64: 9_007_199_254_740_993,
+            policy_version_hex: pol_hex.clone(),
+            decision: ReceiptDecision::Allow,
+            actor_chain: vec![pseudonymize_actor_id(
+                ActorPrincipalKind::Human,
+                "alice@example.com",
+                b"salt",
+            )],
+            approval_proof_ref: None,
+            branches: vec![ReceiptBranchBinding {
+                branch_uid: "01930000-0000-7000-8000-000000000001".to_owned(),
+                branch_id: "kb".to_owned(),
+                trust_tier: "T1".to_owned(),
+                spec_hash: spec_hex.clone(),
+                pinned_desc_hash: hex_encode(&blake3_hash(b"desc")),
+                operation_id: "kb.search".to_owned(),
+                operation_desc_hash: hex_encode(&blake3_hash(b"op")),
+            }],
+            args_hash: hex_encode(&blake3_hash(b"args")),
+            result_hash: hex_encode(&blake3_hash(b"res")),
+            taint_summary: None,
+            audit_seq: 11,
+            audit_prev_hash: hex_encode(&leaf0),
+            audit_record_hash: hex_encode(&leaf1),
+            anchor_proof: Some(AnchorProof::new(anchor.clone(), inclusion)),
+            sub_receipts: None,
+        },
+    };
+    let receipt: ExecutionReceipt = sign_execution_receipt(
+        unsigned,
+        &sk,
+        "did:web:gateway.example.com#gw-test-k1",
+        ts,
+        None,
+    )
+    .unwrap();
+
+    let rcp_path = tmp.path().join("receipt.json");
+    let pem_path = tmp.path().join("pub.pem");
+    let anchor_path = tmp.path().join("anchor.json");
+    fs::write(&rcp_path, receipt.to_json_string().unwrap()).unwrap();
+    fs::write(&pem_path, &pem_out).unwrap();
+    fs::write(&anchor_path, anchor.to_json_string_camel().unwrap()).unwrap();
+
+    let (v_code, v_out, v_err) = run_cmd(&[
+        "--json",
+        "receipt",
+        "verify",
+        rcp_path.to_str().unwrap(),
+        "--pubkey",
+        pem_path.to_str().unwrap(),
+        "--anchor",
+        anchor_path.to_str().unwrap(),
+        "--require-anchor",
+        "--expected-spec-hash",
+        &spec_hex,
+        "--expected-policy-version",
+        &pol_hex,
+    ])
+    .await;
+    assert_eq!(v_code, EXIT_OK, "out={v_out}\nerr={v_err}");
+    let v_val: Value = serde_json::from_str(&v_out).unwrap();
+    assert_eq!(v_val["ok"], true);
+    assert_eq!(v_val["valid"], true);
+    assert_eq!(v_val["anchor_verified"], true);
+    assert_eq!(v_val["policy_version_u64"], "9007199254740993");
+    assert_eq!(v_val["branches_count"], 1);
 }

@@ -24,6 +24,9 @@ use super::classify::{
 /// Default background connector `Describe` polling interval (`15 min`, `ING-052`).
 pub const DEFAULT_POLL_INTERVAL_SECS: u64 = 15 * 60;
 
+/// Optional environment override (`ms`) used in deterministic integration/E2E tests (`ING-052`, `FED-005`).
+pub const GAP_DRIFT_POLL_INTERVAL_MS_ENV: &str = "GAP_DRIFT_POLL_INTERVAL_MS";
+
 /// Default symmetric polling jitter (`±10%`, expressed in basis points).
 pub const DEFAULT_POLL_JITTER_BPS: u32 = 1_000;
 
@@ -42,6 +45,30 @@ impl Default for DriftPollConfig {
             base_interval: Duration::from_secs(DEFAULT_POLL_INTERVAL_SECS),
             jitter_bps: DEFAULT_POLL_JITTER_BPS,
         }
+    }
+}
+
+impl DriftPollConfig {
+    /// Constructs a [`DriftPollConfig`] with an explicit `base_interval` and default jitter.
+    #[must_use]
+    pub const fn with_base_interval(base_interval: Duration) -> Self {
+        Self {
+            base_interval,
+            jitter_bps: DEFAULT_POLL_JITTER_BPS,
+        }
+    }
+
+    /// Reads [`GAP_DRIFT_POLL_INTERVAL_MS_ENV`] if set to a non-zero `u64`, otherwise uses
+    /// [`DEFAULT_POLL_INTERVAL_SECS`] (`900s`).
+    #[must_use]
+    pub fn from_env_or_default() -> Self {
+        if let Ok(raw) = std::env::var(GAP_DRIFT_POLL_INTERVAL_MS_ENV)
+            && let Ok(ms) = raw.trim().parse::<u64>()
+            && ms > 0
+        {
+            return Self::with_base_interval(Duration::from_millis(ms));
+        }
+        Self::default()
     }
 }
 
@@ -176,6 +203,20 @@ pub struct MonitoredBranchConfig {
     pub trust: TrustTier,
 }
 
+impl MonitoredBranchConfig {
+    /// Creates a federated peer branch configuration defaulting to `TrustTier::T2` (`FED-005`).
+    #[must_use]
+    pub fn for_peer_default(uid: BranchUid, id: BranchId, location: impl Into<String>) -> Self {
+        Self {
+            uid,
+            id,
+            protocol: Protocol::Custom,
+            location: location.into(),
+            trust: TrustTier::T2,
+        }
+    }
+}
+
 /// Sanitized pinned operation view served to routers and planners even during `DRIFT` (`INV-08`, `SEC-082`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinnedOperationView {
@@ -194,6 +235,7 @@ pub struct PinnedOperationView {
 }
 
 /// Optional proposal-emission context passed into [`DriftMonitor::poll_once`].
+#[derive(Clone, Copy)]
 pub struct ProposalEmissionContext<'a> {
     /// Persistent proposal service receiving `PROPOSED` drift proposals (`ING-052`).
     pub service: &'a ProposalService,
@@ -651,6 +693,83 @@ impl DriftMonitor {
         state.drifted_at = None;
         state.approved_at = approved_at;
         Ok(state)
+    }
+
+    /// Updates the polling base interval dynamically (e.g. from admin runtime controls).
+    pub fn set_poll_interval(&mut self, interval: Duration) {
+        self.config.base_interval = interval;
+    }
+
+    /// Returns the currently configured base polling interval.
+    #[must_use]
+    pub const fn poll_interval(&self) -> Duration {
+        self.config.base_interval
+    }
+
+    /// Triggers an immediate `Describe` poll for `branch_uid`, bypassing `next_poll_at` (`ING-052`, `FED-005`).
+    ///
+    /// # Errors
+    ///
+    /// Propagates any [`DriftError`] from [`Self::poll_once`].
+    pub fn trigger_poll_now<P, S>(
+        &mut self,
+        branch_uid: BranchUid,
+        poller: &P,
+        prober: &S,
+        now: Timestamp,
+        proposal_ctx: Option<ProposalEmissionContext<'_>>,
+    ) -> Result<DriftPollOutcome, DriftError>
+    where
+        P: DescribePoller,
+        S: SignatureProber,
+    {
+        self.poll_once(branch_uid, poller, prober, now, proposal_ctx)
+    }
+
+    /// Immediately polls every registered branch in deterministic `BranchUid` order (`ING-052`, `FED-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`DriftError`] encountered while polling branches.
+    pub fn poll_all_now<P, S>(
+        &mut self,
+        poller: &P,
+        prober: &S,
+        now: Timestamp,
+        proposal_ctx: Option<ProposalEmissionContext<'_>>,
+    ) -> Result<Vec<DriftPollOutcome>, DriftError>
+    where
+        P: DescribePoller,
+        S: SignatureProber,
+    {
+        let uids: Vec<BranchUid> = self.branches.keys().copied().collect();
+        let mut outcomes = Vec::with_capacity(uids.len());
+        for uid in uids {
+            outcomes.push(self.poll_once(uid, poller, prober, now, proposal_ctx)?);
+        }
+        Ok(outcomes)
+    }
+
+    /// Explicitly quarantines `branch_uid` (e.g. after a rug-pull `DRIFT` incident, `FED-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DriftError::UnknownBranch`] if `branch_uid` is not registered.
+    pub fn quarantine_branch(
+        &mut self,
+        branch_uid: BranchUid,
+        reason: impl Into<String>,
+    ) -> Result<(), DriftError> {
+        let state = self
+            .branches
+            .get_mut(&branch_uid)
+            .ok_or(DriftError::UnknownBranch(branch_uid))?;
+        state.status = BranchStatus::Quarantined;
+        let msg = reason.into();
+        if !msg.trim().is_empty() {
+            state.last_reasons.push(msg);
+        }
+        Ok(())
     }
 }
 

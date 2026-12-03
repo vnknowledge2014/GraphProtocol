@@ -142,6 +142,15 @@ pub const RESERVED_BUILTIN_TYPES: &[&str] = &[
     "JoinStrategy",
     "JoinStatus",
     "Format",
+    "BindingMode",
+    "MissingBindingPolicy",
+    "PipelineStepStatus",
+    "StepBindingInput",
+    "PipelineStepInput",
+    "PipelineInput",
+    "MutatingPipelineInput",
+    "PipelineStepResult",
+    "PipelineResult",
 ];
 
 /// Standard GraphQL introspection identifiers permitted to start with `__` (`GQL-004`).
@@ -917,6 +926,27 @@ mod tests {
         let encoded = serde_json::to_string(&uid).expect("serialize");
         let decoded: BranchUid = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded, uid);
+    }
+
+    // spec: GQL-004, FLOW-001
+    #[test]
+    fn m8_pipeline_types_are_reserved_builtin_types() {
+        for ty in [
+            "BindingMode",
+            "MissingBindingPolicy",
+            "PipelineStepStatus",
+            "StepBindingInput",
+            "PipelineStepInput",
+            "PipelineInput",
+            "MutatingPipelineInput",
+            "PipelineStepResult",
+            "PipelineResult",
+        ] {
+            assert!(
+                is_reserved_builtin_type(ty),
+                "{ty} must be registered in RESERVED_BUILTIN_TYPES"
+            );
+        }
     }
 
     proptest! {

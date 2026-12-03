@@ -1561,7 +1561,7 @@ pub fn build_code_graph_fixture() -> Result<CodeGraphFixture, BenchError> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SuiteFilter {
-    /// Run all three suites (`api_lookup`, `cross_branch_join`, `code_graph`).
+    /// Run all v1 and M8 suites (`api_lookup`, `cross_branch_join`, `code_graph`, `receipts`, `vector`, `pipeline`, `federation`).
     All,
     /// Suite `(a)`: single-operation API lookup across `N` tools.
     ApiLookup,
@@ -1569,6 +1569,16 @@ pub enum SuiteFilter {
     CrossBranchJoin,
     /// Suite `(c)`: repository caller / impact analysis (`G-C1`).
     CodeGraph,
+    /// Run all four M8 capability suites (`receipts`, `vector`, `pipeline`, `federation`).
+    M8,
+    /// M8-01 Execution Receipts (`REC-001`, `REC-007`).
+    Receipts,
+    /// M8-02 Vector NGC Adapter (`VEC-007`, `VEC-008`, `INV-18`).
+    Vector,
+    /// M8-03 GraphQL Dataflow Pipeline (`FLOW-006`, `FLOW-008`, `INV-18`).
+    Pipeline,
+    /// M8-04 Multi-Node Supergraph Federation (`FED-007`, `FED-009`, `INV-18`, `INV-20`).
+    Federation,
 }
 
 impl SuiteFilter {
@@ -1579,8 +1589,13 @@ impl SuiteFilter {
             "api_lookup" => Ok(Self::ApiLookup),
             "cross_branch_join" => Ok(Self::CrossBranchJoin),
             "code_graph" => Ok(Self::CodeGraph),
+            "m8" => Ok(Self::M8),
+            "receipts" => Ok(Self::Receipts),
+            "vector" => Ok(Self::Vector),
+            "pipeline" => Ok(Self::Pipeline),
+            "federation" => Ok(Self::Federation),
             other => Err(BenchError::Cli(format!(
-                "invalid `--suite` value `{other}` (expected all|api_lookup|cross_branch_join|code_graph)"
+                "invalid `--suite` value `{other}` (expected all|api_lookup|cross_branch_join|code_graph|m8|receipts|vector|pipeline|federation)"
             ))),
         }
     }
@@ -1588,6 +1603,29 @@ impl SuiteFilter {
     /// Returns `true` when `target` is enabled under this filter.
     #[must_use]
     pub const fn includes(self, target: Self) -> bool {
-        matches!(self, Self::All) || matches!((self, target), (a, b) if a as u8 == b as u8)
+        if matches!(self, Self::All) {
+            return true;
+        }
+        if matches!(self, Self::M8) {
+            return matches!(
+                target,
+                Self::M8 | Self::Receipts | Self::Vector | Self::Pipeline | Self::Federation
+            );
+        }
+        matches!((self, target), (a, b) if a as u8 == b as u8)
+    }
+
+    /// Returns `true` when at least one M8 suite is enabled under this filter.
+    #[must_use]
+    pub const fn includes_any_m8(self) -> bool {
+        matches!(
+            self,
+            Self::All
+                | Self::M8
+                | Self::Receipts
+                | Self::Vector
+                | Self::Pipeline
+                | Self::Federation
+        )
     }
 }

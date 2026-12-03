@@ -37,6 +37,19 @@ fn repo_root() -> PathBuf {
         .expect("canonical repo root")
 }
 
+fn load_isolated_skeleton() -> (TempDir, ServerFile) {
+    let dir = TempDir::new().expect("tempdir");
+    let skeleton = repo_root().join("examples/walking-skeleton");
+    fs::copy(skeleton.join("gap.toml"), dir.path().join("gap.toml")).unwrap();
+    fs::copy(
+        skeleton.join("shop.openapi.json"),
+        dir.path().join("shop.openapi.json"),
+    )
+    .unwrap();
+    let sf = ServerFile::load(dir.path().join("gap.toml")).unwrap();
+    (dir, sf)
+}
+
 /// Deterministic in-memory OpenAPI upstream serving the walking-skeleton shop dataset.
 #[derive(Debug, Clone, Default)]
 struct FakeShopUpstream;
@@ -177,6 +190,13 @@ impl BranchFactory for FakeBranchFactory {
                     runtime.handle = Box::new((runtime.handle, fake_mcp));
                     Ok(runtime)
                 }
+                BranchProtocol::Vector | BranchProtocol::Peer => {
+                    Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason: "vector and peer branches are not supported by FakeBranchFactory"
+                            .to_owned(),
+                    })
+                }
             }
         })
     }
@@ -219,7 +239,7 @@ fn mcp_post_request(
 // spec: ARC-002, ARC-007, OPS-002, INV-01
 #[tokio::test]
 async fn e2e_graphql_queries_across_both_openapi_and_mcp_branches_with_generation() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let app = gap_transport::router(Arc::clone(&assembled.app_state));
 
@@ -267,7 +287,7 @@ async fn e2e_graphql_queries_across_both_openapi_and_mcp_branches_with_generatio
 // spec: OPS-002, ARC-007, INV-01
 #[tokio::test]
 async fn e2e_mcp_http_discover_list_describe_search_query_and_refused_mutation() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let app = gap_transport::router(Arc::clone(&assembled.app_state));
 
@@ -599,7 +619,7 @@ url = "http://127.0.0.1:9102/mcp"
 // spec: OPS-002, RUN-090
 #[tokio::test]
 async fn e2e_healthz_readyz_draining_transition_and_metrics() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let app = gap_transport::router(Arc::clone(&assembled.app_state));
 
@@ -774,12 +794,25 @@ async fn e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks() {
     // zero-I/O mocks give the full 10 ms budget to the GAP layer itself).
     use std::time::Instant;
 
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let app = gap_transport::router(Arc::clone(&assembled.app_state));
 
     const ITERATIONS: usize = 200;
     let gql_body = serde_json::to_vec(&json!({"query": "{ __typename }"})).unwrap();
+    for _ in 0..5 {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/graphql")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {DEV_KEY}"))
+            .body(Body::from(gql_body.clone()))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let _ = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+    }
     let mut durations_us: Vec<u128> = Vec::with_capacity(ITERATIONS);
 
     for _ in 0..ITERATIONS {

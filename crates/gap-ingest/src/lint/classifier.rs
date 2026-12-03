@@ -81,9 +81,10 @@ impl InjectionLinter {
             }
         };
 
-        let sanitized = truncate_utf8(&heuristics.cleaned, self.max_sanitized_bytes)
-            .replace("<gap:untrusted", "[gap-untrusted")
-            .replace("</gap:untrusted>", "[/gap-untrusted]");
+        let sanitized = crate::cisg::neutralize_cisg_delimiter_tags(&truncate_utf8(
+            &heuristics.cleaned,
+            self.max_sanitized_bytes,
+        ));
 
         LintReport {
             status,

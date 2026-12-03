@@ -26,7 +26,8 @@ pub use service::{
 pub use types::{
     ADMIN_INGEST_SCOPE, ADMIN_SCHEMA_SCOPE, AdminCaller, ApprovalDecision, ApprovalPolicyConfig,
     DEFAULT_PROPOSALS_PAGE_SIZE, GateCheckResult, MAX_PROPOSALS_PAGE_SIZE,
-    PROPOSAL_APPROVAL_TTL_SECS, PROPOSAL_WATCH_WINDOW_SECS, PageInfo, Proposal, ProposalConnection,
-    ProposalError, ProposalFilter, ProposalReport, ProposalStatus, ProposeSourceInput,
-    UNMAPPED_QUERY_MAX_TTL_SECS, UNMAPPED_RATE_LIMIT_PER_MIN, UNMAPPED_SINGLEFLIGHT_WINDOW_SECS,
+    PROPOSAL_APPROVAL_TTL_SECS, PROPOSAL_WATCH_WINDOW_SECS, PageInfo, PeerOriginMetadata, Proposal,
+    ProposalConnection, ProposalError, ProposalFilter, ProposalReport, ProposalStatus,
+    ProposeSourceInput, UNMAPPED_QUERY_MAX_TTL_SECS, UNMAPPED_RATE_LIMIT_PER_MIN,
+    UNMAPPED_SINGLEFLIGHT_WINDOW_SECS,
 };

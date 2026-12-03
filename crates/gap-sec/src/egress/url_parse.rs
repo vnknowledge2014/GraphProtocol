@@ -222,6 +222,18 @@ pub fn parse_target_url(raw: &str) -> Result<ParsedTargetUrl, UrlParseError> {
     })
 }
 
+fn has_rfc3986_scheme_prefix(s: &str) -> bool {
+    let Some((scheme, _)) = s.split_once("://") else {
+        return false;
+    };
+    let mut bytes = scheme.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    first.is_ascii_alphabetic()
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
 /// Resolves an HTTP `Location` header value relative to `base` before re-running `EgressGuard`.
 ///
 /// # Errors
@@ -237,7 +249,7 @@ pub fn resolve_redirect_url(
             "empty redirect Location header".to_owned(),
         ));
     }
-    if trimmed.contains("://") {
+    if has_rfc3986_scheme_prefix(trimmed) {
         return Ok(trimmed.to_owned());
     }
     if let Some(after_slashes) = trimmed.strip_prefix("//") {
@@ -248,6 +260,22 @@ pub fn resolve_redirect_url(
             "{}://{}{trimmed}",
             base.scheme.as_str(),
             base.host_header
+        ));
+    }
+    if trimmed.starts_with('?') {
+        let base_path = base.path_and_query.split('?').next().unwrap_or("/");
+        return Ok(format!(
+            "{}://{}{base_path}{trimmed}",
+            base.scheme.as_str(),
+            base.host_header
+        ));
+    }
+    if trimmed.starts_with('#') {
+        return Ok(format!(
+            "{}://{}{}{trimmed}",
+            base.scheme.as_str(),
+            base.host_header,
+            base.path_and_query
         ));
     }
     let base_path = base.path_and_query.split('?').next().unwrap_or("/");

@@ -84,6 +84,7 @@ forbid (
 ) when {
     (resource.sideEffect == "IRREVERSIBLE" || resource.sideEffect == "UNKNOWN")
         && !(context.approved && context.approverIsDifferent)
+        && !context.isCompensation
 };
 
 @id("forbid-mutate-rule-of-two-high-risk")
@@ -94,4 +95,32 @@ forbid (
 ) when {
     context.riskScore >= 100
         && !(context.approved && context.approverIsDifferent)
+};
+
+@id("forbid-embedding-space-inactive")
+forbid (
+    principal,
+    action in [Action::"Discover", Action::"Execute", Action::"Mutate"],
+    resource is EmbeddingSpace
+) when {
+    resource.status != "ACTIVE"
+};
+
+@id("forbid-mutate-tainted-dataflow")
+forbid (
+    principal,
+    action == Action::"Mutate",
+    resource
+) when {
+    context.taintedDataflow
+        && !(context.approved && context.approverIsDifferent)
+};
+
+@id("forbid-quarantined-or-disabled-resource")
+forbid (
+    principal,
+    action in [Action::"Discover", Action::"Execute", Action::"Traverse", Action::"Mutate", Action::"SubmitTask"],
+    resource
+) when {
+    resource has status && (resource.status == "QUARANTINED" || resource.status == "DISABLED")
 };

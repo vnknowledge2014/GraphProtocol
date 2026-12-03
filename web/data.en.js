@@ -348,6 +348,12 @@ window.GAP_DATA = {
   ],
 
   gapbench: {
+    discovery_scaling: {
+      10: { dTools: 1904, gTools: 651, dUnc: 1904, gUnc: 651, dCac: 1904, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 2 },
+      50: { dTools: 10066, gTools: 651, dUnc: 10066, gUnc: 651, dCac: 10066, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 5 },
+      200: { dTools: 40586, gTools: 651, dUnc: 40586, gUnc: 651, dCac: 40586, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 20 },
+      1000: { dTools: 203421, gTools: 651, dUnc: 203421, gUnc: 651, dCac: 203421, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 100 }
+    },
     api_lookup: {
       10: { dTools: 1904, gTools: 651, dUnc: 2041.6, gUnc: 5823.0, dCac: 547.2, gCac: 4691.9, dTurns: 1.0, gTurns: 2.0, dLat: 0.029, gLat: 1.190 },
       50: { dTools: 10066, gTools: 651, dUnc: 10205.5, gUnc: 5859.5, dCac: 2385.2, gCac: 4728.0, dTurns: 1.0, gTurns: 2.0, dLat: 0.022, gLat: 1.987 },
@@ -364,6 +370,173 @@ window.GAP_DATA = {
       24: { dTools: 700, gTools: 651, dUnc: 141681.3, gUnc: 1187.4, dCac: 137810.4, gCac: 660.4, dTurns: 11.0, gTurns: 1.0, dLat: 0.980, gLat: 2.266 }
     }
   },
+
+  homeCalcUi: {
+    exactAnchorBadge: "Measured ADR-021 anchor",
+    interpolatedBadge: "Linearly interpolated between ADR-021 anchors",
+    toolsUnit: "tools",
+    tokUnit: "tok",
+    directLabel: "Direct-MCP",
+    gapLabel: "GAP Facade",
+    savingsLabel: "Token savings",
+    ratioLabel: "Efficiency",
+    turnsLabel: "Agent turns",
+    schemaLabel: "tools/list schema",
+    cacheNotApplicable: "Schema-only tools/list overhead is measured before prompt prefix caching.",
+    suiteNotes: {
+      cross_branch_join: "Cross-branch join (customer + orders + notes): GAP uses @join DataLoader batching (2 turns vs 4).",
+      discovery_scaling: "Schema-only tools/list prompt tax: GAP stays constant at 651 tokens regardless of catalog size N.",
+      api_lookup: "Single-step API lookup: honest ADR-021 tradeoff where cached Direct-MCP is smaller at N <= 50."
+    }
+  },
+
+  progressiveRunnerSteps: [
+    {
+      id: "l0",
+      tabLabel: "L0: __metaGraph",
+      title: "Level L0 — Compact Branch Directory (gap_describe { overview: true })",
+      endpoint: "POST /mcp",
+      tokensLabel: "~58 tokens (2 branches, <= 24 tok/branch)",
+      invariants: "GQL-022 · Fixed 651-token tools/list",
+      summary: "Start by listing registered branches without dumping full JSON schemas. Each branch synopsis stays capped at <= 24 tokens.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_describe",
+          arguments: { overview: true }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              overview: {
+                generation: 1,
+                tokensEstimate: 58,
+                branches: [
+                  { id: "notes", protocol: "MCP", trust: "T1", status: "ACTIVE", operationCount: 1 },
+                  { id: "shop", protocol: "REST", trust: "T1", status: "ACTIVE", operationCount: 4 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l1",
+      tabLabel: "L1: __search",
+      title: "Level L1 — Cedar-Filtered Hybrid Search (gap_search)",
+      endpoint: "POST /mcp",
+      tokensLabel: "~190 tokens (top-3 authorized hits)",
+      invariants: "INV-05 (Visibility before ranking) · ARC-002",
+      summary: "Search operations by intent via BM25 + HNSW. GAP masks forbidden operations using the caller's Cedar visibility bitset BEFORE scoring.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_search",
+          arguments: { query: "customer order notes", limit: 5 }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 2,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              __search: {
+                abstained: false,
+                hits: [
+                  { branch: "shop", kind: "QUERY", name: "customer", path: "Query.customer", score: 0.96 },
+                  { branch: "shop", kind: "QUERY", name: "orders", path: "Query.orders", score: 0.91 },
+                  { branch: "notes", kind: "QUERY", name: "customer_notes", path: "Query.customer_notes", score: 0.89 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l2",
+      tabLabel: "L2: __type",
+      title: "Level L2 — On-Demand Type Hydration (gap_describe { types })",
+      endpoint: "POST /mcp",
+      tokensLabel: "~145 tokens (2 composed types)",
+      invariants: "INV-08 (Pinned desc_hash) · GQL-001",
+      summary: "Hydrate exact GraphQL SDL only for the selected types (shop_CustomersResult, shop_OrdersResult) instead of 203,421 tokens upfront.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_describe",
+          arguments: { types: ["shop_CustomersResult", "shop_OrdersResult"], depth: 1 }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 3,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              sdl: "type shop_CustomersResult { id: Int! name: String! tier: shop_CustomersResultTier! }\ntype shop_OrdersResult { customer_id: Int! id: Int! status: shop_OrdersResultStatus! total_cents: Int! }"
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l3",
+      tabLabel: "L3: Execute",
+      title: "Level L3 — Batched Cross-Branch GAP-QL Execution",
+      endpoint: "POST /graphql",
+      tokensLabel: "1 joined request (vs 4 Direct-MCP turns)",
+      invariants: "INV-01 · INV-04 (Cedar) · INV-18 (BatchJoin)",
+      summary: "Execute one typed query joining REST shop and MCP notes. Request stays pinned to snapshot generation 1 with zero ML on the hot path.",
+      requestJson: {
+        query: "{ customer(id: 1) { id name tier } orders(customer_id: 1) { id total_cents status } customer_notes(customer_id: 1) }"
+      },
+      responseJson: {
+        data: {
+          customer: { id: 1, name: "Ada Lovelace", tier: "vip" },
+          orders: [
+            { id: 101, status: "paid", total_cents: 4200 },
+            { id: 103, status: "pending", total_cents: 8500 }
+          ],
+          customer_notes: {
+            customer_id: 1,
+            notes: [{ customer_id: 1, note_id: "n-1", summary: "Prefers consolidated monthly invoice" }]
+          }
+        },
+        extensions: { gap: { cost: { actual: 7, planned: 306 }, generation: 1, partial: false } }
+      }
+    }
+  ],
 
   playgroundScenarios: [
     {

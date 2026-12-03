@@ -1,11 +1,15 @@
 //! Upstream HTTP transport trait and `reqwest`-backed `HttpUpstream` (`CMP-033`).
 
 use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, HOST};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use gap_sec::egress::{
+    AllowRule, CidrBlock, EgressGuard, EgressHttpAdapter, EgressPolicy, PinnedEndpoint,
+};
 use serde_json::{Value, json};
 use thiserror::Error;
 
@@ -60,6 +64,9 @@ pub enum UpstreamError {
     /// Other HTTP protocol or request framing failure (`UPSTREAM_ERROR`).
     #[error("upstream HTTP transport error")]
     Transport,
+    /// Outbound HTTP target denied by [`EgressGuard`] SSRF / cleartext policy (`SEC-075`).
+    #[error("outbound HTTP request denied by egress policy")]
+    EgressDenied,
 }
 
 /// Failure when decoding a `2xx` [`UpstreamResponse`] payload (`CMP-033`).
@@ -88,6 +95,17 @@ pub trait Upstream: Send + Sync + 'static {
         &self,
         req: UpstreamRequest,
     ) -> impl Future<Output = Result<UpstreamResponse, UpstreamError>> + Send;
+
+    /// Executes an arbitrary HTTP method attempt with an optional JSON body (`FLOW-001`, `FLOW-011`).
+    fn send_with_method(
+        &self,
+        method: &str,
+        req: UpstreamRequest,
+        body: Option<Vec<u8>>,
+    ) -> impl Future<Output = Result<UpstreamResponse, UpstreamError>> + Send {
+        let _ = (method, req, body);
+        async { Err(UpstreamError::Transport) }
+    }
 }
 
 impl<U: Upstream> Upstream for Arc<U> {
@@ -96,6 +114,15 @@ impl<U: Upstream> Upstream for Arc<U> {
         req: UpstreamRequest,
     ) -> impl Future<Output = Result<UpstreamResponse, UpstreamError>> + Send {
         (**self).send(req)
+    }
+
+    fn send_with_method(
+        &self,
+        method: &str,
+        req: UpstreamRequest,
+        body: Option<Vec<u8>>,
+    ) -> impl Future<Output = Result<UpstreamResponse, UpstreamError>> + Send {
+        (**self).send_with_method(method, req, body)
     }
 }
 
@@ -204,22 +231,132 @@ pub fn decode_2xx_payload(
     Err(PayloadDecodeError::UnsupportedContentType)
 }
 
-/// `reqwest`-backed HTTP/1.1 upstream transport (`CMP-033`).
+fn is_loopback_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    }
+}
+
+fn is_loopback_cidr(cidr: CidrBlock) -> bool {
+    match cidr {
+        CidrBlock::V4 { network, prefix } => prefix >= 8 && Ipv4Addr::from(network).is_loopback(),
+        CidrBlock::V6 { network, prefix } => {
+            let addr = Ipv6Addr::from(network);
+            (prefix == 128 && addr.is_loopback())
+                || (prefix >= 104 && addr.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()))
+        }
+    }
+}
+
+fn egress_allows_localhost(egress_allow: &[String]) -> bool {
+    egress_allow.iter().any(|entry| {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        if trimmed
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case("localhost")
+        {
+            return true;
+        }
+        matches!(AllowRule::parse(trimmed), Ok(AllowRule::Cidr(cidr)) if is_loopback_cidr(cidr))
+    })
+}
+
+fn build_openapi_egress_policy(
+    base_url: &ValidatedBaseUrl,
+    allow_insecure_upstream: bool,
+    egress_allow: &[String],
+) -> Result<EgressPolicy, UpstreamError> {
+    let mut policy = EgressPolicy::default();
+    if allow_insecure_upstream && let Some(host_str) = base_url.as_url().host_str() {
+        let trimmed = host_str.trim_start_matches('[').trim_end_matches(']');
+        let normalized = trimmed.trim_end_matches('.').to_ascii_lowercase();
+        if !normalized.is_empty() {
+            policy.allow_insecure_http_hosts.push(normalized.clone());
+            let is_loopback = normalized.parse::<IpAddr>().is_ok_and(is_loopback_ip);
+            if is_loopback {
+                if let Ok(rule) = AllowRule::parse("127.0.0.0/8") {
+                    policy.allow_rules.push(rule);
+                }
+                if let Ok(rule) = AllowRule::parse("::1/128") {
+                    policy.allow_rules.push(rule);
+                }
+            } else if normalized == "localhost" {
+                policy
+                    .allow_rules
+                    .push(AllowRule::Host("localhost".to_owned()));
+            }
+        }
+    }
+    for entry in egress_allow {
+        policy
+            .add_allow_entry(entry)
+            .map_err(|_| UpstreamError::EgressDenied)?;
+    }
+    Ok(policy)
+}
+
+fn pin_openapi_url(
+    adapter: &EgressHttpAdapter,
+    url: &str,
+    require_loopback_for_localhost: bool,
+) -> Result<PinnedEndpoint, UpstreamError> {
+    let pinned = adapter
+        .prepare_request(url)
+        .map_err(|_| UpstreamError::EgressDenied)?;
+    if require_loopback_for_localhost
+        && pinned.tls_sni_host == "localhost"
+        && pinned.pinned_addrs.iter().any(|a| !is_loopback_ip(a.ip()))
+    {
+        return Err(UpstreamError::EgressDenied);
+    }
+    Ok(pinned)
+}
+
+/// `reqwest`-backed HTTP/1.1 upstream transport protected by [`EgressGuard`] (`CMP-033`, `SEC-075`).
 #[derive(Debug, Clone)]
 pub struct HttpUpstream {
     client: reqwest::Client,
     base_url: ValidatedBaseUrl,
     max_body_bytes: usize,
     allow_binary: bool,
+    egress_adapter: EgressHttpAdapter,
+    require_loopback_for_localhost: bool,
 }
 
 impl HttpUpstream {
-    /// Builds a redirect-disabled (`Policy::none()`), proxy-disabled `HttpUpstream` (`CMP-033`).
+    /// Builds a redirect-disabled (`Policy::none()`), proxy-disabled, fail-closed `EgressGuard`-enforced
+    /// `HttpUpstream` (`CMP-033`, `SEC-075`).
     pub fn new(
         base_url: ValidatedBaseUrl,
         max_body_bytes: usize,
         allow_binary: bool,
     ) -> Result<Self, UpstreamError> {
+        Self::new_with_egress(base_url, max_body_bytes, allow_binary, false, &[])
+    }
+
+    /// Builds an `EgressGuard`-enforced `HttpUpstream` with explicit `allow_insecure_upstream` and
+    /// `egress.allow[]` policy overrides (`CMP-031`, `CMP-033`, `SEC-075`).
+    pub fn new_with_egress(
+        base_url: ValidatedBaseUrl,
+        max_body_bytes: usize,
+        allow_binary: bool,
+        allow_insecure_upstream: bool,
+        egress_allow: &[String],
+    ) -> Result<Self, UpstreamError> {
+        let policy = build_openapi_egress_policy(&base_url, allow_insecure_upstream, egress_allow)?;
+        let require_loopback_for_localhost = !egress_allows_localhost(egress_allow);
+        let egress_adapter = EgressHttpAdapter::new(EgressGuard::new(policy));
+        let _ = pin_openapi_url(
+            &egress_adapter,
+            base_url.as_url().as_str(),
+            require_loopback_for_localhost,
+        )?;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
@@ -230,6 +367,8 @@ impl HttpUpstream {
             base_url,
             max_body_bytes,
             allow_binary,
+            egress_adapter,
+            require_loopback_for_localhost,
         })
     }
 
@@ -254,25 +393,61 @@ impl HttpUpstream {
 
 impl Upstream for HttpUpstream {
     async fn send(&self, req: UpstreamRequest) -> Result<UpstreamResponse, UpstreamError> {
+        self.send_with_method("GET", req, None).await
+    }
+
+    async fn send_with_method(
+        &self,
+        method: &str,
+        req: UpstreamRequest,
+        body: Option<Vec<u8>>,
+    ) -> Result<UpstreamResponse, UpstreamError> {
         let target_url = self
             .base_url
             .join_relative(&req.path_and_query)
             .map_err(|_| UpstreamError::Transport)?;
+        let pinned = pin_openapi_url(
+            &self.egress_adapter,
+            target_url.as_str(),
+            self.require_loopback_for_localhost,
+        )?;
+        let pinned_target = format!("http://{}{}", pinned.primary_addr(), pinned.path_and_query);
 
-        let mut builder = self.client.get(target_url).timeout(req.timeout);
+        let http_method =
+            reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| UpstreamError::Transport)?;
+        let mut builder = self
+            .client
+            .request(http_method, &pinned_target)
+            .timeout(req.timeout);
+        if let Ok(host_hdr) = HeaderValue::from_str(&pinned.host_header) {
+            builder = builder.header(HOST, host_hdr);
+        }
         let mut has_accept = false;
+        let mut has_content_type = false;
         for (name, val) in req.headers {
-            // Never send `Accept-Encoding` (`reqwest` has compression off in v0).
-            if name == ACCEPT_ENCODING {
+            // Never send `Accept-Encoding` (`reqwest` has compression off in v0) or override pinned `Host`.
+            if name == ACCEPT_ENCODING || name == HOST {
                 continue;
             }
             if name == ACCEPT {
                 has_accept = true;
             }
+            if name == axum::http::header::CONTENT_TYPE {
+                has_content_type = true;
+            }
             builder = builder.header(name, val);
         }
         if !has_accept && !self.allow_binary {
             builder = builder.header(ACCEPT, HeaderValue::from_static("application/json"));
+        }
+        if let Some(bytes) = body {
+            if !has_content_type {
+                builder = builder.header(
+                    axum::http::header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                );
+            }
+            builder = builder.body(bytes);
         }
 
         let response = builder.send().await.map_err(|e| map_reqwest_error(&e))?;
@@ -442,7 +617,9 @@ mod tests {
         });
 
         let base = ValidatedBaseUrl::parse(&format!("http://{addr}"), false, false).expect("base");
-        let upstream = HttpUpstream::new(base, DEFAULT_MAX_UPSTREAM_BODY_BYTES, false).expect("up");
+        let upstream =
+            HttpUpstream::new_with_egress(base, DEFAULT_MAX_UPSTREAM_BODY_BYTES, false, true, &[])
+                .expect("up");
         let resp = upstream
             .send(UpstreamRequest {
                 path_and_query: "/customers/1".to_owned(),
@@ -549,6 +726,7 @@ mod tests {
             &doc_bytes,
             OpenApiConfig {
                 base_url: format!("http://{addr}"),
+                allow_insecure_upstream: true,
                 allow_binary: false,
                 ..OpenApiConfig::default()
             },
@@ -596,6 +774,7 @@ mod tests {
             &doc_bytes,
             OpenApiConfig {
                 base_url: format!("http://{addr}"),
+                allow_insecure_upstream: true,
                 allow_binary: true,
                 ..OpenApiConfig::default()
             },
@@ -639,10 +818,12 @@ mod tests {
         // 3. Explicit `Accept` header on `UpstreamRequest` is preserved without appending a second
         //    default `Accept: application/json` (`!has_accept` guard in `U07`).
         svc.clear_recorded();
-        let direct_up = HttpUpstream::new(
+        let direct_up = HttpUpstream::new_with_egress(
             ValidatedBaseUrl::parse(&format!("http://{addr}"), false, false).expect("url"),
             DEFAULT_MAX_UPSTREAM_BODY_BYTES,
             false,
+            true,
+            &[],
         )
         .expect("build HttpUpstream");
         let _ = direct_up
@@ -666,5 +847,148 @@ mod tests {
         assert_eq!(accept_custom, vec!["application/vnd.shop+json"]);
 
         server.abort();
+    }
+
+    // spec: SEC-075, CMP-031
+    #[tokio::test]
+    async fn openapi_http_upstream_blocks_metadata_and_disallowed_loopback_with_zero_tcp_connects()
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::auth::StaticCredentialSource;
+        use crate::connector::{OpenApiConfig, OpenApiConnector};
+
+        let raw_doc = json!({
+            "openapi": "3.1.0",
+            "info": { "title": "SsrfTest", "version": "1.0.0" },
+            "paths": {
+                "/items": {
+                    "get": {
+                        "operationId": "items",
+                        "responses": {
+                            "200": {
+                                "description": "ok",
+                                "content": {
+                                    "application/json": {
+                                        "schema": { "type": "object", "properties": { "ok": { "type": "boolean" } } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let doc_bytes = serde_json::to_vec(&raw_doc).expect("json");
+
+        // 1. Metadata IP 169.254.169.254 MUST fail closed even when allow_insecure_upstream is false or true.
+        for allow_insecure in [false, true] {
+            let err = OpenApiConnector::new_http(
+                &doc_bytes,
+                OpenApiConfig {
+                    base_url: "http://169.254.169.254".to_owned(),
+                    allow_insecure_upstream: allow_insecure,
+                    ..OpenApiConfig::default()
+                },
+                &StaticCredentialSource::new(),
+            )
+            .expect_err("169.254.169.254 must be blocked by EgressGuard");
+            assert!(
+                err.to_string().contains("egress policy"),
+                "expected egress denial, got: {err}"
+            );
+        }
+
+        // 2. Non-allowlisted loopback with allow_insecure_upstream = false MUST fail with 0 TCP connects.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let addr = listener.local_addr().expect("addr");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_bg = Arc::clone(&hits);
+        let accept_task = tokio::spawn(async move {
+            while let Ok((_s, _)) = listener.accept().await {
+                hits_bg.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+
+        let err_loop = OpenApiConnector::new_http(
+            &doc_bytes,
+            OpenApiConfig {
+                base_url: format!("http://{addr}"),
+                allow_insecure_upstream: false,
+                ..OpenApiConfig::default()
+            },
+            &StaticCredentialSource::new(),
+        )
+        .expect_err("disallowed loopback must be rejected");
+        assert!(err_loop.to_string().contains("egress policy"));
+
+        let base = ValidatedBaseUrl::parse(&format!("http://{addr}"), false, false).expect("url");
+        let err_up = HttpUpstream::new(base, DEFAULT_MAX_UPSTREAM_BODY_BYTES, false)
+            .expect_err("HttpUpstream::new must block disallowed loopback");
+        assert_eq!(err_up, UpstreamError::EgressDenied);
+
+        tokio::task::yield_now().await;
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            0,
+            "EgressGuard must block before any TCP accept()"
+        );
+        accept_task.abort();
+    }
+
+    // spec: SEC-075, CMP-031, CMP-033
+    #[test]
+    fn egress_allows_localhost_only_matches_localhost_or_loopback_cidr_and_sets_require_loopback() {
+        assert!(egress_allows_localhost(&["localhost".to_owned()]));
+        assert!(egress_allows_localhost(&[" LOCALHOST. ".to_owned()]));
+        assert!(egress_allows_localhost(&["127.0.0.1".to_owned()]));
+        assert!(egress_allows_localhost(&["127.0.0.0/8".to_owned()]));
+        assert!(egress_allows_localhost(&["::1".to_owned()]));
+        assert!(egress_allows_localhost(&["::1/128".to_owned()]));
+
+        assert!(!egress_allows_localhost(&[]));
+        assert!(!egress_allows_localhost(&["198.51.100.0/24".to_owned()]));
+        assert!(!egress_allows_localhost(&["198.51.100.1".to_owned()]));
+        assert!(!egress_allows_localhost(&["0.0.0.0/0".to_owned()]));
+        assert!(!egress_allows_localhost(&["example.com".to_owned()]));
+
+        let base =
+            ValidatedBaseUrl::parse("http://localhost:8080", false, false).expect("localhost url");
+        let up_localhost = HttpUpstream::new_with_egress(
+            base.clone(),
+            DEFAULT_MAX_UPSTREAM_BODY_BYTES,
+            false,
+            true,
+            &["localhost".to_owned()],
+        )
+        .expect("localhost allowed");
+        assert!(!up_localhost.require_loopback_for_localhost);
+
+        let up_loopback = HttpUpstream::new_with_egress(
+            base.clone(),
+            DEFAULT_MAX_UPSTREAM_BODY_BYTES,
+            false,
+            true,
+            &["127.0.0.1".to_owned()],
+        )
+        .expect("loopback allowed");
+        assert!(!up_loopback.require_loopback_for_localhost);
+
+        let up_unrelated = HttpUpstream::new_with_egress(
+            base.clone(),
+            DEFAULT_MAX_UPSTREAM_BODY_BYTES,
+            false,
+            true,
+            &["198.51.100.0/24".to_owned()],
+        )
+        .expect("unrelated CIDR keeps require_loopback_for_localhost");
+        assert!(up_unrelated.require_loopback_for_localhost);
+
+        let up_empty =
+            HttpUpstream::new_with_egress(base, DEFAULT_MAX_UPSTREAM_BODY_BYTES, false, true, &[])
+                .expect("empty egress_allow keeps require_loopback_for_localhost");
+        assert!(up_empty.require_loopback_for_localhost);
     }
 }

@@ -103,7 +103,7 @@ fn ast_literal_to_json(val: &Value) -> GapResult<serde_json::Value> {
     }
 }
 
-fn ast_value_to_arg_value(val: &Value) -> GapResult<ArgValue> {
+pub(crate) fn ast_value_to_arg_value(val: &Value) -> GapResult<ArgValue> {
     if !value_contains_variable(val) {
         return ast_literal_to_json(val).map(ArgValue::Literal);
     }
@@ -145,7 +145,7 @@ fn extract_conditional_directives(
     Ok(out)
 }
 
-fn collect_root_fields<'a>(
+pub(crate) fn collect_root_fields<'a>(
     doc: &'a ExecutableDocument,
     selections: &'a [Selection],
     inherited_directives: &[SelectionDirective],
@@ -192,10 +192,55 @@ fn collect_root_fields<'a>(
     Ok(())
 }
 
-fn flatten_subselection(
+fn lookup_field_return_type<'a>(
+    schema: &'a apollo_compiler::Schema,
+    parent_type: &str,
+    field_name: &str,
+) -> Option<&'a str> {
+    use apollo_compiler::schema::ExtendedType;
+
+    match schema.types.get(parent_type)? {
+        ExtendedType::Object(obj) => obj
+            .fields
+            .get(field_name)
+            .map(|f| f.ty.inner_named_type().as_str()),
+        ExtendedType::Interface(iface) => iface
+            .fields
+            .get(field_name)
+            .map(|f| f.ty.inner_named_type().as_str()),
+        _ => None,
+    }
+}
+
+fn narrow_type_condition<'a>(
+    schema: &'a apollo_compiler::Schema,
+    base_parent_type: &str,
+    current_tc: Option<&'a str>,
+    frag_tc: Option<&'a str>,
+) -> Option<&'a str> {
+    use apollo_compiler::schema::ExtendedType;
+
+    let Some(candidate) = frag_tc else {
+        return current_tc;
+    };
+    let effective_parent = current_tc.unwrap_or(base_parent_type);
+    if candidate == effective_parent {
+        return current_tc;
+    }
+    match schema.types.get(effective_parent) {
+        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => Some(candidate),
+        _ => current_tc,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flatten_subselection_rec(
+    schema: &apollo_compiler::Schema,
     doc: &ExecutableDocument,
     selections: &[Selection],
+    parent_type: &str,
     inherited_directives: &[SelectionDirective],
+    inherited_type_condition: Option<&str>,
     visiting_fragments: &mut HashSet<Name>,
     out: &mut Vec<SelectionField>,
 ) -> GapResult<()> {
@@ -205,16 +250,27 @@ fn flatten_subselection(
                 let mut directives = inherited_directives.to_vec();
                 directives.extend(extract_conditional_directives(&field.directives)?);
                 let mut children = Vec::new();
-                flatten_subselection(
+                let effective_parent = inherited_type_condition.unwrap_or(parent_type);
+                let child_parent =
+                    lookup_field_return_type(schema, effective_parent, field.name.as_str())
+                        .or_else(|| {
+                            lookup_field_return_type(schema, parent_type, field.name.as_str())
+                        })
+                        .unwrap_or("");
+                flatten_subselection_rec(
+                    schema,
                     doc,
                     &field.selection_set.selections,
+                    child_parent,
                     &[],
+                    None,
                     visiting_fragments,
                     &mut children,
                 )?;
                 out.push(SelectionField {
                     name: field.name.as_str().to_owned(),
                     alias: field.alias.as_ref().map(|a| a.as_str().to_owned()),
+                    type_condition: inherited_type_condition.map(str::to_owned),
                     directives,
                     children,
                 });
@@ -222,10 +278,19 @@ fn flatten_subselection(
             Selection::InlineFragment(inline) => {
                 let mut combined = inherited_directives.to_vec();
                 combined.extend(extract_conditional_directives(&inline.directives)?);
-                flatten_subselection(
+                let next_tc = narrow_type_condition(
+                    schema,
+                    parent_type,
+                    inherited_type_condition,
+                    inline.type_condition.as_ref().map(|tc| tc.as_str()),
+                );
+                flatten_subselection_rec(
+                    schema,
                     doc,
                     &inline.selection_set.selections,
+                    parent_type,
                     &combined,
+                    next_tc,
                     visiting_fragments,
                     out,
                 )?;
@@ -236,10 +301,19 @@ fn flatten_subselection(
                         let mut combined = inherited_directives.to_vec();
                         combined.extend(extract_conditional_directives(&spread.directives)?);
                         combined.extend(extract_conditional_directives(&frag.directives)?);
-                        flatten_subselection(
+                        let next_tc = narrow_type_condition(
+                            schema,
+                            parent_type,
+                            inherited_type_condition,
+                            Some(frag.type_condition().as_str()),
+                        );
+                        flatten_subselection_rec(
+                            schema,
                             doc,
                             &frag.selection_set.selections,
+                            parent_type,
                             &combined,
+                            next_tc,
                             visiting_fragments,
                             out,
                         )?;
@@ -250,6 +324,27 @@ fn flatten_subselection(
         }
     }
     Ok(())
+}
+
+pub(crate) fn flatten_subselection(
+    schema: &apollo_compiler::Schema,
+    doc: &ExecutableDocument,
+    selections: &[Selection],
+    parent_type: &str,
+    inherited_directives: &[SelectionDirective],
+    visiting_fragments: &mut HashSet<Name>,
+    out: &mut Vec<SelectionField>,
+) -> GapResult<()> {
+    flatten_subselection_rec(
+        schema,
+        doc,
+        selections,
+        parent_type,
+        inherited_directives,
+        None,
+        visiting_fragments,
+        out,
+    )
 }
 
 fn is_builtin_or_introspection_root_field(field_name: &str) -> bool {
@@ -336,6 +431,22 @@ pub(crate) fn plan_with_verified_cost(
             ));
         };
 
+        match branch_desc.status {
+            gap_core::snapshot::BranchStatus::Active | gap_core::snapshot::BranchStatus::Drift => {}
+            gap_core::snapshot::BranchStatus::Quarantined => {
+                return Err(GapError::new(
+                    ErrorCode::BranchQuarantined,
+                    format!("branch `{}` is quarantined", branch_desc.id),
+                ));
+            }
+            gap_core::snapshot::BranchStatus::Disabled => {
+                return Err(GapError::new(
+                    ErrorCode::BranchUnavailable,
+                    format!("branch `{}` is disabled", branch_desc.id),
+                ));
+            }
+        }
+
         let has_query_op = branch_desc
             .operations
             .iter()
@@ -360,9 +471,12 @@ pub(crate) fn plan_with_verified_cost(
 
         let mut selection = Vec::new();
         let mut sub_visiting = HashSet::new();
+        let root_return_ty = root_field.definition.ty.inner_named_type().as_str();
         flatten_subselection(
+            &snapshot.schema,
             &document.document,
             &root_field.selection_set.selections,
+            root_return_ty,
             &[],
             &mut sub_visiting,
             &mut selection,
@@ -455,6 +569,9 @@ pub fn plan(
     document: &ValidatedOperation,
     config: &PlanConfig,
 ) -> GapResult<Plan> {
+    if crate::pipeline::is_pipeline_operation(document) {
+        return crate::pipeline::plan_pipeline_default(snapshot, document, config);
+    }
     check_query_operation_kind(document)?;
     let cost_estimate = enforce_operation_cost(
         document,

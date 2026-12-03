@@ -1,0 +1,27 @@
+{
+  "name": "readonly agent fails Step-0 Cedar authorization on mutating pipeline",
+  "class": ["Pipeline", "Secure"],
+  "spec": ["FLOW-007", "SEC-021", "SEC-023"],
+  "schema": "fixtures/pipeline.graphql",
+  "principal": "agent-readonly",
+  "request": {
+    "query": "mutation { gap { runPipeline(input: { steps: [{ id: \"s1\", gapql: \"query { stepFetch(id: \\\"1\\\") { id status } }\" }, { id: \"s2\", dependsOn: [\"s1\"], gapql: \"mutation { stepApply(id: \\\"1\\\") { id ok } }\" }] }) { state } } }"
+  },
+  "expect": {
+    "status": 200,
+    "data": {
+      "gap": {
+        "runPipeline": {
+          "state": "FAILED"
+        }
+      }
+    },
+    "errors": [
+      {
+        "extensions": {
+          "code": "GAP_FORBIDDEN"
+        }
+      }
+    ]
+  }
+}

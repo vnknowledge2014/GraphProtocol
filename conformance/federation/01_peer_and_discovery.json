@@ -1,0 +1,33 @@
+{
+  "name": "federation snapshot discovery and query execute within tenant scope",
+  "class": ["Federation", "Discovery"],
+  "spec": ["FED-004", "FED-007", "INV-09"],
+  "principal": "agent-readonly",
+  "steps": [
+    {
+      "request": {
+        "query": "{ gap { metaGraph { generation } } }"
+      },
+      "expect": {
+        "status": 200,
+        "errors": [],
+        "data": {
+          "gap": {
+            "metaGraph": {
+              "generation": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "query": "{ orders(first: 1) { id } }"
+      },
+      "expect": {
+        "status": 200,
+        "errors": []
+      }
+    }
+  ]
+}

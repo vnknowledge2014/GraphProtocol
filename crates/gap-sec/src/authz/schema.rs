@@ -121,6 +121,8 @@ pub enum ResourceKind {
     Operation,
     /// Registered upstream branch (`Branch`).
     Branch,
+    /// Vector embedding space (`EmbeddingSpace`, `SEC-021`, `VEC-008`).
+    EmbeddingSpace,
     /// Tenant scope entity (`Tenant`).
     Tenant,
     /// Durable execution task (`Task`).
@@ -139,6 +141,7 @@ impl ResourceKind {
             Self::Element => "Element",
             Self::Operation => "Operation",
             Self::Branch => "Branch",
+            Self::EmbeddingSpace => "EmbeddingSpace",
             Self::Tenant => "Tenant",
             Self::Task => "Task",
             Self::Approval => "Approval",
@@ -369,6 +372,31 @@ impl CedarSchema {
     #[must_use]
     pub fn has_entity(&self, entity_type: &str) -> bool {
         self.entities.contains_key(entity_type)
+    }
+
+    /// Returns `true` if `entity_type` is a declared resource entity (not `Principal` or `Group`).
+    #[must_use]
+    pub fn is_resource_entity(&self, entity_type: &str) -> bool {
+        self.has_entity(entity_type) && entity_type != "Principal" && entity_type != "Group"
+    }
+
+    /// Returns `entity_type` together with all transitive ancestor entity types declared via `in [...]`.
+    #[must_use]
+    pub fn self_and_ancestors(&self, entity_type: &str) -> BTreeSet<String> {
+        let mut visited = BTreeSet::new();
+        let mut stack = vec![entity_type.to_owned()];
+        while let Some(cur) = stack.pop() {
+            if visited.insert(cur.clone())
+                && let Some(parents) = self.entity_parents.get(&cur)
+            {
+                for parent in parents {
+                    if !visited.contains(parent) {
+                        stack.push(parent.clone());
+                    }
+                }
+            }
+        }
+        visited
     }
 
     /// Returns `true` if `action_name` exists in this schema.

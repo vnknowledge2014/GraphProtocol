@@ -505,6 +505,28 @@ pub fn build_request(
     })
 }
 
+/// Validates `arguments` against `input_schema` and builds a relative [`BuiltRequest`] plus
+/// optional JSON body bytes for mutating operations (`FLOW-001`, `FLOW-011`).
+pub fn build_mutation_request(
+    op: &ExtractedOperation,
+    input_schema: &Value,
+    arguments: &Map<String, Value>,
+) -> Result<(BuiltRequest, Option<Vec<u8>>), RequestBuildError> {
+    let built = build_request(op, input_schema, arguments)?;
+    let body = if op.request_body.is_some() {
+        let payload = arguments
+            .get("input")
+            .cloned()
+            .unwrap_or_else(|| Value::Object(Map::new()));
+        let bytes = serde_json::to_vec(&payload)
+            .map_err(|e| RequestBuildError::SchemaViolation(e.to_string()))?;
+        Some(bytes)
+    } else {
+        None
+    };
+    Ok((built, body))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

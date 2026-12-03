@@ -17,7 +17,10 @@ use gap_core::snapshot::{BranchDescriptor, BranchStatus, SNAPSHOT_FORMAT_VERSION
 use gap_plan::{PlanConfig, plan_query};
 use thiserror::Error;
 
-use crate::compose::{BranchInput, Composition, CompositionError, compose};
+use crate::compose::{
+    BranchInput, Composition, CompositionError, compose, strip_inactive_join_fields,
+    strip_inactive_join_fields_raw,
+};
 use crate::handle::{PublishError, SnapshotBuilder, SnapshotHandle};
 
 /// Default number of top hot queries re-planned during pre-warm (`RUN-004`, `ADR-009` §6).
@@ -918,20 +921,45 @@ impl PublisherActor {
             next.branches.insert(bad_branch, Arc::new(updated));
         }
 
-        // Disable active join edges originating on `bad_branch`.
+        let bad_branch_id = next
+            .branches
+            .get(&bad_branch)
+            .map(|b| b.id.clone())
+            .or_else(|| {
+                inner
+                    .ring
+                    .iter()
+                    .find_map(|e| e.snapshot.branches.get(&bad_branch).map(|b| b.id.clone()))
+            });
+
+        // Disable active join edges originating on or targeting `bad_branch` (`FED-005`, `FED-006`, `INV-06`).
         let filtered_joins: Vec<_> = next
             .joins
             .all_edges()
             .iter()
             .map(|e| {
                 let mut cloned = e.clone();
-                if cloned.source_branch == bad_branch && cloned.status == JoinStatus::Active {
+                let targets_bad = bad_branch_id
+                    .as_ref()
+                    .is_some_and(|bid| cloned.target_operation.branch() == *bid);
+                if (cloned.source_branch == bad_branch || targets_bad)
+                    && cloned.status == JoinStatus::Active
+                {
                     cloned.status = JoinStatus::Quarantined;
                 }
                 cloned
             })
             .collect();
         next.joins = Arc::new(JoinGraph::new(filtered_joins));
+        match strip_inactive_join_fields(&next.schema, &next.joins) {
+            Ok(stripped) => {
+                next.schema = Arc::new(stripped.into_inner());
+            }
+            Err(_) => {
+                let schema_mut = Arc::make_mut(&mut next.schema);
+                strip_inactive_join_fields_raw(schema_mut, &next.joins);
+            }
+        }
         next.branch_set_hash = compute_branch_set_digest(&next.branches);
 
         let prewarm = prewarm_snapshot(

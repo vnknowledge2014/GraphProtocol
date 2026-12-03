@@ -9,9 +9,11 @@ use std::sync::Mutex;
 use gap_core::clock::Timestamp;
 use gap_core::error::{ErrorCode, GapError, GapResult};
 
+use crate::audit::jcs::{decode_lower_hex_32, parse_canonical_u64_str, to_rfc8785_jcs};
+use crate::audit::merkle::{MerkleInclusionProof, verify_merkle_inclusion};
 use crate::authn::crypto::{
-    Ed25519SigningKey, Ed25519VerifyingKey, base64_decode, base64_encode, ct_eq, hex_decode,
-    hex_encode, sha256,
+    Ed25519SigningKey, Ed25519VerifyingKey, base64_decode, base64_encode, base64url_decode, ct_eq,
+    hex_decode, hex_encode, sha256,
 };
 use crate::authn::json::JsonValue;
 
@@ -615,5 +617,545 @@ pub fn verify_chain_against_anchor(
             anchor_seq: anchor.head_seq,
             observed_head_seq,
         },
+    }
+}
+
+/// Domain separation prefix for `AuditAnchor` v2 signatures (`REC-004`).
+pub const ANCHOR_V2_DOMAIN_SEPARATOR: &str = "gap.audit.anchor.v2:";
+
+/// Structured anchor format tag emitted in `credentialSubject.anchorProof.anchorFormat` (`REC-004`).
+pub const ANCHOR_V2_FORMAT: &str = "gap.audit.anchor.v2";
+
+/// Ed25519-signed v1.1 epoch checkpoint committing a BLAKE3 Merkle root and keyed chain commitment (`REC-004`, `REC-008`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditAnchorV2 {
+    /// Gateway timestamp when the anchor was minted (`UTC`).
+    pub anchored_at: Timestamp,
+    /// Keyed 32-byte BLAKE3 chain commitment `blake3(tenant_salt || chain_storage_key)`.
+    pub chain_commitment: [u8; 32],
+    /// Explicit chain identifier (`None` when `pseudonymous_chain_id = true`).
+    pub chain_id: Option<String>,
+    /// 32-byte BLAKE3 Merkle root over `[epoch_start_seq ..= head_seq]`.
+    pub epoch_merkle_root: [u8; 32],
+    /// First audit sequence number included in this epoch (`prev_anchor_seq + 1`).
+    pub epoch_start_seq: u64,
+    /// Chain head 32-byte BLAKE3 digest at `head_seq`.
+    pub head_hash: [u8; 32],
+    /// Last audit sequence number included in this epoch.
+    pub head_seq: u64,
+    /// Gateway signing key identifier.
+    pub key_id: String,
+    /// 64-byte RFC 8032 Ed25519 signature over `"gap.audit.anchor.v2:" || JCS(8-field snake_case body)`.
+    pub signature: [u8; 64],
+}
+
+impl AuditAnchorV2 {
+    /// Constructs deterministic domain-separated RFC 8785 JCS bytes covered by the Ed25519 signature (`REC-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if `key_id` is empty or `epoch_start_seq > head_seq`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn canonical_signing_bytes(
+        anchored_at: Timestamp,
+        chain_commitment: &[u8; 32],
+        chain_id: Option<&str>,
+        epoch_merkle_root: &[u8; 32],
+        epoch_start_seq: u64,
+        head_hash: &[u8; 32],
+        head_seq: u64,
+        key_id: &str,
+    ) -> GapResult<Vec<u8>> {
+        if key_id.trim().is_empty() {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "audit anchor v2 key_id must be non-empty",
+            ));
+        }
+        if epoch_start_seq > head_seq {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "audit anchor v2 epoch_start_seq cannot exceed head_seq",
+            ));
+        }
+
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "anchored_at".to_owned(),
+            JsonValue::String(anchored_at.to_string()),
+        );
+        obj.insert(
+            "chain_commitment".to_owned(),
+            JsonValue::String(hex_encode(chain_commitment)),
+        );
+        obj.insert(
+            "chain_id".to_owned(),
+            match chain_id {
+                Some(id) => JsonValue::String(id.to_owned()),
+                None => JsonValue::Null,
+            },
+        );
+        obj.insert(
+            "epoch_merkle_root_hex".to_owned(),
+            JsonValue::String(hex_encode(epoch_merkle_root)),
+        );
+        obj.insert(
+            "epoch_start_seq".to_owned(),
+            JsonValue::String(epoch_start_seq.to_string()),
+        );
+        obj.insert(
+            "head_hash_hex".to_owned(),
+            JsonValue::String(hex_encode(head_hash)),
+        );
+        obj.insert(
+            "head_seq".to_owned(),
+            JsonValue::String(head_seq.to_string()),
+        );
+        obj.insert("key_id".to_owned(), JsonValue::String(key_id.to_owned()));
+
+        let canonical = to_rfc8785_jcs(&JsonValue::Object(obj))?;
+        let mut bytes = Vec::with_capacity(ANCHOR_V2_DOMAIN_SEPARATOR.len() + canonical.len());
+        bytes.extend_from_slice(ANCHOR_V2_DOMAIN_SEPARATOR.as_bytes());
+        bytes.extend_from_slice(canonical.as_bytes());
+        Ok(bytes)
+    }
+
+    /// Creates and signs an [`AuditAnchorV2`] checkpoint (`REC-004`, `REC-008`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if inputs are invalid or Ed25519 signing fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign(
+        anchored_at: Timestamp,
+        chain_commitment: [u8; 32],
+        chain_id: Option<String>,
+        epoch_merkle_root: [u8; 32],
+        epoch_start_seq: u64,
+        head_hash: [u8; 32],
+        head_seq: u64,
+        key_id: impl Into<String>,
+        signing_key: &Ed25519SigningKey,
+    ) -> GapResult<Self> {
+        let key_id = key_id.into();
+        let payload = Self::canonical_signing_bytes(
+            anchored_at,
+            &chain_commitment,
+            chain_id.as_deref(),
+            &epoch_merkle_root,
+            epoch_start_seq,
+            &head_hash,
+            head_seq,
+            &key_id,
+        )?;
+        let signature = signing_key.sign(&payload)?;
+        Ok(Self {
+            anchored_at,
+            chain_commitment,
+            chain_id,
+            epoch_merkle_root,
+            epoch_start_seq,
+            head_hash,
+            head_seq,
+            key_id,
+            signature,
+        })
+    }
+
+    /// Verifies this anchor's Ed25519 signature against `verifying_key` (`REC-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::Unauthenticated`] or [`ErrorCode::ValidationError`] if verification fails.
+    pub fn verify_signature(&self, verifying_key: &Ed25519VerifyingKey) -> GapResult<()> {
+        let payload = Self::canonical_signing_bytes(
+            self.anchored_at,
+            &self.chain_commitment,
+            self.chain_id.as_deref(),
+            &self.epoch_merkle_root,
+            self.epoch_start_seq,
+            &self.head_hash,
+            self.head_seq,
+            &self.key_id,
+        )?;
+        verifying_key.verify(&payload, &self.signature)
+    }
+
+    /// Converts this signed anchor to its camelCase JSON object representation (`anchorProof.anchor`).
+    #[must_use]
+    pub fn to_json_value_camel(&self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "anchoredAt".to_owned(),
+            JsonValue::String(self.anchored_at.to_string()),
+        );
+        obj.insert(
+            "chainCommitment".to_owned(),
+            JsonValue::String(hex_encode(&self.chain_commitment)),
+        );
+        obj.insert(
+            "chainId".to_owned(),
+            match self.chain_id {
+                Some(ref id) => JsonValue::String(id.clone()),
+                None => JsonValue::Null,
+            },
+        );
+        obj.insert(
+            "epochMerkleRootHex".to_owned(),
+            JsonValue::String(hex_encode(&self.epoch_merkle_root)),
+        );
+        obj.insert(
+            "epochStartSeq".to_owned(),
+            JsonValue::String(self.epoch_start_seq.to_string()),
+        );
+        obj.insert(
+            "headHashHex".to_owned(),
+            JsonValue::String(hex_encode(&self.head_hash)),
+        );
+        obj.insert(
+            "headSeq".to_owned(),
+            JsonValue::String(self.head_seq.to_string()),
+        );
+        obj.insert("keyId".to_owned(), JsonValue::String(self.key_id.clone()));
+        obj.insert(
+            "anchorSignatureB64".to_owned(),
+            JsonValue::String(base64_encode(&self.signature)),
+        );
+        JsonValue::Object(obj)
+    }
+
+    /// Serializes this signed anchor to canonical camelCase RFC 8785 JCS JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if JCS encoding fails.
+    pub fn to_json_string_camel(&self) -> GapResult<String> {
+        to_rfc8785_jcs(&self.to_json_value_camel())
+    }
+
+    /// Converts this signed anchor to its snake_case JSON object representation.
+    #[must_use]
+    pub fn to_json_value_snake(&self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "anchored_at".to_owned(),
+            JsonValue::String(self.anchored_at.to_string()),
+        );
+        obj.insert(
+            "chain_commitment".to_owned(),
+            JsonValue::String(hex_encode(&self.chain_commitment)),
+        );
+        obj.insert(
+            "chain_id".to_owned(),
+            match self.chain_id {
+                Some(ref id) => JsonValue::String(id.clone()),
+                None => JsonValue::Null,
+            },
+        );
+        obj.insert(
+            "epoch_merkle_root_hex".to_owned(),
+            JsonValue::String(hex_encode(&self.epoch_merkle_root)),
+        );
+        obj.insert(
+            "epoch_start_seq".to_owned(),
+            JsonValue::String(self.epoch_start_seq.to_string()),
+        );
+        obj.insert(
+            "head_hash_hex".to_owned(),
+            JsonValue::String(hex_encode(&self.head_hash)),
+        );
+        obj.insert(
+            "head_seq".to_owned(),
+            JsonValue::String(self.head_seq.to_string()),
+        );
+        obj.insert("key_id".to_owned(), JsonValue::String(self.key_id.clone()));
+        obj.insert(
+            "signature_b64".to_owned(),
+            JsonValue::String(base64_encode(&self.signature)),
+        );
+        JsonValue::Object(obj)
+    }
+
+    /// Serializes this signed anchor to canonical snake_case RFC 8785 JCS JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if JCS encoding fails.
+    pub fn to_json_string_snake(&self) -> GapResult<String> {
+        to_rfc8785_jcs(&self.to_json_value_snake())
+    }
+
+    /// Parses an [`AuditAnchorV2`] from a [`JsonValue`] supporting both camelCase and snake_case keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if any field is missing or malformed.
+    pub fn from_json_value(val: &JsonValue) -> GapResult<Self> {
+        let obj = val.as_object().ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "AuditAnchor v2 must be a JSON object",
+            )
+        })?;
+
+        let pick_str = |k1: &str, k2: &str| -> GapResult<&str> {
+            obj.get(k1)
+                .or_else(|| obj.get(k2))
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("AuditAnchor v2 missing/invalid `{k1}`"),
+                    )
+                })
+        };
+
+        let anchored_raw = pick_str("anchoredAt", "anchored_at")?;
+        let anchored_at: Timestamp = anchored_raw.parse().map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "AuditAnchor v2 invalid RFC 3339 anchoredAt",
+            )
+        })?;
+
+        let chain_commitment =
+            decode_lower_hex_32(pick_str("chainCommitment", "chain_commitment")?)?;
+        let epoch_merkle_root =
+            decode_lower_hex_32(pick_str("epochMerkleRootHex", "epoch_merkle_root_hex")?)?;
+        let head_hash = decode_lower_hex_32(pick_str("headHashHex", "head_hash_hex")?)?;
+
+        let epoch_start_seq =
+            parse_canonical_u64_str(pick_str("epochStartSeq", "epoch_start_seq")?)?;
+        let head_seq = parse_canonical_u64_str(pick_str("headSeq", "head_seq")?)?;
+        if epoch_start_seq > head_seq {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "AuditAnchor v2 epoch_start_seq cannot exceed head_seq",
+            ));
+        }
+
+        let chain_id = match obj.get("chainId").or_else(|| obj.get("chain_id")) {
+            None | Some(JsonValue::Null) => None,
+            Some(JsonValue::String(s)) => Some(s.clone()),
+            Some(_) => {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    "AuditAnchor v2 chainId must be string or null",
+                ));
+            }
+        };
+
+        let key_id = pick_str("keyId", "key_id")?;
+        if key_id.trim().is_empty() {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "AuditAnchor v2 keyId must be non-empty",
+            ));
+        }
+
+        let sig_str = obj
+            .get("anchorSignatureB64")
+            .or_else(|| obj.get("signature_b64"))
+            .or_else(|| obj.get("signature"))
+            .and_then(JsonValue::as_str)
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "AuditAnchor v2 missing anchorSignatureB64",
+                )
+            })?;
+        let sig_bytes = base64_decode(sig_str).or_else(|_| base64url_decode(sig_str))?;
+        let signature: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "AuditAnchor v2 signature must decode to 64 bytes",
+            )
+        })?;
+
+        Ok(Self {
+            anchored_at,
+            chain_commitment,
+            chain_id,
+            epoch_merkle_root,
+            epoch_start_seq,
+            head_hash,
+            head_seq,
+            key_id: key_id.to_owned(),
+            signature,
+        })
+    }
+
+    /// Parses a JSON string into an [`AuditAnchorV2`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if JSON parsing or schema validation fails.
+    pub fn from_json_str(raw: &str) -> GapResult<Self> {
+        let val = JsonValue::parse(raw)?;
+        Self::from_json_value(&val)
+    }
+}
+
+/// Structured offline anchor + Merkle inclusion proof attached to `credentialSubject.anchorProof` (`REC-004`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchorProof {
+    /// Format identifier (`"gap.audit.anchor.v2"`).
+    pub anchor_format: String,
+    /// Ed25519-signed epoch anchor checkpoint.
+    pub anchor: AuditAnchorV2,
+    /// `O(log W)` BLAKE3 Merkle inclusion path from `auditRecordHash` to `epochMerkleRootHex`.
+    pub inclusion: MerkleInclusionProof,
+}
+
+impl AnchorProof {
+    /// Creates an [`AnchorProof`] using [`ANCHOR_V2_FORMAT`].
+    #[must_use]
+    pub fn new(anchor: AuditAnchorV2, inclusion: MerkleInclusionProof) -> Self {
+        Self {
+            anchor_format: ANCHOR_V2_FORMAT.to_owned(),
+            anchor,
+            inclusion,
+        }
+    }
+
+    /// Serializes this [`AnchorProof`] into its camelCase JSON-LD object.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if `inclusion.leaf_index` exceeds `i64::MAX`.
+    pub fn to_json_value(&self) -> GapResult<JsonValue> {
+        let leaf_idx_i64 = i64::try_from(self.inclusion.leaf_index).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "Merkle inclusion leafIndex exceeds JSON i64 range",
+            )
+        })?;
+        let mut inc_obj = BTreeMap::new();
+        inc_obj.insert("leafIndex".to_owned(), JsonValue::Int(leaf_idx_i64));
+        inc_obj.insert(
+            "siblingHashes".to_owned(),
+            JsonValue::Array(
+                self.inclusion
+                    .sibling_hashes
+                    .iter()
+                    .cloned()
+                    .map(JsonValue::String)
+                    .collect(),
+            ),
+        );
+
+        let mut obj = BTreeMap::new();
+        obj.insert(
+            "anchorFormat".to_owned(),
+            JsonValue::String(self.anchor_format.clone()),
+        );
+        obj.insert("anchor".to_owned(), self.anchor.to_json_value_camel());
+        obj.insert("inclusion".to_owned(), JsonValue::Object(inc_obj));
+        Ok(JsonValue::Object(obj))
+    }
+
+    /// Parses an [`AnchorProof`] from a JSON object.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if required fields are missing or malformed.
+    pub fn from_json_value(val: &JsonValue) -> GapResult<Self> {
+        let anchor_format = val.get_str("anchorFormat").ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "anchorProof missing anchorFormat",
+            )
+        })?;
+        if anchor_format != ANCHOR_V2_FORMAT {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "unsupported anchorFormat (expected gap.audit.anchor.v2)",
+            ));
+        }
+
+        let anchor_val = val.get("anchor").ok_or_else(|| {
+            GapError::new(ErrorCode::ValidationError, "anchorProof missing anchor")
+        })?;
+        let anchor = AuditAnchorV2::from_json_value(anchor_val)?;
+
+        let inc_val = val.get("inclusion").ok_or_else(|| {
+            GapError::new(ErrorCode::ValidationError, "anchorProof missing inclusion")
+        })?;
+        let leaf_idx_i64 = inc_val.get_i64("leafIndex").ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "anchorProof inclusion missing integer leafIndex",
+            )
+        })?;
+        let leaf_index = u64::try_from(leaf_idx_i64).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "anchorProof inclusion leafIndex cannot be negative",
+            )
+        })?;
+        let sibs_arr = inc_val
+            .get("siblingHashes")
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "anchorProof inclusion missing siblingHashes array",
+                )
+            })?;
+        let mut sibling_hashes = Vec::with_capacity(sibs_arr.len());
+        for item in sibs_arr {
+            let s = item.as_str().ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "anchorProof siblingHashes elements must be 64-hex strings",
+                )
+            })?;
+            let _ = decode_lower_hex_32(s)?;
+            sibling_hashes.push(s.to_owned());
+        }
+
+        Ok(Self {
+            anchor_format: anchor_format.to_owned(),
+            anchor,
+            inclusion: MerkleInclusionProof {
+                leaf_index,
+                sibling_hashes,
+            },
+        })
+    }
+
+    /// Verifies anchor Ed25519 signature, chain commitment match, and Merkle inclusion (`REC-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if any cryptographic or structural verification step fails.
+    pub fn verify(
+        &self,
+        verifying_key: &Ed25519VerifyingKey,
+        expected_chain_commitment: &[u8; 32],
+        audit_seq: u64,
+        audit_record_hash: &[u8; 32],
+    ) -> GapResult<()> {
+        if self.anchor_format != ANCHOR_V2_FORMAT {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "unsupported anchorFormat",
+            ));
+        }
+        self.anchor.verify_signature(verifying_key)?;
+        if !ct_eq(&self.anchor.chain_commitment, expected_chain_commitment) {
+            return Err(GapError::new(
+                ErrorCode::Unauthenticated,
+                "anchor chainCommitment does not match receipt auditChainCommitment",
+            ));
+        }
+        verify_merkle_inclusion(
+            audit_record_hash,
+            audit_seq,
+            self.anchor.epoch_start_seq,
+            self.anchor.head_seq,
+            &self.anchor.epoch_merkle_root,
+            &self.inclusion,
+        )
     }
 }

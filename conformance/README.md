@@ -17,14 +17,18 @@ conformance/
 ├── federation/       # Cross-branch join and batched federation fixtures
 ├── tasks/            # Async task lifecycle fixtures
 ├── secure/           # Authorization, redaction, and tenant-isolation fixtures
-├── mcp/              # MCP facade fixtures
-├── a2a/              # A2A facade fixtures
-└── ngc/              # NGC connector conformance fixtures
+├── receipts/         # Signed execution receipts and Merkle audit-anchor fixtures (`Secure`)
+├── vector/           # Vector database search/upsert/delete contract fixtures (`Vector`)
+├── pipeline/         # Multi-step `@pipeline` composition fixtures (`Pipeline`)
+├── mcp/              # MCP facade fixtures (`Facade-MCP`)
+├── a2a/              # A2A facade fixtures (`Facade-A2A`)
+├── agui/             # AG-UI SSE facade fixtures (`Facade-AGUI`)
+└── ngc/              # NGC connector conformance fixtures (`NGC`)
 ```
 
-**Class authority rule:** Subdirectory names are organizational only. A fixture's conformance class membership comes strictly from its top-level `"class"` JSON array, validated against the eight protocol classes:
+**Class authority rule:** Subdirectory names are organizational only. A fixture's conformance class membership comes strictly from its top-level `"class"` JSON array, validated against the eleven protocol classes:
 
-`Core` · `Discovery` · `Federation` · `Tasks` · `Secure` · `Facade-MCP` · `Facade-A2A` · `NGC`
+`Core` · `Discovery` · `Federation` · `Tasks` · `Secure` · `Facade-MCP` · `Facade-A2A` · `Facade-AGUI` · `Vector` · `Pipeline` · `NGC`
 
 ## Fixture Format & Matching Semantics
 
@@ -67,7 +71,7 @@ cargo run -p gap-conformance -- \
 | `--class <CLASS>` | Active (`WP-M0-09`) | Repeatable class filter. Unknown class names fail CLI parsing with exit code `2`. |
 | `--principals <FILE>` | Active (`WP-M0-09`) | JSON file mapping fixture `"principal"` names to bearer tokens (`INV-15`). |
 | `--report <PATH>` | Active (`WP-M0-09`) | Writes the deterministic JSON conformance and spec-coverage report to `<PATH>`. |
-| `--offline <DIR>` | Staged (`WP-M1-02`, `WP-M1-08`) | Parsed by CLI; exits with code `2` naming `WP-M1-02` and `WP-M1-08`. |
+| `--offline <DIR>` | Active | Executes fixtures against an in-process offline `gap_transport` / facade server grouped by `"schema"` (e.g. `--class Secure --offline conformance/receipts`, `--class Facade-AGUI --offline conformance/agui`). |
 | `--spawn <EXAMPLE>` | Staged (`WP-M1-12`, `WP-M1-13`) | Parsed by CLI; exits with code `2` naming `WP-M1-12` and `WP-M1-13`. |
 | `--connector-kit` | Staged (`WP-M1-04`) | Parsed by CLI; exits with code `2` naming `WP-M1-04` (`NGC-091`). |
 

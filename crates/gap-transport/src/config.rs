@@ -11,6 +11,7 @@ pub use gap_core::config::{LimitsConfig, OperationMode, Profile};
 use gap_core::ids::TenantId;
 use gap_core::secret::REDACTED_MARKER;
 use gap_exec::ExecLimits;
+use gap_sec::crypto::Ed25519SigningKey;
 use thiserror::Error;
 
 /// Default hard ceiling on per-request execution deadline (`60 s`, `Brief §3.1`, `RUN-030`).
@@ -460,6 +461,73 @@ impl TransportConfig {
                 Profile::Dev => OperationMode::Open,
                 Profile::Prod => OperationMode::Hybrid,
             },
+        }
+    }
+}
+
+/// Runtime receipt signing, audit sequencing, and Rule-of-Two configuration (`REC-001`..`REC-008`).
+#[derive(Clone)]
+pub struct ReceiptRuntimeConfig {
+    /// Master toggle (`audit.receipts_enabled`): when `false`, no receipts are emitted and
+    /// `requires: ["executionReceipt"]` fails closed with `422 GAP_UNSUPPORTED_FEATURE` (`REC-006`).
+    pub receipts_enabled: bool,
+    /// Gateway Ed25519 receipt/approval signing key (`REC-001`, `REC-010`).
+    pub signing_key: Option<Ed25519SigningKey>,
+    /// Public key identifier (`key_id`) placed in `verificationMethod` and `AuditAnchorV2`.
+    pub key_id: String,
+    /// Gateway issuer DID/URI (`REC-001`).
+    pub issuer: String,
+    /// Verification method URI (`<issuer>#<key_id>`).
+    pub verification_method: String,
+    /// Opt-in synchronous read-receipt sequencing (`REC-007`).
+    pub sync_read_receipts: bool,
+    /// Whether `AuditAnchorV2` epoch checkpoints are attached (`REC-004`).
+    pub anchor_v2_enabled: bool,
+    /// Anchor interval in seconds (`audit.anchor_interval_secs`).
+    pub anchor_interval_secs: u64,
+    /// Whether externalized receipts/anchors use `auditChainCommitment` without plaintext `chain_id` (`REC-008`).
+    pub pseudonymous_chain_id: bool,
+    /// Fallback tenant salt for `actorChain` pseudonymization / commitment (`REC-005`, `REC-008`).
+    pub tenant_salt: [u8; 32],
+    /// Whether mutations require a distinct approver (`four_eyes_mutations`, `RUN-071`).
+    pub four_eyes_mutations: bool,
+    /// Whether `FOREACH_ITEM` may fall back to per-key calls (`false` default, `FLOW-006`).
+    pub allow_per_key_fallback: bool,
+}
+
+impl fmt::Debug for ReceiptRuntimeConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceiptRuntimeConfig")
+            .field("receipts_enabled", &self.receipts_enabled)
+            .field("has_signing_key", &self.signing_key.is_some())
+            .field("key_id", &self.key_id)
+            .field("issuer", &self.issuer)
+            .field("sync_read_receipts", &self.sync_read_receipts)
+            .field("anchor_v2_enabled", &self.anchor_v2_enabled)
+            .field("anchor_interval_secs", &self.anchor_interval_secs)
+            .field("pseudonymous_chain_id", &self.pseudonymous_chain_id)
+            .field("tenant_salt", &REDACTED_MARKER)
+            .field("four_eyes_mutations", &self.four_eyes_mutations)
+            .field("allow_per_key_fallback", &self.allow_per_key_fallback)
+            .finish()
+    }
+}
+
+impl Default for ReceiptRuntimeConfig {
+    fn default() -> Self {
+        Self {
+            receipts_enabled: true,
+            signing_key: None,
+            key_id: "gw-ed25519-default".to_owned(),
+            issuer: "did:web:gateway.local".to_owned(),
+            verification_method: "did:web:gateway.local#gw-ed25519-default".to_owned(),
+            sync_read_receipts: false,
+            anchor_v2_enabled: false,
+            anchor_interval_secs: 60,
+            pseudonymous_chain_id: true,
+            tenant_salt: [0_u8; 32],
+            four_eyes_mutations: false,
+            allow_per_key_fallback: false,
         }
     }
 }

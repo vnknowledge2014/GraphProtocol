@@ -43,6 +43,20 @@ fn repo_root() -> PathBuf {
         .expect("canonical repo root")
 }
 
+fn load_isolated_skeleton() -> (TempDir, ServerFile) {
+    let dir = TempDir::new().expect("tempdir");
+    let skeleton = repo_root().join("examples/walking-skeleton");
+    fs::copy(skeleton.join("gap.toml"), dir.path().join("gap.toml"))
+        .expect("copy skeleton gap.toml");
+    fs::copy(
+        skeleton.join("shop.openapi.json"),
+        dir.path().join("shop.openapi.json"),
+    )
+    .expect("copy skeleton shop.openapi.json");
+    let sf = ServerFile::load(dir.path().join("gap.toml")).expect("load reference gap.toml");
+    (dir, sf)
+}
+
 fn tenant(slug: &str) -> TenantScope {
     TenantId::new(slug).expect("valid tenant").scope()
 }
@@ -151,6 +165,14 @@ impl BranchFactory for UpgradeBranchFactory {
                     rt.handle = Box::new((rt.handle, fake));
                     Ok(rt)
                 }
+                BranchProtocol::Vector | BranchProtocol::Peer => {
+                    Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason:
+                            "vector and peer branches are not supported by UpgradeBranchFactory"
+                                .to_owned(),
+                    })
+                }
             }
         })
     }
@@ -241,8 +263,7 @@ fn ops_041_sqlite_format_version_migrations_and_future_version_guard() {
 // spec: OPS-041
 #[tokio::test]
 async fn ops_041_snapshot_format_and_server_config_backward_compatibility() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml"))
-        .expect("load reference gap.toml");
+    let (_skeleton_dir, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &UpgradeBranchFactory)
         .await
         .expect("assemble walking-skeleton");

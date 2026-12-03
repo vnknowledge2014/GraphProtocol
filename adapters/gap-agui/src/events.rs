@@ -139,6 +139,12 @@ pub struct AgUiEvent {
     /// Machine-readable error code (`RUN_ERROR`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// Custom event name (`CUSTOM`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Custom event value (`CUSTOM`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
 }
 
 impl AgUiEvent {
@@ -167,6 +173,8 @@ impl AgUiEvent {
             outcome: None,
             message: None,
             code: None,
+            name: None,
+            value: None,
         }
     }
 
@@ -330,6 +338,15 @@ impl AgUiEvent {
         let mut ev = Self::new(EventType::RunError, timestamp);
         ev.message = Some(message.into());
         ev.code = Some(code.into());
+        ev
+    }
+
+    /// Constructs `CUSTOM`.
+    #[must_use]
+    pub fn custom(name: impl Into<String>, value: Value, timestamp: Option<u64>) -> Self {
+        let mut ev = Self::new(EventType::Custom, timestamp);
+        ev.name = Some(name.into());
+        ev.value = Some(value);
         ev
     }
 }

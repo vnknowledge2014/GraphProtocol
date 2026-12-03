@@ -94,13 +94,11 @@ impl ForeachRun {
     }
 
     /// Splits [`ForeachRun`] into its [`RowSetChunk`] stream and an [`UpstreamCallsHandle`].
-    #[must_use]
     pub fn into_parts(self) -> (BoxStream<RowSetChunk>, UpstreamCallsHandle) {
         (self.stream, self.upstream_calls)
     }
 
     /// Converts [`ForeachRun`] into a full [`QueryResponse`] stream ending with [`Complete`] (`NGC-020`, `NGC-026`).
-    #[must_use]
     pub fn into_query_stream(self) -> BoxStream<QueryResponse> {
         let (chunk_stream, calls_handle) = self.into_parts();
         struct QueryStreamState {

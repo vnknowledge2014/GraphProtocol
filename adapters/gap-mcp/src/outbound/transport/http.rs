@@ -3,12 +3,14 @@
 //! The reply is either one JSON body or an SSE stream; both are bounded. Cancellation on the stateless `2026-07-28` era drops the response
 //! stream (the connection closes); on the legacy `2025-11-25` era the transport also sends `notifications/cancelled` (SPEC-NOTES Q-8).
 
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::stream::{self, Stream, StreamExt};
 use gap_core::secret::SecretString;
+use gap_sec::egress::{AllowRule, DnsResolver, EgressGuard, EgressPolicy};
 use serde_json::{Value, json};
 
 use super::{CallOptions, HeaderHints, McpTransport, Reply};
@@ -351,15 +353,19 @@ pub enum HttpConfigError {
     /// A bearer token would travel over cleartext HTTP to a non-loopback host.
     #[error("refusing to send credentials over cleartext http to a non-loopback host")]
     InsecureCredentials,
+    /// Outbound endpoint was denied by [`EgressGuard`] SSRF / cleartext policy (`SEC-075`).
+    #[error("outbound MCP endpoint denied by egress guard")]
+    EgressDenied,
     /// The HTTP client could not be built.
     #[error("could not build the HTTP client")]
     Client,
 }
 
-/// `reqwest`-backed [`HttpPost`] (HTTP/1.1, redirects off, no proxy, no TLS).
+/// `reqwest`-backed [`HttpPost`] (HTTP/1.1, redirects off, no proxy, no TLS, `EgressGuard`-pinned).
 pub struct ReqwestPost {
     client: reqwest::Client,
     url: reqwest::Url,
+    host_header: String,
     bearer: Option<SecretString>,
 }
 
@@ -377,46 +383,172 @@ fn is_loopback(url: &reqwest::Url) -> bool {
         return false;
     };
     let host = host.trim_start_matches('[').trim_end_matches(']');
-    match host.parse::<std::net::IpAddr>() {
-        Ok(ip) => ip.is_loopback(),
+    match host.parse::<IpAddr>() {
+        Ok(ip) => is_loopback_ip(ip),
         Err(_) => host.eq_ignore_ascii_case("localhost"),
     }
 }
 
+fn is_loopback_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    }
+}
+
+fn egress_allows_localhost(egress_allow: &[String]) -> bool {
+    egress_allow.iter().any(|entry| {
+        entry
+            .trim()
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case("localhost")
+    })
+}
+
+fn build_mcp_egress_policy(
+    url: &reqwest::Url,
+    allow_insecure_upstream: bool,
+    egress_allow: &[String],
+) -> Result<EgressPolicy, HttpConfigError> {
+    let mut policy = EgressPolicy::default();
+    if allow_insecure_upstream && let Some(host_str) = url.host_str() {
+        let trimmed = host_str.trim_start_matches('[').trim_end_matches(']');
+        let normalized = trimmed.trim_end_matches('.').to_ascii_lowercase();
+        if !normalized.is_empty() {
+            policy.allow_insecure_http_hosts.push(normalized.clone());
+            let is_loopback_literal = normalized.parse::<IpAddr>().is_ok_and(is_loopback_ip);
+            if is_loopback_literal {
+                if let Ok(rule) = AllowRule::parse("127.0.0.0/8") {
+                    policy.allow_rules.push(rule);
+                }
+                if let Ok(rule) = AllowRule::parse("::1/128") {
+                    policy.allow_rules.push(rule);
+                }
+            } else if normalized == "localhost" {
+                policy
+                    .allow_rules
+                    .push(AllowRule::Host("localhost".to_owned()));
+            }
+        }
+    }
+    for entry in egress_allow {
+        policy
+            .add_allow_entry(entry)
+            .map_err(|_| HttpConfigError::EgressDenied)?;
+    }
+    Ok(policy)
+}
+
+fn validate_endpoint_url(
+    endpoint: &str,
+    bearer: Option<&SecretString>,
+    allow_insecure_upstream: bool,
+) -> Result<reqwest::Url, HttpConfigError> {
+    let url = reqwest::Url::parse(endpoint).map_err(|_| HttpConfigError::InvalidUrl)?;
+    match url.scheme() {
+        "http" => {}
+        "https" => return Err(HttpConfigError::TlsUnsupported),
+        _ => return Err(HttpConfigError::UnsupportedScheme),
+    }
+    if url.host().is_none() {
+        return Err(HttpConfigError::InvalidUrl);
+    }
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(HttpConfigError::MalformedUrl);
+    }
+    if bearer.is_some() && !is_loopback(&url) && !allow_insecure_upstream {
+        return Err(HttpConfigError::InsecureCredentials);
+    }
+    Ok(url)
+}
+
 impl ReqwestPost {
-    /// Validates `endpoint` (an `http://host:port/path` URL) and builds the client.
+    /// Validates `endpoint` (an `http://host:port/path` URL) against a fail-closed default
+    /// [`EgressGuard`] and builds the DNS-pinned client (`SEC-075`, `TM-06`).
     pub fn new(
         endpoint: &str,
         bearer: Option<SecretString>,
         allow_insecure_upstream: bool,
     ) -> Result<Self, HttpConfigError> {
-        let url = reqwest::Url::parse(endpoint).map_err(|_| HttpConfigError::InvalidUrl)?;
-        match url.scheme() {
-            "http" => {}
-            "https" => return Err(HttpConfigError::TlsUnsupported),
-            _ => return Err(HttpConfigError::UnsupportedScheme),
+        Self::new_with_egress_allow(endpoint, bearer, allow_insecure_upstream, &[])
+    }
+
+    /// Validates `endpoint` against an [`EgressGuard`] built with explicit `egress.allow[]`
+    /// host/CIDR overrides (`SEC-075`, `TM-06`).
+    pub fn new_with_egress_allow(
+        endpoint: &str,
+        bearer: Option<SecretString>,
+        allow_insecure_upstream: bool,
+        egress_allow: &[String],
+    ) -> Result<Self, HttpConfigError> {
+        let url = validate_endpoint_url(endpoint, bearer.as_ref(), allow_insecure_upstream)?;
+        let policy = build_mcp_egress_policy(&url, allow_insecure_upstream, egress_allow)?;
+        let egress = EgressGuard::new(policy);
+        Self::build_with_egress_inner(
+            endpoint,
+            url,
+            bearer,
+            &egress,
+            !egress_allows_localhost(egress_allow),
+        )
+    }
+
+    /// Validates `endpoint` using an explicit [`EgressGuard`] (supporting custom [`DnsResolver`]s
+    /// for DNS-pinning and rebinding verification, `SEC-075`, `SEC-076`).
+    pub fn new_with_egress<R: DnsResolver>(
+        endpoint: &str,
+        bearer: Option<SecretString>,
+        allow_insecure_upstream: bool,
+        egress: &EgressGuard<R>,
+    ) -> Result<Self, HttpConfigError> {
+        let url = validate_endpoint_url(endpoint, bearer.as_ref(), allow_insecure_upstream)?;
+        Self::build_with_egress_inner(endpoint, url, bearer, egress, true)
+    }
+
+    fn build_with_egress_inner<R: DnsResolver>(
+        endpoint: &str,
+        url: reqwest::Url,
+        bearer: Option<SecretString>,
+        egress: &EgressGuard<R>,
+        require_loopback_for_localhost: bool,
+    ) -> Result<Self, HttpConfigError> {
+        let pinned = egress
+            .check_and_pin(endpoint)
+            .map_err(|_| HttpConfigError::EgressDenied)?;
+        if require_loopback_for_localhost && pinned.tls_sni_host == "localhost" {
+            for addr in &pinned.pinned_addrs {
+                let allowed_by_cidr =
+                    egress.policy().allow_rules.iter().any(
+                        |rule| matches!(rule, AllowRule::Cidr(cidr) if cidr.contains(addr.ip())),
+                    );
+                if !is_loopback_ip(addr.ip()) && !allowed_by_cidr {
+                    return Err(HttpConfigError::EgressDenied);
+                }
+            }
         }
-        if url.host().is_none() {
-            return Err(HttpConfigError::InvalidUrl);
-        }
-        if !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return Err(HttpConfigError::MalformedUrl);
-        }
-        if bearer.is_some() && !is_loopback(&url) && !allow_insecure_upstream {
-            return Err(HttpConfigError::InsecureCredentials);
-        }
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
-            .map_err(|_| HttpConfigError::Client)?;
+            .no_proxy();
+        if pinned.tls_sni_host.parse::<IpAddr>().is_err() {
+            builder = builder.resolve_to_addrs(&pinned.tls_sni_host, &pinned.pinned_addrs);
+            if let Some(raw_host) = url.host_str() {
+                let trimmed_host = raw_host.trim_start_matches('[').trim_end_matches(']');
+                if !trimmed_host.eq_ignore_ascii_case(&pinned.tls_sni_host) {
+                    builder = builder.resolve_to_addrs(trimmed_host, &pinned.pinned_addrs);
+                }
+            }
+        }
+        let client = builder.build().map_err(|_| HttpConfigError::Client)?;
         Ok(Self {
             client,
             url,
+            host_header: pinned.host_header,
             bearer,
         })
     }
@@ -432,29 +564,48 @@ fn map_reqwest_error(err: &reqwest::Error) -> McpError {
     }
 }
 
+fn apply_request_headers(
+    mut builder: reqwest::RequestBuilder,
+    headers: Vec<(String, String)>,
+    host_header: &str,
+    bearer: Option<&SecretString>,
+) -> Result<reqwest::RequestBuilder, McpError> {
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("authorization") {
+            continue;
+        }
+        let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| McpError::Protocol("invalid header name"))?;
+        let value = reqwest::header::HeaderValue::from_str(&value)
+            .map_err(|_| McpError::Protocol("invalid header value"))?;
+        builder = builder.header(name, value);
+    }
+    let host_hdr = reqwest::header::HeaderValue::from_str(host_header)
+        .map_err(|_| McpError::Protocol("invalid pinned host header"))?;
+    builder = builder.header(reqwest::header::HOST, host_hdr);
+    if let Some(token) = bearer {
+        let mut value =
+            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
+                .map_err(|_| McpError::Protocol("invalid bearer token"))?;
+        value.set_sensitive(true);
+        builder = builder.header(reqwest::header::AUTHORIZATION, value);
+    }
+    Ok(builder)
+}
+
 impl HttpPost for ReqwestPost {
     async fn post(&self, req: HttpRequest) -> Result<HttpReply, McpError> {
-        let mut builder = self
+        let builder = self
             .client
             .post(self.url.clone())
             .timeout(req.timeout)
             .body(req.body);
-        for (name, value) in req.headers {
-            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| McpError::Protocol("invalid header name"))?;
-            let value = reqwest::header::HeaderValue::from_str(&value)
-                .map_err(|_| McpError::Protocol("invalid header value"))?;
-            builder = builder.header(name, value);
-        }
-        if let Some(token) = &self.bearer {
-            let mut value = reqwest::header::HeaderValue::from_str(&format!(
-                "Bearer {}",
-                token.expose_secret()
-            ))
-            .map_err(|_| McpError::Protocol("invalid bearer token"))?;
-            value.set_sensitive(true);
-            builder = builder.header(reqwest::header::AUTHORIZATION, value);
-        }
+        let builder = apply_request_headers(
+            builder,
+            req.headers,
+            &self.host_header,
+            self.bearer.as_ref(),
+        )?;
         let response = builder.send().await.map_err(|e| map_reqwest_error(&e))?;
         let status = response.status().as_u16();
         let headers = response
@@ -482,25 +633,12 @@ impl HttpPost for ReqwestPost {
     }
 
     async fn delete(&self, headers: Vec<(String, String)>) -> Result<u16, McpError> {
-        let mut builder = self
+        let builder = self
             .client
             .delete(self.url.clone())
             .timeout(Duration::from_secs(5));
-        for (name, value) in headers {
-            if let (Ok(name), Ok(value)) = (
-                reqwest::header::HeaderName::from_bytes(name.as_bytes()),
-                reqwest::header::HeaderValue::from_str(&value),
-            ) {
-                builder = builder.header(name, value);
-            }
-        }
-        if let Some(token) = &self.bearer
-            && let Ok(mut value) =
-                reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
-        {
-            value.set_sensitive(true);
-            builder = builder.header(reqwest::header::AUTHORIZATION, value);
-        }
+        let builder =
+            apply_request_headers(builder, headers, &self.host_header, self.bearer.as_ref())?;
         let response = builder.send().await.map_err(|e| map_reqwest_error(&e))?;
         Ok(response.status().as_u16())
     }
@@ -758,10 +896,15 @@ mod tests {
         }
     }
 
-    // spec: CMP-010, INV-15
+    // spec: CMP-010, INV-15, SEC-075
     #[test]
     fn outbound_reqwest_post_refuses_https_userinfo_and_cleartext_credentials() {
-        assert!(ReqwestPost::new("http://127.0.0.1:9/mcp", None, false).is_ok());
+        assert_eq!(
+            ReqwestPost::new("http://127.0.0.1:9/mcp", None, false)
+                .expect_err("unallowed loopback"),
+            HttpConfigError::EgressDenied
+        );
+        assert!(ReqwestPost::new("http://127.0.0.1:9/mcp", None, true).is_ok());
         assert_eq!(
             ReqwestPost::new("https://example.com/mcp", None, false).expect_err("tls"),
             HttpConfigError::TlsUnsupported
@@ -780,14 +923,32 @@ mod tests {
                 .expect_err("cleartext"),
             HttpConfigError::InsecureCredentials
         );
-        assert!(ReqwestPost::new("http://10.0.0.5/mcp", Some(token.clone()), true).is_ok());
-        assert!(ReqwestPost::new("http://localhost:3000/mcp", Some(token), false).is_ok());
+        assert_eq!(
+            ReqwestPost::new("http://10.0.0.5/mcp", Some(token.clone()), true)
+                .expect_err("rfc1918 blocked without egress_allow"),
+            HttpConfigError::EgressDenied
+        );
+        assert!(
+            ReqwestPost::new_with_egress_allow(
+                "http://10.0.0.5/mcp",
+                Some(token.clone()),
+                true,
+                &["10.0.0.5".to_owned()],
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            ReqwestPost::new("http://localhost:3000/mcp", Some(token.clone()), false)
+                .expect_err("unallowed localhost"),
+            HttpConfigError::EgressDenied
+        );
+        assert!(ReqwestPost::new("http://localhost:3000/mcp", Some(token), true).is_ok());
         let dbg = format!(
             "{:?}",
             ReqwestPost::new(
                 "http://127.0.0.1/mcp",
                 Some(SecretString::new("CANARY-xyz".to_owned())),
-                false
+                true
             )
             .expect("ok")
         );

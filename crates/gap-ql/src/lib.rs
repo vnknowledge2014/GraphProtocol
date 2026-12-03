@@ -12,6 +12,7 @@ pub mod cost;
 pub mod directives;
 pub mod limits;
 pub mod persisted;
+pub mod pipeline;
 pub mod schema;
 pub mod suggest;
 pub mod validate;
@@ -22,7 +23,8 @@ pub use apollo_compiler::validation::Valid;
 
 pub use crate::cost::{
     CostEstimate, CostModelConfig, DEFAULT_TRAVERSE_BRANCHING_CAP, compute_operation_cost,
-    enforce_operation_cost, traverse_visited_bound, validate_join_cycles,
+    compute_operation_cost_without_variables, enforce_operation_cost, traverse_visited_bound,
+    validate_join_cycles,
 };
 pub use crate::directives::{
     BranchCompositionInput, ComposedSupergraph, ExecutableDirectives, JoinDirectiveStatus,
@@ -40,6 +42,18 @@ pub use crate::persisted::{
     ResolvedDocument, enforce_operation_mode, resolve_persisted_operation, sha256_bytes,
     sha256_hex,
 };
+pub use crate::pipeline::{
+    BindingMode, MissingBindingPolicy, PipelineKind, PipelineStepStatus, PointerSegment,
+    SafeJsonPointer, StepTargetAst, StepVarValue, ValidatedPipeline, ValidatedPipelineStep,
+    ValidatedStepBinding, ValidatedStepTarget, check_ast_for_nested_pipeline_or_task,
+    check_dynamic_space_binding_ast, extract_and_validate_pipeline,
+    is_forbidden_nested_operation_name, is_vector_routing_op_name,
+    promote_bound_vars_non_null_in_ast, resolve_and_validate_pipelines,
+    validate_ast_step_variables_json, validate_executable_step_variables_json,
+    validate_inline_submit_task_steps, validate_no_structural_pipeline_vars,
+    validate_operation_step_variables_json, validate_step_document_variables_json,
+    validate_task_step_bindings,
+};
 pub use crate::schema::{
     BUILTIN_SDL, EXECUTABLE_DIRECTIVES_SDL, TYPE_SYSTEM_DIRECTIVES_SDL, builtin_schema,
     compose_supergraph_sdl, validate_branch_ast_reserved_names, validate_branch_sdl_reserved_names,
@@ -50,13 +64,17 @@ pub use crate::suggest::{
     rank_did_you_mean,
 };
 pub use crate::validate::{
-    ValidatedOperation, classify_validation_message, parse_executable_ast, validate_document,
-    validate_document_with_visibility, validate_executable_reserved_names, validate_query,
+    ValidatedOperation, classify_validation_message, parse_executable_ast,
+    validate_against_projected_schema, validate_ast_with_visibility, validate_document,
+    validate_document_with_split_visibility, validate_document_with_visibility,
+    validate_executable_reserved_names, validate_parsed_ast_against_projected_schema,
+    validate_parsed_ast_against_projected_schema_defer_submit_tasks, validate_query,
     validate_query_with_visibility, validate_unique_input_object_fields,
 };
 pub use crate::visibility::{
     AllowAllVisibility, FnVisibility, HiddenSetVisibility, Visibility,
-    execute_visible_introspection, project_introspection_schema, project_visible_schema,
+    execute_introspection_selections, execute_visible_introspection, has_introspection_root_fields,
+    project_introspection_schema, project_visible_schema, split_introspection_from_operation,
 };
 
 use gap_core::config::{LimitsConfig, OperationMode};
@@ -228,6 +246,16 @@ pub fn prepare_request(
     let metrics =
         enforce_operation_limits(&validated, effective_body_bytes, vars.len(), &config.limits)
             .map_err(|e| vec![e])?;
+
+    let _ = crate::pipeline::resolve_and_validate_pipelines(
+        &projected,
+        &validated,
+        &config.limits,
+        config.operation_mode,
+        resolved.is_registered,
+        persisted_store,
+        visibility,
+    )?;
 
     let ext_budget = extract_gap_extension_cost_budget(request.extensions).map_err(|e| vec![e])?;
     let merged_req_budget = match (request.request_budget_cost_units, ext_budget) {

@@ -799,7 +799,22 @@ pub(crate) fn execute_gap_search(
             {
                 continue;
             }
-            if let Some(cand) = visible_catalog.get(&hit.element_id) {
+            let resolved_cand = visible_catalog.get(&hit.element_id).or_else(|| {
+                let op_id = hit.operation_id.as_ref()?;
+                let op_name = op_id.name();
+                let root_type = hit
+                    .branch_uid
+                    .and_then(|buid| ctx.snapshot.branches.get(&buid))
+                    .and_then(|b| b.operations.iter().find(|o| &o.id == op_id))
+                    .map_or("Query", |op| match op.kind {
+                        OpKind::Query => "Query",
+                        OpKind::Mutation => "Mutation",
+                        OpKind::Subscription => "Subscription",
+                        OpKind::Task => "GapMutation",
+                    });
+                visible_catalog.get(&format!("{root_type}.{op_name}"))
+            });
+            if let Some(cand) = resolved_cand {
                 if kind_allowed(cand.kind, kinds) {
                     resolved.push((f64::from(hit.fused_score), cand.clone()));
                 }

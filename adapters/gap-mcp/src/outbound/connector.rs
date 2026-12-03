@@ -1,7 +1,7 @@
 //! The outbound MCP connector: an MCP server as an NGC branch (`CMP-010..015`, `NGC-010`, `NGC-020`, `NGC-026`, `INV-12`, `INV-15`, `INV-18`).
 
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -10,7 +10,9 @@ use futures_util::Stream;
 use futures_util::stream::{self, StreamExt};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
-use gap_ngc_sdk::error::{json_map_to_prost_struct, prost_struct_to_json_map};
+use gap_ngc_sdk::error::{
+    json_map_to_prost_struct, prost_struct_to_json_map, prost_struct_to_json_map_strict,
+};
 use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
@@ -515,10 +517,10 @@ impl<T: McpTransport> Connector for McpConnector<T> {
             .map_err(|e| e.into_ngc(&self.inner.redactor))?;
         let op = self.prepare(&disc, &request)?;
         let permit = self.acquire()?;
-        let base_args = request
-            .arguments
-            .as_ref()
-            .map_or_else(Map::new, prost_struct_to_json_map);
+        let base_args = match request.arguments.as_ref() {
+            Some(st) => prost_struct_to_json_map_strict(st)?,
+            None => Map::new(),
+        };
         let attempts = Arc::new(AtomicU32::new(0));
         let max_bytes = self.inner.cfg.max_response_bytes;
 
@@ -569,6 +571,8 @@ impl<T: McpTransport> Connector for McpConnector<T> {
         let this = self.clone();
         let attempts_c = Arc::clone(&attempts);
         let scope_c = scope.clone();
+        let item_truncated = Arc::new(AtomicBool::new(false));
+        let item_truncated_c = Arc::clone(&item_truncated);
         let run = foreach(
             request.foreach,
             cfg,
@@ -579,15 +583,25 @@ impl<T: McpTransport> Connector for McpConnector<T> {
                 let base_args = base_args.clone();
                 let scope = scope_c.clone();
                 let attempts = Arc::clone(&attempts_c);
+                let item_trunc = Arc::clone(&item_truncated_c);
                 async move {
                     let mut results: Vec<NgcResult<Vec<prost_types::Struct>>> =
                         Vec::with_capacity(batch.len());
                     for set in &batch {
                         let mut merged = base_args.clone();
-                        merged.extend(prost_struct_to_json_map(set));
+                        match prost_struct_to_json_map_strict(set) {
+                            Ok(vars) => merged.extend(vars),
+                            Err(err) => {
+                                results.push(Err(err));
+                                continue;
+                            }
+                        }
                         match this.call_op(&op, &merged, &scope, &attempts).await {
                             Ok(rows) => {
-                                let (rows, _truncated) = rows_response(rows, max_bytes);
+                                let (rows, trunc) = rows_response(rows, max_bytes);
+                                if trunc {
+                                    item_trunc.store(true, Ordering::Release);
+                                }
                                 results.push(Ok(rows));
                             }
                             Err(err)
@@ -609,6 +623,10 @@ impl<T: McpTransport> Connector for McpConnector<T> {
         struct State {
             chunks: BoxStream<RowSetChunk>,
             attempts: Arc<AtomicU32>,
+            item_truncated: Arc<AtomicBool>,
+            max_response_bytes: u64,
+            acc_bytes: u64,
+            truncated: bool,
             rows_total: u64,
             done: bool,
         }
@@ -616,6 +634,10 @@ impl<T: McpTransport> Connector for McpConnector<T> {
             State {
                 chunks,
                 attempts,
+                item_truncated,
+                max_response_bytes: max_bytes,
+                acc_bytes: 0,
+                truncated: false,
                 rows_total: 0,
                 done: false,
             },
@@ -624,10 +646,35 @@ impl<T: McpTransport> Connector for McpConnector<T> {
                     return None;
                 }
                 match st.chunks.next().await {
-                    Some(Ok(chunk)) => {
-                        st.rows_total = st
-                            .rows_total
-                            .saturating_add(u64::try_from(chunk.rows.len()).unwrap_or(u64::MAX));
+                    Some(Ok(mut chunk)) => {
+                        if chunk.error.is_none() {
+                            if st.truncated {
+                                chunk.rows.clear();
+                            } else if st.max_response_bytes > 0 && !chunk.rows.is_empty() {
+                                let mut keep_count = 0_usize;
+                                for row in &chunk.rows {
+                                    let map = prost_struct_to_json_map(row);
+                                    let row_bytes = u64::try_from(
+                                        serde_json::to_vec(&map).map_or(0, |v| v.len()),
+                                    )
+                                    .unwrap_or(u64::MAX);
+                                    if st.acc_bytes.saturating_add(row_bytes)
+                                        > st.max_response_bytes
+                                    {
+                                        st.truncated = true;
+                                        break;
+                                    }
+                                    st.acc_bytes = st.acc_bytes.saturating_add(row_bytes);
+                                    keep_count += 1;
+                                }
+                                if st.truncated {
+                                    chunk.rows.truncate(keep_count);
+                                }
+                            }
+                            st.rows_total = st.rows_total.saturating_add(
+                                u64::try_from(chunk.rows.len()).unwrap_or(u64::MAX),
+                            );
+                        }
                         Some((
                             Ok(QueryResponse {
                                 chunk: Some(query_response::Chunk::Rows(chunk)),
@@ -641,9 +688,10 @@ impl<T: McpTransport> Connector for McpConnector<T> {
                     }
                     None => {
                         st.done = true;
+                        let truncated = st.truncated || st.item_truncated.load(Ordering::Acquire);
                         let complete = Complete {
                             next_cursor: String::new(),
-                            truncated: false,
+                            truncated,
                             rows_total: st.rows_total,
                             upstream_calls: st.attempts.load(Ordering::Acquire),
                             latency_us: 0,

@@ -16,6 +16,9 @@ use gap_core::error::{ErrorCode, GapError, SourceLocation};
 use gap_core::ids::{
     BranchId, BranchUid, GroupId, OperationId, RESERVED_BUILTIN_TYPES, is_valid_graphql_name,
 };
+use gap_core::joingraph::{
+    JoinCardinality as CoreJoinCardinality, JoinGraph, JoinKeyPair, JoinStatus,
+};
 use gap_core::snapshot::{
     BranchDescriptor, BranchLimits, BranchStatus, Capabilities, CostHint, Endpoint, Example,
     FieldCoordinate, FieldOwnership, OpKind, OperationDescriptor, Protocol, SideEffect,
@@ -135,6 +138,40 @@ impl From<CompositionError> for GapError {
     fn from(err: CompositionError) -> Self {
         err.error
     }
+}
+
+/// Extracted `@join` directive observed on a branch object/interface field during composition
+/// (`FED-006`, `GQL-030`, `INV-06`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposedJoinDirective {
+    /// Owning source branch UID.
+    pub source_branch: BranchUid,
+    /// Namespaced source GraphQL type name (e.g. `users_Customer`).
+    pub source_type: String,
+    /// Synthesized join field name (e.g. `orders`).
+    pub field_name: String,
+    /// Target operation string authored in `@join(to: ...)`.
+    pub target_op: String,
+    /// Key mappings extracted from `@join(on: [...])`.
+    pub keys: Vec<JoinKeyPair>,
+    /// Join cardinality (`OneToOne`, `OneToMany`, `ManyToOne`, `ManyToMany`).
+    pub cardinality: CoreJoinCardinality,
+    /// Untrusted `status` authored in SDL (never trusted per `GQL-030`).
+    pub declared_status: Option<String>,
+    /// Authoritative initial status (`JoinStatus::Proposed`, `INV-06`).
+    pub forced_status: JoinStatus,
+}
+
+/// Federated supergraph composition output pairing [`Composition`] with active [`JoinGraph`]
+/// and pending `@join` candidates (`FED-003`, `FED-006`, `INV-06`).
+#[derive(Debug, Clone)]
+pub struct FederatedComposition {
+    /// Composed supergraph schema & descriptors (with non-`Active` `@join` fields excluded).
+    pub composition: Composition,
+    /// Active-only [`JoinGraph`] (`JoinStatus::Active`, `INV-06`).
+    pub joins: JoinGraph,
+    /// Extracted `@join` directives forced to [`JoinStatus::Proposed`] (`GQL-030`).
+    pub pending_joins: Vec<ComposedJoinDirective>,
 }
 
 /// Pure, deterministic supergraph composition output (`RUN-009`).
@@ -613,6 +650,17 @@ fn prost_value_to_json(
     }
 }
 
+fn is_peer_origin_annotation_key(key: &str) -> bool {
+    matches!(
+        key,
+        "gap.peer.node_id"
+            | "gap.peer.branch_id"
+            | "gap.peer.spec_hash"
+            | "gap.peer.desc_hash"
+            | "gap.peer.remote_operation"
+    )
+}
+
 fn compute_operation_desc_hash(
     branch_id: &BranchId,
     op: &ProtoOperationDescriptor,
@@ -627,7 +675,9 @@ fn compute_operation_desc_hash(
     };
     let mut annotations_map = JsonMap::with_capacity(op.annotations.len());
     for (k, v) in &op.annotations {
-        annotations_map.insert(k.clone(), JsonValue::String(v.clone()));
+        if !is_peer_origin_annotation_key(k) {
+            annotations_map.insert(k.clone(), JsonValue::String(v.clone()));
+        }
     }
 
     let mut payload = JsonMap::with_capacity(5);
@@ -647,6 +697,67 @@ fn compute_operation_desc_hash(
                 ErrorCode::ValidationError,
                 format!(
                     "branch `{branch_id}`: failed to canonicalize operation `{}` metadata: {err}",
+                    op.name
+                ),
+            ),
+        )
+    })?;
+    Ok(*blake3::hash(jcs.as_bytes()).as_bytes())
+}
+
+/// Independently computes the 9-field canonical RFC 8785 JCS + BLAKE3 `desc_hash` (`32` bytes)
+/// for a federated peer [`ProtoOperationDescriptor`], aligned with `gap-ngc-peer` and `gap-ingest`
+/// while excluding the 5 peer-origin annotations (`FED-005`, `SEC-082`).
+///
+/// # Errors
+///
+/// Returns [`CompositionError`] if schema decoding or canonical JSON serialization fails.
+pub fn compute_peer_operation_desc_hash(
+    branch_id: &BranchId,
+    op: &ProtoOperationDescriptor,
+) -> Result<[u8; 32], CompositionError> {
+    let input_json = match op.input_schema.as_ref() {
+        Some(st) => prost_struct_to_json(st, branch_id, &op.name, 0)?,
+        None => JsonValue::Null,
+    };
+    let output_json = match op.output_schema.as_ref() {
+        Some(st) => prost_struct_to_json(st, branch_id, &op.name, 0)?,
+        None => JsonValue::Null,
+    };
+    let mut annotations_map = JsonMap::with_capacity(op.annotations.len());
+    for (k, v) in &op.annotations {
+        if !is_peer_origin_annotation_key(k) {
+            annotations_map.insert(k.clone(), JsonValue::String(v.clone()));
+        }
+    }
+
+    let mut payload = JsonMap::with_capacity(9);
+    payload.insert("name".to_owned(), JsonValue::String(op.name.clone()));
+    payload.insert("kind".to_owned(), JsonValue::from(op.kind));
+    payload.insert(
+        "description".to_owned(),
+        JsonValue::String(op.description.clone()),
+    );
+    payload.insert(
+        "side_effect_hint".to_owned(),
+        JsonValue::from(op.side_effect_hint),
+    );
+    payload.insert("cost_weight".to_owned(), JsonValue::from(op.cost_weight));
+    payload.insert(
+        "compensation_operation".to_owned(),
+        JsonValue::String(op.compensation_operation.clone()),
+    );
+    payload.insert("input_schema".to_owned(), input_json);
+    payload.insert("output_schema".to_owned(), output_json);
+    payload.insert("annotations".to_owned(), JsonValue::Object(annotations_map));
+
+    let jcs = canonical_json(&JsonValue::Object(payload)).map_err(|err| {
+        CompositionError::new(
+            Some(branch_id.clone()),
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "branch `{branch_id}`: failed to canonicalize peer operation `{}` metadata: {err}",
                     op.name
                 ),
             ),
@@ -1000,6 +1111,124 @@ fn fold_same_branch_extensions(definitions: Vec<Definition>) -> Vec<Definition> 
 /// `GQL-004` reserved-name violations (`GAP_RESERVED_NAME`), root-field or namespaced-type
 /// collisions (`GAP_AMBIGUOUS_FIELD`), or operation/field mismatches (`GAP_VALIDATION_ERROR`).
 pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError> {
+    let (comp, _) = compose_internal(branches, None)?;
+    Ok(comp)
+}
+
+/// Composes `branches` into a [`FederatedComposition`] enforcing `INV-06`: any `@join` field
+/// whose `(source_type, field_name)` is not [`JoinStatus::Active`] in `active_joins` is omitted
+/// from `Composition.schema` and `Composition.sdl`, while extracted `@join` candidates are
+/// returned in `pending_joins` with `forced_status = JoinStatus::Proposed` (`FED-003`,
+/// `FED-006`, `GQL-030`, `INV-06`).
+///
+/// # Errors
+///
+/// Propagates any [`CompositionError`] from supergraph validation.
+pub fn compose_with_active_joins(
+    branches: &[BranchInput],
+    active_joins: &JoinGraph,
+) -> Result<FederatedComposition, CompositionError> {
+    let (composition, pending_joins) = compose_internal(branches, Some(active_joins))?;
+    let joins = JoinGraph::from_active_only(active_joins.active_edges().cloned());
+    Ok(FederatedComposition {
+        composition,
+        joins,
+        pending_joins,
+    })
+}
+
+pub(crate) fn strip_inactive_join_fields_raw(schema: &mut Schema, active_joins: &JoinGraph) {
+    for (type_name, ext_ty) in &mut schema.types {
+        if type_name.as_str().starts_with("__") {
+            continue;
+        }
+        let type_str = type_name.as_str().to_owned();
+        match ext_ty {
+            ExtendedType::Object(obj_arc) => {
+                let has_inactive = obj_arc.fields.iter().any(|(fname, fdef)| {
+                    fdef.directives.has("join")
+                        && active_joins.lookup(&type_str, fname.as_str()).is_none()
+                });
+                if has_inactive {
+                    let obj = obj_arc.make_mut();
+                    obj.fields.retain(|fname, fdef| {
+                        !fdef.directives.has("join")
+                            || active_joins.lookup(&type_str, fname.as_str()).is_some()
+                    });
+                }
+            }
+            ExtendedType::Interface(iface_arc) => {
+                let has_inactive = iface_arc.fields.iter().any(|(fname, fdef)| {
+                    fdef.directives.has("join")
+                        && active_joins.lookup(&type_str, fname.as_str()).is_none()
+                });
+                if has_inactive {
+                    let iface = iface_arc.make_mut();
+                    iface.fields.retain(|fname, fdef| {
+                        !fdef.directives.has("join")
+                            || active_joins.lookup(&type_str, fname.as_str()).is_some()
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Strips any non-`Active` `@join` field from an already-composed [`Schema`] (`INV-06`).
+///
+/// # Errors
+///
+/// Returns [`CompositionError`] if the resulting schema fails validation.
+pub fn strip_inactive_join_fields(
+    schema: &Schema,
+    active_joins: &JoinGraph,
+) -> Result<Valid<Schema>, CompositionError> {
+    let mut cloned = schema.clone();
+    strip_inactive_join_fields_raw(&mut cloned, active_joins);
+
+    // Temporarily remove programmatic `__search` / `__metaGraph` root fields (injected after
+    // `Schema::validate()` in `compose_internal`) so `cloned.validate()` does not fail on `GQL-004`
+    // reserved `__` prefixes, then re-insert them cleanly.
+    let query_name = cloned
+        .schema_definition
+        .query
+        .as_ref()
+        .map(|cn| cn.name.clone())
+        .unwrap_or_else(|| name!("Query"));
+    let mut saved_introspection = Vec::new();
+    if let Some(ExtendedType::Object(query_obj)) = cloned.types.get_mut(&query_name) {
+        let q = query_obj.make_mut();
+        for fname in [name!("__search"), name!("__metaGraph")] {
+            if let Some(f) = q.fields.shift_remove(&fname) {
+                saved_introspection.push((fname, f));
+            }
+        }
+    }
+
+    let valid = cloned.validate().map_err(|with_errs| {
+        let msg = with_errs.errors.iter().next().map_or_else(
+            || "schema validation failed".to_owned(),
+            |d| d.to_json().message,
+        );
+        CompositionError::new(None, GapError::new(ErrorCode::ValidationError, msg))
+    })?;
+    let mut inner = valid.into_inner();
+    if !saved_introspection.is_empty()
+        && let Some(ExtendedType::Object(query_obj)) = inner.types.get_mut(&query_name)
+    {
+        let q = query_obj.make_mut();
+        for (fname, f) in saved_introspection {
+            q.fields.insert(fname, f);
+        }
+    }
+    Ok(Valid::assume_valid(inner))
+}
+
+fn compose_internal(
+    branches: &[BranchInput],
+    active_joins_filter: Option<&JoinGraph>,
+) -> Result<(Composition, Vec<ComposedJoinDirective>), CompositionError> {
     // RUN-009(a): reject duplicate BranchId or BranchUid and sort deterministically by BranchId.
     let mut seen_ids: BTreeMap<&BranchId, &BranchUid> = BTreeMap::new();
     let mut seen_uids: BTreeMap<BranchUid, &BranchId> = BTreeMap::new();
@@ -1050,6 +1279,7 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
     let mut root_field_owners: BTreeMap<(OpKind, String), BranchId> = BTreeMap::new();
     let mut produced_types: BTreeMap<String, BranchId> = BTreeMap::new();
     let mut warnings: Vec<CompositionWarning> = Vec::new();
+    let mut pending_joins: Vec<ComposedJoinDirective> = Vec::new();
     let mut compiled_branches: Vec<Arc<BranchDescriptor>> =
         Vec::with_capacity(sorted_branches.len());
 
@@ -1177,6 +1407,91 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
             }
         }
 
+        let mut raw_root_field_names: BTreeSet<(OpKind, String)> = BTreeSet::new();
+        for def in &ast_doc.definitions {
+            match def {
+                Definition::ObjectTypeDefinition(obj)
+                    if is_root_operation_object_name(obj.name.as_str()) =>
+                {
+                    if let Some(rk) = root_kind_for_name(obj.name.as_str()) {
+                        for f in &obj.fields {
+                            raw_root_field_names.insert((rk, f.name.as_str().to_owned()));
+                        }
+                    }
+                }
+                Definition::ObjectTypeExtension(obj)
+                    if is_root_operation_object_name(obj.name.as_str()) =>
+                {
+                    if let Some(rk) = root_kind_for_name(obj.name.as_str()) {
+                        for f in &obj.fields {
+                            raw_root_field_names.insert((rk, f.name.as_str().to_owned()));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut remote_to_local_op_name: BTreeMap<(OpKind, String), String> = BTreeMap::new();
+        let mut op_target_local_names: Vec<String> =
+            Vec::with_capacity(branch.description.operations.len());
+        let mut comp_rename_map: BTreeMap<String, String> = BTreeMap::new();
+
+        for proto_op in &branch.description.operations {
+            let remote_op_opt = proto_op.annotations.get("gap.peer.remote_operation");
+            let target_local_name = if let Some(remote_op) = remote_op_opt
+                && remote_op.contains('.')
+            {
+                format!("{ns}_{}", remote_op.replace('.', "_"))
+            } else {
+                proto_op.name.clone()
+            };
+            op_target_local_names.push(target_local_name.clone());
+            if target_local_name != proto_op.name {
+                comp_rename_map.insert(proto_op.name.clone(), target_local_name.clone());
+            }
+            if let Some(remote_op) = remote_op_opt {
+                comp_rename_map.insert(remote_op.clone(), target_local_name.clone());
+                comp_rename_map.insert(remote_op.replace('.', "_"), target_local_name.clone());
+            }
+
+            if let Ok(ok) = convert_proto_op_kind(proto_op.kind, &branch.id, &proto_op.name)
+                && !raw_root_field_names.contains(&(ok, target_local_name.clone()))
+            {
+                let mut candidates: Vec<String> = Vec::new();
+                candidates.push(proto_op.name.clone());
+                if let Some(remote) = remote_op_opt {
+                    candidates.push(remote.clone());
+                    candidates.push(remote.replace('.', "_"));
+                    if let Some((_, tail)) = remote.split_once('.') {
+                        candidates.push(tail.to_owned());
+                    }
+                }
+                if let Some(stripped) = proto_op.name.strip_prefix(&format!("{ns}_")) {
+                    candidates.push(stripped.to_owned());
+                }
+                if let (Some(p_node), Some(p_branch)) = (
+                    proto_op.annotations.get("gap.peer.node_id"),
+                    proto_op.annotations.get("gap.peer.branch_id"),
+                ) {
+                    let prefix = format!(
+                        "{}_{}_",
+                        p_node.replace('-', "_"),
+                        p_branch.replace('-', "_")
+                    );
+                    if let Some(stripped) = proto_op.name.strip_prefix(&prefix) {
+                        candidates.push(stripped.to_owned());
+                    }
+                }
+                for cand in candidates {
+                    if raw_root_field_names.contains(&(ok, cand.clone())) {
+                        remote_to_local_op_name.insert((ok, cand), target_local_name.clone());
+                        break;
+                    }
+                }
+            }
+        }
+
         let mut local_root_fields: BTreeMap<(OpKind, String), RootFieldRecord> = BTreeMap::new();
         let mut rewritten_non_root_defs: Vec<Definition> =
             Vec::with_capacity(ast_doc.definitions.len());
@@ -1214,7 +1529,26 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                     );
                     for mut field_node in obj.fields.drain(..) {
                         let field = field_node.make_mut();
-                        let fname = field.name.as_str().to_owned();
+                        let raw_fname = field.name.as_str().to_owned();
+                        let fname = if let Some(mapped) =
+                            remote_to_local_op_name.get(&(root_kind, raw_fname.clone()))
+                        {
+                            field.name = Name::new(mapped).map_err(|_| {
+                                err_with_span(
+                                    Some(&branch.id),
+                                    ErrorCode::ValidationError,
+                                    format!(
+                                        "branch `{}`: reconciled peer operation `{mapped}` is not a valid GraphQL name",
+                                        branch.id
+                                    ),
+                                    field.name.location(),
+                                    &sources,
+                                )
+                            })?;
+                            mapped.clone()
+                        } else {
+                            raw_fname
+                        };
                         if local_root_fields.contains_key(&(root_kind, fname.clone())) {
                             return Err(err_with_span(
                                 Some(&branch.id),
@@ -1261,6 +1595,7 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         );
+                        rewrite_compensate_directive(&mut field.directives, &comp_rename_map);
                         let sdl_side_effect = extract_sdl_side_effect_level(&field.directives);
                         local_root_fields.insert(
                             (root_kind, fname),
@@ -1308,7 +1643,26 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                     );
                     for mut field_node in obj.fields.drain(..) {
                         let field = field_node.make_mut();
-                        let fname = field.name.as_str().to_owned();
+                        let raw_fname = field.name.as_str().to_owned();
+                        let fname = if let Some(mapped) =
+                            remote_to_local_op_name.get(&(root_kind, raw_fname.clone()))
+                        {
+                            field.name = Name::new(mapped).map_err(|_| {
+                                err_with_span(
+                                    Some(&branch.id),
+                                    ErrorCode::ValidationError,
+                                    format!(
+                                        "branch `{}`: reconciled peer operation `{mapped}` is not a valid GraphQL name",
+                                        branch.id
+                                    ),
+                                    field.name.location(),
+                                    &sources,
+                                )
+                            })?;
+                            mapped.clone()
+                        } else {
+                            raw_fname
+                        };
                         if local_root_fields.contains_key(&(root_kind, fname.clone())) {
                             return Err(err_with_span(
                                 Some(&branch.id),
@@ -1355,6 +1709,7 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         );
+                        rewrite_compensate_directive(&mut field.directives, &comp_rename_map);
                         let sdl_side_effect = extract_sdl_side_effect_level(&field.directives);
                         local_root_fields.insert(
                             (root_kind, fname),
@@ -1387,7 +1742,8 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                         &sources,
                         &mut warnings,
                     );
-                    for field_node in &mut obj.fields {
+                    let mut kept_fields = Vec::with_capacity(obj.fields.len());
+                    for mut field_node in obj.fields.drain(..) {
                         let field = field_node.make_mut();
                         rewrite_type(&mut field.ty, &ns, &branch.id, &sources, 0)?;
                         let coord = format!("{obj_label}.{}", field.name);
@@ -1399,6 +1755,12 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         )?;
+                        let extracted_join = extract_composed_join_directive(
+                            branch.uid,
+                            &obj_label,
+                            field.name.as_str(),
+                            &field.directives,
+                        );
                         sanitize_directives(
                             &mut field.directives,
                             &coord,
@@ -1407,7 +1769,22 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         );
+                        if let Some(join_dir) = extracted_join {
+                            pending_joins.push(join_dir);
+                            if let Some(active_joins) = active_joins_filter {
+                                if active_joins
+                                    .lookup(&obj_label, field.name.as_str())
+                                    .is_some()
+                                {
+                                    set_join_directive_status(&mut field.directives, "ACTIVE");
+                                    kept_fields.push(field_node);
+                                }
+                                continue;
+                            }
+                        }
+                        kept_fields.push(field_node);
                     }
+                    obj.fields = kept_fields;
                     rewritten_non_root_defs.push(Definition::ObjectTypeDefinition(obj_node));
                 }
                 Definition::ObjectTypeExtension(mut obj_node) => {
@@ -1425,7 +1802,8 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                         &sources,
                         &mut warnings,
                     );
-                    for field_node in &mut obj.fields {
+                    let mut kept_fields = Vec::with_capacity(obj.fields.len());
+                    for mut field_node in obj.fields.drain(..) {
                         let field = field_node.make_mut();
                         rewrite_type(&mut field.ty, &ns, &branch.id, &sources, 0)?;
                         let coord = format!("{obj_label}.{}", field.name);
@@ -1437,6 +1815,12 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         )?;
+                        let extracted_join = extract_composed_join_directive(
+                            branch.uid,
+                            &obj_label,
+                            field.name.as_str(),
+                            &field.directives,
+                        );
                         sanitize_directives(
                             &mut field.directives,
                             &coord,
@@ -1445,7 +1829,22 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         );
+                        if let Some(join_dir) = extracted_join {
+                            pending_joins.push(join_dir);
+                            if let Some(active_joins) = active_joins_filter {
+                                if active_joins
+                                    .lookup(&obj_label, field.name.as_str())
+                                    .is_some()
+                                {
+                                    set_join_directive_status(&mut field.directives, "ACTIVE");
+                                    kept_fields.push(field_node);
+                                }
+                                continue;
+                            }
+                        }
+                        kept_fields.push(field_node);
                     }
+                    obj.fields = kept_fields;
                     rewritten_non_root_defs.push(Definition::ObjectTypeExtension(obj_node));
                 }
                 Definition::InterfaceTypeDefinition(mut iface_node) => {
@@ -1463,7 +1862,8 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                         &sources,
                         &mut warnings,
                     );
-                    for field_node in &mut iface.fields {
+                    let mut kept_fields = Vec::with_capacity(iface.fields.len());
+                    for mut field_node in iface.fields.drain(..) {
                         let field = field_node.make_mut();
                         rewrite_type(&mut field.ty, &ns, &branch.id, &sources, 0)?;
                         let coord = format!("{iface_label}.{}", field.name);
@@ -1475,6 +1875,12 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         )?;
+                        let extracted_join = extract_composed_join_directive(
+                            branch.uid,
+                            &iface_label,
+                            field.name.as_str(),
+                            &field.directives,
+                        );
                         sanitize_directives(
                             &mut field.directives,
                             &coord,
@@ -1483,7 +1889,22 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         );
+                        if let Some(join_dir) = extracted_join {
+                            pending_joins.push(join_dir);
+                            if let Some(active_joins) = active_joins_filter {
+                                if active_joins
+                                    .lookup(&iface_label, field.name.as_str())
+                                    .is_some()
+                                {
+                                    set_join_directive_status(&mut field.directives, "ACTIVE");
+                                    kept_fields.push(field_node);
+                                }
+                                continue;
+                            }
+                        }
+                        kept_fields.push(field_node);
                     }
+                    iface.fields = kept_fields;
                     rewritten_non_root_defs.push(Definition::InterfaceTypeDefinition(iface_node));
                 }
                 Definition::InterfaceTypeExtension(mut iface_node) => {
@@ -1501,7 +1922,8 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                         &sources,
                         &mut warnings,
                     );
-                    for field_node in &mut iface.fields {
+                    let mut kept_fields = Vec::with_capacity(iface.fields.len());
+                    for mut field_node in iface.fields.drain(..) {
                         let field = field_node.make_mut();
                         rewrite_type(&mut field.ty, &ns, &branch.id, &sources, 0)?;
                         let coord = format!("{iface_label}.{}", field.name);
@@ -1513,6 +1935,12 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         )?;
+                        let extracted_join = extract_composed_join_directive(
+                            branch.uid,
+                            &iface_label,
+                            field.name.as_str(),
+                            &field.directives,
+                        );
                         sanitize_directives(
                             &mut field.directives,
                             &coord,
@@ -1521,7 +1949,22 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                             &sources,
                             &mut warnings,
                         );
+                        if let Some(join_dir) = extracted_join {
+                            pending_joins.push(join_dir);
+                            if let Some(active_joins) = active_joins_filter {
+                                if active_joins
+                                    .lookup(&iface_label, field.name.as_str())
+                                    .is_some()
+                                {
+                                    set_join_directive_status(&mut field.directives, "ACTIVE");
+                                    kept_fields.push(field_node);
+                                }
+                                continue;
+                            }
+                        }
+                        kept_fields.push(field_node);
                     }
+                    iface.fields = kept_fields;
                     rewritten_non_root_defs.push(Definition::InterfaceTypeExtension(iface_node));
                 }
                 Definition::UnionTypeDefinition(mut union_node) => {
@@ -1694,33 +2137,36 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
         let mut compiled_ops: Vec<Arc<OperationDescriptor>> =
             Vec::with_capacity(branch.description.operations.len());
 
-        for proto_op in &branch.description.operations {
-            if !is_valid_graphql_name(&proto_op.name) {
+        for (op_idx, proto_op) in branch.description.operations.iter().enumerate() {
+            let local_op_name = op_target_local_names
+                .get(op_idx)
+                .map_or(proto_op.name.as_str(), String::as_str);
+            if !is_valid_graphql_name(local_op_name) {
                 return Err(CompositionError::new(
                     Some(branch.id.clone()),
                     GapError::new(
                         ErrorCode::ValidationError,
                         format!(
-                            "branch `{}`: operation name `{}` is not a valid GraphQL identifier",
-                            branch.id, proto_op.name
+                            "branch `{}`: operation name `{local_op_name}` is not a valid GraphQL identifier",
+                            branch.id
                         ),
                     ),
                 ));
             }
-            let op_id = OperationId::from_parts(&branch.id, &proto_op.name).map_err(|err| {
+            let op_id = OperationId::from_parts(&branch.id, local_op_name).map_err(|err| {
                 CompositionError::new(
                     Some(branch.id.clone()),
                     GapError::new(
                         ErrorCode::ValidationError,
                         format!(
-                            "branch `{}`: invalid operation `{}`: {err}",
-                            branch.id, proto_op.name
+                            "branch `{}`: invalid operation `{local_op_name}`: {err}",
+                            branch.id
                         ),
                     ),
                 )
             })?;
-            let op_kind = convert_proto_op_kind(proto_op.kind, &branch.id, &proto_op.name)?;
-            let key = (op_kind, proto_op.name.clone());
+            let op_kind = convert_proto_op_kind(proto_op.kind, &branch.id, local_op_name)?;
+            let key = (op_kind, local_op_name.to_owned());
 
             if !matched_root_fields.insert(key.clone()) {
                 return Err(CompositionError::new(
@@ -1728,10 +2174,9 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                     GapError::new(
                         ErrorCode::ValidationError,
                         format!(
-                            "branch `{}`: duplicate OperationDescriptor for `{}.{}` (RUN-009)",
+                            "branch `{}`: duplicate OperationDescriptor for `{}.{local_op_name}` (RUN-009)",
                             branch.id,
                             root_name_for_kind(op_kind),
-                            proto_op.name
                         ),
                     ),
                 ));
@@ -1743,12 +2188,10 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
                     GapError::new(
                         ErrorCode::ValidationError,
                         format!(
-                            "branch `{}`: operation `{}` ({:?}) has no matching root field `{}.{}` in branch SDL (RUN-009)",
+                            "branch `{}`: operation `{local_op_name}` ({:?}) has no matching root field `{}.{local_op_name}` in branch SDL (RUN-009)",
                             branch.id,
-                            proto_op.name,
                             op_kind,
                             root_name_for_kind(op_kind),
-                            proto_op.name
                         ),
                     ),
                 ));
@@ -1829,6 +2272,35 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
             .map(|m| clip_utf8_char_boundary(&m.synopsis_hint, MAX_SYNOPSIS_BYTES).to_owned())
             .unwrap_or_default();
 
+        let mut node_categories = branch
+            .description
+            .meta
+            .as_ref()
+            .map(|m| m.node_categories.clone())
+            .unwrap_or_default();
+        for op in &branch.description.operations {
+            if let Some(backend) = op.annotations.get("gap.vector.backend") {
+                if !node_categories.iter().any(|c| c == "vector_backend") {
+                    node_categories.push("vector_backend".to_owned());
+                }
+                let tagged = format!("vector_backend:{backend}");
+                if !node_categories.iter().any(|c| c == &tagged) {
+                    node_categories.push(tagged);
+                }
+            }
+        }
+        let edge_predicates = branch
+            .description
+            .meta
+            .as_ref()
+            .map(|m| m.edge_predicates.clone())
+            .unwrap_or_default();
+        let subgraph_query = branch.description.operations.iter().any(|op| {
+            op.annotations
+                .get("gap.peer.subgraph_query")
+                .is_some_and(|v| v == "true")
+        });
+
         compiled_branches.push(Arc::new(BranchDescriptor {
             uid: branch.uid,
             id: branch.id.clone(),
@@ -1842,6 +2314,9 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
             synopsis,
             operations: compiled_ops,
             status: branch.status,
+            node_categories,
+            edge_predicates,
+            subgraph_query,
         }));
     }
 
@@ -1943,12 +2418,162 @@ pub fn compose(branches: &[BranchInput]) -> Result<Composition, CompositionError
     let ownership = derive_ownership_from_schema(&inner_schema);
     let branch_set_hash = compute_branch_set_hash(&compiled_branches)?;
 
-    Ok(Composition {
-        schema: Valid::assume_valid(inner_schema),
-        sdl,
-        branches: compiled_branches,
-        ownership,
-        warnings,
-        branch_set_hash,
+    Ok((
+        Composition {
+            schema: Valid::assume_valid(inner_schema),
+            sdl,
+            branches: compiled_branches,
+            ownership,
+            warnings,
+            branch_set_hash,
+        },
+        pending_joins,
+    ))
+}
+
+fn extract_composed_join_directive(
+    source_branch: BranchUid,
+    source_type: &str,
+    field_name: &str,
+    directives: &AstDirectiveList,
+) -> Option<ComposedJoinDirective> {
+    let dir = directives.get("join")?;
+    let target_op = dir
+        .specified_argument_by_name("to")
+        .and_then(|v| match &**v {
+            AstValue::String(s) => Some(s.to_string()),
+            _ => None,
+        })
+        .or_else(|| {
+            dir.specified_argument_by_name("targetField")
+                .and_then(|v| match &**v {
+                    AstValue::String(s) => s.split('.').next().map(str::to_owned),
+                    _ => None,
+                })
+        })
+        .unwrap_or_default();
+
+    let mut keys = Vec::new();
+    if let Some(on_val) = dir.specified_argument_by_name("on") {
+        let collect_pair = |obj: &[(Name, Node<AstValue>)], out: &mut Vec<JoinKeyPair>| {
+            let mut from_s = None;
+            let mut to_s = None;
+            for (k, v) in obj {
+                if k.as_str() == "from"
+                    && let AstValue::String(s) = &**v
+                {
+                    from_s = Some(s.to_string());
+                } else if k.as_str() == "to"
+                    && let AstValue::String(s) = &**v
+                {
+                    to_s = Some(s.to_string());
+                }
+            }
+            if let (Some(source_field), Some(target_argument)) = (from_s, to_s) {
+                out.push(JoinKeyPair {
+                    source_field,
+                    target_argument,
+                });
+            }
+        };
+        match &**on_val {
+            AstValue::List(items) => {
+                for item in items {
+                    if let AstValue::Object(fields) = &**item {
+                        collect_pair(fields, &mut keys);
+                    }
+                }
+            }
+            AstValue::Object(fields) => collect_pair(fields, &mut keys),
+            _ => {}
+        }
+    }
+    if keys.is_empty()
+        && let (Some(f_val), Some(t_val)) = (
+            dir.specified_argument_by_name("fromField"),
+            dir.specified_argument_by_name("targetField"),
+        )
+        && let (AstValue::String(f_s), AstValue::String(t_s)) = (&**f_val, &**t_val)
+    {
+        let rhs_arg = t_s.split('.').nth(1).unwrap_or(t_s.as_str());
+        keys.push(JoinKeyPair {
+            source_field: f_s.to_string(),
+            target_argument: rhs_arg.to_owned(),
+        });
+    }
+
+    let cardinality = match dir
+        .specified_argument_by_name("cardinality")
+        .and_then(|v| match &**v {
+            AstValue::Enum(e) => Some(e.as_str()),
+            _ => None,
+        }) {
+        Some("ONE_TO_ONE") => CoreJoinCardinality::OneToOne,
+        Some("MANY_TO_ONE") => CoreJoinCardinality::ManyToOne,
+        Some("MANY_TO_MANY") => CoreJoinCardinality::ManyToMany,
+        _ => CoreJoinCardinality::OneToMany,
+    };
+
+    let declared_status = dir
+        .specified_argument_by_name("status")
+        .and_then(|v| match &**v {
+            AstValue::Enum(e) => Some(e.as_str().to_owned()),
+            AstValue::String(s) => Some(s.to_string()),
+            _ => None,
+        });
+
+    Some(ComposedJoinDirective {
+        source_branch,
+        source_type: source_type.to_owned(),
+        field_name: field_name.to_owned(),
+        target_op,
+        keys,
+        cardinality,
+        declared_status,
+        forced_status: JoinStatus::Proposed,
     })
+}
+
+fn set_join_directive_status(directives: &mut AstDirectiveList, status_enum: &str) {
+    let Ok(status_name) = Name::new(status_enum) else {
+        return;
+    };
+    for dir in directives.iter_mut() {
+        if dir.name.as_str() == "join" {
+            let d = dir.make_mut();
+            d.arguments.retain(|a| a.name.as_str() != "status");
+            d.arguments.push(Node::new(Argument {
+                name: name!("status"),
+                value: Node::new(AstValue::Enum(status_name.clone())),
+            }));
+        }
+    }
+}
+
+fn rewrite_compensate_directive(
+    directives: &mut [apollo_compiler::Node<apollo_compiler::ast::Directive>],
+    comp_rename_map: &BTreeMap<String, String>,
+) {
+    if comp_rename_map.is_empty() {
+        return;
+    }
+    for dir_node in directives.iter_mut() {
+        if dir_node.name.as_str() != "compensate" {
+            continue;
+        }
+        let dir = dir_node.make_mut();
+        for arg_node in &mut dir.arguments {
+            if arg_node.name.as_str() == "with"
+                && let apollo_compiler::ast::Value::String(ref raw) = *arg_node.value
+                && let Some(renamed) = comp_rename_map
+                    .get(raw.as_str())
+                    .or_else(|| comp_rename_map.get(&raw.replace('.', "_")))
+            {
+                let arg_mut = arg_node.make_mut();
+                arg_mut.value = apollo_compiler::Node::new(apollo_compiler::ast::Value::String(
+                    renamed.clone(),
+                ));
+            }
+        }
+    }
 }

@@ -1,0 +1,30 @@
+[package]
+name = "gap-ngc-peer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Outbound NGC-042 peer GAP node supergraph federation adapter (L4)."
+
+[lib]
+bench = false                       # otherwise `cargo bench -- --quick` reaches libtest and fails
+
+[dependencies]
+futures-util.workspace = true
+gap-core.workspace = true
+gap-ngc-sdk.workspace = true
+gap-proto.workspace = true
+gap-sec.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+criterion = { workspace = true, features = ["cargo_bench_support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[[bench]]
+name = "peer_bench"
+harness = false

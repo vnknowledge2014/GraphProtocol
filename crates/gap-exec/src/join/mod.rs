@@ -268,6 +268,8 @@ pub struct ForeachChunkOutput {
     pub data: ForeachBatchRows,
     /// Branch consistency marker (`extensions.gap.asOf`), if reported (`RUN-026`).
     pub as_of: Option<String>,
+    /// Additional projection-level GraphQL errors observed within this chunk (`SEC-111`, `FED-007`).
+    pub extra_errors: Vec<GraphqlError>,
 }
 
 impl ForeachChunkOutput {
@@ -277,7 +279,15 @@ impl ForeachChunkOutput {
         Self {
             data: ForeachBatchRows::Keyed(entries),
             as_of,
+            extra_errors: Vec::new(),
         }
+    }
+
+    /// Attaches projection-level GraphQL errors onto this chunk output.
+    #[must_use]
+    pub fn with_extra_errors(mut self, extra_errors: Vec<GraphqlError>) -> Self {
+        self.extra_errors = extra_errors;
+        self
     }
 
     /// Constructs a flat chunk output matched by `rhs_key_fields`.
@@ -293,6 +303,7 @@ impl ForeachChunkOutput {
                 rhs_key_fields: rhs_key_fields.into_iter().map(Into::into).collect(),
             },
             as_of,
+            extra_errors: Vec::new(),
         }
     }
 }
@@ -366,6 +377,7 @@ pub struct JoinWarning {
 pub struct JoinExecResult {
     pub rows: Vec<Value>,
     pub errors: Vec<JoinFieldError>,
+    pub extra_errors: Vec<GraphqlError>,
     pub warnings: Vec<JoinWarning>,
     pub partial: bool,
     pub upstream_calls: usize,
@@ -428,6 +440,7 @@ pub async fn execute_foreach_join(
         return Ok(JoinExecResult {
             rows: stitched_rows,
             errors: Vec::new(),
+            extra_errors: Vec::new(),
             warnings,
             partial: false,
             upstream_calls: 0,
@@ -513,6 +526,7 @@ pub async fn execute_foreach_join(
 
     let mut rhs_by_key: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut errors = Vec::new();
+    let mut extra_errors = Vec::new();
     let mut partial = false;
     let mut failed_lhs_indexes: BTreeSet<usize> = BTreeSet::new();
     let mut as_of = BTreeMap::new();
@@ -525,11 +539,16 @@ pub async fn execute_foreach_join(
                 if let Some(ts) = output.as_of {
                     as_of.insert(config.target_branch.clone(), ts);
                 }
+                if !output.extra_errors.is_empty() {
+                    partial = true;
+                    extra_errors.extend(output.extra_errors);
+                }
                 stitched_rhs_rows += chunk_row_len(&output.data);
                 index_chunk_rows(output.data, &mut rhs_by_key);
             }
             Err(err) => {
-                if err.code() == ErrorCode::JoinLimitExceeded {
+                if err.code() == ErrorCode::JoinLimitExceeded || err.code() == ErrorCode::Cancelled
+                {
                     return Err(err);
                 }
                 if config.on_error == JoinErrorMode::FailFast {
@@ -579,6 +598,7 @@ pub async fn execute_foreach_join(
     Ok(JoinExecResult {
         rows: stitched_rows,
         errors,
+        extra_errors,
         warnings,
         partial,
         upstream_calls: upstream_calls.load(Ordering::Acquire),
@@ -625,6 +645,7 @@ pub async fn execute_remote_predicate_join(
         return Ok(JoinExecResult {
             rows: stitched_rows,
             errors: Vec::new(),
+            extra_errors: Vec::new(),
             warnings,
             partial: false,
             upstream_calls: 0,
@@ -689,7 +710,8 @@ pub async fn execute_remote_predicate_join(
 
     let stitched_rhs_rows: usize = rhs_by_key.values().map(Vec::len).sum();
     let mut errors = Vec::new();
-    let mut partial = false;
+    let extra_errors = chunk_out.extra_errors;
+    let mut partial = !extra_errors.is_empty();
     let failed = BTreeSet::new();
 
     stitch_indexed_rows(
@@ -705,6 +727,7 @@ pub async fn execute_remote_predicate_join(
     Ok(JoinExecResult {
         rows: stitched_rows,
         errors,
+        extra_errors,
         warnings,
         partial,
         upstream_calls: 1,
@@ -943,9 +966,35 @@ fn stitch_indexed_rows(
     Ok(())
 }
 
+fn deep_merge_joined_value(dst: &mut Value, src: Value) {
+    match (dst, src) {
+        (Value::Object(dst_map), Value::Object(src_map)) => {
+            for (k, v) in src_map {
+                if let Some(existing) = dst_map.get_mut(&k) {
+                    deep_merge_joined_value(existing, v);
+                } else {
+                    dst_map.insert(k, v);
+                }
+            }
+        }
+        (Value::Array(dst_arr), Value::Array(src_arr)) if dst_arr.len() == src_arr.len() => {
+            for (d, s) in dst_arr.iter_mut().zip(src_arr) {
+                deep_merge_joined_value(d, s);
+            }
+        }
+        (dst_slot, src_val) => {
+            *dst_slot = src_val;
+        }
+    }
+}
+
 fn set_joined_field(row: &mut Value, field: &str, value: Value) {
     if let Some(obj) = row.as_object_mut() {
-        obj.insert(field.to_owned(), value);
+        if let Some(existing) = obj.get_mut(field) {
+            deep_merge_joined_value(existing, value);
+        } else {
+            obj.insert(field.to_owned(), value);
+        }
     } else {
         let mut map = Map::new();
         map.insert(field.to_owned(), value);

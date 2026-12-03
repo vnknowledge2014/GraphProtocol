@@ -52,12 +52,16 @@ type GapQuery {
   "Plan explanation for a document (no execution). Subject to authorization."
   explain(document: String!, variables: JSON): PlanExplanation!
   proposals(status: [ProposalStatus!], first: Int = 20, after: Cursor): ProposalConnection!
+  "Bounded static acyclic dataflow pipeline (read-only; FLOW-001)."
+  pipeline(input: PipelineInput!): PipelineResult! @cost(weight: 5)
 }
 
 type GapMutation {
   submitTask(input: SubmitTaskInput!): Task!
   cancelTask(id: ID!, reason: String): Task!
   decideApproval(taskId: ID!, approvalId: ID!, decision: ApprovalDecision!, note: String): Task!
+  "Bounded static acyclic dataflow pipeline with mutation/approval/saga support (FLOW-001)."
+  runPipeline(input: MutatingPipelineInput!): PipelineResult! @cost(weight: 5)
   "Ingestion is propose-only (ADR-013)."
   proposeSource(input: ProposeSourceInput!): Proposal!
   decideProposal(id: ID!, decision: ApprovalDecision!, note: String, breakingChangeAck: Boolean = false): Proposal!
@@ -105,18 +109,22 @@ type GapEdge  { id: ID!  type: String!  from: ID!  to: ID!  props: JSON  confide
 enum EdgeResolution { EXACT HEURISTIC }
 type TraverseStats { visited: Int!  returned: Int!  depthReached: Int!  tokensEstimate: Int! }
 type PageInfo { hasNextPage: Boolean!  endCursor: Cursor }
-type Provenance { source: String!  descHash: String  confidence: Float  extractedAt: DateTime  agent: String }
+type Provenance { source: String!  descHash: String  confidence: Float  extractedAt: DateTime  agent: String  embeddingOwner: String }
 
 # ---------- tasks (ADR-016) ----------
 input SubmitTaskInput {
   contextId: ID  goal: String  strategy: TaskStrategy = SINGLE
   steps: [TaskStepInput!]!   deadlineMs: Int  idempotencyKey: String
+  saga: Boolean = false
 }
 input TaskStepInput {
   id: ID!  dependsOn: [ID!]
-  gapql: String            # executed through the normal pipeline as the submitting principal
+  operation: String            # leaf/scalar op or named registered persisted op
+  persistedOperationId: String # 64-char SHA-256 hex id (GQL-061)
+  gapql: String                # executed through the normal pipeline as the submitting principal
   variables: JSON
-  delegate: DelegateInput  # exactly one of gapql/delegate
+  bindings: [StepBindingInput!]
+  delegate: DelegateInput      # one of gapql/operation/persistedOperationId/delegate
 }
 input DelegateInput { branch: ID!  message: JSON!  expectArtifacts: [String!] }
 type Task {
@@ -145,6 +153,53 @@ input ProposeSourceInput { kind: Protocol!  location: String!  name: String  tru
 enum ProposalStatus { PROPOSED EXTRACTING ENRICHING VERIFYING STAGED AWAITING_APPROVAL PROMOTING ACTIVE WATCHING STABLE REJECTED FAILED ROLLED_BACK }
 type Proposal { id: ID!  status: ProposalStatus!  branch: ID  kind: Protocol!  location: String!  report: JSON  createdAt: DateTime!  updatedAt: DateTime! }
 type ProposalConnection { nodes: [Proposal!]!  pageInfo: PageInfo! }
+
+# ---------- dataflow pipelines (FLOW-001, ADR-031) ----------
+enum BindingMode          { VALUE FOREACH_ITEM }
+enum MissingBindingPolicy { SKIP FAIL PASS_NULL }
+enum PipelineStepStatus   { COMPLETED SKIPPED FAILED CANCELED INPUT_REQUIRED }
+
+input StepBindingInput {
+  fromStep: ID!
+  path: String!
+  toVar: String!
+  mode: BindingMode = VALUE
+  onMissing: MissingBindingPolicy = SKIP
+}
+input PipelineStepInput {
+  id: ID!
+  dependsOn: [ID!]
+  operation: String
+  persistedOperationId: String
+  gapql: String
+  variables: JSON
+  bindings: [StepBindingInput!]
+}
+input PipelineInput {
+  contextId: String
+  steps: [PipelineStepInput!]!
+  failFast: Boolean = false
+}
+input MutatingPipelineInput {
+  contextId: String
+  steps: [PipelineStepInput!]!
+  failFast: Boolean = false
+  saga: Boolean = false
+  idempotencyKey: String
+}
+type PipelineStepResult {
+  id: ID!
+  status: PipelineStepStatus!
+  data: JSON
+  errors: [TaskError!]! @cost(weight: 1, listSize: 8)
+}
+type PipelineResult {
+  taskId: ID
+  state: TaskState!
+  steps: [PipelineStepResult!]! @cost(weight: 1, listSize: 16)
+  partial: Boolean!
+  pendingApproval: Approval
+}
 ```
 - **GQL-010** Every type/field above MUST be present with these names and types in a conforming server's introspection (subject to §7 filtering). Servers MAY add optional fields (clients MUST ignore unknown fields in responses they did not select — standard GraphQL).
 - **GQL-011** `gap.resolve` and `__search` MUST NOT execute any branch operation and MUST NOT return elements invisible to the caller (INV-05).
@@ -215,6 +270,7 @@ Tenant and principal are derived from authentication, never from the body (SEC-0
 ```
 - **GQL-050** Servers MUST include `generation` and, when the client set a budget, `tokensEstimate` for the `data` portion.
 - **GQL-051** If `data` is partially populated because a branch call failed, `partial = true`, the affected fields are `null` (or the nearest nullable ancestor per GraphQL error propagation) and `errors[]` contains one entry per failed *chunk/branch* with `path`.
+- Opt-in portable execution receipts are requested via `extensions.gap.features: ["executionReceipt"]` (or `extensions.gap.requires: ["executionReceipt"]`) and returned at `response.extensions.gap.receipt` (or `PendingReceipt` under `BATCHED_ASYNC` read mode) per `spec/10-receipts.md` (`REC-006`, `REC-007`).
 
 ## 7. Operation modes, persisted operations and visibility
 - **GQL-060** `gateway.operation_mode` ∈ `open | hybrid | safelist` (default `open` in dev profile, `hybrid` in prod profile). `hybrid`: arbitrary documents allowed if they contain no mutation or task submission; mutations only via registered operations. `safelist`: only registered operations. Violations → `GAP_OPERATION_NOT_ALLOWED`.

@@ -1,0 +1,26 @@
+{
+  "name": "execution receipt issued on standard read when requested and required",
+  "class": ["Secure"],
+  "spec": ["REC-006", "REC-007"],
+  "principal": "agent-readonly",
+  "request": {
+    "query": "{ orders(first: 1) { id } }",
+    "extensions": {
+      "gap": {
+        "features": ["executionReceipt"],
+        "requires": ["executionReceipt"]
+      }
+    }
+  },
+  "expect": {
+    "status": 200,
+    "errors": [],
+    "extensions": {
+      "gap": {
+        "receipt": {
+          "type": ["VerifiableCredential", "GapExecutionReceipt"]
+        }
+      }
+    }
+  }
+}

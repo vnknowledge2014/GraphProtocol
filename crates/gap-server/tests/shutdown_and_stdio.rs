@@ -31,6 +31,7 @@ use gap_server::run::{
     serve_stdio_with_streams,
 };
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 use tower::ServiceExt as _;
@@ -41,6 +42,19 @@ fn repo_root() -> PathBuf {
         .join("../..")
         .canonicalize()
         .expect("canonical repo root")
+}
+
+fn load_isolated_skeleton() -> (TempDir, ServerFile) {
+    let dir = TempDir::new().expect("tempdir");
+    let skeleton = repo_root().join("examples/walking-skeleton");
+    std::fs::copy(skeleton.join("gap.toml"), dir.path().join("gap.toml")).unwrap();
+    std::fs::copy(
+        skeleton.join("shop.openapi.json"),
+        dir.path().join("shop.openapi.json"),
+    )
+    .unwrap();
+    let sf = ServerFile::load(dir.path().join("gap.toml")).unwrap();
+    (dir, sf)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -141,6 +155,13 @@ impl BranchFactory for FakeBranchFactory {
                     runtime.handle = Box::new((runtime.handle, fake_mcp));
                     Ok(runtime)
                 }
+                BranchProtocol::Vector | BranchProtocol::Peer => {
+                    Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason: "vector and peer branches are not supported by FakeBranchFactory"
+                            .to_owned(),
+                    })
+                }
             }
         })
     }
@@ -179,7 +200,7 @@ impl<'a> MakeWriter<'a> for SharedVecWriter {
 // spec: RUN-090, OPS-002
 #[tokio::test]
 async fn shutdown_first_signal_sets_draining_immediately_and_completes_graceful_drain() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let app = gap_transport::router(Arc::clone(&assembled.app_state));
 
@@ -307,7 +328,7 @@ async fn shutdown_second_signal_during_drain_forces_immediate_nonzero_exit() {
 // spec: SEC-004, INV-01, OPS-001
 #[tokio::test]
 async fn stdio_context_factory_uses_service_principal_scopes_and_pins_fresh_snapshot_per_request() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
 
     let ctx_factory = build_stdio_context_factory(&assembled);
@@ -336,7 +357,7 @@ async fn stdio_context_factory_uses_service_principal_scopes_and_pins_fresh_snap
 // spec: SEC-004, OPS-011, INV-01
 #[tokio::test]
 async fn stdio_never_pollutes_stdout_with_logs_and_routes_tracing_to_stderr() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
 
     let meta = json!({
@@ -410,7 +431,7 @@ async fn stdio_never_pollutes_stdout_with_logs_and_routes_tracing_to_stderr() {
 #[tokio::test]
 #[ignore = "needs loopback sockets"]
 async fn serve_http_binds_loopback_and_shuts_down() {
-    let sf = ServerFile::load(repo_root().join("examples/walking-skeleton/gap.toml")).unwrap();
+    let (_tmp, sf) = load_isolated_skeleton();
     let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     drop(serve_http(assembled, listener));

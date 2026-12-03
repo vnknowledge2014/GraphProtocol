@@ -8,6 +8,12 @@ use std::sync::{Arc, Mutex};
 use gap_core::clock::{Clock, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::audit::anchor_v2::{
+    PreparedEpochCheckpoint, StoredAnchorInclusion, StoredAnchorV2, commit_signed_anchor_v2,
+    ensure_chain_commitment as db_ensure_chain_commitment,
+    inclusion_proof_for_seq as db_inclusion_proof_for_seq, init_anchor_v2_schema,
+    prepare_epoch_checkpoint as db_prepare_epoch_checkpoint,
+};
 use crate::audit::canonical::{
     AuditEventClass, DEFAULT_BATCH_WINDOW_MS, GENESIS_HASH, STARTUP_VERIFY_LAST_N,
     chain_storage_key, classify_audit_action, compute_record_hash, validate_entry,
@@ -179,6 +185,7 @@ impl SqliteAuditLog {
              CREATE INDEX IF NOT EXISTS idx_audit_chain_ts ON audit (chain_key, ts_unix_nanos);",
         )
         .map_err(map_sqlite_err)?;
+        init_anchor_v2_schema(&conn)?;
 
         Ok(Self {
             clock,
@@ -409,6 +416,55 @@ impl SqliteAuditLog {
         Self::load_records_since_seq(&guard.conn, &chain_key, from_i64, limit_i64)
     }
 
+    /// Ensures `chain` has a persisted `tenant_salt` and returns its `auditChainCommitment` (`REC-008`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] if database operations fail.
+    pub fn ensure_chain_commitment(&self, chain: &AuditChain) -> Result<[u8; 32], StoreError> {
+        let guard = lock_unpoisoned(&self.inner);
+        db_ensure_chain_commitment(&guard.conn, chain)
+    }
+
+    /// Prepares an unsigned `AuditAnchorV2` epoch checkpoint after flushing pending standard records (`REC-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] if flushing or Merkle computation fails.
+    pub fn prepare_epoch_checkpoint(
+        &self,
+        chain: &AuditChain,
+        pseudonymous_chain_id: bool,
+    ) -> Result<Option<PreparedEpochCheckpoint>, StoreError> {
+        let mut guard = lock_unpoisoned(&self.inner);
+        Self::flush_pending_locked(&mut guard, true)?;
+        db_prepare_epoch_checkpoint(&guard.conn, chain, pseudonymous_chain_id)
+    }
+
+    /// Persists a signed [`StoredAnchorV2`] checkpoint (`REC-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] if validation or persistence fails.
+    pub fn commit_signed_anchor_v2(&self, anchor: &StoredAnchorV2) -> Result<(), StoreError> {
+        let mut guard = lock_unpoisoned(&self.inner);
+        commit_signed_anchor_v2(&mut guard.conn, anchor)
+    }
+
+    /// Computes a [`StoredAnchorInclusion`] proof for `seq` on `chain` if covered by an anchor (`REC-004`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] on invalid `seq` or corrupt stored data.
+    pub fn inclusion_proof_for_seq(
+        &self,
+        chain: &AuditChain,
+        seq: u64,
+    ) -> Result<Option<StoredAnchorInclusion>, StoreError> {
+        let guard = lock_unpoisoned(&self.inner);
+        db_inclusion_proof_for_seq(&guard.conn, chain, seq)
+    }
+
     /// Runs startup verification (`System` chain, last `10_000` records, `SEC-092`).
     ///
     /// # Errors
@@ -448,7 +504,7 @@ impl SqliteAuditLog {
         Ok(seen.into_iter().collect())
     }
 
-    fn load_records_since_seq(
+    pub(crate) fn load_records_since_seq(
         conn: &Connection,
         chain_key: &str,
         from_seq: i64,
@@ -567,7 +623,7 @@ impl SqliteAuditLog {
         })
     }
 
-    fn verify_chain_key_locked(
+    pub(crate) fn verify_chain_key_locked(
         conn: &Connection,
         chain_key: &str,
         last_n: Option<u64>,

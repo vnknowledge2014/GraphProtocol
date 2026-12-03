@@ -57,6 +57,12 @@ pub struct SearchHit {
 
 /// Hybrid BM25 + dense element index lookup pinned inside `Snapshot` (`spec/01-architecture.md`
 /// §§3–4, `ADR-010`, `INV-05`, `INV-17`).
+/// Pre-rank visibility predicate `(branch_uid, operation_id, root_type, field_name) -> bool`
+/// passed to [`ElementSearch::search_visible`] (`INV-05`, `GQL-062`).
+pub type ElementVisibilityPredicate<'a> =
+    dyn Fn(Option<BranchUid>, Option<&OperationId>, &str, &str) -> bool + 'a;
+
+/// Search interface over indexed operations, fields, and groups (`RTE-001`..`RTE-013`).
 pub trait ElementSearch: Send + Sync + fmt::Debug {
     /// Identifier of the embedding model pinned into this index, if dense vectors are present.
     fn embedding_model_id(&self) -> Option<&str>;
@@ -76,6 +82,20 @@ pub trait ElementSearch: Send + Sync + fmt::Debug {
         query_embedding: Option<&[f32]>,
         limit: usize,
     ) -> GapResult<Vec<SearchHit>>;
+
+    /// Searches elements within `tenant` using a pre-rank visibility predicate
+    /// `(branch_uid, operation_id, root_type, field_name) -> bool` (`INV-05`, `GQL-062`).
+    fn search_visible(
+        &self,
+        tenant: &TenantScope,
+        query: &str,
+        query_embedding: Option<&[f32]>,
+        limit: usize,
+        is_visible: &ElementVisibilityPredicate<'_>,
+    ) -> GapResult<Vec<SearchHit>> {
+        let _ = is_visible;
+        self.search(tenant, query, query_embedding, limit)
+    }
 }
 
 /// Zero-element [`ElementSearch`] implementation used by empty/bootstrap snapshots.

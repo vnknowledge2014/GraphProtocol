@@ -9,6 +9,7 @@
 )]
 
 pub mod agent;
+pub mod m8;
 pub mod metrics;
 pub mod synth;
 
@@ -152,7 +153,7 @@ fn print_usage() {
          \tgapbench [OPTIONS]\n\
          \n\
          OPTIONS:\n\
-         \t--suite <all|api_lookup|cross_branch_join|code_graph>   Suite selector (default: all)\n\
+         \t--suite <all|api_lookup|cross_branch_join|code_graph|m8|receipts|vector|pipeline|federation>   Suite selector (default: all)\n\
          \t--n <csv>                                                Comma-separated N sweep (default: 10,50,200,1000)\n\
          \t--scripted                                               Use deterministic scripted agent (offline)\n\
          \t--llm-endpoint <url>                                     Optional OpenAI-compatible HTTP endpoint\n\
@@ -161,6 +162,61 @@ fn print_usage() {
          \t--verify-results <dir>                                   Validate existing baseline.json + README.md bundle\n\
          \t-h, --help                                               Print help\n"
     );
+}
+
+fn validate_m8_gates(
+    gates: &crate::metrics::M8GateSummary,
+    suites: &[crate::metrics::M8SuiteRow],
+    source_path: &std::path::Path,
+) -> Result<(), BenchError> {
+    if !gates.receipts_evaluated
+        || !gates.vector_evaluated
+        || !gates.pipeline_evaluated
+        || !gates.federation_evaluated
+    {
+        return Err(BenchError::Cli(format!(
+            "incomplete M8 gate evaluation flags in `{}`",
+            source_path.display()
+        )));
+    }
+    if !gates.receipts_vc_and_merkle_pass
+        || !gates.receipts_nonblocking_async_pass
+        || !gates.vector_batching_and_prefilter_pass
+        || !gates.pipeline_foreach_and_taint_pass
+        || !gates.federation_batching_and_inv20_pass
+    {
+        return Err(BenchError::Cli(format!(
+            "M8 sub-gate did not pass in `{}`",
+            source_path.display()
+        )));
+    }
+    let expected_all = !suites.is_empty()
+        && suites.iter().all(|r| r.passed)
+        && (!gates.receipts_evaluated
+            || (gates.receipts_vc_and_merkle_pass && gates.receipts_nonblocking_async_pass))
+        && (!gates.vector_evaluated || gates.vector_batching_and_prefilter_pass)
+        && (!gates.pipeline_evaluated || gates.pipeline_foreach_and_taint_pass)
+        && (!gates.federation_evaluated || gates.federation_batching_and_inv20_pass);
+    if gates.all_m8_gates_pass != expected_all || !gates.all_m8_gates_pass {
+        return Err(BenchError::Cli(format!(
+            "M8 benchmark gates did not pass or failed consistency check in `{}`",
+            source_path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn m8_gates_equal(a: &crate::metrics::M8GateSummary, b: &crate::metrics::M8GateSummary) -> bool {
+    a.receipts_evaluated == b.receipts_evaluated
+        && a.receipts_vc_and_merkle_pass == b.receipts_vc_and_merkle_pass
+        && a.receipts_nonblocking_async_pass == b.receipts_nonblocking_async_pass
+        && a.vector_evaluated == b.vector_evaluated
+        && a.vector_batching_and_prefilter_pass == b.vector_batching_and_prefilter_pass
+        && a.pipeline_evaluated == b.pipeline_evaluated
+        && a.pipeline_foreach_and_taint_pass == b.pipeline_foreach_and_taint_pass
+        && a.federation_evaluated == b.federation_evaluated
+        && a.federation_batching_and_inv20_pass == b.federation_batching_and_inv20_pass
+        && a.all_m8_gates_pass == b.all_m8_gates_pass
 }
 
 fn verify_results_bundle(
@@ -174,9 +230,10 @@ fn verify_results_bundle(
         .map_err(|e| BenchError::Cli(format!("failed to parse `{}`: {e}", json_path.display())))?;
     let readme = std::fs::read_to_string(&readme_path)
         .map_err(|e| BenchError::Cli(format!("failed to read `{}`: {e}", readme_path.display())))?;
-    if report.discovery_scaling.len() < 4 {
+    let min_scaling_rows = if report.m8_suites.is_empty() { 4 } else { 3 };
+    if report.discovery_scaling.len() < min_scaling_rows {
         return Err(BenchError::Cli(format!(
-            "expected >= 4 discovery N-sweep rows in `{}` (found {})",
+            "expected >= {min_scaling_rows} discovery N-sweep rows in `{}` (found {})",
             json_path.display(),
             report.discovery_scaling.len()
         )));
@@ -190,6 +247,119 @@ fn verify_results_bundle(
             return Err(BenchError::Cli(format!(
                 "missing `{required_suite}` comparison rows in `{}`",
                 json_path.display()
+            )));
+        }
+    }
+    if report.m8_suites.is_empty() && report.m8_gates.is_some() {
+        return Err(BenchError::Cli(format!(
+            "inconsistent `m8_gates` with empty `m8_suites` in `{}`",
+            json_path.display()
+        )));
+    }
+    if !report.m8_suites.is_empty() {
+        for required_m8 in ["receipts", "vector", "pipeline", "federation"] {
+            if !report.m8_suites.iter().any(|r| r.suite == required_m8) {
+                return Err(BenchError::Cli(format!(
+                    "missing M8 `{required_m8}` rows in `{}`",
+                    json_path.display()
+                )));
+            }
+        }
+        for row in &report.m8_suites {
+            if !row.passed {
+                return Err(BenchError::Cli(format!(
+                    "M8 suite `{}` (workload `{}`, N={}) did not pass in `{}`",
+                    row.suite,
+                    row.workload,
+                    row.n,
+                    json_path.display()
+                )));
+            }
+            if matches!(row.suite.as_str(), "vector" | "pipeline" | "federation") {
+                let max_calls = row.n.div_ceil(25);
+                if row.n == 0
+                    || row.upstream_calls_batched < 1
+                    || row.upstream_calls_batched > max_calls
+                {
+                    return Err(BenchError::Cli(format!(
+                        "M8 suite `{}` at N={} violated INV-18 upstream_calls_batched={} (expected 1..={max_calls}) in `{}`",
+                        row.suite,
+                        row.n,
+                        row.upstream_calls_batched,
+                        json_path.display()
+                    )));
+                }
+                if row.round_trips_batched != 1 {
+                    return Err(BenchError::Cli(format!(
+                        "M8 suite `{}` at N={} expected round_trips_batched == 1 (got {}) in `{}`",
+                        row.suite,
+                        row.n,
+                        row.round_trips_batched,
+                        json_path.display()
+                    )));
+                }
+            }
+        }
+        let Some(ref m8_gates) = report.m8_gates else {
+            return Err(BenchError::Cli(format!(
+                "missing `m8_gates` summary in `{}`",
+                json_path.display()
+            )));
+        };
+        validate_m8_gates(m8_gates, &report.m8_suites, &json_path)?;
+
+        let m8_json_path = dir.join("m8_suites.json");
+        let raw_m8 = std::fs::read_to_string(&m8_json_path).map_err(|e| {
+            BenchError::Cli(format!("failed to read `{}`: {e}", m8_json_path.display()))
+        })?;
+        let parsed_m8: crate::metrics::M8SuitesBundle =
+            serde_json::from_str(&raw_m8).map_err(|e| {
+                BenchError::Cli(format!("failed to parse `{}`: {e}", m8_json_path.display()))
+            })?;
+        for required_m8 in ["receipts", "vector", "pipeline", "federation"] {
+            if !parsed_m8.m8_suites.iter().any(|r| r.suite == required_m8) {
+                return Err(BenchError::Cli(format!(
+                    "missing M8 `{required_m8}` rows in `{}`",
+                    m8_json_path.display()
+                )));
+            }
+        }
+        if parsed_m8.m8_suites.len() != report.m8_suites.len() {
+            return Err(BenchError::Cli(format!(
+                "M8 bundle row count {} does not match baseline row count {} in `{}`",
+                parsed_m8.m8_suites.len(),
+                report.m8_suites.len(),
+                m8_json_path.display()
+            )));
+        }
+        for (idx, (rep_row, bun_row)) in report
+            .m8_suites
+            .iter()
+            .zip(parsed_m8.m8_suites.iter())
+            .enumerate()
+        {
+            if rep_row.suite != bun_row.suite
+                || rep_row.n != bun_row.n
+                || rep_row.workload != bun_row.workload
+                || rep_row.passed != bun_row.passed
+                || rep_row.upstream_calls_batched != bun_row.upstream_calls_batched
+                || rep_row.round_trips_batched != bun_row.round_trips_batched
+                || rep_row.seed != bun_row.seed
+                || rep_row.ops_count != bun_row.ops_count
+            {
+                return Err(BenchError::Cli(format!(
+                    "M8 row {idx} mismatch between `{}` and `{}`",
+                    json_path.display(),
+                    m8_json_path.display()
+                )));
+            }
+        }
+        validate_m8_gates(&parsed_m8.m8_gates, &parsed_m8.m8_suites, &m8_json_path)?;
+        if !m8_gates_equal(m8_gates, &parsed_m8.m8_gates) {
+            return Err(BenchError::Cli(format!(
+                "M8 gates mismatch between `{}` and `{}`",
+                json_path.display(),
+                m8_json_path.display()
             )));
         }
     }
@@ -279,13 +449,16 @@ mod tests {
     use crate::metrics::{
         GATE_GC1_MAX_RATIO, GATE_GF1_MAX_TOKENS, GATE_SEARCH_MAX_P95_MS,
         GATE_SEARCH_MIN_RECALL_AT_10, GapBenchReport, estimate_tokens_ceil4, run_benchmark,
-        write_report_bundle,
+        run_v1_benchmark, write_report_bundle,
     };
     use crate::synth::{SuiteFilter, build_synthetic_supergraph};
+
+    static BENCH_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     // spec: CMP-008
     #[tokio::test]
     async fn cmp_008_gap_facade_tools_list_stays_under_1200_tokens_across_n_sweep() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
         let mut prev_direct_bytes = 0usize;
         for n in [10usize, 50, 200, 1000] {
             let sg = build_synthetic_supergraph(n).unwrap();
@@ -312,6 +485,7 @@ mod tests {
     // spec: RTE-034
     #[tokio::test]
     async fn rte_034_meta_graph_and_search_latency_scale_across_synthetic_branches() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
         let report = run_benchmark(
             &BenchAgent::Scripted,
             SuiteFilter::ApiLookup,
@@ -345,6 +519,7 @@ mod tests {
     // spec: CMP-008
     #[tokio::test]
     async fn cmp_008_cross_branch_join_and_code_graph_beat_direct_mcp_tokens() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
         let report = run_benchmark(&BenchAgent::Scripted, SuiteFilter::All, &[50])
             .await
             .unwrap();
@@ -380,11 +555,17 @@ mod tests {
     // spec: CMP-008, RTE-034
     #[tokio::test]
     async fn cmp_008_rte_034_cli_smoke_writes_baseline_json_and_readme() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
         let dir = TempDir::new().unwrap();
         let report = run_benchmark(&BenchAgent::Scripted, SuiteFilter::All, &[10, 50])
             .await
             .unwrap();
-        assert!(report.gates.all_evaluated_gates_pass);
+        let failed_m8: Vec<_> = report.m8_suites.iter().filter(|r| !r.passed).collect();
+        assert!(
+            report.gates.all_evaluated_gates_pass,
+            "gates={:?}, m8_gates={:?}, failed_m8={failed_m8:?}",
+            report.gates, report.m8_gates
+        );
         write_report_bundle(dir.path(), &report).unwrap();
 
         let json_raw = std::fs::read_to_string(dir.path().join("baseline.json")).unwrap();
@@ -401,22 +582,195 @@ mod tests {
     // spec: CMP-008
     #[tokio::test]
     async fn cmp_008_verify_results_validates_complete_bundle_and_rejects_partial() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
         let dir = TempDir::new().unwrap();
-        let full = run_benchmark(
-            &BenchAgent::Scripted,
-            SuiteFilter::All,
-            &[10, 50, 200, 1000],
-        )
-        .await
-        .unwrap();
+        // Use 4 distinct N points <= 200 in unoptimized debug `cargo test` (matching
+        // `rte_034_meta_graph_and_search_latency_scale_across_synthetic_branches`; `N=1000`
+        // is verified in `--release` by `bench/results/gapbench/reproduce.sh`).
+        let full = run_v1_benchmark(&BenchAgent::Scripted, &[10, 25, 50, 200])
+            .await
+            .unwrap();
+        assert!(
+            full.gates.all_evaluated_gates_pass,
+            "v1 gates={:?}",
+            full.gates
+        );
         write_report_bundle(dir.path(), &full).unwrap();
         let verified = super::verify_results_bundle(dir.path()).unwrap();
         assert_eq!(verified.discovery_scaling.len(), 4);
+        assert!(verified.m8_suites.is_empty());
 
         let partial = run_benchmark(&BenchAgent::Scripted, SuiteFilter::ApiLookup, &[10])
             .await
             .unwrap();
         write_report_bundle(dir.path(), &partial).unwrap();
         assert!(super::verify_results_bundle(dir.path()).is_err());
+    }
+
+    #[tokio::test]
+    async fn m8_gapbench_suites_verify_end_to_end_and_preserve_invariants() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
+        let dir = TempDir::new().unwrap();
+        let report = run_benchmark(&BenchAgent::Scripted, SuiteFilter::All, &[10, 50])
+            .await
+            .unwrap();
+        let failed_m8: Vec<_> = report.m8_suites.iter().filter(|r| !r.passed).collect();
+        assert!(
+            report.gates.all_evaluated_gates_pass,
+            "gates={:?}, m8_gates={:?}, failed_m8={failed_m8:?}",
+            report.gates, report.m8_gates
+        );
+        let m8_gates = report.m8_gates.as_ref().expect("m8_gates populated");
+        assert!(m8_gates.all_m8_gates_pass);
+        assert!(m8_gates.receipts_vc_and_merkle_pass);
+        assert!(m8_gates.receipts_nonblocking_async_pass);
+        assert!(m8_gates.vector_batching_and_prefilter_pass);
+        assert!(m8_gates.pipeline_foreach_and_taint_pass);
+        assert!(m8_gates.federation_batching_and_inv20_pass);
+        assert!(report.m8_suites.iter().any(|r| r.suite == "receipts"));
+        assert!(report.m8_suites.iter().any(|r| r.suite == "vector"));
+        assert!(report.m8_suites.iter().any(|r| r.suite == "pipeline"));
+        assert!(report.m8_suites.iter().any(|r| r.suite == "federation"));
+
+        // Verify batched upstream calls <= ceil(N / 25) for vector, pipeline, federation.
+        for row in report
+            .m8_suites
+            .iter()
+            .filter(|r| matches!(r.suite.as_str(), "vector" | "pipeline" | "federation"))
+        {
+            assert!(
+                row.upstream_calls_batched <= row.n.div_ceil(25),
+                "INV-18 violation in {} at N={}: {}",
+                row.suite,
+                row.n,
+                row.upstream_calls_batched
+            );
+            assert!(row.passed);
+        }
+
+        write_report_bundle(dir.path(), &report).unwrap();
+        assert!(dir.path().join("m8_suites.json").exists());
+        let md = std::fs::read_to_string(dir.path().join("README.md")).unwrap();
+        assert!(md.contains("M8 Capability Gate Verdicts"));
+    }
+
+    #[tokio::test]
+    async fn m8_verify_results_accepts_three_point_m8_bundle_and_rejects_partial() {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
+        let dir = TempDir::new().unwrap();
+        let full_m8 = run_benchmark(&BenchAgent::Scripted, SuiteFilter::All, &[10, 50, 200])
+            .await
+            .unwrap();
+        write_report_bundle(dir.path(), &full_m8).unwrap();
+        let verified = super::verify_results_bundle(dir.path()).unwrap();
+        assert_eq!(verified.discovery_scaling.len(), 3);
+        assert!(verified.m8_gates.as_ref().unwrap().all_m8_gates_pass);
+
+        let partial_m8 = run_benchmark(&BenchAgent::Scripted, SuiteFilter::M8, &[10, 50, 200])
+            .await
+            .unwrap();
+        write_report_bundle(dir.path(), &partial_m8).unwrap();
+        assert!(super::verify_results_bundle(dir.path()).is_err());
+    }
+
+    // spec: CMP-008, INV-18
+    #[tokio::test]
+    async fn m8_verify_results_rejects_tampered_inv18_failed_rows_desynced_and_inconsistent_gates()
+    {
+        let _guard = BENCH_TEST_MUTEX.lock().await;
+        let base_report = run_benchmark(&BenchAgent::Scripted, SuiteFilter::All, &[10, 50, 200])
+            .await
+            .unwrap();
+
+        // 1. Reject `upstream_calls_batched = 999 > ceil(N/25)` on `vector` even if `all_m8_gates_pass = true`.
+        {
+            let dir = TempDir::new().unwrap();
+            let mut tampered = base_report.clone();
+            for row in tampered
+                .m8_suites
+                .iter_mut()
+                .filter(|r| r.suite == "vector")
+            {
+                row.upstream_calls_batched = 999;
+            }
+            write_report_bundle(dir.path(), &tampered).unwrap();
+            let err = super::verify_results_bundle(dir.path()).unwrap_err();
+            assert!(
+                err.to_string().contains("INV-18"),
+                "expected INV-18 rejection, got: {err}"
+            );
+        }
+
+        // 2. Reject `round_trips_batched != 1` on `pipeline`.
+        {
+            let dir = TempDir::new().unwrap();
+            let mut tampered = base_report.clone();
+            let pipe_row = tampered
+                .m8_suites
+                .iter_mut()
+                .find(|r| r.suite == "pipeline")
+                .unwrap();
+            pipe_row.round_trips_batched = 2;
+            write_report_bundle(dir.path(), &tampered).unwrap();
+            let err = super::verify_results_bundle(dir.path()).unwrap_err();
+            assert!(
+                err.to_string().contains("round_trips_batched"),
+                "expected round_trips_batched rejection, got: {err}"
+            );
+        }
+
+        // 3. Reject `m8_suites[0].passed = false` even when `all_m8_gates_pass = true`.
+        {
+            let dir = TempDir::new().unwrap();
+            let mut tampered = base_report.clone();
+            tampered.m8_suites[0].passed = false;
+            write_report_bundle(dir.path(), &tampered).unwrap();
+            let err = super::verify_results_bundle(dir.path()).unwrap_err();
+            assert!(
+                err.to_string().contains("did not pass"),
+                "expected row passed=false rejection, got: {err}"
+            );
+        }
+
+        // 4. Reject empty / desynced `m8_suites.json` (`m8_suites = []` and mismatched row).
+        {
+            let dir = TempDir::new().unwrap();
+            write_report_bundle(dir.path(), &base_report).unwrap();
+            let m8_path = dir.path().join("m8_suites.json");
+            let mut m8_json: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&m8_path).unwrap()).unwrap();
+            m8_json["m8_suites"] = serde_json::json!([]);
+            std::fs::write(&m8_path, serde_json::to_string_pretty(&m8_json).unwrap()).unwrap();
+            assert!(super::verify_results_bundle(dir.path()).is_err());
+
+            // Also reject same-length desynced row (`upstream_calls_batched` changed in m8_suites.json only).
+            write_report_bundle(dir.path(), &base_report).unwrap();
+            let mut m8_bundle: crate::metrics::M8SuitesBundle =
+                serde_json::from_str(&std::fs::read_to_string(&m8_path).unwrap()).unwrap();
+            let vec_idx = m8_bundle
+                .m8_suites
+                .iter()
+                .position(|r| r.suite == "vector")
+                .unwrap();
+            m8_bundle.m8_suites[vec_idx].upstream_calls_batched = 2;
+            std::fs::write(&m8_path, serde_json::to_string_pretty(&m8_bundle).unwrap()).unwrap();
+            let err = super::verify_results_bundle(dir.path()).unwrap_err();
+            assert!(
+                err.to_string().contains("mismatch"),
+                "expected row parity mismatch rejection, got: {err}"
+            );
+        }
+
+        // 5. Reject inconsistent `m8_gates` sub-flags even if `all_m8_gates_pass = true`.
+        {
+            let dir = TempDir::new().unwrap();
+            let mut tampered = base_report.clone();
+            let gates = tampered.m8_gates.as_mut().unwrap();
+            gates.vector_evaluated = true;
+            gates.vector_batching_and_prefilter_pass = false;
+            gates.all_m8_gates_pass = true;
+            write_report_bundle(dir.path(), &tampered).unwrap();
+            assert!(super::verify_results_bundle(dir.path()).is_err());
+        }
     }
 }

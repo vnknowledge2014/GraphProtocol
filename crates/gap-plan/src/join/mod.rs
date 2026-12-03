@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ir::{
     ArgValue, Fetch, JoinCardinality, JoinKeyPair, JoinNode, JoinPlanStrategy, PlanNode,
-    SelectionField,
+    SelectionDirective, SelectionField,
 };
 use crate::pushdown::{
     PushdownCapabilities, PushdownWarning, RequestedPushdown, negotiate_pushdown,
@@ -172,6 +172,19 @@ pub fn plan_join_edge(
     request: &JoinFieldPlanRequest,
     pushdown_caps_override: Option<&PushdownCapabilities>,
 ) -> GapResult<PlannedJoinResult> {
+    plan_join_edge_with_directives(lhs, edge, snapshot, request, &[], pushdown_caps_override)
+}
+
+/// Plans a single [`JoinEdge`] against `lhs`, preserving `@skip`/`@include` directives on the RHS
+/// `Fetch` (`FED-007`, `GQL-002`).
+pub fn plan_join_edge_with_directives(
+    lhs: PlanNode,
+    edge: &JoinEdge,
+    snapshot: &Snapshot,
+    request: &JoinFieldPlanRequest,
+    directives: &[SelectionDirective],
+    pushdown_caps_override: Option<&PushdownCapabilities>,
+) -> GapResult<PlannedJoinResult> {
     if edge.status != JoinStatus::Active {
         return Err(GapError::new(
             ErrorCode::UnknownField,
@@ -249,7 +262,7 @@ pub fn plan_join_edge(
         arguments: request.arguments.clone(),
         selection: request.selection.clone(),
         response_key: request.response_key.clone(),
-        directives: Vec::new(),
+        directives: directives.to_vec(),
         pushdown: negotiated.remote,
     });
 
@@ -272,8 +285,21 @@ pub fn plan_joins_for_fetch(
     snapshot: &Snapshot,
     requests: &[JoinFieldPlanRequest],
 ) -> GapResult<PlannedJoinResult> {
-    let mut ordered: Vec<&JoinFieldPlanRequest> = requests.iter().collect();
-    ordered.sort_by(|a, b| {
+    let wrapped: Vec<(JoinFieldPlanRequest, Vec<SelectionDirective>)> =
+        requests.iter().cloned().map(|r| (r, Vec::new())).collect();
+    plan_joins_for_fetch_with_directives(lhs, snapshot, &wrapped)
+}
+
+/// Resolves and folds `(JoinFieldPlanRequest, directives)` pairs over `lhs` in deterministic
+/// canonical order while preserving `@skip`/`@include` directives (`RUN-010`, `FED-007`, `GQL-002`).
+pub fn plan_joins_for_fetch_with_directives(
+    lhs: PlanNode,
+    snapshot: &Snapshot,
+    requests: &[(JoinFieldPlanRequest, Vec<SelectionDirective>)],
+) -> GapResult<PlannedJoinResult> {
+    let mut ordered: Vec<&(JoinFieldPlanRequest, Vec<SelectionDirective>)> =
+        requests.iter().collect();
+    ordered.sort_by(|(a, _), (b, _)| {
         (&a.source_type, &a.field_name, &a.response_key).cmp(&(
             &b.source_type,
             &b.field_name,
@@ -283,7 +309,7 @@ pub fn plan_joins_for_fetch(
 
     let mut current = lhs;
     let mut warnings = Vec::new();
-    for req in ordered {
+    for (req, directives) in ordered {
         let edge = snapshot
             .joins
             .lookup(&req.source_type, &req.field_name)
@@ -296,7 +322,7 @@ pub fn plan_joins_for_fetch(
                     ),
                 )
             })?;
-        let step = plan_join_edge(current, edge, snapshot, req, None)?;
+        let step = plan_join_edge_with_directives(current, edge, snapshot, req, directives, None)?;
         current = step.node;
         warnings.extend(step.pushdown_warnings);
     }
@@ -399,6 +425,9 @@ mod tests {
             synopsis: format!("branch {name}"),
             operations: vec![op],
             status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         })
     }
 
@@ -750,5 +779,53 @@ mod tests {
             };
             prop_assert_eq!(plan_hash(&plan_1), plan_hash(&plan_2));
         }
+    }
+
+    // spec: FED-007, GQL-002
+    #[test]
+    fn join_plan_preserves_skip_and_include_directives_on_rhs_fetch() {
+        let orders = branch_fixture("orders", true, 50, vec![]);
+        let users = branch_fixture("users", true, 100, vec![]);
+        let active = sample_edge(
+            orders.uid,
+            &users,
+            JoinStatus::Active,
+            CoreJoinCardinality::ManyToOne,
+            CoreJoinStrategy::ForeachBatch,
+        );
+        let snapshot = snapshot_with_branches_and_edges(
+            vec![Arc::clone(&orders), Arc::clone(&users)],
+            vec![active],
+        );
+        let lhs = base_orders_fetch(&snapshot);
+        let directives = vec![
+            SelectionDirective {
+                name: "skip".to_owned(),
+                if_arg: ArgValue::Literal(serde_json::Value::Bool(true)),
+            },
+            SelectionDirective {
+                name: "include".to_owned(),
+                if_arg: ArgValue::Variable("inc".to_owned()),
+            },
+        ];
+        let req = JoinFieldPlanRequest {
+            source_type: "Order".to_owned(),
+            field_name: "customer".to_owned(),
+            response_key: "cust".to_owned(),
+            selection: vec![SelectionField::leaf("id")],
+            arguments: BTreeMap::new(),
+            pushdown: RequestedPushdown::default(),
+            current_depth: 1,
+        };
+        let planned =
+            plan_joins_for_fetch_with_directives(lhs, &snapshot, &[(req, directives.clone())])
+                .expect("plan must succeed");
+        let PlanNode::Join(join_node) = planned.node else {
+            panic!("expected JoinNode");
+        };
+        let PlanNode::Fetch(rhs_fetch) = join_node.rhs else {
+            panic!("expected rhs Fetch");
+        };
+        assert_eq!(rhs_fetch.directives, directives);
     }
 }

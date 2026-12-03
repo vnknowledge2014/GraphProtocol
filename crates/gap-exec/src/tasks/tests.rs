@@ -240,6 +240,7 @@ async fn task_strategies_parallel_sequential_dag_and_cycle_rejection() {
                 ],
                 deadline_ms: Some(10_000),
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -269,6 +270,7 @@ async fn task_strategies_parallel_sequential_dag_and_cycle_rejection() {
                 ],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -291,6 +293,7 @@ async fn task_strategies_parallel_sequential_dag_and_cycle_rejection() {
                 ],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap_err();
@@ -319,6 +322,7 @@ async fn task_strategies_parallel_sequential_dag_and_cycle_rejection() {
                 ],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -360,6 +364,7 @@ async fn task_events_replay_follow_and_sse_last_event_id() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap();
@@ -434,6 +439,7 @@ async fn task_deadline_hop_limit_and_trace_loop_detection() {
                 )],
                 deadline_ms: Some(5_000),
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -465,6 +471,7 @@ async fn task_deadline_hop_limit_and_trace_loop_detection() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -490,6 +497,7 @@ async fn task_deadline_hop_limit_and_trace_loop_detection() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -515,6 +523,7 @@ async fn task_deadline_hop_limit_and_trace_loop_detection() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -562,6 +571,7 @@ async fn task_cancel_propagates_to_delegated_branch_and_is_idempotent() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap();
@@ -631,6 +641,7 @@ async fn task_approval_expiry_retention_and_large_artifact_blob_spill() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
@@ -678,6 +689,7 @@ async fn task_approval_expiry_retention_and_large_artifact_blob_spill() {
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap();
@@ -739,4 +751,850 @@ async fn task_approval_expiry_retention_and_large_artifact_blob_spill() {
         1
     );
     assert!(engine.gap_task(&ctx_a, done.id).unwrap().is_none());
+}
+
+// spec: FLOW-001, FLOW-003, FLOW-011
+#[tokio::test]
+async fn task_step_bindings_operations_and_saga_reverse_compensation() {
+    struct BindingAwareRunner {
+        log: Arc<crate::lockfree::LockFreeLog<(String, serde_json::Value)>>,
+        fail_doc: Option<String>,
+    }
+    impl GapqlStepRunner for BindingAwareRunner {
+        fn run_gapql<'a>(
+            &'a self,
+            _ctx: &'a RequestContext,
+            document: &'a str,
+            variables: &'a serde_json::Value,
+            _cancel: CancellationToken,
+        ) -> TaskFuture<'a, serde_json::Value> {
+            let doc = document.to_owned();
+            let vars = variables.clone();
+            Box::pin(async move {
+                self.log.push((doc.clone(), vars.clone()));
+                if self.fail_doc.as_deref() == Some(doc.as_str()) {
+                    return Err(GapError::new(ErrorCode::BranchError, "step3 exploded"));
+                }
+                if doc == "{ customers { id } }" {
+                    Ok(serde_json::json!({ "customers": [{ "id": 42 }] }))
+                } else {
+                    Ok(serde_json::json!({ "ok": doc, "vars": vars }))
+                }
+            })
+        }
+    }
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let ctx = make_ctx("acme", "agent-task-bind", clock.as_ref());
+
+    // 1. Bindings + Operation + PersistedOperationId
+    let log1 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let engine1 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock.clone())
+    .with_gapql_runner(Arc::new(BindingAwareRunner {
+        log: log1.clone(),
+        fail_doc: None,
+    }));
+    let view1 = engine1
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: Some("ctx-bind".to_owned()),
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::gapql("s1", "{ customers { id } }", serde_json::Value::Null),
+                    TaskStepSpec::operation("s2", "orders_byCustomer", serde_json::json!({}))
+                        .with_depends_on(["s1"])
+                        .with_bindings(vec![super::TaskBindingSpec {
+                            from_step: "s1".to_owned(),
+                            path: "/customers/0/id".to_owned(),
+                            to_var: "cid".to_owned(),
+                            mode: gap_ql::BindingMode::Value,
+                            on_missing: gap_ql::MissingBindingPolicy::Fail,
+                        }]),
+                    TaskStepSpec::persisted_operation(
+                        "s3",
+                        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                        serde_json::json!({}),
+                    )
+                    .with_depends_on(["s2"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view1.state, TaskStatus::Completed);
+    let calls1 = log1.to_vec();
+    assert_eq!(calls1[1].0, "op:orders_byCustomer");
+    assert_eq!(calls1[1].1["cid"], 42);
+    assert!(calls1[2].0.starts_with("persisted:0123"));
+
+    // 2. Saga: true reverse compensation when step 3 fails
+    let log2 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let engine2 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock)
+    .with_gapql_runner(Arc::new(BindingAwareRunner {
+        log: log2.clone(),
+        fail_doc: Some("op:step3".to_owned()),
+    }));
+    let view2 = engine2
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Sequential,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2", "step2", serde_json::json!({}))
+                        .with_compensate("comp2"),
+                    TaskStepSpec::operation("s3", "step3", serde_json::json!({}))
+                        .with_compensate("comp3"),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view2.state, TaskStatus::Failed);
+    let docs2: Vec<String> = log2.to_vec().into_iter().map(|(d, _)| d).collect();
+    assert_eq!(
+        docs2,
+        vec![
+            "op:step1",
+            "op:step2",
+            "op:step3",
+            "compensate:comp2",
+            "compensate:comp1",
+        ]
+    );
+}
+
+// spec: FLOW-001, FLOW-003, FLOW-011, RUN-074
+#[tokio::test]
+async fn task_saga_binding_failure_reverse_execution_order_and_manual_intervention() {
+    struct SagaTestRunner {
+        log: Arc<crate::lockfree::LockFreeLog<String>>,
+        fail_doc: Option<String>,
+        fail_comp_prefix: Option<String>,
+    }
+    impl GapqlStepRunner for SagaTestRunner {
+        fn run_gapql<'a>(
+            &'a self,
+            _ctx: &'a RequestContext,
+            document: &'a str,
+            _variables: &'a serde_json::Value,
+            _cancel: CancellationToken,
+        ) -> TaskFuture<'a, serde_json::Value> {
+            let doc = document.to_owned();
+            Box::pin(async move {
+                self.log.push(doc.clone());
+                if self.fail_doc.as_deref() == Some(doc.as_str()) {
+                    return Err(GapError::new(ErrorCode::BranchError, "step failed"));
+                }
+                if let Some(ref prefix) = self.fail_comp_prefix
+                    && doc.starts_with(prefix)
+                {
+                    return Err(GapError::new(ErrorCode::BranchError, "x".repeat(350)));
+                }
+                Ok(serde_json::json!({ "ok": doc }))
+            })
+        }
+    }
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let ctx = make_ctx("acme", "agent-task-saga-r2", clock.as_ref());
+
+    // 1. Single-step binding failure (`onMissing: FAIL`) MUST trigger saga compensation.
+    let log1 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let engine1 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock.clone())
+    .with_gapql_runner(Arc::new(SagaTestRunner {
+        log: log1.clone(),
+        fail_doc: None,
+        fail_comp_prefix: None,
+    }));
+    let view1 = engine1
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2", "step2", serde_json::json!({}))
+                        .with_depends_on(["s1"])
+                        .with_bindings(vec![super::TaskBindingSpec {
+                            from_step: "s1".to_owned(),
+                            path: "/missing/field".to_owned(),
+                            to_var: "v".to_owned(),
+                            mode: gap_ql::BindingMode::Value,
+                            on_missing: gap_ql::MissingBindingPolicy::Fail,
+                        }]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view1.state, TaskStatus::Failed);
+    assert_eq!(view1.steps[1].state, TaskStatus::Failed);
+    assert!(view1.steps[1].error.is_some());
+    assert_eq!(
+        log1.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+
+    // 2. Parallel-wave binding failure (`onMissing: FAIL`) MUST trigger saga compensation.
+    let log2 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let engine2 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock.clone())
+    .with_gapql_runner(Arc::new(SagaTestRunner {
+        log: log2.clone(),
+        fail_doc: None,
+        fail_comp_prefix: None,
+    }));
+    let view2 = engine2
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2a", "step2a", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                    TaskStepSpec::operation("s2b", "step2b", serde_json::json!({}))
+                        .with_depends_on(["s1"])
+                        .with_bindings(vec![super::TaskBindingSpec {
+                            from_step: "s1".to_owned(),
+                            path: "/missing/field".to_owned(),
+                            to_var: "v".to_owned(),
+                            mode: gap_ql::BindingMode::Value,
+                            on_missing: gap_ql::MissingBindingPolicy::Fail,
+                        }]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view2.state, TaskStatus::Failed);
+    assert_ne!(view2.steps[1].state, TaskStatus::Working);
+    assert_eq!(view2.steps[1].state, TaskStatus::Canceled);
+    assert_eq!(view2.steps[2].state, TaskStatus::Failed);
+    assert_eq!(
+        log2.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+
+    // 3. DAG declared out-of-order (`b` at index 0 depends on `a` at index 1):
+    //    compensation MUST run in strict reverse execution order (`comp_b` BEFORE `comp_a`),
+    //    AND compensation error MUST surface `needs_manual_intervention` <= 300 chars in `view.error`.
+    let log3 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let engine3 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock)
+    .with_gapql_runner(Arc::new(SagaTestRunner {
+        log: log3.clone(),
+        fail_doc: Some("op:step_c".to_owned()),
+        fail_comp_prefix: Some("compensate:comp_a".to_owned()),
+    }));
+    let view3 = engine3
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("b", "step_b", serde_json::json!({}))
+                        .with_depends_on(["a"])
+                        .with_compensate("comp_b"),
+                    TaskStepSpec::operation("a", "step_a", serde_json::json!({}))
+                        .with_compensate("comp_a"),
+                    TaskStepSpec::operation("c", "step_c", serde_json::json!({}))
+                        .with_depends_on(["b"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view3.state, TaskStatus::Failed);
+    assert_eq!(
+        log3.to_vec(),
+        vec![
+            "op:step_a".to_owned(),
+            "op:step_b".to_owned(),
+            "op:step_c".to_owned(),
+            "compensate:comp_b".to_owned(),
+            "compensate:comp_a".to_owned(),
+        ]
+    );
+    let err_msg = view3
+        .error
+        .as_ref()
+        .expect("manual intervention error")
+        .message
+        .as_str();
+    assert!(
+        err_msg.contains("needs_manual_intervention"),
+        "got: {err_msg}"
+    );
+    assert!(
+        err_msg.chars().count() <= 300,
+        "len={} > 300",
+        err_msg.chars().count()
+    );
+}
+
+// spec: FLOW-001, FLOW-003, FLOW-011, RUN-074
+#[tokio::test]
+async fn task_parallel_wave_binding_failure_clears_sibling_working_state_and_compensates() {
+    struct NoopRunner {
+        log: Arc<crate::lockfree::LockFreeLog<String>>,
+    }
+    impl GapqlStepRunner for NoopRunner {
+        fn run_gapql<'a>(
+            &'a self,
+            _ctx: &'a RequestContext,
+            document: &'a str,
+            _variables: &'a serde_json::Value,
+            _cancel: CancellationToken,
+        ) -> TaskFuture<'a, serde_json::Value> {
+            let doc = document.to_owned();
+            Box::pin(async move {
+                self.log.push(doc.clone());
+                Ok(serde_json::json!({ "ok": doc }))
+            })
+        }
+    }
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let ctx = make_ctx("acme", "agent-par-bind-fail", clock.as_ref());
+    let log = Arc::new(crate::lockfree::LockFreeLog::new());
+    let engine = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock)
+    .with_gapql_runner(Arc::new(NoopRunner { log: log.clone() }));
+
+    let view = engine
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2a", "step2a", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                    TaskStepSpec::operation("s2b", "step2b", serde_json::json!({}))
+                        .with_depends_on(["s1"])
+                        .with_bindings(vec![super::TaskBindingSpec {
+                            from_step: "s1".to_owned(),
+                            path: "/missing/field".to_owned(),
+                            to_var: "v".to_owned(),
+                            mode: gap_ql::BindingMode::Value,
+                            on_missing: gap_ql::MissingBindingPolicy::Fail,
+                        }]),
+                    TaskStepSpec::operation("s2c", "step2c", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.state, TaskStatus::Failed);
+    assert_eq!(view.steps[0].state, TaskStatus::Completed);
+    assert_ne!(view.steps[1].state, TaskStatus::Working);
+    assert_eq!(view.steps[1].state, TaskStatus::Canceled);
+    assert_eq!(view.steps[2].state, TaskStatus::Failed);
+    assert_ne!(view.steps[3].state, TaskStatus::Working);
+    assert_eq!(view.steps[3].state, TaskStatus::Canceled);
+    assert_eq!(
+        log.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+}
+
+// spec: FLOW-011, RUN-074, RUN-084
+#[tokio::test]
+async fn cancel_task_on_saga_surfaces_needs_manual_intervention_and_alert_when_compensation_fails()
+{
+    use super::{TaskStepApprovalRequest, TaskStepExecutionOutcome};
+    use crate::saga::SagaAlertSink;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CancelSagaRunner {
+        fail_comp: bool,
+        log: Arc<crate::lockfree::LockFreeLog<String>>,
+    }
+    impl GapqlStepRunner for CancelSagaRunner {
+        fn run_gapql<'a>(
+            &'a self,
+            _ctx: &'a RequestContext,
+            document: &'a str,
+            _variables: &'a serde_json::Value,
+            _cancel: CancellationToken,
+        ) -> TaskFuture<'a, serde_json::Value> {
+            let doc = document.to_owned();
+            Box::pin(async move {
+                self.log.push(doc.clone());
+                if doc.starts_with("compensate:") && self.fail_comp {
+                    return Err(GapError::new(
+                        ErrorCode::BranchUnavailable,
+                        "downstream compensation unavailable",
+                    ));
+                }
+                Ok(serde_json::json!({ "ok": doc }))
+            })
+        }
+
+        fn run_gapql_for_task_step<'a>(
+            &'a self,
+            ctx: &'a RequestContext,
+            _task_id: TaskId,
+            _step_id: &'a str,
+            document: &'a str,
+            variables: &'a serde_json::Value,
+            context_id: Option<&'a str>,
+            _approval_proof: Option<&'a gap_proto::ngc::v1::ApprovalProof>,
+            cancel: CancellationToken,
+        ) -> TaskFuture<'a, TaskStepExecutionOutcome> {
+            if document == "op:step2_gated" {
+                return Box::pin(async {
+                    Ok(TaskStepExecutionOutcome::ApprovalRequired(
+                        TaskStepApprovalRequest {
+                            target_branch: "shop".to_owned(),
+                            operation: "shop.step2_gated".to_owned(),
+                            side_effect: gap_core::snapshot::SideEffectLevel::Irreversible,
+                            arguments: serde_json::json!({}),
+                            idempotency_key: "idem-step2".to_owned(),
+                            four_eyes: false,
+                        },
+                    ))
+                });
+            }
+            let fut = self.run_gapql_with_context(ctx, document, variables, context_id, cancel);
+            Box::pin(async move { Ok(TaskStepExecutionOutcome::Completed(fut.await?)) })
+        }
+    }
+
+    struct RecordingAlerts(Arc<AtomicUsize>);
+    impl SagaAlertSink for RecordingAlerts {
+        fn alert_manual_intervention(
+            &self,
+            _tenant: &str,
+            _saga_id: &str,
+            _step_id: &str,
+            _reason: &str,
+        ) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let ctx = make_ctx("acme", "agent-cancel-saga", clock.as_ref());
+
+    // 1. Failing @compensate during cancelTask -> FAILED(needs_manual_intervention) + alert.
+    let log1 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let alerts1 = Arc::new(AtomicUsize::new(0));
+    let engine1 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock.clone())
+    .with_alert_sink(Arc::new(RecordingAlerts(alerts1.clone())))
+    .with_gapql_runner(Arc::new(CancelSagaRunner {
+        fail_comp: true,
+        log: log1.clone(),
+    }));
+
+    let paused = engine1
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2", "step2_gated", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .expect("submit paused");
+    assert_eq!(paused.state, TaskStatus::InputRequired);
+
+    let canceled = engine1
+        .gap_cancel_task(&ctx, paused.id, Some("user abort"))
+        .await
+        .expect("cancelTask returns Failed view on compensation failure");
+    assert_eq!(canceled.state, TaskStatus::Failed);
+    let err = canceled.error.as_ref().expect("manual intervention error");
+    assert_eq!(err.reason.as_deref(), Some("needs_manual_intervention"));
+    assert!(
+        err.message.contains("needs_manual_intervention"),
+        "got: {}",
+        err.message
+    );
+    assert_eq!(alerts1.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        log1.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+
+    // 2. Succeeding @compensate during cancelTask -> CANCELED cleanly, zero alerts.
+    let log2 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let alerts2 = Arc::new(AtomicUsize::new(0));
+    let engine2 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock)
+    .with_alert_sink(Arc::new(RecordingAlerts(alerts2.clone())))
+    .with_gapql_runner(Arc::new(CancelSagaRunner {
+        fail_comp: false,
+        log: log2.clone(),
+    }));
+    let paused2 = engine2
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2", "step2_gated", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .expect("submit paused2");
+    assert_eq!(paused2.state, TaskStatus::InputRequired);
+    let canceled2 = engine2
+        .gap_cancel_task(&ctx, paused2.id, Some("user abort"))
+        .await
+        .expect("cancelTask succeeds");
+    assert_eq!(canceled2.state, TaskStatus::Canceled);
+    assert_eq!(alerts2.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        log2.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+}
+
+// spec: FLOW-011, RUN-085
+#[tokio::test]
+async fn expire_stale_approvals_with_compensation_rolls_back_saga_and_handles_comp_failure() {
+    use super::{TaskStepApprovalRequest, TaskStepExecutionOutcome};
+    use crate::saga::SagaAlertSink;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ExpireSagaRunner {
+        fail_comp: bool,
+        log: Arc<crate::lockfree::LockFreeLog<String>>,
+    }
+    impl GapqlStepRunner for ExpireSagaRunner {
+        fn run_gapql<'a>(
+            &'a self,
+            _ctx: &'a RequestContext,
+            document: &'a str,
+            _variables: &'a serde_json::Value,
+            _cancel: CancellationToken,
+        ) -> TaskFuture<'a, serde_json::Value> {
+            let doc = document.to_owned();
+            Box::pin(async move {
+                self.log.push(doc.clone());
+                if doc.starts_with("compensate:") && self.fail_comp {
+                    return Err(GapError::new(
+                        ErrorCode::BranchError,
+                        "comp endpoint unreachable",
+                    ));
+                }
+                Ok(serde_json::json!({"ok": true}))
+            })
+        }
+
+        fn run_gapql_for_task_step<'a>(
+            &'a self,
+            ctx: &'a RequestContext,
+            _task_id: TaskId,
+            _step_id: &'a str,
+            document: &'a str,
+            variables: &'a serde_json::Value,
+            context_id: Option<&'a str>,
+            _approval_proof: Option<&'a gap_proto::ngc::v1::ApprovalProof>,
+            cancel: CancellationToken,
+        ) -> TaskFuture<'a, TaskStepExecutionOutcome> {
+            if document == "op:step2_gated" {
+                return Box::pin(async {
+                    Ok(TaskStepExecutionOutcome::ApprovalRequired(
+                        TaskStepApprovalRequest {
+                            target_branch: "shop".to_owned(),
+                            operation: "shop.step2_gated".to_owned(),
+                            side_effect: gap_core::snapshot::SideEffectLevel::Irreversible,
+                            arguments: serde_json::json!({}),
+                            idempotency_key: "idem-expire-step2".to_owned(),
+                            four_eyes: false,
+                        },
+                    ))
+                });
+            }
+            let fut = self.run_gapql_with_context(ctx, document, variables, context_id, cancel);
+            Box::pin(async move { Ok(TaskStepExecutionOutcome::Completed(fut.await?)) })
+        }
+    }
+
+    struct RecordingAlerts(Arc<AtomicUsize>);
+    impl SagaAlertSink for RecordingAlerts {
+        fn alert_manual_intervention(
+            &self,
+            _tenant: &str,
+            _saga_id: &str,
+            _step_id: &str,
+            _reason: &str,
+        ) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    // 1. Successful @compensate during expiry -> REJECTED(reason=approval_expired).
+    let clock1 = Arc::new(ManualClock::new(1_700_000_000_000));
+    let ctx1 = make_ctx("acme", "agent-expire-saga", clock1.as_ref());
+    let log1 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let alerts1 = Arc::new(AtomicUsize::new(0));
+    let engine1 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock1.clone())
+    .with_alert_sink(Arc::new(RecordingAlerts(alerts1.clone())))
+    .with_gapql_runner(Arc::new(ExpireSagaRunner {
+        fail_comp: false,
+        log: log1.clone(),
+    }));
+    let paused1 = engine1
+        .submit_and_run(
+            &ctx1,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2", "step2_gated", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .expect("submit paused1");
+    assert_eq!(paused1.state, TaskStatus::InputRequired);
+    clock1.advance(Duration::from_millis(
+        u64::try_from(gap_store::tasks::DEFAULT_APPROVAL_TTL_MS).unwrap() + 1,
+    ));
+    let expired1 = engine1
+        .expire_stale_approvals_with_compensation(&ctx1)
+        .await
+        .expect("expire saga 1");
+    assert_eq!(expired1.len(), 1);
+    assert_eq!(expired1[0].state, TaskStatus::Rejected);
+    assert_eq!(
+        expired1[0].error.as_ref().and_then(|e| e.reason.as_deref()),
+        Some("approval_expired")
+    );
+    assert_eq!(expired1[0].steps[0].state, TaskStatus::Completed);
+    assert_eq!(expired1[0].steps[1].state, TaskStatus::Rejected);
+    assert_eq!(alerts1.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        log1.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+
+    // 2. Failing @compensate during expiry -> FAILED(reason=needs_manual_intervention) + alert.
+    let clock2 = Arc::new(ManualClock::new(1_700_000_000_000));
+    let ctx2 = make_ctx("acme", "agent-expire-saga-fail", clock2.as_ref());
+    let log2 = Arc::new(crate::lockfree::LockFreeLog::new());
+    let alerts2 = Arc::new(AtomicUsize::new(0));
+    let engine2 = TaskEngine::new(
+        Arc::new(InMemoryTaskStore::new()),
+        TaskEngineConfig::default(),
+    )
+    .with_clock(clock2.clone())
+    .with_alert_sink(Arc::new(RecordingAlerts(alerts2.clone())))
+    .with_gapql_runner(Arc::new(ExpireSagaRunner {
+        fail_comp: true,
+        log: log2.clone(),
+    }));
+    let paused2 = engine2
+        .submit_and_run(
+            &ctx2,
+            SubmitTaskInput {
+                context_id: None,
+                goal: None,
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::operation("s1", "step1", serde_json::json!({}))
+                        .with_compensate("comp1"),
+                    TaskStepSpec::operation("s2", "step2_gated", serde_json::json!({}))
+                        .with_depends_on(["s1"]),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: true,
+            },
+        )
+        .await
+        .expect("submit paused2");
+    assert_eq!(paused2.state, TaskStatus::InputRequired);
+    clock2.advance(Duration::from_millis(
+        u64::try_from(gap_store::tasks::DEFAULT_APPROVAL_TTL_MS).unwrap() + 1,
+    ));
+    let expired2 = engine2
+        .expire_stale_approvals_with_compensation(&ctx2)
+        .await
+        .expect("expire saga 2");
+    assert_eq!(expired2.len(), 1);
+    assert_eq!(expired2[0].state, TaskStatus::Failed);
+    assert_eq!(
+        expired2[0].error.as_ref().and_then(|e| e.reason.as_deref()),
+        Some("needs_manual_intervention")
+    );
+    assert_eq!(alerts2.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        log2.to_vec(),
+        vec!["op:step1".to_owned(), "compensate:comp1".to_owned()]
+    );
+}
+
+// spec: RUN-082, RUN-086, FLOW-002
+#[tokio::test]
+async fn dag_out_of_order_emits_terminal_sink_artifact_and_multi_sink_map() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let store = Arc::new(InMemoryTaskStore::new());
+    let runner = Arc::new(RecordingGapqlRunner::simple());
+    let engine = TaskEngine::new(store, TaskEngineConfig::default())
+        .with_clock(clock.clone())
+        .with_gapql_runner(runner.clone());
+    let ctx = make_ctx("acme", "agent-dag-sink", clock.as_ref());
+
+    // 1. Single terminal sink declared BEFORE its upstream producer (`[sink(dependsOn: ["src"]), src]`).
+    let single_sink = engine
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: Some("out-of-order single sink".to_owned()),
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::gapql("sink", "sink-doc", serde_json::Value::Null)
+                        .with_depends_on(["src"]),
+                    TaskStepSpec::gapql("src", "src-doc", serde_json::Value::Null),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: false,
+            },
+        )
+        .await
+        .expect("out-of-order DAG succeeds");
+    assert_eq!(single_sink.state, TaskStatus::Completed);
+    assert_eq!(single_sink.artifacts.len(), 1);
+    assert_eq!(
+        single_sink.artifacts[0].data,
+        Some(serde_json::json!({ "doc": "sink-doc", "principal": "agent-dag-sink" })),
+        "out-of-order DAG must emit terminal sink artifact, not last-declared producer"
+    );
+    let recorded: Vec<String> = runner.calls.iter().map(|(_, d)| d.clone()).collect();
+    assert_eq!(recorded, vec!["src-doc", "sink-doc"]);
+
+    // 2. Multiple terminal sinks declared out-of-order emit an order-independent map by step ID.
+    let multi_sink = engine
+        .submit_and_run(
+            &ctx,
+            SubmitTaskInput {
+                context_id: None,
+                goal: Some("out-of-order multi sink".to_owned()),
+                strategy: TaskStrategy::Dag,
+                steps: vec![
+                    TaskStepSpec::gapql("leaf_b", "leaf-b-doc", serde_json::Value::Null)
+                        .with_depends_on(["root"]),
+                    TaskStepSpec::gapql("leaf_a", "leaf-a-doc", serde_json::Value::Null)
+                        .with_depends_on(["root"]),
+                    TaskStepSpec::gapql("root", "root-doc", serde_json::Value::Null),
+                ],
+                deadline_ms: None,
+                idempotency_key: None,
+                saga: false,
+            },
+        )
+        .await
+        .expect("multi-sink DAG succeeds");
+    assert_eq!(multi_sink.state, TaskStatus::Completed);
+    assert_eq!(multi_sink.artifacts.len(), 1);
+    assert_eq!(
+        multi_sink.artifacts[0].data,
+        Some(serde_json::json!({
+            "leaf_a": { "doc": "leaf-a-doc", "principal": "agent-dag-sink" },
+            "leaf_b": { "doc": "leaf-b-doc", "principal": "agent-dag-sink" }
+        })),
+        "multi-sink DAG must emit map of terminal sinks without intermediate root"
+    );
 }

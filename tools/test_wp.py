@@ -199,6 +199,42 @@ class WpValidateTests(unittest.TestCase):
             self.assertEqual(rc, 0, msg=out)
             self.assertEqual(out.strip(), "OK: 5 work packages M0=2, M1=1, M5=1, R1=1")
 
+    def test_validate_m8_and_m8_spec_refs_pass_and_cross_milestone_order_enforced(self) -> None:
+        # spec: ADR-022
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_spec_tree(root)
+            _write(root / "spec" / "10-receipts.md", "- **REC-001** W3C VC.\n")
+            _write(root / "spec" / "11-vector.md", "- **VEC-001** Vector adapter.\n")
+            _write(root / "spec" / "12-pipeline.md", "- **FLOW-001** Pipeline schema.\n")
+            _write(root / "spec" / "13-federation.md", "- **FED-001** Supergraph.\n")
+            entries = [
+                _make_wp(id="WP-M7-01", milestone="M7", role="coder", owns=["crates/gap-server/**"], spec_refs=["ARC-001"]),
+                _make_wp(
+                    id="WP-M8-01",
+                    milestone="M8",
+                    role="analyzer",
+                    depends_on=["WP-M7-01"],
+                    owns=[],
+                    spec_refs=["REC-001", "VEC-001", "FLOW-001", "FED-001"],
+                ),
+            ]
+            _write(root / "work" / "work-packages.toml", _render_wps(entries))
+
+            rc, out = _run_validate(root)
+            self.assertEqual(rc, 0, msg=out)
+            self.assertEqual(out.strip(), "OK: 2 work packages M7=1, M8=1")
+
+            # M7 depending on later-milestone M8 must still fail.
+            bad_entries = [
+                _make_wp(id="WP-M7-01", milestone="M7", depends_on=["WP-M8-01"], owns=["crates/gap-server/**"]),
+                _make_wp(id="WP-M8-01", milestone="M8", role="analyzer", owns=[], spec_refs=["FLOW-001"]),
+            ]
+            _write(root / "work" / "work-packages.toml", _render_wps(bad_entries))
+            rc_bad, out_bad = _run_validate(root)
+            self.assertEqual(rc_bad, 1)
+            self.assertIn("WP-M7-01: depends on later-milestone WP-M8-01", out_bad)
+
     def test_validate_dependency_cycle_fails(self) -> None:
         # spec: ADR-022
         with tempfile.TemporaryDirectory() as tmp:
@@ -284,7 +320,7 @@ class WpValidateTests(unittest.TestCase):
     def test_validate_bad_id_format_fails(self) -> None:
         # spec: ADR-022
         cases = [
-            ("WP-M8-01", "M8"),
+            ("WP-M9-01", "M9"),
             ("WP-M0-1", "M0"),
             ("WP-M0-001", "M0"),
             ("M0-01", "M0"),

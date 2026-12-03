@@ -197,6 +197,9 @@ pub fn build_two_branch_snapshot_with_limits(
             ),
         ],
         status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: false,
     });
 
     let crm_branch = Arc::new(BranchDescriptor {
@@ -224,6 +227,9 @@ pub fn build_two_branch_snapshot_with_limits(
             make_query_op("crm", "leads", "leads(first: Int): [crm_Lead!]!", 2, 0x12),
         ],
         status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: false,
     });
 
     let mut owners = BTreeMap::new();

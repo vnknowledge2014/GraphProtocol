@@ -135,10 +135,10 @@ impl JsonValue {
                 let _ = write!(out, "{v}");
             }
             Self::Float(v) => {
-                if *v == 0.0 {
-                    out.push('0');
+                if let Ok(formatted) = gap_core::jcs::format_es6_f64(*v) {
+                    out.push_str(&formatted);
                 } else {
-                    let _ = write!(out, "{v}");
+                    out.push_str("null");
                 }
             }
             Self::String(s) => write_json_escaped(s, out),
@@ -154,7 +154,9 @@ impl JsonValue {
             }
             Self::Object(map) => {
                 out.push('{');
-                for (i, (k, v)) in map.iter().enumerate() {
+                let mut entries: Vec<(&String, &Self)> = map.iter().collect();
+                entries.sort_by(|(ka, _), (kb, _)| ka.encode_utf16().cmp(kb.encode_utf16()));
+                for (i, (k, v)) in entries.into_iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
@@ -524,5 +526,34 @@ impl<'a> Parser<'a> {
             ));
         }
         Ok(JsonValue::Float(f))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_jcs_string_sorts_object_keys_by_utf16_code_units() {
+        // spec: REC-002
+        let mut map = BTreeMap::new();
+        map.insert("\u{FFFF}".to_owned(), JsonValue::Int(1));
+        map.insert("\u{1F600}".to_owned(), JsonValue::Int(2));
+        map.insert(
+            "midpoint".to_owned(),
+            JsonValue::Float(f64::from_bits(0x430c_6bf5_2634_0002)),
+        );
+        let val = JsonValue::Object(map);
+        let jcs = val.to_jcs_string();
+        let pos_emoji = jcs.find("\u{1F600}").expect("emoji key");
+        let pos_ffff = jcs.find('\u{FFFF}').expect("U+FFFF key");
+        assert!(
+            pos_emoji < pos_ffff,
+            "RFC 8785 §3.2.3 requires surrogate-pair U+1F600 (0xD83D) before U+FFFF (0xFFFF): {jcs}"
+        );
+        assert_eq!(
+            jcs,
+            "{\"midpoint\":1000000000000000.2,\"\u{1F600}\":2,\"\u{FFFF}\":1}"
+        );
     }
 }

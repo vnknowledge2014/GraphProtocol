@@ -74,6 +74,29 @@ impl<C: Connector> GrpcService<C> {
     }
 }
 
+fn attach_captured_receipt_metadata<T>(
+    resp: &mut tonic::Response<T>,
+    slot: &Arc<std::sync::Mutex<Option<crate::peer::GapPeerReceipt>>>,
+    collector: &crate::peer::PeerReceiptCollector,
+) {
+    let receipt = slot
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .or_else(|| collector.drain().into_iter().next());
+    let Some(receipt) = receipt else {
+        return;
+    };
+    let Ok(json_str) = serde_json::to_string(&receipt) else {
+        return;
+    };
+    if let Ok(key) = MetadataKey::<Ascii>::from_bytes(crate::peer::HDR_PEER_RECEIPT.as_bytes())
+        && let Ok(val) = MetadataValue::try_from(json_str.as_str())
+    {
+        resp.metadata_mut().insert(key, val);
+    }
+}
+
 fn unpack_request<T>(req: tonic::Request<T>) -> (BTreeMap<String, String>, T) {
     let meta = headers_to_metadata(req.metadata().as_ref());
     (meta, req.into_inner())
@@ -101,13 +124,30 @@ impl<C: Connector> TonicConnector for GrpcService<C> {
         request: tonic::Request<QueryRequest>,
     ) -> Result<tonic::Response<Self::QueryStream>, tonic::Status> {
         let (meta, inner) = unpack_request(request);
-        let stream = self
-            .core
-            .query(inner, meta, CancellationToken::new())
+        let receipt_requested = meta
+            .get(crate::peer::HDR_REQUEST_PEER_RECEIPT)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let collector = crate::peer::PeerReceiptCollector::new();
+        let stream = if receipt_requested {
+            crate::peer::scope_peer_receipt_capture(
+                Arc::clone(&slot),
+                crate::peer::scope_peer_receipt_collection(
+                    collector.clone(),
+                    self.core.query(inner, meta, CancellationToken::new()),
+                ),
+            )
             .await
-            .map_err(|e| ngc_error_to_status(&e))?;
+        } else {
+            self.core.query(inner, meta, CancellationToken::new()).await
+        }
+        .map_err(|e| ngc_error_to_status(&e))?;
         let mapped = stream.map(|item| item.map_err(|e| ngc_error_to_status(&e)));
-        Ok(tonic::Response::new(Box::pin(mapped)))
+        let mut resp = tonic::Response::new(Box::pin(mapped) as Self::QueryStream);
+        if receipt_requested {
+            attach_captured_receipt_metadata(&mut resp, &slot, &collector);
+        }
+        Ok(resp)
     }
 
     async fn mutate(
@@ -115,11 +155,31 @@ impl<C: Connector> TonicConnector for GrpcService<C> {
         request: tonic::Request<MutateRequest>,
     ) -> Result<tonic::Response<MutateResponse>, tonic::Status> {
         let (meta, inner) = unpack_request(request);
-        self.core
-            .mutate(inner, meta, CancellationToken::new())
+        let receipt_requested = meta
+            .get(crate::peer::HDR_REQUEST_PEER_RECEIPT)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let collector = crate::peer::PeerReceiptCollector::new();
+        let body = if receipt_requested {
+            crate::peer::scope_peer_receipt_capture(
+                Arc::clone(&slot),
+                crate::peer::scope_peer_receipt_collection(
+                    collector.clone(),
+                    self.core.mutate(inner, meta, CancellationToken::new()),
+                ),
+            )
             .await
-            .map(tonic::Response::new)
-            .map_err(|e| ngc_error_to_status(&e))
+        } else {
+            self.core
+                .mutate(inner, meta, CancellationToken::new())
+                .await
+        }
+        .map_err(|e| ngc_error_to_status(&e))?;
+        let mut resp = tonic::Response::new(body);
+        if receipt_requested {
+            attach_captured_receipt_metadata(&mut resp, &slot, &collector);
+        }
+        Ok(resp)
     }
 
     type SubscribeStream =
@@ -463,17 +523,37 @@ impl GrpcClient {
         request: QueryRequest,
         metadata: &BTreeMap<String, String>,
     ) -> NgcResult<BoxStream<QueryResponse>> {
+        let (stream, _) = self
+            .query_with_metadata_and_response_metadata(request, metadata)
+            .await?;
+        Ok(stream)
+    }
+
+    /// Invokes `Query` with ASCII gRPC call metadata and returns response headers alongside the stream (`FED-011`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn query_with_metadata_and_response_metadata(
+        &self,
+        request: QueryRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<(BoxStream<QueryResponse>, BTreeMap<String, String>)> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
         let req = build_tonic_request(request, metadata)?;
-        let streaming = self
+        let resp = self
             .inner
             .clone()
             .query(req)
             .await
-            .map(tonic::Response::into_inner)
             .map_err(|s| client_status_to_ngc_error(&s, max_dec, req_encoded_len))?;
-        Ok(fuse_client_stream(streaming, max_dec, req_encoded_len))
+        let resp_meta = headers_to_metadata(resp.metadata().as_ref());
+        let streaming = resp.into_inner();
+        Ok((
+            fuse_client_stream(streaming, max_dec, req_encoded_len),
+            resp_meta,
+        ))
     }
 
     /// Invokes `Mutate`.
@@ -495,15 +575,33 @@ impl GrpcClient {
         request: MutateRequest,
         metadata: &BTreeMap<String, String>,
     ) -> NgcResult<MutateResponse> {
+        let (resp, _) = self
+            .mutate_with_metadata_and_response_metadata(request, metadata)
+            .await?;
+        Ok(resp)
+    }
+
+    /// Invokes `Mutate` with ASCII gRPC call metadata and returns response headers alongside the response (`FED-011`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn mutate_with_metadata_and_response_metadata(
+        &self,
+        request: MutateRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<(MutateResponse, BTreeMap<String, String>)> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
         let req = build_tonic_request(request, metadata)?;
-        self.inner
+        let resp = self
+            .inner
             .clone()
             .mutate(req)
             .await
-            .map(tonic::Response::into_inner)
-            .map_err(|s| client_status_to_ngc_error(&s, max_dec, req_encoded_len))
+            .map_err(|s| client_status_to_ngc_error(&s, max_dec, req_encoded_len))?;
+        let resp_meta = headers_to_metadata(resp.metadata().as_ref());
+        Ok((resp.into_inner(), resp_meta))
     }
 
     /// Invokes `Subscribe` and returns a stream of [`Event`] items.
@@ -545,9 +643,23 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] decoded from `tonic::Status`.
     pub async fn start_task(&self, request: StartTaskRequest) -> NgcResult<TaskStatus> {
+        self.start_task_with_metadata(request, &BTreeMap::new())
+            .await
+    }
+
+    /// Invokes `StartTask` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn start_task_with_metadata(
+        &self,
+        request: StartTaskRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<TaskStatus> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         self.inner
             .clone()
             .start_task(req)
@@ -562,9 +674,22 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] decoded from `tonic::Status`.
     pub async fn get_task(&self, request: GetTaskRequest) -> NgcResult<TaskStatus> {
+        self.get_task_with_metadata(request, &BTreeMap::new()).await
+    }
+
+    /// Invokes `GetTask` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn get_task_with_metadata(
+        &self,
+        request: GetTaskRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<TaskStatus> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         self.inner
             .clone()
             .get_task(req)
@@ -579,9 +704,23 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] decoded from `tonic::Status`.
     pub async fn cancel_task(&self, request: CancelTaskRequest) -> NgcResult<TaskStatus> {
+        self.cancel_task_with_metadata(request, &BTreeMap::new())
+            .await
+    }
+
+    /// Invokes `CancelTask` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn cancel_task_with_metadata(
+        &self,
+        request: CancelTaskRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<TaskStatus> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         self.inner
             .clone()
             .cancel_task(req)
@@ -596,9 +735,23 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] if opening the stream fails.
     pub async fn watch_task(&self, request: WatchTaskRequest) -> NgcResult<BoxStream<TaskStatus>> {
+        self.watch_task_with_metadata(request, &BTreeMap::new())
+            .await
+    }
+
+    /// Invokes `WatchTask` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn watch_task_with_metadata(
+        &self,
+        request: WatchTaskRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<BoxStream<TaskStatus>> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         let streaming = self
             .inner
             .clone()
@@ -615,9 +768,22 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] decoded from `tonic::Status`.
     pub async fn sketch(&self, request: SketchRequest) -> NgcResult<SketchResponse> {
+        self.sketch_with_metadata(request, &BTreeMap::new()).await
+    }
+
+    /// Invokes `Sketch` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn sketch_with_metadata(
+        &self,
+        request: SketchRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<SketchResponse> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         self.inner
             .clone()
             .sketch(req)
@@ -632,9 +798,22 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] decoded from `tonic::Status`.
     pub async fn health(&self, request: HealthRequest) -> NgcResult<HealthResponse> {
+        self.health_with_metadata(request, &BTreeMap::new()).await
+    }
+
+    /// Invokes `Health` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn health_with_metadata(
+        &self,
+        request: HealthRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<HealthResponse> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         self.inner
             .clone()
             .health(req)
@@ -649,9 +828,22 @@ impl GrpcClient {
     ///
     /// Returns [`NgcErrorInfo`] decoded from `tonic::Status`.
     pub async fn explain(&self, request: QueryRequest) -> NgcResult<ExplainResponse> {
+        self.explain_with_metadata(request, &BTreeMap::new()).await
+    }
+
+    /// Invokes `Explain` with ASCII gRPC call metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] on invalid metadata or RPC failure.
+    pub async fn explain_with_metadata(
+        &self,
+        request: QueryRequest,
+        metadata: &BTreeMap<String, String>,
+    ) -> NgcResult<ExplainResponse> {
         let req_encoded_len = request.encoded_len();
         let max_dec = self.max_decoding_bytes;
-        let req = build_tonic_request(request, &BTreeMap::new())?;
+        let req = build_tonic_request(request, metadata)?;
         self.inner
             .clone()
             .explain(req)

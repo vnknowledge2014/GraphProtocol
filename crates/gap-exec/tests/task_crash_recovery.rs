@@ -167,6 +167,7 @@ async fn task_crash_recovery_resumes_resumable_and_fails_non_resumable_before_re
                 ],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap();
@@ -186,6 +187,7 @@ async fn task_crash_recovery_resumes_resumable_and_fails_non_resumable_before_re
                 )],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap();
@@ -204,6 +206,7 @@ async fn task_crash_recovery_resumes_resumable_and_fails_non_resumable_before_re
                 ],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .unwrap();
@@ -335,9 +338,59 @@ async fn task_worker_lease_heartbeat_renews_while_working() {
                 steps: vec![TaskStepSpec::gapql("s", "{ ok }", serde_json::Value::Null)],
                 deadline_ms: None,
                 idempotency_key: None,
+                saga: false,
             },
         )
         .await
         .unwrap();
     assert_eq!(view.state, TaskStatus::Completed);
+}
+
+// spec: RUN-080
+#[tokio::test]
+async fn run_080_task_view_and_cancel_handle_pending_approval_payload() {
+    use gap_core::ids::TenantScope;
+    use gap_exec::mutate::ApprovalGate;
+    use gap_exec::tasks::TaskView;
+
+    let dir = TempTestDir::new("pending-approval-view");
+    let db_path = dir.path.join("tasks.sqlite3");
+    let store = Arc::new(SqliteTaskStore::open(&db_path).unwrap());
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let signing_key = gap_sec::crypto::Ed25519SigningKey::from_seed([0x77; 32]).unwrap();
+    let gate = ApprovalGate::new(store.clone(), clock.clone(), signing_key);
+
+    let tenant: TenantId = "acme".parse().unwrap();
+    let scope = TenantScope::new(tenant.clone());
+    let pending = gate
+        .request_approval(
+            &scope,
+            "agent-1",
+            "shop",
+            "shop.refund",
+            gap_core::snapshot::SideEffectLevel::Irreversible,
+            &serde_json::json!({ "orderId": "o-1" }),
+            "idem-run080-1",
+            true,
+        )
+        .unwrap();
+
+    let rec = store
+        .get_task(&scope, pending.task_id)
+        .unwrap()
+        .expect("persisted pending approval record");
+    let view = TaskView::from_record(&rec).expect("PendingApproval payload decodes cleanly");
+    assert_eq!(view.state, TaskStatus::InputRequired);
+    assert_eq!(
+        view.pending_approval.as_ref().map(|p| p.action.as_str()),
+        Some("shop.refund")
+    );
+
+    let engine = TaskEngine::new(store, TaskEngineConfig::default()).with_clock(clock.clone());
+    let ctx = make_ctx(clock.as_ref());
+    let canceled = engine
+        .gap_cancel_task(&ctx, pending.task_id, Some("user_abort"))
+        .await
+        .expect("cancel PendingApproval task succeeds");
+    assert_eq!(canceled.state, TaskStatus::Canceled);
 }

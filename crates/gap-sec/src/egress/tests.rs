@@ -330,3 +330,159 @@ fn egress_guard_redirects_recheck_metadata_downgrade_and_hop_cap() {
 fn egress_guard_self_test_passes_for_gap_doctor() {
     EgressGuard::self_test().expect("built-in SSRF self-test vector matrix must pass");
 }
+
+// spec: SEC-075, INV-15
+#[test]
+fn egress_guard_blocks_ipv4_translated_siit_addresses() {
+    let guard = EgressGuard::with_resolver(
+        EgressPolicy::default(),
+        MapResolver::from_entries(Vec::new()),
+    );
+
+    let loopback = guard
+        .check_and_pin("https://[::ffff:0:127.0.0.1]/")
+        .expect_err("IPv4-translated loopback ::ffff:0:127.0.0.1 must be blocked");
+    assert!(
+        matches!(
+            loopback,
+            EgressError::BlockedIp {
+                reason: BlockedIpReason::EmbeddedTunnelAddress,
+                ..
+            }
+        ),
+        "unexpected error for ::ffff:0:127.0.0.1: {loopback:?}"
+    );
+
+    let metadata = guard
+        .check_and_pin("https://[::ffff:0:169.254.169.254]/")
+        .expect_err("IPv4-translated metadata ::ffff:0:169.254.169.254 must be blocked");
+    assert!(
+        matches!(
+            metadata,
+            EgressError::BlockedIp {
+                reason: BlockedIpReason::CloudMetadata,
+                ..
+            }
+        ),
+        "unexpected error for ::ffff:0:169.254.169.254: {metadata:?}"
+    );
+
+    let private = guard
+        .check_and_pin("https://[::ffff:0:10.0.0.1]/")
+        .expect_err("IPv4-translated private ::ffff:0:10.0.0.1 must be blocked");
+    assert!(matches!(
+        private,
+        EgressError::BlockedIp {
+            reason: BlockedIpReason::EmbeddedTunnelAddress,
+            ..
+        }
+    ));
+}
+
+// spec: SEC-075, SEC-076
+#[test]
+fn resolve_redirect_url_treats_relative_paths_with_embedded_schemes_as_relative() {
+    let base = parse_target_url("https://api.example.com/v1/auth").expect("valid base");
+
+    let oauth = resolve_redirect_url(&base, "/oauth/callback?next=https://other.example/done")
+        .expect("relative path with query scheme");
+    assert_eq!(
+        oauth,
+        "https://api.example.com/oauth/callback?next=https://other.example/done"
+    );
+    assert!(parse_target_url(&oauth).is_ok());
+
+    let query_only = resolve_redirect_url(&base, "?redirect=https://other.example/cb")
+        .expect("query-relative redirect with scheme");
+    assert_eq!(
+        query_only,
+        "https://api.example.com/v1/auth?redirect=https://other.example/cb"
+    );
+    assert!(parse_target_url(&query_only).is_ok());
+
+    let proxy_path = resolve_redirect_url(&base, "/proxy/http://127.0.0.1/admin")
+        .expect("path containing embedded http://");
+    assert_eq!(
+        proxy_path,
+        "https://api.example.com/proxy/http://127.0.0.1/admin"
+    );
+    let parsed_proxy = parse_target_url(&proxy_path).expect("valid resolved target");
+    assert_eq!(parsed_proxy.normalized_host, "api.example.com");
+    assert_eq!(parsed_proxy.path_and_query, "/proxy/http://127.0.0.1/admin");
+
+    let proto_rel =
+        resolve_redirect_url(&base, "//hop1.example.com/v2").expect("protocol-relative redirect");
+    assert_eq!(proto_rel, "https://hop1.example.com/v2");
+
+    let abs = resolve_redirect_url(&base, "https://hop1.example.com/v2")
+        .expect("absolute https redirect");
+    assert_eq!(abs, "https://hop1.example.com/v2");
+}
+
+// spec: SEC-075, SEC-076
+#[test]
+fn egress_guard_blocks_teredo_server_ipv4_and_isatap_transition_encodings() {
+    let guard = EgressGuard::with_resolver(
+        EgressPolicy::default(),
+        MapResolver::from_entries(Vec::new()),
+    );
+
+    // Teredo server=169.254.169.254, public client=8.8.8.8 -> CloudMetadata
+    let teredo_meta = guard
+        .check_and_pin("https://[2001:0000:a9fe:a9fe:0000:ffff:f7f7:f7f7]/")
+        .expect_err("Teredo server=169.254.169.254 must be blocked");
+    assert!(matches!(
+        teredo_meta,
+        EgressError::BlockedIp {
+            reason: BlockedIpReason::CloudMetadata,
+            ..
+        }
+    ));
+
+    // Teredo server=127.0.0.1 or 10.0.0.1, public client=8.8.8.8 -> EmbeddedTunnelAddress
+    for raw in [
+        "https://[2001:0000:7f00:0001:0000:ffff:f7f7:f7f7]/",
+        "https://[2001:0000:0a00:0001:0000:ffff:f7f7:f7f7]/",
+        "https://[2001:0db9::0200:5efe:127.0.0.1]/",
+        "https://[2001:0db9::5efe:10.0.0.1]/",
+    ] {
+        let err = guard
+            .check_and_pin(raw)
+            .expect_err(&format!("transition vector `{raw}` must be blocked"));
+        assert!(
+            matches!(
+                err,
+                EgressError::BlockedIp {
+                    reason: BlockedIpReason::EmbeddedTunnelAddress,
+                    ..
+                }
+            ),
+            "unexpected reason for `{raw}`: {err:?}"
+        );
+    }
+
+    // ISATAP u=0 wrapping metadata 169.254.169.254 -> CloudMetadata
+    let isatap_meta = guard
+        .check_and_pin("https://[2001:0db9::5efe:169.254.169.254]/")
+        .expect_err("ISATAP metadata 169.254.169.254 must be blocked");
+    assert!(matches!(
+        isatap_meta,
+        EgressError::BlockedIp {
+            reason: BlockedIpReason::CloudMetadata,
+            ..
+        }
+    ));
+
+    // Public Teredo (server 65.54.227.120, client 8.8.8.8) & public ISATAP (8.8.8.8) remain allowed.
+    for public_ip in [
+        "2001:0000:4136:e378:0000:ffff:f7f7:f7f7",
+        "2001:0db9::5efe:8.8.8.8",
+    ] {
+        let ip: IpAddr = public_ip.parse().expect("valid public tunnel IP");
+        assert_eq!(
+            classify_blocked_ip(ip),
+            None,
+            "public tunnel IP `{public_ip}` should remain permitted"
+        );
+    }
+}

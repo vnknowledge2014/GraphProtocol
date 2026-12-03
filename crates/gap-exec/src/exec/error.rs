@@ -252,10 +252,7 @@ fn has_well_known_secret_prefix(token: &str) -> bool {
         }
     }
     // Compact JWT (`eyJ... . eyJ... . sig`)
-    if clean.starts_with("eyJ") && clean.matches('.').count() >= 2 && clean.len() >= 20 {
-        return true;
-    }
-    false
+    clean.starts_with("eyJ") && clean.matches('.').count() >= 2 && clean.len() >= 20
 }
 
 fn split_trailing_punct(word: &str) -> (&str, &str) {

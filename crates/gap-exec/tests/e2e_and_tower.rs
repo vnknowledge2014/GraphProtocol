@@ -623,6 +623,9 @@ async fn inv_01_pinned_snapshot_answers_request_even_after_new_generation_publis
                 .operations
                 .clone(),
             status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         }),
     );
     snap_gen2_raw.schema = Arc::new(valid_gen2.into_inner());
@@ -712,4 +715,261 @@ async fn inv_01_pinned_snapshot_answers_request_even_after_new_generation_publis
             }
         }))
     );
+}
+
+// spec: FED-012, RUN-012
+#[tokio::test(start_paused = true)]
+async fn peer_subgraph_query_coalesces_default_pushdown_and_skips_coalescing_when_pushdown_active()
+{
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let peer_uid = shop_uid();
+    let sdl = r#"
+        type Query {
+            itemsA: [String!]! @branch(id: "peer", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: CUSTOM, trust: T0) @cost(weight: 1)
+            itemsB: [String!]! @branch(id: "peer", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: CUSTOM, trust: T0) @cost(weight: 1)
+        }
+    "#;
+    let schema = with_gap_builtins(sdl).expect("peer schema");
+    let mut owners = BTreeMap::new();
+    owners.insert(FieldCoordinate::new("Query", "itemsA"), peer_uid);
+    owners.insert(FieldCoordinate::new("Query", "itemsB"), peer_uid);
+
+    let peer_branch = Arc::new(BranchDescriptor {
+        uid: peer_uid,
+        id: "peer".parse().expect("peer id"),
+        protocol: Protocol::Custom,
+        trust: TrustTier::T0,
+        endpoint: Endpoint {
+            uri: "https://peer.internal:8443".to_owned(),
+            transport: "peer".to_owned(),
+        },
+        spec_hash: [0x11; 32],
+        pinned_desc_hash: [0x12; 32],
+        capabilities: Capabilities::default(),
+        limits: BranchLimits::default(),
+        synopsis: "peer".to_owned(),
+        operations: Vec::new(),
+        status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: true,
+    });
+    let mut snap = Snapshot::empty_for_tenant(1, TenantId::new("acme").expect("tenant"));
+    snap.branches.insert(peer_uid, peer_branch);
+    snap.schema = Arc::new(schema.into_inner());
+    snap.ownership = Arc::new(FieldOwnership::new(owners));
+    let snapshot = Arc::new(snap);
+
+    type RecordedPeerCall = (String, Option<u32>, Vec<String>);
+    let recorded_ops: Arc<std::sync::Mutex<Vec<RecordedPeerCall>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let rec_clone = Arc::clone(&recorded_ops);
+
+    let peer_mock = MockConnector::new().on_query(move |req, _scope| {
+        let limit = req.page.as_ref().map(|p| p.limit);
+        let order_by: Vec<String> = req
+            .order_by
+            .iter()
+            .map(|o| {
+                if o.descending {
+                    format!("{} DESC", o.path)
+                } else {
+                    o.path.clone()
+                }
+            })
+            .collect();
+        rec_clone
+            .lock()
+            .expect("lock")
+            .push((req.operation.clone(), limit, order_by));
+
+        if req.operation == "gap.peer.subgraph_query" {
+            let items = vec![
+                Ok(gap_proto::ngc::v1::QueryResponse {
+                    chunk: Some(gap_proto::ngc::v1::query_response::Chunk::Rows(
+                        gap_proto::ngc::v1::RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![
+                                gap_ngc_sdk::error::json_map_to_prost_struct(
+                                    json!({ "value": "a1" }).as_object().expect("obj"),
+                                ),
+                                gap_ngc_sdk::error::json_map_to_prost_struct(
+                                    json!({ "value": "a2" }).as_object().expect("obj"),
+                                ),
+                            ],
+                            last_for_index: true,
+                            error: None,
+                        },
+                    )),
+                }),
+                Ok(gap_proto::ngc::v1::QueryResponse {
+                    chunk: Some(gap_proto::ngc::v1::query_response::Chunk::Rows(
+                        gap_proto::ngc::v1::RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![gap_ngc_sdk::error::json_map_to_prost_struct(
+                                json!({ "value": "b1" }).as_object().expect("obj"),
+                            )],
+                            last_for_index: true,
+                            error: None,
+                        },
+                    )),
+                }),
+                Ok(gap_proto::ngc::v1::QueryResponse {
+                    chunk: Some(gap_proto::ngc::v1::query_response::Chunk::Complete(
+                        gap_proto::ngc::v1::Complete {
+                            upstream_calls: 1,
+                            ..Default::default()
+                        },
+                    )),
+                }),
+            ];
+            return Ok(Box::pin(futures_util::stream::iter(items)));
+        }
+
+        let rows = match (req.operation.as_str(), limit) {
+            ("itemsA", Some(1)) => vec![json!({ "value": "a1" })],
+            ("itemsA", _) => vec![json!({ "value": "a1" }), json!({ "value": "a2" })],
+            _ => vec![json!({ "value": "b1" })],
+        };
+        Ok(stream_rows(rows))
+    });
+
+    let registry = Arc::new(
+        ConnectorRegistry::builder()
+            .register(
+                peer_uid,
+                make_in_process_branch(peer_mock, clock.clone()),
+                16,
+            )
+            .build(),
+    );
+    let exec = ExecLayer::new(registry).with_clock(clock);
+
+    // 1. Parallel fetches with Pushdown::default() coalesce into one `gap.peer.subgraph_query` call.
+    let plan_coalesce = Arc::new(gap_plan::Plan {
+        root: gap_plan::PlanNode::Parallel {
+            nodes: vec![
+                gap_plan::PlanNode::Fetch(gap_plan::Fetch {
+                    branch: "peer".parse().expect("peer"),
+                    branch_uid: peer_uid,
+                    operation: "itemsA".to_owned(),
+                    arguments: BTreeMap::new(),
+                    selection: Vec::new(),
+                    response_key: "itemsA".to_owned(),
+                    directives: Vec::new(),
+                    pushdown: gap_plan::Pushdown::default(),
+                }),
+                gap_plan::PlanNode::Fetch(gap_plan::Fetch {
+                    branch: "peer".parse().expect("peer"),
+                    branch_uid: peer_uid,
+                    operation: "itemsB".to_owned(),
+                    arguments: BTreeMap::new(),
+                    selection: Vec::new(),
+                    response_key: "itemsB".to_owned(),
+                    directives: Vec::new(),
+                    pushdown: gap_plan::Pushdown::default(),
+                }),
+            ],
+        },
+        operation_name: None,
+        cost: gap_plan::PlanCost {
+            planned_cost: 2,
+            effective_budget: None,
+            warnings: Vec::new(),
+        },
+        branches: vec!["peer".parse().expect("peer")],
+        policy_version: 1,
+    });
+    let resp_coalesce = exec
+        .execute(ExecRequest::new(
+            Arc::clone(&snapshot),
+            plan_coalesce,
+            Instant::now() + Duration::from_secs(5),
+        ))
+        .await;
+    assert!(
+        resp_coalesce.errors.is_empty(),
+        "errs: {:?}",
+        resp_coalesce.errors
+    );
+    assert_eq!(
+        resp_coalesce.data,
+        Some(json!({ "itemsA": ["a1", "a2"], "itemsB": ["b1"] }))
+    );
+    {
+        let ops = recorded_ops.lock().expect("lock");
+        assert_eq!(ops.len(), 1, "expected 1 coalesced call, got {ops:?}");
+        assert_eq!(ops[0].0, "gap.peer.subgraph_query");
+    }
+    recorded_ops.lock().expect("lock").clear();
+
+    // 2. Parallel fetch with active Pushdown { limit: Some(1), order_by: ["value DESC"] } MUST NOT
+    //    coalesce away pushdown; `execute_fetch` preserves `page.limit = Some(1)` and `order_by`.
+    let plan_pushdown = Arc::new(gap_plan::Plan {
+        root: gap_plan::PlanNode::Parallel {
+            nodes: vec![
+                gap_plan::PlanNode::Fetch(gap_plan::Fetch {
+                    branch: "peer".parse().expect("peer"),
+                    branch_uid: peer_uid,
+                    operation: "itemsA".to_owned(),
+                    arguments: BTreeMap::new(),
+                    selection: Vec::new(),
+                    response_key: "itemsA".to_owned(),
+                    directives: Vec::new(),
+                    pushdown: gap_plan::Pushdown {
+                        limit: Some(1),
+                        order_by: vec!["value DESC".to_owned()],
+                        predicate: None,
+                    },
+                }),
+                gap_plan::PlanNode::Fetch(gap_plan::Fetch {
+                    branch: "peer".parse().expect("peer"),
+                    branch_uid: peer_uid,
+                    operation: "itemsB".to_owned(),
+                    arguments: BTreeMap::new(),
+                    selection: Vec::new(),
+                    response_key: "itemsB".to_owned(),
+                    directives: Vec::new(),
+                    pushdown: gap_plan::Pushdown::default(),
+                }),
+            ],
+        },
+        operation_name: None,
+        cost: gap_plan::PlanCost {
+            planned_cost: 2,
+            effective_budget: None,
+            warnings: Vec::new(),
+        },
+        branches: vec!["peer".parse().expect("peer")],
+        policy_version: 1,
+    });
+    let resp_pushdown = exec
+        .execute(ExecRequest::new(
+            snapshot,
+            plan_pushdown,
+            Instant::now() + Duration::from_secs(5),
+        ))
+        .await;
+    assert!(
+        resp_pushdown.errors.is_empty(),
+        "errs: {:?}",
+        resp_pushdown.errors
+    );
+    assert_eq!(
+        resp_pushdown.data,
+        Some(json!({ "itemsA": ["a1"], "itemsB": ["b1"] }))
+    );
+    let ops = recorded_ops.lock().expect("lock");
+    assert_eq!(
+        ops.len(),
+        2,
+        "pushdown fetch must not be coalesced: {ops:?}"
+    );
+    assert!(
+        ops.iter().all(|o| o.0 != "gap.peer.subgraph_query"),
+        "expected uncoalesced fetches when only 1 non-pushdown fetch remains: {ops:?}"
+    );
+    let item_a_call = ops.iter().find(|o| o.0 == "itemsA").expect("itemsA call");
+    assert_eq!(item_a_call.1, Some(1));
+    assert_eq!(item_a_call.2, vec!["value DESC".to_owned()]);
 }

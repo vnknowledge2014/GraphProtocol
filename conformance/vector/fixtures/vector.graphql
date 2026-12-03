@@ -1,0 +1,87 @@
+enum DistanceMetric {
+  COSINE
+  DOT
+  EUCLIDEAN
+}
+
+input MetadataEq {
+  field: String!
+  value: JSON!
+}
+
+input MetadataIn {
+  field: String!
+  values: [JSON!]!
+}
+
+input MetadataRange {
+  field: String!
+  value: Float!
+}
+
+input MetadataFilter @oneOf {
+  and: [MetadataFilter!]
+  or: [MetadataFilter!]
+  eq: MetadataEq
+  ne: MetadataEq
+  in: MetadataIn
+  gt: MetadataRange
+  gte: MetadataRange
+  lt: MetadataRange
+  lte: MetadataRange
+}
+
+input VectorSearchInput {
+  space: String!
+  vector: [Float!]!
+  topK: Int = 10
+  filter: MetadataFilter
+  minScore: Float
+  includePayload: Boolean = true
+  includeVector: Boolean = false
+}
+
+type VectorSearchHit {
+  id: ID!
+  score: Float!
+  payload: JSON
+  vector: [Float!]
+  provenance: Provenance!
+}
+
+type VectorPoint {
+  id: ID!
+  payload: JSON
+  vector: [Float!]
+  provenance: Provenance!
+}
+
+input VectorPointInput {
+  id: ID!
+  vector: [Float!]!
+  payload: JSON
+}
+
+input VectorUpsertInput {
+  space: String!
+  points: [VectorPointInput!]!
+}
+
+type UpsertResult {
+  upserted: Int!
+  ids: [ID!]!
+}
+
+type DeleteResult {
+  deleted: Int!
+}
+
+type Query {
+  searchVectors(input: VectorSearchInput!): [VectorSearchHit!]!
+  getPoints(space: String!, ids: [ID!]!): [VectorPoint!]!
+}
+
+type Mutation {
+  upsertPoints(input: VectorUpsertInput!): UpsertResult!
+  deletePoints(space: String!, ids: [ID!]): DeleteResult!
+}

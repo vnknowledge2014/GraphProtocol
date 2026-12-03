@@ -74,6 +74,7 @@ fn run_010_ir_nodes_roundtrip_serde_and_serde_json_map_sorts_keys() {
         arguments: BTreeMap::from([("maxDepth".to_owned(), ArgValue::Literal(json!(2)))]),
         selection: vec![SelectionField::leaf("truncated")],
         response_key: "traverse".to_owned(),
+        directives: Vec::new(),
     }));
     let mutate_node = PlanNode::Mutate(Box::new(MutateNode {
         branch: shop.clone(),
@@ -82,6 +83,7 @@ fn run_010_ir_nodes_roundtrip_serde_and_serde_json_map_sorts_keys() {
         arguments: BTreeMap::from([("sku".to_owned(), ArgValue::Literal(json!("SKU-1")))]),
         selection: vec![SelectionField::leaf("id")],
         response_key: "createOrder".to_owned(),
+        directives: Vec::new(),
         dry_run: true,
     }));
     let gate_node = PlanNode::Gate(Box::new(GateNode {
@@ -370,12 +372,14 @@ fn run_010_aliases_variables_nested_selections_typename_fragments_and_directives
             SelectionField {
                 name: "id".to_owned(),
                 alias: Some("leadId".to_owned()),
+                type_condition: None,
                 directives: Vec::new(),
                 children: Vec::new(),
             },
             SelectionField {
                 name: "email".to_owned(),
                 alias: None,
+                type_condition: None,
                 directives: vec![SelectionDirective {
                     name: "include".to_owned(),
                     if_arg: ArgValue::Literal(json!(true)),
@@ -385,6 +389,7 @@ fn run_010_aliases_variables_nested_selections_typename_fragments_and_directives
             SelectionField {
                 name: "score".to_owned(),
                 alias: None,
+                type_condition: None,
                 directives: vec![SelectionDirective {
                     name: "include".to_owned(),
                     if_arg: ArgValue::Variable("includeCompany".to_owned()),
@@ -394,6 +399,7 @@ fn run_010_aliases_variables_nested_selections_typename_fragments_and_directives
             SelectionField {
                 name: "company".to_owned(),
                 alias: None,
+                type_condition: None,
                 directives: vec![SelectionDirective {
                     name: "include".to_owned(),
                     if_arg: ArgValue::Variable("includeCompany".to_owned()),
@@ -403,6 +409,7 @@ fn run_010_aliases_variables_nested_selections_typename_fragments_and_directives
                     SelectionField {
                         name: "name".to_owned(),
                         alias: Some("companyName".to_owned()),
+                        type_condition: None,
                         directives: Vec::new(),
                         children: Vec::new(),
                     },
@@ -412,6 +419,7 @@ fn run_010_aliases_variables_nested_selections_typename_fragments_and_directives
             SelectionField {
                 name: "phone".to_owned(),
                 alias: None,
+                type_condition: None,
                 directives: vec![SelectionDirective {
                     name: "skip".to_owned(),
                     if_arg: ArgValue::Variable("hidePhone".to_owned()),
@@ -559,4 +567,33 @@ fn run_005_over_budget_documents_are_refused_before_any_callee_and_cost_matches_
         expected_cost.effective_budget
     );
     assert_eq!(ok_plan.cost.warnings, expected_cost.warnings);
+}
+
+// spec: ING-052
+#[test]
+fn ing_052_planner_rejects_quarantined_and_disabled_branches() {
+    use gap_core::snapshot::BranchStatus;
+
+    let (base_snap, schema) = two_branch_snapshot();
+    for (status, expected_code) in [
+        (BranchStatus::Quarantined, ErrorCode::BranchQuarantined),
+        (BranchStatus::Disabled, ErrorCode::BranchUnavailable),
+    ] {
+        let mut snap = base_snap.clone();
+        let mut branch = (**snap.branches.get(&shop_uid()).expect("shop branch")).clone();
+        branch.status = status;
+        snap.branches
+            .insert(shop_uid(), std::sync::Arc::new(branch));
+
+        let err = plan_query(
+            &snap,
+            "query { ping }",
+            None,
+            &serde_json::Map::new(),
+            &PlanConfig::default(),
+        )
+        .expect_err("quarantined/disabled branch must be rejected by planner");
+        assert_eq!(err.code(), expected_code);
+        let _ = &schema;
+    }
 }

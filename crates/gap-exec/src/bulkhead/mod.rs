@@ -294,6 +294,9 @@ mod tests {
                 synopsis: "crm".to_owned(),
                 operations: vec![op],
                 status: BranchStatus::Active,
+                node_categories: Vec::new(),
+                edge_predicates: Vec::new(),
+                subgraph_query: false,
             }),
         );
 

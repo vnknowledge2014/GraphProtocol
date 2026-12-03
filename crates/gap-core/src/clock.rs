@@ -343,11 +343,19 @@ impl ManualClock {
     /// Atomically advances both monotonic and wall time by `delta` (`Ordering::AcqRel`).
     pub fn advance(&self, delta: Duration) {
         let add_nanos = u64::try_from(delta.as_nanos()).unwrap_or(u64::MAX);
-        let _ = self
-            .offset_nanos
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
-                Some(cur.saturating_add(add_nanos))
-            });
+        let mut cur = self.offset_nanos.load(Ordering::Acquire);
+        loop {
+            let next = cur.saturating_add(add_nanos);
+            match self.offset_nanos.compare_exchange_weak(
+                cur,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(actual) => cur = actual,
+            }
+        }
     }
 
     /// Total duration advanced since construction.

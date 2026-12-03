@@ -879,6 +879,9 @@ mod tests {
             synopsis: synopsis.to_owned(),
             operations: ops,
             status,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         })
     }
 

@@ -5,11 +5,20 @@
 //! synchronous durability for privileged events vs `<= 100 ms` batching for standard events,
 //! startup/nightly verification (`SEC-092`), and both in-memory and durable SQLite WAL backends.
 
+pub mod anchor_v2;
 pub mod canonical;
 pub mod memory;
+pub mod sequencer;
 pub mod sqlite;
 #[cfg(test)]
 mod tests;
+
+pub use anchor_v2::{
+    MerkleEpochProof, PreparedEpochCheckpoint, StoredAnchorInclusion, StoredAnchorV2,
+    build_epoch_merkle_proof, build_epoch_merkle_root, commit_signed_anchor_v2,
+    compute_chain_commitment, ensure_chain_commitment, inclusion_proof_for_seq,
+    init_anchor_v2_schema, prepare_epoch_checkpoint,
+};
 
 pub use canonical::{
     AuditEventClass, DEFAULT_BATCH_WINDOW_MS, GENESIS_HASH, STARTUP_VERIFY_LAST_N,
@@ -17,6 +26,10 @@ pub use canonical::{
     compute_record_hash, hex_encode_32, validate_entry, verify_ordered_records,
 };
 pub use memory::InMemoryAuditLog;
+pub use sequencer::{
+    AuditSequencerConfig, NonBlockingAuditSequencer, PendingReadOutcome, PendingReadReceipt,
+    ReceiptCompletionHandle,
+};
 pub use sqlite::{SqliteAuditConfig, SqliteAuditLog};
 
 use gap_core::clock::Timestamp;

@@ -193,7 +193,7 @@ pub fn extract_operation_budget_cost_units(
             .and_then(JsonValue::as_i64),
         _ => None,
     }?;
-    u64::try_from(val.max(0)).ok()
+    u64::try_from(val).ok()
 }
 
 struct CostWalkCtx<'a> {
@@ -316,9 +316,9 @@ impl CostWalkCtx<'_> {
     }
 }
 
-/// Computes the static `GQL-041` query cost of `validated` without enforcing caps.
-pub fn compute_operation_cost(
+fn compute_operation_cost_inner(
     validated: &ValidatedOperation,
+    coerced_variables: &JsonMap,
     limits: &LimitsConfig,
     request_budget_cost_units: Option<u32>,
     config: CostModelConfig,
@@ -330,7 +330,7 @@ pub fn compute_operation_cost(
         ));
     };
 
-    let directive_budget = extract_operation_budget_cost_units(op, &validated.coerced_variables);
+    let directive_budget = extract_operation_budget_cost_units(op, coerced_variables);
     let effective_budget = match (directive_budget, request_budget_cost_units.map(u64::from)) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (Some(a), None) => Some(a),
@@ -340,7 +340,7 @@ pub fn compute_operation_cost(
 
     let mut ctx = CostWalkCtx {
         doc: &validated.document,
-        coerced_variables: &validated.coerced_variables,
+        coerced_variables,
         limits,
         config,
         warnings: Vec::new(),
@@ -358,6 +358,40 @@ pub fn compute_operation_cost(
         effective_budget,
         warnings: ctx.warnings,
     })
+}
+
+/// Computes the static `GQL-041` query cost of `validated` without enforcing caps.
+pub fn compute_operation_cost(
+    validated: &ValidatedOperation,
+    limits: &LimitsConfig,
+    request_budget_cost_units: Option<u32>,
+    config: CostModelConfig,
+) -> GapResult<CostEstimate> {
+    compute_operation_cost_inner(
+        validated,
+        &validated.coerced_variables,
+        limits,
+        request_budget_cost_units,
+        config,
+    )
+}
+
+/// Computes the static `GQL-041` structural query cost of `validated` without substituting
+/// runtime variable values (`ADR-009` §6 cache-invariant skeleton cost).
+pub fn compute_operation_cost_without_variables(
+    validated: &ValidatedOperation,
+    limits: &LimitsConfig,
+    request_budget_cost_units: Option<u32>,
+    config: CostModelConfig,
+) -> GapResult<CostEstimate> {
+    let empty_vars = JsonMap::new();
+    compute_operation_cost_inner(
+        validated,
+        &empty_vars,
+        limits,
+        request_budget_cost_units,
+        config,
+    )
 }
 
 /// Computes and enforces `GQL-041` cost caps against both the caller budget (`GAP_BUDGET_EXCEEDED`)

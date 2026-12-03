@@ -98,6 +98,20 @@ pub fn extract_gapql(input: &RunAgentInput) -> Option<GraphqlRequest> {
             req.variables.insert(k.clone(), v.clone());
         }
     }
+    if let Some(exts) = props.get("extensions").and_then(Value::as_object) {
+        for (k, v) in exts {
+            match (req.extensions.get_mut(k), v) {
+                (Some(Value::Object(existing)), Value::Object(incoming)) => {
+                    for (ik, iv) in incoming {
+                        existing.entry(ik.clone()).or_insert_with(|| iv.clone());
+                    }
+                }
+                _ => {
+                    req.extensions.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+    }
     if req.operation_name.is_none()
         && let Some(op) = props.get("operationName").and_then(Value::as_str)
     {

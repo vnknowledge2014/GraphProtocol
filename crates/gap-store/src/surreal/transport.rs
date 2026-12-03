@@ -104,12 +104,20 @@ impl HttpSurrealTransport {
             field: "endpoint",
             reason: "surreal HTTP transport expects an http:// endpoint",
         })?;
-        if rest.is_empty() || rest.contains('@') || rest.chars().any(char::is_control) {
+        if rest.is_empty()
+            || rest.contains('@')
+            || rest.contains('?')
+            || rest.contains('#')
+            || rest.contains('\\')
+            || rest.chars().any(|c| c.is_control() || c.is_whitespace())
+        {
             return Err(StoreError::Invalid {
                 field: "endpoint",
                 reason: "invalid surreal endpoint host",
             });
         }
+        validate_header_value(&config.namespace, "namespace")?;
+        validate_header_value(&config.database, "database")?;
         let (host_port, base_path) = match rest.split_once('/') {
             Some((h, p)) => (h, format!("/{}", p.trim_matches('/'))),
             None => (rest, String::new()),
@@ -229,6 +237,28 @@ impl SurrealTransport for HttpSurrealTransport {
             other => Ok(vec![other]),
         }
     }
+}
+
+fn validate_header_value(value: &str, field: &'static str) -> Result<(), StoreError> {
+    if value.trim().is_empty() {
+        return Err(StoreError::Invalid {
+            field,
+            reason: "surreal header value must not be empty",
+        });
+    }
+    if value.bytes().any(|b| b < 0x20 || b == 0x7f) || value.chars().any(char::is_control) {
+        return Err(StoreError::Invalid {
+            field,
+            reason: "surreal header value must not contain control characters or CR/LF",
+        });
+    }
+    if value.chars().any(char::is_whitespace) {
+        return Err(StoreError::Invalid {
+            field,
+            reason: "surreal header value must not contain whitespace",
+        });
+    }
+    Ok(())
 }
 
 fn encode_base64(input: &[u8]) -> String {

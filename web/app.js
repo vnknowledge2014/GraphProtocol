@@ -1194,4 +1194,288 @@
       quizScore.textContent = `${D.ui.quizScorePrefix}: ${totalOk} / ${D.quiz.length}`;
     });
   }
+
+  // ------------------------------------------------------------------
+  // 14. Home Token Calculator (N = 10..1,000, pure client-side ADR-021)
+  // ------------------------------------------------------------------
+  const homeTokN = document.getElementById("home-tok-n");
+  const homeTokNVal = document.getElementById("home-tok-n-val");
+  const homeTokSuite = document.getElementById("home-tok-suite");
+  const homeTokCached = document.getElementById("home-tok-cached");
+  const homeTokOutput = document.getElementById("home-tok-output");
+  const homeTokChart = document.getElementById("home-tok-chart");
+
+  if (homeTokN && homeTokSuite && homeTokCached && homeTokOutput && homeTokChart && D && D.gapbench && D.homeCalcUi) {
+    const ANCHORS = [10, 50, 200, 1000];
+    const presetBtns = Array.from(document.querySelectorAll(".home-tok-preset[data-n]"));
+
+    function interpolateRow(table, nVal) {
+      const clamped = Math.max(10, Math.min(1000, Number(nVal) || 10));
+      if (table[clamped]) {
+        return { row: table[clamped], isExact: true, lo: clamped, hi: clamped };
+      }
+      let lo = ANCHORS[0];
+      let hi = ANCHORS[ANCHORS.length - 1];
+      for (let i = 0; i < ANCHORS.length - 1; i += 1) {
+        if (clamped >= ANCHORS[i] && clamped <= ANCHORS[i + 1]) {
+          lo = ANCHORS[i];
+          hi = ANCHORS[i + 1];
+          break;
+        }
+      }
+      const a = table[lo];
+      const b = table[hi];
+      const t = (clamped - lo) / (hi - lo);
+      const lerp = (x, y) => Number((x + (y - x) * t).toFixed(1));
+      return {
+        isExact: false,
+        lo,
+        hi,
+        row: {
+          dTools: Math.round(lerp(a.dTools, b.dTools)),
+          gTools: Math.round(lerp(a.gTools, b.gTools)),
+          dUnc: lerp(a.dUnc, b.dUnc),
+          gUnc: lerp(a.gUnc, b.gUnc),
+          dCac: lerp(a.dCac, b.dCac),
+          gCac: lerp(a.gCac, b.gCac),
+          dTurns: a.dTurns,
+          gTurns: a.gTurns,
+        },
+      };
+    }
+
+    function fmtShortK(v) {
+      if (v >= 1000) return `${Math.round(v / 1000)}k`;
+      return String(Math.round(v));
+    }
+
+    function renderHomeTokCalc() {
+      const suite = homeTokSuite.value;
+      const table = D.gapbench[suite] || D.gapbench.cross_branch_join;
+      const nVal = Math.max(10, Math.min(1000, Number(homeTokN.value) || 1000));
+      const isSchemaOnly = suite === "discovery_scaling";
+      homeTokCached.disabled = isSchemaOnly;
+      const cached = !isSchemaOnly && homeTokCached.checked;
+
+      if (homeTokNVal) {
+        homeTokNVal.textContent = nVal.toLocaleString(D.ui.locale);
+      }
+      const toolsUnit = D.homeCalcUi.toolsUnit || "tools";
+      homeTokN.setAttribute("aria-valuetext", `${nVal.toLocaleString(D.ui.locale)} ${toolsUnit}`);
+      homeTokN.style.setProperty("--attr-min", homeTokN.min || "10");
+      homeTokN.style.setProperty("--attr-max", homeTokN.max || "1000");
+      homeTokN.style.setProperty("--control-value", String(nVal));
+      for (const btn of presetBtns) {
+        btn.setAttribute("aria-pressed", Number(btn.dataset.n) === nVal ? "true" : "false");
+      }
+
+      const { row, isExact, lo, hi } = interpolateRow(table, nVal);
+      const directTok = cached ? row.dCac : row.dUnc;
+      const gapTok = cached ? row.gCac : row.gUnc;
+      const maxBar = Math.max(directTok, gapTok, 1);
+      const barPct = (v) => (v <= 0 ? 0 : Math.max(2.5, Number(((v * 100) / maxBar).toFixed(1))));
+      const ratio = gapTok / Math.max(directTok, 0.0001);
+      const gapWins = ratio < 1.0;
+      const pctSaved = ((1 - ratio) * 100).toFixed(1);
+      const mult = (1 / Math.max(ratio, 0.0001)).toFixed(1);
+
+      const anchorText = isExact
+        ? D.homeCalcUi.exactAnchorBadge
+        : `${D.homeCalcUi.interpolatedBadge} (N=${lo}..${hi})`;
+      const suiteNote = isSchemaOnly
+        ? `${D.homeCalcUi.suiteNotes[suite]} ${D.homeCalcUi.cacheNotApplicable}`
+        : (D.homeCalcUi.suiteNotes[suite] || "");
+
+      const savingsHtml = gapWins
+        ? `<strong style="color:var(--ok);">${pctSaved}% (${mult}x)</strong>`
+        : `<strong style="color:var(--warn);">${esc(D.ui.directWinsPrefix)} (${ratio.toFixed(2)}x)</strong>`;
+
+      homeTokOutput.innerHTML = `
+        <div class="tok-meta-row">
+          <span class="pill tok-anchor-pill">${esc(anchorText)}</span>
+          <span class="tok-suite-note">${esc(suiteNote)}</span>
+        </div>
+        <div class="bar-row">
+          <span>${esc(D.homeCalcUi.directLabel)}:</span>
+          <div class="bar-track"><div class="bar-fill direct" style="inline-size:${barPct(directTok)}%"></div></div>
+          <strong>${directTok.toLocaleString(D.ui.locale)} ${esc(D.homeCalcUi.tokUnit)}</strong>
+        </div>
+        <div class="bar-row">
+          <span>${esc(D.homeCalcUi.gapLabel)}:</span>
+          <div class="bar-track"><div class="bar-fill" style="inline-size:${barPct(gapTok)}%"></div></div>
+          <strong>${gapTok.toLocaleString(D.ui.locale)} ${esc(D.homeCalcUi.tokUnit)}</strong>
+        </div>
+        <div class="tok-stats-row">
+          <span><strong>${esc(D.homeCalcUi.savingsLabel)}:</strong> ${savingsHtml}</span>
+          <span><strong>${esc(D.homeCalcUi.schemaLabel)}:</strong> ${row.dTools.toLocaleString(D.ui.locale)} vs <strong>${row.gTools} ${esc(D.homeCalcUi.tokUnit)}</strong></span>
+          <span><strong>${esc(D.homeCalcUi.turnsLabel)}:</strong> ${row.dTurns} vs <strong>${row.gTurns}</strong></span>
+        </div>
+      `;
+
+      // Update SVG scaling curve (plot box: x=64..536, y=28..172)
+      const xMin = 64;
+      const xMax = 536;
+      const yTop = 28;
+      const yBot = 172;
+      const anchorPts = ANCHORS.map((a) => ({
+        n: a,
+        d: cached ? table[a].dCac : table[a].dUnc,
+        g: cached ? table[a].gCac : table[a].gUnc,
+      }));
+      const yCeiling = Math.max(
+        ...anchorPts.map((p) => Math.max(p.d, p.g)),
+        1
+      );
+      const mapX = (n) => xMin + ((n - 10) / 990) * (xMax - xMin);
+      const mapY = (v) => yBot - (v / yCeiling) * (yBot - yTop);
+
+      const dPathStr = anchorPts
+        .map((p, idx) => `${idx === 0 ? "M" : "L"} ${mapX(p.n).toFixed(1)} ${mapY(p.d).toFixed(1)}`)
+        .join(" ");
+      const gPathStr = anchorPts
+        .map((p, idx) => `${idx === 0 ? "M" : "L"} ${mapX(p.n).toFixed(1)} ${mapY(p.g).toFixed(1)}`)
+        .join(" ");
+
+      const curX = mapX(nVal).toFixed(1);
+      const curYD = mapY(directTok).toFixed(1);
+      const curYG = mapY(gapTok).toFixed(1);
+
+      const elYMax = document.getElementById("home-tok-ymax");
+      const elYMid = document.getElementById("home-tok-ymid");
+      const elPathD = document.getElementById("home-tok-path-direct");
+      const elPathG = document.getElementById("home-tok-path-gap");
+      const elCursor = document.getElementById("home-tok-cursor");
+      const elDotD = document.getElementById("home-tok-dot-direct");
+      const elDotG = document.getElementById("home-tok-dot-gap");
+
+      if (elYMax) elYMax.textContent = fmtShortK(yCeiling);
+      if (elYMid) elYMid.textContent = fmtShortK(yCeiling / 2);
+      if (elPathD) elPathD.setAttribute("d", dPathStr);
+      if (elPathG) elPathG.setAttribute("d", gPathStr);
+      if (elCursor) {
+        elCursor.setAttribute("x1", curX);
+        elCursor.setAttribute("x2", curX);
+      }
+      if (elDotD) {
+        elDotD.setAttribute("cx", curX);
+        elDotD.setAttribute("cy", curYD);
+      }
+      if (elDotG) {
+        elDotG.setAttribute("cx", curX);
+        elDotG.setAttribute("cy", curYG);
+      }
+    }
+
+    homeTokN.addEventListener("input", renderHomeTokCalc);
+    homeTokSuite.addEventListener("change", renderHomeTokCalc);
+    homeTokCached.addEventListener("change", renderHomeTokCalc);
+    for (const btn of presetBtns) {
+      btn.addEventListener("click", () => {
+        homeTokN.value = btn.dataset.n || "1000";
+        renderHomeTokCalc();
+      });
+    }
+    renderHomeTokCalc();
+  }
+
+  const dataflowSvg = document.getElementById("home-dataflow-svg");
+  const dataflowToggle = document.getElementById("home-dataflow-toggle");
+  if (dataflowSvg && dataflowToggle) {
+    dataflowToggle.addEventListener("click", () => {
+      const paused = dataflowSvg.classList.toggle("is-paused");
+      const playLabel = dataflowToggle.dataset.play || (pageLang === "vi" ? "Phát chuyển động" : "Play animation");
+      const pauseLabel = dataflowToggle.dataset.pause || (pageLang === "vi" ? "Tạm dừng chuyển động" : "Pause animation");
+      dataflowToggle.textContent = paused ? playLabel : pauseLabel;
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 15. Home Inline Progressive Query Runner (L0 -> L1 -> L2 -> L3)
+  // ------------------------------------------------------------------
+  const lRunner = document.getElementById("home-l-runner");
+  const lTablist = document.getElementById("home-l-tablist");
+  const lPanel = document.getElementById("home-l-panel");
+  const lPrev = document.getElementById("home-l-prev");
+  const lNext = document.getElementById("home-l-next");
+  const lReset = document.getElementById("home-l-reset");
+
+  if (lRunner && lTablist && lPanel && D && Array.isArray(D.progressiveRunnerSteps) && D.progressiveRunnerSteps.length) {
+    const lTabs = Array.from(lTablist.querySelectorAll('[role="tab"]'));
+    const lTitle = document.getElementById("home-l-title");
+    const lEndpoint = document.getElementById("home-l-endpoint");
+    const lTokens = document.getElementById("home-l-tokens");
+    const lMeta = document.getElementById("home-l-meta");
+    const lSummary = document.getElementById("home-l-summary");
+    const lReq = document.getElementById("home-l-req");
+    const lResp = document.getElementById("home-l-resp");
+    let currentStep = 0;
+
+    function renderRunnerStep(idx, moveFocus) {
+      const total = D.progressiveRunnerSteps.length;
+      currentStep = Math.max(0, Math.min(total - 1, Number(idx) || 0));
+      const step = D.progressiveRunnerSteps[currentStep];
+
+      lTabs.forEach((tab, i) => {
+        const selected = i === currentStep;
+        tab.setAttribute("aria-selected", selected ? "true" : "false");
+        tab.setAttribute("tabindex", selected ? "0" : "-1");
+        if (D.progressiveRunnerSteps[i]?.tabLabel) {
+          tab.textContent = D.progressiveRunnerSteps[i].tabLabel;
+        }
+      });
+
+      const activeTab = lTabs[currentStep];
+      if (activeTab) {
+        lPanel.setAttribute("aria-labelledby", activeTab.id);
+        if (moveFocus) {
+          activeTab.focus();
+          try {
+            activeTab.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
+          } catch (_) {}
+        }
+      }
+
+      if (lTitle) lTitle.textContent = step.title;
+      if (lEndpoint) lEndpoint.textContent = step.endpoint;
+      if (lTokens) lTokens.textContent = step.tokensLabel;
+      if (lMeta) {
+        const stepWord = pageLang === "vi" ? `Bước ${currentStep + 1} / ${total}` : `Step ${currentStep + 1} of ${total}`;
+        lMeta.textContent = `${stepWord} · ${step.invariants}`;
+      }
+      if (lSummary) lSummary.textContent = step.summary;
+      if (lReq) lReq.textContent = JSON.stringify(step.requestJson, null, 2);
+      if (lResp) lResp.textContent = JSON.stringify(step.responseJson, null, 2);
+
+      if (lPrev) lPrev.disabled = currentStep === 0;
+      if (lNext) lNext.disabled = currentStep === total - 1;
+    }
+
+    lTablist.addEventListener("click", (ev) => {
+      const btn = ev.target.closest('[role="tab"]');
+      if (!btn) return;
+      renderRunnerStep(Number(btn.dataset.step), false);
+    });
+
+    lTablist.addEventListener("keydown", (ev) => {
+      const cur = ev.target.closest('[role="tab"]');
+      if (!cur) return;
+      const idx = lTabs.indexOf(cur);
+      const len = lTabs.length;
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight") nextIdx = (idx + 1) % len;
+      else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + len) % len;
+      else if (ev.key === "Home") nextIdx = 0;
+      else if (ev.key === "End") nextIdx = len - 1;
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        renderRunnerStep(nextIdx, true);
+      }
+    });
+
+    lPrev?.addEventListener("click", () => renderRunnerStep(currentStep - 1, false));
+    lNext?.addEventListener("click", () => renderRunnerStep(currentStep + 1, false));
+    lReset?.addEventListener("click", () => renderRunnerStep(0, false));
+
+    renderRunnerStep(0, false);
+  }
 })();

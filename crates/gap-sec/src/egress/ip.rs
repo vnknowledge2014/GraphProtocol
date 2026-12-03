@@ -223,45 +223,61 @@ const fn v4_from_bits(bits: u32) -> Ipv4Addr {
     Ipv4Addr::new(b[0], b[1], b[2], b[3])
 }
 
-/// Extracts an embedded IPv4 address from IPv6 transition mechanisms (`SEC-075`):
+/// Extracts embedded IPv4 addresses from IPv6 transition mechanisms (`SEC-075`):
 /// - IPv4-mapped (`::ffff:0:0/96`)
+/// - IPv4-translated (`::ffff:0:0:0/96`, RFC 2765 SIIT)
 /// - IPv4-compatible (`::/96`, excluding `::` and `::1`)
 /// - NAT64 well-known & local-use (`64:ff9b::/96`, `64:ff9b:1::/48`)
 /// - 6to4 (`2002::/16`)
-/// - Teredo (`2001:0000::/32`)
-const fn extract_embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
+/// - Teredo (`2001:0000::/32`: both client IPv4 in `s[6]..=s[7]` and server IPv4 in `s[2]..=s[3]`)
+/// - ISATAP (`*::0:5efe:a.b.c.d` / `*::0200:5efe:a.b.c.d`)
+const fn extract_embedded_ipv4s(v6: Ipv6Addr) -> [Option<Ipv4Addr>; 2] {
     if let Some(mapped) = extract_ipv4_mapped(v6) {
-        return Some(mapped);
+        return [Some(mapped), None];
     }
     let s = v6.segments();
+    // IPv4-translated (`::ffff:0:a.b.c.d`, RFC 2765 SIIT)
+    if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0xffff && s[5] == 0 {
+        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+        return [Some(v4_from_bits(low32)), None];
+    }
     // IPv4-compatible (`::a.b.c.d`) excluding `::` (`0.0.0.0`) and `::1` (`0.0.0.1`)
     if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
         let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
         if low32 > 1 {
-            return Some(v4_from_bits(low32));
+            return [Some(v4_from_bits(low32)), None];
         }
     }
     // NAT64 well-known prefix `64:ff9b::/96`
     if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
         let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        return Some(v4_from_bits(low32));
+        return [Some(v4_from_bits(low32)), None];
     }
     // NAT64 local-use prefix `64:ff9b:1::/48` (IPv4 in low 32 bits)
     if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001 {
         let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        return Some(v4_from_bits(low32));
+        return [Some(v4_from_bits(low32)), None];
     }
     // 6to4 prefix `2002::/16` -> IPv4 in segments 1..=2
     if s[0] == 0x2002 {
         let bits = ((s[1] as u32) << 16) | (s[2] as u32);
-        return Some(v4_from_bits(bits));
+        return [Some(v4_from_bits(bits)), None];
     }
-    // Teredo `2001:0000::/32` -> IPv4 client address bitwise-inverted in segments 6..=7
+    // Teredo `2001:0000::/32` -> server IPv4 in segments 2..=3, client IPv4 bitwise-inverted in segments 6..=7
     if s[0] == 0x2001 && s[1] == 0x0000 {
+        let server_bits = ((s[2] as u32) << 16) | (s[3] as u32);
         let obfuscated = ((s[6] as u32) << 16) | (s[7] as u32);
-        return Some(v4_from_bits(!obfuscated));
+        return [
+            Some(v4_from_bits(!obfuscated)),
+            Some(v4_from_bits(server_bits)),
+        ];
     }
-    None
+    // ISATAP interface identifier (`*::0:5efe:a.b.c.d` / `*::0200:5efe:a.b.c.d`)
+    if (s[4] & 0xfcff) == 0 && s[5] == 0x5efe {
+        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+        return [Some(v4_from_bits(low32)), None];
+    }
+    [None, None]
 }
 
 /// Classifies whether `ip` belongs to a blocked SSRF destination range (`SEC-075`).
@@ -350,13 +366,22 @@ const fn classify_blocked_v6(v6: Ipv6Addr) -> Option<BlockedIpReason> {
         return Some(BlockedIpReason::ReservedOrDocumentation);
     }
 
-    if let Some(embedded) = extract_embedded_ipv4(v6)
-        && let Some(inner_reason) = classify_blocked_v4(embedded)
-    {
-        return match inner_reason {
-            BlockedIpReason::CloudMetadata => Some(BlockedIpReason::CloudMetadata),
-            _ => Some(BlockedIpReason::EmbeddedTunnelAddress),
-        };
+    let embedded_list = extract_embedded_ipv4s(v6);
+    let mut blocked_tunnel = false;
+    let mut idx = 0;
+    while idx < embedded_list.len() {
+        if let Some(embedded) = embedded_list[idx]
+            && let Some(inner_reason) = classify_blocked_v4(embedded)
+        {
+            if matches!(inner_reason, BlockedIpReason::CloudMetadata) {
+                return Some(BlockedIpReason::CloudMetadata);
+            }
+            blocked_tunnel = true;
+        }
+        idx += 1;
+    }
+    if blocked_tunnel {
+        return Some(BlockedIpReason::EmbeddedTunnelAddress);
     }
 
     None

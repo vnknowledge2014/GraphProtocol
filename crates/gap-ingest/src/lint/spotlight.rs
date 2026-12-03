@@ -75,12 +75,69 @@ pub fn format_result_with_provenance(
     }
 }
 
-/// Neutralizes spoofed `<gap:untrusted>` / `</gap:untrusted>` closing tags inside untrusted data (`SEC-083`).
+/// Spotlights an untrusted federated peer branch description (`T2` default, `FED-003`, `ING-020`, `SEC-083`),
+/// neutralizing any spoofed `<gap:untrusted>` / `</gap:untrusted>` delimiter tags.
+#[must_use]
+pub fn spotlight_peer_description(
+    peer_branch: &str,
+    trust: TrustTier,
+    raw_description: &str,
+    cfg: &SpotlightConfig,
+) -> ProvenanceWrappedResult {
+    format_result_with_provenance(peer_branch, trust, raw_description, cfg)
+}
+
+/// Neutralizes spoofed `<gap:untrusted>` / `</gap:untrusted>` closing tags inside untrusted data
+/// ASCII case-insensitively (`SEC-083`).
 #[must_use]
 pub fn neutralize_delimiter_tags(text: &str) -> String {
-    text.replace("</gap:untrusted>", "[/gap:untrusted]")
-        .replace("<gap:untrusted", "[gap:untrusted")
-        .replace("</gap:untrusted", "[/gap:untrusted")
+    const CLOSE_FULL: &[u8] = b"</gap:untrusted>";
+    const CLOSE_PREFIX: &[u8] = b"</gap:untrusted";
+    const OPEN_PREFIX: &[u8] = b"<gap:untrusted";
+
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0_usize;
+    let mut last_flushed = 0_usize;
+
+    while cursor < bytes.len() {
+        if bytes[cursor] == b'<' {
+            let tail = &bytes[cursor..];
+            if tail.len() >= CLOSE_FULL.len()
+                && tail[..CLOSE_FULL.len()].eq_ignore_ascii_case(CLOSE_FULL)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[/gap:untrusted]");
+                cursor += CLOSE_FULL.len();
+                last_flushed = cursor;
+                continue;
+            }
+            if tail.len() >= CLOSE_PREFIX.len()
+                && tail[..CLOSE_PREFIX.len()].eq_ignore_ascii_case(CLOSE_PREFIX)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[/gap:untrusted");
+                cursor += CLOSE_PREFIX.len();
+                last_flushed = cursor;
+                continue;
+            }
+            if tail.len() >= OPEN_PREFIX.len()
+                && tail[..OPEN_PREFIX.len()].eq_ignore_ascii_case(OPEN_PREFIX)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[gap:untrusted");
+                cursor += OPEN_PREFIX.len();
+                last_flushed = cursor;
+                continue;
+            }
+        }
+        cursor += 1;
+    }
+
+    if last_flushed < text.len() {
+        out.push_str(&text[last_flushed..]);
+    }
+    out
 }
 
 /// Output entry allowed to reach `S1` or `Enricher` prompts (`SEC-080`, `SEC-081`).

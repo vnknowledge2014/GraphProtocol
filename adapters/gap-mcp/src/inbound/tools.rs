@@ -8,12 +8,11 @@ use apollo_compiler::ast::{self, Definition, OperationType, Selection};
 use gap_core::context::RequestContext;
 use gap_core::error::{ErrorCode, GapError, Suggestion};
 use gap_core::ids::IdempotencyKey;
-use gap_core::traits::GraphqlRequest;
+use gap_core::traits::{GraphqlRequest, GraphqlResponse};
 use serde_json::{Map, Value, json};
 
-use super::result::{
-    build_data_tool_result, build_gap_error_tool_result, build_graphql_tool_result,
-};
+use super::result::{build_gap_error_tool_result, build_graphql_tool_result};
+use super::spotlight::{AliasCandidate, AliasMap};
 use super::wire::{PUBLIC_TTL_MS, RpcError, WireEra, server_info_meta};
 use super::{FacadeInner, TaskDecision, discovery};
 
@@ -338,38 +337,81 @@ fn selection_contains_submit_task<'a>(
     false
 }
 
-fn collect_root_aliases<'a>(
+fn collect_aliases<'a>(
     selections: &'a [Selection],
+    prefix: &str,
+    active_type_conds: &[String],
     fragments: &HashMap<&'a str, &'a ast::FragmentDefinition>,
     visited: &mut HashSet<&'a str>,
-    out: &mut HashMap<String, String>,
+    out: &mut AliasMap,
 ) {
     for sel in selections {
         match sel {
             Selection::Field(field) => {
-                if let Some(alias) = &field.alias {
-                    out.insert(alias.as_str().to_owned(), field.name.as_str().to_owned());
+                let response_key = field
+                    .alias
+                    .as_ref()
+                    .map_or(field.name.as_str(), |a| a.as_str());
+                let path = if prefix.is_empty() {
+                    response_key.to_owned()
+                } else {
+                    format!("{prefix}.{response_key}")
+                };
+                let cand = AliasCandidate {
+                    type_conditions: active_type_conds.to_vec(),
+                    field_name: field.name.as_str().to_owned(),
+                };
+                let entry = out.entry(path.clone()).or_default();
+                if !entry.contains(&cand) {
+                    entry.push(cand);
+                }
+                if !field.selection_set.is_empty() {
+                    collect_aliases(&field.selection_set, &path, &[], fragments, visited, out);
                 }
             }
             Selection::InlineFragment(inline) => {
-                collect_root_aliases(&inline.selection_set, fragments, visited, out);
+                let mut next_conds = active_type_conds.to_vec();
+                if let Some(cond) = &inline.type_condition {
+                    let cond_str = cond.as_str().to_owned();
+                    if !next_conds.contains(&cond_str) {
+                        next_conds.push(cond_str);
+                    }
+                }
+                collect_aliases(
+                    &inline.selection_set,
+                    prefix,
+                    &next_conds,
+                    fragments,
+                    visited,
+                    out,
+                );
             }
             Selection::FragmentSpread(spread) => {
                 let fname = spread.fragment_name.as_str();
-                if visited.insert(fname)
-                    && let Some(frag) = fragments.get(fname)
-                {
-                    collect_root_aliases(&frag.selection_set, fragments, visited, out);
+                if visited.insert(fname) {
+                    if let Some(frag) = fragments.get(fname) {
+                        let mut next_conds = active_type_conds.to_vec();
+                        let cond_str = frag.type_condition.as_str().to_owned();
+                        if !next_conds.contains(&cond_str) {
+                            next_conds.push(cond_str);
+                        }
+                        collect_aliases(
+                            &frag.selection_set,
+                            prefix,
+                            &next_conds,
+                            fragments,
+                            visited,
+                            out,
+                        );
+                    }
+                    visited.remove(fname);
                 }
             }
         }
     }
 }
 
-fn extract_selected_root_aliases(
-    doc: &ast::Document,
-    operation_name: Option<&str>,
-) -> HashMap<String, String> {
+fn extract_selected_aliases(doc: &ast::Document, operation_name: Option<&str>) -> AliasMap {
     let mut fragments: HashMap<&str, &ast::FragmentDefinition> = HashMap::new();
     let mut ops: Vec<&ast::OperationDefinition> = Vec::new();
     for def in &doc.definitions {
@@ -396,7 +438,14 @@ fn extract_selected_root_aliases(
     let mut out = HashMap::new();
     if let Some(op) = selected {
         let mut visited = HashSet::new();
-        collect_root_aliases(&op.selection_set, &fragments, &mut visited, &mut out);
+        collect_aliases(
+            &op.selection_set,
+            "",
+            &[],
+            &fragments,
+            &mut visited,
+            &mut out,
+        );
     }
     out
 }
@@ -406,6 +455,7 @@ async fn execute_gap_query(
     ctx: &RequestContext,
     era: WireEra,
     args: &Map<String, Value>,
+    meta_gap: Option<&Map<String, Value>>,
 ) -> Result<Value, RpcError> {
     check_allowed_keys(
         args,
@@ -505,9 +555,22 @@ async fn execute_gap_query(
         }
     }
 
-    let alias_map = extract_selected_root_aliases(&ast_doc, operation_name.as_deref());
+    let alias_map = extract_selected_aliases(&ast_doc, operation_name.as_deref());
     let mut extensions = Map::new();
     let mut gap_ext = Map::new();
+    if let Some(mg) = meta_gap {
+        for key in [
+            "features",
+            "requires",
+            "approval",
+            "contextId",
+            "idempotencyKey",
+        ] {
+            if let Some(val) = mg.get(key) {
+                gap_ext.insert(key.to_owned(), val.clone());
+            }
+        }
+    }
     if let Some(ms) = budget.ms {
         gap_ext.insert("deadlineMs".to_owned(), json!(ms));
     }
@@ -541,6 +604,7 @@ async fn execute_gap_mutate(
     ctx: &RequestContext,
     era: WireEra,
     args: &Map<String, Value>,
+    meta_gap: Option<&Map<String, Value>>,
 ) -> Result<Value, RpcError> {
     check_allowed_keys(
         args,
@@ -621,9 +685,22 @@ async fn execute_gap_mutate(
         exec_ctx.idempotency_key = Some(key);
     }
 
-    let alias_map = extract_selected_root_aliases(&ast_doc, None);
+    let alias_map = extract_selected_aliases(&ast_doc, None);
     let mut extensions = Map::new();
     let mut gap_ext = Map::new();
+    if let Some(mg) = meta_gap {
+        for key in [
+            "features",
+            "requires",
+            "approval",
+            "contextId",
+            "idempotencyKey",
+        ] {
+            if let Some(val) = mg.get(key) {
+                gap_ext.insert(key.to_owned(), val.clone());
+            }
+        }
+    }
     if let Some(dr) = dry_run {
         gap_ext.insert("dryRun".to_owned(), json!(dr));
     }
@@ -655,11 +732,58 @@ async fn execute_gap_mutate(
     ))
 }
 
+fn parse_task_meta_receipt_flags(
+    meta_gap: Option<&Map<String, Value>>,
+) -> Result<(bool, bool), GapError> {
+    let Some(mg) = meta_gap else {
+        return Ok((false, false));
+    };
+    let parse_str_list = |key: &'static str| -> Result<Vec<String>, GapError> {
+        let Some(val) = mg.get(key) else {
+            return Ok(Vec::new());
+        };
+        if val.is_null() {
+            return Ok(Vec::new());
+        }
+        let Some(arr) = val.as_array() else {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("`_meta.gap.{key}` must be an array of strings"),
+            ));
+        };
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            let Some(s) = item.as_str() else {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("`_meta.gap.{key}` elements must be strings"),
+                ));
+            };
+            out.push(s.to_owned());
+        }
+        Ok(out)
+    };
+    let features = parse_str_list("features")?;
+    let requires = parse_str_list("requires")?;
+    for req_feat in &requires {
+        if !matches!(req_feat.as_str(), "tokensEstimate" | "executionReceipt") {
+            return Err(GapError::new(
+                ErrorCode::UnsupportedFeature,
+                format!("required GAP extension feature `{req_feat}` is not supported"),
+            ));
+        }
+    }
+    let requires_receipt = requires.iter().any(|f| f == "executionReceipt");
+    let request_receipt = requires_receipt || features.iter().any(|f| f == "executionReceipt");
+    Ok((request_receipt, requires_receipt))
+}
+
 async fn execute_gap_task(
     inner: &FacadeInner,
     ctx: &RequestContext,
     era: WireEra,
     args: &Map<String, Value>,
+    meta_gap: Option<&Map<String, Value>>,
 ) -> Result<Value, RpcError> {
     check_allowed_keys(
         args,
@@ -677,6 +801,32 @@ async fn execute_gap_task(
     let note = optional_string(args, "note", "arguments")?;
     let input = optional_object(args, "input", "arguments")?;
 
+    let (request_receipt, requires_receipt) = match parse_task_meta_receipt_flags(meta_gap) {
+        Ok(flags) => flags,
+        Err(err) => {
+            return Ok(build_gap_error_tool_result(
+                &inner.config,
+                era,
+                &ctx.snapshot,
+                err,
+                None,
+            ));
+        }
+    };
+    if requires_receipt && !inner.tasks.receipts_available() {
+        let err = GapError::new(
+            ErrorCode::UnsupportedFeature,
+            "required GAP extension feature `executionReceipt` is unavailable",
+        );
+        return Ok(build_gap_error_tool_result(
+            &inner.config,
+            era,
+            &ctx.snapshot,
+            err,
+            None,
+        ));
+    }
+
     let decision = match decision_raw {
         None => None,
         Some("approve") => Some(TaskDecision::Approve),
@@ -688,94 +838,103 @@ async fn execute_gap_task(
         }
     };
 
-    let outcome = match action {
-        "get" => {
-            let Some(task_id) = id.filter(|s| !s.is_empty()) else {
-                return Err(RpcError::invalid_params(
-                    "missing required property at arguments.id",
-                ));
-            };
-            inner
+    let outcome: gap_core::error::GapResult<(Value, Map<String, Value>, &'static str)> =
+        match action {
+            "get" => {
+                let Some(task_id) = id.filter(|s| !s.is_empty()) else {
+                    return Err(RpcError::invalid_params(
+                        "missing required property at arguments.id",
+                    ));
+                };
+                inner
+                    .tasks
+                    .get_with_options(ctx, task_id, request_receipt)
+                    .await
+                    .map(|r| (json!({ "task": r.data }), r.extensions, "GapQuery"))
+            }
+            "list" => inner
                 .tasks
-                .get(ctx, task_id)
+                .list_with_options(ctx, input, request_receipt)
                 .await
-                .map(|v| json!({ "task": v }))
-        }
-        "list" => inner
-            .tasks
-            .list(ctx, input)
-            .await
-            .map(|v| json!({ "tasks": v })),
-        "cancel" => {
-            let Some(task_id) = id.filter(|s| !s.is_empty()) else {
+                .map(|r| (json!({ "tasks": r.data }), r.extensions, "GapQuery")),
+            "cancel" => {
+                let Some(task_id) = id.filter(|s| !s.is_empty()) else {
+                    return Err(RpcError::invalid_params(
+                        "missing required property at arguments.id",
+                    ));
+                };
+                inner
+                    .tasks
+                    .cancel_with_options(ctx, task_id, request_receipt)
+                    .await
+                    .map(|r| (json!({ "task": r.data }), r.extensions, "GapMutation"))
+            }
+            "decide" => {
+                let Some(task_id) = id.filter(|s| !s.is_empty()) else {
+                    return Err(RpcError::invalid_params(
+                        "missing required property at arguments.id",
+                    ));
+                };
+                let Some(dec) = decision else {
+                    return Err(RpcError::invalid_params(
+                        "missing required property at arguments.decision",
+                    ));
+                };
+                if !ctx.principal.scopes.contains("tasks:decide") {
+                    let err = GapError::new(
+                        ErrorCode::Forbidden,
+                        "insufficient permissions to record task decision",
+                    );
+                    return Ok(build_gap_error_tool_result(
+                        &inner.config,
+                        era,
+                        &ctx.snapshot,
+                        err,
+                        None,
+                    ));
+                }
+                inner
+                    .tasks
+                    .decide_with_options(ctx, task_id, dec, note, request_receipt)
+                    .await
+                    .map(|r| (json!({ "task": r.data }), r.extensions, "GapMutation"))
+            }
+            "submit" => {
+                let Some(submit_input) = input else {
+                    return Err(RpcError::invalid_params(
+                        "missing required property at arguments.input",
+                    ));
+                };
+                inner
+                    .tasks
+                    .submit_with_options(ctx, submit_input, request_receipt)
+                    .await
+                    .map(|r| (json!({ "task": r.data }), r.extensions, "GapMutation"))
+            }
+            _ => {
                 return Err(RpcError::invalid_params(
-                    "missing required property at arguments.id",
-                ));
-            };
-            inner
-                .tasks
-                .cancel(ctx, task_id)
-                .await
-                .map(|v| json!({ "task": v }))
-        }
-        "decide" => {
-            let Some(task_id) = id.filter(|s| !s.is_empty()) else {
-                return Err(RpcError::invalid_params(
-                    "missing required property at arguments.id",
-                ));
-            };
-            let Some(dec) = decision else {
-                return Err(RpcError::invalid_params(
-                    "missing required property at arguments.decision",
-                ));
-            };
-            if !ctx.principal.scopes.contains("tasks:decide") {
-                let err = GapError::new(
-                    ErrorCode::Forbidden,
-                    "insufficient permissions to record task decision",
-                );
-                return Ok(build_gap_error_tool_result(
-                    &inner.config,
-                    era,
-                    &ctx.snapshot,
-                    err,
-                    None,
+                    "invalid enum value at arguments.action",
                 ));
             }
-            inner
-                .tasks
-                .decide(ctx, task_id, dec, note)
-                .await
-                .map(|v| json!({ "task": v }))
-        }
-        "submit" => {
-            let Some(submit_input) = input else {
-                return Err(RpcError::invalid_params(
-                    "missing required property at arguments.input",
-                ));
-            };
-            inner
-                .tasks
-                .submit(ctx, submit_input)
-                .await
-                .map(|v| json!({ "task": v }))
-        }
-        _ => {
-            return Err(RpcError::invalid_params(
-                "invalid enum value at arguments.action",
-            ));
-        }
-    };
+        };
 
     match outcome {
-        Ok(data) => Ok(build_data_tool_result(
-            &inner.config,
-            era,
-            &ctx.snapshot,
-            data,
-            Map::new(),
-            None,
-        )),
+        Ok((data, extensions, root_ty)) => {
+            let resp = GraphqlResponse {
+                data: Some(data),
+                errors: Vec::new(),
+                extensions,
+            };
+            Ok(build_graphql_tool_result(
+                &inner.config,
+                era,
+                &ctx.snapshot,
+                Some(root_ty),
+                &HashMap::new(),
+                resp,
+                None,
+            ))
+        }
         Err(err) => Ok(build_gap_error_tool_result(
             &inner.config,
             era,
@@ -795,6 +954,15 @@ pub(crate) async fn call_tool(
 ) -> Result<Value, RpcError> {
     check_allowed_keys(params, "params", &["name", "arguments", "_meta"])?;
     let tool_name = require_string(params, "name", "params")?;
+    let meta_gap = match params.get("_meta") {
+        None => None,
+        Some(Value::Object(meta_map)) => meta_map.get("gap").and_then(Value::as_object),
+        Some(_) => {
+            return Err(RpcError::invalid_params(
+                "invalid type at params._meta: expected object",
+            ));
+        }
+    };
     let empty_args = Map::new();
     let args = match params.get("arguments") {
         None => &empty_args,
@@ -892,9 +1060,9 @@ pub(crate) async fn call_tool(
                 operations,
             ))
         }
-        TOOL_GAP_QUERY => execute_gap_query(inner, ctx, era, args).await,
-        TOOL_GAP_MUTATE => execute_gap_mutate(inner, ctx, era, args).await,
-        TOOL_GAP_TASK => execute_gap_task(inner, ctx, era, args).await,
+        TOOL_GAP_QUERY => execute_gap_query(inner, ctx, era, args, meta_gap).await,
+        TOOL_GAP_MUTATE => execute_gap_mutate(inner, ctx, era, args, meta_gap).await,
+        TOOL_GAP_TASK => execute_gap_task(inner, ctx, era, args, meta_gap).await,
         _ => Err(RpcError::invalid_params(format!(
             "unknown tool at params.name: `{tool_name}`"
         ))),

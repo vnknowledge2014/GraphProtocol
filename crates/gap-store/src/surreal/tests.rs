@@ -282,3 +282,80 @@ fn surreal_schema_quotas_and_http_wire_transport_work_cleanly() {
     assert_eq!(reply[0]["status"], "OK");
     server.join().expect("server thread");
 }
+
+// spec: SEC-075, OPS-042
+#[test]
+fn http_surreal_transport_rejects_crlf_and_control_char_header_injection() {
+    for bad_ns in [
+        "gap\r\nX-Injected-Header: pwned",
+        "gap\nAuthorization: Basic YWRtaW46YWRtaW4=",
+        "gap\rX-Evil: 1",
+        "gap\0evil",
+        "gap\x0bevil",
+        "gap\x7fevil",
+        "gap evil",
+        "",
+        "   ",
+    ] {
+        let mut cfg = SurrealConfig::remote("http://127.0.0.1:8000");
+        cfg.namespace = bad_ns.to_owned();
+        let err = HttpSurrealTransport::new(&cfg)
+            .expect_err(&format!("namespace `{bad_ns:?}` must be rejected"));
+        assert_eq!(
+            err,
+            StoreError::Invalid {
+                field: "namespace",
+                reason: if bad_ns.trim().is_empty() {
+                    "surreal header value must not be empty"
+                } else if bad_ns.bytes().any(|b| b < 0x20 || b == 0x7f)
+                    || bad_ns.chars().any(char::is_control)
+                {
+                    "surreal header value must not contain control characters or CR/LF"
+                } else {
+                    "surreal header value must not contain whitespace"
+                },
+            }
+        );
+    }
+
+    for bad_db in [
+        "context\r\nX-Smuggled-Header: evil",
+        "context\nX-Evil: 1",
+        "context\0db",
+        "context db",
+        "",
+    ] {
+        let mut cfg = SurrealConfig::remote("http://127.0.0.1:8000");
+        cfg.database = bad_db.to_owned();
+        let err = HttpSurrealTransport::new(&cfg)
+            .expect_err(&format!("database `{bad_db:?}` must be rejected"));
+        assert!(matches!(
+            err,
+            StoreError::Invalid {
+                field: "database",
+                ..
+            }
+        ));
+    }
+
+    for bad_ep in [
+        "http://127.0.0.1:8000/sql HTTP/1.1",
+        "http://127.0.0.1:8000?x=1",
+        "http://127.0.0.1:8000#frag",
+        "http://127.0.0.1:8000\\evil",
+    ] {
+        let cfg = SurrealConfig::remote(bad_ep);
+        assert!(
+            HttpSurrealTransport::new(&cfg).is_err(),
+            "endpoint `{bad_ep}` must be rejected"
+        );
+    }
+
+    let mut ok_cfg = SurrealConfig::remote("http://127.0.0.1:8000");
+    ok_cfg.namespace = "tenant_ns-1".to_owned();
+    ok_cfg.database = "tenant_db-1".to_owned();
+    let ok_transport = HttpSurrealTransport::new(&ok_cfg).expect("valid config");
+    let wire = String::from_utf8(ok_transport.format_http_request("INFO FOR DB;")).expect("utf8");
+    assert!(wire.contains("NS: tenant_ns-1\r\n"));
+    assert!(wire.contains("DB: tenant_db-1\r\n"));
+}

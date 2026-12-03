@@ -204,6 +204,9 @@ fn make_branch(slug: &str, synopsis: &str, ops: Vec<Arc<OperationDescriptor>>) -
         synopsis: synopsis.to_owned(),
         operations: ops,
         status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: false,
     }
 }
 

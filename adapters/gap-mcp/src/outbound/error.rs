@@ -40,6 +40,9 @@ pub enum McpError {
     /// Connection establishment failed.
     #[error("MCP connection failed")]
     Connect,
+    /// Outbound HTTP endpoint denied by `EgressGuard` (`SEC-075`).
+    #[error("outbound MCP endpoint denied by egress guard")]
+    EgressDenied,
     /// Any other transport failure.
     #[error("MCP transport error")]
     Transport,
@@ -55,6 +58,13 @@ pub fn sanitize_text(raw: &str, max_chars: usize) -> String {
         .filter(|ch| !ch.is_control() || *ch == ' ')
         .take(max_chars)
         .collect()
+}
+
+/// Removes control characters from `raw`, applies `redactor` before clipping, and clips to `max_chars` (`INV-15`).
+#[must_use]
+pub fn sanitize_and_redact(raw: &str, redactor: &Redactor, max_chars: usize) -> String {
+    let clean = sanitize_text(raw, usize::MAX);
+    redactor.apply(&clean).chars().take(max_chars).collect()
 }
 
 /// Replaces every occurrence of a known secret in server-provided text (`INV-15`).
@@ -99,7 +109,7 @@ impl McpError {
             )
             .with_retry(true, 100),
             Self::Rpc { code, message } => {
-                let text = redactor.apply(&sanitize_text(&message, MAX_SERVER_TEXT_CHARS));
+                let text = sanitize_and_redact(&message, redactor, MAX_SERVER_TEXT_CHARS);
                 NgcErrorInfo::new(
                     NgcErrorCode::UpstreamError,
                     format!("upstream MCP server returned error {code}: {text}"),
@@ -120,6 +130,10 @@ impl McpError {
             Self::HttpStatus(status) => NgcErrorInfo::new(
                 NgcErrorCode::UpstreamError,
                 format!("upstream MCP HTTP status {status}"),
+            ),
+            Self::EgressDenied => NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "outbound MCP endpoint denied by egress guard",
             ),
             Self::Transport => {
                 NgcErrorInfo::new(NgcErrorCode::UpstreamError, "upstream MCP transport error")
@@ -176,5 +190,76 @@ mod tests {
             McpError::FrameTooLarge.into_ngc(&r).code,
             NgcErrorCode::UpstreamError
         );
+        assert_eq!(
+            McpError::EgressDenied.into_ngc(&r).code,
+            NgcErrorCode::PermissionDenied
+        );
+    }
+
+    // spec: INV-15, CMP-010, CMP-012
+    #[test]
+    fn redacts_secret_spanning_past_max_server_text_chars_before_clipping() {
+        use crate::outbound::jsonrpc::{Incoming, decode_frame};
+        use crate::outbound::map::map_call_result;
+
+        let secret = "sk-live-supersecret-canary-9876543210";
+        let redactor = Redactor::new([secret.to_owned()]);
+
+        for offset in [185_usize, 195_usize] {
+            let prefix = "a".repeat(offset);
+            let frame = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 99,
+                "error": {
+                    "code": -32000,
+                    "message": format!("{prefix}{secret}\u{0}\u{1b}[31m")
+                }
+            });
+            let Incoming::Response {
+                outcome: Err(rpc_err),
+                ..
+            } = decode_frame(frame.to_string().as_bytes(), 4096).expect("decode_frame")
+            else {
+                panic!("expected RPC error");
+            };
+            let ngc = rpc_err.into_ngc(&redactor);
+            assert!(
+                !ngc.message().contains("sk-live") && !ngc.message().contains("sk-"),
+                "offset {offset}: RPC error leaked secret prefix: {}",
+                ngc.message()
+            );
+            assert!(!ngc.message().contains('\u{0}') && !ngc.message().contains('\u{1b}'));
+            assert!(ngc.message().chars().count() <= 300);
+            if offset == 185 {
+                assert!(
+                    ngc.message().contains("[REDACTED]"),
+                    "offset {offset}: expected [REDACTED] marker: {}",
+                    ngc.message()
+                );
+            }
+
+            let call_res = serde_json::json!({
+                "isError": true,
+                "content": [{
+                    "type": "text",
+                    "text": format!("{prefix}{secret}\n\u{1b}[31m")
+                }]
+            });
+            let tool_err = map_call_result(&call_res, &redactor).expect_err("isError");
+            assert!(
+                !tool_err.message().contains("sk-live") && !tool_err.message().contains("sk-"),
+                "offset {offset}: map_call_result leaked secret prefix: {}",
+                tool_err.message()
+            );
+            assert!(!tool_err.message().contains('\n') && !tool_err.message().contains('\u{1b}'));
+            assert!(tool_err.message().chars().count() <= 300);
+            if offset == 185 {
+                assert!(
+                    tool_err.message().contains("[REDACTED]"),
+                    "offset {offset}: expected [REDACTED] marker: {}",
+                    tool_err.message()
+                );
+            }
+        }
     }
 }

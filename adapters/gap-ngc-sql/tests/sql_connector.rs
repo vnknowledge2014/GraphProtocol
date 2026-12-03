@@ -820,3 +820,202 @@ async fn sketch_computes_salted_blake3_bottom_k_hashes_and_ratios() {
     assert_eq!(partial.sample_count, 6);
     assert!(partial.null_ratio > 0.0);
 }
+
+// spec: NGC-027
+#[tokio::test]
+async fn foreach_exceeding_max_response_bytes_sets_complete_truncated() {
+    let mut cfg = shop_config(Dialect::Sqlite);
+    cfg.max_response_bytes = 120;
+    let conn = sqlite_shop_connector(cfg);
+
+    let out = collect_stream(
+        conn.query(
+            QueryRequest {
+                operation: "customer".to_owned(),
+                foreach: vec![
+                    VariableSet {
+                        index: 0,
+                        values: Some(make_struct(vec![("id", serde_json::json!(1))])),
+                    },
+                    VariableSet {
+                        index: 1,
+                        values: Some(make_struct(vec![("id", serde_json::json!(2))])),
+                    },
+                    VariableSet {
+                        index: 2,
+                        values: Some(make_struct(vec![("id", serde_json::json!(3))])),
+                    },
+                ],
+                ..QueryRequest::default()
+            },
+            scope(),
+        )
+        .await
+        .expect("foreach stream starts"),
+    )
+    .await;
+
+    assert!(
+        out.complete.truncated,
+        "sql foreach exceeding max_response_bytes must set Complete.truncated = true"
+    );
+    let total_rows: usize = out.rows_by_index.values().map(Vec::len).sum();
+    assert!(
+        total_rows < 3,
+        "expected truncated rows < 3, got {total_rows}"
+    );
+}
+
+// spec: CMP-050, NGC-025, INV-18
+#[tokio::test]
+async fn foreach_with_small_row_cap_returns_all_keys_and_enforces_per_slot_cap() {
+    // 1. 5 keys on GetByKey with row_cap = 3 and max_batch_size = 10: all 5 keys must receive
+    // their rows without silent trailing-key truncation (`Complete.truncated == false`).
+    let mut cfg = shop_config(Dialect::Sqlite);
+    cfg.max_batch_size = 10;
+    cfg.operations[0].row_cap = 3;
+    let conn = sqlite_shop_connector(cfg);
+
+    let out = collect_stream(
+        conn.query(
+            QueryRequest {
+                operation: "customer".to_owned(),
+                foreach: (1..=5_i64)
+                    .enumerate()
+                    .map(|(idx, id)| VariableSet {
+                        index: idx as u32,
+                        values: Some(make_struct(vec![("id", serde_json::json!(id))])),
+                    })
+                    .collect(),
+                ..QueryRequest::default()
+            },
+            scope(),
+        )
+        .await
+        .expect("5-key foreach with row_cap=3 starts"),
+    )
+    .await;
+
+    assert!(
+        out.errors_by_index.is_empty(),
+        "unexpected per-index errors: {:?}",
+        out.errors_by_index
+    );
+    assert!(!out.complete.truncated);
+    assert_eq!(out.complete.upstream_calls, 1);
+    assert_eq!(out.complete.rows_total, 5);
+    for idx in 0..5_u32 {
+        assert_eq!(
+            out.rows_by_index.get(&idx).map(Vec::len),
+            Some(1),
+            "key at foreach_index {idx} was silently dropped"
+        );
+    }
+
+    // 2. Multi-row-per-key table: per-slot row_cap = 3 truncates key 1 (4 rows -> 3 rows) while
+    // still delivering key 2 (2 rows) and flagging Complete.truncated = true.
+    let mem = rusqlite::Connection::open_in_memory().expect("open in-memory sqlite");
+    mem.execute_batch(
+        "CREATE TABLE order_items (grp INTEGER NOT NULL, seq INTEGER NOT NULL);
+         INSERT INTO order_items (grp, seq) VALUES
+           (1, 10), (1, 11), (1, 12), (1, 13),
+           (2, 20), (2, 21),
+           (3, 30), (3, 31), (3, 32), (3, 33), (3, 34), (3, 35), (3, 36), (3, 37);",
+    )
+    .expect("seed order_items");
+    let multi_cfg = SqlConfig {
+        connector_id: "multi-sql".to_owned(),
+        dialect: Dialect::Sqlite,
+        max_in_flight: 4,
+        max_batch_size: 10,
+        max_page_size: 50,
+        max_response_bytes: 4 * 1024 * 1024,
+        operations: vec![OperationConfig {
+            name: "items_by_grp".to_owned(),
+            kind: OperationKind::GetByKey,
+            table: "order_items".to_owned(),
+            columns: vec![
+                ColumnDef {
+                    name: "grp".to_owned(),
+                    sql_type: SqlType::Integer,
+                    nullable: false,
+                },
+                ColumnDef {
+                    name: "seq".to_owned(),
+                    sql_type: SqlType::Integer,
+                    nullable: false,
+                },
+            ],
+            key_columns: vec!["grp".to_owned()],
+            row_cap: 3,
+            statement_timeout_ms: 5_000,
+            simulated_latency_ms: 0,
+        }],
+        ..SqlConfig::default()
+    };
+    let multi_conn = SqlConnector::new(
+        multi_cfg,
+        SqliteDriver::from_connection(mem).expect("ro driver"),
+    )
+    .expect("multi connector");
+
+    // 2a. Total rows = 4 + 2 = 6 <= 2 * 3 -> key 1 capped at 3, key 2 keeps 2, truncated = true.
+    let multi_out = collect_stream(
+        multi_conn
+            .query(
+                QueryRequest {
+                    operation: "items_by_grp".to_owned(),
+                    foreach: vec![
+                        VariableSet {
+                            index: 0,
+                            values: Some(make_struct(vec![("grp", serde_json::json!(1))])),
+                        },
+                        VariableSet {
+                            index: 1,
+                            values: Some(make_struct(vec![("grp", serde_json::json!(2))])),
+                        },
+                    ],
+                    ..QueryRequest::default()
+                },
+                scope(),
+            )
+            .await
+            .expect("multi-row foreach starts"),
+    )
+    .await;
+    assert_eq!(multi_out.rows_by_index[&0].len(), 3);
+    assert_eq!(multi_out.rows_by_index[&1].len(), 2);
+    assert!(multi_out.errors_by_index.is_empty());
+    assert!(multi_out.complete.truncated);
+
+    // 2b. Total rows for (3, 2) = 8 + 2 = 10 > 2 * 3 -> driver stops at fetch_cap (7); key 2 only
+    // received 0..2 < 3 rows, so it MUST return an explicit error instead of silent empty `[]`.
+    let skewed_out = collect_stream(
+        multi_conn
+            .query(
+                QueryRequest {
+                    operation: "items_by_grp".to_owned(),
+                    foreach: vec![
+                        VariableSet {
+                            index: 0,
+                            values: Some(make_struct(vec![("grp", serde_json::json!(3))])),
+                        },
+                        VariableSet {
+                            index: 1,
+                            values: Some(make_struct(vec![("grp", serde_json::json!(2))])),
+                        },
+                    ],
+                    ..QueryRequest::default()
+                },
+                scope(),
+            )
+            .await
+            .expect("skewed foreach starts"),
+    )
+    .await;
+    assert!(skewed_out.complete.truncated);
+    assert_eq!(
+        skewed_out.errors_by_index.get(&1).copied(),
+        Some(ProtoErrorCode::ResourceExhausted as i32)
+    );
+}

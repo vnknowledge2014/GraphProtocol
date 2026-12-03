@@ -44,6 +44,7 @@ from site_src.pages_vi_part2 import build_vi_part2  # noqa: E402
 from site_src.render import esc, inline_code  # noqa: E402
 
 INTERACTIVE_SLUGS = {
+    "home",
     "architecture",
     "playground",
     "cli-and-ops",
@@ -51,6 +52,24 @@ INTERACTIVE_SLUGS = {
 }
 
 EXPECTED_PAGE_IDS = {
+    "home": {
+        "home-tok-n",
+        "home-tok-n-val",
+        "home-tok-suite",
+        "home-tok-cached",
+        "home-tok-output",
+        "home-tok-chart",
+        "home-dataflow-svg",
+        "home-dataflow-toggle",
+        "home-l-runner",
+        "home-l-tablist",
+        "home-l-prev",
+        "home-l-next",
+        "home-l-reset",
+        "home-l-req",
+        "home-l-resp",
+        "home-l-meta",
+    },
     "learn-graphql-and-gap": {"query-builder-widget", "qb-graphql-code", "qb-json-code"},
     "academy-hub": {"academy-hub-progress", "academy-total-count", "academy-total-fill"},
     "architecture": {"planes-grid", "arch-inspector"},

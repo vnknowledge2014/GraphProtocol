@@ -13,7 +13,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::{BranchUid, OperationId, TenantId, TenantScope};
-use gap_core::traits::{ElementKind, ElementSearch, SearchHit};
+use gap_core::traits::{ElementKind, ElementSearch, ElementVisibilityPredicate, SearchHit};
 
 /// Default threshold above which dense search switches from flat SIMD scan to HNSW (`RTE-001`, `RTE-006`).
 pub const DEFAULT_HNSW_THRESHOLD: usize = 20_000;
@@ -1433,6 +1433,32 @@ impl ElementSearch for HybridElementIndex {
             &self.default_visibility,
             limit,
         )
+    }
+
+    fn search_visible(
+        &self,
+        tenant: &TenantScope,
+        query: &str,
+        query_embedding: Option<&[f32]>,
+        limit: usize,
+        is_visible: &ElementVisibilityPredicate<'_>,
+    ) -> GapResult<Vec<SearchHit>> {
+        let mut bitset = VisibilityBitset::new_all_hidden(self.docs.len());
+        for (doc_pos, doc) in self.docs.iter().enumerate() {
+            if !self.default_visibility.is_visible(doc_pos) {
+                continue;
+            }
+            let root_type = doc.path.split_once('.').map_or("Query", |(root, _)| root);
+            if is_visible(
+                doc.branch_uid,
+                doc.operation_id.as_ref(),
+                root_type,
+                &doc.name,
+            ) {
+                bitset.set(doc_pos, true);
+            }
+        }
+        self.search_with_visibility(tenant, query, query_embedding, &bitset, limit)
     }
 }
 

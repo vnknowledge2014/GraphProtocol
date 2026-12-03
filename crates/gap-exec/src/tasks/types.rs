@@ -2,6 +2,7 @@
 
 use gap_core::clock::Timestamp;
 use gap_core::ids::TaskId;
+use gap_ql::{BindingMode, MissingBindingPolicy};
 use gap_store::tasks::{StoredArtifact, TaskEventRecord, TaskRecord, TaskStatus};
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +21,32 @@ pub enum TaskStrategy {
     Dag,
 }
 
-/// Kind of work performed by a task step (`RUN-082`).
+const fn default_binding_mode() -> BindingMode {
+    BindingMode::Value
+}
+
+const fn default_missing_policy() -> MissingBindingPolicy {
+    MissingBindingPolicy::Skip
+}
+
+/// Declarative inter-step binding inside a [`TaskStepSpec`] (`FLOW-001`, `FLOW-003`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskBindingSpec {
+    /// Upstream step identifier (must be an ancestor in `depends_on` / sequential order).
+    pub from_step: String,
+    /// Restricted safe RFC 6901 JSON-Pointer path (`^(/([A-Za-z0-9_.-]+|\[\*\]))+$`).
+    pub path: String,
+    /// Target GraphQL variable name (without `$`).
+    pub to_var: String,
+    /// Binding mode (`VALUE` vs `FOREACH_ITEM`).
+    #[serde(default = "default_binding_mode")]
+    pub mode: BindingMode,
+    /// Policy when the extracted value is missing or `null`.
+    #[serde(default = "default_missing_policy")]
+    pub on_missing: MissingBindingPolicy,
+}
+
+/// Kind of work performed by a task step (`RUN-082`, `FLOW-001`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TaskStepKind {
@@ -28,6 +54,22 @@ pub enum TaskStepKind {
     Gapql {
         /// GAP-QL query or mutation document.
         document: String,
+        /// Optional JSON variable bindings.
+        #[serde(default)]
+        variables: serde_json::Value,
+    },
+    /// Executes a named root/persisted operation (`TaskStepInput.operation`, `FLOW-001`).
+    Operation {
+        /// Operation name or `<branch>.<op>`.
+        operation: String,
+        /// Optional JSON variable bindings.
+        #[serde(default)]
+        variables: serde_json::Value,
+    },
+    /// Executes a registered 64-hex SHA-256 persisted operation (`TaskStepInput.persistedOperationId`, `FLOW-001`).
+    PersistedOperationId {
+        /// 64-character lowercase hex persisted operation ID.
+        persisted_operation_id: String,
         /// Optional JSON variable bindings.
         #[serde(default)]
         variables: serde_json::Value,
@@ -47,7 +89,7 @@ pub enum TaskStepKind {
     },
 }
 
-/// Declarative definition of one step inside a [`SubmitTaskInput`] (`RUN-081`, `RUN-082`).
+/// Declarative definition of one step inside a [`SubmitTaskInput`] (`RUN-081`, `RUN-082`, `FLOW-001`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskStepSpec {
     /// Unique step identifier within the task.
@@ -55,8 +97,14 @@ pub struct TaskStepSpec {
     /// Upstream step identifiers that must reach `COMPLETED` before this step runs.
     #[serde(default)]
     pub depends_on: Vec<String>,
-    /// Execution payload (`Gapql` or `Delegate`).
+    /// Execution payload (`Gapql`, `Operation`, `PersistedOperationId`, or `Delegate`).
     pub kind: TaskStepKind,
+    /// Declarative inter-step data bindings (`FLOW-001`, `FLOW-003`).
+    #[serde(default)]
+    pub bindings: Vec<TaskBindingSpec>,
+    /// Optional `@compensate` operation for `SubmitTaskInput.saga = true` (`FLOW-011`).
+    #[serde(default)]
+    pub compensate_operation: Option<String>,
     /// Whether this step is checkpointed / idempotent and safe to resume after a worker crash (`RUN-081`).
     #[serde(default)]
     pub resumable: bool,
@@ -83,6 +131,52 @@ impl TaskStepSpec {
                 document: document.into(),
                 variables,
             },
+            bindings: Vec::new(),
+            compensate_operation: None,
+            resumable: false,
+            idempotency_key: None,
+            connector_replay_safe: false,
+        }
+    }
+
+    /// Constructs a named operation step (`FLOW-001`).
+    #[must_use]
+    pub fn operation(
+        id: impl Into<String>,
+        operation: impl Into<String>,
+        variables: serde_json::Value,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            depends_on: Vec::new(),
+            kind: TaskStepKind::Operation {
+                operation: operation.into(),
+                variables,
+            },
+            bindings: Vec::new(),
+            compensate_operation: None,
+            resumable: false,
+            idempotency_key: None,
+            connector_replay_safe: false,
+        }
+    }
+
+    /// Constructs a persisted operation ID step (`FLOW-001`).
+    #[must_use]
+    pub fn persisted_operation(
+        id: impl Into<String>,
+        persisted_operation_id: impl Into<String>,
+        variables: serde_json::Value,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            depends_on: Vec::new(),
+            kind: TaskStepKind::PersistedOperationId {
+                persisted_operation_id: persisted_operation_id.into(),
+                variables,
+            },
+            bindings: Vec::new(),
+            compensate_operation: None,
             resumable: false,
             idempotency_key: None,
             connector_replay_safe: false,
@@ -106,6 +200,8 @@ impl TaskStepSpec {
                 message,
                 expect_artifacts: Vec::new(),
             },
+            bindings: Vec::new(),
+            compensate_operation: None,
             resumable: false,
             idempotency_key: None,
             connector_replay_safe: false,
@@ -116,6 +212,20 @@ impl TaskStepSpec {
     #[must_use]
     pub fn with_depends_on(mut self, deps: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.depends_on.extend(deps.into_iter().map(Into::into));
+        self
+    }
+
+    /// Attaches declarative data bindings (`FLOW-001`, `FLOW-003`).
+    #[must_use]
+    pub fn with_bindings(mut self, bindings: Vec<TaskBindingSpec>) -> Self {
+        self.bindings = bindings;
+        self
+    }
+
+    /// Sets `@compensate` operation name for saga rollback (`FLOW-011`).
+    #[must_use]
+    pub fn with_compensate(mut self, compensate_operation: impl Into<String>) -> Self {
+        self.compensate_operation = Some(compensate_operation.into());
         self
     }
 
@@ -141,7 +251,7 @@ impl TaskStepSpec {
     }
 }
 
-/// Input accepted by `Mutation.gap.submitTask` (`RUN-082`, `RUN-083`).
+/// Input accepted by `Mutation.gap.submitTask` (`RUN-082`, `RUN-083`, `FLOW-001`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubmitTaskInput {
     /// Optional conversation/thread identifier propagated across peer hops (`CMP-023`).
@@ -161,6 +271,9 @@ pub struct SubmitTaskInput {
     /// Optional client idempotency key for task submission / mutation replay (`RUN-072`).
     #[serde(default)]
     pub idempotency_key: Option<String>,
+    /// Enable opt-in reverse `@compensate` saga rollback on step failure (`FLOW-011`).
+    #[serde(default)]
+    pub saga: bool,
 }
 
 /// Structured error attached to a task or step (`spec/02-gap-ql.md`, `RUN-081`).
@@ -250,6 +363,56 @@ pub struct PendingApprovalView {
     pub expires_at: Timestamp,
 }
 
+/// Persisted branch/operation binding recorded during task step execution (`FLOW-006`, `REC-009`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskStepBranchBindingRecord {
+    /// Generation-stable branch UUIDv7.
+    pub branch_uid: String,
+    /// Human-readable branch slug.
+    pub branch_id: String,
+    /// Trust tier label (`T0`, `T1`, `T2`).
+    pub trust_tier: String,
+    /// 64-char lowercase hex BLAKE3 digest of branch spec.
+    pub spec_hash: String,
+    /// 64-char lowercase hex BLAKE3 digest of pinned description (`INV-08`).
+    pub pinned_desc_hash: String,
+    /// Qualified operation identifier `<branch>.<op>`.
+    pub operation_id: String,
+    /// 64-char lowercase hex BLAKE3 digest of operation description.
+    pub operation_desc_hash: String,
+}
+
+/// Persisted taint summary recorded during task step execution (`FLOW-008`, `REC-009`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TaskStepTaintRecord {
+    /// Whether any untrusted branch input entered dataflow.
+    #[serde(default)]
+    pub untrusted_input: bool,
+    /// Whether sensitive data was accessed.
+    #[serde(default)]
+    pub sensitive_access: bool,
+    /// Whether a side-effecting mutation executed.
+    #[serde(default)]
+    pub side_effect: bool,
+}
+
+/// Persisted authoritative runtime execution record for a single task step (`FLOW-003`, `FLOW-006`, `REC-009`, `INV-15`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TaskStepRuntimeRecord {
+    /// Executed branch/operation bindings for provenance and VC receipts.
+    #[serde(default)]
+    pub bindings: Vec<TaskStepBranchBindingRecord>,
+    /// Runtime Rule-of-Two taint flags observed for this step.
+    #[serde(default)]
+    pub taint: TaskStepTaintRecord,
+    /// Per-leaf `(TrustTier, classification)` risk metadata executed by this step.
+    #[serde(default)]
+    pub risk_metadata: Vec<(gap_core::snapshot::TrustTier, String)>,
+    /// Whether this step executed a mutation operation.
+    #[serde(default)]
+    pub has_mutation_op: bool,
+}
+
 /// Runtime snapshot of a single step within a [`TaskStatePayload`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskStepSnapshot {
@@ -266,6 +429,26 @@ pub struct TaskStepSnapshot {
     /// Downstream branch remote task ID when `Delegate` (`RUN-082`, `RUN-084`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_task_id: Option<String>,
+    /// `true` when this step was skipped via `onMissing: SKIP` (`FLOW-003`, `FLOW-006`, `REC-009`).
+    #[serde(default)]
+    pub skipped_on_missing: bool,
+    /// Authoritative runtime execution record persisted across SQLite reloads (`FLOW-006`, `REC-009`, `INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_record: Option<TaskStepRuntimeRecord>,
+}
+
+/// Verified approval proof summary persisted on [`TaskStatePayload`] after `decideApproval`
+/// (`REC-003`, `REC-006`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskApprovalRecord {
+    /// Approval request identifier.
+    pub approval_id: String,
+    /// Approving principal identifier.
+    pub decided_by: String,
+    /// RFC 3339 approval decision timestamp.
+    pub decided_at: String,
+    /// Base64 Ed25519 signature over the `ApprovalProof`.
+    pub signature: String,
 }
 
 /// Durable JSON state persisted in [`TaskRecord::payload_json`] (`RUN-080`, `RUN-081`).
@@ -279,8 +462,17 @@ pub struct TaskStatePayload {
     pub goal: Option<String>,
     /// Execution strategy.
     pub strategy: TaskStrategy,
+    /// Whether reverse `@compensate` saga rollback is enabled (`FLOW-011`).
+    #[serde(default)]
+    pub saga: bool,
     /// Submitting principal identifier (`RUN-082`).
     pub principal_id: String,
+    /// Full authenticated submitting principal preserved across `INPUT_REQUIRED` pause/resume (`RUN-082`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub principal: Option<gap_core::context::Principal>,
+    /// Client/request base idempotency key preserved across pause/resume (`RUN-072`, `RUN-071`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
     /// Current peer hop count (`RUN-083`, `INV-20`).
     pub hop_count: u8,
     /// Peer trace path (`RUN-083`, `INV-20`).
@@ -290,12 +482,24 @@ pub struct TaskStatePayload {
     pub spec_steps: Vec<TaskStepSpec>,
     /// Per-step runtime snapshots.
     pub steps: Vec<TaskStepSnapshot>,
+    /// Completed step indices recorded in actual execution completion order (`FLOW-011`).
+    #[serde(default)]
+    pub completed_step_order: Vec<usize>,
     /// Collected task artifacts.
     #[serde(default)]
     pub artifacts: Vec<TaskArtifactView>,
     /// Pending approval descriptor if `INPUT_REQUIRED`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_approval: Option<PendingApprovalView>,
+    /// Step identifier awaiting approval when paused in `INPUT_REQUIRED` (`RUN-071`, `RUN-082`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_approval_step_id: Option<String>,
+    /// Detailed pending approval binding (`args_hash`, `idempotency_key`, `four_eyes`) for `ApprovalGate::decide_approval`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_approval_detail: Option<crate::mutate::PendingApproval>,
+    /// Verified approval record preserved after `decideApproval` (`REC-003`, `REC-006`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_record: Option<TaskApprovalRecord>,
     /// Task creation timestamp.
     pub created_at: Timestamp,
     /// Task deadline instant (`RUN-083`).
@@ -341,6 +545,72 @@ pub struct TaskView {
     pub error: Option<TaskErrorView>,
 }
 
+impl TaskStatePayload {
+    /// Deserializes [`TaskRecord::payload_json`], upgrading [`crate::mutate::PendingApproval`]
+    /// payloads produced by `ApprovalGate` into a [`TaskStatePayload`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`serde_json::Error`] if [`TaskRecord::payload_json`] is neither a
+    /// [`TaskStatePayload`] nor a [`crate::mutate::PendingApproval`].
+    pub fn from_record(record: &TaskRecord) -> Result<Self, serde_json::Error> {
+        match serde_json::from_str::<Self>(&record.payload_json) {
+            Ok(payload) => Ok(payload),
+            Err(primary_err) => {
+                let Ok(pending) =
+                    serde_json::from_str::<crate::mutate::PendingApproval>(&record.payload_json)
+                else {
+                    return Err(primary_err);
+                };
+                let pending_approval =
+                    (record.status == TaskStatus::InputRequired).then(|| PendingApprovalView {
+                        id: pending.approval_id.to_string(),
+                        action: pending.operation.clone(),
+                        summary: pending.summary.clone(),
+                        side_effect: format!("{:?}", pending.side_effect).to_ascii_uppercase(),
+                        expires_at: pending.expires_at,
+                    });
+                let rejected_err = (record.status == TaskStatus::Rejected)
+                    .then(|| {
+                        pending
+                            .rejected_reason
+                            .as_ref()
+                            .map(|reason| TaskErrorView {
+                                code: "GAP_FORBIDDEN".to_owned(),
+                                message: reason.clone(),
+                                retryable: false,
+                                reason: Some("approval_rejected".to_owned()),
+                            })
+                    })
+                    .flatten();
+                Ok(Self {
+                    context_id: None,
+                    goal: None,
+                    strategy: TaskStrategy::Dag,
+                    saga: false,
+                    principal_id: pending.requester_id,
+                    principal: None,
+                    idempotency_key: None,
+                    hop_count: 0,
+                    trace_path: Vec::new(),
+                    spec_steps: Vec::new(),
+                    steps: Vec::new(),
+                    completed_step_order: Vec::new(),
+                    artifacts: Vec::new(),
+                    pending_approval,
+                    pending_approval_step_id: None,
+                    pending_approval_detail: None,
+                    approval_record: None,
+                    created_at: pending.created_at,
+                    deadline_at: None,
+                    error: rejected_err,
+                    last_seq: 0,
+                })
+            }
+        }
+    }
+}
+
 impl TaskView {
     /// Materializes a [`TaskView`] from a persisted [`TaskRecord`] and optional highest `seq`.
     ///
@@ -348,7 +618,7 @@ impl TaskView {
     ///
     /// Returns a [`serde_json::Error`] if [`TaskRecord::payload_json`] is corrupted.
     pub fn from_record(record: &TaskRecord) -> Result<Self, serde_json::Error> {
-        let payload: TaskStatePayload = serde_json::from_str(&record.payload_json)?;
+        let payload = TaskStatePayload::from_record(record)?;
         let error = match (&payload.error, record.status) {
             (Some(err), _) => Some(err.clone()),
             (None, TaskStatus::Rejected) => Some(TaskErrorView {

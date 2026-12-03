@@ -124,6 +124,7 @@ struct ParsedGqlField {
     ty: TypeRef,
     description: String,
     deprecated: bool,
+    directives: Vec<ParsedDirective>,
 }
 
 #[derive(Debug, Clone)]
@@ -403,12 +404,16 @@ fn tokenize_graphql(
     Ok(tokens)
 }
 
+fn is_graphql_blank_line(line: &str) -> bool {
+    line.bytes().all(|b| b == b' ' || b == b'\t')
+}
+
 fn dedent_block_string(raw: &str) -> String {
     let lines: Vec<&str> = raw.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     let min_indent = lines
         .iter()
         .skip(1)
-        .filter(|l| !l.trim().is_empty())
+        .filter(|l| !is_graphql_blank_line(l))
         .map(|l| l.bytes().take_while(|b| *b == b' ' || *b == b'\t').count())
         .min()
         .unwrap_or(0);
@@ -418,17 +423,21 @@ fn dedent_block_string(raw: &str) -> String {
         .map(|(i, l)| {
             if i == 0 {
                 l.to_string()
-            } else if l.len() >= min_indent {
-                l[min_indent..].to_string()
             } else {
-                String::new()
+                // Only strip ASCII space/tab bytes so slices always land on UTF-8 char boundaries.
+                let strip = l
+                    .bytes()
+                    .take(min_indent)
+                    .take_while(|b| *b == b' ' || *b == b'\t')
+                    .count();
+                l[strip..].to_string()
             }
         })
         .collect();
-    while formatted.first().is_some_and(|l| l.trim().is_empty()) {
+    while formatted.first().is_some_and(|l| is_graphql_blank_line(l)) {
         formatted.remove(0);
     }
-    while formatted.last().is_some_and(|l| l.trim().is_empty()) {
+    while formatted.last().is_some_and(|l| is_graphql_blank_line(l)) {
         formatted.pop();
     }
     formatted.join("\n")
@@ -812,6 +821,7 @@ impl<'a> GqlParser<'a> {
                         ty,
                         description: f_desc,
                         deprecated,
+                        directives: f_dirs,
                     });
                 }
                 self.pos += 1;
@@ -883,6 +893,7 @@ impl<'a> GqlParser<'a> {
                         ty,
                         description: f_desc,
                         deprecated,
+                        directives: f_dirs,
                     });
                 }
                 self.pos += 1;
@@ -1236,6 +1247,7 @@ fn parse_introspection_json(
                     ty,
                     description: f_desc,
                     deprecated,
+                    directives: Vec::new(),
                 });
             }
         }
@@ -1643,6 +1655,168 @@ fn detect_gql_name_joins(
     joins
 }
 
+/// Extracted `@join` directive from GraphQL branch SDL (`FED-006`, `GQL-030`, `INV-06`).
+///
+/// Regardless of any authored `status:` in the SDL, [`Self::forced_status`] is always
+/// `"PROPOSED"` until `G4` Sketch verification + explicit two-person `admin:ingest` approval
+/// completes (`GQL-030`, `INV-06`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedSdlJoin {
+    /// GraphQL type hosting the synthesized join field.
+    pub source_type: String,
+    /// Field name on `source_type` carrying `@join`.
+    pub field_name: String,
+    /// Target operation (or `<branch>.<op>`) referenced by `@join(to: ...)`.
+    pub target_op: String,
+    /// Key mappings `(lhs_field, rhs_argument)` extracted from `on: [{ from, to }]`.
+    pub keys: Vec<(String, String)>,
+    /// Declared join cardinality (`OneToOne`, `OneToMany`, `ManyToOne`).
+    pub cardinality: JoinCardinality,
+    /// Optional raw `status` authored in SDL (untrusted; ignored per `GQL-030`).
+    pub declared_status: Option<String>,
+    /// Authoritative initial status (`"PROPOSED"` per `INV-06` and `GQL-030`).
+    pub forced_status: &'static str,
+    /// Provenance evidence class (`ExplicitSchema`).
+    pub evidence: JoinEvidence,
+}
+
+fn parse_join_cardinality(raw: Option<&str>) -> Result<JoinCardinality, ExtractError> {
+    match raw.map(str::to_ascii_uppercase).as_deref() {
+        None | Some("ONE_TO_MANY") => Ok(JoinCardinality::OneToMany),
+        Some("ONE_TO_ONE") => Ok(JoinCardinality::OneToOne),
+        Some("MANY_TO_ONE") => Ok(JoinCardinality::ManyToOne),
+        Some("MANY_TO_MANY") => Err(ExtractError::Unsupported {
+            reason: "MANY_TO_MANY @join cardinality is unsupported without a bridge type"
+                .to_owned(),
+        }),
+        Some(other) => Err(ExtractError::Malformed {
+            reason: format!("unknown @join cardinality `{other}`"),
+        }),
+    }
+}
+
+fn extract_on_key_pairs(val: &CisgValue) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    match val {
+        CisgValue::Array(items) => {
+            for item in items {
+                if let CisgValue::Object(obj) = item
+                    && let (Some(CisgValue::String(from)), Some(CisgValue::String(to))) =
+                        (obj.get("from"), obj.get("to"))
+                {
+                    pairs.push((from.clone(), to.clone()));
+                }
+            }
+        }
+        CisgValue::Object(obj) => {
+            if let (Some(CisgValue::String(from)), Some(CisgValue::String(to))) =
+                (obj.get("from"), obj.get("to"))
+            {
+                pairs.push((from.clone(), to.clone()));
+            }
+        }
+        _ => {}
+    }
+    pairs
+}
+
+/// Parses `schema_sdl` and extracts every field-level `@join(...)` directive, forcing initial
+/// status to `PROPOSED` (`FED-006`, `GQL-030`, `INV-06`).
+///
+/// # Errors
+///
+/// Returns [`ExtractError`] if `schema_sdl` exceeds `limits` or is malformed GraphQL SDL.
+pub fn extract_sdl_join_directives(
+    schema_sdl: &str,
+    limits: &ExtractLimits,
+) -> Result<Vec<ExtractedSdlJoin>, ExtractError> {
+    if schema_sdl.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    if schema_sdl.len() > limits.max_bytes {
+        return Err(ExtractError::TooLarge {
+            bytes: schema_sdl.len(),
+            limit: limits.max_bytes,
+        });
+    }
+    let started = Instant::now();
+    let schema = parse_graphql_sdl(schema_sdl, limits, started)?;
+
+    let mut out = Vec::new();
+    for (type_name, ty) in &schema.types {
+        if type_name == &schema.query_type
+            || type_name == &schema.mutation_type
+            || type_name == &schema.subscription_type
+        {
+            continue;
+        }
+        for field in &ty.fields {
+            for dir in &field.directives {
+                if dir.name != "join" {
+                    continue;
+                }
+                let target_op = match dir.args.get("to") {
+                    Some(CisgValue::String(s)) => s.clone(),
+                    _ => match dir.args.get("targetField") {
+                        Some(CisgValue::String(tf)) => {
+                            tf.split('.').next().unwrap_or(tf.as_str()).to_owned()
+                        }
+                        _ => String::new(),
+                    },
+                };
+                if target_op.trim().is_empty() {
+                    continue;
+                }
+
+                let mut keys = dir
+                    .args
+                    .get("on")
+                    .map(extract_on_key_pairs)
+                    .unwrap_or_default();
+                if keys.is_empty()
+                    && let (
+                        Some(CisgValue::String(from_field)),
+                        Some(CisgValue::String(target_field)),
+                    ) = (dir.args.get("fromField"), dir.args.get("targetField"))
+                {
+                    let rhs_arg = target_field.split('.').nth(1).unwrap_or(target_field);
+                    keys.push((from_field.clone(), rhs_arg.to_owned()));
+                }
+                if keys.is_empty() {
+                    continue;
+                }
+
+                let cardinality_raw = match dir.args.get("cardinality") {
+                    None => None,
+                    Some(CisgValue::String(s)) => Some(s.as_str()),
+                    Some(_) => {
+                        return Err(ExtractError::Malformed {
+                            reason: "@join cardinality must be an enum identifier".to_owned(),
+                        });
+                    }
+                };
+                let cardinality = parse_join_cardinality(cardinality_raw)?;
+                let declared_status = match dir.args.get("status") {
+                    Some(CisgValue::String(s)) => Some(s.clone()),
+                    _ => None,
+                };
+
+                out.push(ExtractedSdlJoin {
+                    source_type: type_name.clone(),
+                    field_name: field.name.clone(),
+                    target_op,
+                    keys,
+                    cardinality,
+                    declared_status,
+                    forced_status: "PROPOSED",
+                    evidence: JoinEvidence::Declared,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -1927,5 +2101,62 @@ type RootSub {
             ),
             Err(ExtractError::Malformed { .. })
         ));
+    }
+
+    // spec: ING-012
+    #[test]
+    fn extractor_graphql_block_string_unicode_whitespace_never_panics() {
+        // Exact 47-byte crash payload discovered by libFuzzer `fuzz_extract_graphql` (`crash-11be37acf026fbc54b5547cd0e32c96c3d04a965`).
+        let block_crash: &[u8] = b"\"\"\"\n\n\n\n\n\n\n\n\xc2\x85\x0c\xc2\x85\xc2\x85\xc2\x85\x0c\x0c\x0c\x0c\xc2\x85\xc2\x85\xc2\x85\xc2\x85\n at\"\"\"@\0\0\0\0\0\0\0";
+        assert!(matches!(
+            GraphqlExtractor.extract(
+                &test_handle("file://block_fuzz_crash.graphql", block_crash),
+                &ExtractLimits::default(),
+            ),
+            Err(ExtractError::Malformed { .. })
+        ));
+
+        let unicode_ws_sdl = concat!(
+            "\"\"\"\n",
+            "\u{0085}\u{000C}\u{00A0}\n",
+            "  Indented line\n",
+            "\"\"\"\n",
+            "type Query { a: Int }"
+        )
+        .as_bytes();
+        let unicode_cisg = GraphqlExtractor
+            .extract(
+                &test_handle("file://unicode_ws_block.graphql", unicode_ws_sdl),
+                &ExtractLimits::default(),
+            )
+            .expect("Unicode whitespace in block string must not panic");
+        assert!(
+            unicode_cisg
+                .docs
+                .iter()
+                .any(|d| d.content.text.contains("Indented line"))
+        );
+
+        let ascii_dedent_sdl = concat!(
+            "\"\"\"\n",
+            "    \n",
+            "    Alpha\n",
+            "      Beta\n",
+            "\"\"\"\n",
+            "type Query { b: Int }"
+        )
+        .as_bytes();
+        let dedent_cisg = GraphqlExtractor
+            .extract(
+                &test_handle("file://ascii_dedent_block.graphql", ascii_dedent_sdl),
+                &ExtractLimits::default(),
+            )
+            .expect("ASCII indented block string should dedent cleanly");
+        assert!(
+            dedent_cisg
+                .docs
+                .iter()
+                .any(|d| d.content.text == "Alpha\n  Beta")
+        );
     }
 }

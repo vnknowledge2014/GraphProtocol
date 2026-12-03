@@ -1,23 +1,26 @@
 //! GraphQL-over-HTTP `Accept` negotiation, `GET`/`POST` envelope parsing, `gap-ql` validation,
 //! and `spec/02-gap-ql.md` §10 status/error mapping (`GQL-003`, `GQL-050`, `GQL-051`, `ADR-023`).
 
+use apollo_compiler::schema::ExtendedType;
 use axum::http::{HeaderMap, StatusCode};
 use bytes::Bytes;
+use gap_core::context::Principal;
 use gap_core::error::{ErrorCode, GapError};
 use gap_core::snapshot::Snapshot;
 use gap_exec::ExecResponse;
 use gap_ql::{
     AllowAllVisibility, DocumentMetrics, ExecutableDirectives, PersistedOperationId,
-    PersistedOperationStore, Valid, ValidatedOperation, check_ast_pre_validation_limits,
-    check_executable_incremental_directives, check_variable_map_size, enforce_operation_limits,
-    enforce_operation_mode, extract_executable_directives, parse_executable_ast,
-    resolve_persisted_operation, sha256_bytes, validate_document_with_visibility,
-    validate_executable_reserved_names,
+    PersistedOperationStore, Valid, ValidatedOperation, Visibility,
+    check_ast_pre_validation_limits, check_executable_incremental_directives,
+    check_variable_map_size, enforce_operation_limits, enforce_operation_mode,
+    extract_executable_directives, parse_executable_ast, resolve_and_validate_pipelines,
+    resolve_persisted_operation, sha256_bytes, validate_executable_reserved_names,
 };
+use gap_sec::authz::{AuthzContext, CompiledPolicySet, GENERIC_FORBIDDEN_MESSAGE};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::config::TransportConfig;
+use crate::config::{Profile, TransportConfig};
 use crate::gateway::check_json_depth;
 use crate::metrics::RouteLabel;
 use crate::pipeline::PipelineError;
@@ -72,8 +75,8 @@ pub struct ParsedHttpGraphqlRequest {
     pub is_get: bool,
 }
 
-/// Parsed `extensions.gap` request parameters (`deadlineMs`, `budget`, `tokensEstimate`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Parsed `extensions.gap` request parameters (`deadlineMs`, `budget`, `tokensEstimate`, `executionReceipt`, `dryRun`, `approval`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GapRequestExtensions {
     /// Optional client deadline in milliseconds (`extensions.gap.deadlineMs`, `RUN-030`).
     pub client_deadline_ms: Option<u64>,
@@ -81,6 +84,18 @@ pub struct GapRequestExtensions {
     pub client_cost_budget: Option<u32>,
     /// Whether the caller supplied any budget or requested `tokensEstimate` (`GQL-050`).
     pub include_tokens_estimate: bool,
+    /// Whether the caller opted into `executionReceipt` via `features` or `requires` (`REC-006`).
+    pub request_receipt: bool,
+    /// Whether `"executionReceipt"` appeared in `extensions.gap.requires` (must fail closed if unavailable, `REC-006`).
+    pub requires_receipt: bool,
+    /// Optional `extensions.gap.dryRun` flag (`RUN-073`).
+    pub dry_run: Option<bool>,
+    /// Optional `extensions.gap.approval` payload for resume/approval forwarding.
+    pub approval: Option<Value>,
+    /// Optional `extensions.gap.contextId` for session risk correlation.
+    pub context_id: Option<String>,
+    /// Optional `extensions.gap.idempotencyKey` (`RUN-072`, `spec/02-gap-ql.md` §6).
+    pub idempotency_key: Option<String>,
 }
 
 /// Validated GraphQL operation output produced by [`prepare_http_operation`].
@@ -100,6 +115,8 @@ pub struct PreparedHttpOperation {
     pub directives: ExecutableDirectives,
     /// Extracted `extensions.gap` controls.
     pub gap_ext: GapRequestExtensions,
+    /// `true` iff this operation targets `GapQuery.pipeline` or `GapMutation.runPipeline`.
+    pub is_pipeline: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -646,6 +663,44 @@ pub fn extract_gap_request_extensions(
         }
     }
 
+    let parse_feature_list = |key: &'static str| -> Result<Vec<String>, GapError> {
+        let Some(val) = gap_obj.get(key) else {
+            return Ok(Vec::new());
+        };
+        if val.is_null() {
+            return Ok(Vec::new());
+        }
+        let Some(arr) = val.as_array() else {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("`extensions.gap.{key}` must be an array of strings"),
+            ));
+        };
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            let Some(s) = item.as_str() else {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("`extensions.gap.{key}` elements must be strings"),
+                ));
+            };
+            out.push(s.to_owned());
+        }
+        Ok(out)
+    };
+
+    let features = parse_feature_list("features")?;
+    let requires = parse_feature_list("requires")?;
+
+    for req_feat in &requires {
+        if !matches!(req_feat.as_str(), "tokensEstimate" | "executionReceipt") {
+            return Err(GapError::new(
+                ErrorCode::UnsupportedFeature,
+                format!("required GAP extension feature `{req_feat}` is not supported"),
+            ));
+        }
+    }
+
     let explicit_tokens_flag = gap_obj
         .get("includeTokensEstimate")
         .and_then(Value::as_bool)
@@ -654,15 +709,56 @@ pub fn extract_gap_request_extensions(
             .get("tokensEstimate")
             .and_then(Value::as_bool)
             .unwrap_or(false)
-        || gap_obj
-            .get("features")
-            .and_then(Value::as_array)
-            .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("tokensEstimate")));
+        || features.iter().any(|f| f == "tokensEstimate")
+        || requires.iter().any(|f| f == "tokensEstimate");
+
+    let requires_receipt = requires.iter().any(|f| f == "executionReceipt");
+    let request_receipt = requires_receipt || features.iter().any(|f| f == "executionReceipt");
+
+    let dry_run = match gap_obj.get("dryRun") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "`extensions.gap.dryRun` must be a boolean",
+            ));
+        }
+    };
+    let approval = gap_obj.get("approval").filter(|v| !v.is_null()).cloned();
+    let context_id = gap_obj
+        .get("contextId")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let idempotency_key = match gap_obj.get("idempotencyKey") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) => {
+            let parsed = gap_core::ids::IdempotencyKey::new(raw).map_err(|_| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "`extensions.gap.idempotencyKey` must be 1..=128 ASCII `[A-Za-z0-9._:-]` chars",
+                )
+            })?;
+            Some(parsed.as_str().to_owned())
+        }
+        Some(_) => {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "`extensions.gap.idempotencyKey` must be a string",
+            ));
+        }
+    };
 
     Ok(GapRequestExtensions {
         client_deadline_ms,
         client_cost_budget,
         include_tokens_estimate: has_budget || explicit_tokens_flag,
+        request_receipt,
+        requires_receipt,
+        dry_run,
+        approval,
+        context_id,
+        idempotency_key,
     })
 }
 
@@ -671,33 +767,6 @@ enum AstOpKind {
     Query,
     Mutation,
     Subscription,
-}
-
-fn parse_rendered_operation_header(rendered: &str) -> Option<(AstOpKind, Option<String>)> {
-    let trimmed = rendered.trim_start();
-    if trimmed.starts_with('{') {
-        return Some((AstOpKind::Query, None));
-    }
-    let word_len = trimmed
-        .bytes()
-        .take_while(|b| b.is_ascii_alphabetic() || *b == b'_')
-        .count();
-    let keyword = &trimmed[..word_len];
-    let kind = match keyword {
-        "fragment" => return None,
-        "query" => AstOpKind::Query,
-        "mutation" => AstOpKind::Mutation,
-        "subscription" => AstOpKind::Subscription,
-        _ => return None,
-    };
-
-    let after_kw = trimmed[word_len..].trim_start();
-    let name_len = after_kw
-        .bytes()
-        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        .count();
-    let op_name = (name_len > 0).then(|| after_kw[..name_len].to_owned());
-    Some((kind, op_name))
 }
 
 fn has_persisted_query_key(extensions: Option<&Map<String, Value>>) -> bool {
@@ -726,6 +795,48 @@ pub fn prepare_http_operation(
     http_req: &ParsedHttpGraphqlRequest,
     config: &TransportConfig,
     persisted_store: &dyn PersistedOperationStore,
+) -> Result<PreparedHttpOperation, PipelineError> {
+    prepare_http_operation_for_caller(snapshot, http_req, config, persisted_store, None)
+}
+
+/// Validates and prepares a parsed HTTP GraphQL request against a caller-scoped visibility
+/// projection of [`Snapshot`] (`GQL-062`, `TM-10`, `Brief §3.5`), eliminating `422` vs `403`
+/// field existence oracles when Cedar policies are enforced.
+///
+/// # Errors
+///
+/// Returns [`PipelineError::Transport`] (`403` fail-closed / hidden-or-unknown field oracle
+/// suppression, `405` on `GET` mutation, `413` on resolved body cap) or
+/// [`PipelineError::GraphqlRequest`] (`400` on syntax error, `422` on validation/limits/persisted/unsupported).
+pub fn prepare_http_operation_for_caller(
+    snapshot: &Snapshot,
+    http_req: &ParsedHttpGraphqlRequest,
+    config: &TransportConfig,
+    persisted_store: &dyn PersistedOperationStore,
+    caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
+) -> Result<PreparedHttpOperation, PipelineError> {
+    let empty_promoted = std::collections::BTreeSet::new();
+    prepare_http_operation_for_caller_with_promoted_vars(
+        snapshot,
+        http_req,
+        config,
+        persisted_store,
+        caller_authz,
+        &empty_promoted,
+    )
+}
+
+/// Like [`prepare_http_operation_for_caller`], promoting variables in `promote_non_null_vars`
+/// from nullable to non-null on the parsed AST for internal task-step execution after upstream
+/// bindings resolve to non-null values (`FLOW-003`, `FLOW-004`, `SEC-022`).
+#[allow(clippy::too_many_lines)]
+pub fn prepare_http_operation_for_caller_with_promoted_vars(
+    snapshot: &Snapshot,
+    http_req: &ParsedHttpGraphqlRequest,
+    config: &TransportConfig,
+    persisted_store: &dyn PersistedOperationStore,
+    caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
+    promote_non_null_vars: &std::collections::BTreeSet<String>,
 ) -> Result<PreparedHttpOperation, PipelineError> {
     let empty_vars = Map::new();
     let vars = http_req.variables.as_ref().unwrap_or(&empty_vars);
@@ -791,7 +902,7 @@ pub fn prepare_http_operation(
 
     let query_blake3_hex = blake3::hash(resolved.query.as_bytes()).to_hex().to_string();
 
-    let ast_doc = parse_executable_ast(&resolved.query, "request.graphql").map_err(|errs| {
+    let mut ast_doc = parse_executable_ast(&resolved.query, "request.graphql").map_err(|errs| {
         PipelineError::GraphqlRequest {
             status: StatusCode::BAD_REQUEST,
             errors: errs,
@@ -803,8 +914,14 @@ pub fn prepare_http_operation(
     // mutations return `405` + `Allow: POST` (`GraphQLOverHTTP.md` L423–428, `Brief §1` & `§3.5`).
     let mut ast_ops = Vec::new();
     for def in &ast_doc.definitions {
-        if let Some(parsed_op) = parse_rendered_operation_header(&def.to_string()) {
-            ast_ops.push(parsed_op);
+        if let apollo_compiler::ast::Definition::OperationDefinition(op_def) = def {
+            let kind = match op_def.operation_type {
+                apollo_compiler::ast::OperationType::Query => AstOpKind::Query,
+                apollo_compiler::ast::OperationType::Mutation => AstOpKind::Mutation,
+                apollo_compiler::ast::OperationType::Subscription => AstOpKind::Subscription,
+            };
+            let op_name = op_def.name.as_ref().map(|n| n.as_str().to_owned());
+            ast_ops.push((kind, op_name));
         }
     }
     let selected_ast_kind = match http_req.operation_name.as_deref() {
@@ -852,18 +969,94 @@ pub fn prepare_http_operation(
     )
     .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
+    if !promote_non_null_vars.is_empty() {
+        let promote_set: std::collections::BTreeSet<&str> =
+            promote_non_null_vars.iter().map(String::as_str).collect();
+        ast_doc = gap_ql::promote_bound_vars_non_null_in_ast(&ast_doc, &promote_set);
+    }
+
+    if config.profile == Profile::Prod && matches!(caller_authz, Some((_, None, _))) {
+        return Err(PipelineError::Transport {
+            status: StatusCode::FORBIDDEN,
+            allow: None,
+            error: GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE),
+        });
+    }
+
+    let policy_vis = match caller_authz {
+        Some((principal, Some(policy), authz_ctx)) => Some(
+            crate::m8_runtime::RequestPolicyVisibility::new(snapshot, policy, principal, authz_ctx)
+                .with_execution(true),
+        ),
+        _ => None,
+    };
+    let allow_all = AllowAllVisibility::default();
+    let vis: &dyn Visibility = match policy_vis.as_ref() {
+        Some(pv) => pv,
+        None => &allow_all,
+    };
     let valid_schema = Valid::assume_valid_ref(snapshot.schema.as_ref());
-    let validated = validate_document_with_visibility(
-        valid_schema,
-        &resolved.query,
-        http_req.operation_name.as_deref(),
-        vars,
-        &AllowAllVisibility::default(),
-    )
-    .map_err(|errs| PipelineError::GraphqlRequest {
-        status: StatusCode::UNPROCESSABLE_ENTITY,
-        errors: errs,
-    })?;
+    // `GQL-062` / `TM-10` / `SEC-023`: Validation runs against `projected_schema` so hidden fields
+    // never leak in `didYouMean` or `template`. When `validate_against_projected_schema` succeeds
+    // against `valid_schema` and touches only visible elements (no `__schema`/`__type`, no
+    // `pipeline`/`runPipeline`, no hidden types/fields/args/non-ACTIVE joins), we avoid cloning the
+    // full schema on the hot path; any error or hidden-element touch falls back to
+    // `project_visible_schema` so `didYouMean`, `template`, and `validation_errs_target_hidden_type`
+    // behave identically.
+    let map_visibility_err = |errs: Vec<GapError>| -> PipelineError {
+        if let Some(pv) = policy_vis.as_ref()
+            && validation_errs_target_hidden_type(snapshot, pv, &errs)
+        {
+            return PipelineError::Transport {
+                status: StatusCode::FORBIDDEN,
+                allow: None,
+                error: GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE),
+            };
+        }
+        PipelineError::GraphqlRequest {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            errors: errs,
+        }
+    };
+
+    let defer_submit_task_checks = matches!(caller_authz, Some((_, Some(_), _)));
+    let mut projected_schema_opt: Option<Valid<apollo_compiler::Schema>> = None;
+    let validate_ast_outer = |schema: &Valid<apollo_compiler::Schema>| {
+        if defer_submit_task_checks {
+            gap_ql::validate_parsed_ast_against_projected_schema_defer_submit_tasks(
+                schema,
+                &ast_doc,
+                http_req.operation_name.as_deref(),
+                vars,
+                vis,
+            )
+        } else {
+            gap_ql::validate_parsed_ast_against_projected_schema(
+                schema,
+                &ast_doc,
+                http_req.operation_name.as_deref(),
+                vars,
+                vis,
+            )
+        }
+    };
+    let validated = match validate_ast_outer(valid_schema) {
+        Ok(v)
+            if crate::m8_runtime::validated_uses_only_visible_elements(
+                &snapshot.schema,
+                &v,
+                vis,
+            ) =>
+        {
+            v
+        }
+        _ => {
+            let projected_schema = gap_ql::project_visible_schema(valid_schema, vis);
+            let v = validate_ast_outer(&projected_schema).map_err(&map_visibility_err)?;
+            projected_schema_opt = Some(projected_schema);
+            v
+        }
+    };
 
     if let Some(op) = validated.operation() {
         if op.operation_type.is_subscription() {
@@ -896,9 +1089,45 @@ pub fn prepare_http_operation(
         .ensure_columnar_allowed(false)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
-    if directives.budget.is_some() {
+    if let Some(ref budget) = directives.budget {
         gap_ext.include_tokens_estimate = true;
+        if let Some(ms) = budget.ms {
+            gap_ext.client_deadline_ms = Some(match gap_ext.client_deadline_ms {
+                Some(prev) => prev.min(ms),
+                None => ms,
+            });
+        }
+        if let Some(cost_units) = budget.cost_units {
+            let capped = u32::try_from(cost_units).unwrap_or(u32::MAX);
+            gap_ext.client_cost_budget = Some(match gap_ext.client_cost_budget {
+                Some(prev) => prev.min(capped),
+                None => capped,
+            });
+        }
     }
+
+    if let Some((principal, Some(policy), authz_ctx)) = caller_authz {
+        crate::m8_runtime::authorize_submit_task_precheck(
+            snapshot,
+            policy,
+            principal,
+            authz_ctx,
+            persisted_store,
+            &validated,
+        )?;
+    }
+
+    let pipeline_schema = projected_schema_opt.as_ref().unwrap_or(valid_schema);
+    let validated_pipelines = resolve_and_validate_pipelines(
+        pipeline_schema,
+        &validated,
+        &config.limits,
+        config.effective_operation_mode(),
+        resolved.is_registered,
+        persisted_store,
+        vis,
+    )
+    .map_err(&map_visibility_err)?;
 
     Ok(PreparedHttpOperation {
         operation_id: resolved.operation_id,
@@ -908,6 +1137,76 @@ pub fn prepare_http_operation(
         metrics,
         directives,
         gap_ext,
+        is_pipeline: !validated_pipelines.is_empty(),
+    })
+}
+
+fn type_has_hidden_fields(snapshot: &Snapshot, vis: &dyn Visibility, type_name: &str) -> bool {
+    match snapshot.schema.types.get(type_name) {
+        Some(ExtendedType::Object(obj)) => obj.fields.keys().any(|fname| {
+            let s = fname.as_str();
+            !s.starts_with("__") && !vis.can_see_field(type_name, s)
+        }),
+        Some(ExtendedType::Interface(iface)) => iface.fields.keys().any(|fname| {
+            let s = fname.as_str();
+            !s.starts_with("__") && !vis.can_see_field(type_name, s)
+        }),
+        _ => false,
+    }
+}
+
+fn extract_backticked(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while let Some(start) = rest.find('`') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('`') else {
+            break;
+        };
+        out.push(&after[..end]);
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+fn validation_errs_target_hidden_type(
+    snapshot: &Snapshot,
+    vis: &dyn Visibility,
+    errs: &[GapError],
+) -> bool {
+    let query_root = snapshot
+        .schema
+        .schema_definition
+        .query
+        .as_ref()
+        .map_or("Query", |n| n.as_str());
+    let mutation_root = snapshot
+        .schema
+        .schema_definition
+        .mutation
+        .as_ref()
+        .map_or("Mutation", |n| n.as_str());
+
+    errs.iter().any(|err| {
+        if err.code() != ErrorCode::UnknownField {
+            return false;
+        }
+        let msg = err.message();
+        let ticks = extract_backticked(msg);
+        if msg.starts_with("type `")
+            && msg.contains("` does not have a field `")
+            && let Some(target_ty) = ticks.first()
+        {
+            return type_has_hidden_fields(snapshot, vis, target_ty);
+        }
+        if msg.starts_with("field `")
+            && msg.contains("` does not exist on `")
+            && let Some(target_ty) = ticks.get(1)
+        {
+            return type_has_hidden_fields(snapshot, vis, target_ty);
+        }
+        type_has_hidden_fields(snapshot, vis, query_root)
+            || type_has_hidden_fields(snapshot, vis, mutation_root)
     })
 }
 
@@ -973,14 +1272,30 @@ pub fn compute_tokens_estimate(data: Option<&Value>) -> u64 {
     }
 }
 
-/// Serializes an [`ExecResponse`] into the canonical GAP-QL HTTP JSON wire envelope (`GQL-050`, `GQL-051`).
+/// Serializes an [`ExecResponse`] into the canonical GAP-QL HTTP JSON wire envelope (`GQL-050`, `GQL-051`, `REC-006`).
 #[must_use]
 pub fn serialize_exec_response_envelope(
     exec_response: &ExecResponse,
     request_id: &str,
     include_tokens_estimate: bool,
 ) -> Bytes {
-    let mut gap_meta = Map::with_capacity(4);
+    serialize_exec_response_envelope_with_extra(
+        exec_response,
+        request_id,
+        include_tokens_estimate,
+        None,
+    )
+}
+
+/// Serializes an [`ExecResponse`] with optional extra `extensions.gap` entries (`inputRequired`, etc.).
+#[must_use]
+pub fn serialize_exec_response_envelope_with_extra(
+    exec_response: &ExecResponse,
+    request_id: &str,
+    include_tokens_estimate: bool,
+    extra_gap_ext: Option<&Map<String, Value>>,
+) -> Bytes {
+    let mut gap_meta = Map::with_capacity(6);
     gap_meta.insert(
         "generation".to_owned(),
         Value::from(exec_response.extensions.generation),
@@ -1001,6 +1316,23 @@ pub fn serialize_exec_response_envelope(
             "tokensEstimate".to_owned(),
             Value::from(compute_tokens_estimate(exec_response.data.as_ref())),
         );
+    }
+    if let Some(ref receipt_val) = exec_response.extensions.receipt {
+        gap_meta.insert(
+            "features".to_owned(),
+            Value::Array(vec![Value::String("executionReceipt".to_owned())]),
+        );
+        gap_meta.insert("receipt".to_owned(), receipt_val.clone());
+    }
+    if !exec_response.extensions.provenance.is_empty()
+        && let Ok(prov_val) = serde_json::to_value(&exec_response.extensions.provenance)
+    {
+        gap_meta.insert("provenance".to_owned(), prov_val);
+    }
+    if let Some(extra) = extra_gap_ext {
+        for (k, v) in extra {
+            gap_meta.entry(k.clone()).or_insert_with(|| v.clone());
+        }
     }
 
     let mut root = Map::with_capacity(3);

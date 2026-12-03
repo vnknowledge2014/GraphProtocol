@@ -548,10 +548,11 @@ pub fn map_call_result(result: &Value, redactor: &Redactor) -> Result<Vec<Value>
             .unwrap_or_default()
     };
     if result.get("isError").and_then(Value::as_bool) == Some(true) {
-        let text = redactor.apply(&sanitize_text(
+        let text = super::error::sanitize_and_redact(
             &texts().join(" "),
+            redactor,
             super::error::MAX_SERVER_TEXT_CHARS,
-        ));
+        );
         return Err(NgcErrorInfo::new(
             NgcErrorCode::UpstreamError,
             format!("upstream MCP tool reported an error: {text}"),

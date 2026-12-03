@@ -38,6 +38,10 @@ use super::approval::{
 /// Default polling interval while waiting for an in-flight duplicate idempotency key (`RUN-072`).
 pub const IDEMPOTENCY_POLL_INTERVAL_MS: u64 = 10;
 
+/// Default cost budget units propagated into `CallContext.remaining_cost_units` when a caller
+/// does not supply an explicit plan/request budget (`FED-009`).
+pub const DEFAULT_MUTATION_COST_UNITS: u32 = 1;
+
 /// Object-safe async connector interface for executing `Mutate` RPCs (`NGC-030`..`NGC-033`).
 pub trait MutationTarget: Send + Sync {
     /// Invokes the underlying branch connector's `Mutate` operation under `scope`.
@@ -114,6 +118,17 @@ pub struct MutationExecutionRequest {
     pub auto_approve_policies: Option<Arc<CompiledPolicySet>>,
     /// Per-call deadline budget in milliseconds (`RUN-030`, `RUN-072`).
     pub deadline_ms: u64,
+    /// Remaining cost budget units propagated into `MutateRequest.ctx.remaining_cost_units` (`FED-009`).
+    ///
+    /// `None` uses [`DEFAULT_MUTATION_COST_UNITS`], whereas `Some(0)` preserves genuine budget
+    /// exhaustion so peers fail closed with `GAP_BUDGET_EXCEEDED`.
+    pub remaining_cost_units: Option<u32>,
+    /// Whether this mutation is a saga compensating rollback call (`RUN-074`, `FLOW-011`).
+    /// Compensation actions are exempt from requiring a nested `@compensate` declaration.
+    pub is_compensation: bool,
+    /// Optional wave-level single-winner claim preventing parallel steps from allocating
+    /// multiple concurrent `ApprovalGate` tasks (`FLOW-008`, `RUN-081`).
+    pub approval_claim: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Cancellation token for cooperative cancellation (`INV-12`).
     pub cancel: CancellationToken,
 }
@@ -133,6 +148,8 @@ pub enum MutationExecutionResult {
         was_replayed: bool,
         /// Optional connector compensation token preserved for saga rollbacks (`NGC-033`, `RUN-074`).
         compensation_token: Option<String>,
+        /// `true` when a human `ApprovalProof` was cryptographically verified for this execution (`REC-003`, `NGC-032`).
+        approval_verified: bool,
     },
     /// Connector verified validation/plan without changing state (`RUN-073`, `NGC-031`).
     DryRun {
@@ -146,6 +163,8 @@ pub enum MutationExecutionResult {
         /// Durable pending approval task record with redacted summary and expiry.
         pending: PendingApproval,
     },
+    /// Another parallel step in the same wave already claimed the single `ApprovalGate` suspension.
+    ApprovalDeferred,
 }
 
 /// Persisted JSON envelope inside [`IdempotencyStore`] `result_ref` for lossless replay (`RUN-072`).
@@ -255,10 +274,11 @@ impl MutationPipeline {
             .clone()
             .unwrap_or_else(|| IdempotencyKey::generate_v7().to_string());
         let proof_id = req.approval_proof.as_ref().map(|p| p.approval_id.as_str());
-        let requires_approval = matches!(
-            req.side_effect,
-            SideEffectLevel::Irreversible | SideEffectLevel::Unknown
-        ) || req.authz_context.risk_score >= 100;
+        let requires_approval = (!req.is_compensation
+            && req.side_effect == SideEffectLevel::Irreversible)
+            || req.side_effect == SideEffectLevel::Unknown
+            || req.authz_context.risk_score >= 100
+            || req.authz_context.tainted_dataflow;
         let auto_approved = if requires_approval {
             req.auto_approve_policies.as_ref().is_some_and(|pol| {
                 pol.evaluate_with_delegators(
@@ -293,6 +313,7 @@ impl MutationPipeline {
             && eval.determining_policies.iter().all(|id| {
                 id == "forbid-mutate-irreversible-or-unknown-unapproved"
                     || id == "forbid-mutate-rule-of-two-high-risk"
+                    || id == "forbid-mutate-tainted-dataflow"
             })
             && {
                 let mut pre_approval_ctx = req.authz_context.clone();
@@ -326,7 +347,10 @@ impl MutationPipeline {
         }
 
         // 2. Side-effect policy (RUN-070).
-        if req.side_effect == SideEffectLevel::Reversible && req.compensate_operation.is_none() {
+        if req.side_effect == SideEffectLevel::Reversible
+            && req.compensate_operation.is_none()
+            && !req.is_compensation
+        {
             self.append_audit(MutationAuditEvent {
                 tenant: &req.tenant_scope,
                 principal_chain: actor_chain,
@@ -343,9 +367,17 @@ impl MutationPipeline {
         }
 
         // 3. Approval gate / signed proof verification (RUN-071, NGC-032).
+        let mut approval_verified = false;
         if requires_approval && !auto_approved && !req.dry_run {
             if let Some(ref proof) = req.approval_proof {
-                if req.four_eyes && proof.decided_by == req.principal.id {
+                let decided_by_requester_or_delegator = proof.decided_by == req.principal.id
+                    || req.delegators.iter().any(|d| d.id == proof.decided_by)
+                    || req
+                        .principal
+                        .delegation
+                        .iter()
+                        .any(|d| d.id == proof.decided_by);
+                if req.four_eyes && decided_by_requester_or_delegator {
                     self.append_audit(MutationAuditEvent {
                         tenant: &req.tenant_scope,
                         principal_chain: actor_chain,
@@ -375,13 +407,16 @@ impl MutationPipeline {
                         "gateway approval verifying key is not configured",
                     ));
                 };
+                // Cryptographic + binding verification only (`replay_cache = None`); replay guard
+                // consumption happens after `IdempotencyStore` check so valid idempotent replays
+                // return cached results cleanly (`NGC-032`, `RUN-072`).
                 if let Err(err) = verify_approval_proof(
                     vk,
                     proof,
                     &req.operation,
                     args_hash,
                     &idempotency_key,
-                    Some(&self.approval_replay_guard),
+                    None,
                 ) {
                     self.append_audit(MutationAuditEvent {
                         tenant: &req.tenant_scope,
@@ -394,6 +429,7 @@ impl MutationPipeline {
                     });
                     return Err(err);
                 }
+                approval_verified = true;
             } else {
                 let Some(ref gate) = self.approval_gate else {
                     self.append_audit(MutationAuditEvent {
@@ -410,16 +446,48 @@ impl MutationPipeline {
                         "mutation requires human approval",
                     ));
                 };
-                let pending = gate.request_approval(
+                if let Some(ref claim) = req.approval_claim
+                    && claim
+                        .compare_exchange(
+                            false,
+                            true,
+                            std::sync::atomic::Ordering::AcqRel,
+                            std::sync::atomic::Ordering::Acquire,
+                        )
+                        .is_err()
+                {
+                    return Ok(MutationExecutionResult::ApprovalDeferred);
+                }
+                let mut requester_delegation: Vec<String> = req
+                    .principal
+                    .delegation
+                    .iter()
+                    .map(|d| d.id.clone())
+                    .collect();
+                for d in &req.delegators {
+                    if !requester_delegation.contains(&d.id) {
+                        requester_delegation.push(d.id.clone());
+                    }
+                }
+                let pending = match gate.request_approval_with_delegation(
                     &req.tenant_scope,
                     &req.principal.id,
+                    &requester_delegation,
                     &req.target_branch,
                     &req.operation,
                     req.side_effect,
                     &req.arguments,
                     &idempotency_key,
                     req.four_eyes,
-                )?;
+                ) {
+                    Ok(p) => p,
+                    Err(err) => {
+                        if let Some(ref claim) = req.approval_claim {
+                            claim.store(false, std::sync::atomic::Ordering::Release);
+                        }
+                        return Err(err);
+                    }
+                };
                 let pending_id = pending.approval_id.to_string();
                 self.append_audit(MutationAuditEvent {
                     tenant: &req.tenant_scope,
@@ -451,7 +519,13 @@ impl MutationPipeline {
                     "connector does not support dryRun",
                 ));
             }
-            let ngc_req = build_mutate_request(&req, &idempotency_key, true);
+            let ngc_req = build_mutate_request(
+                &req,
+                &idempotency_key,
+                true,
+                false,
+                self.clock.unix_millis(),
+            );
             let scope = build_call_scope(&req);
             match target.mutate(ngc_req, scope).await {
                 Ok(resp) => {
@@ -562,6 +636,7 @@ impl MutationPipeline {
                         idempotent: true,
                         was_replayed: true,
                         compensation_token: stored.compensation_token,
+                        approval_verified,
                     });
                 }
                 IdempotencyOutcome::InProgress => {
@@ -591,6 +666,7 @@ impl MutationPipeline {
                                 idempotent: true,
                                 was_replayed: true,
                                 compensation_token: stored.compensation_token,
+                                approval_verified,
                             });
                         }
                         Err(err) => {
@@ -610,8 +686,48 @@ impl MutationPipeline {
             }
         }
 
+        // 5b. Consume single-use ApprovalProof replay guard only for fresh executions
+        // (never on IdempotencyOutcome::Replay / InProgress wait), releasing any owned
+        // reservation before failing (`NGC-032`, `RUN-072`).
+        if requires_approval
+            && !auto_approved
+            && !req.dry_run
+            && (owns_reservation || !req.connector_supports_idempotency)
+            && let Some(ref proof) = req.approval_proof
+            && !self
+                .approval_replay_guard
+                .consume_once(&proof.approval_id, &idempotency_key)
+        {
+            if owns_reservation {
+                let _ = self.idempotency.release_in_progress(
+                    &req.tenant_scope,
+                    &idempotency_key,
+                    idemp_request_hash,
+                );
+            }
+            self.append_audit(MutationAuditEvent {
+                tenant: &req.tenant_scope,
+                principal_chain: actor_chain,
+                operation: &req.operation,
+                args_hash_hex: &args_hash_hex,
+                decision: "DENY",
+                approval_id: Some(&proof.approval_id),
+                outcome: "invalid_or_replayed_approval_proof",
+            });
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "approval proof replay rejected",
+            ));
+        }
+
         // 6. Execute Mutate against target connector (RUN-075, NGC-030, NGC-033).
-        let ngc_req = build_mutate_request(&req, &idempotency_key, false);
+        let ngc_req = build_mutate_request(
+            &req,
+            &idempotency_key,
+            false,
+            approval_verified,
+            self.clock.unix_millis(),
+        );
         let scope = build_call_scope(&req);
         match target.mutate(ngc_req, scope).await {
             Ok(resp) => {
@@ -706,6 +822,7 @@ impl MutationPipeline {
                     idempotent: req.connector_supports_idempotency,
                     was_replayed: resp.was_replayed,
                     compensation_token: comp_token,
+                    approval_verified,
                 })
             }
             Err(ngc_err) => {
@@ -806,13 +923,20 @@ fn compute_idempotency_request_hash(
 
 fn build_call_scope(req: &MutationExecutionRequest) -> CallScope {
     let deadline = TokioInstant::now() + Duration::from_millis(req.deadline_ms.max(1));
+    let mut metadata = BTreeMap::new();
+    if gap_ngc_sdk::peer::is_peer_receipt_collection_active() {
+        metadata.insert(
+            gap_ngc_sdk::peer::HDR_REQUEST_PEER_RECEIPT.to_owned(),
+            "true".to_owned(),
+        );
+    }
     CallScope {
         cancel: req.cancel.clone(),
         deadline,
         request_id: req.request_id.clone(),
         tenant_id: req.tenant_scope.tenant().as_str().to_owned(),
         traceparent: String::new(),
-        metadata: BTreeMap::new(),
+        metadata,
     }
 }
 
@@ -820,6 +944,8 @@ fn build_mutate_request(
     req: &MutationExecutionRequest,
     idempotency_key: &str,
     dry_run: bool,
+    approval_verified: bool,
+    now_unix_ms: i64,
 ) -> MutateRequest {
     let ngc_kind = match req.principal.kind {
         gap_core::context::PrincipalKind::Human => NgcPrincipalKind::Human as i32,
@@ -838,8 +964,11 @@ fn build_mutate_request(
             tenant_id: req.tenant_scope.tenant().as_str().to_owned(),
             request_id: req.request_id.clone(),
             traceparent: String::new(),
-            deadline_unix_ms: i64::try_from(req.deadline_ms).unwrap_or(i64::MAX),
-            remaining_cost_units: 0,
+            deadline_unix_ms: now_unix_ms
+                .saturating_add(i64::try_from(req.deadline_ms).unwrap_or(i64::MAX)),
+            remaining_cost_units: req
+                .remaining_cost_units
+                .unwrap_or(DEFAULT_MUTATION_COST_UNITS),
             principal: Some(NgcPrincipal {
                 id: req.principal.id.clone(),
                 kind: ngc_kind,
@@ -856,7 +985,7 @@ fn build_mutate_request(
         arguments: Some(json_to_prost_struct(&req.arguments)),
         selection: None,
         dry_run,
-        approval: if dry_run {
+        approval: if dry_run || !approval_verified {
             None
         } else {
             req.approval_proof.clone()

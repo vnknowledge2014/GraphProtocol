@@ -1,0 +1,19 @@
+type StepRow {
+  id: ID!
+  status: String!
+}
+
+type MutOut {
+  id: ID!
+  ok: Boolean!
+}
+
+type Query {
+  stepFetch(id: ID!): [StepRow!]!
+  lookupDetail(id: ID!): StepRow
+}
+
+type Mutation {
+  stepApply(id: ID!): MutOut!
+  deleteSensitive(id: ID!): MutOut!
+}

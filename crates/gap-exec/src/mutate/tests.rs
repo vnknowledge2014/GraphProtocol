@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gap_core::clock::{Clock, ManualClock};
-use gap_core::context::{AttrValue, Principal, PrincipalKind};
+use gap_core::context::{ActorRef, AttrValue, Principal, PrincipalKind};
 use gap_core::error::{ErrorCode, NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::TenantId;
 use gap_core::snapshot::SideEffectLevel;
@@ -273,6 +273,9 @@ fn base_req(
         approval_proof: None,
         auto_approve_policies: None,
         deadline_ms: 1_000,
+        remaining_cost_units: None,
+        is_compensation: false,
+        approval_claim: None,
         cancel: CancellationToken::new(),
     }
 }
@@ -648,4 +651,284 @@ async fn mutate_idempotency_concurrent_wait_conflict_non_idempotent_and_strict_d
             .code(),
         ErrorCode::DryRunUnsupported
     );
+}
+
+// spec: FED-009, FED-010
+#[tokio::test]
+async fn mutate_propagates_remaining_cost_units_and_preserves_explicit_zero() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let idemp = Arc::new(InMemoryIdempotencyStore::with_clock(
+        Arc::clone(&clock) as Arc<dyn Clock>
+    ));
+    let audit = Arc::new(InMemoryAuditRecorder::default());
+    let tasks = Arc::new(InMemoryTaskStore::new());
+    let (pipe, _) = make_pipeline(
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        idemp,
+        Arc::clone(&audit) as Arc<dyn AuditLog>,
+        tasks,
+        None,
+    );
+    let target = ScriptedMutateTarget::default();
+    let acme = tenant("acme");
+    let op = operator_principal("op-1", &acme);
+
+    // 1. Unset (`None`) falls back to DEFAULT_MUTATION_COST_UNITS (>= 1).
+    let mut req_default = base_req(&acme, op.clone(), "commerce.charge", SideEffectLevel::None);
+    req_default.idempotency_key = Some("idem-cost-default".to_owned());
+    req_default.remaining_cost_units = None;
+    let out_default = pipe
+        .execute(req_default, &target)
+        .await
+        .expect("default ok");
+    assert!(matches!(
+        out_default,
+        MutationExecutionResult::Applied { .. }
+    ));
+
+    // 2. Explicit positive budget (`Some(42)`) is propagated verbatim.
+    let mut req_pos = base_req(&acme, op.clone(), "commerce.charge", SideEffectLevel::None);
+    req_pos.idempotency_key = Some("idem-cost-pos".to_owned());
+    req_pos.remaining_cost_units = Some(42);
+    let out_pos = pipe.execute(req_pos, &target).await.expect("pos ok");
+    assert!(matches!(out_pos, MutationExecutionResult::Applied { .. }));
+
+    // 3. Explicit `Some(0)` is NEVER overridden with DEFAULT_MUTATION_COST_UNITS.
+    let mut req_zero = base_req(&acme, op, "commerce.charge", SideEffectLevel::None);
+    req_zero.idempotency_key = Some("idem-cost-zero".to_owned());
+    req_zero.remaining_cost_units = Some(0);
+    let out_zero = pipe
+        .execute(req_zero, &target)
+        .await
+        .expect("zero recorded");
+    assert!(matches!(out_zero, MutationExecutionResult::Applied { .. }));
+
+    let seen = target.seen_requests();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(
+        seen[0].ctx.as_ref().expect("ctx 0").remaining_cost_units,
+        crate::mutate::DEFAULT_MUTATION_COST_UNITS
+    );
+    assert!(
+        seen[0].ctx.as_ref().expect("ctx 0").remaining_cost_units >= 1,
+        "default remaining_cost_units must be >= 1"
+    );
+    assert_eq!(
+        seen[1].ctx.as_ref().expect("ctx 1").remaining_cost_units,
+        42
+    );
+    assert_eq!(seen[2].ctx.as_ref().expect("ctx 2").remaining_cost_units, 0);
+}
+
+// spec: FLOW-011, RUN-074
+#[tokio::test]
+async fn mutate_compensation_action_exempt_from_nested_compensate_requirement() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let idemp = Arc::new(InMemoryIdempotencyStore::with_clock(
+        Arc::clone(&clock) as Arc<dyn Clock>
+    ));
+    let audit = Arc::new(InMemoryAuditRecorder::default());
+    let tasks = Arc::new(InMemoryTaskStore::new());
+    let (pipe, _) = make_pipeline(
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        idemp,
+        Arc::clone(&audit) as Arc<dyn AuditLog>,
+        tasks,
+        None,
+    );
+    let target = ScriptedMutateTarget::default();
+    let acme = tenant("acme");
+    let op = operator_principal("op-1", &acme);
+
+    // Non-compensation REVERSIBLE mutation without @compensate must fail (RUN-070).
+    let mut non_comp = base_req(
+        &acme,
+        op.clone(),
+        "commerce.step1",
+        SideEffectLevel::Reversible,
+    );
+    non_comp.idempotency_key = Some("idem-non-comp".to_owned());
+    non_comp.compensate_operation = None;
+    non_comp.is_compensation = false;
+    let err = pipe
+        .execute(non_comp, &target)
+        .await
+        .expect_err("non-compensation reversible without @compensate must fail");
+    assert_eq!(err.code(), ErrorCode::ValidationError);
+
+    // Compensation REVERSIBLE mutation with `is_compensation: true` succeeds without nested @compensate.
+    let mut comp = base_req(
+        &acme,
+        op,
+        "commerce.compensateStep1",
+        SideEffectLevel::Reversible,
+    );
+    comp.idempotency_key = Some("idem-comp-ok".to_owned());
+    comp.compensate_operation = None;
+    comp.is_compensation = true;
+    let out = pipe
+        .execute(comp, &target)
+        .await
+        .expect("compensation action must succeed");
+    assert!(matches!(out, MutationExecutionResult::Applied { .. }));
+    assert_eq!(target.seen_requests().len(), 1);
+}
+
+// spec: INV-04, RUN-071, SEC-012
+#[tokio::test]
+async fn mutate_four_eyes_denies_self_approval_across_delegation_and_bound_steps() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let idemp = Arc::new(InMemoryIdempotencyStore::with_clock(
+        Arc::clone(&clock) as Arc<dyn Clock>
+    ));
+    let audit = Arc::new(InMemoryAuditRecorder::default());
+    let tasks = Arc::new(InMemoryTaskStore::new());
+    let (pipe, gate) = make_pipeline(
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        idemp,
+        Arc::clone(&audit) as Arc<dyn AuditLog>,
+        tasks,
+        None,
+    );
+    let target = ScriptedMutateTarget::default();
+    let acme = tenant("acme");
+    let delegator_alice = operator_principal("alice", &acme);
+
+    let mut proxy_op = operator_principal("agent-proxy", &acme);
+    proxy_op.delegation.push(ActorRef {
+        id: "alice".to_owned(),
+        kind: PrincipalKind::Human,
+    });
+
+    // Probe 4A-1: Valid proof signed by `alice` must be rejected by MutationPipeline::execute
+    // when `alice` appears in `req.delegators` (even though `req.principal.id == "agent-proxy"`).
+    let pending = gate
+        .request_approval_with_delegation(
+            &acme.scope(),
+            "agent-proxy",
+            &["alice".to_owned()],
+            "shop",
+            "commerce.charge",
+            SideEffectLevel::Irreversible,
+            &serde_json::json!({ "amount": 50 }),
+            "idem-probe4a-1",
+            true,
+        )
+        .expect("request approval with delegation");
+
+    // ApprovalGate itself blocks self-approval by `alice` (requester_delegation) or by an
+    // approver delegating for `agent-proxy` or `alice`.
+    let err_gate_deleg = gate
+        .decide_approval_with_actors(&acme.scope(), pending.task_id, "alice", &[], true, None)
+        .expect_err("delegator in requester_delegation must not approve");
+    assert_eq!(err_gate_deleg.code(), ErrorCode::Forbidden);
+
+    let err_gate_approver_deleg = gate
+        .decide_approval_with_actors(
+            &acme.scope(),
+            pending.task_id,
+            "bob-agent",
+            &["agent-proxy"],
+            true,
+            None,
+        )
+        .expect_err("approver delegation chain containing requester must not approve");
+    assert_eq!(err_gate_approver_deleg.code(), ErrorCode::Forbidden);
+
+    // Mint a cryptographic proof directly with `decided_by = "alice"` and verify
+    // `MutationPipeline::execute` also enforces four-eyes across `req.delegators` AND `principal.delegation`.
+    let args = serde_json::json!({ "amount": 50 });
+    let args_hash = canonical_args_hash("commerce.charge", &args);
+    let alice_proof = sign_approval_proof(
+        &test_signing_key(),
+        &pending.approval_id.to_string(),
+        "alice",
+        clock.now_timestamp(),
+        "commerce.charge",
+        args_hash,
+        "idem-probe4a-1",
+    )
+    .expect("sign alice proof");
+
+    let mut req_via_delegators = base_req(
+        &acme,
+        operator_principal("agent-proxy", &acme),
+        "commerce.charge",
+        SideEffectLevel::Irreversible,
+    );
+    req_via_delegators.delegators = vec![delegator_alice.clone()];
+    req_via_delegators.arguments = args.clone();
+    req_via_delegators.authz_context.approved = true;
+    req_via_delegators.authz_context.approver_is_different = true;
+    req_via_delegators.idempotency_key = Some("idem-probe4a-1".to_owned());
+    req_via_delegators.approval_proof = Some(alice_proof.clone());
+    let err_delegators = pipe
+        .execute(req_via_delegators, &target)
+        .await
+        .expect_err("four-eyes must reject proof decided_by matching req.delegators");
+    assert_eq!(err_delegators.code(), ErrorCode::Forbidden);
+    assert!(
+        err_delegators.message().contains("four-eyes"),
+        "expected four-eyes denial, got: {err_delegators}"
+    );
+    assert!(target.seen_requests().is_empty());
+
+    let mut req_via_chain = base_req(
+        &acme,
+        proxy_op.clone(),
+        "commerce.charge",
+        SideEffectLevel::Irreversible,
+    );
+    req_via_chain.arguments = args.clone();
+    req_via_chain.authz_context.approved = true;
+    req_via_chain.authz_context.approver_is_different = true;
+    req_via_chain.idempotency_key = Some("idem-probe4a-1".to_owned());
+    req_via_chain.approval_proof = Some(alice_proof);
+    let err_chain = pipe
+        .execute(req_via_chain, &target)
+        .await
+        .expect_err("four-eyes must reject proof decided_by matching principal.delegation");
+    assert_eq!(err_chain.code(), ErrorCode::Forbidden);
+    assert!(
+        err_chain.message().contains("four-eyes"),
+        "expected four-eyes denial, got: {err_chain}"
+    );
+    assert!(target.seen_requests().is_empty());
+    let audit_recs = audit.snapshot();
+    assert!(
+        audit_recs
+            .iter()
+            .filter(|(_, r)| r.entry.details_json.contains("four_eyes_violation"))
+            .count()
+            >= 2,
+        "expected at least 2 four_eyes_violation audit records: {audit_recs:?}"
+    );
+
+    // Bound-step grant minted for a requester whose delegation includes `decided_by` must also deny four-eyes.
+    let bound_grant = super::BoundStepApprovalGrant {
+        approval_id: pending.approval_id.to_string(),
+        requester_id: "agent-proxy".to_owned(),
+        requester_delegation: vec!["alice".to_owned()],
+        decided_by: "alice".to_owned(),
+        decided_at: clock.now_timestamp(),
+        expires_at: gap_core::clock::Timestamp::from_unix_nanos(
+            clock.now_timestamp().unix_nanos() + 60_000_000_000,
+        )
+        .expect("expires"),
+        step_id: "s0".to_owned(),
+        operation: "commerce.charge".to_owned(),
+        idempotency_key: "idem-probe4a-bound".to_owned(),
+        four_eyes: true,
+    };
+    let err_bound = gate
+        .mint_bound_step_proof(
+            &bound_grant,
+            "agent-proxy",
+            "commerce.charge",
+            &args,
+            "idem-probe4a-bound",
+            true,
+        )
+        .expect_err("bound step proof must enforce four-eyes against requester_delegation");
+    assert_eq!(err_bound.code(), ErrorCode::Forbidden);
 }

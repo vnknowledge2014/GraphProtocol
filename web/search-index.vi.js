@@ -15,6 +15,27 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Chọn Lộ trình Học của Bạn Trang chủ Tài liệu GAP 651 tokens cố định (thay vì 203.421 Direct-MCP) 99% giảm token ở N=1.000 tools 5.013 req/s QUIC thực nghiệm 28,86 ms phục hồi sau SIGKILL 32 crates Rust phân tầng, zero ML trên hot path Chọn điểm khởi đầu phù hợp với nhu cầu. Mỗi lộ trình tập trung lý thuyết trước, thực hành sau với lệnh chạy được ngay từ kho mã nguồn. Người mới · 8 phút Học GraphQL &amp; GAP Cơ bản Trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc ! và Bộ dựng Truy "
   },
   {
+    "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
+    "section": "Bắt đầu",
+    "href": "vi/index.html#token-calculator",
+    "snippet": "Kéo thanh trượt quy mô từ N=10 đến N=1.000 công cụ để so sánh lượng token cố định của GAP với mức phình tuyến tính của Direct-MCP dựa trên số liệu đo ADR-021 GAPBench . Kịch bản: Join Liên n",
+    "keywords": "Bộ tính Token Tương tác (N = 10..1.000) Trang chủ Tài liệu GAP Kéo thanh trượt quy mô từ N=10 đến N=1.000 công cụ để so sánh lượng token cố định của GAP với mức phình tuyến tính của Direct-MCP dựa trên số liệu đo ADR-021 GAPBench . Kịch bản: Join Liên nhánh (4 lượt Direct vs 2 lượt GAP) Thuế Schema tools/list Thuần túy Tra cứu API 1 Bước (Đối chứng N nhỏ) Bật Prompt Cache 0,10x Quy mô Danh mục Tool (N): 1.000 Mốc đo ADR-021: N = 10 N = 50 N = 200 N = 1.000 Mốc đo thực ADR-021 Join liên nhánh (customer + orde"
+  },
+  {
+    "title": "Luồng Thực thi Hot-Path Zero-ML — Trang chủ Tài liệu GAP",
+    "section": "Bắt đầu",
+    "href": "vi/index.html#execution-dataflow",
+    "snippet": "Mỗi request đi qua đúng 4 giai đoạn tất định trên Mặt phẳng 1: Yêu cầu ghim snapshot qua ArcSwap , Duyệt Cedar ( &lt; 0,1 ms , INV-04 ), Thực thi Nhánh với BatchJoin và EgressGuard , và Phản",
+    "keywords": "Luồng Thực thi Hot-Path Zero-ML Trang chủ Tài liệu GAP Mỗi request đi qua đúng 4 giai đoạn tất định trên Mặt phẳng 1: Yêu cầu ghim snapshot qua ArcSwap , Duyệt Cedar ( &lt; 0,1 ms , INV-04 ), Thực thi Nhánh với BatchJoin và EgressGuard , và Phản hồi JSON 1:1 kèm chuỗi băm BLAKE3 . Tuyệt đối không có ML trên hot path ( ARC-002 / INV-03 ). Tạm dừng chuyển động Luồng thực thi Hot-Path 4 giai đoạn: Request → Duyệt Cedar → Thực thi Nhánh → Phản hồi (Zero-ML) Sơ đồ 4 giai đoạn trên Mặt phẳng 1 không dùng M"
+  },
+  {
+    "title": "Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3) — Trang chủ Tài liệu GAP",
+    "section": "Bắt đầu",
+    "href": "vi/index.html#progressive-query-runner",
+    "snippet": "Đi từng bước qua quy trình khám phá lũy tiến của GAP ngay trên trình duyệt bằng dữ liệu mẫu Walking Skeleton (100% phía client, không gọi máy chủ). L0: __metaGraph L1: __search L2: __type L3",
+    "keywords": "Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3) Trang chủ Tài liệu GAP Đi từng bước qua quy trình khám phá lũy tiến của GAP ngay trên trình duyệt bằng dữ liệu mẫu Walking Skeleton (100% phía client, không gọi máy chủ). L0: __metaGraph L1: __search L2: __type L3: Thực thi Bước trước Bước tiếp theo Đặt lại Tầng L0 — Danh mục Nhánh Rút gọn (gap_describe { overview: true }) POST /mcp ~58 tokens (2 nhánh, &lt;= 24 tok/nhánh) Bước 1 / 4 · GQL-022 · tools/list cố định 651 tokens Bắt đầu bằng danh mục tóm tắt các nhánh đã đ"
+  },
+  {
     "title": "4 Vấn đề GAP Giải quyết — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#core-capabilities",

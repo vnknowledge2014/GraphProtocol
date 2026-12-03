@@ -14,7 +14,7 @@ use gap_ngc_sql::{
 const MAX_IN_FLIGHT: u32 = 8;
 const MAX_BATCH_SIZE: u32 = 50;
 const MAX_PAGE_SIZE: u32 = 100;
-const MAX_RESPONSE_BYTES: u64 = 768;
+const MAX_RESPONSE_BYTES: u64 = 1_152;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")

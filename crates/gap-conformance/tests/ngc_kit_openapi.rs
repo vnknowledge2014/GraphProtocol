@@ -112,6 +112,7 @@ async fn ngc_kit_openapi_http_upstream_over_loopback_sockets() {
     let config = OpenApiConfig {
         connector_id: "gap-ngc-openapi-loopback".to_owned(),
         base_url: format!("http://{rest_addr}"),
+        allow_insecure_upstream: true,
         auth: AuthConfig::Bearer {
             credential: "shop_token".to_owned(),
         },

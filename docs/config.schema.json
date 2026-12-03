@@ -12,6 +12,17 @@
         "$ref": "#/$defs/ApiKeySpec"
       }
     },
+    "audit": {
+      "description": "Execution receipt and audit anchor settings (`REC-001`..`REC-010`).",
+      "$ref": "#/$defs/AuditConfig",
+      "default": {
+        "anchor_interval_secs": 600,
+        "anchor_v2_enabled": true,
+        "pseudonymous_chain_id": true,
+        "receipts_enabled": true,
+        "sync_read_receipts": false
+      }
+    },
     "auth": {
       "description": "Authentication settings.",
       "$ref": "#/$defs/AuthConfig",
@@ -28,6 +39,19 @@
         "$ref": "#/$defs/BranchSpec"
       }
     },
+    "federation": {
+      "description": "Multi-node supergraph federation settings (`FED-001`..`FED-012`).",
+      "$ref": "#/$defs/FederationConfig",
+      "default": {
+        "inbound_enabled": false,
+        "max_hops": 4,
+        "mtls": {
+          "require_client_cert": true
+        },
+        "node_id": "gap-node",
+        "token_exchange": {}
+      }
+    },
     "gateway": {
       "description": "Gateway routing, tenant, and facade posture.",
       "$ref": "#/$defs/GatewayConfig",
@@ -41,10 +65,13 @@
       "description": "Complexity, depth, payload, and deadline limits.",
       "$ref": "#/$defs/LimitsConfig",
       "default": {
+        "allow_per_key_fallback": false,
         "default_list_size": 100,
         "max_aliases": 50,
         "max_branches": 1000,
         "max_cost_units": 10000,
+        "max_pipeline_fanout": 1000,
+        "max_pipeline_steps": 16,
         "max_request_body_bytes": 1048576,
         "max_response_body_bytes": 4194304,
         "max_root_fields": 20,
@@ -142,6 +169,65 @@
         "id",
         "key_hash"
       ]
+    },
+    "AuditConfig": {
+      "description": "`[audit]` execution receipt, Merkle anchor, and read-sequencing settings (`REC-001`..`REC-010`).",
+      "type": "object",
+      "properties": {
+        "anchor_interval_secs": {
+          "description": "Interval between offline Merkle anchor emissions in seconds (`10..=86_400`, default `600`, `SEC-091`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 600,
+          "minimum": 0
+        },
+        "anchor_v2_enabled": {
+          "description": "Enable `AuditAnchorV2` Merkle root commitments (`REC-004`, default `true`).",
+          "type": "boolean",
+          "default": true
+        },
+        "issuer": {
+          "description": "Optional DID / URI issuer identifier for emitted receipts (`REC-001`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key_id": {
+          "description": "Optional verification-method key identifier (`REC-001`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pseudonymous_chain_id": {
+          "description": "Emit per-tenant HMAC-pseudonymous `auditChainCommitment` (`REC-008`, default `true`).",
+          "type": "boolean",
+          "default": true
+        },
+        "receipts_enabled": {
+          "description": "Allow opt-in W3C VC v2.0 `ExecutionReceipt` emission (`REC-006`, default `true`).",
+          "type": "boolean",
+          "default": true
+        },
+        "signing_key_secret": {
+          "description": "Ed25519 signing key reference for receipt Data Integrity proofs (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sync_read_receipts": {
+          "description": "Route read-query receipt sequencing via isolated non-blocking MPSC channel (`REC-007`, default `false`).",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
     },
     "AuthConfig": {
       "description": "`[auth]` OAuth 2.1 / mTLS / API-key settings (`SEC-001`, `SEC-002`, `INV-15`).",
@@ -262,6 +348,16 @@
           "description": "A Model Context Protocol server (`gap-mcp` outbound).",
           "type": "string",
           "const": "mcp"
+        },
+        {
+          "description": "An external vector store (`gap-ngc-vector`, `VEC-001`).",
+          "type": "string",
+          "const": "vector"
+        },
+        {
+          "description": "A federated peer GAP node (`gap-ngc-peer`, `FED-002`).",
+          "type": "string",
+          "const": "peer"
         }
       ]
     },
@@ -295,12 +391,23 @@
             }
           ]
         },
+        "peer": {
+          "description": "Federated GAP peer settings (`protocol = \"peer\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PeerBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "protocol": {
-          "description": "Wire protocol; selects which of `openapi` / `mcp` must be present.",
+          "description": "Wire protocol; selects which of `openapi` / `mcp` / `vector` / `peer` must be present.",
           "$ref": "#/$defs/BranchProtocol"
         },
         "trust": {
-          "description": "Trust tier (`ADR-013`); `T1` when absent.",
+          "description": "Trust tier (`ADR-013`); `T2` for `peer` (`FED-005`) and `T1` otherwise when absent.",
           "anyOf": [
             {
               "$ref": "#/$defs/TrustTier"
@@ -320,6 +427,17 @@
               "type": "null"
             }
           ]
+        },
+        "vector": {
+          "description": "Vector store settings (`protocol = \"vector\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VectorBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -332,6 +450,50 @@
       "type": "string",
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "FederationConfig": {
+      "description": "`[federation]` multi-node `NGC-042` supergraph federation settings (`FED-001`..`FED-012`).",
+      "type": "object",
+      "properties": {
+        "inbound_enabled": {
+          "description": "Enable inbound `NgcPeerService` exposure (`false` default per `FED-002`).",
+          "type": "boolean",
+          "default": false
+        },
+        "max_hops": {
+          "description": "Maximum federation forwarding hops (`1..=16`, default `4`, `FED-009`, `INV-20`).",
+          "type": "integer",
+          "format": "uint8",
+          "default": 4,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "mtls": {
+          "description": "Mutual-TLS settings for peer-to-peer links (`FED-008`).",
+          "$ref": "#/$defs/PeerMtlsConfig",
+          "default": {
+            "require_client_cert": true
+          }
+        },
+        "node_id": {
+          "description": "Stable node identifier stamped in `CallContext.trace_path` (`INV-20`, default `\"gap-node\"`).",
+          "type": "string",
+          "default": "gap-node"
+        },
+        "peers": {
+          "description": "Declared outbound federation peers (`FED-002`, `FED-005`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PeerConfig"
+          }
+        },
+        "token_exchange": {
+          "description": "RFC 8693 Token Exchange settings (`FED-008`).",
+          "$ref": "#/$defs/TokenExchangeConfig",
+          "default": {}
+        }
+      },
+      "additionalProperties": false
     },
     "GatewayConfig": {
       "description": "`[gateway]` tenant, operation-mode, and facade settings (`ADR-018`, `GQL-060`, `INV-20`, `SEC-083`).",
@@ -373,6 +535,11 @@
       "description": "`[limits]` query complexity, depth, size, and deadline caps (`spec/02-gap-ql.md` §8, `OPS-020`).",
       "type": "object",
       "properties": {
+        "allow_per_key_fallback": {
+          "description": "Allow bounded per-key fallback when `max_batch_size == 0` (`false` default, `FLOW-006`).",
+          "type": "boolean",
+          "default": false
+        },
         "default_list_size": {
           "description": "Default list multiplier when caller omits `first`/`limit` (`1..=1_000`, default `100`).",
           "type": "integer",
@@ -399,6 +566,20 @@
           "type": "integer",
           "format": "uint32",
           "default": 10000,
+          "minimum": 0
+        },
+        "max_pipeline_fanout": {
+          "description": "Max multiplicative fan-out per pipeline step (`1..=10_000`, default `1_000`, `FLOW-005`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1000,
+          "minimum": 0
+        },
+        "max_pipeline_steps": {
+          "description": "Max steps per dataflow pipeline (`1..=64`, default `16`, `FLOW-005`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 16,
           "minimum": 0
         },
         "max_request_body_bytes": {
@@ -589,6 +770,212 @@
           "description": "Only registered persisted operations permitted.",
           "type": "string",
           "const": "safelist"
+        }
+      ]
+    },
+    "PeerBranchSpec": {
+      "description": "`[branches.peer]`: an outbound federated peer GAP node (`FED-001`..`FED-012`).",
+      "type": "object",
+      "properties": {
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` to a non-loopback host.",
+          "type": "boolean",
+          "default": false
+        },
+        "endpoint": {
+          "description": "Peer endpoint (`http://` or `https://`, without inline credentials).",
+          "type": "string"
+        },
+        "max_batch_size": {
+          "description": "Maximum `foreach` batch size (`>= 1`, `FED-007`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Connector-enforced concurrent in-flight RPC cap (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "needs_end_user_delegation": {
+          "description": "Obtain scoped RFC 8693 exchanged token instead of service-only identity (`FED-008`).",
+          "type": "boolean",
+          "default": false
+        },
+        "pinned_spiffe_id": {
+          "description": "Pinned SPIFFE workload identity expected on the peer's mTLS certificate (`FED-008`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_indicator": {
+          "description": "RFC 8707 audience/resource indicator for token exchange (`FED-008`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tls_ca_secret": {
+          "description": "Optional mTLS CA certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional mTLS client certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional mTLS client private key secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transport": {
+          "description": "Transport protocol (`grpc` or `http`).",
+          "$ref": "#/$defs/PeerTransportKind",
+          "default": "grpc"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint"
+      ]
+    },
+    "PeerConfig": {
+      "description": "`[[federation.peers]]` declarative peer node entry (`FED-002`, `FED-005`).",
+      "type": "object",
+      "properties": {
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` to a non-loopback host.",
+          "type": "boolean",
+          "default": false
+        },
+        "endpoint": {
+          "description": "Peer endpoint (`http://` or `https://`).",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique peer node identifier (`[a-z][a-z0-9_-]{1,62}`).",
+          "$ref": "#/$defs/BranchId"
+        },
+        "needs_end_user_delegation": {
+          "description": "Obtain scoped RFC 8693 exchanged token for end-user delegation (`FED-008`).",
+          "type": "boolean",
+          "default": false
+        },
+        "resource_indicator": {
+          "description": "RFC 8707 audience/resource indicator for token exchange (`FED-008`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transport": {
+          "description": "Transport protocol (`grpc` or `http`).",
+          "$ref": "#/$defs/PeerTransportKind",
+          "default": "grpc"
+        },
+        "trust": {
+          "description": "Trust tier (`T2` default per `FED-005`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrustTier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "endpoint"
+      ]
+    },
+    "PeerMtlsConfig": {
+      "description": "`[federation.mtls]` SPIFFE / mutual-TLS settings for peer federation (`FED-002`, `FED-008`).",
+      "type": "object",
+      "properties": {
+        "ca_cert_secret": {
+          "description": "CA certificate bundle secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cert_secret": {
+          "description": "Node mTLS certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key_secret": {
+          "description": "Node mTLS private key secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "require_client_cert": {
+          "description": "Require verified client certificates on inbound `NgcPeerService` (`true` default).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "PeerTransportKind": {
+      "description": "Wire transport for an outbound federated GAP peer node (`FED-002`).",
+      "oneOf": [
+        {
+          "description": "Native `gap.ngc.v1.Connector` over mTLS gRPC (`NGC-001`).",
+          "type": "string",
+          "const": "grpc"
+        },
+        {
+          "description": "HTTP/2 `POST /ngc` fallback transport (`FED-002`).",
+          "type": "string",
+          "const": "http"
         }
       ]
     },
@@ -882,6 +1269,45 @@
       "minLength": 2,
       "pattern": "^[a-z][a-z0-9_-]{1,62}$"
     },
+    "TokenExchangeConfig": {
+      "description": "`[federation.token_exchange]` RFC 8693 OAuth Token Exchange settings (`FED-008`).",
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "description": "OAuth client identifier for RFC 8693 exchange requests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_secret": {
+          "description": "OAuth client secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "default_scopes": {
+          "description": "Default attenuated scopes requested when delegating to peer nodes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "OAuth 2.0 token exchange endpoint (`https://...`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "TrustTier": {
       "description": "Branch trust tier (`ADR-013`, `spec/07-security.md` §8).",
       "oneOf": [
@@ -900,6 +1326,124 @@
           "type": "string",
           "const": "T2"
         }
+      ]
+    },
+    "VectorBackendKind": {
+      "description": "Supported external vector store backend implementations (`VEC-002`).",
+      "oneOf": [
+        {
+          "description": "Qdrant vector database (gRPC / HTTP).",
+          "type": "string",
+          "const": "qdrant"
+        },
+        {
+          "description": "PostgreSQL `pgvector` extension.",
+          "type": "string",
+          "const": "pgvector"
+        },
+        {
+          "description": "Chroma HTTP vector store.",
+          "type": "string",
+          "const": "chroma"
+        }
+      ]
+    },
+    "VectorBranchSpec": {
+      "description": "`[branches.vector]`: an external vector store branch (`VEC-001`..`VEC-012`).",
+      "type": "object",
+      "properties": {
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` to a non-loopback host.",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Upstream authentication (`SecretRef` only, `INV-15`).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "backend": {
+          "description": "Vector backend implementation (`qdrant`, `pgvector`, or `chroma`).",
+          "$ref": "#/$defs/VectorBackendKind"
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`VEC-010`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "Backend endpoint URL or DSN without inline credentials (`INV-15`).",
+          "type": "string"
+        },
+        "max_batch_size": {
+          "description": "Maximum `foreach` batch size (`>= 1`, `VEC-007`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Connector-enforced concurrent in-flight RPC cap (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_page_size": {
+          "description": "Largest search page the connector advertises (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "endpoint"
       ]
     }
   }

@@ -10,8 +10,9 @@ use std::time::Duration;
 use gap_core::clock::{Clock, SystemClock};
 use gap_core::context::{Principal, RequestContext};
 use gap_core::ids::TenantId;
-use gap_core::snapshot::SideEffectLevel;
+use gap_core::snapshot::{SideEffectLevel, TrustTier};
 
+use crate::authn::crypto::{blake3_hash, hex_encode};
 use crate::authz::engine::AuthzContext;
 
 /// Default session risk flag retention window (`1 h`, `SEC-084`).
@@ -140,7 +141,7 @@ impl ActionRiskContribution {
     }
 }
 
-/// Evaluation outcome produced before/during Cedar policy evaluation (`SEC-084`).
+/// Evaluation outcome produced before/during Cedar policy evaluation (`SEC-084`, `FLOW-008`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionRiskAssessment {
     /// Flags already recorded on the session before evaluating the candidate action.
@@ -149,8 +150,46 @@ pub struct SessionRiskAssessment {
     pub effective_flags: RuleOfTwoFlags,
     /// Deterministic `context.riskScore` passed to Cedar.
     pub risk_score: i64,
-    /// `true` when `A ∧ B ∧ C` would hold (`requires human approval`).
+    /// `true` when `A ∧ B ∧ C` or tainted `A -> C` dataflow holds (`requires human approval`).
     pub requires_human_approval: bool,
+    /// `true` when active untrusted input (`A`) flows into a side-effecting action (`C`) (`FLOW-008`).
+    pub tainted_dataflow: bool,
+}
+
+/// Static & session inputs for evaluating Rule-of-Two risk on a pipeline DAG step (`FLOW-008`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipelineStepRiskInput {
+    /// Trust tier of the step's own branch (`T0`, `T1`, `T2`).
+    pub step_trust: TrustTier,
+    /// Sensitivity classification of the step (`"normal"`, `"confidential"`, `"pii"`, `"restricted"`).
+    pub step_classification: String,
+    /// Verified side-effect level of the step (`None` for read-only steps).
+    pub side_effect: SideEffectLevel,
+    /// `true` when the step consumes an explicit `VALUE` or `FOREACH_ITEM` dataflow binding.
+    pub has_dataflow_binding: bool,
+    /// `(trust_tier, classification)` metadata for all transitive `dataflow_ancestors` of this step.
+    pub ancestor_metadata: Vec<(TrustTier, String)>,
+}
+
+/// Derives a deterministic fallback `contextId` when a caller omits `contextId` (`FLOW-008`, `INV-09`).
+///
+/// Never produces a random UUID, preventing split-request Rule-of-Two evasion.
+#[must_use]
+pub fn derive_fallback_context_id(
+    tenant: &TenantId,
+    principal_id: &str,
+    auth_session_or_conn_id: &str,
+) -> String {
+    let mut input = Vec::with_capacity(
+        tenant.as_str().len() + principal_id.len() + auth_session_or_conn_id.len() + 2,
+    );
+    input.extend_from_slice(tenant.as_str().as_bytes());
+    input.push(0);
+    input.extend_from_slice(principal_id.as_bytes());
+    input.push(0);
+    input.extend_from_slice(auth_session_or_conn_id.as_bytes());
+    let digest = blake3_hash(&input);
+    format!("ctx-{}", hex_encode(&digest[..16]))
 }
 
 /// Configuration for [`SessionRiskTracker`].
@@ -171,20 +210,53 @@ impl Default for SessionRiskConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct PrincipalRiskKey {
+    tenant: TenantId,
+    principal_id: String,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct SessionEntry {
     flags: RuleOfTwoFlags,
     last_updated_ms: i64,
 }
 
-/// Thread-safe, bounded, TTL-decaying Rule-of-Two tracker (`SEC-084`, `INV-09`).
+#[derive(Debug, Clone, Copy, Default)]
+struct PrincipalEntry {
+    a_ingested_untrusted: bool,
+    b_accessed_sensitive: bool,
+    latched_high_risk: bool,
+    last_updated_ms: i64,
+}
+
+impl PrincipalEntry {
+    const fn into_flags(self) -> RuleOfTwoFlags {
+        RuleOfTwoFlags {
+            a_ingested_untrusted: self.a_ingested_untrusted || self.latched_high_risk,
+            b_accessed_sensitive: self.b_accessed_sensitive || self.latched_high_risk,
+            // Never latch standalone C onto the principal rollup so clean mutations do not inflate read risk.
+            c_external_side_effect: self.latched_high_risk,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct TrackerState {
+    sessions: BTreeMap<SessionRiskKey, SessionEntry>,
+    principals: BTreeMap<PrincipalRiskKey, PrincipalEntry>,
+}
+
+/// Thread-safe, bounded, TTL-decaying Rule-of-Two tracker (`SEC-084`, `FLOW-008`, `INV-09`).
 ///
 /// Uses an internal non-async `Mutex` held only across O(1) map updates (never across `.await`).
+/// Maintains both per-`(tenant, principal_id, context_id)` flags and a `(tenant, principal_id)`
+/// anti-evasion rollup so rotating `contextId` cannot clear active `A`/`B`/`high_risk` flags.
 #[derive(Debug, Clone)]
 pub struct SessionRiskTracker {
     cfg: SessionRiskConfig,
     clock: Arc<dyn Clock>,
-    sessions: Arc<Mutex<BTreeMap<SessionRiskKey, SessionEntry>>>,
+    state: Arc<Mutex<TrackerState>>,
 }
 
 impl SessionRiskTracker {
@@ -200,15 +272,14 @@ impl SessionRiskTracker {
         Self {
             cfg,
             clock,
-            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            state: Arc::new(Mutex::new(TrackerState::default())),
         }
     }
 
-    /// Evaluates whether executing `action` under `key` triggers `A ∧ B ∧ C` (`SEC-084`).
+    /// Evaluates whether executing `action` under `key` triggers `A ∧ B ∧ C` or `A -> C` (`SEC-084`, `FLOW-008`).
     ///
-    /// When `commit == true` and `A ∧ B ∧ C` does not force an unapproved block, or when explicitly
-    /// recording completed non-blocking steps (`A`, `B`), updates the session's active flags and
-    /// refreshes its `session.ttl` timestamp.
+    /// When `commit == true`, updates both the session's active flags and the `(tenant, principal_id)`
+    /// anti-evasion rollup (`A`, `B`, `latched_high_risk`) and refreshes `session.ttl`.
     #[must_use]
     pub fn evaluate_and_update(
         &self,
@@ -220,40 +291,84 @@ impl SessionRiskTracker {
         let ttl_ms = i64::try_from(self.cfg.ttl.as_millis()).unwrap_or(i64::MAX);
         let action_flags = action.into_flags();
 
-        let Ok(mut map) = self.sessions.lock() else {
+        let Ok(mut guard) = self.state.lock() else {
             // Mutex poisoned fallback: fail conservative on the candidate flags alone.
             let score = action_flags.risk_score();
+            let tainted = action_flags.a_ingested_untrusted && action_flags.c_external_side_effect;
             return SessionRiskAssessment {
                 prior_flags: RuleOfTwoFlags::default(),
                 effective_flags: action_flags,
                 risk_score: score,
-                requires_human_approval: action_flags.all_three(),
+                requires_human_approval: action_flags.all_three() || tainted,
+                tainted_dataflow: tainted,
             };
         };
 
-        // Prune expired entry for `key` if its TTL elapsed (`SEC-084`).
-        let prior_flags = match map.get(key).copied() {
+        // Prune expired session entry for `key` if its TTL elapsed (`SEC-084`).
+        let ctx_flags = match guard.sessions.get(key).copied() {
             Some(entry) if now_ms.saturating_sub(entry.last_updated_ms) < ttl_ms => entry.flags,
             Some(_) => {
-                map.remove(key);
+                guard.sessions.remove(key);
                 RuleOfTwoFlags::default()
             }
             None => RuleOfTwoFlags::default(),
         };
 
+        // Look up `(tenant, principal_id)` anti-evasion rollup across rotated `contextId`s (`FLOW-008`).
+        let pkey = PrincipalRiskKey {
+            tenant: key.tenant.clone(),
+            principal_id: key.principal_id.clone(),
+        };
+        let principal_entry = match guard.principals.get(&pkey).copied() {
+            Some(entry) if now_ms.saturating_sub(entry.last_updated_ms) < ttl_ms => entry,
+            Some(_) => {
+                guard.principals.remove(&pkey);
+                PrincipalEntry::default()
+            }
+            None => PrincipalEntry::default(),
+        };
+
+        let prior_flags = ctx_flags.union(principal_entry.into_flags());
         let effective_flags = prior_flags.union(action_flags);
         let risk_score = effective_flags.risk_score();
-        let requires_human_approval = effective_flags.all_three();
+        let tainted_dataflow = (prior_flags.a_ingested_untrusted
+            || action_flags.a_ingested_untrusted)
+            && action_flags.c_external_side_effect;
+        let requires_human_approval = effective_flags.all_three() || tainted_dataflow;
 
         if commit {
-            enforce_bounded_capacity(&mut map, now_ms, ttl_ms, self.cfg.max_sessions);
-            map.insert(
+            enforce_bounded_capacity(&mut guard.sessions, now_ms, ttl_ms, self.cfg.max_sessions);
+            guard.sessions.insert(
                 key.clone(),
                 SessionEntry {
                     flags: effective_flags,
                     last_updated_ms: now_ms,
                 },
             );
+
+            // Latch A, B, and high-risk (never standalone C) onto `(tenant, principal_id)`.
+            let next_a =
+                principal_entry.a_ingested_untrusted || effective_flags.a_ingested_untrusted;
+            let next_b =
+                principal_entry.b_accessed_sensitive || effective_flags.b_accessed_sensitive;
+            let next_high = principal_entry.latched_high_risk || effective_flags.all_three();
+            if next_a || next_b || next_high {
+                enforce_bounded_principal_capacity(
+                    &mut guard.principals,
+                    now_ms,
+                    ttl_ms,
+                    self.cfg.max_sessions,
+                );
+                guard.principals.insert(
+                    pkey,
+                    PrincipalEntry {
+                        a_ingested_untrusted: next_a,
+                        b_accessed_sensitive: next_b,
+                        latched_high_risk: next_high,
+                        last_updated_ms: now_ms,
+                    },
+                );
+            }
         }
 
         SessionRiskAssessment {
@@ -261,6 +376,7 @@ impl SessionRiskTracker {
             effective_flags,
             risk_score,
             requires_human_approval,
+            tainted_dataflow,
         }
     }
 
@@ -269,22 +385,23 @@ impl SessionRiskTracker {
     pub fn peek(&self, key: &SessionRiskKey) -> Option<(RuleOfTwoFlags, i64)> {
         let now_ms = self.clock.unix_millis();
         let ttl_ms = i64::try_from(self.cfg.ttl.as_millis()).unwrap_or(i64::MAX);
-        let Ok(mut map) = self.sessions.lock() else {
+        let Ok(mut guard) = self.state.lock() else {
             return None;
         };
-        match map.get(key).copied() {
+        match guard.sessions.get(key).copied() {
             Some(entry) if now_ms.saturating_sub(entry.last_updated_ms) < ttl_ms => {
                 Some((entry.flags, entry.flags.risk_score()))
             }
             Some(_) => {
-                map.remove(key);
+                guard.sessions.remove(key);
                 None
             }
             None => None,
         }
     }
 
-    /// Builds a Cedar [`AuthzContext`] pinned to `req_ctx` with live Rule-of-Two `riskScore` (`SEC-084`).
+    /// Builds a Cedar [`AuthzContext`] pinned to `req_ctx` with live Rule-of-Two `riskScore` and
+    /// `taintedDataflow` (`SEC-084`, `FLOW-008`).
     #[must_use]
     pub fn authz_context(
         &self,
@@ -299,12 +416,14 @@ impl SessionRiskTracker {
             context_id,
         );
         let assessment = self.evaluate_and_update(&key, action, commit);
-        let ctx =
+        let mut ctx =
             AuthzContext::from_request(req_ctx, self.clock.unix_millis(), assessment.risk_score);
+        ctx.tainted_dataflow = assessment.tainted_dataflow;
         (ctx, assessment)
     }
 
-    /// Builds a Cedar [`AuthzContext`] for `principal` with live Rule-of-Two `riskScore` (`SEC-084`).
+    /// Builds a Cedar [`AuthzContext`] for `principal` with live Rule-of-Two `riskScore` and
+    /// `taintedDataflow` (`SEC-084`, `FLOW-008`).
     #[must_use]
     pub fn authz_context_for_principal(
         &self,
@@ -322,9 +441,79 @@ impl SessionRiskTracker {
             risk_score: assessment.risk_score,
             approved: false,
             approver_is_different: false,
+            tainted_dataflow: assessment.tainted_dataflow,
+            is_compensation: false,
             scopes: principal.scopes.clone(),
         };
         (ctx, assessment)
+    }
+
+    /// Evaluates Rule-of-Two session + static DAG taint for a single pipeline step (`FLOW-008`).
+    #[must_use]
+    pub fn evaluate_pipeline_step(
+        &self,
+        principal: &Principal,
+        context_id: impl Into<String>,
+        step: &PipelineStepRiskInput,
+        commit: bool,
+    ) -> (AuthzContext, SessionRiskAssessment) {
+        let has_t2 = step.step_trust == TrustTier::T2
+            || step
+                .ancestor_metadata
+                .iter()
+                .any(|(t, _)| *t == TrustTier::T2);
+        let bound_t1_to_mutate = !matches!(step.side_effect, SideEffectLevel::None)
+            && step.has_dataflow_binding
+            && step
+                .ancestor_metadata
+                .iter()
+                .any(|(t, _)| *t == TrustTier::T1);
+        let accesses_sensitive =
+            ActionRiskContribution::is_sensitive_classification(&step.step_classification)
+                || step
+                    .ancestor_metadata
+                    .iter()
+                    .any(|(_, c)| ActionRiskContribution::is_sensitive_classification(c));
+
+        let contribution = ActionRiskContribution {
+            ingests_untrusted: has_t2 || bound_t1_to_mutate,
+            accesses_sensitive,
+            side_effect: step.side_effect,
+        };
+        self.authz_context_for_principal(principal, context_id, contribution, commit)
+    }
+}
+
+fn enforce_bounded_principal_capacity(
+    map: &mut BTreeMap<PrincipalRiskKey, PrincipalEntry>,
+    now_ms: i64,
+    ttl_ms: i64,
+    max_sessions: usize,
+) {
+    let cap = max_sessions.max(1);
+    if map.len() < cap {
+        return;
+    }
+
+    let expired_keys: Vec<PrincipalRiskKey> = map
+        .iter()
+        .filter(|(_, entry)| now_ms.saturating_sub(entry.last_updated_ms) >= ttl_ms)
+        .map(|(k, _)| k.clone())
+        .collect();
+    for key in expired_keys {
+        map.remove(&key);
+    }
+
+    while map.len() >= cap {
+        if let Some(oldest_key) = map
+            .iter()
+            .min_by_key(|(_, entry)| entry.last_updated_ms)
+            .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest_key);
+        } else {
+            break;
+        }
     }
 }
 

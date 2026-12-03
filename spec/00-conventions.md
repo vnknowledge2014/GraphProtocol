@@ -15,7 +15,9 @@ Every normative statement carries an identifier `<AREA>-<NNN>`:
 | `GQL` | 02-gap-ql | `SEC` | 07-security |
 | `NGC` | 03-ngc | `OPS` | 08-operations |
 | `RTE` | 04-routing | `CMP` | 09-compat |
-| `ING` | 05-ingestion | | |
+| `ING` | 05-ingestion | `REC` | 10-receipts |
+| `VEC` | 11-vector | `FLOW` | 12-pipeline |
+| `FED` | 13-federation | | |
 
 - Each `MUST`/`MUST NOT` requirement MUST be referenced by at least one automated test via a marker comment/attribute `spec: <ID>` (Rust: `#[doc = "spec: RUN-012"]` on the test fn, or a `// spec: RUN-012` line; conformance fixtures: `"spec": ["GQL-021"]`).
 - `tools/spec_trace.py` (WP-M0-07) fails CI if a MUST has no test reference, or a test references an unknown ID.

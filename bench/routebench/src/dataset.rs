@@ -887,6 +887,9 @@ fn load_walking_skeleton(path: &Path) -> Result<Vec<Arc<BranchDescriptor>>, Data
             synopsis: wb.synopsis,
             operations: ops,
             status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
         }));
     }
     Ok(branches)
@@ -1064,6 +1067,9 @@ fn load_openapi_branch(path: &Path) -> Result<Arc<BranchDescriptor>, DatasetErro
         synopsis,
         operations: ops,
         status: BranchStatus::Active,
+        node_categories: Vec::new(),
+        edge_predicates: Vec::new(),
+        subgraph_query: false,
     }))
 }
 

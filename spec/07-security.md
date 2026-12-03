@@ -51,8 +51,8 @@ pub struct Principal { pub id: PrincipalId, pub kind: Human|Agent|Service, pub t
 
 ## 5. Authorization (Cedar)
 - **SEC-020** Policies are Cedar (`cedar-policy`), schema-validated at load; store in `policies/*.cedar` + `policies/schema.cedarschema`; evaluated in-process; default deny; `policy_version` = blake3 of the policy set; publish is atomic. Load failure keeps the previous set.
-- **SEC-021** *Evaluation points and actions:* `Discover` (per element; discovery filter and introspection), `Execute` (per field/operation touched by the plan — **all** fields, including joined RHS fields), `Traverse` (graph node/edge types and tenant scopes), `Mutate`, `SubmitTask`, `DecideApproval`, `CancelTask`, `ProposeSource`, `DecideProposal`, `Admin*` (`schema`, `ingest`, `impersonate`, `policy`).
-- **SEC-022** Resource attributes available to policies: `tenant`, `trust` (T0–T2), `sideEffect`, `group`, `branch`, `classification` (from `@pii`/`@auth`), `status`. Context: `time`, `hop`, `riskScore` (deterministic function of session flags, see SEC-084), `approved: bool`, `approverIsDifferent: bool`.
+- **SEC-021** *Evaluation points and actions:* `Discover` (per element; discovery filter and introspection), `Execute` (per field/operation touched by the plan — **all** fields, including joined RHS fields), `Traverse` (graph node/edge types and tenant scopes), `Mutate`, `SubmitTask`, `DecideApproval`, `CancelTask`, `ProposeSource`, `DecideProposal`, `Admin*` (`schema`, `ingest`, `impersonate`, `policy`). Embedding spaces (`EmbeddingSpace in [Branch]`, `VEC-008`, `spec/11-vector.md`) are authorized under `Discover`, `Execute`, and `Mutate`.
+- **SEC-022** Resource attributes available to policies: `tenant`, `trust` (T0–T2), `sideEffect`, `group`, `branch`, `classification` (from `@pii`/`@auth`), `status`, and `space` (for vector embedding spaces). Context: `time`, `hop`, `riskScore` (deterministic function of session flags, see SEC-084), `approved: bool`, `approverIsDifferent: bool`, `taintedDataflow: Bool` (`FLOW-008`, `spec/12-pipeline.md`).
 - **SEC-023** On deny: for queries the denied field is `null` with error `GAP_FORBIDDEN` (path) when the field is nullable and `policy.on_denied = NULL_WITH_ERROR` (default for queries); otherwise the document fails. Mutations always fail whole. Error text is generic; the precise rule id is only in the audit log.
 - **SEC-024** Decision log: every deny, every `Mutate`/`Admin*` allow, and a sampled (1%) subset of read allows records `(request_id, principal chain, action, resource, decision, policy_version, determining policy ids)`.
 ```cedar
@@ -103,6 +103,8 @@ when { (resource.sideEffect == "IRREVERSIBLE" || resource.sideEffect == "UNKNOWN
 - **SEC-091** *Anchoring:* every `audit.anchor_interval` (default 10 min) the head hash is signed (Ed25519, gateway key) and exported to a configured sink (file, S3-compatible, syslog) to detect truncation.
 - **SEC-092** `gap audit verify [--tenant]` recomputes the chain and reports the first inconsistency; runs at startup (system chain, last 10k records) and nightly (full).
 - **SEC-093** PROV-O export: `gap audit export --format prov-jsonld` maps records to `prov:Activity` (operation), `prov:Agent` (principals incl. delegation via `prov:actedOnBehalfOf`), `prov:Entity` (nodes/results by hash).
+
+For portable third-party W3C VC v2.0 execution receipts (`eddsa-jcs-2022`), `AuditAnchor` v2 (`gap.audit.anchor.v2:`) Merkle inclusion proofs, non-blocking read sequencing, and offline CLI verification (`gap receipt verify` / `pubkey export`), see `spec/10-receipts.md` (`REC-001`..`REC-010`, `ADR-029`).
 
 ## 13. Supply chain
 - **SEC-100** CI runs `cargo deny check` (advisories, licenses, bans, sources), `cargo audit`; weekly scheduled run; any RUSTSEC `critical/high` advisory with a reachable crate blocks release unless a documented, time-boxed exception exists.

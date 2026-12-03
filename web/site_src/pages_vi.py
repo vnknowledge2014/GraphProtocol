@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .diagrams import (
     svg_batch_join,
+    svg_execution_dataflow,
     svg_mental_model,
     svg_progressive_levels,
     svg_three_planes,
@@ -63,6 +64,196 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
 </div>
 <p style="margin-top:0.5rem;">Đã nắm cơ bản? Nhảy thẳng vào <a href="{esc(u('quickstart'))}">Khởi chạy Nhanh 10 phút</a> hoặc <a href="{esc(u('playground'))}">Phòng Lab &amp; Bộ tính Crossover</a>.</p>""",
+            },
+            {
+                "id": "token-calculator",
+                "h2": "Bộ tính Token Tương tác (N = 10..1.000)",
+                "subheadings": [],
+                "html": """<p>Kéo thanh trượt quy mô từ <code>N=10</code> đến <code>N=1.000</code> công cụ để so sánh lượng token cố định của GAP với mức phình tuyến tính của Direct-MCP dựa trên số liệu đo <code>ADR-021</code> <code>GAPBench</code>.</p>
+<div class="subcard home-calc-card">
+  <div class="home-calc-controls">
+    <div class="control-row">
+      <label for="home-tok-suite"><strong>Kịch bản:</strong></label>
+      <select id="home-tok-suite">
+        <option value="cross_branch_join" selected>Join Liên nhánh (4 lượt Direct vs 2 lượt GAP)</option>
+        <option value="discovery_scaling">Thuế Schema tools/list Thuần túy</option>
+        <option value="api_lookup">Tra cứu API 1 Bước (Đối chứng N nhỏ)</option>
+      </select>
+      <label class="home-tok-check" for="home-tok-cached">
+        <input id="home-tok-cached" type="checkbox" />
+        <span>Bật Prompt Cache 0,10x</span>
+      </label>
+    </div>
+    <div class="tok-slider-wrap">
+      <label for="home-tok-n"><strong>Quy mô Danh mục Tool (N):</strong></label>
+      <input id="home-tok-n" type="range" min="10" max="1000" step="10" value="1000" aria-valuetext="1.000 tools" />
+      <output id="home-tok-n-val" for="home-tok-n" class="pill">1.000</output>
+    </div>
+    <div class="chip-group tok-presets" role="group" aria-label="Các mốc đo thực tế ADR-021">
+      <span class="tok-presets-lbl">Mốc đo ADR-021:</span>
+      <button type="button" class="chip home-tok-preset" data-n="10" aria-pressed="false">N = 10</button>
+      <button type="button" class="chip home-tok-preset" data-n="50" aria-pressed="false">N = 50</button>
+      <button type="button" class="chip home-tok-preset" data-n="200" aria-pressed="false">N = 200</button>
+      <button type="button" class="chip home-tok-preset" data-n="1000" aria-pressed="true">N = 1.000</button>
+    </div>
+  </div>
+  <div class="home-calc-grid">
+    <div id="home-tok-output" class="home-tok-output" aria-live="polite">
+      <div class="tok-meta-row">
+        <span class="pill tok-anchor-pill">Mốc đo thực ADR-021</span>
+        <span class="tok-suite-note">Join liên nhánh (customer + orders + notes): GAP gom lô @join DataLoader (2 lượt thay vì 4).</span>
+      </div>
+      <div class="bar-row">
+        <span>Direct-MCP:</span>
+        <div class="bar-track"><div class="bar-fill direct" style="inline-size:100%"></div></div>
+        <strong>814.959,8 tok</strong>
+      </div>
+      <div class="bar-row">
+        <span>Cổng GAP:</span>
+        <div class="bar-track"><div class="bar-fill" style="inline-size:2.5%"></div></div>
+        <strong>8.547,9 tok</strong>
+      </div>
+      <div class="tok-stats-row">
+        <span><strong>Tiết kiệm token:</strong> <strong style="color:var(--ok);">99,0% (ít hơn 95,3x)</strong></span>
+        <span><strong>Schema tools/list:</strong> 203.421 vs <strong>651 tok</strong></span>
+        <span><strong>Số lượt LLM:</strong> 4 vs <strong>2</strong></span>
+      </div>
+    </div>
+    <figure class="diagram-frame tok-chart-frame">
+      <svg id="home-tok-chart" class="tok-curve-svg" role="img" aria-label="Biểu đồ đường tăng trưởng token từ N=10 đến N=1.000 giữa Direct-MCP và GAP" viewBox="0 0 560 210" width="560" height="210" xmlns="http://www.w3.org/2000/svg">
+        <title>Đường cong Mở rộng Token (N = 10 đến 1.000)</title>
+        <desc>Biểu đồ so sánh mức tăng tuyến tính dốc của Direct-MCP với đường ngang phẳng của GAP từ 10 đến 1.000 tools.</desc>
+        <line x1="64" y1="28" x2="536" y2="28" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="100" x2="536" y2="100" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="172" x2="536" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <line x1="64" y1="28" x2="64" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <text id="home-tok-ymax" x="58" y="32" text-anchor="end" fill="var(--muted)" font-size="10">815k</text>
+        <text id="home-tok-ymid" x="58" y="104" text-anchor="end" fill="var(--muted)" font-size="10">407k</text>
+        <text x="58" y="175" text-anchor="end" fill="var(--muted)" font-size="10">0</text>
+        <text x="64" y="192" text-anchor="start" fill="var(--muted)" font-size="10">N=10</text>
+        <text x="177" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">250</text>
+        <text x="298" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">500</text>
+        <text x="418" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">750</text>
+        <text x="536" y="192" text-anchor="end" fill="var(--muted)" font-size="10">N=1.000</text>
+        <line x1="68" y1="13" x2="86" y2="13" stroke="var(--warn)" stroke-width="3"/>
+        <text x="92" y="17" fill="var(--warn)" font-size="11" font-weight="700">Direct-MCP</text>
+        <line x1="184" y1="13" x2="202" y2="13" stroke="var(--ok)" stroke-width="3"/>
+        <text x="208" y="17" fill="var(--ok)" font-size="11" font-weight="700">Cổng GAP</text>
+        <path id="home-tok-path-direct" d="M 64.0 170.4 L 83.1 164.7 L 154.6 143.1 L 536.0 28.0" fill="none" stroke="var(--warn)" stroke-width="2.5" stroke-linejoin="round"/>
+        <path id="home-tok-path-gap" d="M 64.0 170.5 L 83.1 170.5 L 154.6 170.5 L 536.0 170.5" fill="none" stroke="var(--ok)" stroke-width="2.75" stroke-linejoin="round"/>
+        <line id="home-tok-cursor" x1="536" y1="28" x2="536" y2="172" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <circle id="home-tok-dot-direct" cx="536.0" cy="28.0" r="5" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>
+        <circle id="home-tok-dot-gap" cx="536.0" cy="170.5" r="5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
+      </svg>
+      <figcaption class="diagram-caption">Đường cong nội suy tuyến tính giữa 4 mốc đo ADR-021 (N = 10, 50, 200, 1.000).</figcaption>
+    </figure>
+  </div>
+</div>""",
+            },
+            {
+                "id": "execution-dataflow",
+                "h2": "Luồng Thực thi Hot-Path Zero-ML",
+                "subheadings": [],
+                "html": """<p>Mỗi request đi qua đúng 4 giai đoạn tất định trên Mặt phẳng 1: <strong>Yêu cầu</strong> ghim snapshot qua <code>ArcSwap</code>, <strong>Duyệt Cedar</strong> (<code>&lt; 0,1 ms</code>, <code>INV-04</code>), <strong>Thực thi Nhánh</strong> với <code>BatchJoin</code> và <code>EgressGuard</code>, và <strong>Phản hồi</strong> JSON 1:1 kèm chuỗi băm <code>BLAKE3</code>. Tuyệt đối không có ML trên hot path (<code>ARC-002</code> / <code>INV-03</code>).</p>
+<div class="df-toolbar">
+  <button type="button" id="home-dataflow-toggle" class="btn btn-sm" data-pause="Tạm dừng chuyển động" data-play="Phát chuyển động">Tạm dừng chuyển động</button>
+</div>"""
+                + svg_execution_dataflow("vi")
+                + """<div class="df-legend" aria-label="Tóm tắt 4 giai đoạn thực thi">
+  <span class="pill">1. Yêu cầu (ArcSwap ~15 ns)</span>
+  <span class="pill df-pill-ok">2. Duyệt Cedar (Zero-ML · &lt;0,1 ms)</span>
+  <span class="pill">3. Thực thi Nhánh (BatchJoin + SSRF Guard)</span>
+  <span class="pill df-pill-ok">4. Phản hồi (JSON 1:1 + BLAKE3)</span>
+</div>""",
+            },
+            {
+                "id": "progressive-query-runner",
+                "h2": "Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)",
+                "subheadings": [],
+                "html": """<p>Đi từng bước qua quy trình khám phá lũy tiến của GAP ngay trên trình duyệt bằng dữ liệu mẫu Walking Skeleton (100% phía client, không gọi máy chủ).</p>
+<div id="home-l-runner" class="l-runner">
+  <div class="l-runner-bar">
+    <div id="home-l-tablist" class="tablist" role="tablist" aria-label="Các bước khám phá lũy tiến từ L0 đến L3">
+      <button type="button" role="tab" id="home-l-tab-0" data-step="0" aria-selected="true">L0: __metaGraph</button>
+      <button type="button" role="tab" id="home-l-tab-1" data-step="1" aria-selected="false" tabindex="-1">L1: __search</button>
+      <button type="button" role="tab" id="home-l-tab-2" data-step="2" aria-selected="false" tabindex="-1">L2: __type</button>
+      <button type="button" role="tab" id="home-l-tab-3" data-step="3" aria-selected="false" tabindex="-1">L3: Thực thi</button>
+    </div>
+    <div class="l-runner-actions">
+      <button type="button" id="home-l-prev" class="btn btn-sm" disabled>Bước trước</button>
+      <button type="button" id="home-l-next" class="btn btn-sm btn-primary">Bước tiếp theo</button>
+      <button type="button" id="home-l-reset" class="btn btn-sm">Đặt lại</button>
+    </div>
+  </div>
+  <div id="home-l-panel" class="tabpanel-card l-runner-panel" role="tabpanel" aria-labelledby="home-l-tab-0" tabindex="0">
+    <div class="l-panel-head">
+      <h3 id="home-l-title">Tầng L0 — Danh mục Nhánh Rút gọn (gap_describe { overview: true })</h3>
+      <div class="l-panel-pills">
+        <span id="home-l-endpoint" class="pill">POST /mcp</span>
+        <span id="home-l-tokens" class="pill l-tok-pill">~58 tokens (2 nhánh, &lt;= 24 tok/nhánh)</span>
+      </div>
+    </div>
+    <p id="home-l-meta" class="l-meta" aria-live="polite">Bước 1 / 4 · GQL-022 · tools/list cố định 651 tokens</p>
+    <p id="home-l-summary" class="l-summary">Bắt đầu bằng danh mục tóm tắt các nhánh đã đăng ký mà không tải toàn bộ JSON Schema. Mỗi nhánh chỉ tốn &lt;= 24 tokens.</p>
+    <div class="qb-panes">
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Gói tin Yêu cầu (Request)</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-req" aria-label="Sao chép gói tin yêu cầu">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Gói tin Yêu cầu" tabindex="0"><code id="home-l-req" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "gap_describe",
+    "arguments": { "overview": true }
+  }
+}</code></pre>
+      </figure>
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Phản hồi Chuẩn hóa (Canned Response)</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-resp" aria-label="Sao chép gói tin phản hồi">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Phản hồi Chuẩn hóa" tabindex="0"><code id="home-l-resp" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "structuredContent": {
+      "data": {
+        "overview": {
+          "generation": 1,
+          "tokensEstimate": 58,
+          "branches": [
+            { "id": "notes", "protocol": "MCP", "trust": "T1", "status": "ACTIVE", "operationCount": 1 },
+            { "id": "shop", "protocol": "REST", "trust": "T1", "status": "ACTIVE", "operationCount": 4 }
+          ]
+        }
+      }
+    }
+  }
+}</code></pre>
+      </figure>
+    </div>
+  </div>
+</div>""",
             },
             {
                 "id": "core-capabilities",

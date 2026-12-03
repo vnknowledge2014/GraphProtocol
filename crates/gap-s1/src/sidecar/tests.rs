@@ -286,3 +286,134 @@ fn sidecar_egress_guard_blocks_metadata_private_userinfo_and_unpermitted_loopbac
     assert!(err.to_string().contains("custom hook blocked port"));
     assert_eq!(hook.calls.load(Ordering::Relaxed), 1);
 }
+
+// spec: RTE-049, SEC-075
+#[test]
+fn sidecar_egress_guard_blocks_ipv6_tunnels_site_local_sublocalhost_and_odd_ipv4_spellings() {
+    let strict = DefaultSidecarEgressGuard::strict();
+    let loopback_ok = DefaultSidecarEgressGuard::loopback_allowed();
+
+    // 1. Non-canonical numeric IPv4 spellings, zone IDs, backslash authority, and trailing dots
+    // must fail fast pre-resolution in both `ParsedEndpoint::parse` and `check_host_name`.
+    for bad_url in [
+        "http://0177.0.0.1:8080/v1/systemone",
+        "http://2130706433:8080/v1/systemone",
+        "http://0x7f000001:8080/v1/systemone",
+        "http://0x7f.0.0.1:8080/v1/systemone",
+        "http://127.1:8080/v1/systemone",
+        "http://127.0.0.1.:8080/v1/systemone",
+        "http://[fe80::1%25eth0]:8080/v1/systemone",
+        "http://127.0.0.1\\@example.com:8080/v1/systemone",
+        "http://example.com../v1/systemone",
+    ] {
+        assert!(
+            ParsedEndpoint::parse(bad_url).is_err(),
+            "ParsedEndpoint::parse must reject `{bad_url}`"
+        );
+    }
+
+    for odd_host in [
+        "0177.0.0.1",
+        "2130706433",
+        "0x7f000001",
+        "0x7f.0.0.1",
+        "127.1",
+        "127.0.0.1.",
+        "fe80::1%eth0",
+    ] {
+        assert!(
+            strict.check_host_name(odd_host).is_err(),
+            "check_host_name must reject `{odd_host}`"
+        );
+    }
+
+    // 2. IPv6 transition/tunnel encodings (SIIT, IPv4-compatible, NAT64 well-known & local-use,
+    // 6to4, Teredo, ISATAP), deprecated site-local `fec0::/10`, and `2001:db8::/32` must all be blocked.
+    for blocked_ipv6_url in [
+        "http://[::ffff:0:169.254.169.254]/v1/systemone",
+        "http://[::ffff:0:127.0.0.1]/v1/systemone",
+        "http://[::ffff:0:10.0.0.1]/v1/systemone",
+        "http://[::169.254.169.254]/v1/systemone",
+        "http://[::127.0.0.1]/v1/systemone",
+        "http://[64:ff9b::169.254.169.254]/v1/systemone",
+        "http://[64:ff9b:1::10.0.0.1]/v1/systemone",
+        "http://[2002:a9fe:a9fe::]/v1/systemone",
+        "http://[2002:7f00:0001::]/v1/systemone",
+        "http://[2001:0000:4136:e378:8000:63bf:5601:5601]/v1/systemone",
+        "http://[2001:1234::5efe:169.254.169.254]/v1/systemone",
+        "http://[2001:1234::200:5efe:10.0.0.1]/v1/systemone",
+        "http://[fec0::1]/v1/systemone",
+        "http://[2001:db8::1]/v1/systemone",
+    ] {
+        let ep = ParsedEndpoint::parse(blocked_ipv6_url)
+            .expect("syntactically valid IPv6 SSRF test vector");
+        let err = resolve_and_validate(&ep, &strict)
+            .expect_err(&format!("strict guard must block `{blocked_ipv6_url}`"));
+        assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
+        let err_loopback = resolve_and_validate(&ep, &loopback_ok).expect_err(&format!(
+            "loopback_allowed must still block tunnel/site-local `{blocked_ipv6_url}`"
+        ));
+        assert_eq!(err_loopback.code(), ErrorCode::DiscoveryDegraded);
+    }
+
+    // 3. `*.localhost`, trailing dot variants, and `.local` hosts fail pre-resolution under `strict()`.
+    for blocked_host_url in [
+        "http://localhost:8080/v1/systemone",
+        "http://localhost.:8080/v1/systemone",
+        "http://sub.localhost:8080/v1/systemone",
+        "http://sub.localhost.:8080/v1/systemone",
+        "http://localhost.localdomain:8080/v1/systemone",
+        "http://ip6-localhost:8080/v1/systemone",
+        "http://ip6-loopback:8080/v1/systemone",
+        "http://sidecar.local:8080/v1/systemone",
+    ] {
+        let ep = ParsedEndpoint::parse(blocked_host_url).expect("valid host URL syntax");
+        let err = resolve_and_validate(&ep, &strict)
+            .expect_err(&format!("strict guard must block `{blocked_host_url}`"));
+        assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
+    }
+
+    // 4. Globally routable IPv6 and public 6to4/Teredo addresses remain permitted under strict().
+    for public_url in [
+        "http://[2606:4700:4700::1111]:8080/v1/systemone",
+        "http://[2002:5db8:d822::1]:8080/v1/systemone",
+        // Teredo with public server 65.54.227.120 and public client 8.8.8.8 (!0x08080808 = 0xf7f7f7f7)
+        "http://[2001:0000:4136:e378:0000:ffff:f7f7:f7f7]:8080/v1/systemone",
+    ] {
+        let ep = ParsedEndpoint::parse(public_url).expect("valid public IPv6 URL");
+        assert!(
+            resolve_and_validate(&ep, &strict).is_ok(),
+            "public IPv6 `{public_url}` should be permitted"
+        );
+    }
+}
+
+// spec: SEC-075, SEC-076, RTE-041, RTE-049
+#[test]
+fn sidecar_egress_guard_blocks_teredo_server_ipv4_and_192_0_0_0_24() {
+    let strict = DefaultSidecarEgressGuard::strict();
+    let loopback_ok = DefaultSidecarEgressGuard::loopback_allowed();
+
+    for blocked_url in [
+        // Teredo with server=169.254.169.254 and public client=8.8.8.8
+        "http://[2001:0000:a9fe:a9fe:0000:ffff:f7f7:f7f7]/v1/systemone",
+        // Teredo with server=127.0.0.1 and public client=8.8.8.8
+        "http://[2001:0000:7f00:0001:0000:ffff:f7f7:f7f7]/v1/systemone",
+        // Teredo with server=10.0.0.1 and public client=8.8.8.8
+        "http://[2001:0000:0a00:0001:0000:ffff:f7f7:f7f7]/v1/systemone",
+        // 192.0.0.0/24 IETF Protocol Assignments (direct & tunnelled)
+        "http://192.0.0.1:8080/v1/systemone",
+        "http://[::ffff:192.0.0.1]:8080/v1/systemone",
+        "http://[64:ff9b::192.0.0.1]:8080/v1/systemone",
+        "http://[2002:c000:0001::1]:8080/v1/systemone",
+    ] {
+        let ep = ParsedEndpoint::parse(blocked_url).expect("valid blocked URL syntax");
+        let err_strict = resolve_and_validate(&ep, &strict)
+            .expect_err(&format!("strict guard must block `{blocked_url}`"));
+        assert_eq!(err_strict.code(), ErrorCode::DiscoveryDegraded);
+        let err_loopback = resolve_and_validate(&ep, &loopback_ok).expect_err(&format!(
+            "loopback_allowed must still block `{blocked_url}`"
+        ));
+        assert_eq!(err_loopback.code(), ErrorCode::DiscoveryDegraded);
+    }
+}

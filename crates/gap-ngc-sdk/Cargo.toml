@@ -12,6 +12,7 @@ bytes.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
 gap-proto.workspace = true
+gap-sec.workspace = true
 http.workspace = true
 hyper-util = { workspace = true, features = ["tokio"] }
 prost.workspace = true

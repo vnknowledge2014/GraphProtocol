@@ -6,5 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 description = "Deterministic authentication, Cedar authorization, trust tiers, egress guard, sandbox, vault, and audit (L1)."
 
+[lib]
+bench = false                       # otherwise `cargo bench -- --quick` reaches libtest and fails
+
 [dependencies]
 gap-core.workspace = true
+
+[dev-dependencies]
+criterion = { workspace = true, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "receipts_bench"
+harness = false

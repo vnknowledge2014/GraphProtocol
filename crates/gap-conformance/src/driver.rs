@@ -12,7 +12,7 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::fixture::FixtureRequest;
+use crate::fixture::{FixtureRequest, LoadedFixture};
 use crate::matcher::ObservedResponse;
 
 /// Exact `Accept` header value mandated for `HttpDriver` (`GQL-003`, `WP-M0-09`).
@@ -277,6 +277,18 @@ pub trait ConformanceDriver: Send + Sync + fmt::Debug {
         request: &'a FixtureRequest,
         bearer_token: Option<&'a SecretString>,
     ) -> BoxFuture<'a, Result<ObservedResponse, DriverError>>;
+
+    /// Executes `request` in the context of `fixture` (allowing drivers such as
+    /// [`crate::offline::OfflineDriver`] to route facade-specific fixture classes like
+    /// `Facade-AGUI` to their dedicated endpoint).
+    fn execute_for_fixture<'a>(
+        &'a self,
+        _fixture: &'a LoadedFixture,
+        request: &'a FixtureRequest,
+        bearer_token: Option<&'a SecretString>,
+    ) -> BoxFuture<'a, Result<ObservedResponse, DriverError>> {
+        self.execute(request, bearer_token)
+    }
 }
 
 /// Live GraphQL-over-HTTP conformance driver (`GQL-003`, `VER-011`).

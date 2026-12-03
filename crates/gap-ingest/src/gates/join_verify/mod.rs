@@ -9,6 +9,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub mod federation;
+pub use federation::*;
+
 use gap_core::snapshot::TrustTier;
 use gap_proto::ngc::v1::{CallContext, Principal, PrincipalKind, SketchRequest, SketchResponse};
 
@@ -172,7 +175,7 @@ pub fn build_sketch_request(
         request_id: ctx.request_id.clone(),
         traceparent: String::new(),
         deadline_unix_ms: ctx.deadline_unix_ms,
-        remaining_cost_units: 0,
+        remaining_cost_units: 1,
         principal: Some(principal),
         hop_count: 0,
         trace_path: Vec::new(),

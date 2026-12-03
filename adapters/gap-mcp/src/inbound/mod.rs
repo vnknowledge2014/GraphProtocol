@@ -190,6 +190,15 @@ pub enum TaskDecision {
     Deny,
 }
 
+/// Task backend payload paired with optional `extensions` (e.g. `gap.provenance`) (`CMP-007`, `SEC-083`).
+#[derive(Debug, Clone, Default)]
+pub struct TaskBackendResponse {
+    /// JSON payload returned for the task or task connection.
+    pub data: serde_json::Value,
+    /// Optional GraphQL extensions map carrying step provenance.
+    pub extensions: serde_json::Map<String, serde_json::Value>,
+}
+
 /// Pluggable backend for `gap_task` and `gap://task/{id}` (`CMP-002`, `CMP-005`).
 pub trait TaskBackend: Send + Sync + fmt::Debug {
     /// Fetches a task snapshot by `id`.
@@ -260,6 +269,154 @@ pub trait TaskBackend: Send + Sync + fmt::Debug {
             Err(GapError::new(
                 ErrorCode::UnsupportedFeature,
                 "task API is not enabled",
+            ))
+        })
+    }
+
+    /// Fetches a task snapshot by `id` along with optional step provenance extensions.
+    fn get_with_extensions<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        id: &'a str,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        Box::pin(async move {
+            let data = self.get(ctx, id).await?;
+            Ok(TaskBackendResponse {
+                data,
+                extensions: serde_json::Map::new(),
+            })
+        })
+    }
+
+    /// Lists tasks along with optional step provenance extensions.
+    fn list_with_extensions<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        input: Option<&'a serde_json::Map<String, serde_json::Value>>,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        Box::pin(async move {
+            let data = self.list(ctx, input).await?;
+            Ok(TaskBackendResponse {
+                data,
+                extensions: serde_json::Map::new(),
+            })
+        })
+    }
+
+    /// Cancels task `id` along with optional step provenance extensions.
+    fn cancel_with_extensions<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        id: &'a str,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        Box::pin(async move {
+            let data = self.cancel(ctx, id).await?;
+            Ok(TaskBackendResponse {
+                data,
+                extensions: serde_json::Map::new(),
+            })
+        })
+    }
+
+    /// Decides an approval task along with optional step provenance extensions.
+    fn decide_with_extensions<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        id: &'a str,
+        decision: TaskDecision,
+        note: Option<&'a str>,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        Box::pin(async move {
+            let data = self.decide(ctx, id, decision, note).await?;
+            Ok(TaskBackendResponse {
+                data,
+                extensions: serde_json::Map::new(),
+            })
+        })
+    }
+
+    /// Submits a new task along with optional step provenance extensions.
+    fn submit_with_extensions<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        input: &'a serde_json::Map<String, serde_json::Value>,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        Box::pin(async move {
+            let data = self.submit(ctx, input).await?;
+            Ok(TaskBackendResponse {
+                data,
+                extensions: serde_json::Map::new(),
+            })
+        })
+    }
+
+    /// Returns `true` when portable `executionReceipt` emission is enabled on this task backend (`REC-006`).
+    fn receipts_available(&self) -> bool {
+        false
+    }
+
+    /// Fetches a task snapshot by `id` with optional `executionReceipt` negotiation (`REC-006`).
+    fn get_with_options<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        id: &'a str,
+        _request_receipt: bool,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        self.get_with_extensions(ctx, id)
+    }
+
+    /// Lists tasks matching optional `input` with optional `executionReceipt` negotiation (`REC-006`).
+    fn list_with_options<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        input: Option<&'a serde_json::Map<String, serde_json::Value>>,
+        _request_receipt: bool,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        self.list_with_extensions(ctx, input)
+    }
+
+    /// Cancels task `id` with optional `executionReceipt` negotiation (`REC-006`).
+    fn cancel_with_options<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        id: &'a str,
+        _request_receipt: bool,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        self.cancel_with_extensions(ctx, id)
+    }
+
+    /// Decides an approval task with optional `executionReceipt` negotiation (`REC-006`).
+    fn decide_with_options<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        id: &'a str,
+        decision: TaskDecision,
+        note: Option<&'a str>,
+        _request_receipt: bool,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        self.decide_with_extensions(ctx, id, decision, note)
+    }
+
+    /// Submits a new task with optional `executionReceipt` negotiation (`REC-006`).
+    fn submit_with_options<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        input: &'a serde_json::Map<String, serde_json::Value>,
+        _request_receipt: bool,
+    ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
+        self.submit_with_extensions(ctx, input)
+    }
+
+    /// Resolves a finalized or pending execution receipt by `receipt_id` (`REC-006`, `REC-007`).
+    fn get_receipt<'a>(
+        &'a self,
+        _ctx: &'a RequestContext,
+        _receipt_id: &'a str,
+    ) -> BoxFuture<'a, GapResult<serde_json::Value>> {
+        Box::pin(async {
+            Err(GapError::new(
+                ErrorCode::UnsupportedFeature,
+                "receipt lookup is not enabled",
             ))
         })
     }

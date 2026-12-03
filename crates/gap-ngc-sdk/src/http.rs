@@ -202,13 +202,45 @@ async fn read_bounded_body(
     }
 }
 
+fn captured_receipt_headers(
+    slot: &Arc<std::sync::Mutex<Option<crate::peer::GapPeerReceipt>>>,
+    collector: &crate::peer::PeerReceiptCollector,
+) -> Vec<(header::HeaderName, HeaderValue)> {
+    let receipt = slot
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .or_else(|| collector.drain().into_iter().next());
+    let Some(receipt) = receipt else {
+        return Vec::new();
+    };
+    let Ok(json_str) = serde_json::to_string(&receipt) else {
+        return Vec::new();
+    };
+    let Ok(val) = HeaderValue::from_str(&json_str) else {
+        return Vec::new();
+    };
+    vec![(
+        header::HeaderName::from_static(crate::peer::HDR_PEER_RECEIPT),
+        val,
+    )]
+}
+
 fn unary_ok_or_err<Resp: ProtoMessage>(
     res: Result<Resp, NgcErrorInfo>,
     max_details_bytes: usize,
 ) -> Response {
+    unary_ok_or_err_with_headers(res, &[], max_details_bytes)
+}
+
+fn unary_ok_or_err_with_headers<Resp: ProtoMessage>(
+    res: Result<Resp, NgcErrorInfo>,
+    extra_headers: &[(header::HeaderName, HeaderValue)],
+    max_details_bytes: usize,
+) -> Response {
     match res {
         Ok(resp) => match to_json_vec(&resp) {
-            Ok(bytes) => json_response(StatusCode::OK, &[], bytes),
+            Ok(bytes) => json_response(StatusCode::OK, extra_headers, bytes),
             Err(err) => ngc_error_response(None, &[], &err, max_details_bytes),
         },
         Err(err) => ngc_error_response(None, &[], &err, max_details_bytes),
@@ -230,6 +262,7 @@ fn encode_ndjson_error_line(err: NgcErrorInfo, max_details_bytes: usize) -> Byte
 
 fn ndjson_stream_response<Item: ProtoMessage + Send + 'static>(
     stream: CoreStream<Item>,
+    extra_headers: &[(header::HeaderName, HeaderValue)],
     max_details_bytes: usize,
 ) -> Response {
     let byte_stream =
@@ -259,6 +292,9 @@ fn ndjson_stream_response<Item: ProtoMessage + Send + 'static>(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/x-ndjson"),
     );
+    for (k, v) in extra_headers {
+        resp.headers_mut().insert(k.clone(), v.clone());
+    }
     resp
 }
 
@@ -356,6 +392,9 @@ async fn dispatch<C: Connector>(State(core): State<Arc<ServerCore<C>>>, req: Req
 
     let metadata = headers_to_metadata(&parts.headers);
     let cancel = CancellationToken::new();
+    let receipt_requested = metadata
+        .get(crate::peer::HDR_REQUEST_PEER_RECEIPT)
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
 
     match rpc {
         HttpRpc::Describe => match from_json_slice::<DescribeRequest>(&raw_bytes) {
@@ -363,14 +402,58 @@ async fn dispatch<C: Connector>(State(core): State<Arc<ServerCore<C>>>, req: Req
             Err(err) => ngc_error_response(None, &[], &err, max_details),
         },
         HttpRpc::Query => match from_json_slice::<QueryRequest>(&raw_bytes) {
-            Ok(msg) => match core.query(msg, metadata, cancel).await {
-                Ok(stream) => ndjson_stream_response(stream, max_details),
-                Err(err) => ngc_error_response(None, &[], &err, max_details),
-            },
+            Ok(msg) => {
+                let slot = Arc::new(std::sync::Mutex::new(None));
+                let collector = crate::peer::PeerReceiptCollector::new();
+                let res = if receipt_requested {
+                    crate::peer::scope_peer_receipt_capture(
+                        Arc::clone(&slot),
+                        crate::peer::scope_peer_receipt_collection(
+                            collector.clone(),
+                            core.query(msg, metadata, cancel),
+                        ),
+                    )
+                    .await
+                } else {
+                    core.query(msg, metadata, cancel).await
+                };
+                match res {
+                    Ok(stream) => {
+                        let extra = if receipt_requested {
+                            captured_receipt_headers(&slot, &collector)
+                        } else {
+                            Vec::new()
+                        };
+                        ndjson_stream_response(stream, &extra, max_details)
+                    }
+                    Err(err) => ngc_error_response(None, &[], &err, max_details),
+                }
+            }
             Err(err) => ngc_error_response(None, &[], &err, max_details),
         },
         HttpRpc::Mutate => match from_json_slice::<MutateRequest>(&raw_bytes) {
-            Ok(msg) => unary_ok_or_err(core.mutate(msg, metadata, cancel).await, max_details),
+            Ok(msg) => {
+                let slot = Arc::new(std::sync::Mutex::new(None));
+                let collector = crate::peer::PeerReceiptCollector::new();
+                let res = if receipt_requested {
+                    crate::peer::scope_peer_receipt_capture(
+                        Arc::clone(&slot),
+                        crate::peer::scope_peer_receipt_collection(
+                            collector.clone(),
+                            core.mutate(msg, metadata, cancel),
+                        ),
+                    )
+                    .await
+                } else {
+                    core.mutate(msg, metadata, cancel).await
+                };
+                let extra = if receipt_requested {
+                    captured_receipt_headers(&slot, &collector)
+                } else {
+                    Vec::new()
+                };
+                unary_ok_or_err_with_headers(res, &extra, max_details)
+            }
             Err(err) => ngc_error_response(None, &[], &err, max_details),
         },
         HttpRpc::Subscribe => match from_json_slice::<SubscribeRequest>(&raw_bytes) {

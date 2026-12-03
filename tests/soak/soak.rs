@@ -56,6 +56,24 @@ fn repo_root() -> PathBuf {
         .expect("canonical repo root")
 }
 
+fn load_isolated_skeleton() -> (TempDir, ServerFile) {
+    let dir = TempDir::new().expect("tempdir");
+    let skeleton = repo_root().join("examples/walking-skeleton");
+    std::fs::copy(skeleton.join("gap.toml"), dir.path().join("gap.toml"))
+        .expect("copy skeleton gap.toml");
+    std::fs::copy(
+        skeleton.join("shop.openapi.json"),
+        dir.path().join("shop.openapi.json"),
+    )
+    .expect("copy skeleton shop.openapi.json");
+    let sf = ServerFile::load_with_env(
+        dir.path().join("gap.toml"),
+        std::iter::empty::<(&str, &str)>(),
+    )
+    .expect("load config");
+    (dir, sf)
+}
+
 fn ts(ms: i64) -> Timestamp {
     Timestamp::from_unix_millis(ms).expect("valid ts")
 }
@@ -214,6 +232,14 @@ impl BranchFactory for ChaosBranchFactory {
                     rt.handle = Box::new((rt.handle, fake));
                     Ok(rt)
                 }
+                BranchProtocol::Vector | BranchProtocol::Peer => {
+                    Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason:
+                            "vector and peer branches are not supported by ChaosBranchFactory"
+                                .to_owned(),
+                    })
+                }
             }
         })
     }
@@ -269,11 +295,7 @@ impl SignatureProber for AllFailProber {
 // spec: OPS-030
 #[tokio::test]
 async fn ops_030_chaos_concurrent_snapshot_swaps_rollback_and_pinning_invariants() {
-    let sf = ServerFile::load_with_env(
-        repo_root().join("examples/walking-skeleton/gap.toml"),
-        std::iter::empty::<(&str, &str)>(),
-    )
-    .expect("load config");
+    let (_skeleton_dir, sf) = load_isolated_skeleton();
     let assembled = assemble(
         &sf,
         &ChaosBranchFactory {
@@ -349,11 +371,7 @@ async fn ops_030_chaos_concurrent_snapshot_swaps_rollback_and_pinning_invariants
 // spec: OPS-030
 #[tokio::test]
 async fn ops_030_chaos_upstream_faults_malformed_json_and_drift_freeze() {
-    let sf = ServerFile::load_with_env(
-        repo_root().join("examples/walking-skeleton/gap.toml"),
-        std::iter::empty::<(&str, &str)>(),
-    )
-    .expect("load config");
+    let (_skeleton_dir, sf) = load_isolated_skeleton();
 
     // 1. Upstream 503 returns clean GraphQL error without leaking raw upstream body secrets.
     let assembled_503 = assemble(
@@ -637,11 +655,7 @@ async fn ops_030_configurable_soak_loop_maintains_bounds_and_zero_task_loss() {
         .unwrap_or(3);
 
     let dir = TempDir::new().expect("soak temp dir");
-    let sf = ServerFile::load_with_env(
-        repo_root().join("examples/walking-skeleton/gap.toml"),
-        std::iter::empty::<(&str, &str)>(),
-    )
-    .expect("load config");
+    let (_skeleton_dir, sf) = load_isolated_skeleton();
     let fault_counter = Arc::new(AtomicU64::new(0));
     let assembled = assemble(
         &sf,

@@ -16,5 +16,6 @@ pub mod grpc;
 pub mod http;
 pub mod json;
 pub mod mock;
+pub mod peer;
 pub mod stdio;
 pub mod testing;

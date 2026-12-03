@@ -1,0 +1,40 @@
+{
+  "name": "second mutation emits signed receipt with Merkle inclusion anchorProof",
+  "class": ["Secure"],
+  "spec": ["REC-005", "REC-007"],
+  "principal": "operator",
+  "steps": [
+    {
+      "request": {
+        "query": "mutation { createOrder(sku: \"sku-1\") { id } }",
+        "extensions": { "gap": { "features": ["executionReceipt"] } }
+      },
+      "expect": {
+        "status": 200,
+        "errors": []
+      }
+    },
+    {
+      "request": {
+        "query": "mutation { createOrder(sku: \"sku-2\") { id } }",
+        "extensions": { "gap": { "features": ["executionReceipt"], "requires": ["executionReceipt"] } }
+      },
+      "expect": {
+        "status": 200,
+        "errors": [],
+        "extensions": {
+          "gap": {
+            "receipt": {
+              "type": ["VerifiableCredential", "GapExecutionReceipt"],
+              "credentialSubject": {
+                "anchorProof": {
+                  "anchorFormat": "gap.audit.anchor.v2"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

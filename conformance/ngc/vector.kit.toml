@@ -1,0 +1,40 @@
+# NGC connector conformance profile for `gap-ngc-vector` (`WP-M8-10`, `NGC-091`, `VEC-001`..`VEC-012`).
+# Format reference: `conformance/ngc/README.md`.
+
+name = "vector-inmemory"
+
+[timing]
+deadline_ms = 200
+grace_ms = 2000
+
+[read]
+operation = "searchVectors"
+arguments = { space = "docs", topK = 1 }
+key_var = "vector"
+keys = [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5], [0.25, 0.75]]
+absent_key = [-1.0, -1.0]
+failing_key = "not-a-vector"
+upstream_batch = 64
+
+[slow]
+operation = "searchVectors"
+arguments = { space = "slow", vector = [1.0, 0.0], topK = 1 }
+calls = 8
+
+[mutate]
+operation = "upsertPoints"
+arguments = { input = { space = "docs", points = [{ id = "kit-p1", vector = [1.0, 0.0], payload = { tag = "kit" } }] } }
+
+[mutate.probe]
+operation = "searchVectors"
+arguments = { space = "effects", vector = [1.0, 0.0], topK = 10 }
+
+[size]
+operation = "searchVectors"
+arguments = { space = "big", vector = [1.0, 0.0], topK = 30 }
+expected_total_rows = 30
+resumable = false
+
+[errors.invalid_query]
+operation = "searchVectors"
+arguments = { space = "docs", vector = "not-a-vector" }

@@ -1,7 +1,7 @@
 //! Strict GraphQL executable document parsing, validation, variable coercion, `@oneOf` and
 //! `GQL-043` checks, and `GapError` diagnostic mapping (`spec/02-gap-ql.md` §§1, 8–10).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use apollo_compiler::ast::{self, Definition, Selection, Type, Value};
 use apollo_compiler::executable::Operation;
@@ -533,6 +533,17 @@ pub fn validate_executable_reserved_names(ast_doc: &ast::Document) -> Result<(),
     }
 }
 
+pub(crate) fn validate_json_input_rules_pub(
+    schema: &Schema,
+    expected_type: &Type,
+    json_val: &JsonValue,
+    span: Option<SourceSpan>,
+    sources: &SourceMap,
+    errors: &mut Vec<GapError>,
+) {
+    validate_json_input_rules(schema, expected_type, json_val, span, sources, errors);
+}
+
 fn validate_json_input_rules(
     schema: &Schema,
     expected_type: &Type,
@@ -628,13 +639,16 @@ fn validate_ast_input_rules(
     expected_type: &Type,
     ast_val: &apollo_compiler::Node<Value>,
     coerced_variables: &JsonMap,
+    bound_vars: &BTreeSet<&str>,
     sources: &SourceMap,
     errors: &mut Vec<GapError>,
 ) {
     match &**ast_val {
         Value::Null => {}
         Value::Variable(var_name) => {
-            if let Some(json_val) = coerced_variables.get(var_name.as_str()) {
+            if !bound_vars.contains(var_name.as_str())
+                && let Some(json_val) = coerced_variables.get(var_name.as_str())
+            {
                 validate_json_input_rules(
                     schema,
                     expected_type,
@@ -653,6 +667,7 @@ fn validate_ast_input_rules(
                         inner,
                         item,
                         coerced_variables,
+                        bound_vars,
                         sources,
                         errors,
                     );
@@ -667,6 +682,7 @@ fn validate_ast_input_rules(
                     inner,
                     ast_val,
                     coerced_variables,
+                    bound_vars,
                     sources,
                     errors,
                 );
@@ -693,9 +709,12 @@ fn validate_ast_input_rules(
                         let (field_name, field_val) = &entries[0];
                         let resolves_to_null = match &**field_val {
                             Value::Null => true,
-                            Value::Variable(var_name) => coerced_variables
-                                .get(var_name.as_str())
-                                .is_none_or(JsonValue::is_null),
+                            Value::Variable(var_name) => {
+                                !bound_vars.contains(var_name.as_str())
+                                    && coerced_variables
+                                        .get(var_name.as_str())
+                                        .is_none_or(JsonValue::is_null)
+                            }
                             _ => false,
                         };
                         if resolves_to_null {
@@ -718,10 +737,13 @@ fn validate_ast_input_rules(
                         if field_name.as_str() == "scopes" {
                             let is_empty_list = match &**field_val {
                                 Value::List(list) => list.is_empty(),
-                                Value::Variable(var_name) => coerced_variables
-                                    .get(var_name.as_str())
-                                    .and_then(JsonValue::as_array)
-                                    .is_some_and(Vec::is_empty),
+                                Value::Variable(var_name) => {
+                                    !bound_vars.contains(var_name.as_str())
+                                        && coerced_variables
+                                            .get(var_name.as_str())
+                                            .and_then(JsonValue::as_array)
+                                            .is_some_and(Vec::is_empty)
+                                }
                                 _ => false,
                             };
                             if is_empty_list {
@@ -745,6 +767,7 @@ fn validate_ast_input_rules(
                             &field_def.ty,
                             field_val,
                             coerced_variables,
+                            bound_vars,
                             sources,
                             errors,
                         );
@@ -759,6 +782,7 @@ fn validate_ast_input_rules(
                     inner,
                     ast_val,
                     coerced_variables,
+                    bound_vars,
                     sources,
                     errors,
                 );
@@ -767,11 +791,32 @@ fn validate_ast_input_rules(
     }
 }
 
+pub(crate) fn validate_selection_set_input_rules_pub(
+    schema: &Schema,
+    doc: &ExecutableDocument,
+    selection_set: &apollo_compiler::executable::SelectionSet,
+    coerced_variables: &JsonMap,
+    bound_vars: &BTreeSet<&str>,
+    errors: &mut Vec<GapError>,
+) {
+    let mut visited_fragments = HashSet::new();
+    validate_selection_set_input_rules(
+        schema,
+        doc,
+        selection_set,
+        coerced_variables,
+        bound_vars,
+        &mut visited_fragments,
+        errors,
+    );
+}
+
 fn validate_selection_set_input_rules(
     schema: &Schema,
     doc: &ExecutableDocument,
     selection_set: &apollo_compiler::executable::SelectionSet,
     coerced_variables: &JsonMap,
+    bound_vars: &BTreeSet<&str>,
     visited_fragments: &mut HashSet<Name>,
     errors: &mut Vec<GapError>,
 ) {
@@ -790,6 +835,7 @@ fn validate_selection_set_input_rules(
                             &arg_def.ty,
                             &arg.value,
                             coerced_variables,
+                            bound_vars,
                             &doc.sources,
                             errors,
                         );
@@ -806,6 +852,7 @@ fn validate_selection_set_input_rules(
                                     &arg_def.ty,
                                     &arg.value,
                                     coerced_variables,
+                                    bound_vars,
                                     &doc.sources,
                                     errors,
                                 );
@@ -818,6 +865,7 @@ fn validate_selection_set_input_rules(
                     doc,
                     &field.selection_set,
                     coerced_variables,
+                    bound_vars,
                     visited_fragments,
                     errors,
                 );
@@ -828,6 +876,7 @@ fn validate_selection_set_input_rules(
                     doc,
                     &inline.selection_set,
                     coerced_variables,
+                    bound_vars,
                     visited_fragments,
                     errors,
                 );
@@ -841,6 +890,7 @@ fn validate_selection_set_input_rules(
                         doc,
                         &frag.selection_set,
                         coerced_variables,
+                        bound_vars,
                         visited_fragments,
                         errors,
                     );
@@ -850,34 +900,105 @@ fn validate_selection_set_input_rules(
     }
 }
 
-pub(crate) fn validate_against_projected_schema(
+/// Parses and validates `query` directly against an already-projected `projected_schema` (`GQL-062`).
+pub fn validate_against_projected_schema(
     projected_schema: &Valid<Schema>,
     query: &str,
     operation_name: Option<&str>,
     variables: &serde_json::Map<String, serde_json::Value>,
     visibility: &dyn crate::visibility::Visibility,
 ) -> Result<ValidatedOperation, Vec<GapError>> {
-    let ast_doc = parse_executable_ast(query, "request.graphql")?;
-    validate_executable_reserved_names(&ast_doc)?;
-    crate::directives::check_executable_incremental_directives(&ast_doc, false)
-        .map_err(|err| vec![err])?;
-    validate_parsed_ast_against_projected_schema(
+    validate_against_projected_schema_with_pipeline(
         projected_schema,
-        &ast_doc,
+        None,
+        query,
         operation_name,
         variables,
+        visibility,
         visibility,
     )
 }
 
-pub(crate) fn validate_parsed_ast_against_projected_schema(
+pub(crate) fn validate_against_projected_schema_with_pipeline(
+    projected_schema: &Valid<Schema>,
+    pipeline_schema: Option<&Valid<Schema>>,
+    query: &str,
+    operation_name: Option<&str>,
+    variables: &serde_json::Map<String, serde_json::Value>,
+    visibility: &dyn crate::visibility::Visibility,
+    pipeline_visibility: &dyn crate::visibility::Visibility,
+) -> Result<ValidatedOperation, Vec<GapError>> {
+    let ast_doc = parse_executable_ast(query, "request.graphql")?;
+    validate_executable_reserved_names(&ast_doc)?;
+    crate::directives::check_executable_incremental_directives(&ast_doc, false)
+        .map_err(|err| vec![err])?;
+    validate_parsed_ast_against_projected_schema_with_pipeline(
+        projected_schema,
+        pipeline_schema,
+        &ast_doc,
+        operation_name,
+        variables,
+        visibility,
+        pipeline_visibility,
+        true,
+    )
+}
+
+/// Validates an already-parsed `ast_doc` directly against `projected_schema` (`GQL-062`).
+pub fn validate_parsed_ast_against_projected_schema(
     projected_schema: &Valid<Schema>,
     ast_doc: &ast::Document,
     operation_name: Option<&str>,
     variables: &serde_json::Map<String, serde_json::Value>,
     visibility: &dyn crate::visibility::Visibility,
 ) -> Result<ValidatedOperation, Vec<GapError>> {
+    validate_parsed_ast_against_projected_schema_with_pipeline(
+        projected_schema,
+        None,
+        ast_doc,
+        operation_name,
+        variables,
+        visibility,
+        visibility,
+        true,
+    )
+}
+
+/// Validates an already-parsed `ast_doc` against `projected_schema` while deferring
+/// `submitTask` step schema/variable/binding checks until after Step-0 Cedar authorization
+/// (`SEC-021`, `SEC-084`, `GQL-062`).
+pub fn validate_parsed_ast_against_projected_schema_defer_submit_tasks(
+    projected_schema: &Valid<Schema>,
+    ast_doc: &ast::Document,
+    operation_name: Option<&str>,
+    variables: &serde_json::Map<String, serde_json::Value>,
+    visibility: &dyn crate::visibility::Visibility,
+) -> Result<ValidatedOperation, Vec<GapError>> {
+    validate_parsed_ast_against_projected_schema_with_pipeline(
+        projected_schema,
+        None,
+        ast_doc,
+        operation_name,
+        variables,
+        visibility,
+        visibility,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn validate_parsed_ast_against_projected_schema_with_pipeline(
+    projected_schema: &Valid<Schema>,
+    pipeline_schema: Option<&Valid<Schema>>,
+    ast_doc: &ast::Document,
+    operation_name: Option<&str>,
+    variables: &serde_json::Map<String, serde_json::Value>,
+    visibility: &dyn crate::visibility::Visibility,
+    pipeline_visibility: &dyn crate::visibility::Visibility,
+    validate_submit_task_semantics: bool,
+) -> Result<ValidatedOperation, Vec<GapError>> {
     validate_unique_input_object_fields(ast_doc)?;
+    crate::pipeline::validate_no_structural_pipeline_vars(ast_doc)?;
     let non_empty_spans = non_empty_ast_field_spans(ast_doc);
     let valid_doc = ast_doc
         .to_executable_validate(projected_schema)
@@ -951,12 +1072,14 @@ pub(crate) fn validate_parsed_ast_against_projected_schema(
             );
         }
     }
+    let empty_bound_vars = BTreeSet::new();
     let mut visited_fragments = HashSet::new();
     validate_selection_set_input_rules(
         projected_schema,
         &valid_doc,
         &op.selection_set,
         &coerced_variables,
+        &empty_bound_vars,
         &mut visited_fragments,
         &mut semantic_errors,
     );
@@ -964,6 +1087,16 @@ pub(crate) fn validate_parsed_ast_against_projected_schema(
     if !semantic_errors.is_empty() {
         return Err(semantic_errors);
     }
+
+    let p_schema = pipeline_schema.unwrap_or(projected_schema);
+    crate::pipeline::validate_pipelines_in_operation(
+        p_schema,
+        &valid_doc,
+        op,
+        &coerced_variables,
+        pipeline_visibility,
+        validate_submit_task_semantics,
+    )?;
 
     Ok(ValidatedOperation {
         document: valid_doc,
@@ -984,6 +1117,53 @@ pub fn validate_document_with_visibility(
 ) -> Result<ValidatedOperation, Vec<GapError>> {
     let projected = crate::visibility::project_visible_schema(schema, visibility);
     validate_against_projected_schema(&projected, query, operation_name, variables, visibility)
+}
+
+/// Validates an already-parsed executable `ast_doc` against `schema` projected through
+/// `visibility` (`GQL-062`), preserving reserved-name, incremental-directive, and `GQL-043` checks
+/// (`INV-04`, `FLOW-003`).
+pub fn validate_ast_with_visibility(
+    schema: &Valid<Schema>,
+    ast_doc: &ast::Document,
+    operation_name: Option<&str>,
+    variables: &serde_json::Map<String, serde_json::Value>,
+    visibility: &dyn crate::visibility::Visibility,
+) -> Result<ValidatedOperation, Vec<GapError>> {
+    validate_executable_reserved_names(ast_doc)?;
+    crate::directives::check_executable_incremental_directives(ast_doc, false)
+        .map_err(|err| vec![err])?;
+    let projected = crate::visibility::project_visible_schema(schema, visibility);
+    validate_parsed_ast_against_projected_schema(
+        &projected,
+        ast_doc,
+        operation_name,
+        variables,
+        visibility,
+    )
+}
+
+/// Like [`validate_document_with_visibility`], but uses `pipeline_visibility` for inner
+/// `runPipeline`/`pipeline` step `gapql` strings whose Step-0 authorization runs in
+/// `PipelineExecutor` (`FLOW-007`, `FLOW-008`).
+pub fn validate_document_with_split_visibility(
+    schema: &Valid<Schema>,
+    query: &str,
+    operation_name: Option<&str>,
+    variables: &serde_json::Map<String, serde_json::Value>,
+    visibility: &dyn crate::visibility::Visibility,
+    pipeline_visibility: &dyn crate::visibility::Visibility,
+) -> Result<ValidatedOperation, Vec<GapError>> {
+    let projected = crate::visibility::project_visible_schema(schema, visibility);
+    let pipeline_projected = crate::visibility::project_visible_schema(schema, pipeline_visibility);
+    validate_against_projected_schema_with_pipeline(
+        &projected,
+        Some(&pipeline_projected),
+        query,
+        operation_name,
+        variables,
+        visibility,
+        pipeline_visibility,
+    )
 }
 
 /// Convenience wrapper validating an anonymous or single-operation query with no variables under

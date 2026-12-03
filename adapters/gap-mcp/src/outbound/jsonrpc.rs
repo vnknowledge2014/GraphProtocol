@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::error::{MAX_SERVER_TEXT_CHARS, McpError, sanitize_text};
+use super::error::{McpError, sanitize_text};
 
 /// Default cap on one frame (a line on stdio, an event or a body on HTTP): 4 MiB.
 pub const DEFAULT_MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -102,7 +102,7 @@ fn decode_response(id: Value, obj: &mut Map<String, Value>) -> Result<Incoming, 
             let message = err
                 .get("message")
                 .and_then(Value::as_str)
-                .map(|m| sanitize_text(m, MAX_SERVER_TEXT_CHARS))
+                .map(|m| sanitize_text(m, usize::MAX))
                 .unwrap_or_default();
             Ok(Incoming::Response {
                 id,

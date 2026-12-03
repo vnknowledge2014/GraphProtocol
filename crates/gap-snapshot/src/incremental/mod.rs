@@ -304,6 +304,65 @@ impl IncrementalComposer {
             .record_snapshot_transition(current, &next, built_at);
         Ok((next, stats))
     }
+
+    /// Marks `branch_uid` as [`gap_core::snapshot::BranchStatus::Quarantined`] across `inputs`
+    /// and incrementally builds the next [`Snapshot`] generation (`FED-005`).
+    ///
+    /// # Errors
+    ///
+    /// Propagates any error returned by [`IncrementalComposer::build_next_snapshot`].
+    pub fn quarantine_branch_and_build(
+        &mut self,
+        current: &Snapshot,
+        inputs: &[BranchInput],
+        branch_uid: BranchUid,
+        built_at: Timestamp,
+        builder: impl Into<String>,
+        proposal_id: Option<ProposalId>,
+    ) -> Result<(Snapshot, IncrementalStats), CompositionError> {
+        let target_branch_id = inputs
+            .iter()
+            .find(|i| i.uid == branch_uid)
+            .map(|i| i.id.clone());
+        let updated: Vec<BranchInput> = inputs
+            .iter()
+            .map(|input| {
+                let mut cloned = input.clone();
+                if cloned.uid == branch_uid {
+                    cloned.status = gap_core::snapshot::BranchStatus::Quarantined;
+                }
+                cloned
+            })
+            .collect();
+        let (composition, stats) = self.compose_incremental(&updated)?;
+        let quarantined_joins: Vec<_> = current
+            .joins
+            .all_edges()
+            .iter()
+            .map(|e| {
+                let mut cloned = e.clone();
+                let targets_bad = target_branch_id
+                    .as_ref()
+                    .is_some_and(|bid| &cloned.target_operation.branch() == bid);
+                if cloned.status == gap_core::joingraph::JoinStatus::Active
+                    && (cloned.source_branch == branch_uid || targets_bad)
+                {
+                    cloned.status = gap_core::joingraph::JoinStatus::Quarantined;
+                }
+                cloned
+            })
+            .collect();
+        let next = SnapshotBuilder::new(current, composition)
+            .built_at(built_at)
+            .builder(builder)
+            .proposal_id(proposal_id)
+            .with_joins(gap_core::joingraph::JoinGraph::new(quarantined_joins))
+            .build();
+        let _ = self
+            .removal_tracker
+            .record_snapshot_transition(current, &next, built_at);
+        Ok((next, stats))
+    }
 }
 
 fn digest_branch_input(input: &BranchInput) -> [u8; 32] {

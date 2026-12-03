@@ -327,6 +327,78 @@ class SpecTraceTests(unittest.TestCase):
             self.assertTrue(lines[-2].startswith("Issues:"))
             self.assertTrue(lines[-1].startswith("WARN:"))
 
+    def test_four_letter_area_flow_and_m8_milestone_filtering(self) -> None:
+        # spec: ARC-004, ADR-022
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "spec" / "10-receipts.md", "- **REC-001 (Envelope).** VC MUST be valid.\n")
+            _write(root / "spec" / "11-vector.md", "- **VEC-001 (Layering).** Adapter MUST be L4.\n")
+            _write(
+                root / "spec" / "12-pipeline.md",
+                "\n".join(
+                    [
+                        "- **FLOW-001 (Schema).** Pipeline MUST conform to GraphQL Sept 2025.",
+                        "",
+                        "**FLOW-002 (Thin-Tasks).** Loops MUST NOT be supported.",
+                        "- **FLOW-003 (Bindings).** Bindings SHOULD type-check.",
+                    ]
+                )
+                + "\n",
+            )
+            _write(root / "spec" / "13-federation.md", "- **FED-001 (Scope).** Federation MUST use NGC.\n")
+            _write(
+                root / "work" / "work-packages.toml",
+                "\n".join(
+                    [
+                        "[[wp]]",
+                        'id = "WP-M8-06"',
+                        'milestone = "M8"',
+                        'spec_refs = ["FLOW-001", "FLOW-002", "REC-001", "VEC-001", "FED-001"]',
+                    ]
+                )
+                + "\n",
+            )
+
+            reqs = spec_trace.extract_requirements(root)
+            self.assertEqual(
+                set(reqs),
+                {"REC-001", "VEC-001", "FLOW-001", "FLOW-002", "FLOW-003", "FED-001"},
+            )
+            self.assertTrue(reqs["FLOW-001"].is_must)
+            self.assertTrue(reqs["FLOW-002"].is_must)
+            self.assertFalse(reqs["FLOW-003"].is_must)
+
+            _write(
+                root / "crates" / "gap-ql" / "tests" / "pipeline.rs",
+                "// spec: FLOW-001, FLOW-002\n",
+            )
+            _write(
+                root / "crates" / "gap-sec" / "tests" / "receipts.rs",
+                "// spec: REC-001\n",
+            )
+            _write(
+                root / "adapters" / "gap-ngc-vector" / "tests" / "vec.rs",
+                "// spec: VEC-001\n",
+            )
+
+            # Strict fails while FED-001 is still uncovered.
+            out_fail = io.StringIO()
+            with contextlib.redirect_stdout(out_fail):
+                rc_fail = spec_trace.main(["--root", str(root), "--strict", "--milestone", "M8"])
+            self.assertEqual(rc_fail, 1)
+            self.assertIn("FED-001", out_fail.getvalue())
+
+            # Cover FED-001 -> M8 strict passes.
+            _write(
+                root / "adapters" / "gap-ngc-peer" / "tests" / "fed.rs",
+                "// spec: FED-001\n",
+            )
+            out_ok = io.StringIO()
+            with contextlib.redirect_stdout(out_ok):
+                rc_ok = spec_trace.main(["--root", str(root), "--strict", "--milestone", "M8"])
+            self.assertEqual(rc_ok, 0, msg=out_ok.getvalue())
+            self.assertIn("OK: spec_trace (mode=strict, milestone=M8)", out_ok.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

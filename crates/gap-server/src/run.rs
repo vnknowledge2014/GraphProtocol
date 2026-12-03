@@ -407,11 +407,17 @@ pub async fn serve_dual_stack_with_shutdown(
         http3_port = h3_pair.as_ref().map(|p| p.2),
         "starting GAP gateway listener"
     );
+    let tcp_tls = assembled.tcp_tls().cloned();
     let _keep_alive = assembled;
     shutdown
         .drive(|trigger| async move {
             let Some((udp_socket, tls, _port, h3_options)) = h3_pair else {
-                return gap_transport::serve(listener, app, trigger, tcp_options).await;
+                return match tcp_tls {
+                    Some(t) => {
+                        gap_transport::serve_tls(listener, app, trigger, tcp_options, t).await
+                    }
+                    None => gap_transport::serve(listener, app, trigger, tcp_options).await,
+                };
             };
             let h3_app = app.clone();
             let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
@@ -428,11 +434,22 @@ pub async fn serve_dual_stack_with_shutdown(
                 let _ = stop_tx.send(true);
                 Ok::<(), io::Error>(())
             };
-            tokio::try_join!(
-                signal_relay,
-                gap_transport::serve(listener, app, tcp_stop, tcp_options),
-                gap_transport::serve_http3(udp_socket, tls, h3_app, h3_stop, h3_options),
-            )?;
+            match tcp_tls {
+                Some(t) => {
+                    tokio::try_join!(
+                        signal_relay,
+                        gap_transport::serve_tls(listener, app, tcp_stop, tcp_options, t),
+                        gap_transport::serve_http3(udp_socket, tls, h3_app, h3_stop, h3_options),
+                    )?;
+                }
+                None => {
+                    tokio::try_join!(
+                        signal_relay,
+                        gap_transport::serve(listener, app, tcp_stop, tcp_options),
+                        gap_transport::serve_http3(udp_socket, tls, h3_app, h3_stop, h3_options),
+                    )?;
+                }
+            }
             Ok(())
         })
         .await

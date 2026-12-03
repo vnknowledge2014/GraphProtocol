@@ -688,3 +688,163 @@ async fn outbound_predicate_pushdown_is_invalid_argument() {
     assert_eq!(err.code, NgcErrorCode::InvalidArgument);
     assert!(server.calls().is_empty());
 }
+
+// spec: NGC-027
+#[tokio::test(start_paused = true)]
+async fn outbound_foreach_oversized_answers_are_cut_and_flagged_truncated() {
+    let server = echo_server(ServerEra::Modern);
+    server.set_call_handler(|_, _| {
+        FakeCall::Reply(json!({
+            "structuredContent": (0..5)
+                .map(|i| json!({"n": i, "pad": "x".repeat(40)}))
+                .collect::<Vec<_>>()
+        }))
+    });
+    let connector = http_connector(
+        &server,
+        McpConfig {
+            max_response_bytes: 250,
+            ..McpConfig::default()
+        },
+    );
+    let req = foreach_query("list", &[json!({"id": 1}), json!({"id": 2})]);
+    let got = collect(connector.query(req, scope(30)).await.expect("foreach"))
+        .await
+        .expect("rows");
+    assert!(got.errors.is_empty(), "unexpected errors: {:?}", got.errors);
+    let complete = got.complete.expect("complete");
+    assert!(
+        complete.truncated,
+        "mcp foreach exceeding max_response_bytes must set Complete.truncated = true"
+    );
+    let total_rows: usize = got.rows.values().map(Vec::len).sum();
+    assert!(
+        total_rows < 10,
+        "expected truncated rows < 10, got {total_rows}"
+    );
+}
+
+// spec: NGC-060
+#[tokio::test(start_paused = true)]
+async fn outbound_rejects_non_finite_floats_with_invalid_argument() {
+    let server = echo_server(ServerEra::Modern);
+    server.set_tools(vec![FakeTool::new(
+        "calc",
+        json!({
+            "type": "object",
+            "properties": { "x": { "type": ["number", "null"] } }
+        }),
+    )]);
+    server.set_call_handler(|_, arguments| {
+        FakeCall::Reply(json!({ "structuredContent": { "ok": true, "x": arguments.get("x") } }))
+    });
+    let connector = http_connector(&server, McpConfig::default());
+
+    let mk_num_struct = |val: f64| {
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert(
+            "x".to_owned(),
+            prost_types::Value {
+                kind: Some(prost_types::value::Kind::NumberValue(val)),
+            },
+        );
+        prost_types::Struct { fields }
+    };
+
+    // 1. Solo query with +Infinity must reject InvalidArgument with 0 upstream calls.
+    let solo_err = connector
+        .query(
+            gap_proto::ngc::v1::QueryRequest {
+                operation: "calc".to_owned(),
+                arguments: Some(mk_num_struct(f64::INFINITY)),
+                ..gap_proto::ngc::v1::QueryRequest::default()
+            },
+            scope(30),
+        )
+        .await
+        .err()
+        .expect("+Infinity solo query must reject InvalidArgument");
+    assert_eq!(solo_err.code, NgcErrorCode::InvalidArgument);
+    assert!(server.calls().is_empty());
+
+    // 2. Foreach query with finite index 0 and NaN/+Infinity on indices 1..2 must reject per-index InvalidArgument.
+    let foreach_req = gap_proto::ngc::v1::QueryRequest {
+        operation: "calc".to_owned(),
+        foreach: vec![
+            gap_proto::ngc::v1::VariableSet {
+                index: 0,
+                values: Some(mk_num_struct(2.5)),
+            },
+            gap_proto::ngc::v1::VariableSet {
+                index: 1,
+                values: Some(mk_num_struct(f64::NAN)),
+            },
+            gap_proto::ngc::v1::VariableSet {
+                index: 2,
+                values: Some(mk_num_struct(f64::NEG_INFINITY)),
+            },
+        ],
+        ..gap_proto::ngc::v1::QueryRequest::default()
+    };
+    let got = collect(
+        connector
+            .query(foreach_req, scope(30))
+            .await
+            .expect("foreach"),
+    )
+    .await
+    .expect("collect foreach");
+    assert_eq!(got.rows[&0].len(), 1);
+    assert_eq!(
+        got.errors.get(&1).map(|e| e.code),
+        Some(NgcErrorCode::InvalidArgument)
+    );
+    assert_eq!(
+        got.errors.get(&2).map(|e| e.code),
+        Some(NgcErrorCode::InvalidArgument)
+    );
+    assert_eq!(server.calls().len(), 1);
+    assert_eq!(got.complete.expect("complete").upstream_calls, 1);
+}
+
+// spec: INV-15, CMP-012
+#[tokio::test(start_paused = true)]
+async fn outbound_redacts_secrets_crossing_200_char_boundary_in_rpc_and_tool_errors() {
+    let canary = "sk-live-supersecret-canary-9876543210";
+    let pad = "a".repeat(185);
+    let server = echo_server(ServerEra::Modern);
+    server.set_call_handler(move |_name, arguments| {
+        match arguments.get("id").and_then(Value::as_i64) {
+            Some(1) => FakeCall::Reply(json!({
+                "isError": true,
+                "content": [{"type": "text", "text": format!("{pad}{canary}")}]
+            })),
+            _ => FakeCall::Error(-32000, format!("{pad}{canary}")),
+        }
+    });
+    let cfg = McpConfig {
+        redact: vec![canary.to_owned()],
+        ..McpConfig::default()
+    };
+    let connector = http_connector(&server, cfg);
+    for id in [1, 2] {
+        let err = match connector
+            .query(query("echo", json!({"id": id})), scope(30))
+            .await
+        {
+            Ok(stream) => collect(stream).await.expect_err("error expected"),
+            Err(e) => e,
+        };
+        assert_eq!(err.code, NgcErrorCode::UpstreamError, "id {id}");
+        assert!(
+            !err.message().contains("sk-live") && !err.message().contains("sk-"),
+            "id {id}: secret prefix leaked past 200-char clip: {}",
+            err.message()
+        );
+        assert!(
+            err.message().contains("[REDACTED]"),
+            "id {id}: expected [REDACTED] marker: {}",
+            err.message()
+        );
+    }
+}

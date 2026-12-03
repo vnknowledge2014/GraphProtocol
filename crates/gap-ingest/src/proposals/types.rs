@@ -477,6 +477,23 @@ pub struct ProposalConnection {
     pub page_info: PageInfo,
 }
 
+/// Federated peer origin metadata tracked in `gap-ingest` without altering `gap-store::Provenance` (`FED-003`, `VEC-006`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PeerOriginMetadata {
+    /// Origin peer `node_id` (`gap.peer.node_id`).
+    pub node_id: String,
+    /// Origin peer branch slug (`gap.peer.branch_id`).
+    pub branch_id: String,
+    /// Peer-advertised `spec_hash` (`gap.peer.spec_hash`).
+    pub spec_hash: String,
+    /// GAP-computed BLAKE3 `desc_hash` (`gap.peer.desc_hash`, `SEC-082`).
+    pub desc_hash: String,
+    /// Remote operation name on the peer (`gap.peer.remote_operation`).
+    pub remote_operation: String,
+    /// Optional vector embedding ownership tag (e.g. `"upstream_backend"`, `VEC-006`).
+    pub embedding_owner: Option<String>,
+}
+
 /// Persisted ingestion proposal (`spec/02-gap-ql.md` §3 `Proposal`, `ING-001`..`ING-003`, `ING-050`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {

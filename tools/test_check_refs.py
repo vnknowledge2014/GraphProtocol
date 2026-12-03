@@ -170,6 +170,8 @@ class CheckRefsTests(unittest.TestCase):
         d2 = "CMP" + "-" + "999"
         d3 = "RUN" + "-" + "999"
         d4 = "ING" + "-" + "999"
+        d5 = "REC" + "-" + "999"
+        d6 = "FLOW" + "-" + "999"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _seed_clean_repo(root)
@@ -177,6 +179,8 @@ class CheckRefsTests(unittest.TestCase):
             _write(root / "third_party" / "specs" / "notes.md", f"Mentions {d2}.\n")
             _write(root / "target" / "doc" / "summary.md", f"Mentions {d3}.\n")
             _write(root / "node_modules" / "pkg" / "README.md", f"Mentions {d4}.\n")
+            _write(root / ".local" / "vendor" / "pkg" / "README.md", f"Mentions {d5}.\n")
+            _write(root / ".git" / "notes.md", f"Mentions {d6}.\n")
 
             rc, out = _run_check_refs(root)
             self.assertEqual(rc, 0, msg=out)
@@ -216,6 +220,10 @@ class CheckRefsTests(unittest.TestCase):
             "INV",
             "TM",
             "ADR",
+            "REC",
+            "VEC",
+            "FLOW",
+            "FED",
         )
         for area in areas:
             suffix = "99" if area in ("INV", "TM") else "999"
@@ -258,6 +266,26 @@ class CheckRefsTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             for expected_missing in (unbold_gql, inline_inv, inline_tm, h3_adr):
                 self.assertIn(expected_missing, out)
+
+    def test_m8_areas_including_four_letter_flow_are_defined_and_checked(self) -> None:
+        # spec: ADR-022
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_clean_repo(root)
+            _write(root / "spec" / "10-receipts.md", "- **REC-001 (Envelope).** VC.\n")
+            _write(root / "spec" / "11-vector.md", "- **VEC-001 (Adapter).** L4.\n")
+            _write(root / "spec" / "12-pipeline.md", "- **FLOW-001 (Schema).** GraphQL.\n")
+            _write(root / "spec" / "13-federation.md", "- **FED-001 (Peer).** Supergraph.\n")
+            _write(root / "docs" / "decisions" / "m8.md", "Refs REC-001, VEC-001, FLOW-001, FED-001.\n")
+            _write(root / "work" / "work-packages.toml", 'spec_refs = ["FLOW-001", "REC-001"]\n')
+
+            with mock.patch.object(check_refs, "ROOT", root):
+                defined = check_refs.defined_ids()
+            self.assertTrue({"REC-001", "VEC-001", "FLOW-001", "FED-001"}.issubset(defined))
+
+            rc, out = _run_check_refs(root)
+            self.assertEqual(rc, 0, msg=out)
+            self.assertEqual(out.strip(), "OK: 12 ids defined, no dangling references")
 
 
 if __name__ == "__main__":

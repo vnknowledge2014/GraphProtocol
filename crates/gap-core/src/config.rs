@@ -3,6 +3,7 @@
 //! `INV-15`).
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
@@ -12,13 +13,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 use toml::Table;
 
-use crate::ids::TenantId;
+use crate::ids::{BranchId, TenantId};
+use crate::snapshot::TrustTier;
 
 mod branches;
 pub use branches::{
     ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec, McpBranchSpec,
-    McpTransportKind, OpenApiBranchSpec, validate_branches_and_keys,
+    McpTransportKind, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, VectorBackendKind,
+    VectorBranchSpec, validate_branches_and_keys,
 };
+use branches::{has_embedded_userinfo, is_http_url};
 
 /// Prefix for environment variable overrides (`GAP_SERVER__LISTEN=...`).
 pub const ENV_OVERRIDE_PREFIX: &str = "GAP_";
@@ -349,6 +353,12 @@ pub struct LimitsConfig {
     pub request_deadline_ms: u64,
     /// Max registered branches for bounded metric cardinality (`1..=10_000`, default `1_000`, `OPS-020`).
     pub max_branches: u32,
+    /// Max steps per dataflow pipeline (`1..=64`, default `16`, `FLOW-005`).
+    pub max_pipeline_steps: u32,
+    /// Max multiplicative fan-out per pipeline step (`1..=10_000`, default `1_000`, `FLOW-005`).
+    pub max_pipeline_fanout: u32,
+    /// Allow bounded per-key fallback when `max_batch_size == 0` (`false` default, `FLOW-006`).
+    pub allow_per_key_fallback: bool,
 }
 
 impl Default for LimitsConfig {
@@ -365,6 +375,9 @@ impl Default for LimitsConfig {
             max_variables: 100,
             request_deadline_ms: 30_000,
             max_branches: 1_000,
+            max_pipeline_steps: 16,
+            max_pipeline_fanout: 1_000,
+            allow_per_key_fallback: false,
         }
     }
 }
@@ -544,6 +557,149 @@ impl Default for RouterSectionConfig {
     }
 }
 
+/// `[audit]` execution receipt, Merkle anchor, and read-sequencing settings (`REC-001`..`REC-010`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuditConfig {
+    /// Allow opt-in W3C VC v2.0 `ExecutionReceipt` emission (`REC-006`, default `true`).
+    pub receipts_enabled: bool,
+    /// Route read-query receipt sequencing via isolated non-blocking MPSC channel (`REC-007`, default `false`).
+    pub sync_read_receipts: bool,
+    /// Emit per-tenant HMAC-pseudonymous `auditChainCommitment` (`REC-008`, default `true`).
+    pub pseudonymous_chain_id: bool,
+    /// Enable `AuditAnchorV2` Merkle root commitments (`REC-004`, default `true`).
+    pub anchor_v2_enabled: bool,
+    /// Interval between offline Merkle anchor emissions in seconds (`10..=86_400`, default `600`, `SEC-091`).
+    pub anchor_interval_secs: u64,
+    /// Optional DID / URI issuer identifier for emitted receipts (`REC-001`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    /// Optional verification-method key identifier (`REC-001`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    /// Ed25519 signing key reference for receipt Data Integrity proofs (`INV-15`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signing_key_secret: Option<SecretRef>,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            receipts_enabled: true,
+            sync_read_receipts: false,
+            pseudonymous_chain_id: true,
+            anchor_v2_enabled: true,
+            anchor_interval_secs: 600,
+            issuer: None,
+            key_id: None,
+            signing_key_secret: None,
+        }
+    }
+}
+
+/// `[federation.mtls]` SPIFFE / mutual-TLS settings for peer federation (`FED-002`, `FED-008`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PeerMtlsConfig {
+    /// CA certificate bundle secret reference (`INV-15`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ca_cert_secret: Option<SecretRef>,
+    /// Node mTLS certificate secret reference (`INV-15`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cert_secret: Option<SecretRef>,
+    /// Node mTLS private key secret reference (`INV-15`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_secret: Option<SecretRef>,
+    /// Require verified client certificates on inbound `NgcPeerService` (`true` default).
+    pub require_client_cert: bool,
+}
+
+impl Default for PeerMtlsConfig {
+    fn default() -> Self {
+        Self {
+            ca_cert_secret: None,
+            cert_secret: None,
+            key_secret: None,
+            require_client_cert: true,
+        }
+    }
+}
+
+/// `[federation.token_exchange]` RFC 8693 OAuth Token Exchange settings (`FED-008`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct TokenExchangeConfig {
+    /// OAuth 2.0 token exchange endpoint (`https://...`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// OAuth client identifier for RFC 8693 exchange requests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// OAuth client secret reference (`INV-15`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<SecretRef>,
+    /// Default attenuated scopes requested when delegating to peer nodes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub default_scopes: Vec<String>,
+}
+
+/// `[[federation.peers]]` declarative peer node entry (`FED-002`, `FED-005`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PeerConfig {
+    /// Unique peer node identifier (`[a-z][a-z0-9_-]{1,62}`).
+    pub id: BranchId,
+    /// Trust tier (`T2` default per `FED-005`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<TrustTier>,
+    /// Peer endpoint (`http://` or `https://`).
+    pub endpoint: String,
+    /// Transport protocol (`grpc` or `http`).
+    #[serde(default)]
+    pub transport: PeerTransportKind,
+    /// RFC 8707 audience/resource indicator for token exchange (`FED-008`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_indicator: Option<String>,
+    /// Obtain scoped RFC 8693 exchanged token for end-user delegation (`FED-008`).
+    #[serde(default)]
+    pub needs_end_user_delegation: bool,
+    /// Permit cleartext `http://` to a non-loopback host.
+    #[serde(default)]
+    pub allow_insecure: bool,
+}
+
+/// `[federation]` multi-node `NGC-042` supergraph federation settings (`FED-001`..`FED-012`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FederationConfig {
+    /// Enable inbound `NgcPeerService` exposure (`false` default per `FED-002`).
+    pub inbound_enabled: bool,
+    /// Stable node identifier stamped in `CallContext.trace_path` (`INV-20`, default `"gap-node"`).
+    pub node_id: String,
+    /// Maximum federation forwarding hops (`1..=16`, default `4`, `FED-009`, `INV-20`).
+    pub max_hops: u8,
+    /// Mutual-TLS settings for peer-to-peer links (`FED-008`).
+    pub mtls: PeerMtlsConfig,
+    /// RFC 8693 Token Exchange settings (`FED-008`).
+    pub token_exchange: TokenExchangeConfig,
+    /// Declared outbound federation peers (`FED-002`, `FED-005`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peers: Vec<PeerConfig>,
+}
+
+impl Default for FederationConfig {
+    fn default() -> Self {
+        Self {
+            inbound_enabled: false,
+            node_id: "gap-node".to_owned(),
+            max_hops: 4,
+            mtls: PeerMtlsConfig::default(),
+            token_exchange: TokenExchangeConfig::default(),
+            peers: Vec::new(),
+        }
+    }
+}
+
 /// Root `gap.toml` configuration (`spec/00-conventions.md` §8).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -566,6 +722,10 @@ pub struct GapConfig {
     pub telemetry: TelemetryConfig,
     /// Discovery System-1 decision router configuration (`ADR-028`, `INV-17`).
     pub router: RouterSectionConfig,
+    /// Multi-node supergraph federation settings (`FED-001`..`FED-012`).
+    pub federation: FederationConfig,
+    /// Execution receipt and audit anchor settings (`REC-001`..`REC-010`).
+    pub audit: AuditConfig,
     /// Branch inventory the gateway is assembled from (`[[branches]]`).
     pub branches: Vec<BranchSpec>,
     /// API keys the gateway accepts, as `blake3` digests (`[[api_keys]]`, `SEC-001`).
@@ -573,19 +733,40 @@ pub struct GapConfig {
 }
 
 fn is_bool_leaf(path: &[String]) -> bool {
+    let seg0 = path.first().map(String::as_str);
+    let seg1 = path.get(1).map(String::as_str);
+    let seg2 = path.get(2).map(String::as_str);
+    if path.len() == 3 {
+        return matches!(
+            (seg0, seg1, seg2),
+            (
+                Some("federation"),
+                Some("mtls"),
+                Some("require_client_cert")
+            )
+        );
+    }
     matches!(
-        (
-            path.first().map(String::as_str),
-            path.get(1).map(String::as_str)
-        ),
+        (seg0, seg1),
         (Some("server"), Some("tls_self_signed_dev"))
             | (Some("gateway"), Some("facade_spotlight"))
+            | (Some("limits"), Some("allow_per_key_fallback"))
             | (Some("auth"), Some("allow_anonymous"))
             | (
                 Some("security"),
                 Some("four_eyes_approval" | "allow_unsandboxed")
             )
             | (Some("telemetry"), Some("log_json"))
+            | (Some("federation"), Some("inbound_enabled"))
+            | (
+                Some("audit"),
+                Some(
+                    "receipts_enabled"
+                        | "sync_read_receipts"
+                        | "pseudonymous_chain_id"
+                        | "anchor_v2_enabled"
+                )
+            )
     ) && path.len() == 2
 }
 
@@ -611,6 +792,8 @@ fn is_int_leaf(path: &[String]) -> bool {
                         | "max_variables"
                         | "request_deadline_ms"
                         | "max_branches"
+                        | "max_pipeline_steps"
+                        | "max_pipeline_fanout"
                 )
             )
             | (Some("auth"), Some("clock_skew_secs"))
@@ -620,6 +803,8 @@ fn is_int_leaf(path: &[String]) -> bool {
             )
             | (Some("telemetry"), Some("slow_ms"))
             | (Some("router"), Some("timeout_ms"))
+            | (Some("federation"), Some("max_hops"))
+            | (Some("audit"), Some("anchor_interval_secs"))
     ) && path.len() == 2
 }
 
@@ -857,6 +1042,93 @@ impl GapConfig {
             600_000,
         )?;
         check_range("limits.max_branches", self.limits.max_branches, 1, 10_000)?;
+        check_range(
+            "limits.max_pipeline_steps",
+            self.limits.max_pipeline_steps,
+            1,
+            64,
+        )?;
+        check_range(
+            "limits.max_pipeline_fanout",
+            self.limits.max_pipeline_fanout,
+            1,
+            10_000,
+        )?;
+        check_range(
+            "audit.anchor_interval_secs",
+            self.audit.anchor_interval_secs,
+            10,
+            86_400,
+        )?;
+        check_range("federation.max_hops", self.federation.max_hops, 1, 16)?;
+        if (self.federation.inbound_enabled || !self.federation.peers.is_empty())
+            && self.federation.node_id.trim().is_empty()
+        {
+            return Err(ConfigError::Validation {
+                field: "federation.node_id",
+                reason: "federation.node_id must not be empty when federation is configured"
+                    .to_owned(),
+            });
+        }
+        if self.federation.mtls.cert_secret.is_some() != self.federation.mtls.key_secret.is_some() {
+            return Err(ConfigError::Validation {
+                field: "federation.mtls.cert_secret",
+                reason: "`federation.mtls.cert_secret` and `federation.mtls.key_secret` must either both be set or both omitted (`INV-15`)"
+                    .to_owned(),
+            });
+        }
+        if self.profile == Profile::Prod
+            && self.federation.inbound_enabled
+            && (self.federation.mtls.cert_secret.is_none()
+                || self.federation.mtls.key_secret.is_none()
+                || (self.federation.mtls.ca_cert_secret.is_none() && self.auth.jwks_uri.is_none()))
+        {
+            return Err(ConfigError::Validation {
+                field: "federation.inbound_enabled",
+                reason: "inbound federation in `prod` requires mTLS certs and either `federation.mtls.ca_cert_secret` or `auth.jwks_uri` (`FED-002`)"
+                    .to_owned(),
+            });
+        }
+        if let Some(ep) = &self.federation.token_exchange.endpoint
+            && (ep.trim().is_empty() || !is_http_url(ep) || has_embedded_userinfo(ep))
+        {
+            return Err(ConfigError::Validation {
+                field: "federation.token_exchange.endpoint",
+                reason:
+                    "must be a non-empty http:// or https:// URL without embedded credentials (INV-15)"
+                        .to_owned(),
+            });
+        }
+        let mut peer_ids = BTreeSet::new();
+        for (i, peer) in self.federation.peers.iter().enumerate() {
+            if !peer_ids.insert(peer.id.as_str()) {
+                return Err(ConfigError::InvalidEntry {
+                    path: format!("federation.peers[{i}].id"),
+                    reason: "duplicate peer id".to_owned(),
+                });
+            }
+            if !is_http_url(&peer.endpoint) || has_embedded_userinfo(&peer.endpoint) {
+                return Err(ConfigError::InvalidEntry {
+                    path: format!("federation.peers[{i}].endpoint"),
+                    reason:
+                        "must be an http:// or https:// URL without embedded credentials (INV-15)"
+                            .to_owned(),
+                });
+            }
+            if peer.needs_end_user_delegation
+                && peer
+                    .resource_indicator
+                    .as_deref()
+                    .is_none_or(|r| r.trim().is_empty())
+            {
+                return Err(ConfigError::InvalidEntry {
+                    path: format!("federation.peers[{i}].resource_indicator"),
+                    reason:
+                        "needs_end_user_delegation = true requires a non-empty resource_indicator"
+                            .to_owned(),
+                });
+            }
+        }
         check_range("auth.clock_skew_secs", self.auth.clock_skew_secs, 0, 60)?;
         check_range(
             "storage.blocking_pool_threads",
@@ -1157,5 +1429,110 @@ max_cost_units = 10000
         .expect("prod router with env secret ref must validate");
         assert_eq!(valid.router.provider, RouterProviderConfig::GeminiDecision1);
         assert_eq!(valid.router.timeout_ms, 250);
+    }
+
+    // spec: OPS-001, REC-007, FED-002, FED-009, INV-20
+    #[test]
+    fn m8_federation_and_audit_config_defaults_ranges_and_env_overrides() {
+        let defaults = GapConfig::from_toml_str("").expect("default config");
+        assert!(defaults.audit.receipts_enabled);
+        assert!(!defaults.audit.sync_read_receipts);
+        assert!(defaults.audit.pseudonymous_chain_id);
+        assert!(defaults.audit.anchor_v2_enabled);
+        assert_eq!(defaults.audit.anchor_interval_secs, 600);
+        assert!(!defaults.federation.inbound_enabled);
+        assert_eq!(defaults.federation.max_hops, 4);
+        assert!(defaults.federation.peers.is_empty());
+        assert_eq!(defaults.limits.max_pipeline_steps, 16);
+        assert_eq!(defaults.limits.max_pipeline_fanout, 1000);
+        assert!(!defaults.limits.allow_per_key_fallback);
+
+        let overridden = GapConfig::from_toml_and_env(
+            "profile = \"dev\"\n",
+            [
+                ("GAP_FEDERATION__INBOUND_ENABLED", "true"),
+                ("GAP_FEDERATION__MAX_HOPS", "6"),
+                ("GAP_AUDIT__SYNC_READ_RECEIPTS", "true"),
+                ("GAP_AUDIT__ANCHOR_INTERVAL_SECS", "120"),
+                ("GAP_LIMITS__MAX_PIPELINE_STEPS", "8"),
+                ("GAP_LIMITS__MAX_PIPELINE_FANOUT", "250"),
+                ("GAP_LIMITS__ALLOW_PER_KEY_FALLBACK", "true"),
+            ],
+        )
+        .expect("env overrides for audit/federation/limits must parse");
+        assert!(overridden.federation.inbound_enabled);
+        assert_eq!(overridden.federation.max_hops, 6);
+        assert!(overridden.audit.sync_read_receipts);
+        assert_eq!(overridden.audit.anchor_interval_secs, 120);
+        assert_eq!(overridden.limits.max_pipeline_steps, 8);
+        assert_eq!(overridden.limits.max_pipeline_fanout, 250);
+        assert!(overridden.limits.allow_per_key_fallback);
+
+        assert!(
+            GapConfig::from_toml_str("[federation]\nmax_hops = 0\n").is_err(),
+            "max_hops = 0 must fail"
+        );
+        assert!(
+            GapConfig::from_toml_str("[federation]\nmax_hops = 17\n").is_err(),
+            "max_hops = 17 must fail"
+        );
+        assert!(
+            GapConfig::from_toml_str("[audit]\nanchor_interval_secs = 5\n").is_err(),
+            "anchor_interval_secs < 10 must fail"
+        );
+        assert!(
+            GapConfig::from_toml_str("[limits]\nmax_pipeline_steps = 0\n").is_err(),
+            "max_pipeline_steps = 0 must fail"
+        );
+        assert!(
+            GapConfig::from_toml_str("profile = \"prod\"\n[federation]\ninbound_enabled = true\n")
+                .is_err(),
+            "prod inbound federation without mTLS/JWKS must fail closed"
+        );
+    }
+
+    // spec: OPS-001, FED-008, INV-15
+    #[test]
+    fn token_exchange_endpoint_validation_enforces_http_url_and_forbids_userinfo() {
+        let valid_https = GapConfig::from_toml_str(
+            "[federation.token_exchange]\nendpoint = \"https://sts.example.com/oauth/token\"\n",
+        )
+        .expect("valid https token_exchange.endpoint must succeed");
+        assert_eq!(
+            valid_https.federation.token_exchange.endpoint.as_deref(),
+            Some("https://sts.example.com/oauth/token")
+        );
+
+        let valid_http = GapConfig::from_toml_str(
+            "[federation.token_exchange]\nendpoint = \"http://127.0.0.1:9000/token\"\n",
+        )
+        .expect("valid http token_exchange.endpoint must succeed");
+        assert_eq!(
+            valid_http.federation.token_exchange.endpoint.as_deref(),
+            Some("http://127.0.0.1:9000/token")
+        );
+
+        for (label, ep) in [
+            ("empty", ""),
+            ("whitespace", "   "),
+            ("ftp scheme", "ftp://sts.example.com/token"),
+            ("relative path", "/oauth/token"),
+            ("userinfo", "https://client:secret@sts.example.com/token"),
+        ] {
+            let toml = format!("[federation.token_exchange]\nendpoint = \"{ep}\"\n");
+            let err = GapConfig::from_toml_str(&toml).expect_err(&format!(
+                "invalid token_exchange.endpoint ({label}) must fail"
+            ));
+            assert!(
+                matches!(
+                    err,
+                    ConfigError::Validation {
+                        field: "federation.token_exchange.endpoint",
+                        ..
+                    }
+                ),
+                "unexpected error variant for `{label}`: {err:?}"
+            );
+        }
     }
 }

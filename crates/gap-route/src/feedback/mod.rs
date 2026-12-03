@@ -201,14 +201,10 @@ fn has_mixed_secret_entropy(tok: &str) -> bool {
 
 fn looks_like_phone_or_long_digits(tok: &str) -> bool {
     let digit_count = tok.bytes().filter(u8::is_ascii_digit).count();
-    if digit_count >= 8
+    digit_count >= 8
         && tok
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'(' | b')' | b'.' | b','))
-    {
-        return true;
-    }
-    false
 }
 
 /// In-memory singleflight coalescer and per-tenant rate limiter for `UnmappedDomainEvent` (`RTE-101`).

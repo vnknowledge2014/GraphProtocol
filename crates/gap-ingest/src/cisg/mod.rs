@@ -189,11 +189,8 @@ impl UntrustedText {
             }
         }
 
-        // Neutralize spoofed `<gap:untrusted>` / `</gap:untrusted>` delimiters if present.
-        let sanitized = cleaned
-            .trim()
-            .replace("<gap:untrusted>", "[gap-untrusted]")
-            .replace("</gap:untrusted>", "[/gap-untrusted]");
+        // Neutralize spoofed `<gap:untrusted>` / `</gap:untrusted>` delimiters ASCII case-insensitively.
+        let sanitized = neutralize_cisg_delimiter_tags(cleaned.trim());
 
         reasons.sort();
         reasons.dedup();
@@ -217,6 +214,66 @@ impl UntrustedText {
     pub fn sanitized(&self) -> &str {
         &self.sanitized
     }
+}
+
+pub(crate) fn neutralize_cisg_delimiter_tags(text: &str) -> String {
+    const CLOSE_FULL: &[u8] = b"</gap:untrusted>";
+    const CLOSE_PREFIX: &[u8] = b"</gap:untrusted";
+    const OPEN_FULL: &[u8] = b"<gap:untrusted>";
+    const OPEN_PREFIX: &[u8] = b"<gap:untrusted";
+
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0_usize;
+    let mut last_flushed = 0_usize;
+
+    while cursor < bytes.len() {
+        if bytes[cursor] == b'<' {
+            let tail = &bytes[cursor..];
+            if tail.len() >= CLOSE_FULL.len()
+                && tail[..CLOSE_FULL.len()].eq_ignore_ascii_case(CLOSE_FULL)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[/gap-untrusted]");
+                cursor += CLOSE_FULL.len();
+                last_flushed = cursor;
+                continue;
+            }
+            if tail.len() >= CLOSE_PREFIX.len()
+                && tail[..CLOSE_PREFIX.len()].eq_ignore_ascii_case(CLOSE_PREFIX)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[/gap-untrusted");
+                cursor += CLOSE_PREFIX.len();
+                last_flushed = cursor;
+                continue;
+            }
+            if tail.len() >= OPEN_FULL.len()
+                && tail[..OPEN_FULL.len()].eq_ignore_ascii_case(OPEN_FULL)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[gap-untrusted]");
+                cursor += OPEN_FULL.len();
+                last_flushed = cursor;
+                continue;
+            }
+            if tail.len() >= OPEN_PREFIX.len()
+                && tail[..OPEN_PREFIX.len()].eq_ignore_ascii_case(OPEN_PREFIX)
+            {
+                out.push_str(&text[last_flushed..cursor]);
+                out.push_str("[gap-untrusted");
+                cursor += OPEN_PREFIX.len();
+                last_flushed = cursor;
+                continue;
+            }
+        }
+        cursor += 1;
+    }
+
+    if last_flushed < text.len() {
+        out.push_str(&text[last_flushed..]);
+    }
+    out
 }
 
 /// Canonical reference to the ingested source (`spec/05-ingestion.md` §3).

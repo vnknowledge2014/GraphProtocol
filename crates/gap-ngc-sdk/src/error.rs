@@ -17,6 +17,152 @@ pub const DEFAULT_MAX_ERROR_DETAILS_BYTES: usize = 4 * 1024;
 /// Fixed sanitized message emitted when a connector panics (`NGC-061`, `NGC-093` (d)).
 pub const CONNECTOR_PANIC_MESSAGE: &str = "connector panicked";
 
+/// Maximum nested `google.protobuf.Struct` / `Value` depth accepted during strict decoding (`INV-15`, `VEC-005`).
+pub const MAX_PROTO_STRUCT_DEPTH: usize = 64;
+
+/// Uniform public message emitted for `PERMISSION_DENIED` to suppress Cedar rule oracles (`SEC-023`, `TM-10`).
+pub const PERMISSION_DENIED_PUBLIC_MSG: &str = "access denied";
+
+/// Builds a uniform `PERMISSION_DENIED` error (`details["gap_code"] = "GAP_FORBIDDEN"`, `SEC-023`, `FED-008`).
+#[must_use]
+pub fn forbidden_error() -> NgcErrorInfo {
+    let mut details = serde_json::Map::new();
+    details.insert(
+        "gap_code".to_owned(),
+        serde_json::Value::String("GAP_FORBIDDEN".to_owned()),
+    );
+    NgcErrorInfo::new(NgcErrorCode::PermissionDenied, PERMISSION_DENIED_PUBLIC_MSG)
+        .with_details(details)
+}
+
+/// Builds a `FAILED_PRECONDITION` error carrying `details["gap_code"] = "GAP_LOOP_DETECTED"` (`INV-20`, `FED-009`, `NGC-042`).
+#[must_use]
+pub fn loop_detected_error(node_id: &str) -> NgcErrorInfo {
+    let mut details = serde_json::Map::new();
+    details.insert(
+        "gap_code".to_owned(),
+        serde_json::Value::String("GAP_LOOP_DETECTED".to_owned()),
+    );
+    NgcErrorInfo::new(
+        NgcErrorCode::FailedPrecondition,
+        format!("GAP_LOOP_DETECTED: node `{node_id}` already in trace_path"),
+    )
+    .with_details(details)
+}
+
+/// Builds a `FAILED_PRECONDITION` error carrying `details["gap_code"] = "GAP_HOP_LIMIT"` (`INV-20`, `FED-009`, `NGC-042`).
+#[must_use]
+pub fn hop_limit_error(next_hop: u32, max_hops: u8) -> NgcErrorInfo {
+    let mut details = serde_json::Map::new();
+    details.insert(
+        "gap_code".to_owned(),
+        serde_json::Value::String("GAP_HOP_LIMIT".to_owned()),
+    );
+    NgcErrorInfo::new(
+        NgcErrorCode::FailedPrecondition,
+        format!("GAP_HOP_LIMIT: hop {next_hop} exceeds max_hops {max_hops}"),
+    )
+    .with_details(details)
+}
+
+/// Builds a `FAILED_PRECONDITION` error carrying `details["gap_code"] = "DRIFT"` (`FED-005`, `INV-08`).
+#[must_use]
+pub fn drift_error(reason: &str) -> NgcErrorInfo {
+    let mut details = serde_json::Map::new();
+    details.insert(
+        "gap_code".to_owned(),
+        serde_json::Value::String("DRIFT".to_owned()),
+    );
+    NgcErrorInfo::new(
+        NgcErrorCode::FailedPrecondition,
+        clamp_error_message(format!("DRIFT: {reason}")),
+    )
+    .with_details(details)
+}
+
+/// Strictly converts a [`prost_types::Value`] into a [`serde_json::Value`], rejecting non-finite
+/// numbers (`NaN`, `±Infinity`) and nesting depth `> MAX_PROTO_STRUCT_DEPTH` (`INV-15`).
+///
+/// # Errors
+///
+/// Returns [`NgcErrorCode::InvalidArgument`] if a number is non-finite or nesting exceeds [`MAX_PROTO_STRUCT_DEPTH`].
+pub fn prost_value_to_json_strict(
+    val: &prost_types::Value,
+    depth: usize,
+) -> Result<serde_json::Value, NgcErrorInfo> {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "argument nesting exceeds maximum depth",
+        ));
+    }
+    match &val.kind {
+        None | Some(prost_types::value::Kind::NullValue(_)) => Ok(serde_json::Value::Null),
+        Some(prost_types::value::Kind::NumberValue(n)) => {
+            if !n.is_finite() {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    "numeric argument must be finite",
+                ));
+            }
+            let num = serde_json::Number::from_f64(*n).ok_or_else(|| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    "numeric argument must be finite",
+                )
+            })?;
+            Ok(serde_json::Value::Number(num))
+        }
+        Some(prost_types::value::Kind::StringValue(s)) => Ok(serde_json::Value::String(s.clone())),
+        Some(prost_types::value::Kind::BoolValue(b)) => Ok(serde_json::Value::Bool(*b)),
+        Some(prost_types::value::Kind::StructValue(st)) => {
+            prost_struct_to_json_map_strict_depth(st, depth + 1).map(serde_json::Value::Object)
+        }
+        Some(prost_types::value::Kind::ListValue(list)) => {
+            if depth + 1 > MAX_PROTO_STRUCT_DEPTH {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    "argument nesting exceeds maximum depth",
+                ));
+            }
+            let mut items = Vec::with_capacity(list.values.len());
+            for item in &list.values {
+                items.push(prost_value_to_json_strict(item, depth + 1)?);
+            }
+            Ok(serde_json::Value::Array(items))
+        }
+    }
+}
+
+fn prost_struct_to_json_map_strict_depth(
+    st: &prost_types::Struct,
+    depth: usize,
+) -> Result<serde_json::Map<String, serde_json::Value>, NgcErrorInfo> {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "argument nesting exceeds maximum depth",
+        ));
+    }
+    let mut map = serde_json::Map::with_capacity(st.fields.len());
+    for (k, v) in &st.fields {
+        map.insert(k.clone(), prost_value_to_json_strict(v, depth)?);
+    }
+    Ok(map)
+}
+
+/// Strictly converts a [`prost_types::Struct`] into a [`serde_json::Map`], rejecting any non-finite
+/// `NumberValue` (`NaN`, `±Infinity`) or nesting depth `> MAX_PROTO_STRUCT_DEPTH` (`INV-15`).
+///
+/// # Errors
+///
+/// Returns [`NgcErrorCode::InvalidArgument`] if a number is non-finite or nesting exceeds [`MAX_PROTO_STRUCT_DEPTH`].
+pub fn prost_struct_to_json_map_strict(
+    st: &prost_types::Struct,
+) -> Result<serde_json::Map<String, serde_json::Value>, NgcErrorInfo> {
+    prost_struct_to_json_map_strict_depth(st, 0)
+}
+
 /// Converts a [`prost_types::Value`] into a [`serde_json::Value`].
 #[must_use]
 pub fn prost_value_to_json(val: &prost_types::Value) -> serde_json::Value {
