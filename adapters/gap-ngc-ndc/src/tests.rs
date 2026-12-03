@@ -750,7 +750,8 @@ async fn ndc_002_mandatory_tenant_isolation_and_global_read_only_enforcement() -
     Ok(())
 }
 
-// spec: NDC-003, NGC-020, NGC-027, ADR-035, INV-18
+/// `ADR-035` batched `SlotRows` foreach contract.
+// spec: NDC-003, NGC-020, NGC-027, INV-18
 #[tokio::test]
 async fn ndc_003_foreach_compiles_single_batched_variables_query_and_streams_slot_rows()
 -> TestResult {
@@ -1462,7 +1463,8 @@ async fn ndc_007_explain_scrubs_secrets_and_blocks_mutations() -> TestResult {
     Ok(())
 }
 
-// spec: NDC-008, ADR-033, SEC-075, SEC-041
+/// `ADR-033` egress pinning and secret redaction.
+// spec: NDC-008, SEC-075, SEC-041
 #[tokio::test]
 async fn ndc_008_gap_net_ssrf_blocking_vault_resolution_and_error_redaction() -> TestResult {
     // 1. Embedded credentials in endpoint URL rejected by config validation (`INV-15`).

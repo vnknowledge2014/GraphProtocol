@@ -607,15 +607,15 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
             VectorConfig::from_branch_spec(branch_id.as_str(), spec, trust_tier, discovered)
     {
         vcfg_full.require_tenant_id = true;
-        if let Ok(backend_full) = build_backend(&vcfg_full, vault, redactor) {
+        if let Ok(backend_full) = build_backend(&vcfg_full, vault, Arc::clone(&redactor)) {
             let conn_full = VectorConnector::new(vcfg_full, backend_full);
             let wrapped = ServerVectorConnector::new(branch_id.as_str(), conn_full, true);
-            return wrap_connector(branch_id, wrapped).await;
+            return wrap_connector_with_redactor(branch_id, wrapped, &redactor).await;
         }
     }
 
     let wrapped = ServerVectorConnector::new(branch_id.as_str(), conn_init, false);
-    wrap_connector(branch_id, wrapped).await
+    wrap_connector_with_redactor(branch_id, wrapped, server_file.secret_redactor().as_ref()).await
 }
 
 /// Builds a vector store branch via [`VectorConnector`] (`VEC-001`..`VEC-012`).
@@ -893,14 +893,17 @@ pub async fn build_default_peer_branch(
             if let Some(ref tls) = tls_cfg {
                 transport = transport.with_tls_config(tls.clone());
             }
-            let connector =
-                PeerConnector::with_security(pcfg, transport, redactor, token_exchanger).map_err(
-                    |err| BranchBuildError::ConnectorInit {
-                        branch_id: branch_id.clone(),
-                        reason: err.to_string(),
-                    },
-                )?;
-            wrap_connector(branch_id, connector).await
+            let connector = PeerConnector::with_security(
+                pcfg,
+                transport,
+                Arc::clone(&redactor),
+                token_exchanger,
+            )
+            .map_err(|err| BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: err.to_string(),
+            })?;
+            wrap_connector_with_redactor(branch_id, connector, &redactor).await
         }
         PeerTransportKind::Grpc => {
             let timeout = pcfg.request_timeout.min(Duration::from_secs(10));
@@ -919,14 +922,17 @@ pub async fn build_default_peer_branch(
             let client = GrpcClient::from_channel(channel);
             let transport = GrpcPeerTransport::new(client)
                 .with_redactor(Arc::clone(&redactor), Some(pcfg.endpoint.clone()));
-            let connector =
-                PeerConnector::with_security(pcfg, transport, redactor, token_exchanger).map_err(
-                    |err| BranchBuildError::ConnectorInit {
-                        branch_id: branch_id.clone(),
-                        reason: err.to_string(),
-                    },
-                )?;
-            wrap_connector(branch_id, connector).await
+            let connector = PeerConnector::with_security(
+                pcfg,
+                transport,
+                Arc::clone(&redactor),
+                token_exchanger,
+            )
+            .map_err(|err| BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: err.to_string(),
+            })?;
+            wrap_connector_with_redactor(branch_id, connector, &redactor).await
         }
     }
 }

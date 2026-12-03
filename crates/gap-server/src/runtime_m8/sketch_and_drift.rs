@@ -399,7 +399,10 @@ pub(super) async fn fetch_branch_sketch(
     peer_parts: Option<&PeerConnectorParts>,
 ) -> Result<SketchResponse, gap_ingest::gates::join_verify::JoinVerifyError> {
     let is_peer_branch = bd.protocol == gap_core::snapshot::Protocol::Custom
-        && bd.endpoint.transport != "vector"
+        && !matches!(
+            bd.endpoint.transport.as_str(),
+            "vector" | "ndc" | "olap" | "surreal"
+        )
         && (bd.endpoint.uri.starts_with("http://") || bd.endpoint.uri.starts_with("https://"))
         && bd.capabilities.sketch;
     if is_peer_branch {

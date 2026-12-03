@@ -597,7 +597,7 @@ async fn build_default_openapi_branch(
             branch_id: branch_id.clone(),
             reason: err.to_string(),
         })?;
-    wrap_connector(branch_id, connector).await
+    wrap_connector_with_redactor(branch_id, connector, server_file.secret_redactor()).await
 }
 
 async fn build_default_mcp_branch(
@@ -637,7 +637,12 @@ async fn build_default_mcp_branch(
                             reason: err.to_string(),
                         }
                     })?;
-                    wrap_connector(branch_id, connector).await
+                    wrap_connector_with_redactor(
+                        branch_id,
+                        connector,
+                        server_file.secret_redactor(),
+                    )
+                    .await
                 }
                 BranchAuthKind::Bearer => {
                     let Some(secret_ref) = spec.auth.secret.as_ref() else {
@@ -665,7 +670,12 @@ async fn build_default_mcp_branch(
                             reason: err.to_string(),
                         }
                     })?;
-                    wrap_connector(branch_id, connector).await
+                    wrap_connector_with_redactor(
+                        branch_id,
+                        connector,
+                        server_file.secret_redactor(),
+                    )
+                    .await
                 }
                 BranchAuthKind::ApiKey => {
                     let Some(secret_ref) = spec.auth.secret.as_ref() else {
@@ -737,7 +747,12 @@ async fn build_default_mcp_branch(
                             reason: err.to_string(),
                         }
                     })?;
-                    wrap_connector(branch_id, connector).await
+                    wrap_connector_with_redactor(
+                        branch_id,
+                        connector,
+                        server_file.secret_redactor(),
+                    )
+                    .await
                 }
             }
         }
@@ -778,15 +793,17 @@ async fn build_default_mcp_branch(
                         reason: err.to_string(),
                     }
                 })?;
-            let mut runtime = wrap_connector(branch_id, connector).await?;
+            let mut runtime =
+                wrap_connector_with_redactor(branch_id, connector, server_file.secret_redactor())
+                    .await?;
             runtime.handle = Box::new((runtime.handle, child));
             Ok(runtime)
         }
     }
 }
 
-/// Production [`BranchFactory`] constructing embedded `OpenApiConnector` and `McpConnector` instances
-/// over `ServerCore` and `in_memory_grpc` (`OPS-003` (c)).
+/// Production [`BranchFactory`] constructing embedded connectors for all 12 configured
+/// [`BranchProtocol`] variants over `ServerCore` and `in_memory_grpc` (`OPS-003`, `DATA-013`).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DefaultBranchFactory;
 
@@ -799,32 +816,27 @@ impl BranchFactory for DefaultBranchFactory {
         _uid: BranchUid,
     ) -> BoxFuture<'a, Result<BranchRuntime, BranchBuildError>> {
         Box::pin(async move {
+            let missing_table = |tbl: &str| BranchBuildError::ConnectorInit {
+                branch_id: branch.id.clone(),
+                reason: format!("missing `branches[{branch_index}].{tbl}` table"),
+            };
             match branch.protocol {
                 BranchProtocol::Openapi => {
-                    let Some(spec) = branch.openapi.as_ref() else {
-                        return Err(BranchBuildError::ConnectorInit {
-                            branch_id: branch.id.clone(),
-                            reason: format!("missing `branches[{branch_index}].openapi` table"),
-                        });
-                    };
+                    let spec = branch
+                        .openapi
+                        .as_ref()
+                        .ok_or_else(|| missing_table("openapi"))?;
                     build_default_openapi_branch(server_file, branch_index, &branch.id, spec).await
                 }
                 BranchProtocol::Mcp => {
-                    let Some(spec) = branch.mcp.as_ref() else {
-                        return Err(BranchBuildError::ConnectorInit {
-                            branch_id: branch.id.clone(),
-                            reason: format!("missing `branches[{branch_index}].mcp` table"),
-                        });
-                    };
+                    let spec = branch.mcp.as_ref().ok_or_else(|| missing_table("mcp"))?;
                     build_default_mcp_branch(server_file, branch_index, &branch.id, spec).await
                 }
                 BranchProtocol::Vector => {
-                    let Some(spec) = branch.vector.as_ref() else {
-                        return Err(BranchBuildError::ConnectorInit {
-                            branch_id: branch.id.clone(),
-                            reason: format!("missing `branches[{branch_index}].vector` table"),
-                        });
-                    };
+                    let spec = branch
+                        .vector
+                        .as_ref()
+                        .ok_or_else(|| missing_table("vector"))?;
                     crate::runtime_m8::build_default_vector_branch(
                         server_file,
                         branch_index,
@@ -835,13 +847,92 @@ impl BranchFactory for DefaultBranchFactory {
                     .await
                 }
                 BranchProtocol::Peer => {
-                    let Some(spec) = branch.peer.as_ref() else {
-                        return Err(BranchBuildError::ConnectorInit {
-                            branch_id: branch.id.clone(),
-                            reason: format!("missing `branches[{branch_index}].peer` table"),
-                        });
-                    };
+                    let spec = branch.peer.as_ref().ok_or_else(|| missing_table("peer"))?;
                     crate::runtime_m8::build_default_peer_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Graphql => {
+                    let spec = branch
+                        .graphql
+                        .as_ref()
+                        .ok_or_else(|| missing_table("graphql"))?;
+                    crate::runtime_m8::build_default_graphql_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Sql => {
+                    let spec = branch.sql.as_ref().ok_or_else(|| missing_table("sql"))?;
+                    crate::runtime_m8::build_default_sql_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Grpc => {
+                    let spec = branch.grpc.as_ref().ok_or_else(|| missing_table("grpc"))?;
+                    crate::runtime_m8::build_default_grpc_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Cli => {
+                    let spec = branch.cli.as_ref().ok_or_else(|| missing_table("cli"))?;
+                    crate::runtime_m8::build_default_cli_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Code => {
+                    let spec = branch.code.as_ref().ok_or_else(|| missing_table("code"))?;
+                    crate::runtime_m8::build_default_code_branch(server_file, &branch.id, spec)
+                        .await
+                }
+                BranchProtocol::Ndc => {
+                    let spec = branch.ndc.as_ref().ok_or_else(|| missing_table("ndc"))?;
+                    crate::runtime_m8::build_default_ndc_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Olap => {
+                    let spec = branch.olap.as_ref().ok_or_else(|| missing_table("olap"))?;
+                    crate::runtime_m8::build_default_olap_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Surreal => {
+                    let spec = branch
+                        .surreal
+                        .as_ref()
+                        .ok_or_else(|| missing_table("surreal"))?;
+                    crate::runtime_m8::build_default_surreal_branch(
                         server_file,
                         branch_index,
                         &branch.id,
@@ -855,7 +946,11 @@ impl BranchFactory for DefaultBranchFactory {
     }
 }
 
-/// Wraps any [`Connector`] in [`ServerCore`] + [`in_memory_grpc`] and executes the startup `Describe` call.
+/// Wraps any [`Connector`] in [`ServerCore`] + [`in_memory_grpc`] and executes the startup
+/// `Describe` call using a fresh built-in [`gap_sec::vault::Redactor`].
+///
+/// Production branch builders SHOULD prefer [`wrap_connector_with_redactor`] with
+/// [`ServerFile::secret_redactor`] so runtime vault secrets are scrubbed (`SEC-041`, `DATA-013`).
 ///
 /// # Errors
 ///
@@ -863,6 +958,21 @@ impl BranchFactory for DefaultBranchFactory {
 pub async fn wrap_connector<C: Connector>(
     branch_id: &BranchId,
     connector: C,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let default_redactor = gap_sec::vault::Redactor::new();
+    wrap_connector_with_redactor(branch_id, connector, &default_redactor).await
+}
+
+/// Wraps any [`Connector`] in [`ServerCore`] + [`in_memory_grpc`] and executes the startup
+/// `Describe` call, scrubbing failure messages with `redactor` (`SEC-041`, `ADR-034`, `DATA-013`).
+///
+/// # Errors
+///
+/// Returns [`BranchBuildError::Describe`] naming `branch_id` if `Describe` fails or omits `description`.
+pub async fn wrap_connector_with_redactor<C: Connector>(
+    branch_id: &BranchId,
+    connector: C,
+    redactor: &gap_sec::vault::Redactor,
 ) -> Result<BranchRuntime, BranchBuildError> {
     let core = Arc::new(ServerCore::new(connector, SdkServerConfig::default()));
     let (grpc_client, grpc_handle) = in_memory_grpc(core);
@@ -883,7 +993,7 @@ pub async fn wrap_connector<C: Connector>(
                 }
                 _ => err.message().to_owned(),
             };
-            let reason = gap_sec::vault::Redactor::new().redact_error_message(&raw_reason);
+            let reason = redactor.redact_error_message(&raw_reason);
             BranchBuildError::Describe {
                 branch_id: branch_id.clone(),
                 reason,
@@ -994,6 +1104,7 @@ impl fmt::Debug for Assembled {
 }
 
 fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
+    let (snap_proto, custom_name) = branch.protocol.snapshot_protocol();
     match branch.protocol {
         BranchProtocol::Openapi => {
             let uri = branch
@@ -1001,7 +1112,7 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
                 .as_ref()
                 .map_or_else(String::new, |s| s.base_url.clone());
             (
-                Protocol::Rest,
+                snap_proto,
                 Endpoint {
                     uri,
                     transport: "http".to_owned(),
@@ -1010,21 +1121,21 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
         }
         BranchProtocol::Mcp => match branch.mcp.as_ref() {
             Some(mcp) if mcp.transport == McpTransportKind::Stdio => (
-                Protocol::Mcp,
+                snap_proto,
                 Endpoint {
                     uri: mcp.command.clone().unwrap_or_default(),
                     transport: "stdio".to_owned(),
                 },
             ),
             Some(mcp) => (
-                Protocol::Mcp,
+                snap_proto,
                 Endpoint {
                     uri: mcp.url.clone().unwrap_or_default(),
                     transport: "http".to_owned(),
                 },
             ),
             None => (
-                Protocol::Mcp,
+                snap_proto,
                 Endpoint {
                     uri: String::new(),
                     transport: "http".to_owned(),
@@ -1032,17 +1143,17 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
             ),
         },
         BranchProtocol::Vector => (
-            Protocol::Custom,
+            snap_proto,
             Endpoint {
                 uri: branch
                     .vector
                     .as_ref()
                     .map_or_else(String::new, |v| v.endpoint.clone()),
-                transport: "vector".to_owned(),
+                transport: custom_name.unwrap_or("vector").to_owned(),
             },
         ),
         BranchProtocol::Peer => (
-            Protocol::Custom,
+            snap_proto,
             Endpoint {
                 uri: branch
                     .peer
@@ -1052,6 +1163,89 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
                     || "grpc".to_owned(),
                     |p| format!("{:?}", p.transport).to_ascii_lowercase(),
                 ),
+            },
+        ),
+        BranchProtocol::Graphql => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .graphql
+                    .as_ref()
+                    .map_or_else(String::new, |g| g.endpoint.clone()),
+                transport: "http".to_owned(),
+            },
+        ),
+        BranchProtocol::Sql => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .sql
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.dsn.clone()),
+                transport: branch.sql.as_ref().map_or_else(
+                    || "sqlite".to_owned(),
+                    |s| format!("{:?}", s.dialect).to_ascii_lowercase(),
+                ),
+            },
+        ),
+        BranchProtocol::Grpc => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .grpc
+                    .as_ref()
+                    .map_or_else(String::new, |g| g.endpoint.clone()),
+                transport: "grpc".to_owned(),
+            },
+        ),
+        BranchProtocol::Cli => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .cli
+                    .as_ref()
+                    .map_or_else(String::new, |c| c.command.clone()),
+                transport: "stdio".to_owned(),
+            },
+        ),
+        BranchProtocol::Code => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .code
+                    .as_ref()
+                    .map_or_else(String::new, |c| c.root_dir.clone()),
+                transport: "local".to_owned(),
+            },
+        ),
+        BranchProtocol::Ndc => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .ndc
+                    .as_ref()
+                    .map_or_else(String::new, |n| n.endpoint.clone()),
+                transport: custom_name.unwrap_or("ndc").to_owned(),
+            },
+        ),
+        BranchProtocol::Olap => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .olap
+                    .as_ref()
+                    .map_or_else(String::new, |o| o.endpoint.clone()),
+                transport: custom_name.unwrap_or("olap").to_owned(),
+            },
+        ),
+        BranchProtocol::Surreal => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .surreal
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.endpoint.clone()),
+                transport: custom_name.unwrap_or("surreal").to_owned(),
             },
         ),
     }

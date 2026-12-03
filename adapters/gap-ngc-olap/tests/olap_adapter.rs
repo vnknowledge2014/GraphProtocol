@@ -398,7 +398,8 @@ async fn olap_unconditional_ddl_ban_parameterization_and_opt_in_append_insert() 
     assert!(replay.was_replayed);
 }
 
-// spec: DATA-001, DATA-002, DATA-005, ADR-033, INV-18, NGC-020, NGC-027
+/// `ADR-033` egress pinning + `foreach` batching.
+// spec: DATA-001, DATA-002, DATA-005, INV-18, NGC-020, NGC-027
 #[tokio::test]
 async fn olap_http_transport_sends_readonly_caps_blocks_ssrf_and_batches_foreach() {
     #[derive(Clone)]

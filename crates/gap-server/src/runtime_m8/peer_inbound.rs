@@ -1324,7 +1324,10 @@ impl NgcPeerBackend for ServerPeerBackend {
                 .map_or(canonical_op.as_str(), |(_, n)| n);
 
             let is_peer_branch = bd.protocol == gap_core::snapshot::Protocol::Custom
-                && bd.endpoint.transport != "vector"
+                && !matches!(
+                    bd.endpoint.transport.as_str(),
+                    "vector" | "ndc" | "olap" | "surreal"
+                )
                 && (bd.endpoint.uri.starts_with("http://")
                     || bd.endpoint.uri.starts_with("https://"))
                 && bd.capabilities.sketch;

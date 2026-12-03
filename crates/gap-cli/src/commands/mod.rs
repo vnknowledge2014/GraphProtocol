@@ -1018,6 +1018,81 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
                 ),
                 [0u8; 32],
             ),
+            BranchProtocol::Graphql => (
+                Protocol::Graphql,
+                branch
+                    .graphql
+                    .as_ref()
+                    .map_or_else(String::new, |g| g.endpoint.clone()),
+                "http".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Sql => (
+                Protocol::Sql,
+                branch
+                    .sql
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.dsn.clone()),
+                branch.sql.as_ref().map_or_else(
+                    || "sqlite".to_owned(),
+                    |s| format!("{:?}", s.dialect).to_ascii_lowercase(),
+                ),
+                [0u8; 32],
+            ),
+            BranchProtocol::Grpc => (
+                Protocol::Grpc,
+                branch
+                    .grpc
+                    .as_ref()
+                    .map_or_else(String::new, |g| g.endpoint.clone()),
+                "grpc".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Cli => (
+                Protocol::Cli,
+                branch
+                    .cli
+                    .as_ref()
+                    .map_or_else(String::new, |c| c.command.clone()),
+                "stdio".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Code => (
+                Protocol::CodeGraph,
+                branch
+                    .code
+                    .as_ref()
+                    .map_or_else(String::new, |c| c.root_dir.clone()),
+                "local".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Ndc => (
+                Protocol::Custom,
+                branch
+                    .ndc
+                    .as_ref()
+                    .map_or_else(String::new, |n| n.endpoint.clone()),
+                "ndc".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Olap => (
+                Protocol::Custom,
+                branch
+                    .olap
+                    .as_ref()
+                    .map_or_else(String::new, |o| o.endpoint.clone()),
+                "olap".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Surreal => (
+                Protocol::Custom,
+                branch
+                    .surreal
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.endpoint.clone()),
+                "surreal".to_owned(),
+                [0u8; 32],
+            ),
         };
 
         let desc = Arc::new(BranchDescriptor {

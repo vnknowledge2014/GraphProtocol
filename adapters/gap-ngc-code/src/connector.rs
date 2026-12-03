@@ -40,10 +40,8 @@ const DEFAULT_TIMEOUT_MS: u32 = 5_000;
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
 const CODE_GRAPH_SCHEMA_SDL: &str = r#"
-scalar JSON
-
 enum TraverseDirection { OUTBOUND INBOUND BOTH }
-enum TraverseStrategy { BFS DFS SHORTEST WEIGHTED }
+enum CodeTraverseStrategy { BFS DFS SHORTEST WEIGHTED }
 
 type CodeProvenance {
   source: String!
@@ -78,7 +76,7 @@ type Query {
     direction: TraverseDirection = OUTBOUND
     edgeTypes: [String!]
     maxDepth: Int = 2
-    strategy: TraverseStrategy = BFS
+    strategy: CodeTraverseStrategy = BFS
     first: Int = 100
     visitedCap: Int = 100000
     after: String

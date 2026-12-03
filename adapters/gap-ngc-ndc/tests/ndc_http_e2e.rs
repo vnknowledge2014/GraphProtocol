@@ -375,7 +375,8 @@ fn json_struct(val: Value) -> prost_types::Struct {
     }
 }
 
-// spec: NDC-001, NDC-002, NDC-003, NDC-004, NDC-005, NDC-006, NDC-007, NDC-008, ADR-033, ADR-035, INV-09, INV-18
+/// Full `ADR-033` + `ADR-035` bridge flow over `gap-net`.
+// spec: NDC-001, NDC-002, NDC-003, NDC-004, NDC-005, NDC-006, NDC-007, NDC-008, INV-09, INV-18
 #[tokio::test]
 async fn ndc_http_e2e_full_bridge_flow_over_gap_net() -> TestResult {
     let server = LoopbackNdcServer::start().await?;

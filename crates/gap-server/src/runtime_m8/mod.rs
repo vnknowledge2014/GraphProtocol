@@ -142,11 +142,15 @@ use tokio_util::sync::CancellationToken;
 use tonic::transport::Channel;
 use tower::ServiceExt as _;
 
+#[cfg(test)]
+use crate::assemble::wrap_connector;
 use crate::assemble::{
-    AssembleError, BranchBuildError, BranchRuntime, ServerConfigError, ServerFile, wrap_connector,
+    AssembleError, BranchBuildError, BranchRuntime, ServerConfigError, ServerFile,
+    wrap_connector_with_redactor,
 };
 
 mod audit_and_policy;
+mod branches_v12;
 mod builtin_dispatch;
 mod builtin_tasks;
 mod discovery_and_parsers;
@@ -162,6 +166,11 @@ mod vault_and_branches;
 
 pub use audit_and_policy::{
     ServerAuditSequencerHook, TracingDecisionLogger, load_auto_approve_policies, load_policy_store,
+};
+pub use branches_v12::{
+    build_default_cli_branch, build_default_code_branch, build_default_graphql_branch,
+    build_default_grpc_branch, build_default_ndc_branch, build_default_olap_branch,
+    build_default_sql_branch, build_default_surreal_branch,
 };
 pub use builtin_dispatch::ServerBuiltinDispatcher;
 pub use peer_inbound::{ServerPeerInboundHandler, build_peer_inbound_handler};
