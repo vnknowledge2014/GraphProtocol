@@ -12,8 +12,8 @@
       }
     } catch (_e) {}
   </script>
-  <title>Tra cứu CLI, Runbooks &amp; 32 Crates — Tài liệu GAP</title>
-  <meta name="description" content="Tra cứu trọn bộ 15 lệnh gap CLI, 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 32 crate Rust." />
+  <title>Tra cứu CLI, Runbooks &amp; 35 Crates — Tài liệu GAP</title>
+  <meta name="description" content="Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 35 crate Rust." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html" />
   <link rel="alternate" hreflang="en" href="../../reference/cli-and-ops.html" />
   <link rel="alternate" hreflang="vi" href="cli-and-ops.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v0.1.0-rc.1</span>
+          <span class="badge-ver">v1.1 (M8)</span>
         </a>
       </div>
 
@@ -87,13 +87,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="drawer-concepts">Kiến trúc Cốt lõi</p>
   <ul aria-labelledby="drawer-concepts">
-    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL &amp; Gom Lô Join</a></li>
+    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -105,7 +105,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="drawer-security">Bảo mật Zero-Trust</p>
   <ul aria-labelledby="drawer-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Bảo mật Zero-Trust &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">Tra cứu CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -148,13 +148,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="side-concepts">Kiến trúc Cốt lõi</p>
   <ul aria-labelledby="side-concepts">
-    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL &amp; Gom Lô Join</a></li>
+    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -166,7 +166,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="side-security">Bảo mật Zero-Trust</p>
   <ul aria-labelledby="side-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Bảo mật Zero-Trust &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">Tra cứu CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -194,7 +194,7 @@
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
     <li><a href="cli-and-ops.html">Vận hành &amp; Tra cứu</a></li>
-    <li><a href="cli-and-ops.html" aria-current="page">Tra cứu CLI, Runbooks &amp; 32 Crates</a></li>
+    <li><a href="cli-and-ops.html" aria-current="page">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
@@ -208,7 +208,7 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Tra cứu CLI, Runbooks &amp; 32 Crates
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Tra cứu CLI, Runbooks &amp; 35 Crates
 
 ## Bảng Mã thoát Chuẩn (`OPS-044`)
 - `0`: thành công
@@ -217,23 +217,23 @@
 - `3`: từ chối bảo mật hoặc sai lệch chuỗi audit
 - `4`: không tìm thấy tài nguyên
 
-Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate trong `vi/reference/cli-and-ops.html`.</textarea>
+Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbook và 35 crate trong `vi/reference/cli-and-ops.html`.</textarea>
 
-        <h1 id="article-title" tabindex="-1">Tra cứu CLI, Runbooks &amp; 32 Crates</h1>
-        <p class="article-lead">Vận hành GAP bằng một file binary 28,1 MB duy nhất gồm 15 lệnh con CLI, bảng mã thoát chuẩn hóa (<code>OPS-044</code>), 9 runbook xử lý cảnh báo Prometheus và bản đồ 32 crate Rust phân tầng.</p>
+        <h1 id="article-title" tabindex="-1">Tra cứu CLI, Runbooks &amp; 35 Crates</h1>
+        <p class="article-lead">Vận hành GAP bằng một file binary duy nhất gồm 16 lệnh con CLI (có <code>gap receipt verify</code>), bảng mã thoát chuẩn hóa (<code>OPS-044</code>), 9 runbook xử lý cảnh báo Prometheus và bản đồ 35 crate Rust phân tầng.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Tra cứu trọn bộ 15 lệnh con <code>gap</code> và chạy thử <code>--help</code> trực tiếp khi dùng <code>serve.py</code>.</li><li>Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.</li><li>Lọc bản đồ 32 crate Rust theo từng tầng kiến trúc (<code>L0</code> đến <code>L6</code> và <code>Dev</code>).</li></ul>
+  <ul><li>Tra cứu trọn bộ 16 lệnh con <code>gap</code> (gồm <code>receipt</code>) và chạy thử <code>--help</code> trực tiếp khi dùng <code>serve.py</code>.</li><li>Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.</li><li>Lọc bản đồ 35 crate Rust (gồm <code>gap-net</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>) theo từng tầng kiến trúc (<code>L0</code> đến <code>L6</code> và <code>Dev</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#cli-and-runbooks">15 Lệnh CLI &amp; 9 Runbooks Xử lý Sự cố</a><a class="toc-inline-link" href="#crate-layer-map">Bản đồ Kiến trúc 32 Crates Rust (Phân tầng L0-L6)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#cli-and-runbooks">16 Lệnh CLI &amp; 9 Runbooks Xử lý Sự cố</a><a class="toc-inline-link" href="#crate-layer-map">Bản đồ Kiến trúc 35 Crates Rust (Phân tầng L0-L6)</a></nav></details>
 
         <section id="cli-and-runbooks" tabindex="-1" class="doc-section">
-  <h2>15 Lệnh CLI &amp; 9 Runbooks Xử lý Sự cố</h2>
+  <h2>16 Lệnh CLI &amp; 9 Runbooks Xử lý Sự cố</h2>
   <p>Mã thoát chuẩn của binary <code>gap</code> (<code>OPS-044</code>): <code>0</code> thành công · <code>1</code> lỗi runtime · <code>2</code> sai cấu hình · <code>3</code> từ chối bảo mật/audit · <code>4</code> không tìm thấy.</p>
 <div class="lab-grid">
   <div class="subcard">
-    <h3>15 Lệnh con của Binary <code>gap</code></h3>
+    <h3>16 Lệnh con của Binary <code>gap</code></h3>
     <div id="cli-list" class="accordion"></div>
   </div>
   <div class="subcard">
@@ -248,8 +248,8 @@ Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate
   </div>
 </div>
 </section><section id="crate-layer-map" tabindex="-1" class="doc-section">
-  <h2>Bản đồ Kiến trúc 32 Crates Rust (Phân tầng L0-L6)</h2>
-  <p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+  <h2>Bản đồ Kiến trúc 35 Crates Rust (Phân tầng L0-L6)</h2>
+  <p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 35 crates; cổng egress kiểm định 387 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>
 </section>
@@ -258,7 +258,7 @@ Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-09 và số liệu đo thật ADR-021.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -272,7 +272,7 @@ Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#cli-and-runbooks">15 Lệnh CLI &amp; 9 Runbooks Xử lý Sự cố</a><a class="toc-link" href="#crate-layer-map">Bản đồ Kiến trúc 32 Crates Rust (Phân tầng L0-L6)</a>
+          <a class="toc-link" href="#cli-and-runbooks">16 Lệnh CLI &amp; 9 Runbooks Xử lý Sự cố</a><a class="toc-link" href="#crate-layer-map">Bản đồ Kiến trúc 35 Crates Rust (Phân tầng L0-L6)</a>
         </nav>
       </div>
     </aside>

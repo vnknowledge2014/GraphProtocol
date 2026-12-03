@@ -1,4 +1,4 @@
-// Verified repository dataset for the English Graph Agent Protocol (`0.1.0-rc.1`) portal (`index.html`).
+// Verified repository dataset for the English Graph Agent Protocol (`v1.1` / M8) portal (`index.html`).
 "use strict";
 
 window.GAP_DATA = {
@@ -44,7 +44,7 @@ window.GAP_DATA = {
     playLivePrefix: "Live response from gap serve",
     playLiveErrorPrefix: "Live call failed: ",
     playSimulatedNote: "Verified fixture simulation (click Start Live Lab locally to hit a real socket).",
-    allLayersLabel: "All (32)",
+    allLayersLabel: "All (35)",
     cliRunPrefix: "Run",
     cliHelpAriaPrefix: "CLI help output for",
     cliOfflineHint: "Serve this folder with `python3 web/serve.py` to execute the local `gap` binary directly",
@@ -92,41 +92,41 @@ window.GAP_DATA = {
     {
       id: "exec-p2c",
       plane: "Plane 1 — Deterministic Execution (Zero-ML)",
-      title: "Dual-Stack HTTP/2+3, AG-UI v1.0 & P2C",
-      crates: "gap-exec, gap-balance, gap-transport, gap-agui",
-      invariants: "INV-12, INV-18, OPS-005, CMP-025..028",
-      latency: "5,013 req/s H3 QUIC (2.36 ms p95) · 1,064 req/s TCP",
+      title: "Dual-Stack HTTP/2+3, Static Pipelines, AG-UI v1.0 & P2C",
+      crates: "gap-exec, gap-balance, gap-transport, gap-agui, gap-ngc-sdk",
+      invariants: "INV-12, INV-18, OPS-005, FLOW-001..012, ADR-035",
+      latency: "5,013 req/s H3 QUIC · 73,745 ops/s M8 pipeline",
       summary:
-        "Dual-stack listener serves HTTP/1.1+HTTP/2 over TCP (with Alt-Svc), native HTTP/3 over QUIC RFC 9114 (0-RTT disabled against replay), and AG-UI v1.0 (/ag-ui SSE + interrupt). DataLoader batching eliminates N+1 waterfalls.",
+        "Dual-stack listener serves HTTP/1.1+HTTP/2 (Alt-Svc), native HTTP/3 QUIC (0-RTT off), and AG-UI v1.0 SSE. Static GapQuery.pipeline / GapMutation.runPipeline DAGs execute via shared ForeachCollector batching and ResponseAccumulator.",
       details:
-        "HTTP/3 explicitly enforces max_early_data_size = 0 (OPS-005) and requires explicit tls_cert/tls_key references in prod profile. AG-UI pauses guarded mutations via RUN_FINISHED interrupts and wraps T2 payloads in <gap:untrusted>. P2C load balancing uses lock-free EWMA CAS (44 ns).",
-      files: ["crates/gap-transport/src/http3.rs", "adapters/gap-agui/src/facade.rs", "crates/gap-exec/src/join/mod.rs"]
+        "All connectors share SlotRows + into_bounded_query_stream + ForeachCollector (ADR-035) compressing 200 calls to 8 in 1 round-trip. Cross-step Rule-of-Two taint tracking and upfront validate-before-execute prevent partial side effects.",
+      files: ["crates/gap-transport/src/http3.rs", "crates/gap-exec/src/pipeline/", "crates/gap-ngc-sdk/src/foreach/"]
     },
     {
       id: "egress-sandbox",
       plane: "Plane 1 — Deterministic Execution (Zero-ML)",
-      title: "EgressGuard SSRF + Sandbox + T2 Envelope",
-      crates: "gap-sec, gap-ingest",
-      invariants: "INV-07, INV-15, SEC-075, SEC-080",
-      latency: "Blocks DNS rebinding & cloud metadata egress inline",
+      title: "gap-net SPIFFE/SSRF + SEC-041 Redactor + Sandbox",
+      crates: "gap-net, gap-sec, gap-core, gap-ingest",
+      invariants: "INV-07, INV-15, SEC-040, SEC-041, SEC-075, ADR-033, ADR-034",
+      latency: "0 egress violations across 387 prod files (CI gate)",
       summary:
-        "All outbound requests pass through EgressGuard: DNS resolves once, validates non-loopback/non-RFC1918/non-metadata IPs (rejecting octal/hex/IPv4-mapped SSRF), pins the socket to the verified IP, and blocks redirects.",
+        "Unified L2 gap-net routes every outbound HTTP/gRPC call via hyper + tokio-rustls (ring) + x509-parser in-handshake SPIFFE pinning and a single IANA + embedded-IPv4 gap_sec::egress guard (tools/check_egress.py).",
       details:
-        "Executable T2 CLI/MCP stdio processes require OS sandbox containment (Bubblewrap/nsjail on Linux, Seatbelt on macOS) and SHA-256 verification, failing closed if unavailable. T1/T2 outputs are wrapped in <gap:untrusted> with internal closing tags escaped.",
-      files: ["crates/gap-sec/src/egress/", "crates/gap-ingest/src/cisg/"]
+        "Bounded linear-time SEC-041 Redactor + RedactingVault scrub logs, OTel spans, errors, metrics, Enricher inputs, and receipts (fixed-point REC-005), while read_secret_file_strict enforces 0600 symlink-free secret files.",
+      files: ["crates/gap-net/", "crates/gap-sec/src/egress/", "crates/gap-sec/src/vault/redactor.rs"]
     },
     {
       id: "ngc-stores",
       plane: "Plane 1 — Deterministic Execution (Zero-ML)",
-      title: "6 NGC Adapters + SQLite/BLAKE3 Stores",
-      crates: "adapters/gap-ngc-*, crates/gap-store",
-      invariants: "INV-13, INV-14, INV-19",
-      latency: "Online SQLite backup; SIGKILL recover 28.86 ms",
+      title: "8 NGC Adapters (Vector + Peer) + W3C VC v2.0 Receipts",
+      crates: "adapters/gap-ngc-*, crates/gap-store, crates/gap-sec",
+      invariants: "INV-13, INV-14, INV-19, REC-001..010, VEC-001..012, FED-001..012",
+      latency: "26,675 ops/s BATCHED_ASYNC receipts · 28.86 ms SIGKILL",
       summary:
-        "Six shipped adapters project OpenAPI, GraphQL, gRPC, SQL, CLI, and Tree-Sitter Code Graphs into one uniform Native Graph Connector protobuf contract, backed by tenant-scoped SQLite stores.",
+        "Eight shipped NGC adapters project OpenAPI, GraphQL, gRPC, SQL, CLI, Tree-Sitter Code, Vector stores (Qdrant/pgvector/Chroma with Cedar pre-filters), and federated GAP peers (NGC-042) over SQLite/BLAKE3 stores.",
       details:
-        "Every mutation, approval decision, policy change, and activation appends to a BLAKE3 hash-chained audit ledger exportable as W3C PROV-O JSON-LD, with non-blocking SQLite online backup.",
-      files: ["proto/gap/ngc/v1/ngc.proto", "crates/gap-store/src/sqlite/", "crates/gap-store/src/audit/"]
+        "Opt-in W3C VC v2.0 eddsa-jcs-2022 Execution Receipts + AuditAnchor v2 BLAKE3 Merkle proofs verify offline via `gap receipt verify` without AuditLog access; non-blocking BATCHED_ASYNC read sequencing runs in 0.035 ms p50.",
+      files: ["adapters/gap-ngc-vector/", "adapters/gap-ngc-peer/", "crates/gap-sec/src/audit/receipt.rs"]
     },
     {
       id: "discovery-3-level",
@@ -246,52 +246,52 @@ window.GAP_DATA = {
     },
     {
       id: "level-3",
-      tabLabel: "3. Builder (NGC Connectors)",
+      tabLabel: "3. Builder (8 NGC Connectors)",
       badge: "Backend Integration",
-      title: "Level 3 — Builder: Six Native Graph Connectors & Ingestion Pipeline",
+      title: "Level 3 — Builder: 8 Native Graph Connectors (Vector & Peer) & Ingestion",
       goal:
-        "Expose REST APIs, SQL databases, gRPC services, GraphQL subgraphs, sandboxed CLIs, or codebases as typed NGC branches without downtime.",
+        "Expose REST APIs, SQL databases, gRPC services, GraphQL subgraphs, sandboxed CLIs, codebases, Vector stores, or federated GAP peers as typed NGC branches over gap-net.",
       concepts: [
-        "All six reference adapters live under adapters/: OpenAPI (supporting x-gap-in-param batching), GraphQL, gRPC (pure-Rust protox compilation), SQL (foreign-key graph projection), CLI (OS sandboxed), and Code (tree-sitter AST).",
-        "Ingestion follows Propose-Not-Activate: `gap ingest` extracts a Canonical Intermediate Schema Graph (CISG), generates a typed Proposal, and updates live snapshots atomically after `gap proposals approve`.",
-        "Custom connectors built on gap-ngc-sdk are black-box verified with the NGC Conformance Kit under conformance/ngc/."
+        "Eight shipped adapters live under adapters/: OpenAPI, GraphQL, gRPC (protox), SQL, CLI (OS sandboxed), Code (tree-sitter), Vector (Qdrant/pgvector/Chroma with Cedar pre-filters), and Peer (NGC-042 supergraph federation).",
+        "All adapters dial through L2 gap-net (ADR-033) and stream bounded frames through shared SlotRows / ForeachCollector (ADR-035).",
+        "Ingestion follows Propose-Not-Activate: `gap ingest` builds CISG proposals and verifies cross-branch or cross-node @join edges with tenant-salted Sketch data checks."
       ],
-      commands: `# Run one ingestion extraction pass and list queued proposals\n./target/dist/gap ingest once --config examples/walking-skeleton/gap.toml --tenant default\n./target/dist/gap proposals list\n\n# Verify shipped NGC connector kits\nCI=1 cargo nextest run --no-pager -j 1 -p gap-conformance --test ngc_kit_openapi --test ngc_kit_sql --test ngc_kit_mcp --offline`,
+      commands: `# Run one ingestion extraction pass and list queued proposals\n./target/dist/gap ingest once --config examples/walking-skeleton/gap.toml --tenant default\n./target/dist/gap proposals list\n\n# Verify M8 vector, pipeline, and peer federation suites\ncargo run --release -p gapbench --offline --locked -- --verify-results bench/results/m8`,
       files: [
         "docs/guides/connector-authoring.md",
-        "proto/gap/ngc/v1/ngc.proto",
-        "crates/gap-ngc-sdk/",
-        "adapters/"
+        "adapters/gap-ngc-vector/",
+        "adapters/gap-ngc-peer/",
+        "crates/gap-ngc-sdk/"
       ],
       checklist: [
         "Run gap ingest once against walking-skeleton without disrupting active queries",
-        "Review the shipped adapter closest to your target backend (OpenAPI, SQL, or Code)",
-        "Execute the ngc_kit_* test suites in gap-conformance"
+        "Inspect gap-ngc-vector Cedar pre-filter pushdown and gap-ngc-peer INV-20 guards",
+        "Verify bench/results/m8 deterministic M8 benchmark artifacts via gapbench"
       ]
     },
     {
       id: "level-4",
       tabLabel: "4. Security Engineer (Zero-Trust)",
       badge: "Agent Security",
-      title: "Level 4 — Security: T0/T1/T2 Tiers, Cedar, Rug-Pull Freeze & SSRF Defense",
+      title: "Level 4 — Security: Cedar, gap-net, SEC-041 Redaction & W3C VC v2.0 Receipts",
       goal:
-        "Understand all 17 protocol threat mitigations that protect AI agents against tool poisoning, privilege escalation, SSRF, and secret exfiltration.",
+        "Master GAP v1.1 zero-trust defenses: T0/T1/T2 tiers, Cedar policies, gap-net SPIFFE/SSRF pinning, bounded SEC-041 redaction, and offline W3C VC v2.0 execution receipt verification.",
       concepts: [
-        "Explicit trust tiers T0 (Ed25519 manifest-signed), T1 (admin-approved hashes), and T2 (untrusted). T1/T2 strings are wrapped in `<gap:untrusted source=\"...\">` with spoofed closing tags HTML-escaped.",
-        "Rug-Pull Prevention (SEC-082): If an upstream MCP tool description changes silently post-approval, DriftMonitor detects the desc_hash mismatch and freezes the branch (`BranchStatus::Drift`), keeping pinned descriptions intact (INV-08).",
-        "EgressGuard blocks DNS rebinding, octal/hex IP obfuscation, IPv4-mapped IPv6 addresses, cloud metadata endpoints (169.254.169.254), and redirect hops."
+        "Unified L2 gap-net + declarative IANA/embedded-IPv4 gap_sec::egress block DNS rebinding, private/metadata IPs (169.254.169.254), and SPIFFE mismatches (0 egress violations across 387 prod files).",
+        "Bounded SEC-041 Redactor + RedactingVault scrub logs, OTel traces, errors, metrics, Enricher inputs, and receipts (fixed-point REC-005), while SEC-040 enforces 0600 symlink-free secret files.",
+        "Opt-in W3C VC v2.0 eddsa-jcs-2022 Execution Receipts + AuditAnchor v2 BLAKE3 Merkle proofs verify offline via `gap receipt verify` (ADR-029)."
       ],
-      commands: `# Validate Cedar policies and hot-reload readiness\n./target/dist/gap policy check --dir policies\n\n# Verify prompt-injection escaping and BLAKE3 audit chain invariants\nCI=1 cargo nextest run --no-pager -j 1 -p gap-server --test injection_corpus --offline`,
+      commands: `# Validate Cedar policies, egress hygiene, and offline receipt verification\n./target/dist/gap policy check --dir policies\npython3 tools/check_egress.py\n./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem`,
       files: [
-        "spec/07-security.md",
-        "policies/schema.cedarschema",
-        "docs/security/pentest-scope.md",
-        "crates/gap-ingest/src/drift/monitor.rs"
+        "docs/gates/M8-hardening.md",
+        "spec/10-receipts.md",
+        "crates/gap-net/",
+        "crates/gap-sec/src/vault/redactor.rs"
       ],
       checklist: [
-        "Inspect the IRREVERSIBLE mutation forbid policy inside policies/default.cedar",
-        "Run Security Demo scenarios 5 & 6 in the Interactive Playground",
-        "Review the 17 threat matrix controls documented in docs/security/pentest-scope.md"
+        "Inspect docs/gates/M8-hardening.md (0 open CRITICAL/HIGH, 16 fuzz targets)",
+        "Run python3 tools/check_egress.py (0 violations across 387 production Rust files)",
+        "Run Security & M8 Receipt scenarios in the Interactive Playground"
       ]
     },
     {
@@ -323,31 +323,37 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Protocol Architect",
-      title: "Level 6 — Master: 32 Layered Crates (L0-L6), Traceability, S1 & ASD-STE100",
+      title: "Level 6 — Master: 35 Layered Crates (L0-L6), Traceability, M8 & ASD-STE100",
       goal:
-        "Gain full command over the 32-crate Rust architecture, ADRs 001..028, reproducible GAP-Bench/RouteBench pipelines, HTTP/3 QUIC, AG-UI v1.0, Laya/Jev/Gemini Decision 1, and ASD-STE100 specs.",
+        "Gain full command over the 35-crate Rust architecture, ADRs 001..036, GAP v1.1 (Receipts, Vector, Pipelines, Federation), post-M8 hardening, reproducible GAP-Bench/RouteBench pipelines, and ASD-STE100 specs.",
       concepts: [
-        "Every crate obeys strict DAG layering L0 -> L6 and ARC-002 (banning ML dependencies from gap-exec, gap-plan, gap-transport, gap-snapshot, and gap-balance). Zero RUSTSEC advisories via owned pure-Rust AVL OrdMap and rustls-pki-types.",
-        "100% of MUST requirements across spec/00..09 (89 MUST out of 362 total requirements) map directly to verified tests enforced by `tools/spec_trace.py --strict` across 2,516 markers.",
-        "Per ADR-021, all empirical metrics ship with runnable reproduction scripts (`./bench/results/gapbench/reproduce.sh`, `python3 dist/verify-ga-local.py`) alongside honest negative crossover results."
+        "Every crate obeys strict DAG layering L0 -> L6 and ARC-002 (banning ML dependencies from gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, and gap-ngc-peer). Zero RUSTSEC advisories and 0/387 egress violations.",
+        "100% of MUST requirements across spec/00..13 (115 MUST out of 408 total requirements) map directly to verified tests enforced by `tools/spec_trace.py --strict` across 4,506 markers, alongside 16 parser/state-machine fuzz targets.",
+        "Per ADR-021, all empirical metrics ship with runnable reproduction scripts (`./bench/results/gapbench/reproduce.sh`, `bench/results/m8/`, `python3 dist/verify-ga-local.py`) alongside honest negative crossover results."
       ],
-      commands: `# Run architecture layering, strict requirement traceability, and STE-100 linters\npython3 tools/check_layers.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
+      commands: `# Run architecture layering, egress hygiene, strict requirement traceability, and STE-100 linters\npython3 tools/check_layers.py\npython3 tools/check_egress.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
       files: [
         "spec/01-architecture.md",
         "docs/01-DECISIONS.md",
+        "docs/gates/M8-hardening.md",
         "docs/benchmarks/REPORT.md",
-        "docs/paper/GAP-PAPER.md",
-        "docs/ste100/README.md"
+        "docs/paper/GAP-PAPER.md"
       ],
       checklist: [
-        "Pass tools/check_layers.py and tools/spec_trace.py --strict with 0 uncovered MUSTs",
-        "Run python3 dist/verify-ga-local.py locally to reproduce binary parity, H3 load, and SIGKILL drills",
+        "Pass check_layers.py (35 crates), check_egress.py (0/387), and spec_trace.py --strict (115 MUST / 4,506 markers)",
+        "Verify bench/results/m8/ deterministic M8 release benchmarks and docs/gates/M8-hardening.md",
         "Score 6 / 6 on the core architecture quiz at the bottom of the page"
       ]
     }
   ],
 
   gapbench: {
+    discovery_scaling: {
+      10: { dTools: 1904, gTools: 651, dUnc: 1904, gUnc: 651, dCac: 1904, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 2 },
+      50: { dTools: 10066, gTools: 651, dUnc: 10066, gUnc: 651, dCac: 10066, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 5 },
+      200: { dTools: 40586, gTools: 651, dUnc: 40586, gUnc: 651, dCac: 40586, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 20 },
+      1000: { dTools: 203421, gTools: 651, dUnc: 203421, gUnc: 651, dCac: 203421, gCac: 651, dTurns: 1.0, gTurns: 1.0, branches: 100 }
+    },
     api_lookup: {
       10: { dTools: 1904, gTools: 651, dUnc: 2041.6, gUnc: 5823.0, dCac: 547.2, gCac: 4691.9, dTurns: 1.0, gTurns: 2.0, dLat: 0.029, gLat: 1.190 },
       50: { dTools: 10066, gTools: 651, dUnc: 10205.5, gUnc: 5859.5, dCac: 2385.2, gCac: 4728.0, dTurns: 1.0, gTurns: 2.0, dLat: 0.022, gLat: 1.987 },
@@ -364,6 +370,173 @@ window.GAP_DATA = {
       24: { dTools: 700, gTools: 651, dUnc: 141681.3, gUnc: 1187.4, dCac: 137810.4, gCac: 660.4, dTurns: 11.0, gTurns: 1.0, dLat: 0.980, gLat: 2.266 }
     }
   },
+
+  homeCalcUi: {
+    exactAnchorBadge: "Measured ADR-021 anchor",
+    interpolatedBadge: "Linearly interpolated between ADR-021 anchors",
+    toolsUnit: "tools",
+    tokUnit: "tok",
+    directLabel: "Direct-MCP",
+    gapLabel: "GAP Facade",
+    savingsLabel: "Token savings",
+    ratioLabel: "Efficiency",
+    turnsLabel: "Agent turns",
+    schemaLabel: "tools/list schema",
+    cacheNotApplicable: "Schema-only tools/list overhead is measured before prompt prefix caching.",
+    suiteNotes: {
+      cross_branch_join: "Cross-branch join (customer + orders + notes): GAP uses @join DataLoader batching (2 turns vs 4).",
+      discovery_scaling: "Schema-only tools/list prompt tax: GAP stays constant at 651 tokens regardless of catalog size N.",
+      api_lookup: "Single-step API lookup: honest ADR-021 tradeoff where cached Direct-MCP is smaller at N <= 50."
+    }
+  },
+
+  progressiveRunnerSteps: [
+    {
+      id: "l0",
+      tabLabel: "L0: __metaGraph",
+      title: "Level L0 — Compact Branch Directory (gap_describe { overview: true })",
+      endpoint: "POST /mcp",
+      tokensLabel: "~58 tokens (2 branches, <= 24 tok/branch)",
+      invariants: "GQL-022 · Fixed 651-token tools/list",
+      summary: "Start by listing registered branches without dumping full JSON schemas. Each branch synopsis stays capped at <= 24 tokens.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_describe",
+          arguments: { overview: true }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              overview: {
+                generation: 1,
+                tokensEstimate: 58,
+                branches: [
+                  { id: "notes", protocol: "MCP", trust: "T1", status: "ACTIVE", operationCount: 1 },
+                  { id: "shop", protocol: "REST", trust: "T1", status: "ACTIVE", operationCount: 4 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l1",
+      tabLabel: "L1: __search",
+      title: "Level L1 — Cedar-Filtered Hybrid Search (gap_search)",
+      endpoint: "POST /mcp",
+      tokensLabel: "~190 tokens (top-3 authorized hits)",
+      invariants: "INV-05 (Visibility before ranking) · ARC-002",
+      summary: "Search operations by intent via BM25 + HNSW. GAP masks forbidden operations using the caller's Cedar visibility bitset BEFORE scoring.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_search",
+          arguments: { query: "customer order notes", limit: 5 }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 2,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              __search: {
+                abstained: false,
+                hits: [
+                  { branch: "shop", kind: "QUERY", name: "customer", path: "Query.customer", score: 0.96 },
+                  { branch: "shop", kind: "QUERY", name: "orders", path: "Query.orders", score: 0.91 },
+                  { branch: "notes", kind: "QUERY", name: "customer_notes", path: "Query.customer_notes", score: 0.89 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l2",
+      tabLabel: "L2: __type",
+      title: "Level L2 — On-Demand Type Hydration (gap_describe { types })",
+      endpoint: "POST /mcp",
+      tokensLabel: "~145 tokens (2 composed types)",
+      invariants: "INV-08 (Pinned desc_hash) · GQL-001",
+      summary: "Hydrate exact GraphQL SDL only for the selected types (shop_CustomersResult, shop_OrdersResult) instead of 203,421 tokens upfront.",
+      requestJson: {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+          },
+          name: "gap_describe",
+          arguments: { types: ["shop_CustomersResult", "shop_OrdersResult"], depth: 1 }
+        }
+      },
+      responseJson: {
+        jsonrpc: "2.0",
+        id: 3,
+        result: {
+          isError: false,
+          resultType: "complete",
+          structuredContent: {
+            data: {
+              sdl: "type shop_CustomersResult { id: Int! name: String! tier: shop_CustomersResultTier! }\ntype shop_OrdersResult { customer_id: Int! id: Int! status: shop_OrdersResultStatus! total_cents: Int! }"
+            }
+          }
+        }
+      }
+    },
+    {
+      id: "l3",
+      tabLabel: "L3: Execute",
+      title: "Level L3 — Batched Cross-Branch GAP-QL Execution",
+      endpoint: "POST /graphql",
+      tokensLabel: "1 joined request (vs 4 Direct-MCP turns)",
+      invariants: "INV-01 · INV-04 (Cedar) · INV-18 (BatchJoin)",
+      summary: "Execute one typed query joining REST shop and MCP notes. Request stays pinned to snapshot generation 1 with zero ML on the hot path.",
+      requestJson: {
+        query: "{ customer(id: 1) { id name tier } orders(customer_id: 1) { id total_cents status } customer_notes(customer_id: 1) }"
+      },
+      responseJson: {
+        data: {
+          customer: { id: 1, name: "Ada Lovelace", tier: "vip" },
+          orders: [
+            { id: 101, status: "paid", total_cents: 4200 },
+            { id: 103, status: "pending", total_cents: 8500 }
+          ],
+          customer_notes: {
+            customer_id: 1,
+            notes: [{ customer_id: 1, note_id: "n-1", summary: "Prefers consolidated monthly invoice" }]
+          }
+        },
+        extensions: { gap: { cost: { actual: 7, planned: 306 }, generation: 1, partial: false } }
+      }
+    }
+  ],
 
   playgroundScenarios: [
     {
@@ -567,41 +740,80 @@ window.GAP_DATA = {
         ],
         data: null
       }
+    },
+    {
+      id: "m8-pipeline-receipt",
+      label: "8. GAP v1.1 (M8): Static Dataflow Pipeline + W3C VC v2.0 Receipt (Simulated)",
+      endpoint: "Simulated POST /graphql (ADR-029 + ADR-030 + ADR-031)",
+      note: "Chains Cedar-prefiltered Vector search into batched FOREACH_ITEM lookup in 1 round-trip and returns an offline-verifiable W3C VC v2.0 eddsa-jcs-2022 Execution Receipt.",
+      liveSupported: false,
+      requestJson: {
+        query: "query { gap { pipeline(input: { steps: [{ id: \"s1\", operation: \"kb_searchVectors\" }, { id: \"s2\", operation: \"shop_orders\", bindings: [{ fromStep: \"s1\", pointer: \"/matches/*/docId\", mode: FOREACH_ITEM, toArg: \"customer_id\" }] }] }) { steps { id data } taintedDataflow } } }",
+        extensions: { gap: { features: ["executionReceipt"] } }
+      },
+      simulatedResponse: {
+        data: {
+          gap: {
+            pipeline: {
+              taintedDataflow: false,
+              steps: [
+                { id: "s1", data: { matches: [{ docId: "1", score: 0.94 }] } },
+                { id: "s2", data: [{ id: 101, status: "paid", total_cents: 4200 }] }
+              ]
+            }
+          }
+        },
+        extensions: {
+          gap: {
+            generation: 1,
+            partial: false,
+            executionReceipt: {
+              "@context": ["https://www.w3.org/ns/credentials/v2", "https://gap.protocol/ns/receipt/v1"],
+              type: ["VerifiableCredential", "GapExecutionReceipt"],
+              credentialSubject: { snapshotGeneration: "1", decision: "ALLOW", pipelineSteps: 2 },
+              proof: { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", proofPurpose: "assertionMethod" }
+            }
+          }
+        }
+      }
     }
   ],
 
   crates: [
-    { name: "gap-core", layer: "L0", role: "Core types (TenantScope, Snapshot, AVL OrdMap, TLS/HTTP3/[router] config, Secret<T>)" },
+    { name: "gap-core", layer: "L0", role: "Core types (TenantScope, Snapshot, AVL OrdMap, TextRedactor/OTel hooks, HTTP/3 & [router] config, Secret<T>)" },
     { name: "gap-proto", layer: "L1", role: "Pure-Rust protox compilation for NGC v1, Gateway v1, and A2A contracts" },
-    { name: "gap-ql", layer: "L1", role: "GAP-QL parser, validator (apollo-compiler), cost estimator & builtin SDL" },
+    { name: "gap-ql", layer: "L1", role: "GAP-QL parser, validator (apollo-compiler), static pipeline AST, cost estimator & builtin SDL" },
     { name: "gap-index", layer: "L1", role: "Hybrid BM25 + HNSW index + Cedar visibility bitset (zero ML deps)" },
     { name: "gap-store", layer: "L1", role: "Tenant-scoped SQLite Context/Tasks/Idempotency/BLAKE3 AuditLog + opt-in store-surreal" },
-    { name: "gap-sec", layer: "L1", role: "Cedar RBAC/ABAC, EgressGuard SSRF, OS Sandbox, Quotas, Redaction & PROV-O" },
+    { name: "gap-sec", layer: "L1", role: "Cedar RBAC/ABAC, declarative IANA egress guard, SEC-041 redactor, 0600 Vault, W3C VC v2.0 receipts & AuditAnchor v2" },
     { name: "gap-balance", layer: "L1", role: "Lock-free EWMA CAS, P2C balancer, Circuit Breaker & Retry Budget" },
     { name: "gap-models", layer: "L1", role: "Model manifest manager with fail-closed SHA-256 verification (SEC-102)" },
+    { name: "gap-net", layer: "L2", role: "Unified outbound HTTP/gRPC client (hyper + tokio-rustls ring + x509-parser SPIFFE pin + Limited, ADR-033)" },
     { name: "gap-route", layer: "L2", role: "Discovery router, split-conformal abstention & temperature calibration" },
-    { name: "gap-plan", layer: "L2", role: "Deterministic Query Planner + tenant/policy/branch-keyed PlanCache" },
-    { name: "gap-ingest", layer: "L2", role: "Ingestion worker pool, CISG linter, data-verified @join gates & DriftMonitor" },
-    { name: "gap-ngc-sdk", layer: "L2", role: "Authoring SDK for Native Graph Connectors (gRPC / HTTP / stdio)" },
+    { name: "gap-plan", layer: "L2", role: "Deterministic Query & Pipeline Planner + tenant/policy/branch-keyed PlanCache" },
+    { name: "gap-ingest", layer: "L2", role: "Ingestion worker pool, CISG linter, data-verified @join gates, redacting Enricher & DriftMonitor" },
+    { name: "gap-ngc-sdk", layer: "L2", role: "Authoring SDK for Native Graph Connectors (SlotRows, into_bounded_query_stream, ForeachCollector, ADR-035)" },
     { name: "gap-snapshot", layer: "L3", role: "ArcSwap SnapshotHandle, top-100 pre-warm publisher & RollbackWatcher" },
-    { name: "gap-exec", layer: "L3", role: "Query executor, bounded DataLoader join batching (INV-18) & X-1 columnar codec" },
-    { name: "gap-s1", layer: "L3", role: "Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 adapters (INV-17)" },
+    { name: "gap-exec", layer: "L3", role: "Query & static dataflow pipeline executor, bounded FOREACH batching (INV-18) & ResponseAccumulator (GQL-051)" },
+    { name: "gap-s1", layer: "L3", role: "Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 adapters over gap-net (INV-17)" },
     { name: "gap-transport", layer: "L4", role: "Dual-stack HTTP/1.1+2 (Alt-Svc) + HTTP/3 QUIC (quinn/h3, 0-RTT disabled) & gRPC" },
     { name: "gap-mcp", layer: "L4", role: "Inbound MCP 2026-07-28 five-tool facade & outbound MCP connector" },
     { name: "gap-a2a", layer: "L4", role: "Inbound A2A v1.0 Agent Card, durable tasks & hop-cycle guard (INV-20)" },
     { name: "gap-agui", layer: "L4", role: "AG-UI v1.0 (/ag-ui SSE, StateSnapshot, Interrupt/Resume & <gap:untrusted>)" },
-    { name: "gap-ngc-openapi", layer: "L4", role: "OpenAPI 3.0 connector supporting x-gap-in-param batched lookups" },
-    { name: "gap-ngc-grpc", layer: "L4", role: "Dynamic gRPC/Protobuf service reflection connector" },
-    { name: "gap-ngc-graphql", layer: "L4", role: "Federated GraphQL subgraph connector" },
+    { name: "gap-ngc-openapi", layer: "L4", role: "OpenAPI 3.0 connector supporting x-gap-in-param batched lookups over gap-net" },
+    { name: "gap-ngc-grpc", layer: "L4", role: "Dynamic gRPC/Protobuf service reflection connector over gap-net" },
+    { name: "gap-ngc-graphql", layer: "L4", role: "Federated GraphQL subgraph connector over gap-net" },
     { name: "gap-ngc-sql", layer: "L4", role: "SQL schema & foreign-key graph projector connector" },
     { name: "gap-ngc-cli", layer: "L4", role: "Sandboxed CLI command wrapper connector" },
     { name: "gap-ngc-code", layer: "L4", role: "Multi-language tree-sitter AST & symbol graph connector" },
-    { name: "gap-server", layer: "L5", role: "Gateway wiring for HTTP/2+3 QUIC, stdio server & 2-phase graceful shutdown" },
+    { name: "gap-ngc-vector", layer: "L4", role: "Zero-ML Vector NGC adapter (Qdrant, pgvector, Chroma) with Cedar pre-filters pushed before ANN (ADR-030)" },
+    { name: "gap-ngc-peer", layer: "L4", role: "Zero-ML NGC-042 supergraph federation adapter (mTLS SPIFFE, RFC 8693, Sketch, INV-20, ADR-032)" },
+    { name: "gap-server", layer: "L5", role: "Gateway wiring (HTTP/2+3 QUIC, inbound NgcPeerService, RedactingVault, shared Arc<Redactor>)" },
     { name: "gap-conformance", layer: "L5", role: "Multi-protocol black-box conformance runner & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Discovery router quality & G-S1 calibration benchmark harness" },
-    { name: "gapbench", layer: "L5", role: "GAP-Bench Direct-MCP vs GAP token-efficiency harness (N=10..1,000)" },
+    { name: "gapbench", layer: "L5", role: "GAP-Bench Direct-MCP vs GAP & deterministic M8 capability benchmark harness" },
     { name: "enrichment-bench", layer: "L5", role: "Schema extraction & metadata enrichment benchmark harness" },
-    { name: "gap-cli", layer: "L6", role: "Unified `gap` binary exposing 15 administrative & runtime subcommands (OPS-044)" },
+    { name: "gap-cli", layer: "L6", role: "Unified `gap` binary exposing 16 administrative & runtime subcommands incl. `gap receipt` (OPS-044)" },
     { name: "gap-testkit", layer: "Dev", role: "Shared chaos & test doubles crate (prohibited from production binaries)" }
   ],
 
@@ -615,6 +827,7 @@ window.GAP_DATA = {
     { sub: "snapshot", summary: "Inspect (`show`), compare (`diff`), or manually revert generations (`rollback`)" },
     { sub: "policy", summary: "Typecheck (`check`) and atomically reload Cedar policies (`reload`)" },
     { sub: "audit", summary: "Verify the BLAKE3 audit ledger (`verify`) or export W3C PROV-O (`export`)" },
+    { sub: "receipt", summary: "Verify W3C VC v2.0 `eddsa-jcs-2022` execution receipts offline (`verify`) and export gateway Ed25519 keys (`pubkey export`, `REC-010`)" },
     { sub: "calibrate", summary: "Fit temperature scaling and split-conformal abstention thresholds (`RTE-068`)" },
     { sub: "bench", summary: "Run deterministic local micro-benchmarks for extraction and diffing (`ADR-021`)" },
     { sub: "ingest", summary: "Execute schema extraction pipelines (`once` or continuous worker `run`)" },
@@ -669,7 +882,11 @@ window.GAP_DATA = {
     { term: "proposal", def: "Pending schema or `@join` change awaiting operator approval.", forbidden: "draft patch, pending update" },
     { term: "untrusted envelope", def: "Escaped `<gap:untrusted>` boundary wrapping `T1`/`T2` outputs (`SEC-080`).", forbidden: "safety tag, wrapper" },
     { term: "audit chain", def: "Append-only SQLite ledger linked by cryptographic BLAKE3 hashes (`INV-14`).", forbidden: "event trail, history log" },
-    { term: "HTTP/3 (QUIC)", def: "UDP encrypted transport using TLS 1.3 ALPN `h3` with `0-RTT` disabled (`OPS-005`).", forbidden: "HTTP3 proxy, QUIC tunnel" }
+    { term: "HTTP/3 (QUIC)", def: "UDP encrypted transport using TLS 1.3 ALPN `h3` with `0-RTT` disabled (`OPS-005`).", forbidden: "HTTP3 proxy, QUIC tunnel" },
+    { term: "execution receipt", def: "Signed W3C VC v2.0 `eddsa-jcs-2022` attestation with optional `AuditAnchor` v2 proof (`REC-001`).", forbidden: "signed log, proof token" },
+    { term: "vector branch", def: "A `gap-ngc-vector` branch pushing Cedar pre-filters before ANN ranking (`VEC-008`).", forbidden: "embedding store, RAG plugin" },
+    { term: "dataflow pipeline", def: "A bounded acyclic static DAG in `GapQuery.pipeline` or `GapMutation.runPipeline` (`FLOW-001`).", forbidden: "script workflow, macro graph" },
+    { term: "peer supergraph", def: "A federated remote GAP node mounted via `gap-ngc-peer` and `NgcPeerService` (`FED-001`).", forbidden: "mesh node, proxy hop" }
   ],
 
   quiz: [

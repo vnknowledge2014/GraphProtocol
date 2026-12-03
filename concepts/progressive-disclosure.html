@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v0.1.0-rc.1</span>
+          <span class="badge-ver">v1.1 (M8)</span>
         </a>
       </div>
 
@@ -87,13 +87,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
   <ul aria-labelledby="drawer-concepts">
-    <li><a class="nav-link" href="architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link is-active" href="progressive-disclosure.html" aria-current="page">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="gap-ql-and-joins.html">GAP-QL &amp; Batched Joins</a></li>
+    <li><a class="nav-link" href="architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link is-active" href="progressive-disclosure.html" aria-current="page">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Native Graph Connectors (NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">Native Graph Connectors (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -105,7 +105,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
   <ul aria-labelledby="drawer-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust Governance &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -148,13 +148,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="side-concepts">Core Concepts</p>
   <ul aria-labelledby="side-concepts">
-    <li><a class="nav-link" href="architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link is-active" href="progressive-disclosure.html" aria-current="page">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="gap-ql-and-joins.html">GAP-QL &amp; Batched Joins</a></li>
+    <li><a class="nav-link" href="architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link is-active" href="progressive-disclosure.html" aria-current="page">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Native Graph Connectors (NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">Native Graph Connectors (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -166,7 +166,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
   <ul aria-labelledby="side-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust Governance &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -451,11 +451,11 @@ query { __metaGraph { generation groupCount tokensEstimate branches { id protoco
 </div>
 </section>
 
-        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="architecture.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Three-Plane Architecture</span></a><a class="pager-card pager-next" href="gap-ql-and-joins.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GAP-QL &amp; Batched Joins</span></a></nav>
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="architecture.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Three-Plane Architecture</span></a><a class="pager-card pager-next" href="gap-ql-and-joins.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GAP-QL, Joins &amp; Dataflow Pipelines</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-09, and ADR-021 measurements.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-13, ADR-021..036, and measured M8 benchmarks.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>

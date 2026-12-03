@@ -142,21 +142,21 @@ PAGES = [
         "gap-ql-and-joins",
         "concepts/gap-ql-and-joins.html",
         "concepts",
-        "GAP-QL & Batched Joins",
-        "GAP-QL & Gom Lô Join",
-        7,
-        "Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching and honest crossover rules.",
-        "Dùng truy vấn GraphQL chuẩn apollo-compiler với cơ chế gom batch DataLoader và bảng ngưỡng hòa vốn minh bạch.",
+        "GAP-QL, Joins & Dataflow Pipelines",
+        "GAP-QL, Gom Lô Join & Dataflow Pipelines",
+        8,
+        "Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching, static M8 pipelines, and honest crossover rules.",
+        "Dùng truy vấn GraphQL chuẩn apollo-compiler với gom batch DataLoader, static pipeline M8 và bảng ngưỡng hòa vốn minh bạch.",
     ),
     (
         "connectors-overview",
         "connectors/overview.html",
         "connectors",
-        "Native Graph Connectors (NGC)",
-        "Kết nối Dữ liệu (NGC)",
-        7,
-        "Connect REST/OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, and Code ASTs declaratively with propose-not-activate gates.",
-        "Ánh xạ REST/OpenAPI, SQL, GraphQL, gRPC, CLI sandbox và Code AST vào chung hợp đồng NGC kèm duyệt Proposal.",
+        "Native Graph Connectors (8 NGC)",
+        "Kết nối Dữ liệu (8 NGC)",
+        8,
+        "Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate.",
+        "Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, kho Vector và nút GAP liên kết qua gap-net kèm duyệt Proposal.",
     ),
     (
         "facades-and-hosts",
@@ -182,11 +182,11 @@ PAGES = [
         "zero-trust",
         "security/zero-trust.html",
         "security",
-        "Zero-Trust Governance & Cedar",
-        "Bảo mật Zero-Trust & Cedar",
-        8,
-        "Configure T0/T1/T2 trust tiers, Cedar two-person mutation rules, DriftMonitor anti-rug-pull freeze, EgressGuard SSRF, and BLAKE3 audits.",
-        "Thiết lập phân tầng T0/T1/T2, luật Cedar duyệt 2 người, DriftMonitor chống rug-pull, EgressGuard SSRF và chuỗi BLAKE3.",
+        "Zero-Trust, Receipts & Hardening",
+        "Zero-Trust, Biên nhận & Cứng hóa",
+        9,
+        "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening.",
+        "Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8.",
     ),
     (
         "playground",
@@ -202,11 +202,11 @@ PAGES = [
         "cli-and-ops",
         "reference/cli-and-ops.html",
         "reference",
-        "CLI, Runbooks & 32 Crates",
-        "Tra cứu CLI, Runbooks & 32 Crates",
+        "CLI, Runbooks & 35 Crates",
+        "Tra cứu CLI, Runbooks & 35 Crates",
         8,
-        "Reference all 15 gap CLI subcommands, 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 32-crate DAG map.",
-        "Tra cứu trọn bộ 15 lệnh gap CLI, 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 32 crate Rust.",
+        "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.",
+        "Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 35 crate Rust.",
     ),
     (
         "invariants-and-glossary",
@@ -247,7 +247,7 @@ TOP_LINKS = {
 CHROME = {
     "en": {
         "site_name": "GAP Docs",
-        "version_badge": "v0.1.0-rc.1",
+        "version_badge": "v1.1 (M8)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -271,7 +271,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-09, and ADR-021 measurements."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-13, ADR-021..036, and measured M8 benchmarks."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -284,7 +284,7 @@ CHROME = {
     },
     "vi": {
         "site_name": "Tài liệu GAP",
-        "version_badge": "v0.1.0-rc.1",
+        "version_badge": "v1.1 (M8)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -308,7 +308,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-09 và số liệu đo thật ADR-021."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

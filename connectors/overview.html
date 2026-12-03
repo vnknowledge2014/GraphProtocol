@@ -12,8 +12,8 @@
       }
     } catch (_e) {}
   </script>
-  <title>Native Graph Connectors (NGC) — GAP Docs</title>
-  <meta name="description" content="Connect REST/OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, and Code ASTs declaratively with propose-not-activate gates." />
+  <title>Native Graph Connectors (8 NGC) — GAP Docs</title>
+  <meta name="description" content="Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html" />
   <link rel="alternate" hreflang="en" href="overview.html" />
   <link rel="alternate" hreflang="vi" href="../vi/connectors/overview.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v0.1.0-rc.1</span>
+          <span class="badge-ver">v1.1 (M8)</span>
         </a>
       </div>
 
@@ -87,13 +87,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
   <ul aria-labelledby="drawer-concepts">
-    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL &amp; Batched Joins</a></li>
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Native Graph Connectors (NGC)</a></li>
+    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Native Graph Connectors (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -105,7 +105,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
   <ul aria-labelledby="drawer-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust Governance &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -148,13 +148,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="side-concepts">Core Concepts</p>
   <ul aria-labelledby="side-concepts">
-    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL &amp; Batched Joins</a></li>
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Native Graph Connectors (NGC)</a></li>
+    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Native Graph Connectors (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -166,7 +166,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
   <ul aria-labelledby="side-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust Governance &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -194,11 +194,11 @@
   <ol>
     <li><a href="../index.html">Docs</a></li>
     <li><a href="overview.html">Connect Data &amp; Tools (NGC)</a></li>
-    <li><a href="overview.html" aria-current="page">Native Graph Connectors (NGC)</a></li>
+    <li><a href="overview.html" aria-current="page">Native Graph Connectors (8 NGC)</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
-          <span class="read-time">7 min</span>
+          <span class="read-time">8 min</span>
           <span class="copy copy-md-wrap">
             <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
               <span class="icon" aria-hidden="true"></span>
@@ -214,14 +214,14 @@ All backends—OpenAPI, SQL, GraphQL, gRPC, CLI, and Code AST—implement `proto
 - **Batching**: OpenAPI `x-gap-in-param` and SQL `IN (...)` eliminate N+1 fanout (`INV-18`).
 - **Propose-Not-Activate**: `gap ingest` queues proposals and checks `@join` candidates against sampled data before an operator runs `gap proposals approve`.</textarea>
 
-        <h1 id="article-title" tabindex="-1">Native Graph Connectors (NGC)</h1>
+        <h1 id="article-title" tabindex="-1">Native Graph Connectors (8 NGC)</h1>
         <p class="article-lead">Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Walk through connecting an OpenAPI REST endpoint declaratively using <code>x-gap-in-param</code>.</li><li>Compare all 6 shipped NGC adapters and their batching/sandbox behavior.</li><li>How Propose-Not-Activate validates joins before any live traffic sees a new schema.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-inline-link" href="#six-connectors">All 6 Shipped NGC Adapters</a><a class="toc-inline-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-inline-link" href="#six-connectors">All 8 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>, <code>ADR-033</code>, <code>ADR-035</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a></nav></details>
 
         <section id="rest-to-gap-walkthrough" tabindex="-1" class="doc-section">
   <h2>How a REST API Becomes a Graph Branch</h2>
@@ -275,19 +275,21 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
   <li><strong><code>trust = "T1"</code>:</strong> Admin-approved branch whose OpenAPI <code>spec_hash</code> and operation <code>desc_hash</code> are cryptographically pinned against silent mutations.</li>
 </ul>
 </section><section id="six-connectors" tabindex="-1" class="doc-section">
-  <h2>All 6 Shipped NGC Adapters</h2>
-  <div tabindex="0" role="region" aria-labelledby="cap-76634303" class="table-wrapper">
+  <h2>All 8 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>, <code>ADR-033</code>, <code>ADR-035</code>)</h2>
+  <div tabindex="0" role="region" aria-labelledby="cap-5c106f8b" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Backend Source&quot;; --col-3: &quot;Batching &amp; Safety Mechanism&quot;;">
-    <caption id="cap-76634303">Capabilities of the 6 reference Native Graph Connectors</caption>
+    <caption id="cap-5c106f8b">Capabilities of the 8 reference Native Graph Connectors</caption>
     <thead><tr><th scope="col">Adapter Crate</th><th scope="col">Backend Source</th><th scope="col">Batching &amp; Safety Mechanism</th></tr></thead>
-    <tbody><tr><th scope="row"><code>gap-ngc-openapi</code></th><td>OpenAPI 3.0 / REST JSON</td><td>Supports <code>x-gap-in-param</code> key batching + <code>EgressGuard</code> IP pinning.</td></tr>
+    <tbody><tr><th scope="row"><code>gap-ngc-openapi</code></th><td>OpenAPI 3.0 / REST JSON</td><td>Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning.</td></tr>
 <tr><th scope="row"><code>gap-ngc-sql</code></th><td>SQLite / PostgreSQL schemas</td><td>Projects foreign keys into joinable graph edges with <code>IN (...)</code> parameterized batches.</td></tr>
-<tr><th scope="row"><code>gap-ngc-graphql</code></th><td>Existing GraphQL subgraphs</td><td>Forwards typed sub-selections via <code>apollo-compiler</code> validation.</td></tr>
-<tr><th scope="row"><code>gap-ngc-grpc</code></th><td>gRPC / Protobuf services</td><td>Pure-Rust <code>protox</code> compilation with TLS/mTLS support and deadline propagation.</td></tr>
+<tr><th scope="row"><code>gap-ngc-graphql</code></th><td>Existing GraphQL subgraphs</td><td>Forwards typed sub-selections via <code>apollo-compiler</code> + <code>gap-net</code>.</td></tr>
+<tr><th scope="row"><code>gap-ngc-grpc</code></th><td>gRPC / Protobuf services</td><td>Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation.</td></tr>
 <tr><th scope="row"><code>gap-ngc-cli</code></th><td>Local CLI executables</td><td>Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars.</td></tr>
-<tr><th scope="row"><code>gap-ngc-code</code></th><td>Source codebases</td><td>Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings.</td></tr></tbody>
+<tr><th scope="row"><code>gap-ngc-code</code></th><td>Source codebases</td><td>Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings.</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-vector</code></strong></th><td>Qdrant, <code>pgvector</code>, Chroma</td><td>Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls).</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Remote GAP nodes (<code>NGC-042</code>)</td><td>Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>).</td></tr></tbody>
   </table>
-</div>
+</div><p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>
 </section><section id="propose-not-activate" tabindex="-1" class="doc-section">
   <h2>Safe Activation: Propose-Not-Activate &amp; @join Verification</h2>
   <p>Newly ingested schemas never auto-publish directly into request execution. Instead, <code>gap ingest once</code> compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed <code>@join</code> edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review:</p><figure class="code-figure">
@@ -311,11 +313,11 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
 </figure>
 </section>
 
-        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="../concepts/gap-ql-and-joins.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">GAP-QL &amp; Batched Joins</span></a><a class="pager-card pager-next" href="../agents/facades-and-hosts.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">MCP, A2A &amp; AG-UI Facades</span></a></nav>
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="../concepts/gap-ql-and-joins.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">GAP-QL, Joins &amp; Dataflow Pipelines</span></a><a class="pager-card pager-next" href="../agents/facades-and-hosts.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">MCP, A2A &amp; AG-UI Facades</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-09, and ADR-021 measurements.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-13, ADR-021..036, and measured M8 benchmarks.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -329,7 +331,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-link" href="#six-connectors">All 6 Shipped NGC Adapters</a><a class="toc-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a>
+          <a class="toc-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-link" href="#six-connectors">All 8 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>, <code>ADR-033</code>, <code>ADR-035</code>)</a><a class="toc-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a>
         </nav>
       </div>
     </aside>

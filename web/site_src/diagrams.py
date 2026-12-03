@@ -17,7 +17,7 @@ def svg_mental_model(lang: str) -> str:
         g_box1 = "5 MCP Tools tĩnh (cố định 651 tok)"
         g_box2 = "Khám phá L0 -> L1 -> L2 + Cedar"
         g_arr = "DataLoader Batch + ArcSwap (2 lượt)"
-        g_box3 = "6 NGC Branches · Chặn SSRF & Drift"
+        g_box3 = "8 NGC Branches · gap-net & Drift Guard"
     else:
         title = "Comparison of flat Direct-MCP vs Unified GAP Supergraph"
         b_head = "Without GAP (Flat Direct-MCP)"
@@ -29,7 +29,7 @@ def svg_mental_model(lang: str) -> str:
         g_box1 = "5 Static MCP Tools (Fixed 651 tok)"
         g_box2 = "L0 -> L1 -> L2 Discovery + Cedar AuthZ"
         g_arr = "DataLoader Batch + ArcSwap (2 turns)"
-        g_box3 = "6 NGC Branches · SSRF & Drift Guard"
+        g_box3 = "8 NGC Branches · gap-net & Drift Guard"
 
     return f"""<figure class="diagram-frame">
   <svg role="img" aria-label="{esc(title)}" viewBox="0 0 860 304" width="860" height="304" xmlns="http://www.w3.org/2000/svg">
@@ -248,7 +248,7 @@ def svg_facade_flow(lang: str) -> str:
         gw1, gw2 = "Cổng GAP", "(gap-server)"
         gw_l1 = "Cedar · ArcSwap"
         gw_l2 = "DataLoader · BLAKE3"
-        ngc = "6 NGC Connectors"
+        ngc = "8 NGC Connectors"
     else:
         title = "AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC"
         hosts = "AI Hosts & UI"
@@ -260,7 +260,7 @@ def svg_facade_flow(lang: str) -> str:
         gw1, gw2 = "GAP Gateway", "(gap-server)"
         gw_l1 = "Cedar · ArcSwap"
         gw_l2 = "DataLoader · BLAKE3"
-        ngc = "6 NGC Connectors"
+        ngc = "8 NGC Connectors"
 
     return f"""<figure class="diagram-frame">
   <svg role="img" aria-label="{esc(title)}" viewBox="0 0 860 206" width="860" height="206" xmlns="http://www.w3.org/2000/svg">
@@ -297,9 +297,9 @@ def svg_facade_flow(lang: str) -> str:
     <line x1="632" y1="101" x2="654" y2="101" stroke="var(--ok)" stroke-width="2" marker-end="url(#ff-arr-ok)"/>
     <rect x="656" y="20" width="192" height="162" rx="10" fill="var(--surface-alt)" stroke="var(--border)"/>
     <text x="752" y="54" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">{esc(ngc)}</text>
-    <text x="752" y="90" text-anchor="middle" fill="var(--muted)" font-size="12">OpenAPI · SQL</text>
-    <text x="752" y="114" text-anchor="middle" fill="var(--muted)" font-size="12">GraphQL · gRPC</text>
-    <text x="752" y="138" text-anchor="middle" fill="var(--muted)" font-size="12">CLI · Code AST</text>
+    <text x="752" y="90" text-anchor="middle" fill="var(--muted)" font-size="11.5">OpenAPI · SQL · GraphQL</text>
+    <text x="752" y="114" text-anchor="middle" fill="var(--muted)" font-size="11.5">gRPC · CLI · Code AST</text>
+    <text x="752" y="138" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="600">Vector · Peer Supergraph</text>
   </svg>
   <figcaption class="diagram-caption">{esc(title)}</figcaption>
 </figure>"""
@@ -350,4 +350,105 @@ def svg_query_mirror(lang: str) -> str:
     <text x="524" y="178" fill="var(--text)" font-size="11.5" font-family="ui-monospace,monospace">}} }}</text>
   </svg>
   <figcaption class="diagram-caption">{esc(title)}</figcaption>
+</figure>"""
+
+
+def svg_execution_dataflow(lang: str) -> str:
+    """Accessible 4-stage execution pipeline SVG (Request -> Cedar Permit -> Execute Branch -> Response)."""
+    if lang == "vi":
+        title = "Luồng thực thi Hot-Path 4 giai đoạn: Request → Duyệt Cedar → Thực thi Nhánh → Phản hồi (Zero-ML)"
+        desc = (
+            "Sơ đồ 4 giai đoạn trên Mặt phẳng 1 không dùng ML (ARC-002 / INV-03): "
+            "1. Yêu cầu POST /graphql hoặc /mcp ghim ArcSwap trong ~15 ns; "
+            "2. Duyệt Cedar tất định (< 0,1 ms, INV-04); "
+            "3. Thực thi nhánh qua BatchJoin và EgressGuard; "
+            "4. Phản hồi JSON 1:1 kèm chuỗi băm BLAKE3."
+        )
+        s1_t, s1_a, s1_b, s1_i = "1. Yêu cầu", "POST /graphql · /mcp", "Ghim ArcSwap (~15 ns)", "INV-01 · INV-02"
+        s2_t, s2_a, s2_b, s2_i = "2. Duyệt Cedar", "Default-Deny Tất định", "Zero-ML · < 0,1 ms", "INV-04 · ARC-002"
+        s3_t, s3_a, s3_b, s3_i = "3. Thực thi Nhánh", "BatchJoin + PlanCache", "EgressGuard Chặn SSRF", "INV-09 · INV-18"
+        s4_t, s4_a, s4_b, s4_i = "4. Phản hồi", "JSON 1:1 + generation", "BLAKE3 Audit + Bọc T2", "INV-14 · SEC-080"
+        banner = "Mặt phẳng 1 (Hot Path): Thực thi Tất định Zero-ML (ARC-002 / INV-03) · Cedar < 0,1 ms (INV-04)"
+        caption = "Luồng thực thi Hot-Path GAP (chu kỳ minh họa ~3s; tự động tĩnh khi bật prefers-reduced-motion: reduce)."
+    else:
+        title = "4-Stage Hot-Path Execution Flow: Request → Cedar Permit → Execute Branch → Response (Zero-ML)"
+        desc = (
+            "Plane 1 Zero-ML deterministic execution pipeline (ARC-002 / INV-03): "
+            "1. Request on POST /graphql or /mcp pins immutable ArcSwap (~15 ns); "
+            "2. Deterministic Cedar permit (< 0.1 ms, INV-04); "
+            "3. Execute branch with BatchJoin and EgressGuard; "
+            "4. 1:1 JSON response with BLAKE3 audit append."
+        )
+        s1_t, s1_a, s1_b, s1_i = "1. Request", "POST /graphql · /mcp", "Pin ArcSwap (~15 ns)", "INV-01 · INV-02"
+        s2_t, s2_a, s2_b, s2_i = "2. Cedar Permit", "Default-Deny AuthZ", "Zero-ML · < 0.1 ms", "INV-04 · ARC-002"
+        s3_t, s3_a, s3_b, s3_i = "3. Execute Branch", "BatchJoin + PlanCache", "EgressGuard SSRF Pin", "INV-09 · INV-18"
+        s4_t, s4_a, s4_b, s4_i = "4. Response", "1:1 JSON + generation", "BLAKE3 Audit + T2 Wrap", "INV-14 · SEC-080"
+        banner = "Plane 1 Hot Path: Zero-ML Deterministic Execution (ARC-002 / INV-03) · Cedar < 0.1 ms (INV-04)"
+        caption = "GAP Hot-Path Execution Pipeline (~3s flow loop; pauses cleanly under prefers-reduced-motion: reduce)."
+
+    return f"""<figure class="diagram-frame dataflow-frame">
+  <svg id="home-dataflow-svg" class="dataflow-svg" role="img" aria-label="{esc(title)}" viewBox="0 0 860 226" width="860" height="226" xmlns="http://www.w3.org/2000/svg">
+    <title>{esc(title)}</title>
+    <desc>{esc(desc)}</desc>
+    <defs>
+      <marker id="df-arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)"/>
+      </marker>
+      <marker id="df-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ok)"/>
+      </marker>
+    </defs>
+
+    <!-- Static connector arrows between stages -->
+    <line x1="202" y1="76" x2="226" y2="76" stroke="var(--accent)" stroke-width="2" marker-end="url(#df-arr-accent)"/>
+    <line x1="416" y1="76" x2="440" y2="76" stroke="var(--ok)" stroke-width="2" marker-end="url(#df-arr-ok)"/>
+    <line x1="630" y1="76" x2="654" y2="76" stroke="var(--accent)" stroke-width="2" marker-end="url(#df-arr-accent)"/>
+
+    <!-- Animated dashed flow track behind stage cards -->
+    <line class="df-flow-track" x1="109" y1="76" x2="751" y2="76" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.45"/>
+
+    <!-- Stage 1: Request -->
+    <g class="df-stage df-stage-1">
+      <rect class="df-box" x="16" y="20" width="186" height="112" rx="10" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.75"/>
+      <text x="109" y="46" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">{esc(s1_t)}</text>
+      <text x="109" y="70" text-anchor="middle" fill="var(--text)" font-size="11">{esc(s1_a)}</text>
+      <text x="109" y="92" text-anchor="middle" fill="var(--muted)" font-size="11">{esc(s1_b)}</text>
+      <text x="109" y="116" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">{esc(s1_i)}</text>
+    </g>
+
+    <!-- Stage 2: Cedar Permit (Zero-ML highlighted) -->
+    <g class="df-stage df-stage-2">
+      <rect class="df-box df-box-cedar" x="230" y="20" width="186" height="112" rx="10" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="2.25"/>
+      <text x="323" y="46" text-anchor="middle" fill="var(--ok)" font-size="13" font-weight="700">{esc(s2_t)}</text>
+      <text x="323" y="70" text-anchor="middle" fill="var(--text)" font-size="11">{esc(s2_a)}</text>
+      <text x="323" y="92" text-anchor="middle" fill="var(--ok)" font-size="11" font-weight="700">{esc(s2_b)}</text>
+      <text x="323" y="116" text-anchor="middle" fill="var(--ok)" font-size="10.5" font-weight="600">{esc(s2_i)}</text>
+    </g>
+
+    <!-- Stage 3: Execute Branch -->
+    <g class="df-stage df-stage-3">
+      <rect class="df-box" x="444" y="20" width="186" height="112" rx="10" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.75"/>
+      <text x="537" y="46" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">{esc(s3_t)}</text>
+      <text x="537" y="70" text-anchor="middle" fill="var(--text)" font-size="11">{esc(s3_a)}</text>
+      <text x="537" y="92" text-anchor="middle" fill="var(--muted)" font-size="11">{esc(s3_b)}</text>
+      <text x="537" y="116" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">{esc(s3_i)}</text>
+    </g>
+
+    <!-- Stage 4: Response -->
+    <g class="df-stage df-stage-4">
+      <rect class="df-box" x="658" y="20" width="186" height="112" rx="10" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.75"/>
+      <text x="751" y="46" text-anchor="middle" fill="var(--ok)" font-size="13" font-weight="700">{esc(s4_t)}</text>
+      <text x="751" y="70" text-anchor="middle" fill="var(--text)" font-size="11">{esc(s4_a)}</text>
+      <text x="751" y="92" text-anchor="middle" fill="var(--muted)" font-size="11">{esc(s4_b)}</text>
+      <text x="751" y="116" text-anchor="middle" fill="var(--ok)" font-size="10.5" font-weight="600">{esc(s4_i)}</text>
+    </g>
+
+    <!-- Animated request packet indicator (hidden in prefers-reduced-motion: reduce) -->
+    <circle class="df-packet" cx="109" cy="14" r="5.5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
+
+    <!-- Zero-ML Hot-Path Invariant Banner -->
+    <rect x="16" y="154" width="828" height="52" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.5"/>
+    <text x="430" y="185" text-anchor="middle" fill="var(--ok)" font-size="12.5" font-weight="700">{esc(banner)}</text>
+  </svg>
+  <figcaption class="diagram-caption">{esc(caption)}</figcaption>
 </figure>"""

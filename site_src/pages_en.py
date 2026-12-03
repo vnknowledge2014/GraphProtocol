@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .diagrams import (
     svg_batch_join,
+    svg_execution_dataflow,
     svg_mental_model,
     svg_progressive_levels,
     svg_three_planes,
@@ -25,49 +26,265 @@ def build_en_part1() -> dict[str, dict]:
     u, a, _ = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
-            "built in Rust across 32 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, "
-            "CLI tools, codebases, MCP servers, and A2A peers behind one progressive interface."
+            "Graph Agent Protocol (GAP v1.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
+            "built in Rust across 35 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, "
+            "CLI tools, codebases, external vector stores, federated GAP peer supergraphs, MCP servers, and A2A peers behind one progressive interface."
         ),
         "learn_bullets": [
             "Connect heterogeneous tools without dumping 200k+ schema tokens into every LLM prompt.",
-            "Eliminate agent N+1 round-trips using DataLoader join batching and wait-free ArcSwap snapshots.",
-            "Enforce default-deny Cedar authorization, rug-pull description pinning, and SSRF egress guards.",
+            "Eliminate agent N+1 round-trips using DataLoader join batching, static dataflow pipelines (`ADR-031`), and wait-free ArcSwap snapshots.",
+            "Enforce default-deny Cedar authorization, W3C VC v2.0 execution receipts (`ADR-029`), unified `gap-net` SPIFFE/SSRF pinning (`ADR-033`), and bounded `SEC-041` redaction (`ADR-034`).",
         ],
         "sections": [
             {
                 "id": "get-started-paths",
-                "h2": "Choose Your Starting Path",
+                "h2": "Choose Your Learning Track",
                 "subheadings": [],
-                "html": f"""<p>Pick the path that fits your goal today. Each guide explains one focused concept cleanly before showing real commands from the repository.</p>
-<div class="path-cards-grid">
-  <a class="path-card" href="{esc(u('learn-graphql-and-gap'))}">
-    <span class="path-tag">Learn Basics · 8 min</span>
-    <h3>New to GraphQL or GAP? Start Here</h3>
-    <p>Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, <code>!</code> guarantees, and interactive Query-to-JSON Builder.</p>
+                "html": f"""<div class="stat-strip">
+  <div class="stat-item"><span class="stat-num">651</span><span class="stat-label">tokens constant (vs 203,421 Direct-MCP)</span></div>
+  <div class="stat-item"><span class="stat-num">99%</span><span class="stat-label">token reduction at N=1,000 tools</span></div>
+  <div class="stat-item"><span class="stat-num">73.7k</span><span class="stat-label">ops/s M8 static pipeline (25x batch)</span></div>
+  <div class="stat-item"><span class="stat-num">5,013</span><span class="stat-label">req/s QUIC throughput</span></div>
+  <div class="stat-item"><span class="stat-num">35</span><span class="stat-label">layered Rust crates · 0/387 egress violations</span></div>
+</div>
+<p>Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands.</p>
+<div class="track-grid">
+  <a class="track-card track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
+    <span class="track-badge track-badge--beginner">Beginner · 8 min</span>
+    <h3>Learn GraphQL &amp; GAP Basics</h3>
+    <p>Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, <code>!</code> guarantees, and an interactive Query-to-JSON Builder.</p>
   </a>
-  <a class="path-card" href="{esc(u('academy-hub'))}">
-    <span class="path-tag">Academy · 4 Courses</span>
+  <a class="track-card track-card--intermediate" href="{esc(u('academy-hub'))}">
+    <span class="track-badge track-badge--intermediate">Intermediate · 4 Courses</span>
     <h3>GAP Academy (16 Lessons)</h3>
     <p>Hands-on Odyssey-style courses: Lift-Off Supergraph, MCP/AG-UI Assistants, REST/SQL Batching, and Enterprise Zero-Trust.</p>
   </a>
-  <a class="path-card" href="{esc(u('quickstart'))}">
-    <span class="path-tag">Tutorial · 10 min</span>
-    <h3>10-Minute Quickstart</h3>
-    <p>Validate <code>gap.toml</code>, run the Walking Skeleton REST + MCP fixtures, and execute your first federated query.</p>
+  <a class="track-card track-card--expert" href="{esc(u('architecture'))}">
+    <span class="track-badge track-badge--expert">Expert · Deep Dive</span>
+    <h3>Architecture &amp; Specification</h3>
+    <p>Three-plane internals, ArcSwap zero-copy snapshots, Cedar zero-trust, HTTP/3 QUIC, and all 20 invariants.</p>
   </a>
-  <a class="path-card" href="{esc(u('playground'))}">
-    <span class="path-tag">Hands-On Lab</span>
-    <h3>Interactive Lab &amp; Calculator</h3>
-    <p>Test real <code>GAP-Bench</code> token tradeoffs, send live GraphQL/MCP requests via <code>serve.py</code>, and take the 6-question quiz.</p>
-  </a>
+</div>
+<p style="margin-top:0.5rem;">Already know the basics? Jump straight to the <a href="{esc(u('quickstart'))}">10-minute Quickstart</a> or the <a href="{esc(u('playground'))}">Interactive Lab &amp; Calculator</a>.</p>""",
+            },
+            {
+                "id": "token-calculator",
+                "h2": "Interactive Token Calculator (N = 10..1,000)",
+                "subheadings": [],
+                "html": """<p>Drag the catalog scale slider from <code>N=10</code> to <code>N=1,000</code> tools to compare flat GAP token usage against Direct-MCP schema explosion using measured <code>ADR-021</code> <code>GAPBench</code> anchors.</p>
+<div class="subcard home-calc-card">
+  <div class="home-calc-controls">
+    <div class="control-row">
+      <label for="home-tok-suite"><strong>Workload:</strong></label>
+      <select id="home-tok-suite">
+        <option value="cross_branch_join" selected>Cross-Branch Join (4 turns Direct vs 2 turns GAP)</option>
+        <option value="discovery_scaling">Schema-Only tools/list Prompt Tax</option>
+        <option value="api_lookup">Single-Step API Lookup (Honest Small-N Tradeoff)</option>
+      </select>
+      <label class="home-tok-check" for="home-tok-cached">
+        <input id="home-tok-cached" type="checkbox" />
+        <span>0.10x Prompt Cache</span>
+      </label>
+    </div>
+    <div class="tok-slider-wrap">
+      <label for="home-tok-n"><strong>Tool Catalog Scale (N):</strong></label>
+      <input id="home-tok-n" type="range" min="10" max="1000" step="10" value="1000" aria-valuetext="1,000 tools" />
+      <output id="home-tok-n-val" for="home-tok-n" class="pill">1,000</output>
+    </div>
+    <div class="chip-group tok-presets" role="group" aria-label="Measured ADR-021 tool-scale presets">
+      <span class="tok-presets-lbl">ADR-021 anchors:</span>
+      <button type="button" class="chip home-tok-preset" data-n="10" aria-pressed="false">N = 10</button>
+      <button type="button" class="chip home-tok-preset" data-n="50" aria-pressed="false">N = 50</button>
+      <button type="button" class="chip home-tok-preset" data-n="200" aria-pressed="false">N = 200</button>
+      <button type="button" class="chip home-tok-preset" data-n="1000" aria-pressed="true">N = 1,000</button>
+    </div>
+  </div>
+  <div class="home-calc-grid">
+    <div id="home-tok-output" class="home-tok-output" aria-live="polite">
+      <div class="tok-meta-row">
+        <span class="pill tok-anchor-pill">Measured ADR-021 anchor</span>
+        <span class="tok-suite-note">Cross-branch join (customer + orders + notes): GAP uses @join DataLoader batching (2 turns vs 4).</span>
+      </div>
+      <div class="bar-row">
+        <span>Direct-MCP:</span>
+        <div class="bar-track"><div class="bar-fill direct" style="inline-size:100%"></div></div>
+        <strong>814,959.8 tok</strong>
+      </div>
+      <div class="bar-row">
+        <span>GAP Facade:</span>
+        <div class="bar-track"><div class="bar-fill" style="inline-size:2.5%"></div></div>
+        <strong>8,547.9 tok</strong>
+      </div>
+      <div class="tok-stats-row">
+        <span><strong>Token savings:</strong> <strong style="color:var(--ok);">99.0% (95.3x fewer)</strong></span>
+        <span><strong>tools/list schema:</strong> 203,421 vs <strong>651 tok</strong></span>
+        <span><strong>Agent turns:</strong> 4 vs <strong>2</strong></span>
+      </div>
+    </div>
+    <figure class="diagram-frame tok-chart-frame">
+      <svg id="home-tok-chart" class="tok-curve-svg" role="img" aria-label="Token scaling curve from N=10 to N=1,000 comparing Direct-MCP and GAP" viewBox="0 0 560 210" width="560" height="210" xmlns="http://www.w3.org/2000/svg">
+        <title>Token Scaling Curve (N = 10 to 1,000)</title>
+        <desc>Line chart showing Direct-MCP steep linear token growth versus flat GAP token usage from 10 to 1,000 tools.</desc>
+        <line x1="64" y1="28" x2="536" y2="28" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="100" x2="536" y2="100" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="172" x2="536" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <line x1="64" y1="28" x2="64" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <text id="home-tok-ymax" x="58" y="32" text-anchor="end" fill="var(--muted)" font-size="10">815k</text>
+        <text id="home-tok-ymid" x="58" y="104" text-anchor="end" fill="var(--muted)" font-size="10">407k</text>
+        <text x="58" y="175" text-anchor="end" fill="var(--muted)" font-size="10">0</text>
+        <text x="64" y="192" text-anchor="start" fill="var(--muted)" font-size="10">N=10</text>
+        <text x="177" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">250</text>
+        <text x="298" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">500</text>
+        <text x="418" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">750</text>
+        <text x="536" y="192" text-anchor="end" fill="var(--muted)" font-size="10">N=1,000</text>
+        <line x1="68" y1="13" x2="86" y2="13" stroke="var(--warn)" stroke-width="3"/>
+        <text x="92" y="17" fill="var(--warn)" font-size="11" font-weight="700">Direct-MCP</text>
+        <line x1="184" y1="13" x2="202" y2="13" stroke="var(--ok)" stroke-width="3"/>
+        <text x="208" y="17" fill="var(--ok)" font-size="11" font-weight="700">GAP Facade</text>
+        <path id="home-tok-path-direct" d="M 64.0 170.4 L 83.1 164.7 L 154.6 143.1 L 536.0 28.0" fill="none" stroke="var(--warn)" stroke-width="2.5" stroke-linejoin="round"/>
+        <path id="home-tok-path-gap" d="M 64.0 170.5 L 83.1 170.5 L 154.6 170.5 L 536.0 170.5" fill="none" stroke="var(--ok)" stroke-width="2.75" stroke-linejoin="round"/>
+        <line id="home-tok-cursor" x1="536" y1="28" x2="536" y2="172" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <circle id="home-tok-dot-direct" cx="536.0" cy="28.0" r="5" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>
+        <circle id="home-tok-dot-gap" cx="536.0" cy="170.5" r="5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
+      </svg>
+      <figcaption class="diagram-caption">Piecewise linear scaling curve across ADR-021 anchors (N = 10, 50, 200, 1,000).</figcaption>
+    </figure>
+  </div>
+</div>""",
+            },
+            {
+                "id": "execution-dataflow",
+                "h2": "Zero-ML Hot-Path Execution Flow",
+                "subheadings": [],
+                "html": """<p>Every gateway request traverses four strictly deterministic stages on Plane 1: <strong>Request</strong> pinning via <code>ArcSwap</code>, <strong>Cedar Permit</strong> policy check (<code>&lt; 0.1 ms</code>, <code>INV-04</code>), <strong>Execute Branch</strong> with <code>BatchJoin</code> and <code>EgressGuard</code>, and 1:1 <strong>Response</strong> with <code>BLAKE3</code> audit append. Zero ML runs on this hot path (<code>ARC-002</code> / <code>INV-03</code>).</p>
+<div class="df-toolbar">
+  <button type="button" id="home-dataflow-toggle" class="btn btn-sm" data-pause="Pause animation" data-play="Play animation">Pause animation</button>
+</div>"""
+                + svg_execution_dataflow("en")
+                + """<div class="df-legend" aria-label="Execution flow stage summary">
+  <span class="pill">1. Request (ArcSwap ~15 ns)</span>
+  <span class="pill df-pill-ok">2. Cedar Permit (Zero-ML · &lt;0.1 ms)</span>
+  <span class="pill">3. Execute Branch (BatchJoin + SSRF Guard)</span>
+  <span class="pill df-pill-ok">4. Response (1:1 JSON + BLAKE3)</span>
+</div>""",
+            },
+            {
+                "id": "progressive-query-runner",
+                "h2": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3)",
+                "subheadings": [],
+                "html": """<p>Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls).</p>
+<div id="home-l-runner" class="l-runner">
+  <div class="l-runner-bar">
+    <div id="home-l-tablist" class="tablist" role="tablist" aria-label="Progressive disclosure steps L0 through L3">
+      <button type="button" role="tab" id="home-l-tab-0" data-step="0" aria-selected="true">L0: __metaGraph</button>
+      <button type="button" role="tab" id="home-l-tab-1" data-step="1" aria-selected="false" tabindex="-1">L1: __search</button>
+      <button type="button" role="tab" id="home-l-tab-2" data-step="2" aria-selected="false" tabindex="-1">L2: __type</button>
+      <button type="button" role="tab" id="home-l-tab-3" data-step="3" aria-selected="false" tabindex="-1">L3: Execute</button>
+    </div>
+    <div class="l-runner-actions">
+      <button type="button" id="home-l-prev" class="btn btn-sm" disabled>Previous</button>
+      <button type="button" id="home-l-next" class="btn btn-sm btn-primary">Next Step</button>
+      <button type="button" id="home-l-reset" class="btn btn-sm">Reset</button>
+    </div>
+  </div>
+  <div id="home-l-panel" class="tabpanel-card l-runner-panel" role="tabpanel" aria-labelledby="home-l-tab-0" tabindex="0">
+    <div class="l-panel-head">
+      <h3 id="home-l-title">Level L0 — Compact Branch Directory (gap_describe { overview: true })</h3>
+      <div class="l-panel-pills">
+        <span id="home-l-endpoint" class="pill">POST /mcp</span>
+        <span id="home-l-tokens" class="pill l-tok-pill">~58 tokens (2 branches, &lt;= 24 tok/branch)</span>
+      </div>
+    </div>
+    <p id="home-l-meta" class="l-meta" aria-live="polite">Step 1 of 4 · GQL-022 · Fixed 651-token tools/list</p>
+    <p id="home-l-summary" class="l-summary">Start by listing registered branches without dumping full JSON schemas. Each branch synopsis stays capped at &lt;= 24 tokens.</p>
+    <div class="qb-panes">
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Request Payload</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-req" aria-label="Copy request payload">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Request Payload" tabindex="0"><code id="home-l-req" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "gap_describe",
+    "arguments": { "overview": true }
+  }
+}</code></pre>
+      </figure>
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Canned Gateway Response</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-resp" aria-label="Copy response payload">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Canned Gateway Response" tabindex="0"><code id="home-l-resp" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "structuredContent": {
+      "data": {
+        "overview": {
+          "generation": 1,
+          "tokensEstimate": 58,
+          "branches": [
+            { "id": "notes", "protocol": "MCP", "trust": "T1", "status": "ACTIVE", "operationCount": 1 },
+            { "id": "shop", "protocol": "REST", "trust": "T1", "status": "ACTIVE", "operationCount": 4 }
+          ]
+        }
+      }
+    }
+  }
+}</code></pre>
+      </figure>
+    </div>
+  </div>
 </div>""",
             },
             {
                 "id": "core-capabilities",
-                "h2": "Explore Core Platform Capabilities",
+                "h2": "The 4 Problems GAP Solves",
                 "subheadings": [],
-                "html": f"""<div class="pillar-grid">
+                "html": f"""<div class="problem-grid">
+  <div class="problem-card">
+    <div class="prob-icon">📦</div>
+    <h3>Context Explosion</h3>
+    <p>1,000 flat JSON tools = <strong>203,421 tokens</strong> before the user asks anything. GAP holds constant at <strong>651 tokens</strong>.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔁</div>
+    <h3>N+1 Agent Waterfalls</h3>
+    <p>Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🎭</div>
+    <h3>Mutable Descriptions (Rug Pulls)</h3>
+    <p>Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔓</div>
+    <h3>Probabilistic Auth Leaks</h3>
+    <p>Neural classifiers on the access-control path introduce bypass risk. Authorization must be deterministic code, not ML.</p>
+  </div>
+</div>
+<h3 style="margin:2rem 0 1rem;font-size:1.1rem;">Core Platform Capabilities</h3>
+<div class="pillar-grid">
   <a class="pillar-card" href="{esc(u('architecture'))}">
     <h3>Three-Plane Architecture</h3>
     <p>Zero-ML hot execution (<code>15 ns</code> ArcSwap pinning, own pure-Rust AVL <code>OrdMap</code>) separated cleanly from discovery and control.</p>
@@ -77,16 +294,16 @@ def build_en_part1() -> dict[str, dict]:
     <p>Replace linear schema growth (<code>203,421</code> tokens at <code>N=1,000</code>) with constant 5-tool MCP discovery (<code>L0 -&gt; L1 -&gt; L2</code>).</p>
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
-    <h3>6 Native Graph Connectors</h3>
-    <p>Declarative OpenAPI, SQL, GraphQL, gRPC, sandboxed CLI, and tree-sitter Code AST adapters gated by Propose-Not-Activate.</p>
+    <h3>8 Native Graph Connectors</h3>
+    <p>Declarative OpenAPI, SQL, GraphQL, gRPC, sandboxed CLI, Code AST, <strong>Vector</strong> (Qdrant/pgvector/Chroma), and <strong>Peer</strong> (<code>NGC-042</code>) over <code>gap-net</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
     <h3>MCP, A2A &amp; AG-UI Facades</h3>
-    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code> durable tasks, and AG-UI <code>v1.0</code> <code>/ag-ui</code> SSE approval interrupts from one binary.</p>
+    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code> durable tasks, static pipelines (<code>GapQuery.pipeline</code>), and AG-UI <code>v1.0</code> SSE interrupts from one binary.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
-    <h3>Zero-Trust Agent Governance</h3>
-    <p>Cedar policies, <code>T0/T1/T2</code> isolation, <code>&lt;gap:untrusted&gt;</code> escaping, DriftMonitor rug-pull freeze, EgressGuard SSRF, and BLAKE3 audits.</p>
+    <h3>Zero-Trust, Receipts &amp; M8 Hardening</h3>
+    <p>Cedar policies, W3C VC v2.0 <code>eddsa-jcs-2022</code> receipts, unified <code>gap-net</code> SPIFFE/SSRF (<code>0/387</code>), bounded <code>SEC-041</code> redaction, and <code>0</code> CRITICAL/HIGH open.</p>
   </a>
   <a class="pillar-card" href="{esc(u('routers-and-http3'))}">
     <h3>HTTP/3 QUIC &amp; System-1 Routing</h3>
@@ -95,16 +312,56 @@ def build_en_part1() -> dict[str, dict]:
 </div>""",
             },
             {
+                "id": "gap-v11-m8",
+                "h2": "What's New in GAP v1.1 (M8 Capabilities & Hardening)",
+                "subheadings": [],
+                "html": """<p>Milestone M8 (<code>ADR-029</code>..<code>ADR-032</code>) and the post-M8 hardening wave (<code>ADR-033</code>..<code>ADR-036</code>, <code>WP-M8-14</code>..<code>WP-M8-23</code>) add four zero-ML execution capabilities and a unified hardened infrastructure verified in <code>bench/results/m8/m8_suites.json</code> (release profile) and <code>docs/gates/M8-hardening.md</code>:</p>"""
+                + data_table(
+                    "GAP v1.1 (M8) Measured Release Benchmarks at N = 200 (bench/results/m8/m8_suites.json)",
+                    ["M8 Capability", "Specs & ADRs", "Measured p50 (N=200)", "Throughput", "Batching / Gate"],
+                    [
+                        ["<strong>Execution Receipts (VC v2.0 + Merkle v2)</strong>", "<code>REC-001..010</code> · <code>ADR-029</code>", "2.537 ms (sync) · <strong>0.035 ms</strong> (<code>BATCHED_ASYNC</code>)", "390.2 ops/s · <strong>26,674.5 ops/s</strong>", "1 vs 200 flushes · <strong>PASS</strong>"],
+                        ["<strong>Vector NGC (Qdrant / pgvector / Chroma)</strong>", "<code>VEC-001..012</code> · <code>ADR-030</code>", "18.249 ms (Cedar pre-filter before ANN)", "<strong>11,043.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Static Dataflow Pipelines (DAG)</strong>", "<code>FLOW-001..012</code> · <code>ADR-031</code>", "<strong>2.540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)", "<strong>73,744.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Multi-Node Supergraph Federation</strong>", "<code>FED-001..012</code> · <code>ADR-032</code>", "9.889 ms (mTLS SPIFFE + <code>Sketch</code> + <code>INV-20</code>)", "<strong>19,574.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                    ],
+                )
+                + """<ul>
+  <li><strong>Unified L2 <code>gap-net</code> &amp; Single Egress Guard (<code>ADR-033</code>):</strong> All outbound HTTP/gRPC traffic runs over <code>hyper</code> + <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pinning with <code>0</code> violations across <code>387</code> production files (<code>tools/check_egress.py</code>).</li>
+  <li><strong>Bounded <code>SEC-041</code> Redaction &amp; Two-Round Security Gate (<code>ADR-034</code>..<code>ADR-036</code>):</strong> Shared <code>Redactor</code> + <code>RedactingVault</code> (strict <code>0600</code> files) scrub every production sink; shared <code>ForeachCollector</code> + <code>ResponseAccumulator</code> enforce single-path closure; independent Round 2 audit verified <strong>0 confirmed CRITICAL/HIGH</strong> open across <strong>16 fuzz targets</strong>.</li>
+</ul>""",
+            },
+            {
                 "id": "measured-highlights",
                 "h2": "Measured Performance & Security Highlights",
                 "subheadings": [],
-                "html": f"""<p>Per <code>ADR-021</code>, every metric below comes directly from committed workspace test suites, <code>bench/results/gapbench/baseline.json</code>, and <code>bench/results/ga_local/report.json</code>.</p>
+                "html": f"""<div class="compare-row">
+  <div class="compare-before">
+    <h3>❌ Without GAP (Direct-MCP)</h3>
+    <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
+      <li><strong>203,421 tokens</strong> just to list 1,000 tools</li>
+      <li>Agent loops N+1 per customer/order/note</li>
+      <li>Tool descriptions mutable after approval</li>
+      <li>Neural classifier on the auth hot-path</li>
+    </ul>
+  </div>
+  <div class="compare-after">
+    <h3>✅ With GAP</h3>
+    <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
+      <li><strong>651 tokens</strong> constant (5 static tools)</li>
+      <li>Declarative <code>@join</code> + DataLoader batching</li>
+      <li>BLAKE3 <code>desc_hash</code> pinning freezes drift</li>
+      <li>Deterministic Cedar default-deny policies</li>
+    </ul>
+  </div>
+</div>
+<p>Per <code>ADR-021</code>, every metric below comes directly from committed workspace test suites, <code>bench/results/gapbench/baseline.json</code>, and <code>bench/results/ga_local/report.json</code>.</p>
 <div class="kpi-grid">
   <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Constant MCP <code>tools/list</code> schema from N=10 to 1,000 tools (vs. 203,421 Direct-MCP)</div></div>
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch join token savings at N=1,000 uncached &amp; 24-symbol code-graph efficiency</div></div>
   <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">HTTP/3 QUIC throughput (2.36 ms p95, 0 errors, 0-RTT off) alongside 1,064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">87 / 87 WP</div><div class="lbl">100% specs traced (2,516 markers) · 136/136 conformance (CI) · 0 RUSTSEC advisories</div></div>
+  <div class="kpi"><div class="val">109 / 110 WP</div><div class="lbl">408 specs (115 MUST · 4,506 markers) · 35 crates · 16 fuzz targets · 0/387 egress · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('quickstart'))}">Follow the 10-Min Quickstart</a>
@@ -144,14 +401,15 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 32 layered Rust crates.
+Graph Agent Protocol (GAP v1.1) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 35 layered Rust crates (8 NGC adapters, 16 CLI commands, 408 traced requirements / 115 MUST / 4,506 markers, 16 fuzz targets, 0 egress violations across 387 files).
 
-## Measured Highlights (ADR-021)
+## Measured Highlights (ADR-021, M8 Release)
 - Constant MCP `tools/list` schema: **651 tokens** from N=10 to 1,000 tools (vs. 203,421 in Direct-MCP)
 - Token reduction at N=1,000 cross-branch joins: **99.0%** uncached (**93.5%** cached), turns 4 -> 2
 - Code-graph efficiency (24 symbols): **119.32x** uncached / **208.68x** cached, turns 11 -> 1
+- GAP v1.1 (M8, N=200 release): Static Pipelines **73,745 ops/s** (2.54 ms p50), `BATCHED_ASYNC` Receipts **26,675 ops/s** (0.035 ms p50), Peer Supergraph Federation **19,575 ops/s**, Vector Cedar Pre-Filter **11,044 ops/s** (all 200 -> 8 calls, 1 RT)
 - Dual-stack transport: **5,013 req/s** HTTP/3 QUIC (2.36 ms p95, 0-RTT disabled) & **1,064 req/s** TCP HTTP/2 (11.54 ms p95)
-- Crash resilience & footprint: **28.86 ms** SIGKILL recovery, **9.32 MiB** idle RSS, **28.1 MB** bit-reproducible binary, **0** RUSTSEC advisories
+- Hardening & resilience: **0 confirmed CRITICAL/HIGH** (`docs/gates/M8-hardening.md`), **28.86 ms** SIGKILL recovery, **9.32 MiB** idle RSS, **0** RUSTSEC advisories
 
 ## Start Here
 - [What is GAP?](getting-started/what-is-gap.html)
@@ -177,13 +435,37 @@ Graph Agent Protocol (GAP) is an open-source (Apache-2.0), typed GraphQL-profile
                 "id": "the-four-problems",
                 "h2": "Why Flat Agent Tooling Hits a Wall",
                 "subheadings": [],
-                "html": """<p>Most agent integrations connect an LLM directly to individual Model Context Protocol (MCP) or HTTP endpoints. That works cleanly for 5–10 small tools, then fails in four predictable ways in production:</p>
-<ul>
-  <li><strong>Context Explosion:</strong> Serializing 1,000 flat JSON Schema tools up front consumes <strong>203,421 tokens</strong> before the user even asks a question.</li>
-  <li><strong>N+1 Agent Waterfalls:</strong> Without a shared join planner, the model fetches a customer, loops through orders turn-by-turn, then queries notes separately—wasting latency and tokens.</li>
-  <li><strong>Mutable Descriptions (Rug Pulls):</strong> If an untrusted upstream edits a tool description after approval to inject hidden instructions, flat clients forward the poisoned text straight to the LLM.</li>
-  <li><strong>Probabilistic Authorization Leaks:</strong> Letting an LLM or neural classifier enforce access control introduces bypass risk. Access decisions must be deterministic code.</li>
-</ul>""" + svg_mental_model("en"),
+                "html": """<div class="will-learn">
+  <h3>What you'll understand after this page</h3>
+  <ul>
+    <li>Why loading full tool catalogs into every prompt breaks at scale (the 203,421-token wall)</li>
+    <li>Four production failure modes: token explosion, N+1 waterfalls, rug-pull injections, probabilistic auth</li>
+    <li>Exact crossover: when Direct-MCP is simpler vs. when GAP dominates</li>
+  </ul>
+</div>
+<p>Most agent integrations connect an LLM directly to individual MCP or HTTP endpoints. That works cleanly for 5–10 small tools, then fails in four predictable ways in production:</p>
+<div class="problem-grid">
+  <div class="problem-card">
+    <div class="prob-icon">📦</div>
+    <h3>Context Explosion</h3>
+    <p>Serializing 1,000 flat JSON Schema tools up front consumes <strong>203,421 tokens</strong> before the user even asks a question.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔁</div>
+    <h3>N+1 Agent Waterfalls</h3>
+    <p>Without a shared join planner, the model fetches customer → loops orders turn-by-turn → queries notes separately, wasting latency.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🎭</div>
+    <h3>Mutable Descriptions (Rug Pulls)</h3>
+    <p>If an untrusted upstream edits a tool description after approval to inject hidden instructions, flat clients forward poisoned text straight to the LLM.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔓</div>
+    <h3>Probabilistic Auth Leaks</h3>
+    <p>Letting an LLM or neural classifier enforce access control introduces bypass risk. Access decisions must be deterministic code.</p>
+  </div>
+</div>""" + svg_mental_model("en"),
             },
             {
                 "id": "key-terminology",
@@ -195,7 +477,7 @@ Graph Agent Protocol (GAP) is an open-source (Apache-2.0), typed GraphQL-profile
                     [
                         ["<code>gateway</code>", "Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call.", "<code>gap-cli</code> / <code>gap-server</code>"],
                         ["<code>branch</code>", "One upstream backend source (an API, DB, CLI, codebase, or MCP server).", "Configured via <code>[[branches]]</code> in <code>gap.toml</code>"],
-                        ["<code>connector (NGC)</code>", "Adapter projecting any backend into one typed protobuf + GraphQL schema.", "6 shipped adapters under <code>adapters/gap-ngc-*</code>"],
+                        ["<code>connector (NGC)</code>", "Adapter projecting any backend into one typed protobuf + GraphQL schema.", "8 shipped adapters under <code>adapters/gap-ngc-*</code> (incl. Vector &amp; Peer)"],
                         ["<code>snapshot</code>", "Immutable compiled bundle of schemas, indexes, and Cedar rules pinned per request.", "<code>gap-snapshot</code> (<code>ArcSwap</code>)"],
                         ["<code>principal</code>", "Authenticated human, agent, or service caller evaluated by Cedar default-deny policy.", "<code>gap-sec</code> + <code>policies/default.cedar</code>"],
                     ],
@@ -385,7 +667,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code>: crates in the hot execution plane (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>) fail CI immediately if any ML crate ever enters their dependency tree.</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>35 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>387</code> production Rust files by <code>tools/check_egress.py</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -563,7 +845,7 @@ GAP keeps MCP `tools/list` fixed at 651 tokens regardless of whether 10 or 1,000
                 "id": "dataloader-batching",
                 "h2": "Preventing N+1 Waterfalls (`INV-18`)",
                 "subheadings": [],
-                "html": """<p>Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks, and sends at most <code>ceil(unique_keys / max_batch)</code> <code>BatchQuery</code> frames—validated on every CI run (<code>VER-040</code>).</p>"""
+                "html": """<p>Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks via shared <code>SlotRows</code> + <code>ForeachCollector</code> (<code>ADR-035</code>), and sends at most <code>ceil(unique_keys / max_batch)</code> <code>BatchQuery</code> frames—validated on every CI run (<code>VER-040</code>).</p>"""
                 + svg_batch_join("en")
                 + metric_bar_chart(
                     "gapbench-highlight",
@@ -589,6 +871,16 @@ GAP keeps MCP `tools/list` fixed at 651 tokens regardless of whether 10 or 1,000
                         ["<code>code_graph</code> · 24 symbols", "141,681.3", "<strong>1,187.4 (119.3x)</strong>", "137,810.4", "<strong>660.4 (208.7x)</strong>", "11 -> 1"],
                     ],
                 ),
+            },
+            {
+                "id": "static-dataflow-pipelines",
+                "h2": "GraphQL-Native Static Dataflow Pipelines (`ADR-031`, `FLOW-001`..`012`)",
+                "subheadings": [],
+                "html": """<p>GAP <code>v1.1</code> extends <code>builtin.graphql</code> with bounded, acyclic static DAGs—<code>GapQuery.pipeline</code>, <code>GapMutation.runPipeline</code>, and <code>TaskStepInput.bindings</code>—using RFC 6901 JSON Pointer bindings with zero embedded scripting or loops (<code>ADR-019</code>). All requests validate upfront before any side effect and fold every step through one <code>ResponseAccumulator</code> (<code>GQL-051</code>, <code>ADR-035</code>):</p>
+<ul>
+  <li><strong><code>FOREACH_ITEM</code> Batching (<code>FLOW-006</code>, <code>INV-18</code>):</strong> Compresses <code>200</code> unbatched calls to <code>8</code> calls in <code>1</code> round-trip at <strong>73,744.6 ops/s</strong> (<code>2.540 ms</code> p50, release profile, <code>bench/results/m8/m8_suites.json</code>).</li>
+  <li><strong>Cross-Step Security (<code>FLOW-007</code>..<code>FLOW-009</code>):</strong> Pre-step Cedar evaluation runs before step 1, static Rule-of-Two taint propagates monotonically across steps (immune to <code>contextId</code> rotation), optional <code>saga: true</code> runs reverse compensation, and <code>REC-009</code> emits composite pipeline receipts.</li>
+</ul>""",
             },
         ],
         "markdown": """# GAP-QL & Batched Joins
@@ -639,20 +931,23 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
             },
             {
                 "id": "six-connectors",
-                "h2": "All 6 Shipped NGC Adapters",
+                "h2": "All 8 Shipped NGC Adapters (`ADR-030`, `ADR-032`, `ADR-033`, `ADR-035`)",
                 "subheadings": [],
                 "html": data_table(
-                    "Capabilities of the 6 reference Native Graph Connectors",
+                    "Capabilities of the 8 reference Native Graph Connectors",
                     ["Adapter Crate", "Backend Source", "Batching & Safety Mechanism"],
                     [
-                        ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>EgressGuard</code> IP pinning."],
+                        ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning."],
                         ["<code>gap-ngc-sql</code>", "SQLite / PostgreSQL schemas", "Projects foreign keys into joinable graph edges with <code>IN (...)</code> parameterized batches."],
-                        ["<code>gap-ngc-graphql</code>", "Existing GraphQL subgraphs", "Forwards typed sub-selections via <code>apollo-compiler</code> validation."],
-                        ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with TLS/mTLS support and deadline propagation."],
+                        ["<code>gap-ngc-graphql</code>", "Existing GraphQL subgraphs", "Forwards typed sub-selections via <code>apollo-compiler</code> + <code>gap-net</code>."],
+                        ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation."],
                         ["<code>gap-ngc-cli</code>", "Local CLI executables", "Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars."],
                         ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings."],
+                        ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls)."],
+                        ["<strong><code>gap-ngc-peer</code></strong>", "Remote GAP nodes (<code>NGC-042</code>)", "Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>)."],
                     ],
-                ),
+                )
+                + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>""",
             },
             {
                 "id": "propose-not-activate",

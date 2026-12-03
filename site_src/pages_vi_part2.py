@@ -237,10 +237,28 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                     [
                         ["<strong>MCP Tool Rug Pull</strong>", "<code>DriftMonitor</code> (<code>SEC-082</code>, <code>INV-08</code>)", "Tính lại JCS BLAKE3 <code>desc_hash</code>; sai lệch lập tức đóng băng nhánh sang <code>BranchStatus::Drift</code> và giữ nguyên mô tả đã ghim."],
                         ["<strong>Prompt Injection Gián tiếp</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload."],
-                        ["<strong>SSRF / DNS Rebinding</strong>", "<code>EgressGuard</code> (<code>SEC-075</code>)", "Phân giải DNS 1 lần, chặn loopback/RFC1918/IP bát phân/<code>169.254.169.254</code>, ghim kết nối vào IP sạch và cấm redirect."],
-                        ["<strong>Rò rỉ Token / Bí mật</strong>", "<code>Secret&lt;T&gt;</code> (<code>INV-15</code>)", "Tự động che bí mật khỏi snapshot, log, trace OTel, metrics và thông báo lỗi trả về client."],
-                        ["<strong>Giả mạo Nhật ký Audit</strong>", "Chuỗi băm BLAKE3 (<code>INV-14</code>)", "Mọi mutation, phê duyệt và thay đổi policy đều nối chuỗi mật mã BLAKE3 kiểm chứng qua <code>gap audit verify</code>."],
+                        ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI."],
+                        ["<strong>Rò rỉ Token / Bí mật</strong>", "Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)", "Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>."],
+                        ["<strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong>", "Chuỗi BLAKE3 + Biên nhận W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>)", "Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify</code>."],
                     ],
+                ),
+            },
+            {
+                "id": "m8-receipts-hardening",
+                "h2": "Biên nhận Thực thi Di động & Cứng hóa Hậu-M8 (`ADR-029`, `ADR-033`..`036`)",
+                "subheadings": [],
+                "html": """<p>Bật biên nhận W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) theo từng yêu cầu qua <code>extensions.gap.features: ["executionReceipt"]</code>. Chế độ hàng đợi bất đồng bộ <code>BATCHED_ASYNC</code> đạt <strong>0,035 ms</strong> p50 (<strong>26.674,5 ops/s</strong> ở <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc <code>AuditLog</code>:</p>"""
+                + code_block(
+                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json\npython3 tools/check_egress.py",
+                    "terminal",
+                    "sec-m8-receipt-cli",
+                    "vi",
+                    title="Terminal — Kiểm chứng Biên nhận VC v2.0 Offline & Cổng CI Egress",
+                )
+                + callout(
+                    "important",
+                    "Cổng Cứng hóa Đối kháng 2 Vòng M8: PASS (ADR-036)",
+                    "<p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong> và <strong>0 lỗi HIGH</strong> còn mở sau khi khắc phục theo lớp lỗi (<code>F-01</code>..<code>F-09</code>), kiểm toán trọn vẹn <strong>16 fuzz targets</strong>, xác minh <strong>0 vi phạm egress trên 387 tệp Rust sản xuất</strong> và ghi nhận minh bạch các hạng mục nhỏ trong <code>docs/known-issues.md</code>.</p>",
                 ),
             },
         ],
@@ -377,22 +395,22 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Vận hành GAP bằng một file binary 28,1 MB duy nhất gồm 15 lệnh con CLI, bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 32 crate Rust phân tầng."
+            "Vận hành GAP bằng một file binary duy nhất gồm 16 lệnh con CLI (có `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 35 crate Rust phân tầng."
         ),
         "learn_bullets": [
-            "Tra cứu trọn bộ 15 lệnh con `gap` và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
+            "Tra cứu trọn bộ 16 lệnh con `gap` (gồm `receipt`) và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
             "Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.",
-            "Lọc bản đồ 32 crate Rust theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
+            "Lọc bản đồ 35 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
         ],
         "sections": [
             {
                 "id": "cli-and-runbooks",
-                "h2": "15 Lệnh CLI & 9 Runbooks Xử lý Sự cố",
+                "h2": "16 Lệnh CLI & 9 Runbooks Xử lý Sự cố",
                 "subheadings": [],
                 "html": """<p>Mã thoát chuẩn của binary <code>gap</code> (<code>OPS-044</code>): <code>0</code> thành công · <code>1</code> lỗi runtime · <code>2</code> sai cấu hình · <code>3</code> từ chối bảo mật/audit · <code>4</code> không tìm thấy.</p>
 <div class="lab-grid">
   <div class="subcard">
-    <h3>15 Lệnh con của Binary <code>gap</code></h3>
+    <h3>16 Lệnh con của Binary <code>gap</code></h3>
     <div id="cli-list" class="accordion"></div>
   </div>
   <div class="subcard">
@@ -409,14 +427,14 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "Bản đồ Kiến trúc 32 Crates Rust (Phân tầng L0-L6)",
+                "h2": "Bản đồ Kiến trúc 35 Crates Rust (Phân tầng L0-L6)",
                 "subheadings": [],
-                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 35 crates; cổng egress kiểm định 387 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
         ],
-        "markdown": """# Tra cứu CLI, Runbooks & 32 Crates
+        "markdown": """# Tra cứu CLI, Runbooks & 35 Crates
 
 ## Bảng Mã thoát Chuẩn (`OPS-044`)
 - `0`: thành công
@@ -425,7 +443,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
 - `3`: từ chối bảo mật hoặc sai lệch chuỗi audit
 - `4`: không tìm thấy tài nguyên
 
-Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate trong `vi/reference/cli-and-ops.html`.
+Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbook và 35 crate trong `vi/reference/cli-and-ops.html`.
 """,
     }
 
@@ -489,7 +507,7 @@ Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v0.1.0-rc.1; Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.1 (Milestone M8 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -498,7 +516,7 @@ Xem danh sách tương tác toàn bộ 15 lệnh con CLI, 9 runbook và 32 crate
         ],
         "markdown": """# 20 Bất biến, ASD-STE100 & Bài báo Khoa học
 
-- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 2.516 test markers bằng `tools/spec_trace.py --strict`.
+- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 408 yêu cầu (115 MUST / 4.506 test markers) bằng `tools/spec_trace.py --strict`, 16 fuzz targets và 0/387 vi phạm egress (`tools/check_egress.py`).
 - **Từ điển Chuẩn ASD-STE100:** Kiểm tra tự động qua `python3 dist/check-ste100.py`.
 - **Tác giả:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Kho mã nguồn:** `https://github.com/vnknowledge2014/GraphProtocol`

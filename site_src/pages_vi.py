@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .diagrams import (
     svg_batch_join,
+    svg_execution_dataflow,
     svg_mental_model,
     svg_progressive_levels,
     svg_three_planes,
@@ -24,48 +25,264 @@ def build_vi_part1() -> dict[str, dict]:
     u, a = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (32 crates phân tầng). "
-            "Hợp nhất OpenAPI REST, SQL, GraphQL, gRPC, CLI, đồ thị mã nguồn AST, MCP server và agent A2A sau một giao diện lũy tiến thống nhất."
+            "Graph Agent Protocol (GAP v1.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (35 crates phân tầng). "
+            "Hợp nhất OpenAPI REST, SQL, GraphQL, gRPC, CLI, đồ thị mã nguồn AST, kho Vector, siêu đồ thị nút GAP liên kết, MCP server và agent A2A sau một giao diện lũy tiến thống nhất."
         ),
         "learn_bullets": [
             "Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).",
-            "Dập tắt lỗi vòng lặp N+1 qua gom lô DataLoader (INV-18) và snapshot bất biến ArcSwap.",
-            "Cưỡng chế bảo mật mặc định từ chối Cedar, chống rug-pull mô tả tool và chặn SSRF qua EgressGuard.",
+            "Dập tắt lỗi vòng lặp N+1 qua gom lô DataLoader (INV-18), static dataflow pipeline (`ADR-031`) và snapshot bất biến ArcSwap.",
+            "Cưỡng chế bảo mật mặc định từ chối Cedar, biên nhận thực thi W3C VC v2.0 (`ADR-029`), tầng mạng `gap-net` SPIFFE/SSRF (`ADR-033`) và bộ che bí mật `SEC-041` (`ADR-034`).",
         ],
         "sections": [
             {
                 "id": "get-started-paths",
-                "h2": "Chọn Lộ trình Bắt đầu",
+                "h2": "Chọn Lộ trình Học của Bạn",
                 "subheadings": [],
-                "html": f"""<p>Chọn điểm khởi đầu phù hợp với nhu cầu của bạn. Mỗi trang con chỉ tập trung giải thích thấu đáo đúng một chủ đề kèm ví dụ chạy được ngay từ kho mã nguồn.</p>
-<div class="path-cards-grid">
-  <a class="path-card" href="{esc(u('learn-graphql-and-gap'))}">
-    <span class="path-tag">Kiến thức Nền · 8 phút</span>
-    <h3>Mới học GraphQL &amp; GAP?</h3>
-    <p>Giải thích trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc <code>!</code> và Bộ dựng Truy vấn 1:1.</p>
+                "html": f"""<div class="stat-strip">
+  <div class="stat-item"><span class="stat-num">651</span><span class="stat-label">tokens cố định (thay vì 203.421 Direct-MCP)</span></div>
+  <div class="stat-item"><span class="stat-num">99%</span><span class="stat-label">giảm token ở N=1.000 tools</span></div>
+  <div class="stat-item"><span class="stat-num">73,7k</span><span class="stat-label">ops/s static pipeline M8 (gom lô 25x)</span></div>
+  <div class="stat-item"><span class="stat-num">5.013</span><span class="stat-label">req/s QUIC thực nghiệm</span></div>
+  <div class="stat-item"><span class="stat-num">35</span><span class="stat-label">crates Rust phân tầng · 0/387 vi phạm egress</span></div>
+</div>
+<p>Chọn điểm khởi đầu phù hợp với nhu cầu. Mỗi lộ trình tập trung lý thuyết trước, thực hành sau với lệnh chạy được ngay từ kho mã nguồn.</p>
+<div class="track-grid">
+  <a class="track-card track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
+    <span class="track-badge track-badge--beginner">Người mới · 8 phút</span>
+    <h3>Học GraphQL &amp; GAP Cơ bản</h3>
+    <p>Trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc <code>!</code> và Bộ dựng Truy vấn tương tác 1:1.</p>
   </a>
-  <a class="path-card" href="{esc(u('academy-hub'))}">
-    <span class="path-tag">Học viện · 4 Khóa học</span>
+  <a class="track-card track-card--intermediate" href="{esc(u('academy-hub'))}">
+    <span class="track-badge track-badge--intermediate">Trung cấp · 4 Khóa học</span>
     <h3>Học viện GAP (16 Bài thực chiến)</h3>
-    <p>Lộ trình bài bản theo dự án: Siêu đồ thị đầu tiên, MCP/AG-UI, Gom lô REST/SQL N+1 và Bảo mật Zero-Trust.</p>
+    <p>Siêu đồ thị đầu tiên, MCP/AG-UI, Gom lô REST/SQL N+1 và Bảo mật Zero-Trust Enterprise.</p>
   </a>
-  <a class="path-card" href="{esc(u('quickstart'))}">
-    <span class="path-tag">Thực hành · 10 phút</span>
-    <h3>Khởi chạy Nhanh trong 10 phút</h3>
-    <p>Kiểm tra <code>gap.toml</code>, bật Walking Skeleton REST + MCP và gửi truy vấn gộp liên nhánh đầu tiên.</p>
+  <a class="track-card track-card--expert" href="{esc(u('architecture'))}">
+    <span class="track-badge track-badge--expert">Chuyên sâu · Kiến trúc</span>
+    <h3>Kiến trúc &amp; Đặc tả Kỹ thuật</h3>
+    <p>Ba mặt phẳng nội bộ, ArcSwap snapshot zero-copy, Cedar zero-trust, HTTP/3 QUIC và 20 bất biến.</p>
   </a>
-  <a class="path-card" href="{esc(u('playground'))}">
-    <span class="path-tag">Phòng Lab Trực tiếp</span>
-    <h3>Bộ tính Crossover &amp; Playground</h3>
-    <p>Thử nghiệm trực quan số liệu thật <code>GAP-Bench</code>, chạy thử <code>gap serve</code> và làm bài kiểm tra 6 câu.</p>
-  </a>
+</div>
+<p style="margin-top:0.5rem;">Đã nắm cơ bản? Nhảy thẳng vào <a href="{esc(u('quickstart'))}">Khởi chạy Nhanh 10 phút</a> hoặc <a href="{esc(u('playground'))}">Phòng Lab &amp; Bộ tính Crossover</a>.</p>""",
+            },
+            {
+                "id": "token-calculator",
+                "h2": "Bộ tính Token Tương tác (N = 10..1.000)",
+                "subheadings": [],
+                "html": """<p>Kéo thanh trượt quy mô từ <code>N=10</code> đến <code>N=1.000</code> công cụ để so sánh lượng token cố định của GAP với mức phình tuyến tính của Direct-MCP dựa trên số liệu đo <code>ADR-021</code> <code>GAPBench</code>.</p>
+<div class="subcard home-calc-card">
+  <div class="home-calc-controls">
+    <div class="control-row">
+      <label for="home-tok-suite"><strong>Kịch bản:</strong></label>
+      <select id="home-tok-suite">
+        <option value="cross_branch_join" selected>Join Liên nhánh (4 lượt Direct vs 2 lượt GAP)</option>
+        <option value="discovery_scaling">Thuế Schema tools/list Thuần túy</option>
+        <option value="api_lookup">Tra cứu API 1 Bước (Đối chứng N nhỏ)</option>
+      </select>
+      <label class="home-tok-check" for="home-tok-cached">
+        <input id="home-tok-cached" type="checkbox" />
+        <span>Bật Prompt Cache 0,10x</span>
+      </label>
+    </div>
+    <div class="tok-slider-wrap">
+      <label for="home-tok-n"><strong>Quy mô Danh mục Tool (N):</strong></label>
+      <input id="home-tok-n" type="range" min="10" max="1000" step="10" value="1000" aria-valuetext="1.000 tools" />
+      <output id="home-tok-n-val" for="home-tok-n" class="pill">1.000</output>
+    </div>
+    <div class="chip-group tok-presets" role="group" aria-label="Các mốc đo thực tế ADR-021">
+      <span class="tok-presets-lbl">Mốc đo ADR-021:</span>
+      <button type="button" class="chip home-tok-preset" data-n="10" aria-pressed="false">N = 10</button>
+      <button type="button" class="chip home-tok-preset" data-n="50" aria-pressed="false">N = 50</button>
+      <button type="button" class="chip home-tok-preset" data-n="200" aria-pressed="false">N = 200</button>
+      <button type="button" class="chip home-tok-preset" data-n="1000" aria-pressed="true">N = 1.000</button>
+    </div>
+  </div>
+  <div class="home-calc-grid">
+    <div id="home-tok-output" class="home-tok-output" aria-live="polite">
+      <div class="tok-meta-row">
+        <span class="pill tok-anchor-pill">Mốc đo thực ADR-021</span>
+        <span class="tok-suite-note">Join liên nhánh (customer + orders + notes): GAP gom lô @join DataLoader (2 lượt thay vì 4).</span>
+      </div>
+      <div class="bar-row">
+        <span>Direct-MCP:</span>
+        <div class="bar-track"><div class="bar-fill direct" style="inline-size:100%"></div></div>
+        <strong>814.959,8 tok</strong>
+      </div>
+      <div class="bar-row">
+        <span>Cổng GAP:</span>
+        <div class="bar-track"><div class="bar-fill" style="inline-size:2.5%"></div></div>
+        <strong>8.547,9 tok</strong>
+      </div>
+      <div class="tok-stats-row">
+        <span><strong>Tiết kiệm token:</strong> <strong style="color:var(--ok);">99,0% (ít hơn 95,3x)</strong></span>
+        <span><strong>Schema tools/list:</strong> 203.421 vs <strong>651 tok</strong></span>
+        <span><strong>Số lượt LLM:</strong> 4 vs <strong>2</strong></span>
+      </div>
+    </div>
+    <figure class="diagram-frame tok-chart-frame">
+      <svg id="home-tok-chart" class="tok-curve-svg" role="img" aria-label="Biểu đồ đường tăng trưởng token từ N=10 đến N=1.000 giữa Direct-MCP và GAP" viewBox="0 0 560 210" width="560" height="210" xmlns="http://www.w3.org/2000/svg">
+        <title>Đường cong Mở rộng Token (N = 10 đến 1.000)</title>
+        <desc>Biểu đồ so sánh mức tăng tuyến tính dốc của Direct-MCP với đường ngang phẳng của GAP từ 10 đến 1.000 tools.</desc>
+        <line x1="64" y1="28" x2="536" y2="28" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="100" x2="536" y2="100" stroke="var(--border)" stroke-dasharray="3 3"/>
+        <line x1="64" y1="172" x2="536" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <line x1="64" y1="28" x2="64" y2="172" stroke="var(--border)" stroke-width="1.5"/>
+        <text id="home-tok-ymax" x="58" y="32" text-anchor="end" fill="var(--muted)" font-size="10">815k</text>
+        <text id="home-tok-ymid" x="58" y="104" text-anchor="end" fill="var(--muted)" font-size="10">407k</text>
+        <text x="58" y="175" text-anchor="end" fill="var(--muted)" font-size="10">0</text>
+        <text x="64" y="192" text-anchor="start" fill="var(--muted)" font-size="10">N=10</text>
+        <text x="177" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">250</text>
+        <text x="298" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">500</text>
+        <text x="418" y="192" text-anchor="middle" fill="var(--muted)" font-size="10">750</text>
+        <text x="536" y="192" text-anchor="end" fill="var(--muted)" font-size="10">N=1.000</text>
+        <line x1="68" y1="13" x2="86" y2="13" stroke="var(--warn)" stroke-width="3"/>
+        <text x="92" y="17" fill="var(--warn)" font-size="11" font-weight="700">Direct-MCP</text>
+        <line x1="184" y1="13" x2="202" y2="13" stroke="var(--ok)" stroke-width="3"/>
+        <text x="208" y="17" fill="var(--ok)" font-size="11" font-weight="700">Cổng GAP</text>
+        <path id="home-tok-path-direct" d="M 64.0 170.4 L 83.1 164.7 L 154.6 143.1 L 536.0 28.0" fill="none" stroke="var(--warn)" stroke-width="2.5" stroke-linejoin="round"/>
+        <path id="home-tok-path-gap" d="M 64.0 170.5 L 83.1 170.5 L 154.6 170.5 L 536.0 170.5" fill="none" stroke="var(--ok)" stroke-width="2.75" stroke-linejoin="round"/>
+        <line id="home-tok-cursor" x1="536" y1="28" x2="536" y2="172" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <circle id="home-tok-dot-direct" cx="536.0" cy="28.0" r="5" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>
+        <circle id="home-tok-dot-gap" cx="536.0" cy="170.5" r="5" fill="var(--ok)" stroke="var(--surface)" stroke-width="1.5"/>
+      </svg>
+      <figcaption class="diagram-caption">Đường cong nội suy tuyến tính giữa 4 mốc đo ADR-021 (N = 10, 50, 200, 1.000).</figcaption>
+    </figure>
+  </div>
+</div>""",
+            },
+            {
+                "id": "execution-dataflow",
+                "h2": "Luồng Thực thi Hot-Path Zero-ML",
+                "subheadings": [],
+                "html": """<p>Mỗi request đi qua đúng 4 giai đoạn tất định trên Mặt phẳng 1: <strong>Yêu cầu</strong> ghim snapshot qua <code>ArcSwap</code>, <strong>Duyệt Cedar</strong> (<code>&lt; 0,1 ms</code>, <code>INV-04</code>), <strong>Thực thi Nhánh</strong> với <code>BatchJoin</code> và <code>EgressGuard</code>, và <strong>Phản hồi</strong> JSON 1:1 kèm chuỗi băm <code>BLAKE3</code>. Tuyệt đối không có ML trên hot path (<code>ARC-002</code> / <code>INV-03</code>).</p>
+<div class="df-toolbar">
+  <button type="button" id="home-dataflow-toggle" class="btn btn-sm" data-pause="Tạm dừng chuyển động" data-play="Phát chuyển động">Tạm dừng chuyển động</button>
+</div>"""
+                + svg_execution_dataflow("vi")
+                + """<div class="df-legend" aria-label="Tóm tắt 4 giai đoạn thực thi">
+  <span class="pill">1. Yêu cầu (ArcSwap ~15 ns)</span>
+  <span class="pill df-pill-ok">2. Duyệt Cedar (Zero-ML · &lt;0,1 ms)</span>
+  <span class="pill">3. Thực thi Nhánh (BatchJoin + SSRF Guard)</span>
+  <span class="pill df-pill-ok">4. Phản hồi (JSON 1:1 + BLAKE3)</span>
+</div>""",
+            },
+            {
+                "id": "progressive-query-runner",
+                "h2": "Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)",
+                "subheadings": [],
+                "html": """<p>Đi từng bước qua quy trình khám phá lũy tiến của GAP ngay trên trình duyệt bằng dữ liệu mẫu Walking Skeleton (100% phía client, không gọi máy chủ).</p>
+<div id="home-l-runner" class="l-runner">
+  <div class="l-runner-bar">
+    <div id="home-l-tablist" class="tablist" role="tablist" aria-label="Các bước khám phá lũy tiến từ L0 đến L3">
+      <button type="button" role="tab" id="home-l-tab-0" data-step="0" aria-selected="true">L0: __metaGraph</button>
+      <button type="button" role="tab" id="home-l-tab-1" data-step="1" aria-selected="false" tabindex="-1">L1: __search</button>
+      <button type="button" role="tab" id="home-l-tab-2" data-step="2" aria-selected="false" tabindex="-1">L2: __type</button>
+      <button type="button" role="tab" id="home-l-tab-3" data-step="3" aria-selected="false" tabindex="-1">L3: Thực thi</button>
+    </div>
+    <div class="l-runner-actions">
+      <button type="button" id="home-l-prev" class="btn btn-sm" disabled>Bước trước</button>
+      <button type="button" id="home-l-next" class="btn btn-sm btn-primary">Bước tiếp theo</button>
+      <button type="button" id="home-l-reset" class="btn btn-sm">Đặt lại</button>
+    </div>
+  </div>
+  <div id="home-l-panel" class="tabpanel-card l-runner-panel" role="tabpanel" aria-labelledby="home-l-tab-0" tabindex="0">
+    <div class="l-panel-head">
+      <h3 id="home-l-title">Tầng L0 — Danh mục Nhánh Rút gọn (gap_describe { overview: true })</h3>
+      <div class="l-panel-pills">
+        <span id="home-l-endpoint" class="pill">POST /mcp</span>
+        <span id="home-l-tokens" class="pill l-tok-pill">~58 tokens (2 nhánh, &lt;= 24 tok/nhánh)</span>
+      </div>
+    </div>
+    <p id="home-l-meta" class="l-meta" aria-live="polite">Bước 1 / 4 · GQL-022 · tools/list cố định 651 tokens</p>
+    <p id="home-l-summary" class="l-summary">Bắt đầu bằng danh mục tóm tắt các nhánh đã đăng ký mà không tải toàn bộ JSON Schema. Mỗi nhánh chỉ tốn &lt;= 24 tokens.</p>
+    <div class="qb-panes">
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Gói tin Yêu cầu (Request)</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-req" aria-label="Sao chép gói tin yêu cầu">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Gói tin Yêu cầu" tabindex="0"><code id="home-l-req" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "gap_describe",
+    "arguments": { "overview": true }
+  }
+}</code></pre>
+      </figure>
+      <figure class="code-figure">
+        <div class="code-toolbar">
+          <div class="code-meta">
+            <span class="code-lang">json</span>
+            <span class="code-title">Phản hồi Chuẩn hóa (Canned Response)</span>
+          </div>
+          <span class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="home-l-resp" aria-label="Sao chép gói tin phản hồi">
+              <span class="icon" aria-hidden="true"></span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+        <pre role="region" aria-label="Phản hồi Chuẩn hóa" tabindex="0"><code id="home-l-resp" class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "structuredContent": {
+      "data": {
+        "overview": {
+          "generation": 1,
+          "tokensEstimate": 58,
+          "branches": [
+            { "id": "notes", "protocol": "MCP", "trust": "T1", "status": "ACTIVE", "operationCount": 1 },
+            { "id": "shop", "protocol": "REST", "trust": "T1", "status": "ACTIVE", "operationCount": 4 }
+          ]
+        }
+      }
+    }
+  }
+}</code></pre>
+      </figure>
+    </div>
+  </div>
 </div>""",
             },
             {
                 "id": "core-capabilities",
-                "h2": "Khám phá Các Trụ cột Kỹ thuật",
+                "h2": "4 Vấn đề GAP Giải quyết",
                 "subheadings": [],
-                "html": f"""<div class="pillar-grid">
+                "html": f"""<div class="problem-grid">
+  <div class="problem-card">
+    <div class="prob-icon">📦</div>
+    <h3>Bùng nổ Ngữ cảnh Prompt</h3>
+    <p>1.000 tools JSON = <strong>203.421 tokens</strong> trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở <strong>651 tokens</strong>.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔁</div>
+    <h3>Vòng lặp N+1 Thác nước</h3>
+    <p>Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🎭</div>
+    <h3>Mô tả Tool Biến đổi (Rug Pull)</h3>
+    <p>MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔓</div>
+    <h3>Phân quyền Xác suất Kém An toàn</h3>
+    <p>Neural classifier trên đường phân quyền luôn tiềm ẩn rủi ro qua mặt. Phân quyền bắt buộc phải là mã tất định.</p>
+  </div>
+</div>
+<h3 style="margin:2rem 0 1rem;font-size:1.1rem;">Các Trụ cột Kỹ thuật Cốt lõi</h3>
+<div class="pillar-grid">
   <a class="pillar-card" href="{esc(u('architecture'))}">
     <h3>Kiến trúc 3 Mặt phẳng</h3>
     <p>Đường thực thi nóng không ML (<code>15 ns</code> ghim <code>ArcSwap</code>, AVL <code>OrdMap</code> tự chủ) tách bạch hoàn toàn khỏi khám phá và kiểm soát.</p>
@@ -75,16 +292,16 @@ def build_vi_part1() -> dict[str, dict]:
     <p>Thay thế việc tải tuyến tính <code>203.421</code> token bằng đúng 5 MCP tool tĩnh qua 3 tầng (<code>L0 -&gt; L1 -&gt; L2</code>).</p>
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
-    <h3>6 Native Graph Connectors</h3>
-    <p>Ánh xạ khai báo OpenAPI, SQL, GraphQL, gRPC, CLI sandbox và Code AST qua cổng duyệt Propose-Not-Activate.</p>
+    <h3>8 Native Graph Connectors</h3>
+    <p>Ánh xạ khai báo OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, <strong>Vector</strong> (Qdrant/pgvector/Chroma) và <strong>Peer</strong> (<code>NGC-042</code>) qua <code>gap-net</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
     <h3>Facade MCP, A2A &amp; AG-UI</h3>
-    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ ngang hàng A2A <code>v1.0</code> và luồng duyệt AG-UI <code>v1.0</code> <code>/ag-ui</code> SSE.</p>
+    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>) và luồng duyệt AG-UI <code>v1.0</code> SSE.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
-    <h3>Bảo mật Zero-Trust &amp; Cedar</h3>
-    <p>Phân tầng <code>T0/T1/T2</code>, bọc <code>&lt;gap:untrusted&gt;</code>, đóng băng rug-pull <code>DriftMonitor</code>, chặn SSRF và chuỗi băm BLAKE3.</p>
+    <h3>Zero-Trust, Biên nhận &amp; Cứng hóa M8</h3>
+    <p>Luật Cedar, biên nhận W3C VC v2.0 <code>eddsa-jcs-2022</code>, tầng mạng <code>gap-net</code> SPIFFE/SSRF (<code>0/387</code>), bộ che <code>SEC-041</code> và <code>0</code> lỗi CRITICAL/HIGH.</p>
   </a>
   <a class="pillar-card" href="{esc(u('routers-and-http3'))}">
     <h3>HTTP/3 QUIC &amp; Định tuyến System-1</h3>
@@ -93,16 +310,56 @@ def build_vi_part1() -> dict[str, dict]:
 </div>""",
             },
             {
+                "id": "gap-v11-m8",
+                "h2": "Điểm Mới ở GAP v1.1 (Năng lực M8 & Cứng hóa Kiến trúc)",
+                "subheadings": [],
+                "html": """<p>Cột mốc M8 (<code>ADR-029</code>..<code>ADR-032</code>) cùng làn cứng hóa hậu-M8 (<code>ADR-033</code>..<code>ADR-036</code>, <code>WP-M8-14</code>..<code>WP-M8-23</code>) bổ sung 4 năng lực thực thi Zero-ML và hạ tầng thống nhất đã đo kiểm trong <code>bench/results/m8/m8_suites.json</code> (bản release) và <code>docs/gates/M8-hardening.md</code>:</p>"""
+                + data_table(
+                    "Số liệu Đo Thực tế GAP v1.1 (M8) bản Release ở N = 200 (bench/results/m8/m8_suites.json)",
+                    ["Năng lực M8", "Đặc tả & ADR", "Độ trễ p50 (N=200)", "Thông lượng", "Gom lô / Cổng"],
+                    [
+                        ["<strong>Biên nhận Thực thi (VC v2.0 + Merkle v2)</strong>", "<code>REC-001..010</code> · <code>ADR-029</code>", "2,537 ms (đồng bộ) · <strong>0,035 ms</strong> (<code>BATCHED_ASYNC</code>)", "390,2 ops/s · <strong>26.674,5 ops/s</strong>", "1 vs 200 flushes · <strong>PASS</strong>"],
+                        ["<strong>Vector NGC (Qdrant / pgvector / Chroma)</strong>", "<code>VEC-001..012</code> · <code>ADR-030</code>", "18,249 ms (tiền lọc Cedar trước ANN)", "<strong>11.043,6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Static Dataflow Pipelines (DAG)</strong>", "<code>FLOW-001..012</code> · <code>ADR-031</code>", "<strong>2,540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)", "<strong>73.744,6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Liên kết Siêu đồ thị Đa nút</strong>", "<code>FED-001..012</code> · <code>ADR-032</code>", "9,889 ms (mTLS SPIFFE + <code>Sketch</code> + <code>INV-20</code>)", "<strong>19.574,6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                    ],
+                )
+                + """<ul>
+  <li><strong>Tầng mạng L2 <code>gap-net</code> &amp; Bộ chặn Egress duy nhất (<code>ADR-033</code>):</strong> Mọi kết nối HTTP/gRPC đi ra dùng <code>hyper</code> + <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE ngay trong handshake với <code>0</code> vi phạm trên <code>387</code> tệp Rust sản xuất (<code>tools/check_egress.py</code>).</li>
+  <li><strong>Bộ che <code>SEC-041</code> &amp; Kiểm toán Bảo mật 2 Vòng (<code>ADR-034</code>..<code>ADR-036</code>):</strong> <code>Redactor</code> + <code>RedactingVault</code> (ép tệp <code>0600</code>) lọc sạch mọi sink; <code>ForeachCollector</code> + <code>ResponseAccumulator</code> thống nhất quy tắc đóng luồng; vòng kiểm định độc lập thứ 2 xác nhận <strong>0 lỗi CRITICAL/HIGH</strong> và kiểm toán đủ <strong>16 fuzz targets</strong>.</li>
+</ul>""",
+            },
+            {
                 "id": "measured-highlights",
                 "h2": "Số liệu Thực nghiệm Đã Kiểm chứng (`ADR-021`)",
                 "subheadings": [],
-                "html": f"""<p>Toàn bộ thông số dưới đây trích trực tiếp từ các bộ test trong kho mã nguồn, <code>bench/results/gapbench/baseline.json</code> và <code>bench/results/ga_local/report.json</code>.</p>
+                "html": f"""<div class="compare-row">
+  <div class="compare-before">
+    <h3>❌ Không có GAP (Direct-MCP)</h3>
+    <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
+      <li><strong>203.421 tokens</strong> chỉ để liệt kê 1.000 tools</li>
+      <li>Agent lặp N+1 cho từng khách hàng/đơn hàng/ghi chú</li>
+      <li>Mô tả tool có thể bị sửa đổi sau khi duyệt</li>
+      <li>Neural classifier trên đường phân quyền hot-path</li>
+    </ul>
+  </div>
+  <div class="compare-after">
+    <h3>✅ Với GAP</h3>
+    <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
+      <li><strong>651 tokens</strong> cố định (5 tool tĩnh)</li>
+      <li>Khai báo <code>@join</code> + gom lô DataLoader</li>
+      <li>BLAKE3 <code>desc_hash</code> pinning đóng băng drift</li>
+      <li>Cedar default-deny tất định, không xác suất</li>
+    </ul>
+  </div>
+</div>
+<p>Toàn bộ thông số dưới đây trích trực tiếp từ các bộ test trong kho mã nguồn, <code>bench/results/gapbench/baseline.json</code> và <code>bench/results/ga_local/report.json</code>.</p>
 <div class="kpi-grid">
   <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Schema MCP <code>tools/list</code> cố định từ N=10 tới 1.000 tools (Direct-MCP: 203.421)</div></div>
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">87 / 87 WP</div><div class="lbl">100% đặc tả truy vết (2.516 markers) · 136/136 conformance (CI) · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">109 / 110 WP</div><div class="lbl">408 đặc tả (115 MUST · 4.506 markers) · 35 crates · 16 fuzz targets · 0/387 egress · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('quickstart'))}">Bắt đầu Khởi chạy Nhanh (10 phút)</a>
@@ -142,14 +399,15 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-Graph Agent Protocol (GAP) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (32 crates phân tầng, Apache-2.0).
+Graph Agent Protocol (GAP v1.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (35 crates phân tầng, 8 adapter NGC, 16 lệnh CLI, 408 yêu cầu spec / 115 MUST / 4.506 markers, 16 fuzz targets, 0 vi phạm egress trên 387 tệp, Apache-2.0).
 
-## Số liệu Thực nghiệm (ADR-021)
+## Số liệu Thực nghiệm (ADR-021, M8 Release)
 - Chi phí schema MCP tĩnh: cố định **651 tokens** cho N=10..1.000 tools (Direct-MCP: 203.421 tokens)
 - Giảm token join liên nhánh (N=1.000): **99,0%** không cache (**93,5%** có cache), rút 4 lượt -> 2 lượt
 - Duyệt đồ thị mã nguồn (24 symbols): **119,32x** không cache / **208,68x** có cache, rút 11 lượt -> 1 lượt
+- GAP v1.1 (M8, N=200 release): Static Pipelines **73.745 ops/s** (2,54 ms p50), Biên nhận `BATCHED_ASYNC` **26.675 ops/s** (0,035 ms p50), Liên kết Peer **19.575 ops/s**, Vector tiền lọc Cedar **11.044 ops/s** (200 -> 8 calls, 1 RT)
 - HTTP/3 QUIC (RFC 9114, tắt 0-RTT): **5.013 req/s** (2,36 ms p95) kèm **1.064 req/s** TCP HTTP/2
-- Phục hồi sự cố & bảo mật: **28,86 ms** sau SIGKILL, **9,32 MiB** idle RSS, **0** lỗ hổng RUSTSEC
+- Cứng hóa & phục hồi: **0 lỗi CRITICAL/HIGH** (`docs/gates/M8-hardening.md`), **28,86 ms** sau SIGKILL, **9,32 MiB** idle RSS, **0** lỗ hổng RUSTSEC
 """,
     }
 
@@ -169,13 +427,37 @@ Graph Agent Protocol (GAP) là cổng gateway GraphQL định kiểu chặt ch�
                 "id": "the-four-problems",
                 "h2": "Vì sao Mô hình Tool Phẳng Gặp Giới hạn",
                 "subheadings": [],
-                "html": """<p>Phần lớn hệ thống agent hiện tại nối thẳng LLM tới hàng loạt máy chủ MCP hoặc API rời rạc. Cách này chạy ổn với 5–10 công cụ, nhưng nhanh chóng gặp 4 điểm nghẽn khi đưa vào vận hành thật:</p>
-<ul>
-  <li><strong>Bùng nổ Ngữ cảnh Prompt:</strong> Tải sẵn 1.000 mô tả JSON Schema tốn tới <strong>203.421 tokens</strong> ngay trước khi người dùng kịp đặt câu hỏi.</li>
-  <li><strong>Vòng lặp Thác nước N+1:</strong> Thiếu bộ lập kế hoạch gom khóa, LLM tự gọi lấy danh sách khách hàng rồi lại lặp tuần tự từng lượt cho đơn hàng và ghi chú — vừa chậm vừa tốn token.</li>
-  <li><strong>Mô tả Tool Biến đổi (Rug Pull):</strong> Nếu một MCP server bên ngoài lén sửa mô tả công cụ sau khi admin đã duyệt để gài lệnh độc, client phẳng sẽ chuyển thẳng chuỗi đó cho mô hình.</li>
-  <li><strong>Phân quyền Xác suất Kém An toàn:</strong> Để mô hình ML hay LLM quyết định quyền truy cập ngay trên đường nóng luôn tiềm ẩn rủi ro qua mặt; phân quyền bắt buộc phải là mã nguồn tất định.</li>
-</ul>""" + svg_mental_model("vi"),
+                "html": """<div class="will-learn">
+  <h3>Sau trang này bạn sẽ hiểu được</h3>
+  <ul>
+    <li>Vì sao nạp toàn bộ schema công cụ vào mỗi prompt sẽ vỡ trận ở quy mô sản xuất (tường 203.421 tokens)</li>
+    <li>Bốn điểm nghẽn thực tế: bùng nổ token, vòng lặp N+1, rug-pull injection, phân quyền xác suất</li>
+    <li>Ngưỡng giao cắt: khi nào Direct-MCP gọn hơn và khi nào GAP áp đảo</li>
+  </ul>
+</div>
+<p>Phần lớn hệ thống agent hiện tại nối thẳng LLM tới hàng loạt MCP hoặc HTTP endpoint rời rạc. Cách này chạy ổn với 5–10 công cụ, nhưng nhanh chóng gặp 4 điểm nghẽn khi đưa vào vận hành thật:</p>
+<div class="problem-grid">
+  <div class="problem-card">
+    <div class="prob-icon">📦</div>
+    <h3>Bùng nổ Ngữ cảnh Prompt</h3>
+    <p>Tải sẵn 1.000 mô tả JSON Schema tốn tới <strong>203.421 tokens</strong> ngay trước khi người dùng kịp đặt câu hỏi.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔁</div>
+    <h3>Vòng lặp Thác nước N+1</h3>
+    <p>Thiếu bộ lập kế hoạch gom khóa, LLM lặp tuần tự từng lượt cho đơn hàng và ghi chú — vừa chậm vừa tốn token.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🎭</div>
+    <h3>Mô tả Tool Biến đổi (Rug Pull)</h3>
+    <p>MCP server bên ngoài lén sửa mô tả công cụ sau khi admin đã duyệt để gài lệnh độc hại vào prompt LLM.</p>
+  </div>
+  <div class="problem-card">
+    <div class="prob-icon">🔓</div>
+    <h3>Phân quyền Xác suất Kém An toàn</h3>
+    <p>Để ML hay LLM quyết định quyền truy cập trên hot-path luôn tiềm ẩn rủi ro qua mặt. Phân quyền phải là mã tất định.</p>
+  </div>
+</div>""" + svg_mental_model("vi"),
             },
             {
                 "id": "key-terminology",
@@ -187,7 +469,7 @@ Graph Agent Protocol (GAP) là cổng gateway GraphQL định kiểu chặt ch�
                     [
                         ["<code>gateway</code>", "Binary máy chủ duy nhất lắng nghe HTTP/3 QUIC, HTTP/2 hoặc stdio cho agent gọi vào.", "<code>gap-cli</code> / <code>gap-server</code>"],
                         ["<code>branch</code>", "Một nguồn backend đã đăng ký (API REST, CSDL SQL, CLI, mã nguồn hoặc MCP server).", "Khai báo qua <code>[[branches]]</code> trong <code>gap.toml</code>"],
-                        ["<code>connector (NGC)</code>", "Adapter ánh xạ mọi giao thức ngoài về một hợp đồng protobuf + GraphQL thống nhất.", "6 adapter mẫu tại <code>adapters/gap-ngc-*</code>"],
+                        ["<code>connector (NGC)</code>", "Adapter ánh xạ mọi giao thức ngoài về một hợp đồng protobuf + GraphQL thống nhất.", "8 adapter mẫu tại <code>adapters/gap-ngc-*</code> (gồm Vector &amp; Peer)"],
                         ["<code>snapshot</code>", "Gói biên dịch bất biến gồm schema, chỉ mục tìm kiếm và luật Cedar được ghim cho từng request.", "<code>gap-snapshot</code> (<code>ArcSwap</code>)"],
                         ["<code>principal</code>", "Danh tính người dùng hoặc AI Agent đã xác thực được kiểm tra quyền qua Cedar default-deny.", "<code>gap-sec</code> + <code>policies/default.cedar</code>"],
                     ],
@@ -362,7 +644,7 @@ Khởi chạy Walking Skeleton kết hợp nhánh OpenAPI REST (`shop`) và nhá
                 "h2": "Phân tách Cứng 3 Mặt phẳng",
                 "subheadings": [],
                 "html": svg_three_planes("vi")
-                + """<p>Ranh giới biên dịch này được kiểm tra bắt buộc ở CI bằng <code>tools/check_layers.py</code>: năm crate thuộc đường thực thi nóng (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>) sẽ báo lỗi ngay nếu bất kỳ thư viện ML nào lọt vào cây phụ thuộc.</p>""",
+                + """<p>Ranh giới biên dịch này được kiểm tra bắt buộc ở CI bằng <code>tools/check_layers.py</code> trên đủ <strong>35 crates</strong>: các crate thuộc đường thực thi nóng (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>) sẽ báo lỗi ngay nếu bất kỳ thư viện ML nào lọt vào cây phụ thuộc. Mọi lưu lượng mạng đi ra đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm chứng trên <code>387</code> tệp Rust sản xuất bởi <code>tools/check_egress.py</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -540,7 +822,7 @@ GAP giữ MCP `tools/list` cố định ở 651 tokens từ 10 đến 1.000 côn
                 "id": "dataloader-batching",
                 "h2": "Triệt tiêu Lỗi Thác nước N+1 (`INV-18`)",
                 "subheadings": [],
-                "html": """<p>Khi một truy vấn lấy 50 khách hàng kèm ghi chú từ nhánh MCP hoặc SQL khác, client phẳng sẽ phát 50 lần gọi nối tiếp. Bộ thực thi GAP rút trích các khóa duy nhất, chia lô đúng giới hạn <code>maxBatch</code> và chỉ gửi tối đa <code>ceil(unique_keys / max_batch)</code> khung <code>BatchQuery</code> — được kiểm tra tự động qua <code>VER-040</code>.</p>"""
+                "html": """<p>Khi một truy vấn lấy 50 khách hàng kèm ghi chú từ nhánh MCP hoặc SQL khác, client phẳng sẽ phát 50 lần gọi nối tiếp. Bộ thực thi GAP rút trích các khóa duy nhất, chia lô đúng giới hạn <code>maxBatch</code> qua hợp đồng dùng chung <code>SlotRows</code> + <code>ForeachCollector</code> (<code>ADR-035</code>) và chỉ gửi tối đa <code>ceil(unique_keys / max_batch)</code> khung <code>BatchQuery</code> — được kiểm tra tự động qua <code>VER-040</code>.</p>"""
                 + svg_batch_join("vi")
                 + metric_bar_chart(
                     "gapbench-highlight",
@@ -566,6 +848,16 @@ GAP giữ MCP `tools/list` cố định ở 651 tokens từ 10 đến 1.000 côn
                         ["<code>code_graph</code> · 24 symbols", "141.681,3", "<strong>1.187,4 (119,3x)</strong>", "137.810,4", "<strong>660,4 (208,7x)</strong>", "11 -> 1"],
                     ],
                 ),
+            },
+            {
+                "id": "static-dataflow-pipelines",
+                "h2": "Static Dataflow Pipelines Chuẩn GraphQL (`ADR-031`, `FLOW-001`..`012`)",
+                "subheadings": [],
+                "html": """<p>GAP <code>v1.1</code> mở rộng <code>builtin.graphql</code> bằng DAG tĩnh hữu hạn không chu trình — <code>GapQuery.pipeline</code>, <code>GapMutation.runPipeline</code> và <code>TaskStepInput.bindings</code> — dùng con trỏ JSON RFC 6901, tuyệt đối không nhúng ngôn ngữ script hay vòng lặp (<code>ADR-019</code>). Mọi yêu cầu được xác thực trọn vẹn trước khi chạy bất kỳ tác dụng phụ nào và hợp nhất kết quả qua một <code>ResponseAccumulator</code> duy nhất (<code>GQL-051</code>, <code>ADR-035</code>):</p>
+<ul>
+  <li><strong>Gom lô <code>FOREACH_ITEM</code> (<code>FLOW-006</code>, <code>INV-18</code>):</strong> Nén <code>200</code> lời gọi rời rạc xuống <code>8</code> lời gọi trong đúng <code>1</code> round-trip với thông lượng <strong>73.744,6 ops/s</strong> (<code>2,540 ms</code> p50, bản release, <code>bench/results/m8/m8_suites.json</code>).</li>
+  <li><strong>An toàn Xuyên bước (<code>FLOW-007</code>..<code>FLOW-009</code>):</strong> Kiểm tra Cedar cho toàn bộ bước trước bước 1, lan truyền vết bẩn Rule-of-Two đơn điệu xuyên bước (chống lách qua xoay vòng <code>contextId</code>), tùy chọn <code>saga: true</code> bù trừ ngược và biên nhận gộp <code>REC-009</code>.</li>
+</ul>""",
             },
         ],
         "markdown": """# GAP-QL & Gom Lô Join
@@ -616,20 +908,23 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
             },
             {
                 "id": "six-connectors",
-                "h2": "Toàn bộ 6 Adapter NGC Đóng gói Sẵn",
+                "h2": "Toàn bộ 8 Adapter NGC Đóng gói Sẵn (`ADR-030`, `ADR-032`, `ADR-033`, `ADR-035`)",
                 "subheadings": [],
                 "html": data_table(
-                    "6 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1",
+                    "8 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1",
                     ["Crate Adapter", "Nguồn Dữ liệu", "Cơ chế Batch & Bảo vệ"],
                     [
-                        ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Hỗ trợ gom lô qua <code>x-gap-in-param</code> + ghim IP qua <code>EgressGuard</code>."],
+                        ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Hỗ trợ gom lô qua <code>x-gap-in-param</code> + ghim IP qua <code>gap-net</code>."],
                         ["<code>gap-ngc-sql</code>", "SQLite / PostgreSQL", "Ánh xạ bảng &amp; khóa ngoại thành cạnh đồ thị gom lô <code>IN (...)</code>."],
-                        ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs", "Chuyển tiếp chọn lọc kiểu chặt chẽ qua <code>apollo-compiler</code>."],
-                        ["<code>gap-ngc-grpc</code>", "Dịch vụ gRPC / Protobuf", "Biên dịch <code>.proto</code> thuần Rust bằng <code>protox</code>, hỗ trợ TLS/mTLS."],
+                        ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs", "Chuyển tiếp chọn lọc kiểu chặt chẽ qua <code>apollo-compiler</code> + <code>gap-net</code>."],
+                        ["<code>gap-ngc-grpc</code>", "Dịch vụ gRPC / Protobuf", "Biên dịch <code>.proto</code> thuần Rust bằng <code>protox</code>, hỗ trợ TLS/mTLS qua <code>gap-net</code>."],
                         ["<code>gap-ngc-cli</code>", "Công cụ dòng lệnh nội bộ", "Cô lập bắt buộc trong OS sandbox Bubblewrap / Seatbelt với biến môi trường giới hạn."],
                         ["<code>gap-ngc-code</code>", "Kho mã nguồn đa ngôn ngữ", "Phân tích AST qua <code>tree-sitter</code> giúp giảm tới 208x token đọc mã nguồn."],
+                        ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Adapter Zero-ML đẩy tiền lọc Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> trước ANN + <code>foreach</code> (<strong>11.044 ops/s</strong>, <code>8/200</code> calls)."],
+                        ["<strong><code>gap-ngc-peer</code></strong>", "Nút GAP từ xa (<code>NGC-042</code>)", "Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693 + Cedar kép + <code>INV-20</code> (<strong>19.575 ops/s</strong>)."],
                     ],
-                ),
+                )
+                + """<p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>).</p>""",
             },
             {
                 "id": "propose-not-activate",

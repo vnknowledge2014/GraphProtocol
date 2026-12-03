@@ -5,14 +5,35 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 32 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, CLI tools, codebases, MCP servers, and A2A peers behind one progressive interface."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 35 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, CLI tools, codebases, external vector stores, federated GAP peer supergraphs, MCP servers, and A2A peers behind one progressive interface."
   },
   {
     "title": "Choose Your Learning Track — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 5,013 req/s QUIC throughput 28.86 ms recovery after SIGKILL 32 layered Rust crates, zero ML on hot path Pick ",
-    "keywords": "Choose Your Learning Track GAP Documentation Hub 651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 5,013 req/s QUIC throughput 28.86 ms recovery after SIGKILL 32 layered Rust crates, zero ML on hot path Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands. Beginner · 8 min Learn GraphQL &amp; GAP Basics Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, ! guarantees, and an interactive Query-to-JSON B"
+    "snippet": "651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 73.7k ops/s M8 static pipeline (25x batch) 5,013 req/s QUIC throughput 35 layered Rust crates · 0/387 egress ",
+    "keywords": "Choose Your Learning Track GAP Documentation Hub 651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 73.7k ops/s M8 static pipeline (25x batch) 5,013 req/s QUIC throughput 35 layered Rust crates · 0/387 egress violations Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands. Beginner · 8 min Learn GraphQL &amp; GAP Basics Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, ! guarantees, and an interactive"
+  },
+  {
+    "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#token-calculator",
+    "snippet": "Drag the catalog scale slider from N=10 to N=1,000 tools to compare flat GAP token usage against Direct-MCP schema explosion using measured ADR-021 GAPBench anchors. Workload: Cross-Branch J",
+    "keywords": "Interactive Token Calculator (N = 10..1,000) GAP Documentation Hub Drag the catalog scale slider from N=10 to N=1,000 tools to compare flat GAP token usage against Direct-MCP schema explosion using measured ADR-021 GAPBench anchors. Workload: Cross-Branch Join (4 turns Direct vs 2 turns GAP) Schema-Only tools/list Prompt Tax Single-Step API Lookup (Honest Small-N Tradeoff) 0.10x Prompt Cache Tool Catalog Scale (N): 1,000 ADR-021 anchors: N = 10 N = 50 N = 200 N = 1,000 Measured ADR-021 anchor Cross-branch join ("
+  },
+  {
+    "title": "Zero-ML Hot-Path Execution Flow — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#execution-dataflow",
+    "snippet": "Every gateway request traverses four strictly deterministic stages on Plane 1: Request pinning via ArcSwap , Cedar Permit policy check ( &lt; 0.1 ms , INV-04 ), Execute Branch with BatchJoin",
+    "keywords": "Zero-ML Hot-Path Execution Flow GAP Documentation Hub Every gateway request traverses four strictly deterministic stages on Plane 1: Request pinning via ArcSwap , Cedar Permit policy check ( &lt; 0.1 ms , INV-04 ), Execute Branch with BatchJoin and EgressGuard , and 1:1 Response with BLAKE3 audit append. Zero ML runs on this hot path ( ARC-002 / INV-03 ). Pause animation 4-Stage Hot-Path Execution Flow: Request → Cedar Permit → Execute Branch → Response (Zero-ML) Plane 1 Zero-ML deterministic execut"
+  },
+  {
+    "title": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3) — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#progressive-query-runner",
+    "snippet": "Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls). L0: __metaGraph L1: __search L2: ",
+    "keywords": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3) GAP Documentation Hub Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls). L0: __metaGraph L1: __search L2: __type L3: Execute Previous Next Step Reset Level L0 — Compact Branch Directory (gap_describe { overview: true }) POST /mcp ~58 tokens (2 branches, &lt;= 24 tok/branch) Step 1 of 4 · GQL-022 · Fixed 651-token tools/list Start by listing registered branches wit"
   },
   {
     "title": "The 4 Problems GAP Solves — GAP Documentation Hub",
@@ -20,6 +41,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "index.html#core-capabilities",
     "snippet": "📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-ro",
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 🎭 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 🔓 Probabilistic"
+  },
+  {
+    "title": "What's New in GAP v1.1 (M8 Capabilities & Hardening) — GAP Documentation Hub",
+    "section": "Start Here",
+    "href": "index.html#gap-v11-m8",
+    "snippet": "Milestone M8 ( ADR-029 .. ADR-032 ) and the post-M8 hardening wave ( ADR-033 .. ADR-036 , WP-M8-14 .. WP-M8-23 ) add four zero-ML execution capabilities and a unified hardened infrastructure",
+    "keywords": "What's New in GAP v1.1 (M8 Capabilities & Hardening) GAP Documentation Hub Milestone M8 ( ADR-029 .. ADR-032 ) and the post-M8 hardening wave ( ADR-033 .. ADR-036 , WP-M8-14 .. WP-M8-23 ) add four zero-ML execution capabilities and a unified hardened infrastructure verified in bench/results/m8/m8_suites.json (release profile) and docs/gates/M8-hardening.md : GAP v1.1 (M8) Measured Release Benchmarks at N = 200 (bench/results/m8/m8_suites.json) M8 Capability Specs &amp; ADRs Measured p50 (N=200) Throughput Batching / Gat"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -54,7 +82,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "getting-started/what-is-gap.html#key-terminology",
     "snippet": "Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo gateway Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call. gap-cli / gap-serve",
-    "keywords": "Five Terms You Need to Know What is GAP? Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo gateway Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call. gap-cli / gap-server branch One upstream backend source (an API, DB, CLI, codebase, or MCP server). Configured via [[branches]] in gap.toml connector (NGC) Adapter projecting any backend into one typed protobuf + GraphQL schema. 6 shipped adapters under adapters/gap-ngc-* snapsh"
+    "keywords": "Five Terms You Need to Know What is GAP? Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo gateway Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call. gap-cli / gap-server branch One upstream backend source (an API, DB, CLI, codebase, or MCP server). Configured via [[branches]] in gap.toml connector (NGC) Adapter projecting any backend into one typed protobuf + GraphQL schema. 8 shipped adapters under adapters/gap-ngc-* (incl."
   },
   {
     "title": "When Direct-MCP Is Still Simpler (Honest Crossover) — What is GAP?",
@@ -358,53 +386,60 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Security Guarantee: Visibility Filtering Before Ranking (INV-05) & Scaling Curve Progressive Disclosure (651 Tokens) No Existence Leakage If a restricted tenant or unprivileged agent queries __search , restricted branches and operations are masked out via the per-principal visibility bitset before scoring, ranking, or returning total counts. MCP tools/list Prompt Tax by Catalog Scale (N = 10 to 1,000) Measured schema tokens sent to LLM before user prompt arrives (ADR-021) GAP Static 5-Tool (All N) 651 tok (constant) Direct-MCP (N = 10) 1,904 tok Direct-MCP (N ="
   },
   {
-    "title": "GAP-QL & Batched Joins",
+    "title": "GAP-QL, Joins & Dataflow Pipelines",
     "section": "Core Concepts",
     "href": "concepts/gap-ql-and-joins.html",
-    "snippet": "Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching and honest crossover rules.",
-    "keywords": "GAP-QL & Batched Joins Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching and honest crossover rules. GAP-QL compiles strictly valid GraphQL parsed by `apollo-compiler` and eliminates N+1 client round-trips with bounded `DataLoader` key batching (`INV-18`)."
+    "snippet": "Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching, static M8 pipelines, and honest crossover rules.",
+    "keywords": "GAP-QL, Joins & Dataflow Pipelines Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching, static M8 pipelines, and honest crossover rules. GAP-QL compiles strictly valid GraphQL parsed by `apollo-compiler` and eliminates N+1 client round-trips with bounded `DataLoader` key batching (`INV-18`)."
   },
   {
-    "title": "Zero Custom Keywords (GQL-001) — GAP-QL & Batched Joins",
+    "title": "Zero Custom Keywords (GQL-001) — GAP-QL, Joins & Dataflow Pipelines",
     "section": "Core Concepts",
     "href": "concepts/gap-ql-and-joins.html#valid-graphql-profile",
     "snippet": "Instead of inventing non-standard GraphQL syntax like traverse { ... } , GAP exposes discovery and federation via standard schema root fields and validated directives from spec/02-gap-ql.md ",
-    "keywords": "Zero Custom Keywords (GQL-001) GAP-QL & Batched Joins Instead of inventing non-standard GraphQL syntax like traverse { ... } , GAP exposes discovery and federation via standard schema root fields and validated directives from spec/02-gap-ql.md §5 ( @join , @sideEffect , @auth , @pii ). Every query passes apollo-compiler validation and differential testing against graphql-js 16.13.2 . graphql spec/02-gap-ql.md §5 — Built-in Directives"
+    "keywords": "Zero Custom Keywords (GQL-001) GAP-QL, Joins & Dataflow Pipelines Instead of inventing non-standard GraphQL syntax like traverse { ... } , GAP exposes discovery and federation via standard schema root fields and validated directives from spec/02-gap-ql.md §5 ( @join , @sideEffect , @auth , @pii ). Every query passes apollo-compiler validation and differential testing against graphql-js 16.13.2 . graphql spec/02-gap-ql.md §5 — Built-in Directives"
   },
   {
-    "title": "Preventing N+1 Waterfalls (INV-18) — GAP-QL & Batched Joins",
+    "title": "Preventing N+1 Waterfalls (INV-18) — GAP-QL, Joins & Dataflow Pipelines",
     "section": "Core Concepts",
     "href": "concepts/gap-ql-and-joins.html#dataloader-batching",
     "snippet": "Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforc",
-    "keywords": "Preventing N+1 Waterfalls (INV-18) GAP-QL & Batched Joins Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks, and sends at most ceil(unique_keys / max_batch) BatchQuery frames—validated on every CI run ( VER-040 ). LLM N+1 Waterfall vs GAP DataLoader BatchJoin (INV-18) Direct-MCP: N+1 Loop (4 turns · 814,959 tok) LLM calls customers -&gt; receives 5"
+    "keywords": "Preventing N+1 Waterfalls (INV-18) GAP-QL, Joins & Dataflow Pipelines Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks via shared SlotRows + ForeachCollector ( ADR-035 ), and sends at most ceil(unique_keys / max_batch) BatchQuery frames—validated on every CI run ( VER-040 ). LLM N+1 Waterfall vs GAP DataLoader BatchJoin (INV-18) Direct-MCP: N+1 Loop (4 turns "
   },
   {
-    "title": "Native Graph Connectors (NGC)",
+    "title": "GraphQL-Native Static Dataflow Pipelines (ADR-031, FLOW-001..012) — GAP-QL, Joins & Dataflow Pipelines",
+    "section": "Core Concepts",
+    "href": "concepts/gap-ql-and-joins.html#static-dataflow-pipelines",
+    "snippet": "GAP v1.1 extends builtin.graphql with bounded, acyclic static DAGs— GapQuery.pipeline , GapMutation.runPipeline , and TaskStepInput.bindings —using RFC 6901 JSON Pointer bindings with zero e",
+    "keywords": "GraphQL-Native Static Dataflow Pipelines (ADR-031, FLOW-001..012) GAP-QL, Joins & Dataflow Pipelines GAP v1.1 extends builtin.graphql with bounded, acyclic static DAGs— GapQuery.pipeline , GapMutation.runPipeline , and TaskStepInput.bindings —using RFC 6901 JSON Pointer bindings with zero embedded scripting or loops ( ADR-019 ). All requests validate upfront before any side effect and fold every step through one ResponseAccumulator ( GQL-051 , ADR-035 ): FOREACH_ITEM Batching ( FLOW-006 , INV-18 ): Compresses 200 unbatched calls to 8 calls in 1 "
+  },
+  {
+    "title": "Native Graph Connectors (8 NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html",
-    "snippet": "Connect REST/OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, and Code ASTs declaratively with propose-not-activate gates.",
-    "keywords": "Native Graph Connectors (NGC) Connect REST/OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, and Code ASTs declaratively with propose-not-activate gates. Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers."
+    "snippet": "Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate.",
+    "keywords": "Native Graph Connectors (8 NGC) Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate. Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers."
   },
   {
-    "title": "How a REST API Becomes a Graph Branch — Native Graph Connectors (NGC)",
+    "title": "How a REST API Becomes a Graph Branch — Native Graph Connectors (8 NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#rest-to-gap-walkthrough",
     "snippet": "Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim f",
-    "keywords": "How a REST API Becomes a Graph Branch Native Graph Connectors (NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
+    "keywords": "How a REST API Becomes a Graph Branch Native Graph Connectors (8 NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
   },
   {
-    "title": "All 6 Shipped NGC Adapters — Native Graph Connectors (NGC)",
+    "title": "All 8 Shipped NGC Adapters (ADR-030, ADR-032, ADR-033, ADR-035) — Native Graph Connectors (8 NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#six-connectors",
-    "snippet": "Capabilities of the 6 reference Native Graph Connectors Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batch",
-    "keywords": "All 6 Shipped NGC Adapters Native Graph Connectors (NGC) Capabilities of the 6 reference Native Graph Connectors Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + EgressGuard IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql Existing GraphQL subgraphs Forwards typed sub-selections via apollo-compiler validation. "
+    "snippet": "Capabilities of the 8 reference Native Graph Connectors Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batch",
+    "keywords": "All 8 Shipped NGC Adapters (ADR-030, ADR-032, ADR-033, ADR-035) Native Graph Connectors (8 NGC) Capabilities of the 8 reference Native Graph Connectors Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql Existing GraphQL subgraphs Forwards typed sub-selections via apollo-compiler + gap-net . "
   },
   {
-    "title": "Safe Activation: Propose-Not-Activate & @join Verification — Native Graph Connectors (NGC)",
+    "title": "Safe Activation: Propose-Not-Activate & @join Verification — Native Graph Connectors (8 NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#propose-not-activate",
     "snippet": "Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on pr",
-    "keywords": "Safe Activation: Propose-Not-Activate & @join Verification Native Graph Connectors (NGC) Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed @join edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review: terminal Terminal — Ingest, Diff &amp; Proposal Approval"
+    "keywords": "Safe Activation: Propose-Not-Activate & @join Verification Native Graph Connectors (8 NGC) Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed @join edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review: terminal Terminal — Ingest, Diff &amp; Proposal Approval"
   },
   {
     "title": "MCP, A2A & AG-UI Facades",
@@ -418,7 +453,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/facades-and-hosts.html#three-axis-flow",
     "snippet": "AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag",
-    "keywords": "Three-Axis Interoperability Stack MCP, A2A & AG-UI Facades AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A v1.0 GAP Gateway (gap-server) Cedar · ArcSwap DataLoader · BLAKE3 5,013 req/s H3 · 28.86ms 6 NGC Connectors OpenAPI · SQL GraphQL · gRPC CLI · Code AST AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC Think of GAP's facades as co"
+    "keywords": "Three-Axis Interoperability Stack MCP, A2A & AG-UI Facades AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A v1.0 GAP Gateway (gap-server) Cedar · ArcSwap DataLoader · BLAKE3 5,013 req/s H3 · 28.86ms 8 NGC Connectors OpenAPI · SQL · GraphQL gRPC · CLI · Code AST Vector · Peer Supergraph AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC T"
   },
   {
     "title": "Vertical Tool Facade: MCP 2026-07-28 (651 Tokens) — MCP, A2A & AG-UI Facades",
@@ -456,25 +491,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (OPS-005, ADR-026) System-1 Routers & HTTP/3 QUIC Configured cleanly in gap.toml , gap-transport serves HTTPS/TCP ( HTTP/1.1 + HTTP/2 with Alt-Svc: h3=\":8443\"; ma=86400 ) and UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ) on the same runtime: toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 Replay Immunity: max_early_data_size = 0 disables QUIC TLS 1.3 0-RTT early data everywhere so replayed packets can never trigger mutations twice. Fail-Closed prod Guard: Booting with profile = \"prod\" and http3_listen wi"
   },
   {
-    "title": "Zero-Trust Governance & Cedar",
+    "title": "Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html",
-    "snippet": "Configure T0/T1/T2 trust tiers, Cedar two-person mutation rules, DriftMonitor anti-rug-pull freeze, EgressGuard SSRF, and BLAKE3 audits.",
-    "keywords": "Zero-Trust Governance & Cedar Configure T0/T1/T2 trust tiers, Cedar two-person mutation rules, DriftMonitor anti-rug-pull freeze, EgressGuard SSRF, and BLAKE3 audits. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
+    "snippet": "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening.",
+    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
   },
   {
-    "title": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) — Zero-Trust Governance & Cedar",
+    "title": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#trust-tiers-cedar",
     "snippet": "Every upstream branch sits in an explicit trust tier: T0 (Platform Signed): Verified Ed25519 branch.manifest.json signature rooted in configured organization public keys. Any signature failu",
-    "keywords": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) Zero-Trust Governance & Cedar Every upstream branch sits in an explicit trust tier: T0 (Platform Signed): Verified Ed25519 branch.manifest.json signature rooted in configured organization public keys. Any signature failure immediately demotes the branch to T2 . T1 (Admin Approved): Reviewed upstream APIs pinned by canonical schema digest ( spec_hash ) and operation description hash ( desc_hash ). T2 (Untrusted / External): Sandboxed via OS namespaces ( Bubblewrap / nsjail on "
+    "keywords": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) Zero-Trust, Receipts & Hardening Every upstream branch sits in an explicit trust tier: T0 (Platform Signed): Verified Ed25519 branch.manifest.json signature rooted in configured organization public keys. Any signature failure immediately demotes the branch to T2 . T1 (Admin Approved): Reviewed upstream APIs pinned by canonical schema digest ( spec_hash ) and operation description hash ( desc_hash ). T2 (Untrusted / External): Sandboxed via OS namespaces ( Bubblewrap / nsjail on "
   },
   {
-    "title": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense — Zero-Trust Governance & Cedar",
+    "title": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#anti-rugpull-ssrf",
     "snippet": "Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomp",
-    "keywords": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense Zero-Trust Governance & Cedar Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomputes JCS BLAKE3 desc_hash ; mismatch freezes branch in BranchStatus::Drift while serving only pinned text. Indirect Prompt Injection &lt;gap:untrusted&gt; ( SEC-080 ) Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output. SSRF / DN"
+    "keywords": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense Zero-Trust, Receipts & Hardening Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomputes JCS BLAKE3 desc_hash ; mismatch freezes branch in BranchStatus::Drift while serving only pinned text. Indirect Prompt Injection &lt;gap:untrusted&gt; ( SEC-080 ) Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output. SSRF / DN"
+  },
+  {
+    "title": "Portable Execution Receipts & Post-M8 Hardening (ADR-029, ADR-033..036) — Zero-Trust, Receipts & Hardening",
+    "section": "Zero-Trust Governance",
+    "href": "security/zero-trust.html#m8-receipts-hardening",
+    "snippet": "Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.03",
+    "keywords": "Portable Execution Receipts & Post-M8 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M8 Hardening Gate:"
   },
   {
     "title": "Interactive Lab & Calculator",
@@ -505,25 +547,25 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "6-Question Architecture & Security Quiz Interactive Lab & Calculator Current score: 0 / 6"
   },
   {
-    "title": "CLI, Runbooks & 32 Crates",
+    "title": "CLI, Runbooks & 35 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html",
-    "snippet": "Reference all 15 gap CLI subcommands, 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 32-crate DAG map.",
-    "keywords": "CLI, Runbooks & 32 Crates Reference all 15 gap CLI subcommands, 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 32-crate DAG map. Operate GAP in production using one self-contained 28.1 MB binary exposing 15 deterministic subcommands, standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 32 strictly layered crates."
+    "snippet": "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.",
+    "keywords": "CLI, Runbooks & 35 Crates Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map. Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 35 strictly layered crates."
   },
   {
-    "title": "15 CLI Subcommands & 9 Incident Runbooks — CLI, Runbooks & 32 Crates",
+    "title": "16 CLI Subcommands & 9 Incident Runbooks — CLI, Runbooks & 35 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html#cli-and-runbooks",
-    "snippet": "Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 15 Subcommands of the gap Binary 9 Operational Runbook",
-    "keywords": "15 CLI Subcommands & 9 Incident Runbooks CLI, Runbooks & 32 Crates Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 15 Subcommands of the gap Binary 9 Operational Runbooks (Prometheus Alerts) Expand all Collapse all"
+    "snippet": "Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 16 Subcommands of the gap Binary 9 Operational Runbook",
+    "keywords": "16 CLI Subcommands & 9 Incident Runbooks CLI, Runbooks & 35 Crates Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 16 Subcommands of the gap Binary 9 Operational Runbooks (Prometheus Alerts) Expand all Collapse all"
   },
   {
-    "title": "32-Crate Rust Architecture Map (Layers L0-L6) — CLI, Runbooks & 32 Crates",
+    "title": "35-Crate Rust Architecture Map (Layers L0-L6) — CLI, Runbooks & 35 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html#crate-layer-map",
-    "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py ). Select a layer chip to filter modules:",
-    "keywords": "32-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 32 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py ). Select a layer chip to filter modules:"
+    "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py across 35 crates; outbound egress verified across 387 production files by tools/check_egress.py ). Select a layer ",
+    "keywords": "35-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 35 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 35 crates; outbound egress verified across 387 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
   },
   {
     "title": "20 Invariants, STE-100 & Paper",
