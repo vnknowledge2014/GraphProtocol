@@ -97,6 +97,7 @@ pub struct ServerFile {
     base_dir: PathBuf,
     openapi_documents: BTreeMap<BranchId, Vec<u8>>,
     env_overrides: Option<BTreeMap<String, String>>,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 impl fmt::Debug for ServerFile {
@@ -247,7 +248,15 @@ impl ServerFile {
             base_dir,
             openapi_documents,
             env_overrides,
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
         })
+    }
+
+    /// Returns the shared gateway [`gap_sec::vault::Redactor`] that automatically registers every
+    /// secret resolved through this [`ServerFile`] (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub const fn secret_redactor(&self) -> &Arc<gap_sec::vault::Redactor> {
+        &self.secret_redactor
     }
 
     /// Borrows the validated [`GapConfig`].
@@ -279,12 +288,15 @@ impl ServerFile {
     }
 
     /// Resolves a [`SecretRef`] into a redacted [`SecretString`] without ever echoing secret material
-    /// in errors (`INV-15`).
+    /// in errors (`SEC-040`, `SEC-041`, `ADR-034`, `INV-15`).
+    ///
+    /// Enforces Unix `0600` (`mode & 0o077 == 0`) and symlink rejection on `file://` secrets
+    /// (`SEC-040`) and registers every resolved secret into [`Self::secret_redactor`].
     ///
     /// # Errors
     ///
     /// Returns [`BranchBuildError::SecretResolution`] when the referenced variable/file is missing,
-    /// unreadable, empty, or uses an unsupported vault provider.
+    /// unreadable, empty, insecurely permissioned, a symlink, or uses an unsupported vault provider.
     pub fn resolve_secret(
         &self,
         secret_ref: &SecretRef,
@@ -311,41 +323,55 @@ impl ServerFile {
                         reason: "environment variable is empty".to_owned(),
                     });
                 }
+                self.secret_redactor
+                    .register_secret(&gap_sec::vault::SecretString::from_slice(&val));
                 Ok(SecretString::new(val))
             }
             SecretRef::File { path } => {
-                let metadata =
-                    fs::metadata(path).map_err(|err| BranchBuildError::SecretResolution {
-                        field_path: field_path.to_owned(),
-                        reference: reference.clone(),
-                        reason: err.kind().to_string(),
-                    })?;
-                if !metadata.is_file() {
-                    return Err(BranchBuildError::SecretResolution {
-                        field_path: field_path.to_owned(),
-                        reference,
-                        reason: "secret path is not a regular file".to_owned(),
-                    });
-                }
-                let raw =
-                    fs::read_to_string(path).map_err(|err| BranchBuildError::SecretResolution {
-                        field_path: field_path.to_owned(),
-                        reference: reference.clone(),
-                        reason: err.kind().to_string(),
-                    })?;
-                let trimmed = raw.trim_end_matches(['\r', '\n']);
-                if trimmed.is_empty() {
+                let secret = gap_sec::vault::read_secret_file_strict(Path::new(path)).map_err(
+                    |err| {
+                        let reason = match err {
+                            gap_sec::vault::VaultError::InsecurePermissions { mode, .. } => {
+                                format!(
+                                    "insecure permissions {mode:04o} on secret file; require 0600 or stricter (SEC-040)"
+                                )
+                            }
+                            gap_sec::vault::VaultError::InvalidKey { .. } => {
+                                "secret path is a symlink or not a regular file (SEC-040)"
+                                    .to_owned()
+                            }
+                            gap_sec::vault::VaultError::NotFound { .. } => {
+                                "entity not found".to_owned()
+                            }
+                            other => other.to_string(),
+                        };
+                        BranchBuildError::SecretResolution {
+                            field_path: field_path.to_owned(),
+                            reference: reference.clone(),
+                            reason,
+                        }
+                    },
+                )?;
+                if secret.expose_secret().is_empty() {
                     return Err(BranchBuildError::SecretResolution {
                         field_path: field_path.to_owned(),
                         reference,
                         reason: "secret file is empty".to_owned(),
                     });
                 }
-                Ok(SecretString::new(trimmed.to_owned()))
+                self.secret_redactor.register_secret(&secret);
+                Ok(SecretString::new(secret.expose_secret().to_owned()))
             }
-            SecretRef::Vault { provider, name } => crate::runtime_m8::resolve_vault_reference(
-                self, provider, name, None, field_path, &reference,
-            ),
+            SecretRef::Vault { provider, name } => {
+                let resolved = crate::runtime_m8::resolve_vault_reference(
+                    self, provider, name, None, field_path, &reference,
+                )?;
+                self.secret_redactor
+                    .register_secret(&gap_sec::vault::SecretString::from_slice(
+                        resolved.expose_secret(),
+                    ));
+                Ok(resolved)
+            }
         }
     }
 }
@@ -851,12 +877,13 @@ pub async fn wrap_connector<C: Connector>(
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            let reason = match gap_code {
+            let raw_reason = match gap_code {
                 Some(code) if !err.message().contains(code) => {
                     format!("[{code}] {}", err.message())
                 }
                 _ => err.message().to_owned(),
             };
+            let reason = gap_sec::vault::Redactor::new().redact_error_message(&raw_reason);
             BranchBuildError::Describe {
                 branch_id: branch_id.clone(),
                 reason,
@@ -1099,7 +1126,8 @@ pub async fn assemble_with_persisted_store(
         .iter()
         .map(|d| (d.uid, d))
         .collect();
-    let mut registry_builder = ConnectorRegistry::builder();
+    let mut registry_builder = ConnectorRegistry::builder()
+        .with_secret_redactor(Arc::clone(server_file.secret_redactor()));
     for (uid, client) in built_clients {
         let max_in_flight = desc_by_uid
             .get(&uid)
@@ -1174,6 +1202,7 @@ pub async fn assemble_with_persisted_store(
     transport_config.default_tenant = cfg.gateway.default_tenant.clone();
     transport_config.operation_mode = cfg.gateway.operation_mode;
 
+    let secret_redactor = Arc::clone(server_file.secret_redactor());
     let attach_m8 = |mut state: AppState| -> AppState {
         if let Some(ref ps) = m8_bundle.policy_store {
             state = state.with_policy_store(Arc::clone(ps));
@@ -1183,6 +1212,7 @@ pub async fn assemble_with_persisted_store(
         }
         state
             .with_persisted_store(Arc::clone(&persisted_store))
+            .with_secret_redactor(Arc::clone(&secret_redactor))
             .with_session_risk(Arc::clone(&m8_bundle.session_risk))
             .with_pipeline_deps(m8_bundle.pipeline_deps.clone())
             .with_receipt_config(m8_bundle.receipt_config.clone())
@@ -1237,7 +1267,8 @@ pub async fn assemble_with_persisted_store(
     };
     let agui_facade = AgUiFacade::new(Arc::new(engine.clone()))
         .with_config(agui_cfg)
-        .with_discovery(discovery.as_discovery_service());
+        .with_discovery(discovery.as_discovery_service())
+        .with_secret_redactor(Arc::clone(&secret_redactor));
 
     let app_state = Arc::new(
         attach_m8(AppState::try_new(

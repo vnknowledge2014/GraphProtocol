@@ -46,11 +46,11 @@ use crate::operation::{
     CONTENT_TYPE_APPLICATION_JSON, CONTENT_TYPE_GRAPHQL_RESPONSE_JSON, NegotiatedMedia,
     ParsedHttpGraphqlRequest, graphql_request_error_status, negotiate_accept,
     parse_get_query_params, parse_post_json_body, persisted_id_bytes, retry_after_seconds,
-    serialize_errors_envelope, serialize_exec_response_envelope,
+    serialize_errors_envelope_with_redactor, serialize_exec_response_envelope_with_redactor,
 };
 use crate::sse::{
     SseStreamHandle, build_sse_response, format_sse_next, send_next_and_complete,
-    sse_request_error_response,
+    sse_request_error_response_with_redactor,
 };
 
 /// Error produced by a pipeline stage before GraphQL execution starts.
@@ -265,7 +265,7 @@ pub struct AssembledPayload {
 }
 
 /// Builds a transport/auth HTTP error response (`Content-Type: application/json; charset=utf-8`,
-/// omitting `"data"` per `ADR-023`).
+/// omitting `"data"` per `ADR-023`, scrubbed per `SEC-041`).
 #[must_use]
 pub fn build_transport_error_response(
     status: StatusCode,
@@ -273,13 +273,26 @@ pub fn build_transport_error_response(
     error: GapError,
     request_id: &str,
 ) -> Response<Body> {
+    build_transport_error_response_with_redactor(status, allow, error, request_id, None)
+}
+
+/// Builds a transport/auth HTTP error response scrubbing error messages through `redactor`
+/// (`ADR-023`, `ADR-034`, `SEC-041`, `INV-15`).
+#[must_use]
+pub fn build_transport_error_response_with_redactor(
+    status: StatusCode,
+    allow: Option<&'static str>,
+    error: GapError,
+    request_id: &str,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> Response<Body> {
     let retry_after = matches!(
         status,
         StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
     )
     .then(|| retry_after_seconds(error.retry().after_ms));
 
-    let body_bytes = serialize_errors_envelope(vec![error], request_id);
+    let body_bytes = serialize_errors_envelope_with_redactor(vec![error], request_id, redactor);
     let mut resp = Response::new(Body::from(body_bytes));
     *resp.status_mut() = status;
 
@@ -310,7 +323,19 @@ pub fn build_graphql_request_error_response(
     errors: Vec<GapError>,
     request_id: &str,
 ) -> Response<Body> {
-    let body_bytes = serialize_errors_envelope(errors, request_id);
+    build_graphql_request_error_response_with_redactor(status, errors, request_id, None)
+}
+
+/// Builds a GraphQL request-level `400`/`422` error response scrubbing error messages through
+/// `redactor` (`ADR-023`, `ADR-034`, `SEC-041`, `INV-15`).
+#[must_use]
+pub fn build_graphql_request_error_response_with_redactor(
+    status: StatusCode,
+    errors: Vec<GapError>,
+    request_id: &str,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> Response<Body> {
+    let body_bytes = serialize_errors_envelope_with_redactor(errors, request_id, redactor);
     let mut resp = Response::new(Body::from(body_bytes));
     *resp.status_mut() = status;
     resp.headers_mut().insert(
@@ -664,7 +689,8 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                         let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
                         let exec_layer = ExecLayer::new(Arc::clone(&state.registry))
                             .with_clock(Arc::clone(&state.clock))
-                            .with_redactor(redactor);
+                            .with_redactor(redactor)
+                            .with_secret_redactor(Arc::clone(&state.secret_redactor));
                         let coerced_vars =
                             crate::m8_runtime::coerced_vars_map(&*req.validated.coerced_variables);
                         let mut branch_req = req.clone();
@@ -813,7 +839,8 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                 let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
                 let mut exec_layer = ExecLayer::new(Arc::clone(&state.registry))
                     .with_clock(Arc::clone(&state.clock))
-                    .with_redactor(redactor);
+                    .with_redactor(redactor)
+                    .with_secret_redactor(Arc::clone(&state.secret_redactor));
                 let (mut resp, peer_receipts, executed_branches) =
                     if req.request_receipt && state.receipt_config.receipts_enabled {
                         let collector = gap_ngc_sdk::peer::PeerReceiptCollector::new();
@@ -869,10 +896,11 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
         gap.partial = tracing::field::Empty,
     );
     let body_bytes = assemble_span.in_scope(|| {
-        let bytes = serialize_exec_response_envelope(
+        let bytes = serialize_exec_response_envelope_with_redactor(
             &exec_response,
             &req.request_id,
             req.include_tokens_estimate,
+            Some(state.secret_redactor.as_ref()),
         );
         assemble_span.record("gap.bytes", bytes.len() as u64);
         assemble_span.record("gap.partial", exec_response.extensions.partial);
@@ -1816,7 +1844,7 @@ where
                 let method = req.request.method();
                 match req.route {
                     RouteLabel::GraphqlStream if method != Method::POST => {
-                        return build_transport_error_response(
+                        return build_transport_error_response_with_redactor(
                             StatusCode::METHOD_NOT_ALLOWED,
                             Some("POST"),
                             GapError::new(
@@ -1824,10 +1852,11 @@ where
                                 format!("HTTP method `{method}` is not allowed; use POST"),
                             ),
                             &request_id,
+                            Some(state.secret_redactor.as_ref()),
                         );
                     }
                     _ if method != Method::GET && method != Method::POST => {
-                        return build_transport_error_response(
+                        return build_transport_error_response_with_redactor(
                             StatusCode::METHOD_NOT_ALLOWED,
                             Some("GET, POST"),
                             GapError::new(
@@ -1835,6 +1864,7 @@ where
                                 format!("HTTP method `{method}` is not allowed; use GET or POST"),
                             ),
                             &request_id,
+                            Some(state.secret_redactor.as_ref()),
                         );
                     }
                     _ => {}
@@ -1843,11 +1873,12 @@ where
                 let media = match negotiate_accept(req.request.headers(), req.route) {
                     Ok(m) => m,
                     Err(error) => {
-                        return build_transport_error_response(
+                        return build_transport_error_response_with_redactor(
                             StatusCode::NOT_ACCEPTABLE,
                             None,
                             error,
                             &request_id,
+                            Some(state.secret_redactor.as_ref()),
                         );
                     }
                 };
@@ -1882,7 +1913,7 @@ where
                                         .is_some_and(|m| m.values().all(serde_json::Value::is_null))
                             });
                         if all_validation_errors {
-                            let body = crate::operation::serialize_errors_envelope(
+                            let body = serialize_errors_envelope_with_redactor(
                                 assembled
                                     .exec_response
                                     .errors
@@ -1890,6 +1921,7 @@ where
                                     .map(|e| GapError::new(e.extensions.code, e.message))
                                     .collect(),
                                 &request_id,
+                                Some(state.secret_redactor.as_ref()),
                             );
                             let mut http_resp = Response::new(Body::from(body));
                             *http_resp.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
@@ -1919,22 +1951,34 @@ where
                         error,
                     }) => {
                         let _ = outer_drop_guard.disarm();
-                        build_transport_error_response(status, allow, error, &request_id)
+                        build_transport_error_response_with_redactor(
+                            status,
+                            allow,
+                            error,
+                            &request_id,
+                            Some(state.secret_redactor.as_ref()),
+                        )
                     }
                     Err(PipelineError::GraphqlRequest { status, errors }) => {
                         if media == NegotiatedMedia::EventStream {
-                            let http_resp = sse_request_error_response(
+                            let http_resp = sse_request_error_response_with_redactor(
                                 errors,
                                 &request_id,
                                 state.config.sse_channel_capacity,
                                 &state.metrics,
                                 cancel,
+                                Some(state.secret_redactor.as_ref()),
                             );
                             let _ = outer_drop_guard.disarm();
                             http_resp
                         } else {
                             let _ = outer_drop_guard.disarm();
-                            build_graphql_request_error_response(status, errors, &request_id)
+                            build_graphql_request_error_response_with_redactor(
+                                status,
+                                errors,
+                                &request_id,
+                                Some(state.secret_redactor.as_ref()),
+                            )
                         }
                     }
                 }

@@ -37,22 +37,61 @@ pub struct ChromaBackend<R: DnsResolver = StdDnsResolver> {
 
 impl ChromaBackend<StdDnsResolver> {
     /// Constructs a [`ChromaBackend`] using [`StdDnsResolver`] and [`EnvVault`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if tenant/database identifiers or egress policy validation fails.
     pub fn from_config(config: &VectorConfig) -> NgcResult<Self> {
         Self::with_vault(config, Arc::new(EnvVault::with_prefix("")))
     }
 
     /// Constructs a [`ChromaBackend`] with an explicit [`Vault`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if tenant/database identifiers or egress policy validation fails.
     pub fn with_vault(config: &VectorConfig, vault: Arc<dyn Vault>) -> NgcResult<Self> {
         Self::with_vault_and_resolver(config, vault, StdDnsResolver)
+    }
+
+    /// Constructs a [`ChromaBackend`] with an explicit [`Vault`] and shared [`Redactor`] (`SEC-041`, `ADR-034`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if tenant/database identifiers or egress policy validation fails.
+    pub fn with_vault_and_redactor(
+        config: &VectorConfig,
+        vault: Arc<dyn Vault>,
+        redactor: Arc<Redactor>,
+    ) -> NgcResult<Self> {
+        Self::with_vault_resolver_and_redactor(config, vault, StdDnsResolver, redactor)
     }
 }
 
 impl<R: DnsResolver> ChromaBackend<R> {
     /// Constructs a [`ChromaBackend`] with explicit [`Vault`] and [`DnsResolver`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if tenant/database identifiers or egress policy validation fails.
     pub fn with_vault_and_resolver(
         config: &VectorConfig,
         vault: Arc<dyn Vault>,
         resolver: R,
+    ) -> NgcResult<Self> {
+        Self::with_vault_resolver_and_redactor(config, vault, resolver, Arc::new(Redactor::new()))
+    }
+
+    /// Constructs a [`ChromaBackend`] with explicit [`Vault`], [`DnsResolver`], and shared [`Redactor`] (`SEC-041`, `ADR-034`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if tenant/database identifiers or egress policy validation fails.
+    pub fn with_vault_resolver_and_redactor(
+        config: &VectorConfig,
+        vault: Arc<dyn Vault>,
+        resolver: R,
+        redactor: Arc<Redactor>,
     ) -> NgcResult<Self> {
         validate_space_segment(&config.chroma_tenant, "chroma_tenant")?;
         validate_space_segment(&config.chroma_database, "chroma_database")?;
@@ -61,7 +100,6 @@ impl<R: DnsResolver> ChromaBackend<R> {
             config.allow_insecure,
             &config.egress_allow,
         )?;
-        let redactor = Arc::new(Redactor::new());
         let transport = EgressTcpTransport::with_resolver(
             policy,
             resolver,

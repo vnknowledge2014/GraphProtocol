@@ -41,7 +41,10 @@ use assembly::{
     too_large_error,
 };
 pub use assembly::{NoopResponseRedactor, ResponseRedactor};
-pub use error::{GraphqlError, GraphqlErrorExtensions, map_ngc_error, sanitize_connector_message};
+pub use error::{
+    GraphqlError, GraphqlErrorExtensions, map_ngc_error, map_ngc_error_with_redactor,
+    sanitize_connector_message, sanitize_connector_message_with_redactor,
+};
 
 /// Default maximum concurrent `Fetch` nodes per request (`RUN-015`).
 pub const DEFAULT_MAX_PARALLEL_FETCHES: usize = 8;
@@ -797,6 +800,7 @@ pub struct ExecLayer {
     registry: Arc<ConnectorRegistry>,
     clock: Arc<dyn Clock>,
     redactor: Arc<dyn ResponseRedactor>,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
     pipeline_deps: crate::pipeline::PipelineRuntimeDeps,
 }
 
@@ -805,10 +809,12 @@ impl ExecLayer {
     #[must_use]
     pub fn new(registry: Arc<ConnectorRegistry>) -> Self {
         let deps = crate::pipeline::PipelineRuntimeDeps::new(Arc::clone(&registry));
+        let secret_redactor = Arc::clone(&deps.secret_redactor);
         Self {
             registry,
             clock: Arc::new(SystemClock),
             redactor: Arc::new(NoopResponseRedactor),
+            secret_redactor,
             pipeline_deps: deps,
         }
     }
@@ -830,10 +836,20 @@ impl ExecLayer {
         self
     }
 
+    /// Injects the shared gateway [`gap_sec::vault::Redactor`] used to scrub connector errors
+    /// and pipeline receipts (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn with_secret_redactor(mut self, secret_redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.pipeline_deps.secret_redactor = Arc::clone(&secret_redactor);
+        self.secret_redactor = secret_redactor;
+        self
+    }
+
     /// Replaces the [`PipelineRuntimeDeps`](crate::pipeline::PipelineRuntimeDeps) used when
     /// executing [`PlanNode::DataflowPipeline`] nodes (`FLOW-006`..`FLOW-012`).
     #[must_use]
     pub fn with_pipeline_deps(mut self, deps: crate::pipeline::PipelineRuntimeDeps) -> Self {
+        self.secret_redactor = Arc::clone(&deps.secret_redactor);
         self.pipeline_deps = deps;
         self
     }
@@ -1315,8 +1331,12 @@ impl ExecLayer {
                     .iter()
                     .map(|(f, fd)| {
                         let root_path = vec![PathSegment::Field(f.response_key.clone())];
-                        let gql_err =
-                            map_ngc_error(&ngc_err, Some(root_path.clone()), &sensitive_secrets);
+                        let gql_err = map_ngc_error_with_redactor(
+                            &ngc_err,
+                            Some(root_path.clone()),
+                            &sensitive_secrets,
+                            Some(self.secret_redactor.as_ref()),
+                        );
                         let fail_out = pre_stream_failed_fetch_outcome(
                             gql_err,
                             fd.ty.is_non_null(),
@@ -1340,8 +1360,12 @@ impl ExecLayer {
                     .iter()
                     .map(|(f, fd)| {
                         let root_path = vec![PathSegment::Field(f.response_key.clone())];
-                        let gql_err =
-                            map_ngc_error(&ngc_err, Some(root_path.clone()), &sensitive_secrets);
+                        let gql_err = map_ngc_error_with_redactor(
+                            &ngc_err,
+                            Some(root_path.clone()),
+                            &sensitive_secrets,
+                            Some(self.secret_redactor.as_ref()),
+                        );
                         let fail_out = pre_stream_failed_fetch_outcome(
                             gql_err,
                             fd.ty.is_non_null(),
@@ -1374,6 +1398,7 @@ impl ExecLayer {
                     root_field_ty: &field_def.ty,
                     variables: &ctx.request.variables,
                     sensitive_secrets: &sensitive_secrets,
+                    secret_redactor: Some(self.secret_redactor.as_ref()),
                     redactor: &*self.redactor,
                     budget: &ctx.budget,
                 },
@@ -1556,7 +1581,12 @@ impl ExecLayer {
                 return Self::assembly_to_node_outcome(fetch, fail_out, 0);
             }
             Err(BranchQueryError::Connector(ngc_err)) => {
-                let gql_err = map_ngc_error(&ngc_err, Some(root_path.clone()), &sensitive_secrets);
+                let gql_err = map_ngc_error_with_redactor(
+                    &ngc_err,
+                    Some(root_path.clone()),
+                    &sensitive_secrets,
+                    Some(self.secret_redactor.as_ref()),
+                );
                 let fail_out = pre_stream_failed_fetch_outcome(
                     gql_err,
                     root_is_non_null,
@@ -1574,6 +1604,7 @@ impl ExecLayer {
                 root_field_ty: &field_def.ty,
                 variables: &ctx.request.variables,
                 sensitive_secrets: &sensitive_secrets,
+                secret_redactor: Some(self.secret_redactor.as_ref()),
                 redactor: &*self.redactor,
                 budget: &ctx.budget,
             },

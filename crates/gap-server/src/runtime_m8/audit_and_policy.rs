@@ -255,6 +255,7 @@ pub struct ServerAuditSequencerHook {
     pub(super) clock: Arc<dyn Clock>,
     pub(super) anchor_state: Arc<Mutex<AnchorTrackerState>>,
     pub(super) async_receipts: Arc<Mutex<AsyncReceiptStore>>,
+    pub(super) secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 pub(super) struct AnchorTrackerState {
@@ -287,7 +288,16 @@ impl ServerAuditSequencerHook {
                 chain_locks: BTreeMap::new(),
             })),
             async_receipts: Arc::new(Mutex::new(AsyncReceiptStore::default())),
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
         }
+    }
+
+    /// Attaches the shared gateway [`gap_sec::vault::Redactor`] used when signing and emitting
+    /// execution receipts (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn with_secret_redactor(mut self, secret_redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.secret_redactor = secret_redactor;
+        self
     }
 }
 
@@ -413,6 +423,7 @@ pub(super) fn finalize_async_receipt_from_record(
     sequencer: &NonBlockingAuditSequencer,
     anchor_state: &Mutex<AnchorTrackerState>,
     clock: &dyn Clock,
+    secret_redactor: &gap_sec::vault::Redactor,
     tenant: &TenantId,
     mut spec: AsyncReceiptSpec,
     rec: &gap_store::audit::AuditRecord,
@@ -465,7 +476,7 @@ pub(super) fn finalize_async_receipt_from_record(
         &spec.signing_key,
         &spec.verification_method,
         now,
-        None,
+        Some(secret_redactor),
     )?;
     let jcs = signed.to_json_string()?;
     serde_json::from_str(&jcs).map_err(|e| GapError::new(ErrorCode::Internal, e.to_string()))
@@ -526,12 +537,13 @@ impl AuditSequencerHook for ServerAuditSequencerHook {
             outcome.pending.pending_anchor_uri
         };
 
-        PendingReceipt::new(
+        PendingReceipt::new_with_redactor(
             outcome.pending.receipt_id,
             outcome.pending.request_id,
             outcome.pending.plan_hash,
             effective_anchor_uri,
             task_id,
+            &self.secret_redactor,
         )
     }
 
@@ -587,6 +599,7 @@ impl AuditSequencerHook for ServerAuditSequencerHook {
                         &self.sequencer,
                         &self.anchor_state,
                         &*self.clock,
+                        &self.secret_redactor,
                         tenant,
                         spec,
                         &rec,
@@ -620,6 +633,7 @@ impl AuditSequencerHook for ServerAuditSequencerHook {
             let sequencer = Arc::clone(&self.sequencer);
             let anchor_state = Arc::clone(&self.anchor_state);
             let clock = Arc::clone(&self.clock);
+            let secret_redactor = Arc::clone(&self.secret_redactor);
             let async_receipts = Arc::clone(&self.async_receipts);
             let tenant_owned = tenant.clone();
             rt.spawn(async move {
@@ -629,6 +643,7 @@ impl AuditSequencerHook for ServerAuditSequencerHook {
                             &sequencer,
                             &anchor_state,
                             &*clock,
+                            &secret_redactor,
                             &tenant_owned,
                             spec,
                             &rec,
@@ -774,6 +789,7 @@ impl AuditSequencerHook for ServerAuditSequencerHook {
                         &self.sequencer,
                         &self.anchor_state,
                         &*self.clock,
+                        &self.secret_redactor,
                         tenant,
                         *spec,
                         &rec,

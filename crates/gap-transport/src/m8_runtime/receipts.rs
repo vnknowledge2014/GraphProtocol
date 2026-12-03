@@ -562,7 +562,7 @@ pub(super) fn build_and_sign_receipt(
                 },
             );
         }
-        let jcs = pending.to_json_string()?;
+        let jcs = pending.to_json_string_with_redactor(state.secret_redactor.as_ref())?;
         let val = serde_json::from_str(&jcs)
             .map_err(|e| GapError::new(ErrorCode::Internal, e.to_string()))?;
         return Ok(Some(val));
@@ -650,7 +650,7 @@ pub(super) fn build_and_sign_receipt(
         signing_key,
         &state.receipt_config.verification_method,
         state.clock.now_timestamp(),
-        None,
+        Some(state.secret_redactor.as_ref()),
     )?;
     let jcs = signed.to_json_string()?;
     let val = serde_json::from_str(&jcs)

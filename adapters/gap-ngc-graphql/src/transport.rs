@@ -235,7 +235,8 @@ fn map_graphql_errors(status: StatusCode, errors: &[Value]) -> NgcErrorInfo {
         .and_then(|e| e.get("message"))
         .and_then(Value::as_str)
         .unwrap_or("upstream GraphQL error");
-    let msg = clamp_error_message(raw_msg);
+    let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(raw_msg);
+    let msg = clamp_error_message(&scrubbed);
 
     let ext_code = first
         .and_then(|e| e.get("extensions"))

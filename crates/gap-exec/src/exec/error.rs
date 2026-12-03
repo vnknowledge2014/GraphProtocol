@@ -175,195 +175,65 @@ fn strip_stack_traces_and_controls(input: &str) -> String {
     collapsed.trim().to_owned()
 }
 
-fn redact_uri_userinfo(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(scheme_pos) = rest.find("://") {
-        let prefix_end = scheme_pos + 3;
-        out.push_str(&rest[..prefix_end]);
-        let after_scheme = &rest[prefix_end..];
-        let authority_end = after_scheme
-            .find(|c: char| ['/', '?', '#', ' ', ';', ',', ')', ']', '"', '\''].contains(&c))
-            .unwrap_or(after_scheme.len());
-        let authority = &after_scheme[..authority_end];
-        if let Some(at_pos) = authority.rfind('@') {
-            out.push_str(REDACTED_MARKER);
-            out.push('@');
-            out.push_str(&authority[at_pos + 1..]);
-        } else {
-            out.push_str(authority);
-        }
-        rest = &after_scheme[authority_end..];
-    }
-    out.push_str(rest);
-    out
-}
-
-fn is_sensitive_key_name(key: &str) -> bool {
-    let lower = key
-        .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-        .to_ascii_lowercase();
-    if lower.is_empty() {
-        return false;
-    }
-    [
-        "secret",
-        "token",
-        "password",
-        "passwd",
-        "pwd",
-        "apikey",
-        "api_key",
-        "api-key",
-        "access_key",
-        "private_key",
-        "client_secret",
-        "authorization",
-        "cookie",
-        "credential",
-        "bearer",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
-}
-
-fn has_well_known_secret_prefix(token: &str) -> bool {
-    let clean = token.trim_matches(|c: char| [',', ';', ')', ']', '"', '\''].contains(&c));
-    if clean.starts_with("sk-") && clean.len() >= 12 {
-        return true;
-    }
-    for prefix in [
-        "ghp_",
-        "gho_",
-        "ghs_",
-        "ghu_",
-        "github_pat_",
-        "glpat-",
-        "xoxb-",
-        "xoxp-",
-        "xoxa-",
-        "xoxr-",
-        "xoxs-",
-        "AKIA",
-        "ASIA",
-    ] {
-        if clean.starts_with(prefix) && clean.len() >= prefix.len() + 8 {
-            return true;
-        }
-    }
-    // Compact JWT (`eyJ... . eyJ... . sig`)
-    clean.starts_with("eyJ") && clean.matches('.').count() >= 2 && clean.len() >= 20
-}
-
-fn split_trailing_punct(word: &str) -> (&str, &str) {
-    let trimmed = word.trim_end_matches([',', ';', ')', ']']);
-    (&word[..trimmed.len()], &word[trimmed.len()..])
-}
-
-fn scrub_credential_tokens(input: &str) -> String {
-    if let Some(pem_idx) = input.find("-----BEGIN ") {
-        let head = input[..pem_idx].trim_end();
-        return if head.is_empty() {
-            REDACTED_MARKER.to_owned()
-        } else {
-            format!("{head} {REDACTED_MARKER}")
-        };
-    }
-
-    let words: Vec<&str> = input.split(' ').filter(|w| !w.is_empty()).collect();
-    let mut out: Vec<String> = Vec::with_capacity(words.len());
-    let mut redact_next = false;
-
-    for word in words {
-        let (core, trail) = split_trailing_punct(word);
-        let lower_core = core.to_ascii_lowercase();
-        let is_auth_scheme = matches!(
-            lower_core.as_str(),
-            "bearer" | "basic" | "apikey" | "digest" | "token"
-        );
-
-        if redact_next {
-            if is_auth_scheme && trail.is_empty() {
-                out.push(word.to_owned());
-                // Keep `redact_next = true` so `Authorization: Bearer <token>` redacts `<token>`!
-                continue;
-            }
-            out.push(format!("{REDACTED_MARKER}{trail}"));
-            redact_next = false;
-            continue;
-        }
-
-        if is_auth_scheme {
-            out.push(word.to_owned());
-            redact_next = true;
-            continue;
-        }
-
-        if let Some(key_colon) = core.strip_suffix(':')
-            && is_sensitive_key_name(key_colon)
-        {
-            out.push(word.to_owned());
-            redact_next = true;
-            continue;
-        }
-
-        if let Some((lhs, rhs)) = core.split_once('=') {
-            if is_sensitive_key_name(lhs) {
-                out.push(format!("{lhs}={REDACTED_MARKER}{trail}"));
-                continue;
-            }
-            if has_well_known_secret_prefix(rhs) {
-                out.push(format!("{lhs}={REDACTED_MARKER}{trail}"));
-                continue;
-            }
-        }
-
-        if let Some((lhs, rhs)) = core.split_once(':')
-            && !rhs.starts_with("//")
-            && is_sensitive_key_name(lhs)
-        {
-            out.push(format!("{lhs}:{REDACTED_MARKER}{trail}"));
-            continue;
-        }
-
-        if has_well_known_secret_prefix(core) {
-            out.push(format!("{REDACTED_MARKER}{trail}"));
-            continue;
-        }
-
-        out.push(word.to_owned());
-    }
-
-    out.join(" ")
-}
-
-/// Sanitises untrusted connector error text (`NGC-061`, `GQL-072`, `INV-15`): strips control
-/// characters, ANSI escapes, and stack traces; redacts `extra_secrets` and credential patterns;
-/// and clamps to `<= 300` Unicode scalar values.
+/// Sanitises untrusted connector error text (`NGC-061`, `GQL-072`, `SEC-041`, `INV-15`):
+/// scrubs credentials via `redactor` (or a default [`gap_sec::vault::Redactor`]) plus
+/// `extra_secrets`, strips control characters, ANSI escapes, and stack traces, and clamps
+/// to `<= 300` Unicode scalar values.
 #[must_use]
-pub fn sanitize_connector_message(raw: &str, extra_secrets: &[&str]) -> String {
-    let mut text = strip_stack_traces_and_controls(raw);
+pub fn sanitize_connector_message_with_redactor(
+    raw: &str,
+    extra_secrets: &[&str],
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> String {
+    let default_redactor = gap_sec::vault::Redactor::new();
+    let active = redactor.unwrap_or(&default_redactor);
+
+    // Run `Redactor` BEFORE line collapsing so multiline PEM private-key blocks are scrubbed
+    // intact (`ADR-034`, `SEC-041`).
+    let mut text = active.redact_error_message(raw);
     for &secret in extra_secrets {
         let trimmed = secret.trim();
-        if !trimmed.is_empty() {
+        if !trimmed.is_empty() && !REDACTED_MARKER.contains(trimmed) {
             text = text.replace(trimmed, REDACTED_MARKER);
         }
     }
-    text = redact_uri_userinfo(&text);
-    text = scrub_credential_tokens(&text);
+
+    text = strip_stack_traces_and_controls(&text);
+
+    // Re-run `Redactor` + `extra_secrets` after ANSI/control stripping so tokens split by ANSI
+    // escape codes are also scrubbed (`SEC-041`, idempotent).
+    text = active.redact_error_message(&text);
+    for &secret in extra_secrets {
+        let trimmed = secret.trim();
+        if !trimmed.is_empty() && !REDACTED_MARKER.contains(trimmed) {
+            text = text.replace(trimmed, REDACTED_MARKER);
+        }
+    }
+
     if text.is_empty() {
         return "branch error".to_owned();
     }
     clamp_error_message(text)
 }
 
-/// Maps an [`NgcErrorInfo`] from a connector to a [`GraphqlError`] per `NGC-060` and `NGC-063`,
-/// dropping `details` and sanitising `message` (`INV-15`).
+/// Sanitises untrusted connector error text (`NGC-061`, `GQL-072`, `SEC-041`, `INV-15`): strips
+/// control characters, ANSI escapes, and stack traces; redacts `extra_secrets` and `ADR-034`
+/// credential patterns via [`gap_sec::vault::Redactor`]; and clamps to `<= 300` Unicode scalar
+/// values.
 #[must_use]
-pub fn map_ngc_error(
+pub fn sanitize_connector_message(raw: &str, extra_secrets: &[&str]) -> String {
+    sanitize_connector_message_with_redactor(raw, extra_secrets, None)
+}
+
+/// Maps an [`NgcErrorInfo`] from a connector to a [`GraphqlError`] per `NGC-060` and `NGC-063`,
+/// dropping `details` and sanitising `message` using an optional shared
+/// [`gap_sec::vault::Redactor`] (`SEC-041`, `INV-15`).
+#[must_use]
+pub fn map_ngc_error_with_redactor(
     ngc: &NgcErrorInfo,
     path: Option<Vec<PathSegment>>,
     extra_secrets: &[&str],
+    redactor: Option<&gap_sec::vault::Redactor>,
 ) -> GraphqlError {
     let (code, retryable) = match ngc.code {
         NgcErrorCode::Unspecified
@@ -388,7 +258,8 @@ pub fn map_ngc_error(
         None
     };
 
-    let sanitised = sanitize_connector_message(ngc.message(), extra_secrets);
+    let sanitised =
+        sanitize_connector_message_with_redactor(ngc.message(), extra_secrets, redactor);
     let mut err = GraphqlError::new(code, sanitised).with_retry(RetryInfo {
         retryable,
         after_ms,
@@ -399,12 +270,23 @@ pub fn map_ngc_error(
     err
 }
 
+/// Maps an [`NgcErrorInfo`] from a connector to a [`GraphqlError`] per `NGC-060` and `NGC-063`,
+/// dropping `details` and sanitising `message` (`INV-15`).
+#[must_use]
+pub fn map_ngc_error(
+    ngc: &NgcErrorInfo,
+    path: Option<Vec<PathSegment>>,
+    extra_secrets: &[&str],
+) -> GraphqlError {
+    map_ngc_error_with_redactor(ngc, path, extra_secrets, None)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
-    // spec: INV-15, NGC-061, NGC-063
+    // spec: INV-15, NGC-061, NGC-063, SEC-041
     #[test]
     fn sanitiser_strips_controls_backtraces_and_credentials_while_keeping_clean_text() {
         assert_eq!(
@@ -420,5 +302,32 @@ mod tests {
         assert!(!leaked.contains("eyJ"));
         assert!(!leaked.contains("ghp_"));
         assert!(!leaked.contains("AKIA"));
+
+        // JSON error body and URL query params (`F-04`, `SEC-041`).
+        let json_err = sanitize_connector_message(
+            r#"upstream failed: {"code":500,"password":"db-secret-json-val","token":"tok-json-val"}"#,
+            &[],
+        );
+        assert!(!json_err.contains("db-secret-json-val"));
+        assert!(!json_err.contains("tok-json-val"));
+
+        let query_err = sanitize_connector_message(
+            "upstream GET https://api.example.com/v1/items?a=1&api_key=query-secret-val-99&b=2 failed",
+            &[],
+        );
+        assert!(!query_err.contains("query-secret-val-99"));
+
+        // Shared gateway `Redactor` registered opaque secret (`F-03`, `F-04`).
+        let shared = gap_sec::vault::Redactor::new();
+        shared.register_secret(&gap_sec::vault::SecretString::from_slice(
+            "opaque-gw-secret-4242",
+        ));
+        let opaque_err = sanitize_connector_message_with_redactor(
+            "upstream rejected opaque-gw-secret-4242",
+            &[],
+            Some(&shared),
+        );
+        assert!(!opaque_err.contains("opaque-gw-secret-4242"));
+        assert!(opaque_err.contains(REDACTED_MARKER));
     }
 }

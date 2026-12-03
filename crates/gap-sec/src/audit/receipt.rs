@@ -533,7 +533,7 @@ pub fn eddsa_jcs_2022_signing_input(
 }
 
 impl PendingReceipt {
-    /// Creates a validated provisional [`PendingReceipt`] (`REC-007`).
+    /// Creates a validated provisional [`PendingReceipt`] using a default [`Redactor`] (`REC-007`).
     ///
     /// # Errors
     ///
@@ -544,6 +544,30 @@ impl PendingReceipt {
         plan_hash: impl Into<String>,
         pending_anchor_uri: impl Into<String>,
         task_id: Option<String>,
+    ) -> GapResult<Self> {
+        Self::new_with_redactor(
+            receipt_id,
+            request_id,
+            plan_hash,
+            pending_anchor_uri,
+            task_id,
+            &Redactor::new(),
+        )
+    }
+
+    /// Creates a validated provisional [`PendingReceipt`] scrubbing all metadata fields with
+    /// the caller's shared [`Redactor`] (`REC-007`, `SEC-041`, `ADR-034`, `INV-15`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if identifiers are empty or `plan_hash` is not 64 lowercase hex.
+    pub fn new_with_redactor(
+        receipt_id: impl Into<String>,
+        request_id: impl Into<String>,
+        plan_hash: impl Into<String>,
+        pending_anchor_uri: impl Into<String>,
+        task_id: Option<String>,
+        redactor: &Redactor,
     ) -> GapResult<Self> {
         let receipt_id = receipt_id.into();
         let request_id = request_id.into();
@@ -565,22 +589,27 @@ impl PendingReceipt {
                 "PendingReceipt planHash must be 64-char lowercase hex",
             ));
         }
-        let redactor = Redactor::new();
         Ok(Self {
             receipt_status: "PENDING".to_owned(),
-            receipt_id: scrub_receipt_text(&receipt_id, &redactor),
-            request_id: scrub_receipt_text(&request_id, &redactor),
+            receipt_id: scrub_receipt_text(&receipt_id, redactor),
+            request_id: scrub_receipt_text(&request_id, redactor),
             plan_hash,
-            pending_anchor_uri: scrub_receipt_text(&pending_anchor_uri, &redactor),
-            task_id: task_id.map(|t| scrub_receipt_text(&t, &redactor)),
+            pending_anchor_uri: scrub_receipt_text(&pending_anchor_uri, redactor),
+            task_id: task_id.map(|t| scrub_receipt_text(&t, redactor)),
         })
     }
 
     /// Serializes this [`PendingReceipt`] to a [`JsonValue`], scrubbing all string fields (`SEC-041`, `REC-007`).
     #[must_use]
     pub fn to_json_value(&self) -> JsonValue {
-        let redactor = Redactor::new();
-        let scrub = |raw: &str| scrub_receipt_text(raw, &redactor);
+        self.to_json_value_with_redactor(&Redactor::new())
+    }
+
+    /// Serializes this [`PendingReceipt`] to a [`JsonValue`], scrubbing all string fields with
+    /// `redactor` (`SEC-041`, `REC-007`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn to_json_value_with_redactor(&self, redactor: &Redactor) -> JsonValue {
+        let scrub = |raw: &str| scrub_receipt_text(raw, redactor);
         let mut map = BTreeMap::new();
         map.insert(
             "receiptStatus".to_owned(),
@@ -615,6 +644,16 @@ impl PendingReceipt {
     /// Returns [`GapError`] if JCS encoding fails.
     pub fn to_json_string(&self) -> GapResult<String> {
         to_rfc8785_jcs(&self.to_json_value())
+    }
+
+    /// Serializes this [`PendingReceipt`] to canonical RFC 8785 JCS JSON, scrubbing all string
+    /// fields with `redactor` (`SEC-041`, `REC-007`, `ADR-034`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if JCS encoding fails.
+    pub fn to_json_string_with_redactor(&self, redactor: &Redactor) -> GapResult<String> {
+        to_rfc8785_jcs(&self.to_json_value_with_redactor(redactor))
     }
 }
 

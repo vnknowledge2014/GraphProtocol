@@ -431,6 +431,7 @@ pub(super) struct RegistryForeachFetcher {
     pub(super) cardinality: JoinCardinality,
     pub(super) rhs_elem_non_null: bool,
     pub(super) redactor: Arc<dyn ResponseRedactor>,
+    pub(super) secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 impl ForeachBatchFetcher for RegistryForeachFetcher {
@@ -509,7 +510,12 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
                 .open_query(&self.branch_uid, query_req, scope)
                 .await
                 .map_err(|e| match e {
-                    BranchQueryError::Connector(info) => map_ngc_error(&info, None, &[]),
+                    BranchQueryError::Connector(info) => map_ngc_error_with_redactor(
+                        &info,
+                        None,
+                        &[],
+                        Some(self.secret_redactor.as_ref()),
+                    ),
                     BranchQueryError::Registry(ge) => ge.into(),
                 })?;
 
@@ -520,14 +526,27 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
             let collected = ForeachCollector::new(keys.len())
                 .collect_stream(stream)
                 .await
-                .map_err(|info| GapError::from(map_ngc_error(&info, None, &sensitive_secrets)))?;
+                .map_err(|info| {
+                    GapError::from(map_ngc_error_with_redactor(
+                        &info,
+                        None,
+                        &sensitive_secrets,
+                        Some(self.secret_redactor.as_ref()),
+                    ))
+                })?;
 
             if collected.is_truncated() {
                 if !collected.saw_complete
                     && collected.slots.iter().all(Result::is_err)
                     && let Some(Err(first_err)) = collected.slots.first()
                 {
-                    return Err(map_ngc_error(first_err, None, &sensitive_secrets).into());
+                    return Err(map_ngc_error_with_redactor(
+                        first_err,
+                        None,
+                        &sensitive_secrets,
+                        Some(self.secret_redactor.as_ref()),
+                    )
+                    .into());
                 }
                 let msg = if collected.saw_complete {
                     "branch response exceeded connector max_response_bytes and was truncated"
@@ -553,7 +572,12 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
             };
             for (key_tuple, slot_res) in keys.iter().zip(collected.slots) {
                 let rows = slot_res.map_err(|info| {
-                    GapError::from(map_ngc_error(&info, None, &sensitive_secrets))
+                    GapError::from(map_ngc_error_with_redactor(
+                        &info,
+                        None,
+                        &sensitive_secrets,
+                        Some(self.secret_redactor.as_ref()),
+                    ))
                 })?;
                 for row_struct in rows {
                     match project_joined_rhs_row(&proj_input, &row_struct) {
@@ -1011,6 +1035,7 @@ pub(super) fn execute_join_edge_on_rows<'a>(
             cardinality: join_node.cardinality,
             rhs_elem_non_null,
             redactor,
+            secret_redactor: Arc::clone(&state.secret_redactor),
         };
 
         match execute_foreach_join(allowed_rows, &join_cfg, &fetcher, None, &req.cancel).await {

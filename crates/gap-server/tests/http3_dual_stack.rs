@@ -392,6 +392,12 @@ async fn prod_http3_loads_explicit_pem_secrets_and_redacts_corrupt_key_errors() 
     let key_path = tmp.path().join("tls.key");
     fs::write(&cert_path, &cert_pem).expect("write cert");
     fs::write(&key_path, &key_pem).expect("write key");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&cert_path, fs::Permissions::from_mode(0o600)).expect("chmod cert");
+        fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).expect("chmod key");
+    }
 
     let cfg_path = tmp.path().join("prod.toml");
     fs::write(

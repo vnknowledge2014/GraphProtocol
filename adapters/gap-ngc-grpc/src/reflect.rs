@@ -211,11 +211,10 @@ impl TonicChannelTransport {
             .with_retry(true, 0)
         })?;
         ready_res.map_err(|err| {
-            NgcErrorInfo::new(
-                NgcErrorCode::Unavailable,
-                format!("gRPC channel not ready: {err}"),
-            )
-            .with_retry(true, 0)
+            let scrubbed = gap_sec::vault::Redactor::new()
+                .redact_error_message(&format!("gRPC channel not ready: {err}"));
+            NgcErrorInfo::new(NgcErrorCode::Unavailable, clamp_error_message(&scrubbed))
+                .with_retry(true, 0)
         })?;
         let remaining = timeout_dur
             .saturating_sub(started.elapsed())
@@ -253,7 +252,8 @@ pub fn map_tonic_status(status: &tonic::Status) -> NgcErrorInfo {
     let msg = if status.message().is_empty() {
         format!("upstream gRPC error ({:?})", status.code())
     } else {
-        clamp_error_message(status.message())
+        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(status.message());
+        clamp_error_message(&scrubbed)
     };
     NgcErrorInfo::new(code, msg).with_retry(retryable, 0)
 }
@@ -561,12 +561,14 @@ async fn load_via_server_reflection<T: GrpcTransport>(
                 }
             }
             Some(reflection_response::MessageResponse::ErrorResponse(err)) => {
+                let scrubbed =
+                    gap_sec::vault::Redactor::new().redact_error_message(&err.error_message);
                 return Err(NgcErrorInfo::new(
                     NgcErrorCode::UpstreamError,
-                    format!(
-                        "gRPC reflection list_services failed ({}): {}",
-                        err.error_code, err.error_message
-                    ),
+                    clamp_error_message(format!(
+                        "gRPC reflection list_services failed ({}): {scrubbed}",
+                        err.error_code
+                    )),
                 ));
             }
             _ => {}
@@ -648,12 +650,14 @@ fn collect_descriptor_responses(
                 }
             }
             Some(reflection_response::MessageResponse::ErrorResponse(err)) => {
+                let scrubbed =
+                    gap_sec::vault::Redactor::new().redact_error_message(&err.error_message);
                 return Err(NgcErrorInfo::new(
                     NgcErrorCode::UpstreamError,
-                    format!(
-                        "gRPC reflection descriptor lookup failed ({}): {}",
-                        err.error_code, err.error_message
-                    ),
+                    clamp_error_message(format!(
+                        "gRPC reflection descriptor lookup failed ({}): {scrubbed}",
+                        err.error_code
+                    )),
                 ));
             }
             _ => {}

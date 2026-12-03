@@ -112,18 +112,39 @@ impl Redactor {
     }
 
     /// Scrubs registered secrets and `ADR-034` pattern-matched credentials from free text (`SEC-041`).
+    ///
+    /// Built-in structural secret detectors run BEFORE exact registered-secret replacement so a
+    /// short registered secret that appears as a substring inside a structured token (e.g.
+    /// `sk-123456abcdef9876543210` with `"123456"` registered) cannot break token prefix scanning
+    /// and leave a suffix unredacted.
     #[must_use]
     pub fn redact_text(&self, input: &str) -> String {
-        let mut s = input.to_owned();
+        let mut s = scrub_builtin_patterns(input);
+        let mut replaced_exact = false;
         if let Ok(guard) = self.registered_secrets.read() {
             for sec in guard.iter() {
                 let needle = sec.expose_secret();
                 if !needle.is_empty() && s.contains(needle) {
                     s = s.replace(needle, REDACTED_TOKEN);
+                    replaced_exact = true;
                 }
             }
         }
-        scrub_builtin_patterns(&s)
+        if replaced_exact {
+            let after_patterns = scrub_builtin_patterns(&s);
+            if after_patterns != s {
+                s = after_patterns;
+                if let Ok(guard) = self.registered_secrets.read() {
+                    for sec in guard.iter() {
+                        let needle = sec.expose_secret();
+                        if !needle.is_empty() && s.contains(needle) {
+                            s = s.replace(needle, REDACTED_TOKEN);
+                        }
+                    }
+                }
+            }
+        }
+        s
     }
 
     /// Returns `true` iff `input` is not a fixed point of [`Self::redact_text`] (`SEC-041`, `ADR-034`).
@@ -189,6 +210,12 @@ impl Redactor {
                 (k.clone(), scrubbed)
             })
             .collect()
+    }
+}
+
+impl gap_core::telemetry::TextRedactor for Redactor {
+    fn redact_text(&self, input: &str) -> String {
+        self.redact_log(input)
     }
 }
 

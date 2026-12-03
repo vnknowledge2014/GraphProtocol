@@ -282,6 +282,9 @@ pub struct AppState {
     pub decision_logger: Option<Arc<dyn DecisionLogger>>,
     /// Field-level PII/policy response redactor (`RUN-061`).
     pub redactor: Arc<dyn ResponseRedactor>,
+    /// Shared gateway secret redactor for wire errors, receipts, and connector messages
+    /// (`SEC-041`, `ADR-034`, `INV-15`).
+    pub secret_redactor: Arc<gap_sec::vault::Redactor>,
     /// Shared execution dependencies for `DataflowPipeline` and `MutationPipeline`.
     pub pipeline_deps: Option<PipelineRuntimeDeps>,
     /// Receipt signing, anchoring, and sequencing configuration (`REC-001`..`REC-008`).
@@ -350,6 +353,7 @@ impl AppState {
             session_risk,
             decision_logger: None,
             redactor: Arc::new(NoopResponseRedactor),
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
             pipeline_deps: None,
             receipt_config: ReceiptRuntimeConfig::default(),
             audit_sequencer: None,
@@ -441,6 +445,13 @@ impl AppState {
     #[must_use]
     pub fn with_redactor(mut self, redactor: Arc<dyn ResponseRedactor>) -> Self {
         self.redactor = redactor;
+        self
+    }
+
+    /// Injects the shared gateway [`gap_sec::vault::Redactor`] (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn with_secret_redactor(mut self, secret_redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.secret_redactor = secret_redactor;
         self
     }
 

@@ -41,27 +41,65 @@ pub struct PgVectorBackend<R: DnsResolver = StdDnsResolver> {
 
 impl PgVectorBackend<StdDnsResolver> {
     /// Constructs a [`PgVectorBackend`] using [`StdDnsResolver`] and [`EnvVault`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if PostgreSQL DSN parsing or egress policy validation fails.
     pub fn from_config(config: &VectorConfig) -> NgcResult<Self> {
         Self::with_vault(config, Arc::new(EnvVault::with_prefix("")))
     }
 
     /// Constructs a [`PgVectorBackend`] with an explicit [`Vault`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if PostgreSQL DSN parsing or egress policy validation fails.
     pub fn with_vault(config: &VectorConfig, vault: Arc<dyn Vault>) -> NgcResult<Self> {
         Self::with_vault_and_resolver(config, vault, StdDnsResolver)
+    }
+
+    /// Constructs a [`PgVectorBackend`] with an explicit [`Vault`] and shared [`Redactor`] (`SEC-041`, `ADR-034`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if PostgreSQL DSN parsing or egress policy validation fails.
+    pub fn with_vault_and_redactor(
+        config: &VectorConfig,
+        vault: Arc<dyn Vault>,
+        redactor: Arc<Redactor>,
+    ) -> NgcResult<Self> {
+        Self::with_vault_resolver_and_redactor(config, vault, StdDnsResolver, redactor)
     }
 }
 
 impl<R: DnsResolver> PgVectorBackend<R> {
     /// Constructs a [`PgVectorBackend`] with explicit [`Vault`] and [`DnsResolver`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if PostgreSQL DSN parsing or egress policy validation fails.
     pub fn with_vault_and_resolver(
         config: &VectorConfig,
         vault: Arc<dyn Vault>,
         resolver: R,
     ) -> NgcResult<Self> {
+        Self::with_vault_resolver_and_redactor(config, vault, resolver, Arc::new(Redactor::new()))
+    }
+
+    /// Constructs a [`PgVectorBackend`] with explicit [`Vault`], [`DnsResolver`], and shared [`Redactor`] (`SEC-041`, `ADR-034`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorInfo`] if PostgreSQL DSN parsing or egress policy validation fails.
+    pub fn with_vault_resolver_and_redactor(
+        config: &VectorConfig,
+        vault: Arc<dyn Vault>,
+        resolver: R,
+        redactor: Arc<Redactor>,
+    ) -> NgcResult<Self> {
         let dsn = parse_pg_dsn(&config.endpoint)?;
         let policy =
             build_egress_policy(&dsn.egress_url, config.allow_insecure, &config.egress_allow)?;
-        let redactor = Arc::new(Redactor::new());
         let transport = EgressTcpTransport::with_resolver(
             policy,
             resolver,

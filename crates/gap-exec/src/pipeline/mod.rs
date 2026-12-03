@@ -201,6 +201,8 @@ pub struct PipelineRuntimeDeps {
     pub alert_sink: Arc<dyn SagaAlertSink>,
     /// Gateway Ed25519 signing key for `REC-009` execution receipts.
     pub receipt_signing_key: Option<Ed25519SigningKey>,
+    /// Shared gateway secret redactor for connector errors and execution receipts (`SEC-041`, `ADR-034`).
+    pub secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 impl std::fmt::Debug for PipelineRuntimeDeps {
@@ -236,6 +238,7 @@ impl PipelineRuntimeDeps {
             auto_approve_policies: None,
             alert_sink: Arc::new(NoopSagaAlertSink),
             receipt_signing_key: None,
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
         }
     }
 }

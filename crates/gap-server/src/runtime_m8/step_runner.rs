@@ -418,6 +418,7 @@ impl GatewayGapqlStepRunner {
                 .unwrap_or_else(|| PipelineRuntimeDeps::new(Arc::clone(&state.registry)));
             deps.clock = Arc::clone(&state.clock);
             deps.redactor = Arc::clone(&state.redactor);
+            deps.secret_redactor = Arc::clone(&state.secret_redactor);
             deps.policy = policy.or(deps.policy);
             deps.session_risk = Some(Arc::clone(&state.session_risk));
             if deps.decision_logger.is_none() {

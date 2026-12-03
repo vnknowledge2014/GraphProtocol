@@ -162,9 +162,38 @@ pub fn finalize_pipeline_receipt(
         now,
         approval_proof_fallback,
         None,
+        None,
     )
 }
 
+/// Aligns, re-signs, and verifies a pipeline W3C VC receipt while enforcing `SEC-041` redaction
+/// with the shared gateway [`gap_sec::vault::Redactor`] (`ADR-034`, `REC-004`, `REC-008`).
+///
+/// # Errors
+///
+/// Returns [`GapError`] if signing, verification, or audit chain commitment lookup fails.
+pub fn finalize_pipeline_receipt_with_redactor(
+    receipt_slot: &mut Option<Value>,
+    receipt_config: &crate::config::ReceiptRuntimeConfig,
+    sequencer: Option<&dyn AuditSequencerHook>,
+    tenant: &TenantId,
+    now: Timestamp,
+    approval_proof_fallback: Option<(&ApprovalProof, &str)>,
+    secret_redactor: Option<&gap_sec::vault::Redactor>,
+) -> GapResult<()> {
+    finalize_pipeline_receipt_with_extra(
+        receipt_slot,
+        receipt_config,
+        sequencer,
+        tenant,
+        now,
+        approval_proof_fallback,
+        None,
+        secret_redactor,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finalize_pipeline_receipt_with_extra(
     receipt_slot: &mut Option<Value>,
     receipt_config: &crate::config::ReceiptRuntimeConfig,
@@ -173,6 +202,7 @@ pub(super) fn finalize_pipeline_receipt_with_extra(
     now: Timestamp,
     approval_proof_fallback: Option<(&ApprovalProof, &str)>,
     extra: Option<&PipelineReceiptExtraMerge<'_>>,
+    secret_redactor: Option<&gap_sec::vault::Redactor>,
 ) -> GapResult<()> {
     let Some(receipt_val) = receipt_slot.as_ref() else {
         return Ok(());
@@ -251,7 +281,7 @@ pub(super) fn finalize_pipeline_receipt_with_extra(
             sk,
             &receipt_config.verification_method,
             now,
-            None,
+            secret_redactor,
         )?;
         let jcs = re_signed.to_json_string()?;
         let _ = verify_execution_receipt_json(&jcs, &vk, &ReceiptVerifyOptions::default())
@@ -600,6 +630,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         .unwrap_or_else(|| PipelineRuntimeDeps::new(Arc::clone(&state.registry)));
     deps.clock = Arc::clone(&state.clock);
     deps.redactor = Arc::clone(&state.redactor);
+    deps.secret_redactor = Arc::clone(&state.secret_redactor);
     deps.policy = req.policy.clone().or(deps.policy);
     deps.session_risk = Some(Arc::clone(&state.session_risk));
     if deps.decision_logger.is_none() {
@@ -612,7 +643,8 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
     let exec_layer = ExecLayer::new(Arc::clone(&state.registry))
         .with_clock(Arc::clone(&state.clock))
         .with_redactor(Arc::clone(&state.redactor))
-        .with_pipeline_deps(deps);
+        .with_pipeline_deps(deps)
+        .with_secret_redactor(Arc::clone(&state.secret_redactor));
 
     let mut pipe_plan = (**pipe).clone();
     if pipe_plan.idempotency_key.is_none() {
@@ -839,7 +871,8 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                 let redactor = build_transport_redactor(state, req);
                 let branch_exec = ExecLayer::new(Arc::clone(&state.registry))
                     .with_clock(Arc::clone(&state.clock))
-                    .with_redactor(redactor);
+                    .with_redactor(redactor)
+                    .with_secret_redactor(Arc::clone(&state.secret_redactor));
                 let mut branch_req = req.clone();
                 branch_req.validated = branch_val;
                 branch_req.cached_plan.plan = Arc::new(branch_plan);
@@ -1118,6 +1151,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         state.clock.now_timestamp(),
         None,
         has_mixed_root.then_some(&extra_merge),
+        Some(state.secret_redactor.as_ref()),
     ) {
         receipt = None;
         errors.push(GraphqlError::from(err));

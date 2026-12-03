@@ -20,6 +20,9 @@ cargo-fuzz = true
 gap-core = { path = "../crates/gap-core" }
 gap-exec = { path = "../crates/gap-exec" }
 gap-ingest = { path = "../crates/gap-ingest" }
+gap-net = { path = "../crates/gap-net" }
+gap-ngc-sdk = { path = "../crates/gap-ngc-sdk" }
+gap-ngc-vector = { path = "../adapters/gap-ngc-vector" }
 gap-proto = { path = "../crates/gap-proto" }
 gap-ql = { path = "../crates/gap-ql" }
 gap-route = { path = "../crates/gap-route" }
@@ -95,6 +98,48 @@ bench = false
 [[bin]]
 name = "fuzz_sanitize"
 path = "fuzz_targets/fuzz_sanitize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_redactor"
+path = "fuzz_targets/fuzz_redactor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_receipt_verify"
+path = "fuzz_targets/fuzz_receipt_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_egress_url"
+path = "fuzz_targets/fuzz_egress_url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_spiffe_der"
+path = "fuzz_targets/fuzz_spiffe_der.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_foreach_collector"
+path = "fuzz_targets/fuzz_foreach_collector.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_pg_dsn"
+path = "fuzz_targets/fuzz_pg_dsn.rs"
 test = false
 doc = false
 bench = false

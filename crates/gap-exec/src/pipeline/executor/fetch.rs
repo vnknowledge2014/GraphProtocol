@@ -542,10 +542,11 @@ impl PipelineExecutor {
             }
             Err(BranchQueryError::Connector(ngc_err)) => {
                 let mapped = remap_branch_timeout_if_request_deadline(
-                    map_ngc_error(
+                    map_ngc_error_with_redactor(
                         &ngc_err,
                         Some(vec![PathSegment::Field(step.step_id.clone())]),
                         &sensitive_secrets,
+                        Some(self.deps.secret_redactor.as_ref()),
                     ),
                     request_deadline_bound,
                     ctx.deadline,
@@ -596,6 +597,7 @@ impl PipelineExecutor {
                 root_field_ty: &field_def.ty,
                 variables: step_vars,
                 sensitive_secrets: &sensitive_secrets,
+                secret_redactor: Some(self.deps.secret_redactor.as_ref()),
                 redactor: &pii_redactor,
                 budget,
             },
@@ -1096,10 +1098,11 @@ impl PipelineExecutor {
                     dispatched_step_vars.extend(chunk.iter().map(|(_, mv, _)| mv.clone()));
                     actual_cost = actual_cost.saturating_add(base_weight);
                     let mapped = remap_branch_timeout_if_request_deadline(
-                        map_ngc_error(
+                        map_ngc_error_with_redactor(
                             &ngc_err,
                             Some(vec![PathSegment::Field(step.step_id.clone())]),
                             &sensitive_secrets,
+                            Some(self.deps.secret_redactor.as_ref()),
                         ),
                         request_deadline_bound,
                         ctx.deadline,
@@ -1131,13 +1134,14 @@ impl PipelineExecutor {
                     for &(global_idx, _, _) in chunk {
                         results_array[global_idx] = serde_json::Value::Null;
                         let item_err = remap_branch_timeout_if_request_deadline(
-                            map_ngc_error(
+                            map_ngc_error_with_redactor(
                                 &ngc_err,
                                 Some(vec![
                                     PathSegment::Field(step.step_id.clone()),
                                     PathSegment::Index(global_idx),
                                 ]),
                                 &sensitive_secrets,
+                                Some(self.deps.secret_redactor.as_ref()),
                             ),
                             request_deadline_bound,
                             ctx.deadline,
@@ -1159,10 +1163,11 @@ impl PipelineExecutor {
                 Ok(c) => c,
                 Err(ngc_err) => {
                     let mapped = remap_branch_timeout_if_request_deadline(
-                        map_ngc_error(
+                        map_ngc_error_with_redactor(
                             &ngc_err,
                             Some(vec![PathSegment::Field(step.step_id.clone())]),
                             &sensitive_secrets,
+                            Some(self.deps.secret_redactor.as_ref()),
                         ),
                         request_deadline_bound,
                         ctx.deadline,
@@ -1194,13 +1199,14 @@ impl PipelineExecutor {
                     for &(global_idx, _, _) in chunk {
                         results_array[global_idx] = serde_json::Value::Null;
                         let item_err = remap_branch_timeout_if_request_deadline(
-                            map_ngc_error(
+                            map_ngc_error_with_redactor(
                                 &ngc_err,
                                 Some(vec![
                                     PathSegment::Field(step.step_id.clone()),
                                     PathSegment::Index(global_idx),
                                 ]),
                                 &sensitive_secrets,
+                                Some(self.deps.secret_redactor.as_ref()),
                             ),
                             request_deadline_bound,
                             ctx.deadline,
@@ -1263,13 +1269,14 @@ impl PipelineExecutor {
                     Ok(rows) => rows,
                     Err(info) => {
                         let mapped = remap_branch_timeout_if_request_deadline(
-                            map_ngc_error(
+                            map_ngc_error_with_redactor(
                                 &info,
                                 Some(vec![
                                     PathSegment::Field(step.step_id.clone()),
                                     PathSegment::Index(global_idx),
                                 ]),
                                 &sensitive_secrets,
+                                Some(self.deps.secret_redactor.as_ref()),
                             ),
                             request_deadline_bound,
                             ctx.deadline,
@@ -1313,6 +1320,7 @@ impl PipelineExecutor {
                         root_field_ty: &field_def.ty,
                         variables: merged_vars,
                         sensitive_secrets: &sensitive_secrets,
+                        secret_redactor: Some(self.deps.secret_redactor.as_ref()),
                         redactor: &pii_redactor,
                         budget,
                     },

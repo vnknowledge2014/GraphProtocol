@@ -11,7 +11,8 @@ use gap_core::clock::ManualClock;
 use super::{
     EnvVault, ExternalKmsBackend, ExternalKmsVault, FileVault, KeychainBackend, OsKeychainVault,
     REDACTED_TOKEN, RedactingVault, Redactor, RotatingVault, SecretBytes, SecretString, Vault,
-    VaultError, contains_builtin_secret_pattern, segment_starts_or_embeds_jose_header,
+    VaultError, contains_builtin_secret_pattern, read_secret_file_strict,
+    segment_starts_or_embeds_jose_header,
 };
 
 struct MockKeychain(BTreeMap<(String, String), String>);
@@ -635,4 +636,58 @@ fn inv_15_redactor_is_idempotent_across_adr_034_patterns_and_seeded_fuzz() {
             "seeded case {case} was not idempotent:\n  in:    {s:?}\n  once:  {once:?}\n  twice: {twice:?}"
         );
     }
+}
+
+// spec: SEC-041, INV-15
+#[test]
+fn inv_15_redactor_runs_builtin_patterns_before_exact_secrets_preventing_partial_survival() {
+    let redactor = Redactor::new();
+    redactor.register_secret(&SecretString::from_slice("123456"));
+
+    let input = "sk-123456abcdef9876543210";
+    let redacted = redactor.redact_text(input);
+    assert_eq!(
+        redacted, REDACTED_TOKEN,
+        "built-in `sk-` pattern must consume the entire token before exact replacement of `123456`"
+    );
+    assert!(!redacted.contains("abcdef9876543210"));
+    assert_eq!(redactor.redact_text(&redacted), redacted);
+
+    // `TextRedactor` trait delegation matches `redact_log`.
+    let via_trait = (&redactor as &dyn gap_core::telemetry::TextRedactor).redact_text(input);
+    assert_eq!(via_trait, REDACTED_TOKEN);
+}
+
+// spec: SEC-040, TM-18
+#[cfg(unix)]
+#[test]
+fn sec_040_read_secret_file_strict_enforces_0600_and_rejects_symlinks() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let dir =
+        std::env::temp_dir().join(format!("gap-sec-strict-secret-file-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let good_path = dir.join("good.secret");
+    fs::write(&good_path, "opaque-secret-value\n").expect("write good");
+    fs::set_permissions(&good_path, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
+
+    let loaded = read_secret_file_strict(&good_path).expect("0600 file must load");
+    assert_eq!(loaded.expose_secret(), "opaque-secret-value");
+
+    let wide_path = dir.join("wide.secret");
+    fs::write(&wide_path, "too-permissive-secret\n").expect("write wide");
+    fs::set_permissions(&wide_path, fs::Permissions::from_mode(0o644)).expect("chmod 0644");
+    let wide_err = read_secret_file_strict(&wide_path).expect_err("0644 file must be rejected");
+    assert!(matches!(
+        wide_err,
+        VaultError::InsecurePermissions { mode: 0o644, .. }
+    ));
+
+    let link_path = dir.join("link.secret");
+    symlink(&good_path, &link_path).expect("create symlink");
+    let link_err = read_secret_file_strict(&link_path).expect_err("symlink must be rejected");
+    assert!(matches!(link_err, VaultError::InvalidKey { .. }));
+
+    let _ = fs::remove_dir_all(&dir);
 }

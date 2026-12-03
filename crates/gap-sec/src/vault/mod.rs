@@ -10,7 +10,7 @@ mod tests;
 pub use provider::{
     DEFAULT_SECRET_TTL_MS, EnvVault, ExternalKmsBackend, ExternalKmsVault, FileVault,
     KeychainBackend, MacOsSecurityCliBackend, OsKeychainVault, RedactingVault, RotatingVault,
-    SecretKey, Vault, VaultError,
+    SecretKey, Vault, VaultError, read_secret_file_bytes_strict, read_secret_file_strict,
 };
 pub use redactor::{
     REDACTED_TOKEN, Redactor, contains_builtin_secret_pattern, segment_starts_or_embeds_jose_header,

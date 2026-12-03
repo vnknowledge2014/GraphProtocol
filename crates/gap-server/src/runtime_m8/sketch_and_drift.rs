@@ -813,7 +813,7 @@ pub(super) async fn fetch_remote_describe(
         let exchanged = exchanger
             .exchange_for_peer(&service_principal, resource, &pcfg.delegated_scopes, &scope)
             .await
-            .map_err(|e| DriftError::PollTransport(e.message().to_owned()))?;
+            .map_err(|e| DriftError::PollTransport(redactor.redact_error_message(e.message())))?;
         metadata.insert(
             "authorization".to_owned(),
             format!("Bearer {}", exchanged.access_token.expose_secret()),

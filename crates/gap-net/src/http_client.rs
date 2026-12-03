@@ -832,21 +832,28 @@ fn is_framing_or_hop_by_hop_header(name: &str) -> bool {
     )
 }
 
+fn is_sensitive_redirect_header_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("auth")
+        || lower.contains("cookie")
+        || lower.contains("token")
+        || lower.contains("api-key")
+        || lower.contains("api_key")
+        || lower.contains("apikey")
+        || lower.contains("secret")
+        || lower.contains("credential")
+}
+
 fn strip_sensitive_redirect_headers(headers: &mut HeaderMap) {
     headers.remove(AUTHORIZATION);
     headers.remove(PROXY_AUTHORIZATION);
     headers.remove(COOKIE);
     let keys_to_drop: Vec<HeaderName> = headers
-        .keys()
-        .filter(|name| {
-            let lower = name.as_str().to_ascii_lowercase();
-            lower.contains("auth")
-                || lower.contains("cookie")
-                || lower.contains("token")
-                || lower.contains("api-key")
-                || lower.contains("apikey")
+        .iter()
+        .filter(|(name, val)| {
+            val.is_sensitive() || is_sensitive_redirect_header_name(name.as_str())
         })
-        .cloned()
+        .map(|(name, _)| name.clone())
         .collect();
     for key in keys_to_drop {
         headers.remove(key);
@@ -861,5 +868,60 @@ fn classify_limited_body_error(
         GapNetError::BodyTooLarge { max_bytes }
     } else {
         GapNetError::Protocol(err.to_string())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    // spec: SEC-075, INV-15
+    #[test]
+    fn strip_sensitive_redirect_headers_drops_sensitive_values_and_credential_names() {
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, HeaderValue::from_static("Bearer top-secret"));
+        headers.insert(
+            PROXY_AUTHORIZATION,
+            HeaderValue::from_static("Basic dXNlcjpwYXNz"),
+        );
+        headers.insert(COOKIE, HeaderValue::from_static("sid=12345"));
+        headers.insert("x-api-key", HeaderValue::from_static("k1"));
+        headers.insert("x-api_key", HeaderValue::from_static("k2"));
+        headers.insert("x-apikey", HeaderValue::from_static("k3"));
+        headers.insert("x-access-token", HeaderValue::from_static("t1"));
+        headers.insert("x-client-secret", HeaderValue::from_static("s1"));
+        headers.insert("x-credential-id", HeaderValue::from_static("c1"));
+        headers.insert("x-auth-provider", HeaderValue::from_static("p1"));
+
+        let mut custom_sensitive = HeaderValue::from_static("opaque-value-marked-sensitive");
+        custom_sensitive.set_sensitive(true);
+        headers.insert("x-opaque-custom-header", custom_sensitive);
+
+        headers.insert("accept", HeaderValue::from_static("application/json"));
+        headers.insert("x-request-id", HeaderValue::from_static("req-42"));
+
+        strip_sensitive_redirect_headers(&mut headers);
+
+        for dropped in [
+            "authorization",
+            "proxy-authorization",
+            "cookie",
+            "x-api-key",
+            "x-api_key",
+            "x-apikey",
+            "x-access-token",
+            "x-client-secret",
+            "x-credential-id",
+            "x-auth-provider",
+            "x-opaque-custom-header",
+        ] {
+            assert!(
+                !headers.contains_key(dropped),
+                "sensitive redirect header `{dropped}` must be stripped on cross-origin redirect"
+            );
+        }
+        assert_eq!(headers.get("accept").unwrap(), "application/json");
+        assert_eq!(headers.get("x-request-id").unwrap(), "req-42");
     }
 }

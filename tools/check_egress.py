@@ -26,18 +26,39 @@ ALLOWLIST_PREFIXES = (
     "crates/gap-testkit/",
 )
 
+# Socket-free in-memory `tokio::io::duplex` harness (`NGC-001`, zero OS sockets).
+ALLOWLIST_EXACT = frozenset(
+    {
+        "crates/gap-ngc-sdk/src/testing.rs",
+    }
+)
+
 SKIP_DIR_COMPONENTS = frozenset({"tests", "benches", "examples"})
 
 # Ordered so more specific patterns (e.g. `TcpStream::connect_timeout`) match before shorter prefixes.
 FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("TcpStream::connect_timeout", re.compile(r"\bTcpStream::connect_timeout\b")),
     ("TcpStream::connect", re.compile(r"\bTcpStream::connect\b(?!_timeout)")),
+    ("TcpSocket::new_v4", re.compile(r"\bTcpSocket::new_v4\b")),
+    ("TcpSocket::new_v6", re.compile(r"\bTcpSocket::new_v6\b")),
+    ("UdpSocket::connect", re.compile(r"\bUdpSocket::connect\b")),
     ("to_socket_addrs", re.compile(r"\bto_socket_addrs\b")),
     ("lookup_host", re.compile(r"\blookup_host\b")),
     ("reqwest::Client::builder", re.compile(r"\breqwest::Client::builder\b")),
     ("reqwest::Client::new", re.compile(r"\breqwest::Client::new\b")),
+    ("reqwest::Client::default", re.compile(r"\breqwest::Client::default\b")),
+    ("reqwest::get", re.compile(r"\breqwest::get\b")),
+    ("Channel::from_shared", re.compile(r"\bChannel::from_shared\b")),
+    ("Channel::from_static", re.compile(r"\bChannel::from_static\b")),
     ("Endpoint::from_shared", re.compile(r"\bEndpoint::from_shared\b")),
+    ("Endpoint::from_static", re.compile(r"\bEndpoint::from_static\b")),
+    ("Endpoint::new", re.compile(r"(?<!quinn::)\bEndpoint::new\b")),
     (".connect_lazy(", re.compile(r"\.connect_lazy\s*\(")),
+    ("hyper::client::conn", re.compile(r"\bhyper::client::conn\b")),
+    (
+        "hyper_util::client::legacy::Client",
+        re.compile(r"\bhyper_util::client::legacy::Client\b"),
+    ),
 )
 
 CFG_TEST_ATTR_RE = re.compile(r"cfg\s*\((.*)\)", re.DOTALL)
@@ -58,6 +79,8 @@ class Violation:
 
 def is_allowlisted(rel_posix: str) -> bool:
     """Returns True if `rel_posix` is exempted from the production egress scan."""
+    if rel_posix in ALLOWLIST_EXACT:
+        return True
     for prefix in ALLOWLIST_PREFIXES:
         if rel_posix.startswith(prefix):
             return True

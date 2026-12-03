@@ -922,6 +922,7 @@ dependencies = [
  "bytes",
  "gap-core",
  "gap-ql",
+ "gap-sec",
  "gap-testkit",
  "gap-transport",
  "http",

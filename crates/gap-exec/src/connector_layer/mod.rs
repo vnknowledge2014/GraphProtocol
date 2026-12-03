@@ -542,6 +542,7 @@ pub struct ConnectorRegistryBuilder {
     clock: Arc<dyn Clock>,
     rng_seed: Option<u64>,
     resilience: ResilienceConfig,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 impl Default for ConnectorRegistryBuilder {
@@ -551,6 +552,7 @@ impl Default for ConnectorRegistryBuilder {
             clock: Arc::new(SystemClock),
             rng_seed: None,
             resilience: ResilienceConfig::default(),
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
         }
     }
 }
@@ -585,13 +587,23 @@ impl ConnectorRegistryBuilder {
         self
     }
 
-    fn sanitize_label(uid: &BranchUid, label: Option<&str>) -> Arc<str> {
-        if let Some(l) = label
-            && !l.is_empty()
-            && l.len() <= 64
-            && !l.chars().any(char::is_control)
-        {
-            return Arc::from(l);
+    /// Injects a shared gateway [`gap_sec::vault::Redactor`] used to scrub branch metric labels
+    /// (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn with_secret_redactor(mut self, redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.secret_redactor = redactor;
+        self
+    }
+
+    fn sanitize_label(&self, uid: &BranchUid, label: Option<&str>) -> Arc<str> {
+        if let Some(l) = label {
+            let scrubbed = self.secret_redactor.redact_text(l);
+            if !scrubbed.is_empty()
+                && scrubbed.len() <= 64
+                && !scrubbed.chars().any(char::is_control)
+            {
+                return Arc::from(scrubbed.as_str());
+            }
         }
         let raw = uid.to_string();
         let s: String = raw
@@ -621,7 +633,7 @@ impl ConnectorRegistryBuilder {
         max_in_flight: u32,
         metadata: BTreeMap<String, String>,
     ) -> Self {
-        let label = Self::sanitize_label(&uid, None);
+        let label = self.sanitize_label(&uid, None);
         let params = gap_balance::slot::SlotParams {
             max_in_flight,
             default_timeout_ms: 5_000,
@@ -649,7 +661,7 @@ impl ConnectorRegistryBuilder {
         max_in_flight: u32,
         specs: Vec<ReplicaSpec>,
     ) -> Self {
-        let label_arc = Self::sanitize_label(&uid, Some(label));
+        let label_arc = self.sanitize_label(&uid, Some(label));
         let replicas: Vec<Replica> = specs
             .into_iter()
             .enumerate()

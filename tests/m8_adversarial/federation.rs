@@ -525,6 +525,13 @@ async fn m8_adv_federation_dual_cedar_mtls_and_forged_approval_replay() {
     fs::write(&ca_path, &cert_pem).unwrap();
     fs::write(&cert_path, &cert_pem).unwrap();
     fs::write(&key_path, &key_pem).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for secret_path in [&ca_path, &cert_path, &key_path] {
+            fs::set_permissions(secret_path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
 
     let toml_text = format!(
         r#"

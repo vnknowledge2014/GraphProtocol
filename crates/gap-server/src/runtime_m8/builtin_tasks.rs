@@ -688,14 +688,17 @@ impl ServerBuiltinDispatcher {
                         task.task_id,
                         &pipe_res.step_runtime_records,
                     );
-                    if let Err(err) = gap_transport::m8_runtime::finalize_pipeline_receipt(
-                        &mut pipe_res.receipt,
-                        &self.receipt_config,
-                        self.audit_sequencer.as_deref(),
-                        &principal.tenant,
-                        self.clock.now_timestamp(),
-                        Some((&proof, &decided_at_str)),
-                    ) {
+                    if let Err(err) =
+                        gap_transport::m8_runtime::finalize_pipeline_receipt_with_redactor(
+                            &mut pipe_res.receipt,
+                            &self.receipt_config,
+                            self.audit_sequencer.as_deref(),
+                            &principal.tenant,
+                            self.clock.now_timestamp(),
+                            Some((&proof, &decided_at_str)),
+                            Some(self.pipeline_deps.secret_redactor.as_ref()),
+                        )
+                    {
                         pipe_res.receipt = None;
                         pipe_res.errors.push(GraphqlError::from(err));
                     }

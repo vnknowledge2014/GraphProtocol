@@ -1,7 +1,11 @@
 //! Structured `tracing` subscriber setup and optional OpenTelemetry (`otel` feature) layer
-//! (`spec/08-operations.md` §§2–4, `OPS-010`, `OPS-011`, `OPS-020`, `RUN-090`, `INV-15`).
+//! (`spec/08-operations.md` §§2–4, `OPS-010`, `OPS-011`, `OPS-020`, `RUN-090`, `SEC-041`, `INV-15`).
 
-use tracing::Subscriber;
+use std::fmt;
+use std::io::{self, Write};
+use std::sync::Arc;
+
+use tracing::{Metadata, Subscriber};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
@@ -9,6 +13,384 @@ use tracing_subscriber::layer::SubscriberExt;
 use crate::config::TelemetryConfig;
 use crate::error::{ErrorCode, GapError, GapResult};
 use crate::ids::TenantId;
+use crate::secret::REDACTED_MARKER;
+
+/// Sensitive telemetry field/attribute key names whose values are unconditionally masked
+/// (`SEC-041`, `ADR-034`, `INV-15`).
+const SENSITIVE_TELEMETRY_KEYS: &[&str] = &[
+    "proxy-authorization",
+    "authorization",
+    "set-cookie",
+    "cookie",
+    "x-api-key",
+    "api_key",
+    "api-key",
+    "apikey",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "bearer_token",
+    "client_secret",
+    "private_key",
+    "secret_key",
+    "password",
+    "passwd",
+    "secret",
+    "token",
+];
+
+fn is_sensitive_telemetry_key(key: &str) -> bool {
+    let lower = key.trim().to_ascii_lowercase();
+    SENSITIVE_TELEMETRY_KEYS
+        .iter()
+        .any(|&cand| lower == cand || lower.ends_with(cand))
+}
+
+/// L0 abstraction for scrubbing secrets from text emitted to telemetry sinks (`SEC-041`, `INV-15`).
+///
+/// Higher layers (such as `gap_sec::vault::Redactor`) implement this trait so `gap-core` can
+/// enforce redaction on `tracing` writers and OpenTelemetry span processors without inverting
+/// crate layering.
+pub trait TextRedactor: Send + Sync {
+    /// Returns a copy of `input` with all secret material scrubbed.
+    fn redact_text(&self, input: &str) -> String;
+}
+
+/// Pass-through [`TextRedactor`] performing no text mutation (used for backward-compatible callers).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopTextRedactor;
+
+impl TextRedactor for NoopTextRedactor {
+    fn redact_text(&self, input: &str) -> String {
+        input.to_owned()
+    }
+}
+
+fn redact_json_value(value: &mut serde_json::Value, redactor: &dyn TextRedactor) {
+    match value {
+        serde_json::Value::String(s) => {
+            let scrubbed = redactor.redact_text(s);
+            if scrubbed != *s {
+                *s = scrubbed;
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_value(item, redactor);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            let entries: Vec<(String, serde_json::Value)> =
+                std::mem::take(map).into_iter().collect();
+            for (k, mut v) in entries {
+                let scrubbed_key = redactor.redact_text(&k);
+                if is_sensitive_telemetry_key(&k) {
+                    match &mut v {
+                        serde_json::Value::Null => {}
+                        serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+                            redact_json_value(&mut v, redactor);
+                        }
+                        serde_json::Value::Bool(_)
+                        | serde_json::Value::Number(_)
+                        | serde_json::Value::String(_) => {
+                            v = serde_json::Value::String(REDACTED_MARKER.to_owned());
+                        }
+                    }
+                } else {
+                    redact_json_value(&mut v, redactor);
+                }
+                map.insert(scrubbed_key, v);
+            }
+        }
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
+    }
+}
+
+fn redact_log_segment(segment: &str, redactor: &dyn TextRedactor) -> String {
+    let trimmed_newline = segment.strip_suffix('\n');
+    let has_newline = trimmed_newline.is_some();
+    let body = trimmed_newline.unwrap_or(segment);
+    let trimmed_cr = body.strip_suffix('\r');
+    let has_cr = trimmed_cr.is_some();
+    let core = trimmed_cr.unwrap_or(body);
+
+    let scrubbed_core = if core.starts_with('{') && core.ends_with('}') {
+        match serde_json::from_str::<serde_json::Value>(core) {
+            Ok(mut val) => {
+                redact_json_value(&mut val, redactor);
+                serde_json::to_string(&val).unwrap_or_else(|_| redactor.redact_text(core))
+            }
+            Err(_) => {
+                // Handle multi-line NDJSON streams while preserving full-event scrubbing for
+                // compact multi-line payloads (such as multi-line PEM private keys).
+                let lines: Vec<&str> = core.split('\n').collect();
+                if lines.len() > 1
+                    && lines.iter().all(|line| {
+                        let l = line.trim_end_matches('\r');
+                        l.is_empty()
+                            || (l.starts_with('{')
+                                && l.ends_with('}')
+                                && serde_json::from_str::<serde_json::Value>(l).is_ok())
+                    })
+                {
+                    lines
+                        .into_iter()
+                        .map(|line| {
+                            let l = line.trim_end_matches('\r');
+                            if l.is_empty() {
+                                String::new()
+                            } else if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(l)
+                            {
+                                redact_json_value(&mut val, redactor);
+                                serde_json::to_string(&val)
+                                    .unwrap_or_else(|_| redactor.redact_text(l))
+                            } else {
+                                redactor.redact_text(l)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    redactor.redact_text(core)
+                }
+            }
+        }
+    } else {
+        redactor.redact_text(core)
+    };
+
+    let mut out = scrubbed_core;
+    if has_cr {
+        out.push('\r');
+    }
+    if has_newline {
+        out.push('\n');
+    }
+    out
+}
+
+/// [`MakeWriter`] wrapper that buffers each formatted log event/line and scrubs it through
+/// [`TextRedactor`] before forwarding to `W`, preserving JSON and compact log framing
+/// (`SEC-041`, `ADR-034`, `INV-15`).
+#[derive(Clone)]
+pub struct RedactingMakeWriter<W> {
+    inner: W,
+    redactor: Arc<dyn TextRedactor>,
+}
+
+impl<W> RedactingMakeWriter<W> {
+    /// Wraps `inner` so every written log line is scrubbed through `redactor`.
+    #[must_use]
+    pub fn new(inner: W, redactor: Arc<dyn TextRedactor>) -> Self {
+        Self { inner, redactor }
+    }
+
+    /// Borrows the underlying writer factory.
+    #[must_use]
+    pub const fn inner(&self) -> &W {
+        &self.inner
+    }
+}
+
+impl<W: fmt::Debug> fmt::Debug for RedactingMakeWriter<W> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedactingMakeWriter")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Per-event [`io::Write`] guard returned by [`RedactingMakeWriter`] (`SEC-041`, `INV-15`).
+pub struct RedactingWriter<W: Write> {
+    inner: W,
+    redactor: Arc<dyn TextRedactor>,
+    buf: Vec<u8>,
+}
+
+impl<W: Write> RedactingWriter<W> {
+    fn flush_buffer(&mut self) -> io::Result<()> {
+        if !self.buf.is_empty() {
+            let event_bytes = std::mem::take(&mut self.buf);
+            let text = String::from_utf8_lossy(&event_bytes);
+            let scrubbed = redact_log_segment(&text, self.redactor.as_ref());
+            self.inner.write_all(scrubbed.as_bytes())?;
+        }
+        Ok(())
+    }
+}
+
+impl<W: Write> Write for RedactingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        // Buffer the entire formatted event until `flush()` or `Drop` so multi-line secrets
+        // (such as PEM private key blocks in compact logs) are scrubbed atomically (`SEC-041`).
+        self.buf.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.flush_buffer()?;
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Drop for RedactingWriter<W> {
+    fn drop(&mut self) {
+        let _ = self.flush_buffer();
+    }
+}
+
+impl<'a, W> MakeWriter<'a> for RedactingMakeWriter<W>
+where
+    W: MakeWriter<'a>,
+{
+    type Writer = RedactingWriter<W::Writer>;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        RedactingWriter {
+            inner: self.inner.make_writer(),
+            redactor: Arc::clone(&self.redactor),
+            buf: Vec::new(),
+        }
+    }
+
+    fn make_writer_for(&'a self, meta: &Metadata<'_>) -> Self::Writer {
+        RedactingWriter {
+            inner: self.inner.make_writer_for(meta),
+            redactor: Arc::clone(&self.redactor),
+            buf: Vec::new(),
+        }
+    }
+}
+
+/// OpenTelemetry [`opentelemetry_sdk::trace::SpanProcessor`] wrapper that scrubs span names,
+/// attributes (masking sensitive keys and redacting string values), event names/attributes,
+/// link attributes, and error status descriptions through [`TextRedactor`] before export
+/// (`SEC-041`, `ADR-034`, `INV-15`).
+#[cfg(feature = "otel")]
+pub struct RedactingSpanProcessor<P> {
+    inner: P,
+    redactor: Arc<dyn TextRedactor>,
+}
+
+#[cfg(feature = "otel")]
+impl<P> RedactingSpanProcessor<P> {
+    /// Wraps `inner` so every ended span is scrubbed through `redactor` prior to export.
+    #[must_use]
+    pub fn new(inner: P, redactor: Arc<dyn TextRedactor>) -> Self {
+        Self { inner, redactor }
+    }
+}
+
+#[cfg(feature = "otel")]
+impl<P: fmt::Debug> fmt::Debug for RedactingSpanProcessor<P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedactingSpanProcessor")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "otel")]
+fn redact_otel_key_value(kv: &mut opentelemetry::KeyValue, redactor: &dyn TextRedactor) {
+    use opentelemetry::{Array, Value};
+
+    if is_sensitive_telemetry_key(kv.key.as_str()) {
+        match &mut kv.value {
+            Value::Array(Array::String(items)) => {
+                for item in items {
+                    *item = REDACTED_MARKER.into();
+                }
+            }
+            Value::Bool(_) | Value::I64(_) | Value::F64(_) | Value::String(_) | Value::Array(_) => {
+                kv.value = Value::String(REDACTED_MARKER.into());
+            }
+            _ => {
+                kv.value = Value::String(REDACTED_MARKER.into());
+            }
+        }
+        return;
+    }
+
+    match &mut kv.value {
+        Value::String(sv) => {
+            let scrubbed = redactor.redact_text(sv.as_ref());
+            if scrubbed != sv.as_ref() {
+                *sv = scrubbed.into();
+            }
+        }
+        Value::Array(Array::String(items)) => {
+            for item in items {
+                let scrubbed = redactor.redact_text(item.as_ref());
+                if scrubbed != item.as_ref() {
+                    *item = scrubbed.into();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(feature = "otel")]
+impl<P: opentelemetry_sdk::trace::SpanProcessor> opentelemetry_sdk::trace::SpanProcessor
+    for RedactingSpanProcessor<P>
+{
+    fn on_start(&self, span: &mut opentelemetry_sdk::trace::Span, cx: &opentelemetry::Context) {
+        self.inner.on_start(span, cx);
+    }
+
+    fn on_end(&self, mut span: opentelemetry_sdk::trace::SpanData) {
+        use std::borrow::Cow;
+
+        let scrubbed_name = self.redactor.redact_text(span.name.as_ref());
+        if scrubbed_name != span.name.as_ref() {
+            span.name = Cow::Owned(scrubbed_name);
+        }
+
+        for kv in &mut span.attributes {
+            redact_otel_key_value(kv, self.redactor.as_ref());
+        }
+
+        for event in &mut span.events.events {
+            let scrubbed_ev_name = self.redactor.redact_text(event.name.as_ref());
+            if scrubbed_ev_name != event.name.as_ref() {
+                event.name = Cow::Owned(scrubbed_ev_name);
+            }
+            for kv in &mut event.attributes {
+                redact_otel_key_value(kv, self.redactor.as_ref());
+            }
+        }
+
+        for link in &mut span.links.links {
+            for kv in &mut link.attributes {
+                redact_otel_key_value(kv, self.redactor.as_ref());
+            }
+        }
+
+        if let opentelemetry::trace::Status::Error { description } = &mut span.status {
+            let scrubbed_desc = self.redactor.redact_text(description.as_ref());
+            if scrubbed_desc != description.as_ref() {
+                *description = Cow::Owned(scrubbed_desc);
+            }
+        }
+
+        self.inner.on_end(span);
+    }
+
+    fn force_flush(&self) -> opentelemetry_sdk::error::OTelSdkResult {
+        self.inner.force_flush()
+    }
+
+    fn shutdown_with_timeout(
+        &self,
+        timeout: std::time::Duration,
+    ) -> opentelemetry_sdk::error::OTelSdkResult {
+        self.inner.shutdown_with_timeout(timeout)
+    }
+
+    fn set_resource(&mut self, resource: &opentelemetry_sdk::Resource) {
+        self.inner.set_resource(resource);
+    }
+}
 
 /// Normative root request span name (`spec/08-operations.md` §2).
 pub const SPAN_REQUEST: &str = "gap.request";
@@ -118,13 +500,14 @@ pub fn parse_env_filter(config: &TelemetryConfig) -> GapResult<EnvFilter> {
 }
 
 #[cfg(feature = "otel")]
-fn build_sdk_provider_from_otlp(
+fn build_sdk_provider_from_otlp_with_redactor(
     config: &TelemetryConfig,
     endpoint: &str,
+    redactor: Arc<dyn TextRedactor>,
 ) -> GapResult<opentelemetry_sdk::trace::SdkTracerProvider> {
     use opentelemetry_otlp::WithExportConfig as _;
     use opentelemetry_sdk::Resource;
-    use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
+    use opentelemetry_sdk::trace::{BatchSpanProcessor, Sampler, SdkTracerProvider};
 
     // Validate URI scheme upfront before tonic constructs an endpoint.
     if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
@@ -151,22 +534,19 @@ fn build_sdk_provider_from_otlp(
     let sampler = Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(
         config.head_sample_ratio,
     )));
+    let batch = BatchSpanProcessor::builder(exporter).build();
 
     Ok(SdkTracerProvider::builder()
         .with_resource(resource)
         .with_sampler(sampler)
-        .with_batch_exporter(exporter)
+        .with_span_processor(RedactingSpanProcessor::new(batch, redactor))
         .build())
 }
 
 /// Builds a boxed [`Subscriber`] writing formatted logs (`JSON` or compact) to `make_writer`.
 ///
-/// - Without `--features otel`: configures `EnvFilter` + `tracing_subscriber::fmt` (`JSON` when
-///   `config.log_json == true`, compact otherwise). If `config.otlp_endpoint` is set while `otel`
-///   is compiled out, returns [`ErrorCode::UnsupportedFeature`] so operators know OTel was not
-///   compiled in.
-/// - With `--features otel`: additionally attaches `tracing_opentelemetry::layer()` backed by an
-///   OTLP gRPC exporter (`OPS-010`) whenever `config.otlp_endpoint` is `Some(...)`.
+/// For production sinks that must scrub arbitrary registered secrets and pattern-matched
+/// credentials (`SEC-041`, `ADR-034`, `INV-15`), prefer [`build_subscriber_with_redacting_writer`].
 ///
 /// # Errors
 ///
@@ -178,7 +558,34 @@ pub fn build_subscriber_with_writer<W>(
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
+    build_subscriber_with_redacting_writer(config, make_writer, Arc::new(NoopTextRedactor))
+}
+
+/// Builds a boxed [`Subscriber`] writing formatted logs (`JSON` or compact) through
+/// [`RedactingMakeWriter`] and (under `--features otel`) `RedactingSpanProcessor`
+/// (`OPS-010`, `OPS-011`, `SEC-041`, `ADR-034`, `INV-15`).
+///
+/// - Without `--features otel`: configures `EnvFilter` + `tracing_subscriber::fmt` (`JSON` when
+///   `config.log_json == true`, compact otherwise) wrapped in [`RedactingMakeWriter`]. If
+///   `config.otlp_endpoint` is set while `otel` is compiled out, returns
+///   [`ErrorCode::UnsupportedFeature`] so operators know OTel was not compiled in.
+/// - With `--features otel`: additionally attaches `tracing_opentelemetry::layer()` backed by an
+///   OTLP gRPC exporter wrapped in `RedactingSpanProcessor` whenever `config.otlp_endpoint` is
+///   `Some(...)`.
+///
+/// # Errors
+///
+/// Returns [`GapError`] if filter directives, sampling ratio, or OTLP endpoint settings are invalid.
+pub fn build_subscriber_with_redacting_writer<W>(
+    config: &TelemetryConfig,
+    make_writer: W,
+    redactor: Arc<dyn TextRedactor>,
+) -> GapResult<(Box<dyn Subscriber + Send + Sync>, TelemetryGuard)>
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
     let env_filter = parse_env_filter(config)?;
+    let writer = RedactingMakeWriter::new(make_writer, Arc::clone(&redactor));
 
     #[cfg(not(feature = "otel"))]
     {
@@ -195,7 +602,7 @@ where
                     tracing_subscriber::fmt::layer()
                         .json()
                         .with_current_span(true)
-                        .with_writer(make_writer),
+                        .with_writer(writer),
                 ),
             )
         } else {
@@ -203,7 +610,7 @@ where
                 base.with(
                     tracing_subscriber::fmt::layer()
                         .compact()
-                        .with_writer(make_writer),
+                        .with_writer(writer),
                 ),
             )
         };
@@ -215,7 +622,11 @@ where
         use opentelemetry::trace::TracerProvider as _;
 
         let provider = match config.otlp_endpoint.as_deref() {
-            Some(endpoint) => Some(build_sdk_provider_from_otlp(config, endpoint)?),
+            Some(endpoint) => Some(build_sdk_provider_from_otlp_with_redactor(
+                config,
+                endpoint,
+                Arc::clone(&redactor),
+            )?),
             None => None,
         };
         let otel_layer = provider
@@ -231,7 +642,7 @@ where
                     tracing_subscriber::fmt::layer()
                         .json()
                         .with_current_span(true)
-                        .with_writer(make_writer),
+                        .with_writer(writer),
                 ),
             )
         } else {
@@ -239,7 +650,7 @@ where
                 base.with(
                     tracing_subscriber::fmt::layer()
                         .compact()
-                        .with_writer(make_writer),
+                        .with_writer(writer),
                 ),
             )
         };
@@ -249,6 +660,9 @@ where
 
 /// Builds a boxed [`Subscriber`] wired to a caller-supplied OpenTelemetry
 /// [`opentelemetry_sdk::trace::SpanExporter`] using `SimpleSpanProcessor` (`--features otel`).
+///
+/// For production sinks requiring full secret scrubbing (`SEC-041`), use
+/// [`build_subscriber_with_redacting_span_exporter`].
 ///
 /// # Errors
 ///
@@ -263,21 +677,49 @@ where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
     E: opentelemetry_sdk::trace::SpanExporter + 'static,
 {
+    build_subscriber_with_redacting_span_exporter(
+        config,
+        make_writer,
+        exporter,
+        Arc::new(NoopTextRedactor),
+    )
+}
+
+/// Builds a boxed [`Subscriber`] wired to a caller-supplied OpenTelemetry
+/// [`opentelemetry_sdk::trace::SpanExporter`] wrapped in [`RedactingSpanProcessor`] and
+/// [`RedactingMakeWriter`] (`--features otel`, `SEC-041`, `ADR-034`, `INV-15`).
+///
+/// # Errors
+///
+/// Returns [`GapError`] if `config` filter or sampling parameters are invalid.
+#[cfg(feature = "otel")]
+pub fn build_subscriber_with_redacting_span_exporter<W, E>(
+    config: &TelemetryConfig,
+    make_writer: W,
+    exporter: E,
+    redactor: Arc<dyn TextRedactor>,
+) -> GapResult<(Box<dyn Subscriber + Send + Sync>, TelemetryGuard)>
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+    E: opentelemetry_sdk::trace::SpanExporter + 'static,
+{
     use opentelemetry::trace::TracerProvider as _;
     use opentelemetry_sdk::Resource;
-    use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
+    use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider, SimpleSpanProcessor};
 
     let env_filter = parse_env_filter(config)?;
+    let writer = RedactingMakeWriter::new(make_writer, Arc::clone(&redactor));
     let resource = Resource::builder()
         .with_service_name(config.service_name.clone())
         .build();
     let sampler = Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(
         config.head_sample_ratio,
     )));
+    let processor = RedactingSpanProcessor::new(SimpleSpanProcessor::new(exporter), redactor);
     let provider = SdkTracerProvider::builder()
         .with_resource(resource)
         .with_sampler(sampler)
-        .with_simple_exporter(exporter)
+        .with_span_processor(processor)
         .build();
 
     let otel_layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("gap-core"));
@@ -290,7 +732,7 @@ where
                 tracing_subscriber::fmt::layer()
                     .json()
                     .with_current_span(true)
-                    .with_writer(make_writer),
+                    .with_writer(writer),
             ),
         )
     } else {
@@ -298,7 +740,7 @@ where
             base.with(
                 tracing_subscriber::fmt::layer()
                     .compact()
-                    .with_writer(make_writer),
+                    .with_writer(writer),
             ),
         )
     };
@@ -316,7 +758,21 @@ where
 ///
 /// Returns [`GapError`] if configuration is invalid or a global subscriber is already installed.
 pub fn init_global_telemetry(config: &TelemetryConfig) -> GapResult<TelemetryGuard> {
-    let (subscriber, guard) = build_subscriber_with_writer(config, std::io::stderr)?;
+    init_global_telemetry_with_redactor(config, Arc::new(NoopTextRedactor))
+}
+
+/// Initializes the process-wide global `tracing` subscriber writing redacted logs to `stderr`
+/// and redacted OTel spans when `--features otel` is enabled (`SEC-041`, `ADR-034`, `INV-15`).
+///
+/// # Errors
+///
+/// Returns [`GapError`] if configuration is invalid or a global subscriber is already installed.
+pub fn init_global_telemetry_with_redactor(
+    config: &TelemetryConfig,
+    redactor: Arc<dyn TextRedactor>,
+) -> GapResult<TelemetryGuard> {
+    let (subscriber, guard) =
+        build_subscriber_with_redacting_writer(config, std::io::stderr, redactor)?;
     tracing::subscriber::set_global_default(subscriber).map_err(|e| {
         GapError::new(
             ErrorCode::Internal,
@@ -415,6 +871,85 @@ mod tests {
         assert!(parse_env_filter(&bad_cfg).is_err());
     }
 
+    struct ReplaceCanaryRedactor {
+        needle: String,
+    }
+
+    impl TextRedactor for ReplaceCanaryRedactor {
+        fn redact_text(&self, input: &str) -> String {
+            input.replace(&self.needle, REDACTED_MARKER)
+        }
+    }
+
+    // spec: SEC-041, INV-15
+    #[test]
+    fn inv_15_redacting_make_writer_scrubs_json_and_compact_logs_preserving_valid_json() {
+        let canary = "opaque-secret-canary-json-9911";
+        let redactor: Arc<dyn TextRedactor> = Arc::new(ReplaceCanaryRedactor {
+            needle: canary.to_owned(),
+        });
+
+        // JSON mode preserves parseable JSON per line while scrubbing values and sensitive keys.
+        let json_buf = SharedBuffer::default();
+        let json_cfg = TelemetryConfig {
+            log_level: "info".to_owned(),
+            log_json: true,
+            ..TelemetryConfig::default()
+        };
+        let (subscriber, mut guard) = build_subscriber_with_redacting_writer(
+            &json_cfg,
+            json_buf.clone(),
+            Arc::clone(&redactor),
+        )
+        .expect("build redacting json subscriber");
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!(
+                SPAN_REQUEST,
+                authorization = "Basic dXNlcjpwYXNz",
+                note = canary
+            );
+            let _enter = span.enter();
+            tracing::info!(
+                api_key = "inline-key-value",
+                detail = format!("failed with {canary}"),
+                "log line emitted"
+            );
+        });
+        guard.shutdown().expect("shutdown");
+
+        let json_out = json_buf.snapshot_string();
+        assert!(!json_out.contains(canary));
+        assert!(!json_out.contains("dXNlcjpwYXNz"));
+        assert!(!json_out.contains("inline-key-value"));
+        let lines: Vec<&str> = json_out.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert!(!lines.is_empty());
+        for line in lines {
+            let parsed: serde_json::Value =
+                serde_json::from_str(line).expect("redacted JSON log line must remain valid JSON");
+            assert!(parsed.is_object());
+        }
+
+        // Compact mode scrubs opaque canary cleanly.
+        let compact_buf = SharedBuffer::default();
+        let compact_cfg = TelemetryConfig {
+            log_level: "info".to_owned(),
+            log_json: false,
+            ..TelemetryConfig::default()
+        };
+        let (subscriber, mut guard) =
+            build_subscriber_with_redacting_writer(&compact_cfg, compact_buf.clone(), redactor)
+                .expect("build redacting compact subscriber");
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(payload = canary, "compact event");
+        });
+        guard.shutdown().expect("shutdown");
+
+        let compact_out = compact_buf.snapshot_string();
+        assert!(compact_out.contains("compact event"));
+        assert!(compact_out.contains(REDACTED_MARKER));
+        assert!(!compact_out.contains(canary));
+    }
+
     #[cfg(not(feature = "otel"))]
     // spec: OPS-010
     #[test]
@@ -507,6 +1042,82 @@ mod tests {
                 Err(e) => e,
             };
             assert_eq!(err.code(), ErrorCode::ValidationError);
+        }
+
+        // spec: SEC-041, INV-15
+        #[test]
+        fn inv_15_redacting_span_processor_scrubs_attributes_events_and_error_status() {
+            use opentelemetry::trace::{Span as _, Status, Tracer as _, TracerProvider as _};
+            use opentelemetry_sdk::trace::{SdkTracerProvider, SimpleSpanProcessor};
+
+            let exporter = RecordingExporter::default();
+            let canary = "opaque-otel-canary-7733";
+            let redactor: Arc<dyn TextRedactor> = Arc::new(ReplaceCanaryRedactor {
+                needle: canary.to_owned(),
+            });
+
+            let processor =
+                RedactingSpanProcessor::new(SimpleSpanProcessor::new(exporter.clone()), redactor);
+            let provider = SdkTracerProvider::builder()
+                .with_span_processor(processor)
+                .build();
+            let tracer = provider.tracer("gap-core-test");
+
+            let mut span = tracer.start("gap.connector.call");
+            span.set_attribute(opentelemetry::KeyValue::new(
+                "authorization",
+                "Bearer sensitive-header-value",
+            ));
+            span.set_attribute(opentelemetry::KeyValue::new(
+                "detail",
+                format!("upstream returned {canary}"),
+            ));
+            span.add_event(
+                format!("event {canary}"),
+                vec![
+                    opentelemetry::KeyValue::new("password", "raw-pw-123"),
+                    opentelemetry::KeyValue::new("message", format!("saw {canary}")),
+                ],
+            );
+            span.set_status(Status::error(format!("failed with {canary}")));
+            span.end();
+
+            provider.force_flush().expect("flush");
+            provider.shutdown().expect("shutdown");
+
+            let recorded = exporter.spans.lock().expect("spans lock");
+            assert_eq!(recorded.len(), 1);
+            let sp = &recorded[0];
+            for kv in &sp.attributes {
+                assert!(
+                    !kv.value.as_str().contains(canary),
+                    "span attribute leaked canary: {kv:?}"
+                );
+                assert!(
+                    !kv.value.as_str().contains("sensitive-header-value"),
+                    "sensitive key attribute leaked value: {kv:?}"
+                );
+            }
+            for ev in &sp.events.events {
+                assert!(!ev.name.contains(canary), "event name leaked canary");
+                for kv in &ev.attributes {
+                    assert!(
+                        !kv.value.as_str().contains(canary),
+                        "event attr leaked canary: {kv:?}"
+                    );
+                    assert!(
+                        !kv.value.as_str().contains("raw-pw-123"),
+                        "event sensitive attr leaked value: {kv:?}"
+                    );
+                }
+            }
+            match &sp.status {
+                Status::Error { description } => {
+                    assert!(!description.contains(canary));
+                    assert!(description.contains(REDACTED_MARKER));
+                }
+                other => panic!("expected Error status, got {other:?}"),
+            }
         }
     }
 }

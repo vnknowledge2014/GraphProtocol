@@ -349,14 +349,16 @@ async fn hostile_connectors_endless_stream_and_giant_row_bounded_safely() {
             if idx >= 2_000 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            Some((
-                Ok(rows_response(vec![json!({
-                    "id": "inf",
-                    "sku": "ENDLESS-STREAM",
-                    "totalCents": 1
-                })])),
-                idx + 1,
-            ))
+            let mut resp = rows_response(vec![json!({
+                "id": "inf",
+                "sku": "ENDLESS-STREAM",
+                "totalCents": 1
+            })]);
+            if let Some(gap_proto::ngc::v1::query_response::Chunk::Rows(ref mut rows)) = resp.chunk
+            {
+                rows.last_for_index = false;
+            }
+            Some((Ok(resp), idx + 1))
         });
         Ok(Box::pin(s))
     });

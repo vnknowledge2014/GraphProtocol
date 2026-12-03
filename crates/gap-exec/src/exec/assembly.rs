@@ -12,12 +12,12 @@ use gap_core::error::{ErrorCode, NgcErrorInfo, PathSegment};
 use gap_core::snapshot::Snapshot;
 use gap_ngc_sdk::connector::BoxStream;
 use gap_ngc_sdk::error::ngc_error_from_proto;
-use gap_ngc_sdk::foreach::ForeachProtocolError;
+use gap_ngc_sdk::foreach::ForeachCollector;
 use gap_plan::{ArgValue, Fetch, SelectionDirective, SelectionField};
 use gap_proto::ngc::v1::{QueryResponse, query_response};
 use tokio_util::sync::CancellationToken;
 
-use super::error::{GraphqlError, map_ngc_error};
+use super::error::{GraphqlError, map_ngc_error_with_redactor};
 
 /// Documented `RUN-061` seam for applying AuthzLayer field/value redaction (`@pii` or Cedar policy
 /// masks) during response assembly before bytes leave the process (`spec/06-runtime.md` §6).
@@ -1146,19 +1146,22 @@ fn finish_failed_root(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_ngc_root_failure(
     ngc_err: &NgcErrorInfo,
     root_is_non_null: bool,
     sensitive_secrets: &[&str],
+    secret_redactor: Option<&gap_sec::vault::Redactor>,
     ctx: &mut AssemblyCtx<'_>,
     root_cp: usize,
     root_path: &[PathSegment],
     rows_observed: u64,
 ) -> FetchAssemblyOutcome {
-    ctx.errors.push(map_ngc_error(
+    ctx.errors.push(map_ngc_error_with_redactor(
         ngc_err,
         Some(root_path.to_vec()),
         sensitive_secrets,
+        secret_redactor,
     ));
     finish_failed_root(root_is_non_null, ctx, root_cp, root_path, rows_observed)
 }
@@ -1170,12 +1173,13 @@ pub(crate) struct FetchAssemblyInput<'a> {
     pub(crate) root_field_ty: &'a Type,
     pub(crate) variables: &'a serde_json::Map<String, serde_json::Value>,
     pub(crate) sensitive_secrets: &'a [&'a str],
+    pub(crate) secret_redactor: Option<&'a gap_sec::vault::Redactor>,
     pub(crate) redactor: &'a dyn ResponseRedactor,
     pub(crate) budget: &'a ResponseSizeBudget,
 }
 
 /// Incrementally consumes a branch `QueryResponse` stream for `fetch`, projecting rows according
-/// to `snapshot.schema` while enforcing `max_response_bytes` on the fly (`RUN-060`, `GQL-051`).
+/// to `snapshot.schema` while enforcing `max_response_bytes` on the fly (`RUN-060`, `GQL-051`, `NGC-020`).
 pub(crate) async fn consume_and_project_fetch(
     input: FetchAssemblyInput<'_>,
     mut stream: BoxStream<QueryResponse>,
@@ -1186,6 +1190,7 @@ pub(crate) async fn consume_and_project_fetch(
         root_field_ty,
         variables,
         sensitive_secrets,
+        secret_redactor,
         redactor,
         budget,
     } = input;
@@ -1218,7 +1223,7 @@ pub(crate) async fn consume_and_project_fetch(
             let mut items: Vec<serde_json::Value> = Vec::new();
             let mut path = root_path.clone();
             let mut chunks_polled: usize = 0;
-            let mut saw_complete = false;
+            let mut collector = ForeachCollector::new(1);
 
             while let Some(chunk_res) = stream.next().await {
                 chunks_polled = chunks_polled.saturating_add(1);
@@ -1233,6 +1238,7 @@ pub(crate) async fn consume_and_project_fetch(
                             &ngc_err,
                             root_is_non_null,
                             sensitive_secrets,
+                            secret_redactor,
                             &mut ctx,
                             root_cp,
                             &root_path,
@@ -1243,32 +1249,14 @@ pub(crate) async fn consume_and_project_fetch(
 
                 match resp.chunk {
                     Some(query_response::Chunk::Rows(row_chunk)) => {
-                        if saw_complete {
-                            let info = ForeachProtocolError::ChunkAfterComplete {
-                                index: row_chunk.foreach_index,
-                            }
-                            .into_ngc_error();
+                        if let Err(proto_err) = collector.observe_chunk(&row_chunk) {
+                            let info = proto_err.into_ngc_error();
                             drop(stream);
                             return record_ngc_root_failure(
                                 &info,
                                 root_is_non_null,
                                 sensitive_secrets,
-                                &mut ctx,
-                                root_cp,
-                                &root_path,
-                                rows_observed,
-                            );
-                        }
-                        if row_chunk.foreach_index != 0 {
-                            let info = ForeachProtocolError::UnknownIndex {
-                                index: row_chunk.foreach_index,
-                            }
-                            .into_ngc_error();
-                            drop(stream);
-                            return record_ngc_root_failure(
-                                &info,
-                                root_is_non_null,
-                                sensitive_secrets,
+                                secret_redactor,
                                 &mut ctx,
                                 root_cp,
                                 &root_path,
@@ -1282,6 +1270,7 @@ pub(crate) async fn consume_and_project_fetch(
                                 &info,
                                 root_is_non_null,
                                 sensitive_secrets,
+                                secret_redactor,
                                 &mut ctx,
                                 root_cp,
                                 &root_path,
@@ -1378,21 +1367,22 @@ pub(crate) async fn consume_and_project_fetch(
                         }
                     }
                     Some(query_response::Chunk::Complete(comp)) => {
-                        if saw_complete {
-                            let info = ForeachProtocolError::DuplicateComplete.into_ngc_error();
+                        let truncated = comp.truncated;
+                        if let Err(proto_err) = collector.observe_complete(comp) {
+                            let info = proto_err.into_ngc_error();
                             drop(stream);
                             return record_ngc_root_failure(
                                 &info,
                                 root_is_non_null,
                                 sensitive_secrets,
+                                secret_redactor,
                                 &mut ctx,
                                 root_cp,
                                 &root_path,
                                 rows_observed,
                             );
                         }
-                        saw_complete = true;
-                        if comp.truncated {
+                        if truncated {
                             drop(stream);
                             return FetchAssemblyOutcome::TooLarge {
                                 error: GraphqlError::new(
@@ -1409,15 +1399,32 @@ pub(crate) async fn consume_and_project_fetch(
             }
             drop(stream);
 
-            if !saw_complete {
-                return FetchAssemblyOutcome::TooLarge {
-                    error: GraphqlError::new(
-                        ErrorCode::ResponseTooLarge,
-                        "branch response stream ended without Complete frame (truncated)",
-                    )
-                    .with_path(root_path.clone()),
-                    rows_observed,
-                };
+            match collector.finish_validation() {
+                Ok((comp, saw_complete)) => {
+                    if !saw_complete || comp.truncated {
+                        return FetchAssemblyOutcome::TooLarge {
+                            error: GraphqlError::new(
+                                ErrorCode::ResponseTooLarge,
+                                "branch response stream ended without Complete frame (truncated)",
+                            )
+                            .with_path(root_path.clone()),
+                            rows_observed,
+                        };
+                    }
+                }
+                Err(proto_err) => {
+                    let info = proto_err.into_ngc_error();
+                    return record_ngc_root_failure(
+                        &info,
+                        root_is_non_null,
+                        sensitive_secrets,
+                        secret_redactor,
+                        &mut ctx,
+                        root_cp,
+                        &root_path,
+                        rows_observed,
+                    );
+                }
             }
 
             let arr_val = serde_json::Value::Array(items);
@@ -1452,7 +1459,7 @@ pub(crate) async fn consume_and_project_fetch(
             let tname = type_name.as_str();
             let mut first_projected: Option<serde_json::Value> = None;
             let mut chunks_polled: usize = 0;
-            let mut saw_complete = false;
+            let mut collector = ForeachCollector::new(1);
 
             while let Some(chunk_res) = stream.next().await {
                 chunks_polled = chunks_polled.saturating_add(1);
@@ -1467,6 +1474,7 @@ pub(crate) async fn consume_and_project_fetch(
                             &ngc_err,
                             root_is_non_null,
                             sensitive_secrets,
+                            secret_redactor,
                             &mut ctx,
                             root_cp,
                             &root_path,
@@ -1477,32 +1485,14 @@ pub(crate) async fn consume_and_project_fetch(
 
                 match resp.chunk {
                     Some(query_response::Chunk::Rows(row_chunk)) => {
-                        if saw_complete {
-                            let info = ForeachProtocolError::ChunkAfterComplete {
-                                index: row_chunk.foreach_index,
-                            }
-                            .into_ngc_error();
+                        if let Err(proto_err) = collector.observe_chunk(&row_chunk) {
+                            let info = proto_err.into_ngc_error();
                             drop(stream);
                             return record_ngc_root_failure(
                                 &info,
                                 root_is_non_null,
                                 sensitive_secrets,
-                                &mut ctx,
-                                root_cp,
-                                &root_path,
-                                rows_observed,
-                            );
-                        }
-                        if row_chunk.foreach_index != 0 {
-                            let info = ForeachProtocolError::UnknownIndex {
-                                index: row_chunk.foreach_index,
-                            }
-                            .into_ngc_error();
-                            drop(stream);
-                            return record_ngc_root_failure(
-                                &info,
-                                root_is_non_null,
-                                sensitive_secrets,
+                                secret_redactor,
                                 &mut ctx,
                                 root_cp,
                                 &root_path,
@@ -1516,6 +1506,7 @@ pub(crate) async fn consume_and_project_fetch(
                                 &info,
                                 root_is_non_null,
                                 sensitive_secrets,
+                                secret_redactor,
                                 &mut ctx,
                                 root_cp,
                                 &root_path,
@@ -1574,21 +1565,22 @@ pub(crate) async fn consume_and_project_fetch(
                         }
                     }
                     Some(query_response::Chunk::Complete(comp)) => {
-                        if saw_complete {
-                            let info = ForeachProtocolError::DuplicateComplete.into_ngc_error();
+                        let truncated = comp.truncated;
+                        if let Err(proto_err) = collector.observe_complete(comp) {
+                            let info = proto_err.into_ngc_error();
                             drop(stream);
                             return record_ngc_root_failure(
                                 &info,
                                 root_is_non_null,
                                 sensitive_secrets,
+                                secret_redactor,
                                 &mut ctx,
                                 root_cp,
                                 &root_path,
                                 rows_observed,
                             );
                         }
-                        saw_complete = true;
-                        if comp.truncated {
+                        if truncated {
                             drop(stream);
                             return FetchAssemblyOutcome::TooLarge {
                                 error: GraphqlError::new(
@@ -1605,15 +1597,32 @@ pub(crate) async fn consume_and_project_fetch(
             }
             drop(stream);
 
-            if !saw_complete {
-                return FetchAssemblyOutcome::TooLarge {
-                    error: GraphqlError::new(
-                        ErrorCode::ResponseTooLarge,
-                        "branch response stream ended without Complete frame (truncated)",
-                    )
-                    .with_path(root_path.clone()),
-                    rows_observed,
-                };
+            match collector.finish_validation() {
+                Ok((comp, saw_complete)) => {
+                    if !saw_complete || comp.truncated {
+                        return FetchAssemblyOutcome::TooLarge {
+                            error: GraphqlError::new(
+                                ErrorCode::ResponseTooLarge,
+                                "branch response stream ended without Complete frame (truncated)",
+                            )
+                            .with_path(root_path.clone()),
+                            rows_observed,
+                        };
+                    }
+                }
+                Err(proto_err) => {
+                    let info = proto_err.into_ngc_error();
+                    return record_ngc_root_failure(
+                        &info,
+                        root_is_non_null,
+                        sensitive_secrets,
+                        secret_redactor,
+                        &mut ctx,
+                        root_cp,
+                        &root_path,
+                        rows_observed,
+                    );
+                }
             }
 
             let resolved_val = if let Some(val) = first_projected {
@@ -2090,6 +2099,7 @@ mod tests {
                 root_field_ty: &list_ty,
                 variables: &vars,
                 sensitive_secrets: &[],
+                secret_redactor: None,
                 redactor: &NoopResponseRedactor,
                 budget: &budget,
             },
@@ -2121,6 +2131,7 @@ mod tests {
                 root_field_ty: &named_ty,
                 variables: &vars,
                 sensitive_secrets: &[],
+                secret_redactor: None,
                 redactor: &NoopResponseRedactor,
                 budget: &budget2,
             },
@@ -2159,6 +2170,7 @@ mod tests {
                 root_field_ty: &list_ty,
                 variables: &vars,
                 sensitive_secrets: &[],
+                secret_redactor: None,
                 redactor: &NoopResponseRedactor,
                 budget: &budget3,
             },
@@ -2205,6 +2217,7 @@ mod tests {
                 root_field_ty: &list_ty,
                 variables: &vars,
                 sensitive_secrets: &[],
+                secret_redactor: None,
                 redactor: &NoopResponseRedactor,
                 budget: &budget4,
             },
@@ -2249,6 +2262,7 @@ mod tests {
                 root_field_ty: &list_ty,
                 variables: &vars,
                 sensitive_secrets: &[],
+                secret_redactor: None,
                 redactor: &NoopResponseRedactor,
                 budget: &budget5,
             },
@@ -2260,6 +2274,143 @@ mod tests {
                 assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
             }
             other => panic!("duplicate Complete on single fetch must fail, got {other:?}"),
+        }
+
+        // 6. DoubleClose on index 0 -> BranchError (`NGC-020`, `ADR-035`, `F-09`).
+        let double_close_stream: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: Vec::new(),
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        let budget6 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let dc_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("items"),
+                root_field_ty: &list_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                secret_redactor: None,
+                redactor: &NoopResponseRedactor,
+                budget: &budget6,
+            },
+            double_close_stream,
+        )
+        .await;
+        match dc_out {
+            FetchAssemblyOutcome::PropagateTopNull { errors, .. } => {
+                assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
+                assert!(errors[0].message.contains("duplicate closing chunk"));
+            }
+            other => panic!("DoubleClose on single fetch must fail, got {other:?}"),
+        }
+
+        // 7. RowAfterClose on index 0 (Named arm) -> BranchError (`NGC-020`, `ADR-035`, `F-09`).
+        let row_after_close_stream: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: false,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        let budget7 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let rac_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("singleItem"),
+                root_field_ty: &named_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                secret_redactor: None,
+                redactor: &NoopResponseRedactor,
+                budget: &budget7,
+            },
+            row_after_close_stream,
+        )
+        .await;
+        match rac_out {
+            FetchAssemblyOutcome::Field { value, errors, .. } => {
+                assert_eq!(value, serde_json::Value::Null);
+                assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
+                assert!(errors[0].message.contains("after close"));
+            }
+            other => panic!("RowAfterClose on named fetch must fail, got {other:?}"),
+        }
+
+        // 8. MissingClose (`last_for_index: false` followed by `Complete`) -> BranchError (`NGC-020`, `F-09`).
+        let missing_close_stream: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: false,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        let budget8 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let mc_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("items"),
+                root_field_ty: &list_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                secret_redactor: None,
+                redactor: &NoopResponseRedactor,
+                budget: &budget8,
+            },
+            missing_close_stream,
+        )
+        .await;
+        match mc_out {
+            FetchAssemblyOutcome::PropagateTopNull { errors, .. } => {
+                assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
+                assert!(errors[0].message.contains("missing closing chunk"));
+            }
+            other => panic!("MissingClose on single fetch must fail, got {other:?}"),
         }
     }
 }

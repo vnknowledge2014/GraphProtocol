@@ -129,11 +129,12 @@ impl HttpSidecar {
         let path = self.parsed.request_path("/v1/systemone");
         let frame = self.post_json(&path, &body, timeout)?;
         if frame.status_code != 200 {
+            let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&frame.body);
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
                 format!(
-                    "/v1/systemone returned HTTP {}: {}",
-                    frame.status_code, frame.body
+                    "/v1/systemone returned HTTP {}: {scrubbed}",
+                    frame.status_code
                 ),
             ));
         }
@@ -172,11 +173,12 @@ impl HttpSidecar {
         let path = self.parsed.request_path("/v1/systemone/batch");
         let frame = self.post_json(&path, &body, timeout)?;
         if frame.status_code != 200 {
+            let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&frame.body);
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
                 format!(
-                    "/v1/systemone/batch returned HTTP {}: {}",
-                    frame.status_code, frame.body
+                    "/v1/systemone/batch returned HTTP {}: {scrubbed}",
+                    frame.status_code
                 ),
             ));
         }
@@ -218,7 +220,8 @@ impl HttpSidecar {
                 ),
                 other => GapError::new(
                     ErrorCode::DiscoveryDegraded,
-                    format!("sidecar HTTP request failed: {other}"),
+                    gap_sec::vault::Redactor::new()
+                        .redact_error_message(&format!("sidecar HTTP request failed: {other}")),
                 ),
             })?;
 

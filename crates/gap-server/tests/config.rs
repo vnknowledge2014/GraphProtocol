@@ -157,6 +157,11 @@ fn inv_15_no_canary_secret_appears_in_any_startup_or_secret_error() {
     // and missing/vault errors never leak canary values.
     let secret_file = tmp.path().join("upstream.token");
     fs::write(&secret_file, format!("{canary_file}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&secret_file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
     let valid_toml = tmp.path().join("valid.toml");
     fs::write(&valid_toml, "profile = \"dev\"\n").unwrap();

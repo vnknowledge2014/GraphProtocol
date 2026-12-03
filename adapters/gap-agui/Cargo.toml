@@ -11,6 +11,7 @@ apollo-compiler.workspace = true
 bytes.workspace = true
 gap-core.workspace = true
 gap-ql.workspace = true
+gap-sec.workspace = true
 http.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

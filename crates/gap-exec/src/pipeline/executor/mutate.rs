@@ -822,7 +822,11 @@ impl PipelineExecutor {
                     MutationExecutionResult::ApprovalRequired { .. }
                     | MutationExecutionResult::ApprovalDeferred,
                 ) => Some("compensation requires human approval".to_owned()),
-                Err(err) => Some(sanitize_connector_message(err.message(), &[])),
+                Err(err) => Some(sanitize_connector_message_with_redactor(
+                    err.message(),
+                    &[],
+                    Some(self.deps.secret_redactor.as_ref()),
+                )),
             };
 
             if let Some(sanitized) = comp_failure_msg {

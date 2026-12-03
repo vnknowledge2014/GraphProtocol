@@ -232,6 +232,82 @@ impl Vault for EnvVault {
     }
 }
 
+fn enforce_secret_file_permissions(key: &str, meta: &fs::Metadata) -> Result<(), VaultError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(VaultError::InsecurePermissions {
+                key: key.to_owned(),
+                mode,
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (key, meta);
+    Ok(())
+}
+
+fn read_secret_file_bytes_with_label(
+    path: &Path,
+    key_label: &str,
+) -> Result<SecretBytes, VaultError> {
+    let meta = fs::symlink_metadata(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            VaultError::NotFound {
+                key: key_label.to_owned(),
+            }
+        } else {
+            VaultError::ProviderUnavailable {
+                reason: "failed to stat secret file",
+            }
+        }
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(VaultError::InvalidKey {
+            key: key_label.to_owned(),
+        });
+    }
+    enforce_secret_file_permissions(key_label, &meta)?;
+    let bytes = fs::read(path).map_err(|_| VaultError::ProviderUnavailable {
+        reason: "failed to read secret file",
+    })?;
+    Ok(SecretBytes::new(bytes))
+}
+
+/// Reads raw secret bytes from `path` after verifying it is a regular non-symlink file with
+/// Unix permissions `mode & 0o077 == 0` (`0600` or stricter) (`SEC-040`, `TM-18`).
+///
+/// # Errors
+///
+/// Returns [`VaultError::NotFound`], [`VaultError::InvalidKey`] (symlink or non-regular file),
+/// [`VaultError::InsecurePermissions`] (Unix mode wider than `0600`), or
+/// [`VaultError::ProviderUnavailable`] (I/O failure).
+pub fn read_secret_file_bytes_strict(path: &Path) -> Result<SecretBytes, VaultError> {
+    let label = path.display().to_string();
+    read_secret_file_bytes_with_label(path, &label)
+}
+
+/// Reads a UTF-8 secret string from `path` (trimming trailing `\r`/`\n`) after verifying it is a
+/// regular non-symlink file with Unix permissions `mode & 0o077 == 0` (`0600` or stricter)
+/// (`SEC-040`, `TM-18`).
+///
+/// # Errors
+///
+/// Returns [`VaultError::NotFound`], [`VaultError::InvalidKey`] (symlink or non-regular file),
+/// [`VaultError::InsecurePermissions`] (Unix mode wider than `0600`),
+/// [`VaultError::InvalidUtf8`], or [`VaultError::ProviderUnavailable`].
+pub fn read_secret_file_strict(path: &Path) -> Result<SecretString, VaultError> {
+    let label = path.display().to_string();
+    let bytes = read_secret_file_bytes_with_label(path, &label)?;
+    let text = std::str::from_utf8(bytes.expose_secret())
+        .map_err(|_| VaultError::InvalidUtf8 { key: label })?
+        .trim_end_matches(['\r', '\n'])
+        .to_owned();
+    Ok(SecretString::new(text))
+}
+
 /// Filesystem secret directory provider strictly enforcing Unix `0600` (`mode & 0o077 == 0`) (`SEC-040`).
 #[derive(Debug, Clone)]
 pub struct FileVault {
@@ -255,23 +331,6 @@ impl FileVault {
         }
         Ok(self.root.join(raw))
     }
-
-    fn enforce_permissions(key: &str, meta: &fs::Metadata) -> Result<(), VaultError> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = meta.permissions().mode() & 0o777;
-            if mode & 0o077 != 0 {
-                return Err(VaultError::InsecurePermissions {
-                    key: key.to_owned(),
-                    mode,
-                });
-            }
-        }
-        #[cfg(not(unix))]
-        let _ = (key, meta);
-        Ok(())
-    }
 }
 
 impl Vault for FileVault {
@@ -288,27 +347,7 @@ impl Vault for FileVault {
 
     fn get_secret_bytes(&self, key: &str) -> Result<SecretBytes, VaultError> {
         let path = self.resolve_path(key)?;
-        let meta = fs::symlink_metadata(&path).map_err(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                VaultError::NotFound {
-                    key: key.to_owned(),
-                }
-            } else {
-                VaultError::ProviderUnavailable {
-                    reason: "failed to stat secret file",
-                }
-            }
-        })?;
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return Err(VaultError::InvalidKey {
-                key: key.to_owned(),
-            });
-        }
-        Self::enforce_permissions(key, &meta)?;
-        let bytes = fs::read(&path).map_err(|_| VaultError::ProviderUnavailable {
-            reason: "failed to read secret file",
-        })?;
-        Ok(SecretBytes::new(bytes))
+        read_secret_file_bytes_with_label(&path, key)
     }
 
     fn version_hint(&self, key: &str) -> Option<u64> {

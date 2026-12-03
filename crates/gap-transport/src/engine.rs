@@ -133,6 +133,7 @@ async fn run_with_attribution(
         trace_id = %ctx.trace.trace_id_hex(),
     );
 
+    let secret_redactor = Arc::clone(&state.secret_redactor);
     let exec = TransportExecService {
         state: Arc::clone(&state),
     };
@@ -163,7 +164,7 @@ async fn run_with_attribution(
             promote_non_null_vars,
         })
         .await;
-    response_from_with_attribution(result)
+    response_from_with_attribution(result, &secret_redactor)
 }
 
 /// The pipeline derives the request deadline from `extensions.gap.deadlineMs` (`RUN-030`): the facade's own
@@ -188,8 +189,21 @@ fn clamp_deadline_to_context(ctx: &RequestContext, req: &mut GraphqlRequest) {
     }
 }
 
+fn redact_engine_error(err: GapError, redactor: &gap_sec::vault::Redactor) -> GapError {
+    let scrubbed = redactor.redact_error_message(err.message());
+    if scrubbed == err.message() {
+        return err;
+    }
+    let mut out = GapError::new(err.extensions.code, scrubbed);
+    out.locations = err.locations;
+    out.path = err.path;
+    out.extensions = err.extensions;
+    out
+}
+
 fn response_from_with_attribution(
     result: Result<PipelineOutput, PipelineError>,
+    redactor: &gap_sec::vault::Redactor,
 ) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
     match result {
         Ok(PipelineOutput::Assembled(payload)) => {
@@ -212,12 +226,17 @@ fn response_from_with_attribution(
         Err(PipelineError::GraphqlRequest { errors, .. }) => (
             GraphqlResponse {
                 data: None,
-                errors,
+                errors: errors
+                    .into_iter()
+                    .map(|e| redact_engine_error(e, redactor))
+                    .collect(),
                 extensions: Map::new(),
             },
             None,
         ),
-        Err(PipelineError::Transport { error, .. }) => (error_response(error), None),
+        Err(PipelineError::Transport { error, .. }) => {
+            (error_response(redact_engine_error(error, redactor)), None)
+        }
     }
 }
 

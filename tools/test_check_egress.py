@@ -17,12 +17,26 @@ class CheckEgressTests(unittest.TestCase):
                 "TcpStream::connect_timeout",
                 "let _ = std::net::TcpStream::connect_timeout(&addr, dur);",
             ),
+            ("TcpSocket::new_v4", "let _ = tokio::net::TcpSocket::new_v4();"),
+            ("TcpSocket::new_v6", "let _ = tokio::net::TcpSocket::new_v6();"),
+            ("UdpSocket::connect", "let _ = std::net::UdpSocket::connect(&sock, addr);"),
             ("to_socket_addrs", "let _ = authority.to_socket_addrs();"),
             ("lookup_host", "let _ = tokio::net::lookup_host(host).await;"),
             ("reqwest::Client::builder", "let c = reqwest::Client::builder().build();"),
             ("reqwest::Client::new", "let c = reqwest::Client::new();"),
+            ("reqwest::Client::default", "let c = reqwest::Client::default();"),
+            ("reqwest::get", "let r = reqwest::get(url).await;"),
+            ("Channel::from_shared", "let ep = Channel::from_shared(url)?;"),
+            ("Channel::from_static", "let ep = Channel::from_static(\"https://x\");"),
             ("Endpoint::from_shared", "let ep = Endpoint::from_shared(url)?;"),
+            ("Endpoint::from_static", "let ep = Endpoint::from_static(\"https://x\");"),
+            ("Endpoint::new", "let ep = tonic::transport::Endpoint::new(url)?;"),
             (".connect_lazy(", "let ch = ep.connect_lazy();"),
+            ("hyper::client::conn", "let _ = hyper::client::conn::http1::handshake(io).await;"),
+            (
+                "hyper_util::client::legacy::Client",
+                "let _ = hyper_util::client::legacy::Client::builder(exec);",
+            ),
         ]
         for expected_pattern, stmt in cases:
             with self.subTest(pattern=expected_pattern):
@@ -116,6 +130,15 @@ class CheckEgressTests(unittest.TestCase):
             self.assertEqual(violations[0].rel_path, "adapters/gap-bad/src/client.rs")
             self.assertEqual(violations[0].line, 1)
             self.assertEqual(violations[0].pattern, "TcpStream::connect")
+
+    def test_quinn_server_endpoint_is_not_flagged_as_tonic_endpoint(self) -> None:
+        src = """
+        pub fn listen_h3() {
+            let _ = quinn::Endpoint::new(cfg, Some(server_cfg), udp, runtime);
+        }
+        """
+        violations = check_egress.scan_source("crates/gap-transport/src/http3.rs", src)
+        self.assertEqual(violations, [])
 
     def test_real_repository_has_zero_egress_bypass_violations(self) -> None:
         scanned, violations = check_egress.check_repo(check_egress.ROOT)

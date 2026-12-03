@@ -27,6 +27,7 @@ pub fn load_or_create_signing_key(
     server_file: &ServerFile,
     state_dir: &Path,
 ) -> Result<(Ed25519SigningKey, [u8; 32]), AssembleError> {
+    let redactor = server_file.secret_redactor();
     if let Some(ref secret_ref) = server_file.config().audit.signing_key_secret {
         let sec = server_file.resolve_secret(secret_ref, "audit.signing_key_secret")?;
         let (sk, seed_hex) = parse_hex_signing_key(sec.expose_secret()).map_err(|reason| {
@@ -36,6 +37,7 @@ pub fn load_or_create_signing_key(
                 reason,
             })
         })?;
+        redactor.register_secret(&VaultSecretString::from_slice(&seed_hex));
         let salt = blake3_hash(format!("gap.tenant-salt.v1:{seed_hex}").as_bytes());
         return Ok((sk, salt));
     }
@@ -48,31 +50,56 @@ pub fn load_or_create_signing_key(
         })
     })?;
 
-    let key_path = state_dir.join("receipt-signing.key");
-    if let Ok(meta) = fs::symlink_metadata(&key_path) {
-        if meta.file_type().is_symlink() {
-            return Err(AssembleError::Config(ServerConfigError::BranchFile {
-                field_path: "audit.signing_key_secret".to_owned(),
-                resolved_path: key_path.display().to_string(),
-                reason: "refusing symlink for receipt-signing.key".to_owned(),
-            }));
-        }
-        let raw = fs::read_to_string(&key_path).map_err(|err| {
-            AssembleError::Config(ServerConfigError::BranchFile {
-                field_path: "audit.signing_key_secret".to_owned(),
-                resolved_path: key_path.display().to_string(),
-                reason: err.kind().to_string(),
-            })
-        })?;
-        let (sk, seed_hex) = parse_hex_signing_key(&raw).map_err(|reason| {
+    let load_existing_strict =
+        |key_path: &Path| -> Result<(Ed25519SigningKey, [u8; 32]), AssembleError> {
+            let meta = fs::symlink_metadata(key_path).map_err(|err| {
+                AssembleError::Config(ServerConfigError::BranchFile {
+                    field_path: "audit.signing_key_secret".to_owned(),
+                    resolved_path: key_path.display().to_string(),
+                    reason: err.kind().to_string(),
+                })
+            })?;
+            if meta.file_type().is_symlink() {
+                return Err(AssembleError::Config(ServerConfigError::BranchFile {
+                    field_path: "audit.signing_key_secret".to_owned(),
+                    resolved_path: key_path.display().to_string(),
+                    reason: "refusing symlink for receipt-signing.key".to_owned(),
+                }));
+            }
+            let secret = gap_sec::vault::read_secret_file_strict(key_path).map_err(|err| {
+            let reason = match err {
+                VaultError::InsecurePermissions { mode, .. } => {
+                    format!(
+                        "insecure permissions {mode:04o} on receipt-signing.key; require 0600 or stricter (SEC-040)"
+                    )
+                }
+                VaultError::InvalidKey { .. } => {
+                    "refusing non-regular file or symlink for receipt-signing.key".to_owned()
+                }
+                other => other.to_string(),
+            };
             AssembleError::Config(ServerConfigError::BranchFile {
                 field_path: "audit.signing_key_secret".to_owned(),
                 resolved_path: key_path.display().to_string(),
                 reason,
             })
         })?;
-        let salt = blake3_hash(format!("gap.tenant-salt.v1:{seed_hex}").as_bytes());
-        return Ok((sk, salt));
+            let (sk, seed_hex) =
+                parse_hex_signing_key(secret.expose_secret()).map_err(|reason| {
+                    AssembleError::Config(ServerConfigError::BranchFile {
+                        field_path: "audit.signing_key_secret".to_owned(),
+                        resolved_path: key_path.display().to_string(),
+                        reason,
+                    })
+                })?;
+            redactor.register_secret(&VaultSecretString::from_slice(&seed_hex));
+            let salt = blake3_hash(format!("gap.tenant-salt.v1:{seed_hex}").as_bytes());
+            Ok((sk, salt))
+        };
+
+    let key_path = state_dir.join("receipt-signing.key");
+    if fs::symlink_metadata(&key_path).is_ok() {
+        return load_existing_strict(&key_path);
     }
 
     let seed = random_seed_32().map_err(|reason| {
@@ -109,40 +136,12 @@ pub fn load_or_create_signing_key(
                     reason: err.kind().to_string(),
                 })
             })?;
+            redactor.register_secret(&VaultSecretString::from_slice(&seed_hex));
             let salt = blake3_hash(format!("gap.tenant-salt.v1:{seed_hex}").as_bytes());
             Ok((generated, salt))
         }
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-            let meta = fs::symlink_metadata(&key_path).map_err(|e| {
-                AssembleError::Config(ServerConfigError::BranchFile {
-                    field_path: "audit.signing_key_secret".to_owned(),
-                    resolved_path: key_path.display().to_string(),
-                    reason: e.kind().to_string(),
-                })
-            })?;
-            if meta.file_type().is_symlink() {
-                return Err(AssembleError::Config(ServerConfigError::BranchFile {
-                    field_path: "audit.signing_key_secret".to_owned(),
-                    resolved_path: key_path.display().to_string(),
-                    reason: "refusing symlink for receipt-signing.key".to_owned(),
-                }));
-            }
-            let raw = fs::read_to_string(&key_path).map_err(|e| {
-                AssembleError::Config(ServerConfigError::BranchFile {
-                    field_path: "audit.signing_key_secret".to_owned(),
-                    resolved_path: key_path.display().to_string(),
-                    reason: e.kind().to_string(),
-                })
-            })?;
-            let (sk, existing_hex) = parse_hex_signing_key(&raw).map_err(|reason| {
-                AssembleError::Config(ServerConfigError::BranchFile {
-                    field_path: "audit.signing_key_secret".to_owned(),
-                    resolved_path: key_path.display().to_string(),
-                    reason,
-                })
-            })?;
-            let salt = blake3_hash(format!("gap.tenant-salt.v1:{existing_hex}").as_bytes());
-            Ok((sk, salt))
+            load_existing_strict(&key_path)
         }
         Err(err) => Err(AssembleError::Config(ServerConfigError::BranchFile {
             field_path: "audit.signing_key_secret".to_owned(),
@@ -197,7 +196,10 @@ pub fn resolve_vault_reference(
     field_path: &str,
     reference: &str,
 ) -> Result<SecretString, BranchBuildError> {
-    let vault = ServerFileVaultAdapter::new(server_file);
+    let vault = gap_sec::vault::RedactingVault::new(
+        Arc::new(ServerFileVaultAdapter::new(server_file)),
+        Arc::clone(server_file.secret_redactor()),
+    );
     let candidate = if let Some(v) = version {
         format!("{provider}/{name}@{v}")
     } else {
@@ -561,6 +563,7 @@ impl<B: VectorBackend> Connector for ServerVectorConnector<B> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn finish_vector_branch<B: VectorBackend>(
     server_file: &ServerFile,
     branch_index: usize,
@@ -568,7 +571,8 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
     trust_tier: TrustTier,
     spec: &VectorBranchSpec,
     vault: Arc<dyn Vault>,
-    build_backend: impl Fn(&VectorConfig, Arc<dyn Vault>) -> NgcResult<B>,
+    redactor: Arc<gap_sec::vault::Redactor>,
+    build_backend: impl Fn(&VectorConfig, Arc<dyn Vault>, Arc<gap_sec::vault::Redactor>) -> NgcResult<B>,
 ) -> Result<BranchRuntime, BranchBuildError> {
     let mut vcfg = VectorConfig::from_branch_spec(branch_id.as_str(), spec, trust_tier, Vec::new())
         .map_err(|err| BranchBuildError::ConnectorInit {
@@ -577,12 +581,13 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
         })?;
     vcfg.require_tenant_id = true;
 
-    let backend_init = build_backend(&vcfg, Arc::clone(&vault)).map_err(|err| {
-        BranchBuildError::ConnectorInit {
-            branch_id: branch_id.clone(),
-            reason: err.message().to_owned(),
-        }
-    })?;
+    let backend_init =
+        build_backend(&vcfg, Arc::clone(&vault), Arc::clone(&redactor)).map_err(|err| {
+            BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: redactor.redact_error_message(err.message()),
+            }
+        })?;
     let conn_init = VectorConnector::new(vcfg, backend_init);
 
     let mut intro_scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
@@ -602,7 +607,7 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
             VectorConfig::from_branch_spec(branch_id.as_str(), spec, trust_tier, discovered)
     {
         vcfg_full.require_tenant_id = true;
-        if let Ok(backend_full) = build_backend(&vcfg_full, vault) {
+        if let Ok(backend_full) = build_backend(&vcfg_full, vault, redactor) {
             let conn_full = VectorConnector::new(vcfg_full, backend_full);
             let wrapped = ServerVectorConnector::new(branch_id.as_str(), conn_full, true);
             return wrap_connector(branch_id, wrapped).await;
@@ -650,7 +655,11 @@ pub async fn build_default_vector_branch(
         )?;
     }
 
-    let vault: Arc<dyn Vault> = Arc::new(ServerFileVaultAdapter::new(server_file));
+    let redactor = Arc::clone(server_file.secret_redactor());
+    let vault: Arc<dyn Vault> = Arc::new(gap_sec::vault::RedactingVault::new(
+        Arc::new(ServerFileVaultAdapter::new(server_file)),
+        Arc::clone(&redactor),
+    ));
     match spec.backend {
         VectorBackendKind::Qdrant => {
             finish_vector_branch(
@@ -660,7 +669,8 @@ pub async fn build_default_vector_branch(
                 trust_tier,
                 spec,
                 vault,
-                QdrantBackend::with_vault,
+                redactor,
+                QdrantBackend::with_vault_and_redactor,
             )
             .await
         }
@@ -672,7 +682,8 @@ pub async fn build_default_vector_branch(
                 trust_tier,
                 spec,
                 vault,
-                ChromaBackend::with_vault,
+                redactor,
+                ChromaBackend::with_vault_and_redactor,
             )
             .await
         }
@@ -684,7 +695,8 @@ pub async fn build_default_vector_branch(
                 trust_tier,
                 spec,
                 vault,
-                PgVectorBackend::with_vault,
+                redactor,
+                PgVectorBackend::with_vault_and_redactor,
             )
             .await
         }
@@ -703,7 +715,7 @@ pub(super) fn build_peer_tls_client_config(
     branch_index: usize,
     branch_id: &BranchId,
     spec: &PeerBranchSpec,
-    redactor: &gap_sec::vault::Redactor,
+    redactor: &Arc<gap_sec::vault::Redactor>,
     endpoint: &str,
     sts_endpoint: Option<&str>,
 ) -> Result<Option<TlsClientConfig>, BranchBuildError> {
@@ -718,7 +730,10 @@ pub(super) fn build_peer_tls_client_config(
         return Ok(None);
     }
 
-    let vault = ServerFileVaultAdapter::new(server_file);
+    let vault = gap_sec::vault::RedactingVault::new(
+        Arc::new(ServerFileVaultAdapter::new(server_file)),
+        Arc::clone(redactor),
+    );
     let mut mtls_cfg = cfg.federation.mtls.clone();
     if !endpoint_is_https {
         mtls_cfg.require_client_cert = false;
@@ -728,7 +743,7 @@ pub(super) fn build_peer_tls_client_config(
             branch_id: branch_id.clone(),
             reason: format!(
                 "branches[{branch_index}].peer TLS material invalid: {}",
-                err.message()
+                redactor.redact_error_message(err.message())
             ),
         })?;
     let Some(ca_bytes) = material.ca_cert.as_ref() else {
@@ -748,7 +763,10 @@ pub(super) fn build_peer_tls_client_config(
     .and_then(|cfg| cfg.with_pinned_spiffe_id(spec.pinned_spiffe_id.clone()))
     .map_err(|err| BranchBuildError::ConnectorInit {
         branch_id: branch_id.clone(),
-        reason: format!("branches[{branch_index}].peer TLS config invalid: {err}"),
+        reason: format!(
+            "branches[{branch_index}].peer TLS config invalid: {}",
+            redactor.redact_error_message(&err.to_string())
+        ),
     })?;
     Ok(Some(tls_cfg))
 }
@@ -764,44 +782,8 @@ pub(super) async fn connect_pinned_grpc_channel(
         gap_ngc_peer::build_egress_policy(&pcfg.endpoint, pcfg.allow_insecure, &pcfg.egress_allow)
             .map_err(|e| redactor.redact_error_message(e.message()))?;
     let guard = gap_sec::egress::EgressGuard::new(policy);
-    let adapter = gap_sec::egress::EgressGrpcAdapter::new(guard);
-    let pinned = adapter
-        .prepare_channel_target(endpoint_uri)
-        .map_err(|e| redactor.redact_error_message(e.message()))?;
-    if !gap_ngc_peer::egress_allows_localhost(&pcfg.egress_allow)
-        && pinned.tls_sni_host == "localhost"
-        && pinned.pinned_addrs.iter().any(|a| !a.ip().is_loopback())
-    {
-        return Err("egress blocked `localhost` resolved to non-loopback address".to_owned());
-    }
-    if pinned.scheme == gap_sec::egress::Scheme::Https && tls.is_none() {
-        return Err(
-            "https:// gRPC peer requires configured CA certificate (`tls_ca_secret` or `federation.mtls.ca_cert_secret`)"
-                .to_owned(),
-        );
-    }
-
-    let endpoint_str = format!("http://{}", pinned.host_header);
-    let mut tonic_ep = Channel::from_shared(endpoint_str)
-        .map_err(|e| redactor.redact_error_message(&e.to_string()))?;
-    if pinned.scheme == gap_sec::egress::Scheme::Https {
-        let origin_uri: axum::http::Uri =
-            format!("https://{}", pinned.host_header).parse().map_err(
-                |e: axum::http::uri::InvalidUri| redactor.redact_error_message(&e.to_string()),
-            )?;
-        tonic_ep = tonic_ep.origin(origin_uri);
-    }
-
-    let pinned_c = pinned.clone();
-    let tls_c = tls.map(|cfg| cfg.with_alpn(vec![b"h2".to_vec()]));
-    let connector = tower::service_fn(move |_: axum::http::Uri| {
-        let p = pinned_c.clone();
-        let t = tls_c.clone();
-        async move { connect_pinned_hyper_io(&p, t.as_ref(), timeout).await }
-    });
-    tokio::time::timeout(timeout, tonic_ep.connect_with_connector(connector))
+    gap_net::connect_pinned_grpc_channel(endpoint_uri, &guard, tls.cloned(), timeout)
         .await
-        .map_err(|_| "gRPC peer connect timed out".to_owned())?
         .map_err(|e| redactor.redact_error_message(&e.to_string()))
 }
 
@@ -819,7 +801,7 @@ pub(super) fn build_peer_connector_parts(
             reason: format!("branches[{branch_index}].peer invalid: {err}"),
         })?;
 
-    let redactor = Arc::new(gap_sec::vault::Redactor::new());
+    let redactor = Arc::clone(server_file.secret_redactor());
     let tls_cfg = build_peer_tls_client_config(
         server_file,
         branch_index,
@@ -832,12 +814,14 @@ pub(super) fn build_peer_connector_parts(
     let token_exchanger = if let Some(endpoint) = cfg.federation.token_exchange.endpoint.as_deref()
     {
         let client_secret = match &cfg.federation.token_exchange.client_secret {
-            Some(sref) => Some(gap_core::secret::Secret::new(
-                server_file
-                    .resolve_secret(sref, "federation.token_exchange.client_secret")?
-                    .expose_secret()
-                    .to_owned(),
-            )),
+            Some(sref) => {
+                let sec =
+                    server_file.resolve_secret(sref, "federation.token_exchange.client_secret")?;
+                redactor.register_secret(&VaultSecretString::from_slice(sec.expose_secret()));
+                Some(gap_core::secret::Secret::new(
+                    sec.expose_secret().to_owned(),
+                ))
+            }
             None => None,
         };
         let mut sts_transport = EgressStsTransport::new(
@@ -850,8 +834,9 @@ pub(super) fn build_peer_connector_parts(
         )
         .map_err(|err| BranchBuildError::ConnectorInit {
             branch_id: branch_id.clone(),
-            reason: err.message().to_owned(),
-        })?;
+            reason: redactor.redact_error_message(err.message()),
+        })?
+        .with_redactor(Arc::clone(&redactor));
         if let Some(ref tls) = tls_cfg {
             let sts_tls =
                 tls.with_pinned_spiffe_id(None)

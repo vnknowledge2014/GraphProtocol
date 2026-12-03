@@ -381,14 +381,15 @@ pub fn compose_pipeline_receipt_with_template(
 
     if is_batched_async_read {
         let receipt_id = format!("urn:uuid:{}", gap_core::ids::TaskId::new_v7());
-        let pending = PendingReceipt::new(
+        let pending = PendingReceipt::new_with_redactor(
             receipt_id.clone(),
             ctx.request_id.clone(),
             computed_plan_hash.clone(),
             format!("gap://receipts/{receipt_id}"),
             ctx.task_id.map(|id| id.to_string()),
+            &deps.secret_redactor,
         )?;
-        let json_str = pending.to_json_string()?;
+        let json_str = pending.to_json_string_with_redactor(&deps.secret_redactor)?;
         let val: serde_json::Value = serde_json::from_str(&json_str).map_err(|e| {
             GapError::new(
                 ErrorCode::Internal,
@@ -489,8 +490,13 @@ pub fn compose_pipeline_receipt_with_template(
         valid_from: now,
         credential_subject: subject,
     };
-    let signed =
-        sign_execution_receipt(unsigned, signing_key, &ctx.verification_method, now, None)?;
+    let signed = sign_execution_receipt(
+        unsigned,
+        signing_key,
+        &ctx.verification_method,
+        now,
+        Some(deps.secret_redactor.as_ref()),
+    )?;
     let json_str = signed.to_json_string()?;
     let val: serde_json::Value = serde_json::from_str(&json_str).map_err(|e| {
         GapError::new(

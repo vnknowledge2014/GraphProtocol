@@ -73,7 +73,7 @@ use gap_ingest::proposals::types::{
     ProposeSourceInput,
 };
 use gap_mcp::inbound::{TaskBackend, TaskBackendResponse, TaskDecision};
-use gap_net::{TlsClientConfig, connect_pinned_hyper_io};
+use gap_net::TlsClientConfig;
 use gap_ngc_peer::config::PeerConnectorConfig;
 use gap_ngc_peer::connector::PeerConnector;
 use gap_ngc_peer::security::{EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger};
@@ -266,11 +266,15 @@ pub fn init_m8_runtime_bundle(
             },
         )?,
     );
-    let audit_hook: Arc<dyn AuditSequencerHook> = Arc::new(ServerAuditSequencerHook::new(
-        Arc::clone(&audit_sequencer_raw),
-        Arc::clone(&clock),
-        cfg.audit.anchor_interval_secs.max(1),
-    ));
+    let secret_redactor = Arc::clone(server_file.secret_redactor());
+    let audit_hook: Arc<dyn AuditSequencerHook> = Arc::new(
+        ServerAuditSequencerHook::new(
+            Arc::clone(&audit_sequencer_raw),
+            Arc::clone(&clock),
+            cfg.audit.anchor_interval_secs.max(1),
+        )
+        .with_secret_redactor(Arc::clone(&secret_redactor)),
+    );
 
     let task_store: Arc<dyn TaskStore> = Arc::new(
         SqliteTaskStore::open(state_dir.join("tasks.db")).map_err(|err| {
@@ -365,6 +369,7 @@ pub fn init_m8_runtime_bundle(
 
     let mut pipeline_deps = PipelineRuntimeDeps::new(Arc::clone(&registry));
     pipeline_deps.clock = Arc::clone(&clock);
+    pipeline_deps.secret_redactor = Arc::clone(&secret_redactor);
     pipeline_deps.policy = policy_store.as_ref().map(|ps| ps.pin());
     pipeline_deps.auto_approve_policies = load_auto_approve_policies(server_file)?;
     pipeline_deps.decision_logger = decision_logger.clone();

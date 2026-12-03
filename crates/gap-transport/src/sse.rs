@@ -16,7 +16,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::gateway::AdmissionGuard;
 use crate::metrics::TransportMetrics;
-use crate::operation::{CONTENT_TYPE_EVENT_STREAM, serialize_errors_envelope};
+use crate::operation::{CONTENT_TYPE_EVENT_STREAM, serialize_errors_envelope_with_redactor};
 
 /// Formats a `graphql-sse` v2.6.3 `next` event frame (`event: next\ndata: <json>\n\n`).
 #[must_use]
@@ -143,9 +143,30 @@ pub fn sse_request_error_response(
     metrics: &Arc<TransportMetrics>,
     cancel: CancellationToken,
 ) -> Response<Body> {
+    sse_request_error_response_with_redactor(
+        errors,
+        request_id,
+        channel_capacity,
+        metrics,
+        cancel,
+        None,
+    )
+}
+
+/// Streams pre-execution GraphQL parse/validation errors on SSE while scrubbing error messages
+/// with `redactor` (`SEC-041`, `ADR-034`, `INV-15`).
+#[must_use]
+pub fn sse_request_error_response_with_redactor(
+    errors: Vec<GapError>,
+    request_id: &str,
+    channel_capacity: usize,
+    metrics: &Arc<TransportMetrics>,
+    cancel: CancellationToken,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> Response<Body> {
     let cap = channel_capacity.max(1);
     let (tx, rx) = mpsc::channel::<Bytes>(cap);
-    let error_json = serialize_errors_envelope(errors, request_id);
+    let error_json = serialize_errors_envelope_with_redactor(errors, request_id, redactor);
     let next_frame = format_sse_next(&error_json);
     let producer_guard = metrics.track_sse_producer();
     let producer_cancel = cancel.clone();

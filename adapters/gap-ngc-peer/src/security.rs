@@ -532,6 +532,7 @@ pub struct EgressStsTransport<R: DnsResolver = StdDnsResolver> {
     client: HttpClient<R>,
     client_id: Option<String>,
     client_secret: Option<gap_core::secret::Secret<String>>,
+    redactor: Arc<Redactor>,
 }
 
 impl EgressStsTransport<StdDnsResolver> {
@@ -581,12 +582,28 @@ impl<R: DnsResolver> EgressStsTransport<R> {
             .with_timeout(timeout)
             .with_max_response_bytes(MAX_STS_BODY_BYTES)
             .with_max_redirects(0);
+        let redactor = Arc::new(Redactor::new());
+        if let Some(ref csec) = client_secret {
+            redactor.register_secret(&SecretString::from_slice(csec.expose_secret()));
+        }
         Ok(Self {
             token_endpoint: ep,
             client,
             client_id,
             client_secret,
+            redactor,
         })
+    }
+
+    /// Attaches a shared gateway [`Redactor`] and registers `client_secret` (if present) into it
+    /// (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<Redactor>) -> Self {
+        if let Some(ref csec) = self.client_secret {
+            redactor.register_secret(&SecretString::from_slice(csec.expose_secret()));
+        }
+        self.redactor = redactor;
+        self
     }
 
     /// Configures a `gap-net` [`TlsClientConfig`] for `https://` STS endpoints (`ADR-033`, `FED-008`, `SEC-075`).
@@ -639,10 +656,10 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> 
             .with_max_response_bytes(MAX_STS_BODY_BYTES)
             .with_max_redirects(0);
 
-        let resp = self
-            .client
-            .send_blocking(http_req)
-            .map_err(gap_net::GapNetError::into_gap_error)?;
+        let resp = self.client.send_blocking(http_req).map_err(|err| {
+            let ge = err.into_gap_error();
+            GapError::new(ge.code(), self.redactor.redact_error_message(ge.message()))
+        })?;
         let status = resp.status.as_u16();
         if !(200..300).contains(&status) {
             return Err(GapError::new(
@@ -654,7 +671,8 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> 
         let parsed: Value = serde_json::from_slice(&resp.body).map_err(|e| {
             GapError::new(
                 ErrorCode::Unauthenticated,
-                format!("invalid JSON from STS endpoint: {e}"),
+                self.redactor
+                    .redact_error_message(&format!("invalid JSON from STS endpoint: {e}")),
             )
         })?;
         let Some(access_token) = parsed
@@ -667,6 +685,8 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> 
                 "STS response missing non-empty access_token",
             ));
         };
+        self.redactor
+            .register_secret(&SecretString::from_slice(access_token));
 
         let issued_token_type = parsed
             .get("issued_token_type")
@@ -888,7 +908,13 @@ impl PeerTokenExchanger {
                         sanitize_message(&format!("token exchange task failed: {e}"), &self.redactor, None),
                     )
                 })?
-                .map_err(NgcErrorInfo::from)?
+                .map_err(|err| {
+                    let info = NgcErrorInfo::from(err);
+                    NgcErrorInfo::new(
+                        info.code,
+                        sanitize_message(info.message(), &self.redactor, None),
+                    )
+                })?
             }
         };
 

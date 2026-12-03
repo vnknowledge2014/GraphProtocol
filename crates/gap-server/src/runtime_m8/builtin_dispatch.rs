@@ -1552,15 +1552,18 @@ impl ServerBuiltinDispatcher {
             || "gap://tasks/receipt".to_owned(),
             |id| format!("gap://tasks/{id}/receipt"),
         );
-        let pending = PendingReceipt::new(
+        let pending = PendingReceipt::new_with_redactor(
             receipt_id,
             request_id,
             plan_hash_hex,
             uri,
             task_id.map(|id| id.to_string()),
+            self.pipeline_deps.secret_redactor.as_ref(),
         )
         .ok()?;
-        let jcs = pending.to_json_string().ok()?;
+        let jcs = pending
+            .to_json_string_with_redactor(self.pipeline_deps.secret_redactor.as_ref())
+            .ok()?;
         serde_json::from_str(&jcs).ok()
     }
 
@@ -1805,7 +1808,7 @@ impl ServerBuiltinDispatcher {
             signing_key,
             &self.receipt_config.verification_method,
             self.clock.now_timestamp(),
-            None,
+            Some(self.pipeline_deps.secret_redactor.as_ref()),
         )
         .ok()?;
         let jcs = signed.to_json_string().ok()?;

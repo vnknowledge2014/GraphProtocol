@@ -553,15 +553,17 @@ async fn r35_p2_bug2_submit_task_pass_null_promotes_runtime_non_null_and_enforce
                         if req.operation == "seedIds" {
                             let val = seed_val.lock().unwrap().clone();
                             let arr = val.as_array().cloned().unwrap_or_default();
+                            let total = arr.len();
                             let rows: Vec<_> = arr
                                 .into_iter()
-                                .map(|v| {
+                                .enumerate()
+                                .map(|(idx, v)| {
                                     let m = json!({ "value": v }).as_object().unwrap().clone();
                                     Ok(QueryResponse {
                                         chunk: Some(query_response::Chunk::Rows(RowSetChunk {
                                             foreach_index: 0,
                                             rows: vec![json_map_to_prost_struct(&m)],
-                                            last_for_index: true,
+                                            last_for_index: idx + 1 == total,
                                             error: None,
                                         })),
                                     })

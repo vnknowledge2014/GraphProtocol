@@ -140,7 +140,9 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
                 ),
                 other => GapError::new(
                     ErrorCode::DiscoveryDegraded,
-                    format!("decision provider HTTP request failed: {other}"),
+                    gap_sec::vault::Redactor::new().redact_error_message(&format!(
+                        "decision provider HTTP request failed: {other}"
+                    )),
                 ),
             })?;
 
@@ -435,20 +437,22 @@ pub(crate) fn dispatch_decision_batch(
     );
     let resp = transport.post_json(params.post_url, params.headers, &body, params.timeout)?;
     if !(200..300).contains(&resp.status_code) {
-        // Never include outbound auth headers in errors (`INV-15`).
+        // Never include outbound auth headers or echoed secrets in errors (`SEC-041`, `INV-15`).
+        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&resp.body);
         return Err(GapError::new(
             ErrorCode::DiscoveryDegraded,
             format!(
-                "{} returned HTTP {}: {}",
-                params.provider_label, resp.status_code, resp.body
+                "{} returned HTTP {}: {scrubbed}",
+                params.provider_label, resp.status_code
             ),
         ));
     }
     let val = parse_json(&resp.body).map_err(|err| {
-        GapError::new(
-            ErrorCode::DiscoveryDegraded,
-            format!("invalid {} response JSON: {err}", params.provider_label),
-        )
+        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&format!(
+            "invalid {} response JSON: {err}",
+            params.provider_label
+        ));
+        GapError::new(ErrorCode::DiscoveryDegraded, scrubbed)
     })?;
     let answers_val = val
         .get("answers")

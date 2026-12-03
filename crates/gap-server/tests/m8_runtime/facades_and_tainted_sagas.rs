@@ -1290,6 +1290,13 @@ async fn inbound_peer_mtls_only_rejects_cross_tenant_and_unbound_spiffe_on_serve
     fs::write(&ca_path, &cert_pem).unwrap();
     fs::write(&cert_path, &cert_pem).unwrap();
     fs::write(&key_path, &key_pem).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for secret_path in [&ca_path, &cert_path, &key_path] {
+            fs::set_permissions(secret_path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
 
     let toml_text = format!(
         r#"

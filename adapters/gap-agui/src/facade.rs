@@ -52,6 +52,7 @@ pub struct AgUiFacade {
     engine: Arc<dyn GraphqlEngine>,
     discovery: Option<Arc<dyn DiscoveryService>>,
     config: AgUiConfig,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 impl AgUiFacade {
@@ -62,6 +63,7 @@ impl AgUiFacade {
             engine,
             discovery: None,
             config: AgUiConfig::default(),
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
         }
     }
 
@@ -77,6 +79,32 @@ impl AgUiFacade {
     pub const fn with_config(mut self, config: AgUiConfig) -> Self {
         self.config = config;
         self
+    }
+
+    /// Attaches the shared gateway [`gap_sec::vault::Redactor`] for final defense-in-depth
+    /// scrubbing of emitted AG-UI error messages (`SEC-041`, `ADR-034`, `INV-15`).
+    #[must_use]
+    pub fn with_secret_redactor(mut self, redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.secret_redactor = redactor;
+        self
+    }
+
+    fn redact_gap_error(&self, err: &GapError) -> GapError {
+        let scrubbed = self.secret_redactor.redact_error_message(err.message());
+        if scrubbed == err.message() {
+            return err.clone();
+        }
+        let mut out = GapError::new(err.extensions.code, scrubbed);
+        out.locations.clone_from(&err.locations);
+        out.path.clone_from(&err.path);
+        out.extensions = err.extensions.clone();
+        out
+    }
+
+    fn scrub_response_errors(&self, resp: &mut GraphqlResponse) {
+        for err in &mut resp.errors {
+            *err = self.redact_gap_error(err);
+        }
     }
 
     fn capabilities_response(&self) -> GapResult<HttpExchangeResponse> {
@@ -131,11 +159,10 @@ impl AgUiFacade {
         let input: RunAgentInput = match serde_json::from_slice(&req.body) {
             Ok(parsed) => parsed,
             Err(err) => {
-                return plain_json_error(
-                    400,
-                    "GAP_PARSE_ERROR",
-                    &format!("invalid AG-UI RunAgentInput JSON: {err}"),
-                );
+                let scrubbed = self
+                    .secret_redactor
+                    .redact_error_message(&format!("invalid AG-UI RunAgentInput JSON: {err}"));
+                return plain_json_error(400, "GAP_PARSE_ERROR", &scrubbed);
             }
         };
 
@@ -359,7 +386,8 @@ impl AgUiFacade {
         }
         events.push(AgUiEvent::tool_call_end(&tool_call_id, now_ms));
 
-        let resp = self.engine.execute(ctx, gql_req.clone()).await;
+        let mut resp = self.engine.execute(ctx, gql_req.clone()).await;
+        self.scrub_response_errors(&mut resp);
 
         let receipt_opt = resp
             .extensions
@@ -513,7 +541,8 @@ impl AgUiFacade {
                 variables: vars,
                 extensions: Map::new(),
             };
-            let lookup_resp = self.engine.execute(ctx, lookup_req.clone()).await;
+            let mut lookup_resp = self.engine.execute(ctx, lookup_req.clone()).await;
+            self.scrub_response_errors(&mut lookup_resp);
             if let Some(first_err) = lookup_resp.errors.first() {
                 events.push(AgUiEvent::state_snapshot(
                     json!({
@@ -601,7 +630,8 @@ impl AgUiFacade {
         }
         events.push(AgUiEvent::tool_call_end(&tool_call_id, now_ms));
 
-        let resp = self.engine.execute(ctx, decide_req.clone()).await;
+        let mut resp = self.engine.execute(ctx, decide_req.clone()).await;
+        self.scrub_response_errors(&mut resp);
         let receipt_opt = resp
             .extensions
             .get("gap")
@@ -806,15 +836,16 @@ impl AgUiFacade {
                 sse_ok_response(&events)
             }
             Err(err) => {
+                let scrubbed_err = self.redact_gap_error(&err);
                 let run_err_msg = render_single_run_error_message(
                     ctx,
-                    &err,
+                    &scrubbed_err,
                     self.config.spotlight,
                     self.config.spotlight_t1,
                 );
                 events.push(AgUiEvent::run_error(
                     run_err_msg,
-                    format!("{:?}", err.code()),
+                    format!("{:?}", scrubbed_err.code()),
                     now_ms,
                 ));
                 events.push(AgUiEvent::step_finished("gap.discover", now_ms));

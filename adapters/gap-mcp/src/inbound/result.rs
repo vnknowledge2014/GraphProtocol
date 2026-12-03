@@ -583,16 +583,33 @@ fn clone_without_receipt_for_text(
     text_map
 }
 
-/// Maps a [`GraphqlResponse`] into an MCP `CallToolResult` JSON object (`CMP-004`, `CMP-007`).
+fn redact_mcp_gap_error(err: &GapError, redactor: &gap_sec::vault::Redactor) -> GapError {
+    let scrubbed = redactor.redact_error_message(err.message());
+    if scrubbed == err.message() {
+        return err.clone();
+    }
+    let mut out = GapError::new(err.extensions.code, scrubbed);
+    out.locations.clone_from(&err.locations);
+    out.path.clone_from(&err.path);
+    out.extensions = err.extensions.clone();
+    out
+}
+
+/// Maps a [`GraphqlResponse`] into an MCP `CallToolResult` JSON object (`CMP-004`, `CMP-007`, `SEC-041`).
 pub(crate) fn build_graphql_tool_result(
     config: &FacadeConfig,
     era: WireEra,
     snapshot: &Snapshot,
     root_type_name: Option<&str>,
     alias_to_field: &AliasMap,
-    resp: GraphqlResponse,
+    mut resp: GraphqlResponse,
     budget_tokens: Option<usize>,
 ) -> Value {
+    let redactor = gap_sec::vault::Redactor::new();
+    for err in &mut resp.errors {
+        *err = redact_mcp_gap_error(err, &redactor);
+    }
+
     let is_error = !resp.errors.is_empty() && !has_usable_data(resp.data.as_ref());
     let input_required_state =
         extract_input_required_state(&resp.extensions, resp.data.as_ref(), &resp.errors);
@@ -606,7 +623,9 @@ pub(crate) fn build_graphql_tool_result(
             .errors
             .iter()
             .map(|e| {
-                serde_json::to_value(e).unwrap_or_else(|_| json!({ "message": e.to_string() }))
+                serde_json::to_value(e).unwrap_or_else(
+                    |_| json!({ "message": redactor.redact_error_message(&e.to_string()) }),
+                )
             })
             .collect();
         structured.insert("errors".to_owned(), Value::Array(errs));

@@ -349,11 +349,16 @@ async fn run_031_cancel_under_busy_streaming_loop_drops_within_50ms_and_zeros_in
     let busy_mock = MockConnector::new().on_query(move |_req, _scope| {
         started_sig.notify_one();
         let endless = stream::repeat_with(|| {
-            Ok(rows_response(vec![json!({
+            let mut resp = rows_response(vec![json!({
                 "id": "o-busy",
                 "sku": "BUSY",
                 "totalCents": 1
-            })]))
+            })]);
+            if let Some(gap_proto::ngc::v1::query_response::Chunk::Rows(ref mut rows)) = resp.chunk
+            {
+                rows.last_for_index = false;
+            }
+            Ok(resp)
         });
         Ok(Box::pin(endless))
     });

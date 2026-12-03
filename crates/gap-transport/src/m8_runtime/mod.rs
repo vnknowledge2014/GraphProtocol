@@ -26,7 +26,8 @@ use gap_exec::exec::assembly::{
     project_joined_rhs_row, schema_type_matches,
 };
 use gap_exec::exec::{
-    CostSummary, GapExtensions, GraphqlError, ResponseProvenance, ResponseRedactor, map_ngc_error,
+    CostSummary, GapExtensions, GraphqlError, ResponseProvenance, ResponseRedactor,
+    map_ngc_error_with_redactor,
 };
 use gap_exec::join::{
     DuplicateKeyPolicy, ForeachBatchFetcher, ForeachChunkOutput, JoinErrorMode, JoinExecConfig,
@@ -95,7 +96,8 @@ pub use classify::{classify_operation, delegation_principals};
 pub use direct_mutation::{RuntimeExecAttribution, execute_direct_mutation};
 pub use pipeline_stage::{
     execute_pipeline_stage, extract_approval_proofs, finalize_pipeline_receipt,
-    graphql_errors_to_task_errors, normalize_pipeline_step_errors,
+    finalize_pipeline_receipt_with_redactor, graphql_errors_to_task_errors,
+    normalize_pipeline_step_errors,
 };
 pub use receipts::{
     apply_authz_outcome_to_response, apply_authz_report_to_response, attach_standard_receipt,

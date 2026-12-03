@@ -1238,16 +1238,49 @@ struct RequestErrorEnvelope {
     errors: Vec<GapError>,
 }
 
-/// Serializes a request/transport error JSON body omitting `"data"` and attaching `correlationId` (`ADR-023`).
+fn redact_gap_error_for_envelope(err: GapError, redactor: &gap_sec::vault::Redactor) -> GapError {
+    let scrubbed = redactor.redact_error_message(err.message());
+    if scrubbed == err.message() {
+        return err;
+    }
+    let mut out = GapError::new(err.extensions.code, scrubbed);
+    out.locations = err.locations;
+    out.path = err.path;
+    out.extensions = err.extensions;
+    out
+}
+
+/// Serializes a request/transport error JSON body omitting `"data"` and attaching `correlationId` (`ADR-023`, `SEC-041`).
 #[must_use]
 pub fn serialize_errors_envelope(errors: Vec<GapError>, request_id: &str) -> Bytes {
+    serialize_errors_envelope_with_redactor(errors, request_id, None)
+}
+
+/// Serializes a request/transport error JSON body omitting `"data"`, attaching `correlationId`,
+/// and scrubbing all error messages with `redactor` (or a default [`gap_sec::vault::Redactor`])
+/// (`ADR-023`, `ADR-034`, `SEC-041`, `INV-15`).
+#[must_use]
+pub fn serialize_errors_envelope_with_redactor(
+    errors: Vec<GapError>,
+    request_id: &str,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> Bytes {
+    let fallback;
+    let effective = match redactor {
+        Some(r) => r,
+        None => {
+            fallback = gap_sec::vault::Redactor::new();
+            &fallback
+        }
+    };
     let tagged: Vec<GapError> = errors
         .into_iter()
         .map(|err| {
-            if err.correlation_id().is_some() {
-                err
+            let scrubbed = redact_gap_error_for_envelope(err, effective);
+            if scrubbed.correlation_id().is_some() {
+                scrubbed
             } else {
-                err.with_correlation_id(request_id)
+                scrubbed.with_correlation_id(request_id)
             }
         })
         .collect();
@@ -1279,11 +1312,30 @@ pub fn serialize_exec_response_envelope(
     request_id: &str,
     include_tokens_estimate: bool,
 ) -> Bytes {
-    serialize_exec_response_envelope_with_extra(
+    serialize_exec_response_envelope_with_extra_and_redactor(
         exec_response,
         request_id,
         include_tokens_estimate,
         None,
+        None,
+    )
+}
+
+/// Serializes an [`ExecResponse`] into the canonical GAP-QL HTTP JSON wire envelope while
+/// scrubbing every emitted error message through `redactor` (`GQL-050`, `SEC-041`, `ADR-034`).
+#[must_use]
+pub fn serialize_exec_response_envelope_with_redactor(
+    exec_response: &ExecResponse,
+    request_id: &str,
+    include_tokens_estimate: bool,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> Bytes {
+    serialize_exec_response_envelope_with_extra_and_redactor(
+        exec_response,
+        request_id,
+        include_tokens_estimate,
+        None,
+        redactor,
     )
 }
 
@@ -1294,6 +1346,25 @@ pub fn serialize_exec_response_envelope_with_extra(
     request_id: &str,
     include_tokens_estimate: bool,
     extra_gap_ext: Option<&Map<String, Value>>,
+) -> Bytes {
+    serialize_exec_response_envelope_with_extra_and_redactor(
+        exec_response,
+        request_id,
+        include_tokens_estimate,
+        extra_gap_ext,
+        None,
+    )
+}
+
+/// Serializes an [`ExecResponse`] with optional extra `extensions.gap` entries and explicit
+/// [`gap_sec::vault::Redactor`] defense-in-depth scrubbing (`GQL-050`, `SEC-041`, `ADR-034`).
+#[must_use]
+pub fn serialize_exec_response_envelope_with_extra_and_redactor(
+    exec_response: &ExecResponse,
+    request_id: &str,
+    include_tokens_estimate: bool,
+    extra_gap_ext: Option<&Map<String, Value>>,
+    redactor: Option<&gap_sec::vault::Redactor>,
 ) -> Bytes {
     let mut gap_meta = Map::with_capacity(6);
     gap_meta.insert(
@@ -1341,12 +1412,21 @@ pub fn serialize_exec_response_envelope_with_extra(
         exec_response.data.clone().unwrap_or(Value::Null),
     );
     if !exec_response.errors.is_empty() {
+        let fallback;
+        let effective = match redactor {
+            Some(r) => r,
+            None => {
+                fallback = gap_sec::vault::Redactor::new();
+                &fallback
+            }
+        };
         let errs: Vec<Value> = exec_response
             .errors
             .iter()
             .cloned()
             .map(|e| {
-                let gap_err = GapError::from(e).with_correlation_id(request_id);
+                let gap_err = redact_gap_error_for_envelope(GapError::from(e), effective)
+                    .with_correlation_id(request_id);
                 serde_json::to_value(gap_err).unwrap_or(Value::Null)
             })
             .collect();

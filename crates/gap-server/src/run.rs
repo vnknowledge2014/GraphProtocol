@@ -217,21 +217,27 @@ fn spawn_os_signal_forwarder(tx: mpsc::Sender<()>) -> io::Result<()> {
     Ok(())
 }
 
-/// Builds a `tracing::Dispatch` writing structured logs to `make_writer` (`OPS-011`).
+/// Builds a `tracing::Dispatch` writing structured logs to `make_writer` through a
+/// [`gap_core::telemetry::RedactingMakeWriter`] backed by `redactor` (`OPS-011`, `SEC-041`, `ADR-034`, `INV-15`).
 ///
 /// Logs never include secrets or raw queries (`INV-15`, `OPS-011`).
 #[must_use]
-pub fn make_tracing_dispatch<W>(telemetry: &TelemetryConfig, make_writer: W) -> tracing::Dispatch
+pub fn make_tracing_dispatch_with_redactor<W>(
+    telemetry: &TelemetryConfig,
+    make_writer: W,
+    redactor: Arc<dyn gap_core::telemetry::TextRedactor>,
+) -> tracing::Dispatch
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
+    let redacting_writer = gap_core::telemetry::RedactingMakeWriter::new(make_writer, redactor);
     let filter =
         EnvFilter::try_new(&telemetry.log_level).unwrap_or_else(|_| EnvFilter::new("info"));
     if telemetry.log_json {
         let sub = tracing_subscriber::fmt()
             .json()
             .with_env_filter(filter)
-            .with_writer(make_writer)
+            .with_writer(redacting_writer)
             .with_ansi(false)
             .finish();
         tracing::Dispatch::new(sub)
@@ -239,20 +245,49 @@ where
         let sub = tracing_subscriber::fmt()
             .compact()
             .with_env_filter(filter)
-            .with_writer(make_writer)
+            .with_writer(redacting_writer)
             .with_ansi(false)
             .finish();
         tracing::Dispatch::new(sub)
     }
 }
 
-/// Initialises process-wide `tracing-subscriber` formatting to `stderr` (`OPS-011`, `Brief §3.3`).
+/// Builds a `tracing::Dispatch` writing structured logs to `make_writer` wrapped in a default
+/// [`gap_sec::vault::Redactor`] (`OPS-011`, `SEC-041`, `INV-15`).
+///
+/// Logs never include secrets or raw queries (`INV-15`, `OPS-011`).
+#[must_use]
+pub fn make_tracing_dispatch<W>(telemetry: &TelemetryConfig, make_writer: W) -> tracing::Dispatch
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    make_tracing_dispatch_with_redactor(
+        telemetry,
+        make_writer,
+        Arc::new(gap_sec::vault::Redactor::new()),
+    )
+}
+
+/// Initialises process-wide `tracing-subscriber` formatting to `stderr` with the shared gateway
+/// [`gap_sec::vault::Redactor`] (`OPS-011`, `SEC-041`, `ADR-034`, `Brief §3.3`).
+///
+/// Safe to call more than once: if a global subscriber is already installed, subsequent calls are
+/// no-ops.
+pub fn init_tracing_with_redactor(
+    telemetry: &TelemetryConfig,
+    redactor: Arc<gap_sec::vault::Redactor>,
+) {
+    let dispatch = make_tracing_dispatch_with_redactor(telemetry, io::stderr, redactor);
+    let _ = tracing::dispatcher::set_global_default(dispatch);
+}
+
+/// Initialises process-wide `tracing-subscriber` formatting to `stderr` wrapped in a default
+/// [`gap_sec::vault::Redactor`] (`OPS-011`, `SEC-041`, `Brief §3.3`).
 ///
 /// Safe to call more than once: if a global subscriber is already installed, subsequent calls are
 /// no-ops.
 pub fn init_tracing(telemetry: &TelemetryConfig) {
-    let dispatch = make_tracing_dispatch(telemetry, io::stderr);
-    let _ = tracing::dispatcher::set_global_default(dispatch);
+    init_tracing_with_redactor(telemetry, Arc::new(gap_sec::vault::Redactor::new()));
 }
 
 fn os_service_principal_id() -> String {
@@ -475,7 +510,12 @@ where
     W: AsyncWrite + Unpin,
     L: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    let dispatch = make_tracing_dispatch(&assembled.config.telemetry, log_writer);
+    let dispatch = make_tracing_dispatch_with_redactor(
+        &assembled.config.telemetry,
+        log_writer,
+        Arc::clone(&assembled.app_state.secret_redactor)
+            as Arc<dyn gap_core::telemetry::TextRedactor>,
+    );
     let server = StdioServer::new(
         assembled.facade.clone(),
         build_stdio_context_factory(assembled),
@@ -550,10 +590,12 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
     let server_file = match ServerFile::load(config_path) {
         Ok(sf) => sf,
         Err(err) => {
-            let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {err}\n"));
+            let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&err.to_string());
+            let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {scrubbed}\n"));
             return EXIT_CONFIG_ERROR;
         }
     };
+    let redactor = Arc::clone(server_file.secret_redactor());
 
     let (listen_addr, h3_listen_addr): (Option<SocketAddr>, Option<SocketAddr>) = if stdio {
         (None, None)
@@ -561,13 +603,11 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
         let tcp = match server_file.config().server.listen.parse::<SocketAddr>() {
             Ok(addr) => addr,
             Err(err) => {
-                let _ = io::Write::write_fmt(
-                    &mut io::stderr(),
-                    format_args!(
-                        "error: invalid `server.listen` socket address `{}`: {err}\n",
-                        server_file.config().server.listen
-                    ),
-                );
+                let msg = redactor.redact_error_message(&format!(
+                    "invalid `server.listen` socket address `{}`: {err}",
+                    server_file.config().server.listen
+                ));
+                let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {msg}\n"));
                 return EXIT_CONFIG_ERROR;
             }
         };
@@ -575,12 +615,10 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
             Some(raw) => match raw.parse::<SocketAddr>() {
                 Ok(addr) => Some(addr),
                 Err(err) => {
-                    let _ = io::Write::write_fmt(
-                        &mut io::stderr(),
-                        format_args!(
-                            "error: invalid `server.http3_listen` socket address `{raw}`: {err}\n"
-                        ),
-                    );
+                    let msg = redactor.redact_error_message(&format!(
+                        "invalid `server.http3_listen` socket address `{raw}`: {err}"
+                    ));
+                    let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {msg}\n"));
                     return EXIT_CONFIG_ERROR;
                 }
             },
@@ -589,14 +627,15 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
         (Some(tcp), udp)
     };
 
-    init_tracing(&server_file.config().telemetry);
+    init_tracing_with_redactor(&server_file.config().telemetry, Arc::clone(&redactor));
 
     let assembled = match assemble_default(&server_file).await {
         Ok(asm) => asm,
         Err(err) => {
             let code = classify_assemble_exit_code(&err);
-            tracing::error!(error = %err, "failed to assemble GAP gateway");
-            let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {err}\n"));
+            let scrubbed = redactor.redact_error_message(&err.to_string());
+            tracing::error!(error = %scrubbed, "failed to assemble GAP gateway");
+            let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {scrubbed}\n"));
             return code;
         }
     };
@@ -609,10 +648,11 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
         let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
             Err(err) => {
-                tracing::error!(%addr, error = %err, "failed to bind HTTP listener");
+                let scrubbed = redactor.redact_error_message(&err.to_string());
+                tracing::error!(%addr, error = %scrubbed, "failed to bind HTTP listener");
                 let _ = io::Write::write_fmt(
                     &mut io::stderr(),
-                    format_args!("error: failed to bind `{addr}`: {err}\n"),
+                    format_args!("error: failed to bind `{addr}`: {scrubbed}\n"),
                 );
                 return EXIT_RUNTIME_ERROR;
             }
@@ -625,10 +665,11 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
             match std::net::UdpSocket::bind(h3_addr) {
                 Ok(udp_socket) => Some((udp_socket, tls)),
                 Err(err) => {
-                    tracing::error!(%h3_addr, error = %err, "failed to bind HTTP/3 UDP listener");
+                    let scrubbed = redactor.redact_error_message(&err.to_string());
+                    tracing::error!(%h3_addr, error = %scrubbed, "failed to bind HTTP/3 UDP listener");
                     let _ = io::Write::write_fmt(
                         &mut io::stderr(),
-                        format_args!("error: failed to bind HTTP/3 `{h3_addr}`: {err}\n"),
+                        format_args!("error: failed to bind HTTP/3 `{h3_addr}`: {scrubbed}\n"),
                     );
                     return EXIT_RUNTIME_ERROR;
                 }
@@ -640,7 +681,9 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
             Ok(()) => EXIT_OK,
             Err(RunError::ForcedShutdown { exit_code }) => exit_code,
             Err(err) => {
-                let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {err}\n"));
+                let scrubbed = redactor.redact_error_message(&err.to_string());
+                let _ =
+                    io::Write::write_fmt(&mut io::stderr(), format_args!("error: {scrubbed}\n"));
                 EXIT_RUNTIME_ERROR
             }
         }
@@ -648,7 +691,9 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
         match serve_stdio(&assembled).await {
             Ok(()) => EXIT_OK,
             Err(err) => {
-                let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("error: {err}\n"));
+                let scrubbed = redactor.redact_error_message(&err.to_string());
+                let _ =
+                    io::Write::write_fmt(&mut io::stderr(), format_args!("error: {scrubbed}\n"));
                 EXIT_RUNTIME_ERROR
             }
         }

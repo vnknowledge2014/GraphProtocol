@@ -1934,6 +1934,7 @@ async fn registry_foreach_fetcher_enforces_foreach_collector_and_missing_complet
                 cardinality: JoinCardinality::OneToMany,
                 rhs_elem_non_null: true,
                 redactor: Arc::new(NoopResponseRedactor),
+                secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
             };
             fetcher
                 .fetch_batch(vec![vec![json!("c-1")], vec![json!("c-2")]])

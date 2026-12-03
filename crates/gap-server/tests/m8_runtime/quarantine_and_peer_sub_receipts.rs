@@ -922,6 +922,13 @@ async fn prod_mtls_verified_spiffe_and_policy_store_inbound_peer() {
     fs::write(&ca_path, &cert_pem).unwrap();
     fs::write(&cert_path, &cert_pem).unwrap();
     fs::write(&key_path, &key_pem).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for secret_path in [&ca_path, &cert_path, &key_path] {
+            fs::set_permissions(secret_path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
     let toml_text = format!(
         r#"
 profile = "prod"

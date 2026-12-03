@@ -1,0 +1,2 @@
+https://api.example.com:8443/v1/items?a=1
+/v2/redirect

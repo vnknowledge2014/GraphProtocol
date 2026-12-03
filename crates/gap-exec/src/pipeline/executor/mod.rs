@@ -57,7 +57,8 @@ use crate::exec::assembly::{
 use crate::exec::{
     ExecLimits, GraphqlError, ast_default_to_json, bind_arg_value, bind_fetch_arguments,
     build_proto_selection, build_proto_selection_for_batch, compute_per_call_deadline_with_origin,
-    lookup_root_query_field, map_ngc_error, operation_base_weight, sanitize_connector_message,
+    lookup_root_query_field, map_ngc_error_with_redactor, operation_base_weight,
+    sanitize_connector_message_with_redactor,
 };
 use crate::mutate::{
     MutationExecutionRequest, MutationExecutionResult, MutationPipeline, MutationPipelineConfig,

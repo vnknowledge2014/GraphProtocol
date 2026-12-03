@@ -20,7 +20,7 @@ use crate::app::{AppState, RequestCorrelation};
 use crate::gateway::{
     AdmissionOutcome, authenticate_headers, read_body_bounded, resolve_trace_context,
 };
-use crate::pipeline::build_transport_error_response;
+use crate::pipeline::build_transport_error_response_with_redactor;
 
 /// Response extension set by [`module_or_not_found`] so the telemetry layer labels the request `module`.
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +87,13 @@ async fn serve_module(
         .as_ref()
         .map_or_else(|| Uuid::now_v7().to_string(), |c| c.request_id.clone());
     let refuse = |status: StatusCode, error: GapError| {
-        build_transport_error_response(status, None, error, &request_id)
+        build_transport_error_response_with_redactor(
+            status,
+            None,
+            error,
+            &request_id,
+            Some(state.secret_redactor.as_ref()),
+        )
     };
 
     let principal = match authenticate_headers(
