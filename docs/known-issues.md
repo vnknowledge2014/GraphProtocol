@@ -1,0 +1,28 @@
+# GAP Known Issues & Deferred Hardening Items (`ADR-036`)
+
+This register records non-blocking (`MEDIUM` / `LOW` / `INFO`), out-of-scope, or environment-gated hardening items triaged under [`ADR-036 §1`](01-DECISIONS.md) ("A finding is actionable only if it cites a violated `MUST`, invariant (`INV-*`) or threat (`TM-*`), or demonstrates a confirmed exploit with a reproducer. Other findings go to `docs/known-issues.md`.").
+
+- **Last Reviewed:** 2026-12-03 (`WP-M8-23` Round 2 Independent Verification on `hardening/m8-plan`, base `d5cb0d0`)
+- **Open Confirmed `CRITICAL` / `HIGH` Findings:** `0`
+
+---
+
+## 1. Triaged M8 Hardening Items (`ADR-033`..`ADR-036`)
+
+| ID | Area / Location | Severity | Related Ref | Summary & Tracking Disposition |
+|---|---|---|---|---|
+| `KI-M8-01` (`F-10`) | `crates/gap-core/src/telemetry.rs:520-523` (`otel` feature) | `LOW` | `ADR-033`, `ARC-001`, `OPS-010` | `build_sdk_provider_from_otlp_with_redactor` constructs an operator-configured `opentelemetry_otlp::SpanExporter` using tonic's default endpoint builder. Telemetry export is outside connector/branch egress scope, and L0 (`gap-core`) cannot depend on L2 (`gap-net`) under `ARC-001`. Tracked for optional injected-channel / L0 transport seam in a future observability WP. |
+| `KI-M8-02` (`F-11`) | `crates/gap-balance`, `crates/gap-exec/src/connector_layer/mod.rs:598-611` | `INFO` | `SEC-041`, `OPS-020`, `INV-15` | Circuit-breaker gauge branch labels are operator-configured branch identifiers (not end-user or branch-returned data) and are scrubbed through `ConnectorRegistryBuilder::sanitize_label` using the gateway's shared `Arc<Redactor>` (`d5cb0d0`). Direct callers constructing `gap-balance` slots outside `ConnectorRegistryBuilder` remain responsible for bounded, secret-free label hygiene. |
+| `KI-M8-03` | `crates/gap-transport/src/http3.rs:534` (`Http3Client`) | `INFO` | `ADR-026`, `ADR-033`, `OPS-005` | `Http3Client` is a public loopback/integration test helper for verifying inbound HTTP/3 QUIC serving (`serve_http3`), not an outbound connector client. Kept public for integration tests (`crates/gap-server/tests/http3_dual_stack.rs`, `crates/gap-transport/tests/http3.rs`); candidate to gate behind a test-helper feature or move to `gap-testkit` post-M8. |
+| `KI-M8-04` | `crates/gap-transport/src/pipeline.rs:772-777` | `LOW` | `ADR-035 §2`, `GQL-051` | The mixed `Builtin` + branch query merge still computes `resp.extensions.partial = true` via a 5-line inline check (`!resp.errors.is_empty()` and non-null `resp.data` object values) instead of delegating directly to `gap_exec::response::refresh_response_partial`. Behaviour matches `GQL-051` for mixed root object responses; tracked as a minor cleanup to route through `refresh_response_partial`. |
+| `KI-M8-05` | `fuzz/Cargo.toml`, `fuzz/fuzz_targets/*.rs` | `INFO` | `ING-012`, `ADR-036`, `SEC-100` | The standalone `fuzz/` package (`16` targets: `10` pre-M8 + `6` M8 hardening targets) depends on `libfuzzer-sys = "0.4.13"`, which is not vendored in `.local/vendor/` and requires a nightly Rust toolchain plus `cargo-fuzz` online fetch in the nightly CI fuzz job. All `16` fuzz targets and their seed corpora under `fuzz/corpus/` were audited line-by-line against live workspace crate `pub` APIs during `WP-M8-23` Round 2 with zero signature or visibility mismatches; nightly CI executes live libFuzzer smoke runs. |
+
+---
+
+## 2. Additional Round 2 Independent Reviewer Observations (`LOW` / `INFO`)
+
+| ID | Area / Location | Severity | Related Ref | Summary & Tracking Disposition |
+|---|---|---|---|---|
+| `KI-M8-06` | `fuzz/fuzz_targets/fuzz_redactor.rs:38-53` | `LOW` | `ADR-034`, `SEC-041` | The registered-secret idempotency branch guards `!sec.contains('[') && !sec.contains(']')` (comment references `[REDACTED]`), whereas `gap_sec::vault::REDACTED_TOKEN` is `"***"`. In nightly `cargo-fuzz`, an arbitrary registered secret containing `'*'` (for example `sec = "a*"`, `payload = "aa*"`) redacts `"a*"` to `"***"`, yielding `"a***"`, which syntactically contains `"a*"` and triggers a false-positive harness `abort()` without any real secret leak. Follow-up: add `&& !sec.contains('*')` to `fuzz_redactor.rs` before enabling blocking nightly fuzz regressions on `fuzz_redactor`. |
+| `KI-M8-07` | `crates/gap-cli/src/commands/receipt.rs:503-612` | `LOW` | `SEC-040`, `REC-010` | `gap-server` (`load_or_create_signing_key`, `ServerFile::resolve_secret`) and `FileVault` strictly enforce Unix `0600` (`mode & 0o077 == 0`) via `read_secret_file_strict` (`d5cb0d0`). The local operator CLI helper `gap receipt pubkey export` (`load_or_create_csprng_signing_key` -> `read_hex_seed_key_file`) already rejects symlinks/non-regular files and creates new keys with `O_CREAT|O_EXCL` + `0o600`, but does not check `mode & 0o077 == 0` when reading a pre-existing `<state_dir>/receipt-signing.key`. Tracked for defense-in-depth parity in `gap-cli` by routing `read_hex_seed_key_file` through `gap_sec::vault::read_secret_file_strict`. |
+| `KI-M8-08` | `crates/gap-server/src/assemble.rs:886` | `INFO` | `SEC-041`, `ADR-034` | `wrap_connector` scrubs startup `Describe` errors using a fresh `Redactor::new()` (covering all `ADR-034` built-in patterns); in `gap-server` binary startup, `run_server_from_path` (`crates/gap-server/src/run.rs:636`) immediately re-scrubs `AssembleError` with the gateway's shared `Arc<Redactor>` before logging or writing to `stderr`. Direct library callers of `wrap_connector` wanting registered opaque-secret scrubbing on `Describe` failures can be served by an optional `wrap_connector_with_redactor` helper in a future cleanup. |
