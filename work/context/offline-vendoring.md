@@ -87,6 +87,8 @@ to `.local/vendor` (358 crates; the three unused old ones `loom`, `generator`, `
 |---|---|---|
 | WP-M1-03 `gap-ngc-sdk` | axum, bytes, futures-util, gap-core, gap-proto, http, hyper-util (`tokio`), prost, prost-reflect (`serde`), prost-types, serde (`derive`), serde_json, thiserror, tokio (`io-std`, `io-util`, `macros`, `net`, `rt`, `sync`, `time`), tokio-stream (`net`), tokio-util, tonic, tonic-prost, tracing | http-body-util, proptest, tokio (`macros`, `rt-multi-thread`, `test-util`, `time`), tower (`util`) |
 
+Revised 2026-12-03 for WP-M8-14 / ADR-033 (user approved crates.io access): re-vendored from a scratch copy of the workspace (`url 2.5.8 -> 2.5.9` for `RUSTSEC-2026-0592`, `form_urlencoded 1.2.2 -> 1.2.3`, `pin-project-lite 0.2.17 -> 0.2.19` replacing yanked `0.2.17`, and `tokio-rustls 0.26.6` with `default-features = false, features = ["ring", "tls12"]`; `x509-parser 0.18.1` was already locked and vendored). Verified zero `aws-lc-rs`/`aws-lc-sys`/`webpki-roots`, single-version `axum 0.8.9`, `hyper 1.12.0`, `prost 0.14.4`, `tower 0.5.3`, 406 vendored crates, offline `cargo check --workspace --all-targets --locked --offline` with empty `CARGO_HOME`, and `cargo deny check advisories bans licenses sources` passing. Root `Cargo.toml` gained `url = "2.5.9"`, `tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }`, and `x509-parser = "0.18.1"`.
+
 ## Probes that were run offline on the vendored set (scratch copy, 2026-10-27)
 
 - bundled SQLite (rusqlite `bundled`): FTS5 `MATCH`, recursive CTE, `json_extract`, `PRAGMA journal_mode=WAL` on a

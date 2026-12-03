@@ -170,7 +170,7 @@ tokio-util = "0.7.20"
 # already in the lockfile (reqwest, proptest); no new package.
 percent-encoding = "2.3.2"
 regex = { version = "1.13.1", default-features = false, features = ["std", "unicode-perl"] } # JSON Schema `pattern` in the argument validator
-url = "2.5.8"
+url = "2.5.9"
 
 # Added for WP-M7-12 (2026-11-16): dual-stack HTTP/3 over QUIC (RFC 9114, TLS 1.3 ALPN `h3`, ADR-026, OPS-005).
 h3 = "0.0.8"
@@ -178,3 +178,7 @@ h3-quinn = "0.0.10"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring", "bloom"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rustls-pki-types = { version = "1.16.0", features = ["std"] }
+
+# Added for ADR-033 / WP-M8-20 (2026-12-03): unified outbound TLS (`ring`, no `aws-lc`/`webpki-roots`) and SPIFFE X.509 SAN verification.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+x509-parser = "0.18.1"
