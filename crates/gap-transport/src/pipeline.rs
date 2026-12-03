@@ -489,7 +489,7 @@ pub struct TransportExecService {
 
 async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> AssembledPayload {
     let exec_span = tracing::info_span!("gap.exec", gap.generation = req.snapshot.generation);
-    let (exec_response, runtime_attribution) = async {
+    let (mut exec_response, runtime_attribution) = async {
         match req.dispatch_kind {
             OperationDispatchKind::Pipeline => (execute_pipeline_stage(&state, &req).await, None),
             OperationDispatchKind::DirectMutation => {
@@ -885,6 +885,17 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
     }
     .instrument(exec_span)
     .await;
+
+    if req.directives.uses_columnar_format {
+        let columnar_keys: std::collections::BTreeSet<String> = req
+            .directives
+            .field_formats
+            .iter()
+            .filter(|&(_, fmt)| *fmt == gap_ql::OutputFormat::Columnar)
+            .map(|(k, _)| k.clone())
+            .collect();
+        gap_exec::columnar::apply_columnar_to_json(&mut exec_response.data, &columnar_keys);
+    }
 
     let assemble_span = tracing::info_span!(
         "gap.assemble",

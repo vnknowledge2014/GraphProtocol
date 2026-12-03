@@ -103,6 +103,9 @@ pub enum ErrorCode {
     /// Operation disallowed in current mode, e.g. persisted-only (`GAP_OPERATION_NOT_ALLOWED`).
     #[serde(rename = "GAP_OPERATION_NOT_ALLOWED")]
     OperationNotAllowed,
+    /// Analytical branch omitted required partition/cluster key filter (`GAP_PARTITION_KEY_REQUIRED`, `DATA-003`).
+    #[serde(rename = "GAP_PARTITION_KEY_REQUIRED")]
+    PartitionKeyRequired,
     /// Non-fatal warning that a composer-managed or optional directive was ignored (`GAP_DIRECTIVE_IGNORED`, `GQL-030`).
     #[serde(rename = "GAP_DIRECTIVE_IGNORED")]
     DirectiveIgnored,
@@ -223,7 +226,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// Exhaustive list of all 48 [`ErrorCode`] variants in `spec/02-gap-ql.md` §10.
+    /// Exhaustive list of all 49 [`ErrorCode`] variants in `spec/02-gap-ql.md` §10.
     pub const ALL: &'static [Self] = &[
         Self::ParseError,
         Self::ValidationError,
@@ -234,6 +237,7 @@ impl ErrorCode {
         Self::UnsupportedFeature,
         Self::PersistedOperationNotFound,
         Self::OperationNotAllowed,
+        Self::PartitionKeyRequired,
         Self::DirectiveIgnored,
         Self::ComplexityExceeded,
         Self::DepthExceeded,
@@ -288,6 +292,7 @@ impl ErrorCode {
             Self::UnsupportedFeature => "GAP_UNSUPPORTED_FEATURE",
             Self::PersistedOperationNotFound => "GAP_PERSISTED_OPERATION_NOT_FOUND",
             Self::OperationNotAllowed => "GAP_OPERATION_NOT_ALLOWED",
+            Self::PartitionKeyRequired => "GAP_PARTITION_KEY_REQUIRED",
             Self::DirectiveIgnored => "GAP_DIRECTIVE_IGNORED",
             Self::ComplexityExceeded => "GAP_COMPLEXITY_EXCEEDED",
             Self::DepthExceeded => "GAP_DEPTH_EXCEEDED",
@@ -342,7 +347,8 @@ impl ErrorCode {
             | Self::TypeMismatch
             | Self::UnsupportedFeature
             | Self::PersistedOperationNotFound
-            | Self::OperationNotAllowed => ErrorClass::Request,
+            | Self::OperationNotAllowed
+            | Self::PartitionKeyRequired => ErrorClass::Request,
             Self::ComplexityExceeded
             | Self::DepthExceeded
             | Self::ResponseTooLarge
@@ -407,7 +413,8 @@ impl ErrorCode {
             | Self::TypeMismatch
             | Self::UnsupportedFeature
             | Self::PersistedOperationNotFound
-            | Self::OperationNotAllowed => 400,
+            | Self::OperationNotAllowed
+            | Self::PartitionKeyRequired => 400,
             _ => 200,
         }
     }
@@ -831,9 +838,65 @@ impl NgcErrorInfo {
     }
 }
 
+/// Extracts a strictly validated self-repair [`Suggestion`] when a connector returns
+/// `NgcErrorCode::InvalidArgument` with structured `details` indicating a missing OLAP
+/// partition/cluster key filter (`DATA-003`, `GQL-070`, `NGC-063`).
+///
+/// Only ASCII SQL identifier characters (`[A-Za-z_][A-Za-z0-9_]{0,63}`, max 16 keys) are
+/// accepted so arbitrary untrusted connector text can never cross into gateway error extensions
+/// (`GQL-072`, `INV-15`).
+#[must_use]
+pub fn extract_partition_key_suggestion_from_details(
+    details: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<Suggestion> {
+    let map = details?;
+    let gap_code = map.get("gapCode").and_then(serde_json::Value::as_str)?;
+    if gap_code != "GAP_PARTITION_KEY_REQUIRED" {
+        return None;
+    }
+
+    let mut keys = Vec::new();
+    if let Some(arr) = map
+        .get("partitionKeys")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in arr.iter().take(16) {
+            if let Some(k) = item.as_str()
+                && !k.is_empty()
+                && k.len() <= 64
+                && (k.as_bytes()[0].is_ascii_alphabetic() || k.as_bytes()[0] == b'_')
+                && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !keys.iter().any(|existing| existing == k)
+            {
+                keys.push(k.to_owned());
+            }
+        }
+    }
+
+    let first_key = keys.first().map_or("partition_key", String::as_str);
+    Some(Suggestion {
+        did_you_mean: None,
+        template: Some(format!("where: {{ {first_key}: {{ eq: \"<value>\" }} }}")),
+        missing_arguments: (!keys.is_empty()).then_some(keys.clone()),
+        next_step: None,
+        examples: (!keys.is_empty()).then(|| {
+            keys.iter()
+                .take(3)
+                .map(|k| format!("filter by `{k}` using eq, in, or bounded range (gte/lte)"))
+                .collect()
+        }),
+        alternative: None,
+    })
+}
+
 impl From<NgcErrorInfo> for GapError {
     fn from(ngc: NgcErrorInfo) -> Self {
         let after_ms = (ngc.retry_after_ms > 0).then_some(ngc.retry_after_ms);
+        let partition_suggestion = if ngc.code == NgcErrorCode::InvalidArgument {
+            extract_partition_key_suggestion_from_details(ngc.details.as_ref())
+        } else {
+            None
+        };
         let (code, retryable) = match ngc.code {
             // NGC-060 normative mappings:
             NgcErrorCode::Unavailable | NgcErrorCode::UpstreamError => {
@@ -844,7 +907,13 @@ impl From<NgcErrorInfo> for GapError {
             NgcErrorCode::ResourceExhausted => (ErrorCode::RateLimited, true),
             // Remaining NGC codes (recorded under Deviations as UNSPECIFIED defaults):
             NgcErrorCode::Unauthenticated => (ErrorCode::Unauthenticated, false),
-            NgcErrorCode::InvalidArgument => (ErrorCode::ValidationError, false),
+            NgcErrorCode::InvalidArgument => {
+                if partition_suggestion.is_some() {
+                    (ErrorCode::PartitionKeyRequired, false)
+                } else {
+                    (ErrorCode::ValidationError, false)
+                }
+            }
             NgcErrorCode::Unimplemented => (ErrorCode::UnsupportedFeature, false),
             NgcErrorCode::Cancelled => (ErrorCode::Cancelled, ngc.retryable),
             NgcErrorCode::Conflict => (ErrorCode::IdempotencyConflict, false),
@@ -853,7 +922,12 @@ impl From<NgcErrorInfo> for GapError {
             | NgcErrorCode::Internal
             | NgcErrorCode::Unspecified => (ErrorCode::BranchError, ngc.retryable),
         };
-        Self::new(code, ngc.message).with_retry(retryable, retryable.then_some(after_ms).flatten())
+        let out = Self::new(code, ngc.message)
+            .with_retry(retryable, retryable.then_some(after_ms).flatten());
+        match partition_suggestion {
+            Some(suggestion) => out.with_suggestion(suggestion),
+            None => out,
+        }
     }
 }
 
@@ -871,6 +945,7 @@ impl From<GapError> for NgcErrorInfo {
             | ErrorCode::CycleUnbounded
             | ErrorCode::ReservedName
             | ErrorCode::AmbiguousField
+            | ErrorCode::PartitionKeyRequired
             | ErrorCode::DirectiveIgnored => NgcErrorCode::InvalidArgument,
             ErrorCode::PersistedOperationNotFound | ErrorCode::TaskNotFound => {
                 NgcErrorCode::NotFound
@@ -964,8 +1039,8 @@ mod tests {
     #[test]
     fn error_code_enum_matches_spec_02_section_10_exactly_and_serializes_to_extensions_code() {
         let spec_codes = extract_section_10_codes_from_spec();
-        assert_eq!(spec_codes.len(), 48);
-        assert_eq!(ErrorCode::ALL.len(), 48);
+        assert_eq!(spec_codes.len(), 49);
+        assert_eq!(ErrorCode::ALL.len(), 49);
 
         let enum_codes: BTreeSet<String> = ErrorCode::ALL
             .iter()
@@ -1140,5 +1215,38 @@ mod tests {
             .expect_err("reserved __ prefix rejected");
         let gap_err = GapError::from(bad_op);
         assert_eq!(gap_err.code(), ErrorCode::ReservedName);
+    }
+
+    // spec: DATA-003, GQL-070, GQL-072
+    #[test]
+    fn partition_key_required_code_and_validated_suggestion_round_trip() {
+        let mut details = serde_json::Map::new();
+        details.insert(
+            "gapCode".to_owned(),
+            serde_json::Value::String("GAP_PARTITION_KEY_REQUIRED".to_owned()),
+        );
+        details.insert(
+            "partitionKeys".to_owned(),
+            serde_json::json!(["event_date", "bad; DROP TABLE x;", "account_id"]),
+        );
+        let ngc = NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "query requires partition filter",
+        )
+        .with_details(details);
+        let gap_err = GapError::from(ngc);
+        assert_eq!(gap_err.code(), ErrorCode::PartitionKeyRequired);
+        assert_eq!(gap_err.code().as_str(), "GAP_PARTITION_KEY_REQUIRED");
+        assert_eq!(gap_err.code().class(), ErrorClass::Request);
+        let sug = gap_err.suggestion().expect("suggestion attached");
+        assert_eq!(
+            sug.missing_arguments,
+            Some(vec!["event_date".to_owned(), "account_id".to_owned()])
+        );
+        assert!(
+            sug.template
+                .as_deref()
+                .is_some_and(|t| t.contains("event_date"))
+        );
     }
 }

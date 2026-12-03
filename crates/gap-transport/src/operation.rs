@@ -1086,7 +1086,7 @@ pub fn prepare_http_operation_for_caller_with_promoted_vars(
     let directives = extract_executable_directives(&validated)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     directives
-        .ensure_columnar_allowed(false)
+        .ensure_columnar_allowed(config.allow_columnar_format)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
     if let Some(ref budget) = directives.budget {

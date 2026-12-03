@@ -92,7 +92,7 @@ pub struct FrontendConfig {
     pub cost_model: CostModelConfig,
     /// Allow `@defer` / `@stream` incremental delivery (`RUN-062`; default `false`, `GQL-001`).
     pub allow_incremental: bool,
-    /// Allow `@format(as: COLUMNAR)` extension X-1 (`M7`; default `false`, `spec/02-gap-ql.md` §12).
+    /// Allow `@format(as: COLUMNAR)` extension X-1 (`ADR-039`, `GQL-073`; default `true`).
     pub allow_columnar_format: bool,
 }
 
@@ -103,7 +103,7 @@ impl Default for FrontendConfig {
             operation_mode: OperationMode::Open,
             cost_model: CostModelConfig::default(),
             allow_incremental: false,
-            allow_columnar_format: false,
+            allow_columnar_format: true,
         }
     }
 }

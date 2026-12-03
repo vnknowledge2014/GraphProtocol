@@ -69,6 +69,7 @@ pub fn status_for_error(code: ErrorCode) -> StatusCode {
         | ErrorCode::ValidationError
         | ErrorCode::TypeMismatch
         | ErrorCode::OperationNotAllowed
+        | ErrorCode::PartitionKeyRequired
         | ErrorCode::UnsupportedFeature => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
