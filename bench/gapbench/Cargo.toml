@@ -12,6 +12,7 @@ name = "gapbench"
 path = "src/main.rs"
 
 [dependencies]
+apollo-compiler.workspace = true
 axum.workspace = true
 blake3.workspace = true
 futures-util.workspace = true
@@ -19,8 +20,12 @@ gap-core.workspace = true
 gap-exec.workspace = true
 gap-index.workspace = true
 gap-mcp.workspace = true
+gap-ngc-graphql.workspace = true
+gap-ngc-ndc.workspace = true
+gap-ngc-olap.workspace = true
 gap-ngc-peer.workspace = true
 gap-ngc-sdk.workspace = true
+gap-ngc-surreal.workspace = true
 gap-ngc-vector.workspace = true
 gap-plan.workspace = true
 gap-proto.workspace = true
@@ -30,6 +35,7 @@ gap-sec.workspace = true
 gap-snapshot.workspace = true
 gap-store.workspace = true
 gap-transport.workspace = true
+http.workspace = true
 prost-types.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

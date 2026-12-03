@@ -1,0 +1,18 @@
+type EcosystemRow {
+  id: ID!
+  status: String!
+}
+
+type EcosystemMutOut {
+  id: ID!
+  ok: Boolean!
+}
+
+type Query {
+  stepFetch(id: ID!): [EcosystemRow!]!
+  lookupDetail(id: ID!): EcosystemRow
+}
+
+type Mutation {
+  stepApply(id: ID!): EcosystemMutOut!
+}

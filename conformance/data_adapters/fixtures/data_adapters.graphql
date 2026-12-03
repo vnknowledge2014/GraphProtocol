@@ -1,0 +1,19 @@
+type AnalyticsRow {
+  id: ID!
+  status: String!
+}
+
+type WriteResult {
+  id: ID!
+  ok: Boolean!
+}
+
+type Query {
+  stepFetch(id: ID!): [AnalyticsRow!]!
+  lookupDetail(id: ID!): AnalyticsRow
+}
+
+type Mutation {
+  stepApply(id: ID!): WriteResult!
+  deleteSensitive(id: ID!): WriteResult!
+}
