@@ -64,6 +64,7 @@ pub mod pipeline;
 pub mod response;
 pub mod saga;
 pub mod shadow;
+pub mod subscribe;
 pub mod tasks;
 pub mod traverse;
 

@@ -86,12 +86,13 @@ mod pipeline_stage;
 mod receipts;
 mod standard_exec;
 mod submit_task_authz;
+mod subscribe_exec;
 mod surface;
 #[cfg(test)]
 mod tests;
 mod visibility;
 
-pub use authz::evaluate_authz;
+pub use authz::{CedarSubscriptionAuthorizer, evaluate_authz};
 pub use classify::{classify_operation, delegation_principals};
 pub use direct_mutation::{RuntimeExecAttribution, execute_direct_mutation};
 pub use pipeline_stage::{
@@ -126,6 +127,7 @@ pub(crate) use standard_exec::{
     build_transport_redactor, execute_standard_plan_with_executed_branches,
 };
 pub(crate) use submit_task_authz::authorize_submit_task_precheck;
+pub(crate) use subscribe_exec::spawn_branch_subscription_sse;
 pub(crate) use visibility::{
     collect_executed_branches_from_plan, fold_active_joins_in_plan,
     validated_uses_only_visible_elements,
@@ -159,6 +161,8 @@ pub enum OperationDispatchKind {
     Pipeline,
     /// Direct branch mutation (`mutation { createTicket(...) }`, `upsertPoints(...)`, etc.).
     DirectMutation,
+    /// Hardened branch GraphQL subscription streamed over `graphql-sse` (`GQLX-009`, `GQLX-010`).
+    BranchSubscription,
     /// Built-in control plane / discovery root (`gap.*`, `__search`, `__metaGraph`).
     Builtin,
 }

@@ -831,6 +831,26 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                 }
                 (resp, attr)
             }
+            OperationDispatchKind::BranchSubscription => (
+                ExecResponse {
+                    data: None,
+                    errors: vec![gap_exec::exec::GraphqlError::new(
+                        ErrorCode::UnsupportedFeature,
+                        "GraphQL subscriptions require Accept: text/event-stream (graphql-sse)",
+                    )],
+                    extensions: gap_exec::GapExtensions {
+                        generation: req.snapshot.generation,
+                        cost: gap_exec::CostSummary {
+                            planned: req.cached_plan.request_cost.planned_cost,
+                            actual: 0,
+                        },
+                        partial: false,
+                        receipt: None,
+                        provenance: Vec::new(),
+                    },
+                },
+                None,
+            ),
             OperationDispatchKind::StandardQuery => {
                 let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
                 let mut exec_layer = ExecLayer::new(Arc::clone(&state.registry))
@@ -932,6 +952,12 @@ impl Service<ExecStageRequest> for TransportExecService {
 
     fn call(&mut self, req: ExecStageRequest) -> Self::Future {
         let state = Arc::clone(&self.state);
+        if req.dispatch_kind == OperationDispatchKind::BranchSubscription {
+            return Box::pin(async move {
+                let handle = crate::m8_runtime::spawn_branch_subscription_sse(state, req);
+                Ok(PipelineOutput::Sse(handle))
+            });
+        }
         if !req.sse_mode {
             return Box::pin(async move {
                 let assembled = execute_and_assemble(state, req).await;
@@ -1267,7 +1293,8 @@ where
                             )
                         }
                     }
-                    OperationDispatchKind::DirectMutation => {
+                    OperationDispatchKind::DirectMutation
+                    | OperationDispatchKind::BranchSubscription => {
                         state.plan_cache.get_or_plan_federated(
                             &authz.snapshot,
                             doc_hash,
@@ -1298,6 +1325,7 @@ where
                             authz_outcome.dispatch_kind,
                             OperationDispatchKind::StandardQuery
                                 | OperationDispatchKind::DirectMutation
+                                | OperationDispatchKind::BranchSubscription
                                 | OperationDispatchKind::Pipeline
                         ) =>
                     {
@@ -1494,13 +1522,14 @@ where
                     false,
                 );
 
-                let prep = crate::operation::prepare_http_operation_for_caller_with_promoted_vars(
+                let prep = crate::operation::prepare_http_operation_for_caller_with_media_and_promoted_vars(
                     &req.snapshot,
                     &parsed_http,
                     &state.config,
                     state.persisted_store.as_ref(),
                     Some((&req.principal, pinned_policy.as_deref(), &peek_authz_ctx)),
                     &req.promote_non_null_vars,
+                    req.media == NegotiatedMedia::EventStream,
                 )?;
 
                 validate_span.record("gap.persisted", prep.is_registered);

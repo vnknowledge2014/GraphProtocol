@@ -17,6 +17,7 @@ pub fn evaluate_authz(
         dispatch_kind,
         OperationDispatchKind::StandardQuery
             | OperationDispatchKind::DirectMutation
+            | OperationDispatchKind::BranchSubscription
             | OperationDispatchKind::Pipeline
     ) {
         check_touched_branches_usable(req)?;
@@ -441,7 +442,9 @@ pub fn evaluate_authz(
                 dispatch_kind,
             })
         }
-        OperationDispatchKind::StandardQuery | OperationDispatchKind::DirectMutation => {
+        OperationDispatchKind::StandardQuery
+        | OperationDispatchKind::DirectMutation
+        | OperationDispatchKind::BranchSubscription => {
             let coerced_vars = coerced_vars_map(&*req.validated.coerced_variables);
             evaluate_standard_surface_authz(
                 state,
@@ -1088,4 +1091,98 @@ pub(super) fn authorize_builtin_operation_inner(
     )?;
 
     Ok(())
+}
+
+/// Live per-event Cedar authorizer evaluated before forwarding each branch subscription event
+/// (`GQLX-009`, `GQLX-010`, `INV-04`, `SEC-021`).
+pub struct CedarSubscriptionAuthorizer {
+    policy_store: Option<Arc<gap_sec::authz::PolicyStore>>,
+    fallback_policy: Option<Arc<CompiledPolicySet>>,
+    profile: Profile,
+    principal: Principal,
+    snapshot: Arc<Snapshot>,
+    validated: ValidatedOperation,
+    coerced_vars: Map<String, Value>,
+    authz_context: AuthzContext,
+    request_id: String,
+}
+
+impl CedarSubscriptionAuthorizer {
+    /// Creates a per-event Cedar authorizer bound to `policy_store` / `fallback_policy`.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn new(
+        policy_store: Option<Arc<gap_sec::authz::PolicyStore>>,
+        fallback_policy: Option<Arc<CompiledPolicySet>>,
+        profile: Profile,
+        principal: Principal,
+        snapshot: Arc<Snapshot>,
+        validated: ValidatedOperation,
+        coerced_vars: Map<String, Value>,
+        authz_context: AuthzContext,
+        request_id: String,
+    ) -> Self {
+        Self {
+            policy_store,
+            fallback_policy,
+            profile,
+            principal,
+            snapshot,
+            validated,
+            coerced_vars,
+            authz_context,
+            request_id,
+        }
+    }
+}
+
+impl gap_exec::subscribe::SubscriptionEventAuthorizer for CedarSubscriptionAuthorizer {
+    fn authorize_event(&self) -> Result<(), GapError> {
+        let policy = self
+            .policy_store
+            .as_ref()
+            .map(|ps| ps.pin())
+            .or_else(|| self.fallback_policy.clone());
+        let Some(policy) = policy else {
+            return if self.profile == Profile::Prod {
+                Err(GapError::new(
+                    ErrorCode::Forbidden,
+                    GENERIC_FORBIDDEN_MESSAGE,
+                ))
+            } else {
+                Ok(())
+            };
+        };
+
+        let ctx = super::surface::SurfaceBuildCtx {
+            request_id: &self.request_id,
+            principal: &self.principal,
+            snapshot: self.snapshot.as_ref(),
+        };
+        let (surface, _) = super::surface::build_touched_surface_for_op_ctx(
+            &ctx,
+            &self.validated,
+            &self.coerced_vars,
+        );
+        let delegators = delegation_principals(&self.principal);
+        for tf in &surface.fields {
+            for action in [AuthzAction::Discover, AuthzAction::Execute] {
+                let (_, eval) = evaluate_op_or_element_with_delegators(
+                    &policy,
+                    &self.principal,
+                    &delegators,
+                    action,
+                    &tf.resource,
+                    &self.authz_context,
+                );
+                if eval.decision != DecisionKind::Allow {
+                    return Err(GapError::new(
+                        ErrorCode::Forbidden,
+                        GENERIC_FORBIDDEN_MESSAGE,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
