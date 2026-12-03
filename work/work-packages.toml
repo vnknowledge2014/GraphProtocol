@@ -2005,7 +2005,36 @@ milestone = "M8"
 role = "reviewer"
 size = "M"
 depends_on = ["WP-M8-22"]
-owns = ["docs/known-issues.md", "docs/gates/M8-hardening.md", "fuzz/**"]
+owns = [
+  "docs/known-issues.md",
+  "docs/gates/M8-hardening.md",
+  "fuzz/**",
+  "crates/gap-core/src/telemetry.rs",
+  "crates/gap-sec/src/vault/**",
+  "crates/gap-sec/src/audit/**",
+  "crates/gap-net/src/http_client.rs",
+  "crates/gap-ingest/src/enrich/**",
+  "crates/gap-exec/src/exec/**",
+  "crates/gap-exec/src/pipeline/**",
+  "crates/gap-exec/src/connector_layer/mod.rs",
+  "crates/gap-s1/src/sidecar/mod.rs",
+  "crates/gap-s1/src/providers/http_client.rs",
+  "crates/gap-transport/src/**",
+  "crates/gap-server/src/**",
+  "adapters/gap-ngc-graphql/Cargo.toml",
+  "adapters/gap-ngc-graphql/src/transport.rs",
+  "adapters/gap-ngc-grpc/Cargo.toml",
+  "adapters/gap-ngc-grpc/src/reflect.rs",
+  "adapters/gap-ngc-vector/src/backend/**",
+  "adapters/gap-ngc-peer/src/security.rs",
+  "adapters/gap-mcp/src/inbound/result.rs",
+  "adapters/gap-agui/Cargo.toml",
+  "adapters/gap-agui/src/facade.rs",
+  "Cargo.lock",
+  "tests/security/secrets/**",
+  "tools/check_egress.py",
+  "tools/test_check_egress.py",
+]
 spec_refs = ["ADR-036", "SEC-041", "INV-15", "TM-18", "SEC-100"]
 deliverables = ["docs/gates/M8-hardening.md listing each finding with cited requirement, severity, outcome; no confirmed CRITICAL/HIGH open"]
 acceptance = ["test -f docs/gates/M8-hardening.md", "python3 tools/spec_trace.py --strict"]
