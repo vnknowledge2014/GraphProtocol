@@ -35,11 +35,12 @@ fuzz_target!(|data: &[u8]| {
         std::process::abort();
     }
 
-    // 2. Registered secrets that cannot overlap the `[REDACTED]` delimiter must be
-    //    completely removed and yield an idempotent fixed point.
+    // 2. Registered secrets that cannot overlap the `REDACTED_TOKEN` (`"***"`) or `[REDACTED]`
+    //    delimiters must be completely removed and yield an idempotent fixed point (`KI-M8-06`).
     if let Some(sec) = maybe_secret
         && !sec.is_empty()
         && !REDACTED_TOKEN.contains(sec)
+        && !sec.contains('*')
         && !sec.contains('[')
         && !sec.contains(']')
     {

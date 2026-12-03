@@ -8,9 +8,16 @@ publish = false
 description = "Development-only deterministic test utilities, mocks, and workspace policy checks for GAP."
 
 [dependencies]
+bytes.workspace = true
+futures-util.workspace = true
 gap-core.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
+h3.workspace = true
+h3-quinn.workspace = true
+http.workspace = true
+quinn.workspace = true
+rustls-pki-types.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true

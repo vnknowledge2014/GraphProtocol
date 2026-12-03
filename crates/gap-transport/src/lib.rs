@@ -40,10 +40,7 @@ pub use engine::TransportEngine;
 pub use gateway::{
     AdmissionGuard, AdmissionOutcome, AdmissionPermit, AdmissionPolicy, AllowAllAdmission,
 };
-pub use http3::{
-    DEFAULT_HTTP3_MAX_BODY_BYTES, Http3Client, Http3ResponseStream, Http3ServeOptions,
-    Http3TlsConfig, serve_http3,
-};
+pub use http3::{DEFAULT_HTTP3_MAX_BODY_BYTES, Http3ServeOptions, Http3TlsConfig, serve_http3};
 pub use m8_runtime::RuntimeExecAttribution;
 pub use metrics::{DURATION_BUCKETS_SECS, InFlightGuard, RouteLabel, TransportMetrics};
 pub use operation::{NegotiatedMedia, ParsedHttpGraphqlRequest, retry_after_seconds};

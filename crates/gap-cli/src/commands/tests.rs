@@ -727,3 +727,81 @@ key_id = "gw-test-k1"
     assert_eq!(v_val["policy_version_u64"], "9007199254740993");
     assert_eq!(v_val["branches_count"], 1);
 }
+
+// spec: SEC-040, REC-010
+#[cfg(unix)]
+#[tokio::test]
+async fn receipt_pubkey_export_rejects_insecure_permissions_and_symlink() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let ws = tmp.path().join("ws_perm");
+    let state_dir = ws.join(".gap");
+    fs::create_dir_all(&state_dir).unwrap();
+    let cfg = ws.join("gap.toml");
+    fs::write(
+        &cfg,
+        r#"
+profile = "prod"
+[storage]
+sqlite_path = ".gap/state.db"
+"#,
+    )
+    .unwrap();
+
+    // First export creates `.gap/receipt-signing.key` with 0600.
+    let (ok_code, _, ok_err) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(ok_code, EXIT_OK, "stderr={ok_err}");
+
+    let key_file = state_dir.join("receipt-signing.key");
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let (wide_code, _, wide_err) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(
+        wide_code, EXIT_CONFIG_ERROR,
+        "expected permission error, got: {wide_err}"
+    );
+    assert!(
+        wide_err.contains("0600") || wide_err.contains("insecure permissions"),
+        "stderr={wide_err}"
+    );
+
+    // Restoring 0600 recovers cleanly; symlinks must still be rejected.
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let (fixed_code, _, fixed_err) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(fixed_code, EXIT_OK, "stderr={fixed_err}");
+
+    let real_key = state_dir.join("real.key");
+    fs::rename(&key_file, &real_key).unwrap();
+    std::os::unix::fs::symlink(&real_key, &key_file).unwrap();
+    let (sym_code, _, sym_err) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--config",
+        cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(sym_code, EXIT_CONFIG_ERROR, "stderr={sym_err}");
+}

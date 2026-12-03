@@ -1463,6 +1463,7 @@ dependencies = [
  "gap-sec",
  "gap-snapshot",
  "gap-store",
+ "gap-testkit",
  "gap-transport",
  "http",
  "hyper-util",
@@ -1525,10 +1526,17 @@ dependencies = [
 name = "gap-testkit"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "futures-util",
  "gap-core",
  "gap-ngc-sdk",
  "gap-proto",
+ "h3",
+ "h3-quinn",
+ "http",
  "proptest",
+ "quinn",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "tempfile",

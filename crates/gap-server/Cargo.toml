@@ -60,6 +60,7 @@ uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
 bytes.workspace = true
+gap-testkit.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "http2", "tokio"] }
 proptest.workspace = true
 tempfile.workspace = true

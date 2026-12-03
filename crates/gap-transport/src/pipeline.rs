@@ -769,12 +769,8 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                             .cost
                             .actual
                             .saturating_add(branch_resp.extensions.cost.actual);
-                        if !resp.errors.is_empty()
-                            && let Some(serde_json::Value::Object(ref rmap)) = resp.data
-                            && rmap.values().any(|v| !v.is_null())
-                        {
-                            resp.extensions.partial = true;
-                        }
+                        let nested_partial = resp.extensions.partial;
+                        gap_exec::response::refresh_response_partial(&mut resp, nested_partial);
                         let mut ex_branches = Vec::new();
                         let mut ex_taint = gap_sec::audit::receipt::TaintSummary::default();
                         let mut ex_subs = Vec::new();

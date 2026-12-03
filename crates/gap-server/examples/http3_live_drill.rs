@@ -39,7 +39,7 @@ use gap_server::assemble::{
     BranchBuildError, BranchFactory, BranchRuntime, ServerFile, assemble, wrap_connector,
 };
 use gap_server::{Shutdown, serve_dual_stack_with_shutdown};
-use gap_transport::Http3Client;
+use gap_testkit::Http3Client;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use serde_json::{Value, json};
