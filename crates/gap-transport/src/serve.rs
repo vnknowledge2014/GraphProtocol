@@ -8,25 +8,21 @@
 
 use std::fmt;
 use std::future::Future;
-use std::io::{self, Cursor, Read as _, Write as _};
-use std::pin::Pin;
+use std::io;
 use std::sync::Arc;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
 use axum::extract::Request as AxumRequest;
 use axum::middleware::{self, Next};
 use axum::response::Response as AxumResponse;
+use gap_net::{ServerTlsStream, TlsServerAcceptor};
 use http::header::{HeaderName, HeaderValue};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
-use rustls_pki_types::pem::PemObject as _;
-use rustls_pki_types::{CertificateDer, PrivateKeyDer};
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -82,10 +78,11 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
 }
 
-/// Validated TLS/mTLS server configuration for TCP HTTP/1.1 & HTTP/2 (`FED-008`, `SEC-001`, `INV-02`).
+/// Validated TLS/mTLS server configuration for TCP HTTP/1.1 & HTTP/2 backed by `tokio-rustls`
+/// (`ADR-033`, `FED-008`, `SEC-001`, `INV-02`).
 #[derive(Clone)]
 pub struct TcpTlsConfig {
-    server_config: Arc<rustls::ServerConfig>,
+    acceptor: TlsServerAcceptor,
 }
 
 impl fmt::Debug for TcpTlsConfig {
@@ -97,7 +94,8 @@ impl fmt::Debug for TcpTlsConfig {
 }
 
 impl TcpTlsConfig {
-    /// Builds a [`TcpTlsConfig`] from PEM-encoded server cert/key and optional client CA PEM (`FED-008`, `SEC-001`).
+    /// Builds a [`TcpTlsConfig`] from PEM-encoded server cert/key and optional client CA PEM
+    /// (`ADR-033`, `FED-008`, `SEC-001`).
     ///
     /// # Errors
     ///
@@ -108,249 +106,16 @@ impl TcpTlsConfig {
         client_ca_pem: Option<&[u8]>,
         require_client_cert: bool,
     ) -> io::Result<Self> {
-        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|err| invalid(&format!("invalid TCP TLS certificate PEM: {err}")))?;
-        if certs.is_empty() {
-            return Err(invalid("TCP TLS certificate PEM contained no certificates"));
-        }
-        let key = PrivateKeyDer::from_pem_slice(key_pem)
-            .map_err(|err| invalid(&format!("invalid TCP TLS private key PEM: {err}")))?;
-
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
-            .with_safe_default_protocol_versions()
-            .map_err(|err| invalid(&format!("failed to configure TCP TLS versions: {err}")))?;
-
-        let mut server_config = if let Some(ca_pem) = client_ca_pem {
-            let verifier = crate::tls_evidence::build_client_cert_verifier(
-                provider,
-                ca_pem,
-                require_client_cert,
-            )?;
-            builder
-                .with_client_cert_verifier(verifier)
-                .with_single_cert(certs, key)
-                .map_err(|err| invalid(&format!("invalid TCP TLS keypair: {err}")))?
-        } else {
-            builder
-                .with_no_client_auth()
-                .with_single_cert(certs, key)
-                .map_err(|err| invalid(&format!("invalid TCP TLS keypair: {err}")))?
-        };
-        server_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-        Ok(Self {
-            server_config: Arc::new(server_config),
-        })
+        let acceptor = TlsServerAcceptor::from_pem(
+            cert_pem,
+            key_pem,
+            client_ca_pem,
+            require_client_cert,
+            vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+        )
+        .map_err(|err| invalid(&err.to_string()))?;
+        Ok(Self { acceptor })
     }
-}
-
-struct RustlsServerStream {
-    io: TcpStream,
-    conn: rustls::ServerConnection,
-    out_buf: Vec<u8>,
-    out_pos: usize,
-    close_notify_sent: bool,
-}
-
-impl RustlsServerStream {
-    fn drain_tls_writes(&mut self) -> io::Result<()> {
-        if self.out_pos >= self.out_buf.len() {
-            self.out_buf.clear();
-            self.out_pos = 0;
-        }
-        while self.conn.wants_write() {
-            let written = self.conn.write_tls(&mut self.out_buf)?;
-            if written == 0 {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn poll_flush_out(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if let Err(err) = self.drain_tls_writes() {
-            return Poll::Ready(Err(err));
-        }
-        while self.out_pos < self.out_buf.len() {
-            match Pin::new(&mut self.io).poll_write(cx, &self.out_buf[self.out_pos..]) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
-                Poll::Ready(Ok(0)) => {
-                    return Poll::Ready(Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "TCP write returned 0 bytes during TLS flush",
-                    )));
-                }
-                Poll::Ready(Ok(n)) => {
-                    self.out_pos += n;
-                }
-            }
-        }
-        self.out_buf.clear();
-        self.out_pos = 0;
-        Poll::Ready(Ok(()))
-    }
-}
-
-impl AsyncRead for RustlsServerStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let this = &mut *self;
-        loop {
-            if buf.remaining() == 0 {
-                return Poll::Ready(Ok(()));
-            }
-            let unfilled = buf.initialize_unfilled();
-            match this.conn.reader().read(unfilled) {
-                Ok(0) => return Poll::Ready(Ok(())),
-                Ok(n) => {
-                    buf.advance(n);
-                    return Poll::Ready(Ok(()));
-                }
-                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {}
-                Err(err) => return Poll::Ready(Err(err)),
-            }
-
-            let _ = this.poll_flush_out(cx);
-
-            let mut tmp = [0_u8; 16_384];
-            let mut rbuf = ReadBuf::new(&mut tmp);
-            match Pin::new(&mut this.io).poll_read(cx, &mut rbuf) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
-                Poll::Ready(Ok(())) => {
-                    let filled = rbuf.filled();
-                    if filled.is_empty() {
-                        return Poll::Ready(Ok(()));
-                    }
-                    let mut cursor = Cursor::new(filled);
-                    if let Err(err) = this.conn.read_tls(&mut cursor) {
-                        return Poll::Ready(Err(err));
-                    }
-                    if let Err(err) = this.conn.process_new_packets() {
-                        let _ = this.drain_tls_writes();
-                        return Poll::Ready(Err(io::Error::new(io::ErrorKind::InvalidData, err)));
-                    }
-                }
-            }
-        }
-    }
-}
-
-impl AsyncWrite for RustlsServerStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        data: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        let this = &mut *self;
-        if this.out_buf.len().saturating_sub(this.out_pos) > 65_536 {
-            match this.poll_flush_out(cx) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
-                Poll::Ready(Ok(())) => {}
-            }
-        }
-        let n = this.conn.writer().write(data)?;
-        match this.poll_flush_out(cx) {
-            Poll::Pending | Poll::Ready(Ok(())) => Poll::Ready(Ok(n)),
-            Poll::Ready(Err(err)) => Poll::Ready(Err(err)),
-        }
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = &mut *self;
-        this.conn.writer().flush()?;
-        match this.poll_flush_out(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(err)) => Poll::Ready(Err(err)),
-            Poll::Ready(Ok(())) => Pin::new(&mut this.io).poll_flush(cx),
-        }
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = &mut *self;
-        if !this.close_notify_sent {
-            this.conn.send_close_notify();
-            this.close_notify_sent = true;
-        }
-        match this.poll_flush_out(cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(err)) => Poll::Ready(Err(err)),
-            Poll::Ready(Ok(())) => Pin::new(&mut this.io).poll_shutdown(cx),
-        }
-    }
-}
-
-async fn accept_tls(
-    mut io: TcpStream,
-    config: Arc<rustls::ServerConfig>,
-) -> io::Result<RustlsServerStream> {
-    let mut conn = rustls::ServerConnection::new(config)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-    let mut out_buf = Vec::new();
-    let mut read_buf = [0_u8; 16_384];
-
-    while conn.is_handshaking() {
-        while conn.wants_write() {
-            let n = conn.write_tls(&mut out_buf)?;
-            if n == 0 {
-                break;
-            }
-        }
-        if !out_buf.is_empty() {
-            io.write_all(&out_buf).await?;
-            out_buf.clear();
-        }
-        if !conn.is_handshaking() {
-            break;
-        }
-        if conn.wants_read() {
-            let n = io.read(&mut read_buf).await?;
-            if n == 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "EOF during TCP TLS handshake",
-                ));
-            }
-            let mut cursor = Cursor::new(&read_buf[..n]);
-            conn.read_tls(&mut cursor)?;
-            if let Err(err) = conn.process_new_packets() {
-                while conn.wants_write() {
-                    if conn.write_tls(&mut out_buf).unwrap_or(0) == 0 {
-                        break;
-                    }
-                }
-                if !out_buf.is_empty() {
-                    let _ = io.write_all(&out_buf).await;
-                }
-                return Err(io::Error::new(io::ErrorKind::InvalidData, err));
-            }
-        }
-    }
-
-    while conn.wants_write() {
-        let n = conn.write_tls(&mut out_buf)?;
-        if n == 0 {
-            break;
-        }
-    }
-    if !out_buf.is_empty() {
-        io.write_all(&out_buf).await?;
-        out_buf.clear();
-    }
-
-    Ok(RustlsServerStream {
-        io,
-        conn,
-        out_buf: Vec::new(),
-        out_pos: 0,
-        close_notify_sent: false,
-    })
 }
 
 /// Serves `app` on `listener` until `shutdown` completes, then drains for at most
@@ -442,7 +207,7 @@ pub async fn serve(
 }
 
 /// Serves `app` over TLS/mTLS on `listener` until `shutdown` completes, binding verified client
-/// certificate evidence via `gap_ngc_sdk::peer::with_peer_tls_evidence` (`FED-008`, `SEC-001`).
+/// certificate evidence via `gap_ngc_sdk::peer::with_peer_tls_evidence` (`ADR-033`, `FED-008`, `SEC-001`).
 ///
 /// # Errors
 ///
@@ -477,7 +242,7 @@ pub async fn serve_tls(
     let permits = Arc::new(Semaphore::new(options.max_connections));
     let graceful = GracefulShutdown::new();
     let mut tls_handshakes: JoinSet<
-        Result<(RustlsServerStream, tokio::sync::OwnedSemaphorePermit), ()>,
+        Result<(ServerTlsStream, tokio::sync::OwnedSemaphorePermit), ()>,
     > = JoinSet::new();
 
     let mut builder = Builder::new(TokioExecutor::new());
@@ -495,7 +260,7 @@ pub async fn serve_tls(
             Some(joined) = tls_handshakes.join_next(), if !tls_handshakes.is_empty() => {
                 if let Ok(Ok((tls_stream, permit))) = joined {
                     let evidence = crate::tls_evidence::extract_peer_tls_evidence(
-                        tls_stream.conn.peer_certificates(),
+                        tls_stream.get_ref().1.peer_certificates(),
                     );
                     let conn_app = app.clone().layer(middleware::from_fn(
                         move |req: AxumRequest, next: Next| {
@@ -534,10 +299,10 @@ pub async fn serve_tls(
                     drop(stream);
                     continue;
                 };
-                let cfg = Arc::clone(&tls.server_config);
+                let acceptor = tls.acceptor.clone();
                 let timeout_dur = options.header_read_timeout;
                 tls_handshakes.spawn(async move {
-                    match tokio::time::timeout(timeout_dur, accept_tls(stream, cfg)).await {
+                    match tokio::time::timeout(timeout_dur, acceptor.accept(stream)).await {
                         Ok(Ok(tls_stream)) => Ok((tls_stream, permit)),
                         Ok(Err(error)) => {
                             tracing::debug!(%error, "TCP TLS handshake failed");

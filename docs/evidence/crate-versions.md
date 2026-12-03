@@ -113,3 +113,12 @@ Verified offline against the 218 vendored upstream files in `third_party/specs/`
 - **Added HTTP/3 + QUIC transport pins (`ADR-026`, `OPS-005`):** `h3 0.0.8`, `h3-quinn 0.0.10`, `quinn 0.11.12` (`runtime-tokio`, `rustls-ring`, `bloom`, `default-features = false`), `rcgen 0.14.10` (`crypto`, `pem`, `ring`, `default-features = false`), `rustls 0.23.46` (`ring`, `std`, `tls12`), and `rustls-pki-types 1.16.0` (`std`).
 - **Removed unmaintained/advisory crates:** Removed `im 15.1.0` (replaced by an owned `#![forbid(unsafe_code)]` persistent AVL `OrdMap<K, V>` in `crates/gap-core/src/ord_map.rs`) and `rustls-pemfile` (replaced by `rustls_pki_types::pem::PemObject`), and upgraded `pulldown-cmark` to `0.13.6` (`RUSTSEC-2026-0433`).
 - **Verification:** `cargo deny --offline check advisories bans licenses sources` (`ignore = []`) passes with `0` advisories, `0` bans, `0` license violations, and single-version `axum 0.8.9`, `hyper 1.12.0`, `prost 0.14.4`, and `tower 0.5.3`.
+
+## ADR-033 / WP-M8-14 & WP-M8-20 Addendum: Unified Outbound Network Stack (`gap-net`) (2026-12-03)
+
+- **Added & verified pins (`ADR-033`, `SEC-075`, `FED-008`, `SEC-100`):**
+  - `url 2.5.9` (`MIT OR Apache-2.0`) — RFC 3986 URL parsing (already locked via `gap-ngc-openapi` / `reqwest`).
+  - `pin-project-lite 0.2.19` (`Apache-2.0 OR MIT`) — zero-macro pin projection (already locked via `hyper` / `http-body-util`).
+  - `tokio-rustls 0.26.6` (`MIT OR Apache-2.0`, `default-features = false`, `features = ["ring", "tls12"]`) — async `rustls` TLS client/server streams over `ring` (human-approved licence gate per `ADR-033`; zero `aws-lc-rs`/`webpki-roots`).
+  - `x509-parser 0.18.1` (`MIT OR Apache-2.0`) — RFC 5280 X.509 DER/SAN/Subject parser for in-handshake SPIFFE ID pinning and `PeerTlsEvidence` extraction (human-approved licence gate per `ADR-033`; replaces hand-written ASN.1/DER TLV parser).
+- **Supply-chain bans (`deny.toml`, `ADR-033 §4`):** Explicitly banned `aws-lc-rs`, `aws-lc-sys`, and `webpki-roots` under `[bans] deny` so no dependency can re-enable non-`ring` TLS providers or ambient root stores.

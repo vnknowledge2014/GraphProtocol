@@ -1,18 +1,20 @@
-//! Peer mTLS SPIFFE verification, `Vault` secret loading, zero bearer passthrough, `EgressGuard` DNS-pinning, and RFC 8693 Token Exchange (`FED-008`, `SEC-001`, `SEC-011`, `SEC-012`, `SEC-075`, `INV-09`, `INV-15`, `ARC-010`).
+//! Peer mTLS SPIFFE verification, `Vault` secret loading, zero bearer passthrough, `EgressGuard`
+//! DNS-pinning, and `gap-net`-backed RFC 8693 Token Exchange (`ADR-033`, `FED-008`, `SEC-001`,
+//! `SEC-011`, `SEC-012`, `SEC-075`, `INV-09`, `INV-15`, `ARC-010`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{Read, Write};
-use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use bytes::Bytes;
 use gap_core::clock::Clock;
 use gap_core::config::{PeerBranchSpec, PeerMtlsConfig, SecretRef};
 use gap_core::context::{AttrValue, Principal, PrincipalKind};
 use gap_core::error::{ErrorCode, GapError, GapResult, NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::TenantId;
 use gap_core::secret::Secret;
+use gap_net::{HttpClient, HttpRequest, TlsClientConfig};
 use gap_ngc_sdk::connector::{CallScope, NgcResult, is_sensitive_metadata_key};
 use gap_sec::authn::{
     ExchangedToken, MtlsAuthenticator, RFC8693_ACCESS_TOKEN_TYPE, SpiffeBinding,
@@ -20,19 +22,17 @@ use gap_sec::authn::{
     intersect_delegated_scopes,
 };
 use gap_sec::crypto::{blake3_hash, hex_encode};
-use gap_sec::egress::{
-    AllowRule, DnsResolver, EgressGuard, EgressPolicy, PinnedEndpoint, Scheme, StdDnsResolver,
-};
+use gap_sec::egress::{DnsResolver, EgressPolicy, StdDnsResolver};
 use gap_sec::vault::{
     Redactor, SecretBytes, SecretString, Vault, VaultError, contains_builtin_secret_pattern,
 };
+use http::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
 use serde_json::Value;
 use tokio::time::sleep_until;
 
 use crate::config::is_valid_spiffe_uri;
 use crate::error::{forbidden_error, sanitize_message};
 
-const MAX_STS_HEADER_BYTES: usize = 64 * 1024;
 const MAX_STS_BODY_BYTES: usize = 1024 * 1024;
 const DEFAULT_TOKEN_MARGIN_SECS: i64 = 30;
 const MAX_TOKEN_CACHE_ENTRIES: usize = 4096;
@@ -314,8 +314,8 @@ pub(crate) fn is_sensitive_header_or_attr_key(key: &str) -> bool {
         || lower.contains("pass")
 }
 
-/// Returns `true` if `key` is an HTTP/1.1 framing or hop-by-hop header that MUST NOT be
-/// forwarded from caller `CallScope.metadata` onto raw HTTP/1.1 peer requests (`SEC-075`).
+/// Returns `true` if `key` is an HTTP framing or hop-by-hop header that MUST NOT be forwarded
+/// from caller `CallScope.metadata` onto outbound HTTP peer requests (`SEC-075`).
 #[must_use]
 pub(crate) fn is_framing_or_hop_by_hop_header(key: &str) -> bool {
     matches!(
@@ -492,29 +492,6 @@ pub(crate) fn is_safe_header_val(val: &str) -> bool {
     val.bytes().all(|b| (0x20..=0x7e).contains(&b))
 }
 
-pub(crate) fn is_loopback_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_loopback(),
-        IpAddr::V6(v6) => v6.is_loopback(),
-    }
-}
-
-pub(crate) fn extract_host_from_endpoint(endpoint: &str) -> Option<String> {
-    let (_, rest) = endpoint.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, r)| r);
-    if let Some(after_open) = host_port.strip_prefix('[') {
-        let (v6, _) = after_open.split_once(']')?;
-        return Some(v6.to_ascii_lowercase());
-    }
-    let host = host_port.split(':').next()?;
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.trim_end_matches('.').to_ascii_lowercase())
-    }
-}
-
 /// Returns `true` if `egress_allow` explicitly grants `"localhost"` hostname access (`SEC-075`).
 #[must_use]
 pub fn egress_allows_localhost(egress_allow: &[String]) -> bool {
@@ -525,100 +502,36 @@ pub fn egress_allows_localhost(egress_allow: &[String]) -> bool {
     })
 }
 
-/// Builds an SSRF-hardened [`EgressPolicy`] permitting cleartext `http://` ONLY for loopback
-/// addresses (`127.0.0.0/8`, `::1/128`) or `"localhost"` when `allow_insecure == true` (`SEC-075`).
+/// Builds an SSRF-hardened [`EgressPolicy`] delegating directly to [`EgressPolicy::for_branch`]
+/// (`ADR-033`, `SEC-075`).
 ///
-/// Never blindly adds `AllowRule::Host` for arbitrary IPs such as `169.254.169.254`.
+/// Permits cleartext `http://` ONLY for loopback addresses (`127.0.0.0/8`, `::1/128`) or
+/// loopback-pinned `"localhost"` when `allow_insecure == true`; never allow-lists arbitrary IPs
+/// such as `169.254.169.254`.
 ///
 /// # Errors
 ///
-/// Returns [`NgcErrorCode::InvalidArgument`] or [`NgcErrorCode::PermissionDenied`] if any `egress_allow` entry is invalid.
+/// Returns [`NgcErrorCode::InvalidArgument`] or [`NgcErrorCode::PermissionDenied`] if any
+/// `egress_allow` entry is invalid.
 pub fn build_egress_policy(
     endpoint: &str,
     allow_insecure: bool,
     egress_allow: &[String],
 ) -> NgcResult<EgressPolicy> {
-    let mut policy = EgressPolicy::default();
-    if allow_insecure && let Some(host) = extract_host_from_endpoint(endpoint) {
-        policy.allow_insecure_http_hosts.push(host.clone());
-        let is_loopback = host.parse::<IpAddr>().map(is_loopback_ip).unwrap_or(false);
-        if is_loopback {
-            if let Ok(rule) = AllowRule::parse("127.0.0.0/8") {
-                policy.allow_rules.push(rule);
-            }
-            if let Ok(rule) = AllowRule::parse("::1/128") {
-                policy.allow_rules.push(rule);
-            }
-        } else if host == "localhost" {
-            policy
-                .allow_rules
-                .push(AllowRule::Host("localhost".to_owned()));
-        }
-    }
-
-    for entry in egress_allow {
-        policy
-            .add_allow_entry(entry)
-            .map_err(|e| NgcErrorInfo::from(e.into_gap_error()))?;
-    }
-    Ok(policy)
+    EgressPolicy::for_branch(endpoint, allow_insecure, egress_allow)
+        .map_err(|e| NgcErrorInfo::from(e.into_gap_error()))
 }
 
-pub(crate) fn pin_url_strict<R: DnsResolver>(
-    guard: &EgressGuard<R>,
-    url: &str,
-    require_loopback_for_localhost: bool,
-    redactor: &Redactor,
-    endpoint_hint: Option<&str>,
-) -> NgcResult<PinnedEndpoint> {
-    let pinned = guard.check_and_pin(url).map_err(|e| {
-        let info = NgcErrorInfo::from(e.into_gap_error());
-        let msg = sanitize_message(info.message(), redactor, endpoint_hint);
-        NgcErrorInfo::new(info.code, msg)
-    })?;
-    if require_loopback_for_localhost && pinned.tls_sni_host == "localhost" {
-        for addr in &pinned.pinned_addrs {
-            let allowed_by_cidr = guard
-                .policy()
-                .allow_rules
-                .iter()
-                .any(|r| matches!(r, AllowRule::Cidr(c) if c.contains(addr.ip())));
-            if !is_loopback_ip(addr.ip()) && !allowed_by_cidr {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::PermissionDenied,
-                    "egress blocked `localhost` resolved to non-loopback address",
-                ));
-            }
-        }
-    }
-    Ok(pinned)
-}
-
-/// Synchronous bidirectional stream for [`EgressStsTransport`] (plain TCP or TLS-wrapped) (`FED-008`, `SEC-075`).
-pub trait SyncPeerStream: Read + Write + Send {}
-impl<T: Read + Write + Send> SyncPeerStream for T {}
-
-/// Optional synchronous TLS/mTLS stream connector for `https://` STS endpoints (`FED-008`, `SEC-075`).
-pub trait SyncPinnedTlsConnector: Send + Sync {
-    /// Connects a blocking TLS/mTLS stream to `pinned` within `timeout`.
-    fn connect_tls(
-        &self,
-        pinned: &PinnedEndpoint,
-        timeout: Duration,
-    ) -> GapResult<Box<dyn SyncPeerStream>>;
-}
-
-/// `EgressGuard`-pinned synchronous HTTP/1.1 RFC 8693 STS transport (`FED-008`, `SEC-011`, `SEC-075`).
+/// `gap-net`-backed (`EgressGuard` + `hyper` + `tokio-rustls`) RFC 8693 STS transport (`ADR-033`,
+/// `FED-008`, `SEC-011`, `SEC-075`).
 ///
-/// Designed to run inside `tokio::task::spawn_blocking` via [`PeerTokenExchanger`] (`ARC-010`).
+/// Implements [`TokenExchangeTransport`] via `gap-net`'s bounded blocking bridge and runs inside
+/// `tokio::task::spawn_blocking` via [`PeerTokenExchanger`] (`ARC-010`).
 pub struct EgressStsTransport<R: DnsResolver = StdDnsResolver> {
     token_endpoint: String,
-    guard: EgressGuard<R>,
-    require_loopback_for_localhost: bool,
+    client: HttpClient<R>,
     client_id: Option<String>,
     client_secret: Option<gap_core::secret::Secret<String>>,
-    timeout: Duration,
-    tls_connector: Option<Arc<dyn SyncPinnedTlsConnector>>,
 }
 
 impl EgressStsTransport<StdDnsResolver> {
@@ -664,55 +577,35 @@ impl<R: DnsResolver> EgressStsTransport<R> {
     ) -> NgcResult<Self> {
         let ep = token_endpoint.into();
         let policy = build_egress_policy(&ep, allow_insecure, &egress_allow)?;
-        let require_loopback_for_localhost = !egress_allows_localhost(&egress_allow);
+        let client = HttpClient::with_resolver(policy, resolver)
+            .with_timeout(timeout)
+            .with_max_response_bytes(MAX_STS_BODY_BYTES)
+            .with_max_redirects(0);
         Ok(Self {
             token_endpoint: ep,
-            guard: EgressGuard::with_resolver(policy, resolver),
-            require_loopback_for_localhost,
+            client,
             client_id,
             client_secret,
-            timeout,
-            tls_connector: None,
         })
     }
 
-    /// Attaches a synchronous TLS/mTLS connector for `https://` STS endpoints (`FED-008`, `SEC-075`).
+    /// Configures a `gap-net` [`TlsClientConfig`] for `https://` STS endpoints (`ADR-033`, `FED-008`, `SEC-075`).
     #[must_use]
-    pub fn with_tls_connector(mut self, connector: Arc<dyn SyncPinnedTlsConnector>) -> Self {
-        self.tls_connector = Some(connector);
+    pub fn with_tls_config(mut self, tls: TlsClientConfig) -> Self {
+        self.client = self.client.with_tls(tls);
+        self
+    }
+
+    /// Configures an optional `gap-net` [`TlsClientConfig`].
+    #[must_use]
+    pub fn with_optional_tls_config(mut self, tls: Option<TlsClientConfig>) -> Self {
+        self.client = self.client.with_optional_tls(tls);
         self
     }
 }
 
 impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> {
     fn exchange(&self, req: &TokenExchangeRequest) -> GapResult<ExchangedToken> {
-        let redactor = Redactor::new();
-        let pinned = pin_url_strict(
-            &self.guard,
-            &self.token_endpoint,
-            self.require_loopback_for_localhost,
-            &redactor,
-            Some(&self.token_endpoint),
-        )
-        .map_err(GapError::from)?;
-
-        let mut stream: Box<dyn SyncPeerStream> = if pinned.scheme == Scheme::Https {
-            let Some(ref tls) = self.tls_connector else {
-                return Err(GapError::new(
-                    ErrorCode::ValidationError,
-                    "https:// STS endpoint requires TLS-capable TokenExchangeTransport (tokio-rustls not enabled)",
-                ));
-            };
-            tls.connect_tls(&pinned, self.timeout)?
-        } else {
-            let tcp = pinned
-                .connect_tcp(self.timeout)
-                .map_err(|e| e.into_gap_error())?;
-            let _ = tcp.set_read_timeout(Some(self.timeout));
-            let _ = tcp.set_write_timeout(Some(self.timeout));
-            Box::new(tcp)
-        };
-
         let mut form_pairs: Vec<(&str, &str)> = vec![
             ("grant_type", req.grant_type.as_str()),
             ("subject_token", req.subject_token.expose_secret()),
@@ -737,31 +630,20 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> 
         }
 
         let body = encode_form_urlencoded(&form_pairs);
-        let http_req = format!(
-            "POST {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\nContent-Length: {}\r\n\r\n",
-            pinned.path_and_query,
-            pinned.host_header,
-            body.len()
-        );
+        let http_req = HttpRequest::post(&self.token_endpoint, Bytes::from(body.into_bytes()))
+            .with_header(
+                CONTENT_TYPE,
+                HeaderValue::from_static("application/x-www-form-urlencoded"),
+            )
+            .with_header(ACCEPT, HeaderValue::from_static("application/json"))
+            .with_max_response_bytes(MAX_STS_BODY_BYTES)
+            .with_max_redirects(0);
 
-        stream
-            .write_all(http_req.as_bytes())
-            .and_then(|()| stream.write_all(body.as_bytes()))
-            .and_then(|()| stream.flush())
-            .map_err(|e| {
-                GapError::new(
-                    ErrorCode::BranchUnavailable,
-                    format!("STS token exchange write failed: {e}"),
-                )
-            })?;
-
-        let (status, resp_body) = read_blocking_http_response(&mut *stream)?;
-        if (300..400).contains(&status) {
-            return Err(GapError::new(
-                ErrorCode::Forbidden,
-                "STS HTTP redirect denied by egress policy (SEC-075)",
-            ));
-        }
+        let resp = self
+            .client
+            .send_blocking(http_req)
+            .map_err(gap_net::GapNetError::into_gap_error)?;
+        let status = resp.status.as_u16();
         if !(200..300).contains(&status) {
             return Err(GapError::new(
                 ErrorCode::Unauthenticated,
@@ -769,7 +651,7 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> 
             ));
         }
 
-        let parsed: Value = serde_json::from_slice(&resp_body).map_err(|e| {
+        let parsed: Value = serde_json::from_slice(&resp.body).map_err(|e| {
             GapError::new(
                 ErrorCode::Unauthenticated,
                 format!("invalid JSON from STS endpoint: {e}"),
@@ -852,210 +734,6 @@ fn push_pct_encoded(raw: &str, out: &mut String) {
             out.push(char::from(HEX[usize::from(b & 0x0f)]));
         }
     }
-}
-
-fn read_blocking_http_response<S: Read + ?Sized>(stream: &mut S) -> GapResult<(u16, Vec<u8>)> {
-    let mut buf = Vec::with_capacity(2048);
-    let mut tmp = [0_u8; 4096];
-    let header_end;
-    loop {
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            header_end = pos;
-            break;
-        }
-        if buf.len() > MAX_STS_HEADER_BYTES {
-            return Err(GapError::new(
-                ErrorCode::BranchError,
-                "STS response headers exceeded 64 KiB cap",
-            ));
-        }
-        let n = stream.read(&mut tmp).map_err(|e| {
-            GapError::new(ErrorCode::BranchUnavailable, format!("STS read error: {e}"))
-        })?;
-        if n == 0 {
-            return Err(GapError::new(
-                ErrorCode::BranchUnavailable,
-                "STS closed connection before HTTP headers",
-            ));
-        }
-        buf.extend_from_slice(&tmp[..n]);
-    }
-
-    let head = std::str::from_utf8(&buf[..header_end])
-        .map_err(|_| GapError::new(ErrorCode::BranchError, "STS HTTP headers not valid UTF-8"))?;
-    let mut lines = head.split("\r\n");
-    let status_line = lines
-        .next()
-        .ok_or_else(|| GapError::new(ErrorCode::BranchError, "missing STS HTTP status line"))?;
-    let status = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or_else(|| GapError::new(ErrorCode::BranchError, "malformed STS HTTP status line"))?;
-
-    let mut content_length: Option<usize> = None;
-    let mut is_chunked = false;
-    for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            let lk = k.trim().to_ascii_lowercase();
-            let tv = v.trim();
-            if lk == "content-length" {
-                let parsed = tv.parse::<usize>().map_err(|_| {
-                    GapError::new(
-                        ErrorCode::BranchError,
-                        "invalid Content-Length header in STS response",
-                    )
-                })?;
-                if let Some(prev) = content_length
-                    && prev != parsed
-                {
-                    return Err(GapError::new(
-                        ErrorCode::BranchError,
-                        "conflicting Content-Length headers in STS response",
-                    ));
-                }
-                content_length = Some(parsed);
-            } else if lk == "transfer-encoding" && tv.to_ascii_lowercase().contains("chunked") {
-                is_chunked = true;
-            }
-        }
-    }
-    if is_chunked && content_length.is_some() {
-        return Err(GapError::new(
-            ErrorCode::BranchError,
-            "ambiguous Transfer-Encoding and Content-Length in STS response",
-        ));
-    }
-
-    let mut body = buf[(header_end + 4)..].to_vec();
-    if let Some(expected) = content_length {
-        if expected > MAX_STS_BODY_BYTES {
-            return Err(GapError::new(
-                ErrorCode::ResponseTooLarge,
-                "STS response exceeds 1 MiB cap",
-            ));
-        }
-        while body.len() < expected {
-            let n = stream.read(&mut tmp).map_err(|e| {
-                GapError::new(ErrorCode::BranchUnavailable, format!("STS read error: {e}"))
-            })?;
-            if n == 0 {
-                return Err(GapError::new(
-                    ErrorCode::BranchUnavailable,
-                    "STS closed connection before sending full Content-Length response body",
-                ));
-            }
-            if body.len().saturating_add(n) > MAX_STS_BODY_BYTES {
-                return Err(GapError::new(
-                    ErrorCode::ResponseTooLarge,
-                    "STS response exceeds 1 MiB cap",
-                ));
-            }
-            body.extend_from_slice(&tmp[..n]);
-        }
-        body.truncate(expected);
-        return Ok((status, body));
-    }
-
-    loop {
-        if body.len() > MAX_STS_BODY_BYTES {
-            return Err(GapError::new(
-                ErrorCode::ResponseTooLarge,
-                "STS response exceeds 1 MiB cap",
-            ));
-        }
-        let n = stream.read(&mut tmp).map_err(|e| {
-            GapError::new(ErrorCode::BranchUnavailable, format!("STS read error: {e}"))
-        })?;
-        if n == 0 {
-            break;
-        }
-        body.extend_from_slice(&tmp[..n]);
-    }
-    if is_chunked {
-        body = decode_chunked_simple(&body)?;
-    }
-    Ok((status, body))
-}
-
-fn decode_chunked_simple(raw: &[u8]) -> GapResult<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut pos = 0_usize;
-    let mut saw_zero_terminator = false;
-    while pos < raw.len() {
-        let Some(rel) = raw[pos..].windows(2).position(|w| w == b"\r\n") else {
-            return Err(GapError::new(
-                ErrorCode::BranchError,
-                "truncated HTTP chunk header in STS response",
-            ));
-        };
-        let size_line = std::str::from_utf8(&raw[pos..pos + rel]).map_err(|_| {
-            GapError::new(ErrorCode::BranchError, "invalid chunk size in STS response")
-        })?;
-        let hex_part = size_line.split(';').next().unwrap_or("").trim();
-        let sz = usize::from_str_radix(hex_part, 16).map_err(|_| {
-            GapError::new(
-                ErrorCode::BranchError,
-                "invalid hex chunk size in STS response",
-            )
-        })?;
-        pos += rel + 2;
-        if sz == 0 {
-            loop {
-                let Some(trailer_rel) = raw[pos..].windows(2).position(|w| w == b"\r\n") else {
-                    return Err(GapError::new(
-                        ErrorCode::BranchError,
-                        "truncated chunked trailer terminator in STS response",
-                    ));
-                };
-                if trailer_rel == 0 {
-                    saw_zero_terminator = true;
-                    break;
-                }
-                pos += trailer_rel + 2;
-            }
-            break;
-        }
-        if out.len().saturating_add(sz) > MAX_STS_BODY_BYTES {
-            return Err(GapError::new(
-                ErrorCode::ResponseTooLarge,
-                "STS response exceeds 1 MiB cap",
-            ));
-        }
-        let end = pos.checked_add(sz).ok_or_else(|| {
-            GapError::new(
-                ErrorCode::BranchError,
-                "chunk size overflow in STS response",
-            )
-        })?;
-        let after_crlf = end.checked_add(2).ok_or_else(|| {
-            GapError::new(
-                ErrorCode::BranchError,
-                "chunk size overflow in STS response",
-            )
-        })?;
-        if after_crlf > raw.len() {
-            return Err(GapError::new(
-                ErrorCode::BranchError,
-                "truncated chunked STS response",
-            ));
-        }
-        if &raw[end..after_crlf] != b"\r\n" {
-            return Err(GapError::new(
-                ErrorCode::BranchError,
-                "malformed chunk terminator in STS response",
-            ));
-        }
-        out.extend_from_slice(&raw[pos..end]);
-        pos = after_crlf;
-    }
-    if !saw_zero_terminator {
-        return Err(GapError::new(
-            ErrorCode::BranchError,
-            "truncated chunked STS response missing 0-length terminator",
-        ));
-    }
-    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1242,10 +920,56 @@ impl PeerTokenExchanger {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use std::io::Cursor;
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::time::Duration;
 
-    use super::{contains_sensitive_credential_value, read_blocking_http_response};
+    use gap_core::secret::Secret;
+    use gap_sec::authn::{
+        RFC8693_ACCESS_TOKEN_TYPE, RFC8693_GRANT_TYPE, TokenExchangeRequest,
+        TokenExchangeTransport as _,
+    };
+
+    use super::{EgressStsTransport, contains_sensitive_credential_value};
+
+    fn run_raw_sts_exchange(raw_response: Vec<u8>) -> gap_core::error::GapResult<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut req_buf = [0_u8; 4096];
+                let _ = sock.read(&mut req_buf);
+                let _ = sock.write_all(&raw_response);
+                let _ = sock.flush();
+            }
+        });
+        let transport = EgressStsTransport::new(
+            format!("http://{addr}/token"),
+            true,
+            Vec::new(),
+            Some("gw".to_owned()),
+            None,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let req = TokenExchangeRequest {
+            grant_type: RFC8693_GRANT_TYPE.to_owned(),
+            subject_token: Secret::new("urn:gap:node:agg".to_owned()),
+            subject_token_type: RFC8693_ACCESS_TOKEN_TYPE.to_owned(),
+            resource: "https://peer.internal".to_owned(),
+            audience: None,
+            scope: None,
+            requested_token_type: RFC8693_ACCESS_TOKEN_TYPE.to_owned(),
+            actor_subject: None,
+        };
+        let res = transport
+            .exchange(&req)
+            .map(|t| t.access_token.expose_secret().to_owned());
+        let _ = srv.join();
+        res
+    }
 
     // spec: FED-008
     #[test]
@@ -1278,9 +1002,8 @@ mod tests {
         missing_zero.extend_from_slice(chunk_hdr.as_bytes());
         missing_zero.extend_from_slice(valid_json);
         missing_zero.extend_from_slice(b"\r\n");
-        let mut cur = Cursor::new(missing_zero);
         assert!(
-            read_blocking_http_response(&mut cur).is_err(),
+            run_raw_sts_exchange(missing_zero).is_err(),
             "chunked response missing 0\\r\\n\\r\\n must fail"
         );
 
@@ -1288,9 +1011,8 @@ mod tests {
         let mut missing_crlf = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
         missing_crlf.extend_from_slice(chunk_hdr.as_bytes());
         missing_crlf.extend_from_slice(valid_json);
-        let mut cur = Cursor::new(missing_crlf);
         assert!(
-            read_blocking_http_response(&mut cur).is_err(),
+            run_raw_sts_exchange(missing_crlf).is_err(),
             "chunked response missing trailing \\r\\n must fail"
         );
 
@@ -1299,9 +1021,8 @@ mod tests {
         partial_hdr.extend_from_slice(chunk_hdr.as_bytes());
         partial_hdr.extend_from_slice(valid_json);
         partial_hdr.extend_from_slice(b"\r\n5");
-        let mut cur = Cursor::new(partial_hdr);
         assert!(
-            read_blocking_http_response(&mut cur).is_err(),
+            run_raw_sts_exchange(partial_hdr).is_err(),
             "chunked response with partial next chunk header must fail"
         );
 
@@ -1311,9 +1032,8 @@ mod tests {
         missing_trailer_end.extend_from_slice(chunk_hdr.as_bytes());
         missing_trailer_end.extend_from_slice(valid_json);
         missing_trailer_end.extend_from_slice(b"\r\n0\r\n");
-        let mut cur = Cursor::new(missing_trailer_end);
         assert!(
-            read_blocking_http_response(&mut cur).is_err(),
+            run_raw_sts_exchange(missing_trailer_end).is_err(),
             "chunked response missing final trailer \\r\\n must fail"
         );
 
@@ -1321,19 +1041,17 @@ mod tests {
         let mut truncated_cl =
             b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n".to_vec();
         truncated_cl.extend_from_slice(valid_json);
-        let mut cur = Cursor::new(truncated_cl);
         assert!(
-            read_blocking_http_response(&mut cur).is_err(),
+            run_raw_sts_exchange(truncated_cl).is_err(),
             "Content-Length response truncated before expected length must fail"
         );
 
         // 6. Ambiguous Transfer-Encoding: chunked + Content-Length -> must fail closed.
-        let mut smuggled =
+        let smuggled =
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n"
                 .to_vec();
-        let mut cur = Cursor::new(std::mem::take(&mut smuggled));
         assert!(
-            read_blocking_http_response(&mut cur).is_err(),
+            run_raw_sts_exchange(smuggled).is_err(),
             "ambiguous TE+CL response must fail"
         );
 
@@ -1342,11 +1060,8 @@ mod tests {
         ok_chunked.extend_from_slice(chunk_hdr.as_bytes());
         ok_chunked.extend_from_slice(valid_json);
         ok_chunked.extend_from_slice(b"\r\n0\r\n\r\n");
-        let mut cur = Cursor::new(ok_chunked);
-        let (status, body) =
-            read_blocking_http_response(&mut cur).expect("complete chunked response");
-        assert_eq!(status, 200);
-        assert_eq!(body, valid_json);
+        let tok_chunked = run_raw_sts_exchange(ok_chunked).expect("complete chunked response");
+        assert_eq!(tok_chunked, "tok123");
 
         let mut ok_cl = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
@@ -1354,10 +1069,7 @@ mod tests {
         )
         .into_bytes();
         ok_cl.extend_from_slice(valid_json);
-        let mut cur = Cursor::new(ok_cl);
-        let (status, body) =
-            read_blocking_http_response(&mut cur).expect("complete Content-Length response");
-        assert_eq!(status, 200);
-        assert_eq!(body, valid_json);
+        let tok_cl = run_raw_sts_exchange(ok_cl).expect("complete Content-Length response");
+        assert_eq!(tok_cl, "tok123");
     }
 }

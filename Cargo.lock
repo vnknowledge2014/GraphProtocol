@@ -1119,6 +1119,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gap-net"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "gap-core",
+ "gap-sec",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "x509-parser",
+]
+
+[[package]]
 name = "gap-ngc-cli"
 version = "0.1.0"
 dependencies = [
@@ -1237,12 +1259,15 @@ dependencies = [
 name = "gap-ngc-peer"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "criterion",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-sec",
+ "http",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1406,6 +1431,7 @@ dependencies = [
  "gap-ingest",
  "gap-mcp",
  "gap-models",
+ "gap-net",
  "gap-ngc-cli",
  "gap-ngc-code",
  "gap-ngc-graphql",
@@ -1509,6 +1535,7 @@ dependencies = [
  "gap-balance",
  "gap-core",
  "gap-exec",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-plan",
  "gap-proto",
@@ -3732,6 +3759,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "tokio-rustls"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+dependencies = [
+ "rustls",
+ "tokio",
 ]
 
 [[package]]

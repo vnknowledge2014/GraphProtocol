@@ -53,6 +53,9 @@ deny = [
   { crate = "tower", deny-multiple-versions = true },
   { crate = "openjev", reason = "ADR-004: unrelated reserved crate; open-jev is out of the critical path" },
   { crate = "surrealdb", reason = "ADR-002, ADR-020: BSL-1.1 SurrealDB is forbidden outside gap-store feature `store-surreal` (WP-M7-11 scopes wrappers = [\"gap-store\"])" },
+  { crate = "aws-lc-rs", reason = "ADR-033: GAP uses rustls ring provider exclusively; aws-lc-rs is banned" },
+  { crate = "aws-lc-sys", reason = "ADR-033: GAP uses rustls ring provider exclusively; aws-lc-sys is banned" },
+  { crate = "webpki-roots", reason = "ADR-033: GAP uses explicit CA bundles rather than ambient webpki-roots" },
 ]
 
 skip = []

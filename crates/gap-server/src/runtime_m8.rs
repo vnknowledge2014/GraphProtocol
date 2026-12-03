@@ -73,15 +73,11 @@ use gap_ingest::proposals::types::{
     ProposeSourceInput,
 };
 use gap_mcp::inbound::{TaskBackend, TaskBackendResponse, TaskDecision};
+use gap_net::{TlsClientConfig, connect_pinned_hyper_io};
 use gap_ngc_peer::config::PeerConnectorConfig;
 use gap_ngc_peer::connector::PeerConnector;
-use gap_ngc_peer::security::{
-    EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger, SyncPeerStream,
-    SyncPinnedTlsConnector,
-};
-use gap_ngc_peer::transport::{
-    BoxedPeerStream, GrpcPeerTransport, HttpPeerTransport, PeerTransport as _, PinnedTlsConnector,
-};
+use gap_ngc_peer::security::{EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger};
+use gap_ngc_peer::transport::{GrpcPeerTransport, HttpPeerTransport, PeerTransport as _};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::core::ServerConfig as SdkServerConfig;
 use gap_ngc_sdk::error::prost_struct_to_json_map_strict;
@@ -137,8 +133,7 @@ use gap_transport::config::ReceiptRuntimeConfig;
 use gap_transport::pipeline::build_transport_error_response;
 use gap_transport::{
     AsyncReceiptSpec, AuditRecordMeta, AuditSequencerHook, BuiltinDispatcherHook,
-    BuiltinExecRequest, PeerInboundHandler, PinnedTlsClientConfig, TransportEngine,
-    connect_pinned_hyper_io, connect_pinned_sync_tls_stream,
+    BuiltinExecRequest, PeerInboundHandler, TransportEngine,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
@@ -844,58 +839,8 @@ type PeerConnectorParts = (
     PeerConnectorConfig,
     Arc<gap_sec::vault::Redactor>,
     Option<Arc<PeerTokenExchanger>>,
-    Option<PinnedTlsClientConfig>,
+    Option<TlsClientConfig>,
 );
-
-struct ServerPinnedTlsConnector {
-    tls_http1: PinnedTlsClientConfig,
-}
-
-impl ServerPinnedTlsConnector {
-    fn new(tls: &PinnedTlsClientConfig) -> Self {
-        Self {
-            tls_http1: tls.with_alpn(vec![b"http/1.1".to_vec()]),
-        }
-    }
-}
-
-impl PinnedTlsConnector for ServerPinnedTlsConnector {
-    fn connect_tls<'a>(
-        &'a self,
-        pinned: &'a gap_sec::egress::PinnedEndpoint,
-        timeout: Duration,
-    ) -> Pin<Box<dyn std::future::Future<Output = NgcResult<BoxedPeerStream>> + Send + 'a>> {
-        let tls = self.tls_http1.clone();
-        Box::pin(async move {
-            let stream = gap_transport::connect_pinned_stream(pinned, Some(&tls), timeout)
-                .await
-                .map_err(|err| {
-                    NgcErrorInfo::new(
-                        NgcErrorCode::Unavailable,
-                        format!("peer TLS connection failed: {err}"),
-                    )
-                })?;
-            Ok(Box::new(stream) as BoxedPeerStream)
-        })
-    }
-}
-
-impl SyncPinnedTlsConnector for ServerPinnedTlsConnector {
-    fn connect_tls(
-        &self,
-        pinned: &gap_sec::egress::PinnedEndpoint,
-        timeout: Duration,
-    ) -> GapResult<Box<dyn SyncPeerStream>> {
-        let stream =
-            connect_pinned_sync_tls_stream(pinned, &self.tls_http1, timeout).map_err(|err| {
-                GapError::new(
-                    ErrorCode::BranchUnavailable,
-                    format!("STS TLS connection failed: {err}"),
-                )
-            })?;
-        Ok(Box::new(stream))
-    }
-}
 
 fn build_peer_tls_client_config(
     server_file: &ServerFile,
@@ -905,7 +850,7 @@ fn build_peer_tls_client_config(
     redactor: &gap_sec::vault::Redactor,
     endpoint: &str,
     sts_endpoint: Option<&str>,
-) -> Result<Option<PinnedTlsClientConfig>, BranchBuildError> {
+) -> Result<Option<TlsClientConfig>, BranchBuildError> {
     let cfg = server_file.config();
     let endpoint_is_https = endpoint.starts_with("https://");
     let sts_is_https = sts_endpoint.is_some_and(|e| e.starts_with("https://"));
@@ -939,23 +884,23 @@ fn build_peer_tls_client_config(
         }
         return Ok(None);
     };
-    let tls_cfg = PinnedTlsClientConfig::from_pem(
+    let tls_cfg = TlsClientConfig::from_pem(
         ca_bytes.expose_secret(),
         material.client_cert.as_ref().map(|b| b.expose_secret()),
         material.client_key.as_ref().map(|b| b.expose_secret()),
     )
+    .and_then(|cfg| cfg.with_pinned_spiffe_id(spec.pinned_spiffe_id.clone()))
     .map_err(|err| BranchBuildError::ConnectorInit {
         branch_id: branch_id.clone(),
         reason: format!("branches[{branch_index}].peer TLS config invalid: {err}"),
-    })?
-    .with_pinned_spiffe_id(spec.pinned_spiffe_id.clone());
+    })?;
     Ok(Some(tls_cfg))
 }
 
 async fn connect_pinned_grpc_channel(
     pcfg: &PeerConnectorConfig,
     endpoint_uri: &str,
-    tls: Option<&PinnedTlsClientConfig>,
+    tls: Option<&TlsClientConfig>,
     redactor: &gap_sec::vault::Redactor,
     timeout: Duration,
 ) -> Result<Channel, String> {
@@ -992,7 +937,7 @@ async fn connect_pinned_grpc_channel(
     }
 
     let pinned_c = pinned.clone();
-    let tls_c = tls.cloned();
+    let tls_c = tls.map(|cfg| cfg.with_alpn(vec![b"h2".to_vec()]));
     let connector = tower::service_fn(move |_: axum::http::Uri| {
         let p = pinned_c.clone();
         let t = tls_c.clone();
@@ -1052,8 +997,15 @@ fn build_peer_connector_parts(
             reason: err.message().to_owned(),
         })?;
         if let Some(ref tls) = tls_cfg {
-            sts_transport =
-                sts_transport.with_tls_connector(Arc::new(ServerPinnedTlsConnector::new(tls)));
+            let sts_tls =
+                tls.with_pinned_spiffe_id(None)
+                    .map_err(|err| BranchBuildError::ConnectorInit {
+                        branch_id: branch_id.clone(),
+                        reason: format!(
+                            "branches[{branch_index}].peer STS TLS config invalid: {err}"
+                        ),
+                    })?;
+            sts_transport = sts_transport.with_tls_config(sts_tls);
         }
         let assertion = server_file
             .env_overrides_clone()
@@ -1098,8 +1050,7 @@ pub async fn build_default_peer_branch(
                         reason: err.message().to_owned(),
                     })?;
             if let Some(ref tls) = tls_cfg {
-                transport =
-                    transport.with_tls_connector(Arc::new(ServerPinnedTlsConnector::new(tls)));
+                transport = transport.with_tls_config(tls.clone());
             }
             let connector =
                 PeerConnector::with_security(pcfg, transport, redactor, token_exchanger).map_err(
@@ -13234,7 +13185,7 @@ async fn fetch_remote_sketch(
             JoinVerifyError::SketchTransport(redactor.redact_error_message(e.message()))
         })?;
     if let Some(ref tls) = tls_cfg {
-        transport = transport.with_tls_connector(Arc::new(ServerPinnedTlsConnector::new(tls)));
+        transport = transport.with_tls_config(tls.clone());
     }
     transport
         .sketch(request, metadata, &scope)
@@ -13964,7 +13915,7 @@ async fn fetch_remote_describe(
         let mut transport = HttpPeerTransport::from_config_with_redactor(&pcfg, redactor)
             .map_err(|e| DriftError::PollTransport(e.message().to_owned()))?;
         if let Some(ref tls) = tls_cfg {
-            transport = transport.with_tls_connector(Arc::new(ServerPinnedTlsConnector::new(tls)));
+            transport = transport.with_tls_config(tls.clone());
         }
         transport
             .describe(request, metadata, &scope)

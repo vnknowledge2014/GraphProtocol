@@ -39,15 +39,11 @@ pub use provenance::{
     tag_untrusted_payload, trust_tier_str,
 };
 pub use security::{
-    EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger, SyncPeerStream,
-    SyncPinnedTlsConnector, build_egress_policy, egress_allows_localhost,
-    resolve_vault_secret_bytes, resolve_vault_secret_str, sanitize_outbound_metadata,
-    verify_peer_cert,
+    EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger, build_egress_policy,
+    egress_allows_localhost, resolve_vault_secret_bytes, resolve_vault_secret_str,
+    sanitize_outbound_metadata, verify_peer_cert,
 };
-pub use transport::{
-    AsyncPeerStream, BoxedPeerStream, GrpcPeerTransport, HttpPeerTransport, PeerTransport,
-    PinnedTlsConnector,
-};
+pub use transport::{GrpcPeerTransport, HttpPeerTransport, PeerTransport};
 
 #[cfg(test)]
 mod tests {

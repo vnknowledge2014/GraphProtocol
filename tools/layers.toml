@@ -11,6 +11,7 @@ gap-models = 1       # model manager + embedding backends (ML allowed here)
 gap-route = 2        # discovery plane; talks to models only through traits
 gap-plan = 2
 gap-ingest = 2
+gap-net = 2          # unified outbound HTTP/TLS/SPIFFE client (ADR-033, NO ML)
 gap-ngc-sdk = 2
 gap-snapshot = 3
 gap-exec = 3
@@ -39,5 +40,5 @@ crates = ["gap-testkit"]
 
 [forbidden]
 # Execution-plane crates must not reach discovery/ML code (ARC-002).
-no_ml = ["gap-exec", "gap-plan", "gap-transport", "gap-snapshot", "gap-balance", "gap-ngc-vector", "gap-ngc-peer"]
+no_ml = ["gap-exec", "gap-plan", "gap-net", "gap-transport", "gap-snapshot", "gap-balance", "gap-ngc-vector", "gap-ngc-peer"]
 ml_crates = ["gap-s1", "gap-route", "gap-models", "candle-core", "candle-nn", "candle-transformers", "ort", "tokenizers", "fastembed"]

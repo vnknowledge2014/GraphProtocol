@@ -19,7 +19,6 @@ pub mod m8_runtime;
 pub mod metrics;
 pub mod modules;
 pub mod operation;
-pub mod pinned_tls;
 pub mod pipeline;
 pub mod ratelimit;
 pub mod serve;
@@ -48,10 +47,6 @@ pub use http3::{
 pub use m8_runtime::RuntimeExecAttribution;
 pub use metrics::{DURATION_BUCKETS_SECS, InFlightGuard, RouteLabel, TransportMetrics};
 pub use operation::{NegotiatedMedia, ParsedHttpGraphqlRequest, retry_after_seconds};
-pub use pinned_tls::{
-    PinnedIoStream, PinnedTlsClientConfig, SyncTlsClientStream, connect_pinned_hyper_io,
-    connect_pinned_stream, connect_pinned_sync_tls_stream,
-};
 pub use pipeline::{
     AssembledPayload, AuthzLayer, AuthzRequest, AuthzService, ExecStageRequest, GatewayLayer,
     GatewayRequest, GatewayService, GraphqlPipelineService, OperationLayer, OperationRequest,

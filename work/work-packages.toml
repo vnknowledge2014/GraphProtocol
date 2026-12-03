@@ -1932,7 +1932,9 @@ owns = [
   "docs/evidence/crate-versions.md",
   "crates/gap-transport/**",
   "adapters/gap-ngc-peer/**",
+  "crates/gap-server/Cargo.toml",
   "crates/gap-server/src/runtime_m8.rs",
+  "crates/gap-server/tests/m8_runtime.rs",
 ]
 spec_refs = ["ADR-033", "SEC-075", "FED-008", "SEC-100", "ARC-001"]
 deliverables = ["hand-written HTTP/1.1 + TLS wrappers + DER parser deleted from gap-transport and gap-ngc-peer; ServerPinnedTlsConnector injection layer removed"]

@@ -1,0 +1,29 @@
+[package]
+name = "gap-net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Unified EgressGuard-pinned outbound hyper + tokio-rustls client with in-handshake SPIFFE pinning (L2)."
+
+[dependencies]
+bytes.workspace = true
+gap-core.workspace = true
+gap-sec.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1", "http2"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+rustls.workspace = true
+rustls-pki-types.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
+tracing.workspace = true
+x509-parser.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+hyper-util = { workspace = true, features = ["http1", "http2", "server-auto", "service", "tokio"] }
+rcgen.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

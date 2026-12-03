@@ -24,6 +24,7 @@ gap-index.workspace = true
 gap-ingest.workspace = true
 gap-mcp.workspace = true
 gap-models.workspace = true
+gap-net.workspace = true
 gap-ngc-cli.workspace = true
 gap-ngc-code.workspace = true
 gap-ngc-graphql.workspace = true

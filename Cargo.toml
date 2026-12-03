@@ -34,6 +34,7 @@ gap-index = { path = "crates/gap-index", version = "0.1.0" }
 gap-ingest = { path = "crates/gap-ingest", version = "0.1.0" }
 gap-mcp = { path = "adapters/gap-mcp", version = "0.1.0" }
 gap-models = { path = "crates/gap-models", version = "0.1.0" }
+gap-net = { path = "crates/gap-net", version = "0.1.0" }
 gap-ngc-cli = { path = "adapters/gap-ngc-cli", version = "0.1.0" }
 gap-ngc-code = { path = "adapters/gap-ngc-code", version = "0.1.0" }
 gap-ngc-graphql = { path = "adapters/gap-ngc-graphql", version = "0.1.0" }

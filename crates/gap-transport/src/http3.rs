@@ -85,16 +85,13 @@ impl Http3TlsConfig {
             .map_err(|err| invalid(&format!("invalid HTTP/3 TLS private key PEM: {err}")))?;
 
         let provider = Arc::new(quinn::rustls::crypto::ring::default_provider());
-        let builder = quinn::rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
+        let builder = quinn::rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&quinn::rustls::version::TLS13])
             .map_err(|err| invalid(&format!("failed to configure TLS 1.3 for HTTP/3: {err}")))?;
 
         let mut tls_config = if let Some(ca_pem) = client_ca_pem {
-            let verifier = crate::tls_evidence::build_client_cert_verifier(
-                provider,
-                ca_pem,
-                require_client_cert,
-            )?;
+            let verifier =
+                crate::tls_evidence::build_client_cert_verifier(ca_pem, require_client_cert)?;
             builder
                 .with_client_cert_verifier(verifier)
                 .with_single_cert(certs, key)

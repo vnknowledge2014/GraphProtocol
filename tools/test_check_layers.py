@@ -399,9 +399,9 @@ class LayersTomlCompletenessTests(unittest.TestCase):
 
         layers_doc = tomllib.loads((REPO_ROOT / "tools" / "layers.toml").read_text(encoding="utf-8"))
         configured = set(layers_doc["layers"]) | set(layers_doc.get("exempt_dev", {}).get("crates", []))
-        self.assertEqual(len(configured), 34)
+        self.assertEqual(len(configured), 35)
         self.assertTrue(
-            {"gap-ngc-vector", "gap-ngc-peer"}.issubset(
+            {"gap-net", "gap-ngc-vector", "gap-ngc-peer"}.issubset(
                 set(layers_doc.get("forbidden", {}).get("no_ml", []))
             )
         )

@@ -26018,7 +26018,7 @@ resource_indicator = "https://node-b.internal"
             gap_core::snapshot::TrustTier::T1,
         )
         .unwrap();
-        let peer_tls = gap_transport::PinnedTlsClientConfig::from_pem(
+        let peer_tls = gap_net::TlsClientConfig::from_pem(
             cert_pem.as_bytes(),
             Some(cert_pem.as_bytes()),
             Some(key_pem.as_bytes()),
@@ -26060,13 +26060,13 @@ resource_indicator = "https://node-b.internal"
                     .unwrap()
                     .origin(origin_uri);
             let pinned_c = pinned.clone();
-            let tls_c = peer_tls.clone();
+            let tls_c = peer_tls.with_alpn(vec![b"h2".to_vec()]);
             let ch = tonic_ep
                 .connect_with_connector(tower::service_fn(move |_: axum::http::Uri| {
                     let p = pinned_c.clone();
                     let t = tls_c.clone();
                     async move {
-                        gap_transport::connect_pinned_hyper_io(
+                        gap_net::connect_pinned_hyper_io(
                             &p,
                             Some(&t),
                             std::time::Duration::from_secs(5),
@@ -26086,40 +26086,10 @@ resource_indicator = "https://node-b.internal"
                 "expected non-empty gRPC Sketch hashes: {s_resp:?}"
             );
         } else {
-            struct TestHttpTls(gap_transport::PinnedTlsClientConfig);
-            impl gap_ngc_peer::PinnedTlsConnector for TestHttpTls {
-                fn connect_tls<'a>(
-                    &'a self,
-                    pinned: &'a gap_sec::egress::PinnedEndpoint,
-                    timeout: std::time::Duration,
-                ) -> std::pin::Pin<
-                    Box<
-                        dyn std::future::Future<
-                                Output = gap_ngc_sdk::connector::NgcResult<
-                                    gap_ngc_peer::BoxedPeerStream,
-                                >,
-                            > + Send
-                            + 'a,
-                    >,
-                > {
-                    let tls = self.0.with_alpn(vec![b"http/1.1".to_vec()]);
-                    Box::pin(async move {
-                        let s = gap_transport::connect_pinned_stream(pinned, Some(&tls), timeout)
-                            .await
-                            .map_err(|e| {
-                                gap_core::error::NgcErrorInfo::new(
-                                    gap_core::error::NgcErrorCode::Unavailable,
-                                    e.to_string(),
-                                )
-                            })?;
-                        Ok(Box::new(s) as gap_ngc_peer::BoxedPeerStream)
-                    })
-                }
-            }
             use gap_ngc_peer::PeerTransport as _;
             let http_tp = gap_ngc_peer::HttpPeerTransport::from_config(&pcfg)
                 .unwrap()
-                .with_tls_connector(Arc::new(TestHttpTls(peer_tls)));
+                .with_tls_config(peer_tls);
             let s_resp = http_tp
                 .sketch(sketch_req, sketch_scope.metadata.clone(), &sketch_scope)
                 .await
