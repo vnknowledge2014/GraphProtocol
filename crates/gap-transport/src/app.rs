@@ -74,7 +74,7 @@ pub struct AuditRecordMeta {
 }
 
 /// Material required to sign a finalized `GapExecutionReceipt` once a `BATCHED_ASYNC` read record
-/// commits on [`NonBlockingAuditSequencer`](gap_store::audit::NonBlockingAuditSequencer) (`REC-007`).
+/// commits on `gap_store::audit::sequencer::NonBlockingAuditSequencer` (`REC-007`).
 #[derive(Clone)]
 pub struct AsyncReceiptSpec {
     /// VC issuer identifier.

@@ -27,9 +27,10 @@ deny:
 
 # Run workspace tests via cargo-nextest (with release swap_stress per M2/M3 gates)
 test:
-    cargo nextest run --workspace --exclude gap-snapshot
+    cargo nextest run --workspace --exclude gap-snapshot --exclude gapbench
     cargo nextest run -p gap-snapshot --lib --test compose --test handle
     cargo test --release -p gap-snapshot --test swap_stress
+    cargo test --release -p gapbench -- --test-threads=1
 
 # Run offline protocol conformance fixtures
 conformance:

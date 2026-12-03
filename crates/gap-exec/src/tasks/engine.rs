@@ -274,7 +274,7 @@ pub trait GapqlStepRunner: Send + Sync {
         None
     }
 
-    /// Rehydrates a persisted [`TaskStepRuntimeRecord`] into the runner's in-memory tracker after
+    /// Rehydrates a persisted [`crate::tasks::types::TaskStepRuntimeRecord`] into the runner's in-memory tracker after
     /// SQLite reload (`FLOW-006`, `FLOW-008`, `REC-009`, `INV-15`).
     fn rehydrate_step_runtime_record(
         &self,

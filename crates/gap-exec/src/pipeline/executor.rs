@@ -389,7 +389,7 @@ impl PipelineExecutor {
     ///
     /// # Errors
     ///
-    /// Returns [`GapError`] on type mismatch (`GAP_TYPE_MISMATCH`), branch status error,
+    /// Returns [`gap_core::error::GapError`] on type mismatch (`GAP_TYPE_MISMATCH`), branch status error,
     /// unbatchable branch (`GAP_JOIN_NOT_BATCHABLE`), Cedar denial (`GAP_FORBIDDEN`), or execution failure.
     #[allow(clippy::too_many_arguments)]
     pub async fn execute_foreach_plan_step(
@@ -425,7 +425,7 @@ impl PipelineExecutor {
     ///
     /// # Errors
     ///
-    /// Returns [`GapError`] on fanout/complexity overflow, type mismatch (`GAP_TYPE_MISMATCH`),
+    /// Returns [`gap_core::error::GapError`] on fanout/complexity overflow, type mismatch (`GAP_TYPE_MISMATCH`),
     /// branch status error, unbatchable branch (`GAP_JOIN_NOT_BATCHABLE`), Cedar denial
     /// (`GAP_FORBIDDEN`), or execution failure.
     #[allow(clippy::too_many_arguments)]

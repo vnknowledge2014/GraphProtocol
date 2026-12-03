@@ -507,7 +507,7 @@ async fn handshake_tls(
     })
 }
 
-/// Dials an [`EgressGuard`]-pinned endpoint directly (zero DNS re-resolution) and performs a
+/// Dials an [`gap_sec::egress::EgressGuard`]-pinned endpoint directly (zero DNS re-resolution) and performs a
 /// `rustls` TLS/mTLS handshake whenever `pinned.scheme == Scheme::Https` (`FED-005`, `FED-008`, `SEC-075`).
 ///
 /// Fails closed if `pinned.scheme == Scheme::Https` and `tls` is `None`.
@@ -551,7 +551,7 @@ pub async fn connect_pinned_stream(
 /// Synchronous `rustls` TLS/mTLS stream over a pinned [`std::net::TcpStream`] (`FED-008`, `SEC-075`).
 pub type SyncTlsClientStream = rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>;
 
-/// Dials an [`EgressGuard`]-pinned endpoint synchronously (zero DNS re-resolution) and completes
+/// Dials an [`gap_sec::egress::EgressGuard`]-pinned endpoint synchronously (zero DNS re-resolution) and completes
 /// a `rustls` TLS/mTLS handshake for blocking HTTP/1.1 callers (e.g., RFC 8693 STS) (`FED-008`, `SEC-075`).
 ///
 /// # Errors
@@ -592,7 +592,7 @@ pub fn connect_pinned_sync_tls_stream(
     Ok(tls_stream)
 }
 
-/// Dials an [`EgressGuard`]-pinned endpoint directly and returns a `hyper_util::rt::TokioIo`
+/// Dials an [`gap_sec::egress::EgressGuard`]-pinned endpoint directly and returns a `hyper_util::rt::TokioIo`
 /// stream ready for `tonic::transport::Endpoint::connect_with_connector` (`FED-005`, `FED-008`, `SEC-075`).
 ///
 /// # Errors
