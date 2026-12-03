@@ -3,7 +3,11 @@
 //! Server-provided text only ever enters an error after [`sanitize_text`] (control characters removed, clipped) and
 //! after the connector's own secrets were replaced by [`Redactor`].
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
+use gap_sec::vault::{REDACTED_TOKEN, Redactor as SecRedactor, SecretString};
 
 /// Failure of an MCP exchange.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -67,29 +71,41 @@ pub fn sanitize_and_redact(raw: &str, redactor: &Redactor, max_chars: usize) -> 
     redactor.apply(&clean).chars().take(max_chars).collect()
 }
 
-/// Replaces every occurrence of a known secret in server-provided text (`INV-15`).
+/// Thin wrapper delegating outbound MCP secret redaction to [`gap_sec::vault::Redactor`]
+/// (`SEC-041`, `INV-15`, `ADR-034`).
 #[derive(Debug, Clone, Default)]
 pub struct Redactor {
-    secrets: Vec<String>,
+    inner: Arc<SecRedactor>,
 }
 
 impl Redactor {
-    /// Creates a redactor for `secrets` (empty strings are ignored).
+    /// Creates a redactor registering `secrets` (empty strings are ignored) on top of
+    /// `gap_sec::vault::Redactor`'s built-in `SEC-041` / `ADR-034` rules.
     #[must_use]
     pub fn new(secrets: impl IntoIterator<Item = String>) -> Self {
+        let inner = SecRedactor::new();
+        for secret in secrets {
+            if !secret.is_empty() {
+                inner.register_secret(&SecretString::new(secret));
+            }
+        }
         Self {
-            secrets: secrets.into_iter().filter(|s| !s.is_empty()).collect(),
+            inner: Arc::new(inner),
         }
     }
 
-    /// Returns `text` with every secret replaced by `[REDACTED]`.
+    /// Returns `text` scrubbed through [`gap_sec::vault::Redactor::redact_text`] with
+    /// canonical redaction markers formatted as `[REDACTED]`.
     #[must_use]
     pub fn apply(&self, text: &str) -> String {
-        let mut out = text.to_owned();
-        for secret in &self.secrets {
-            out = out.replace(secret.as_str(), "[REDACTED]");
-        }
-        out
+        let normalized = if text.contains("[REDACTED]") {
+            Cow::Owned(text.replace("[REDACTED]", REDACTED_TOKEN))
+        } else {
+            Cow::Borrowed(text)
+        };
+        self.inner
+            .redact_text(&normalized)
+            .replace(REDACTED_TOKEN, "[REDACTED]")
     }
 }
 
@@ -260,6 +276,57 @@ mod tests {
                     tool_err.message()
                 );
             }
+        }
+    }
+
+    // spec: SEC-041, INV-15
+    // ADR-034
+    #[test]
+    fn delegates_unregistered_sec_041_patterns_to_gap_sec_redactor_idempotently() {
+        let redactor = Redactor::default();
+        for (label, raw, canary) in [
+            (
+                "bearer",
+                "upstream Bearer raw_tok_9911 failed",
+                "raw_tok_9911",
+            ),
+            (
+                "aws",
+                "denied for AKIAIOSFODNN7EXAMPLE",
+                "AKIAIOSFODNN7EXAMPLE",
+            ),
+            (
+                "jwt",
+                "bad eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig_secret_99",
+                "sig_secret_99",
+            ),
+            (
+                "userinfo",
+                "dial https://alice:hunter2@db.internal:5432/app",
+                "hunter2",
+            ),
+            (
+                "auth_header",
+                "Authorization: Basic dXNlcjpwYXNz",
+                "dXNlcjpwYXNz",
+            ),
+            ("kv_secret", "api_key=raw_key_8877 failed", "raw_key_8877"),
+            (
+                "pem",
+                "-----BEGIN PRIVATE KEY-----\nMIIBODY\n-----END PRIVATE KEY-----",
+                "MIIBODY",
+            ),
+        ] {
+            let once = redactor.apply(raw);
+            assert!(
+                !once.contains(canary),
+                "{label}: canary `{canary}` leaked: {once}"
+            );
+            assert!(
+                once.contains("[REDACTED]"),
+                "{label}: expected [REDACTED]: {once}"
+            );
+            assert_eq!(redactor.apply(&once), once, "{label}: not idempotent");
         }
     }
 }

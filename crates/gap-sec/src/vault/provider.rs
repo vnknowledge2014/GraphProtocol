@@ -10,6 +10,7 @@ use std::time::UNIX_EPOCH;
 
 use gap_core::clock::Clock;
 
+use super::redactor::Redactor;
 use super::secret::{SecretBytes, SecretString};
 
 /// Default TTL (`60 s`) before [`RotatingVault`] re-fetches a cached secret without restart (`SEC-040`).
@@ -108,9 +109,69 @@ pub trait Vault: Send + Sync {
             .map(|s| SecretBytes::new(s.expose_secret().as_bytes().to_vec()))
     }
 
+    /// Fetches a UTF-8 secret string for `key` and immediately registers its exact value with
+    /// `redactor` so it is scrubbed from every sink (`SEC-041`, `ADR-034`, `INV-15`).
+    fn get_secret_redacted(
+        &self,
+        key: &str,
+        redactor: &Redactor,
+    ) -> Result<SecretString, VaultError> {
+        let secret = self.get_secret(key)?;
+        redactor.register_secret(&secret);
+        Ok(secret)
+    }
+
     /// Optional backend version/mtime fingerprint used by [`RotatingVault`] to detect edits early.
     fn version_hint(&self, _key: &str) -> Option<u64> {
         None
+    }
+}
+
+/// [`Vault`] wrapper that automatically registers every secret loaded through it with a shared
+/// [`Redactor`] so exact values are scrubbed across all sinks (`SEC-041`, `ADR-034`, `INV-15`).
+pub struct RedactingVault {
+    inner: Arc<dyn Vault>,
+    redactor: Arc<Redactor>,
+}
+
+impl RedactingVault {
+    /// Wraps `inner`, registering every secret returned by [`Vault::get_secret`] or
+    /// [`Vault::get_secret_bytes`] (when valid UTF-8) into `redactor`.
+    #[must_use]
+    pub fn new(inner: Arc<dyn Vault>, redactor: Arc<Redactor>) -> Self {
+        Self { inner, redactor }
+    }
+
+    /// Returns the shared [`Redactor`] attached to this vault.
+    #[must_use]
+    pub fn redactor(&self) -> &Arc<Redactor> {
+        &self.redactor
+    }
+}
+
+impl Vault for RedactingVault {
+    fn get_secret(&self, key: &str) -> Result<SecretString, VaultError> {
+        let secret = self.inner.get_secret(key)?;
+        self.redactor.register_secret(&secret);
+        Ok(secret)
+    }
+
+    fn get_secret_bytes(&self, key: &str) -> Result<SecretBytes, VaultError> {
+        let bytes = self.inner.get_secret_bytes(key)?;
+        if let Ok(text) = std::str::from_utf8(bytes.expose_secret()) {
+            self.redactor
+                .register_secret(&SecretString::from_slice(text));
+            let trimmed = text.trim_end_matches(['\r', '\n']);
+            if trimmed != text && !trimmed.is_empty() {
+                self.redactor
+                    .register_secret(&SecretString::from_slice(trimmed));
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn version_hint(&self, key: &str) -> Option<u64> {
+        self.inner.version_hint(key)
     }
 }
 
