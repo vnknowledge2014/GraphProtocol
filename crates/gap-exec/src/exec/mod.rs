@@ -1287,7 +1287,7 @@ impl ExecLayer {
             .get(&branch_uid)
             .map_or_else(Vec::new, |b| b.sensitive_values());
 
-        let mut stream = match self
+        let stream = match self
             .registry
             .open_query(&branch_uid, coalesce_req, call_scope)
             .await
@@ -1330,56 +1330,43 @@ impl ExecLayer {
             }
         };
 
-        let mut per_fetch_items: Vec<
-            Vec<gap_ngc_sdk::connector::NgcResult<gap_proto::ngc::v1::QueryResponse>>,
-        > = vec![Vec::new(); fetches.len()];
-        let mut complete_chunk: Option<gap_proto::ngc::v1::Complete> = None;
-
-        use futures_util::StreamExt as _;
-        while let Some(item) = stream.next().await {
-            match item {
-                Ok(resp) => match resp.chunk {
-                    Some(gap_proto::ngc::v1::query_response::Chunk::Rows(rc)) => {
-                        let idx = usize::try_from(rc.foreach_index).unwrap_or(0);
-                        if let Some(slot) = per_fetch_items.get_mut(idx) {
-                            slot.push(Ok(gap_proto::ngc::v1::QueryResponse {
-                                chunk: Some(gap_proto::ngc::v1::query_response::Chunk::Rows(rc)),
-                            }));
-                        }
-                    }
-                    Some(gap_proto::ngc::v1::query_response::Chunk::Complete(comp)) => {
-                        complete_chunk = Some(comp);
-                    }
-                    None => {}
-                },
-                Err(err) => {
-                    for slot in &mut per_fetch_items {
-                        slot.push(Err(err.clone()));
-                    }
-                    break;
-                }
+        let collected = match gap_ngc_sdk::foreach::ForeachCollector::new(fetches.len())
+            .collect_stream(stream)
+            .await
+        {
+            Ok(c) => c,
+            Err(ngc_err) => {
+                return meta
+                    .iter()
+                    .map(|(f, fd)| {
+                        let root_path = vec![PathSegment::Field(f.response_key.clone())];
+                        let gql_err =
+                            map_ngc_error(&ngc_err, Some(root_path.clone()), &sensitive_secrets);
+                        let fail_out = pre_stream_failed_fetch_outcome(
+                            gql_err,
+                            fd.ty.is_non_null(),
+                            &root_path,
+                            &ctx.budget,
+                        );
+                        let bw = operation_base_weight(&ctx.request.snapshot, f);
+                        Self::assembly_to_node_outcome(f, fail_out, bw)
+                    })
+                    .collect();
             }
-        }
-        drop(stream);
-
-        let comp = complete_chunk.unwrap_or(gap_proto::ngc::v1::Complete {
-            truncated: false,
-            rows_total: 0,
-            upstream_calls: 1,
-            latency_us: 0,
-            next_cursor: String::new(),
-        });
+        };
 
         let mut outcomes = Vec::with_capacity(fetches.len());
-        for ((fetch, field_def), mut items) in meta.into_iter().zip(per_fetch_items) {
-            items.push(Ok(gap_proto::ngc::v1::QueryResponse {
-                chunk: Some(gap_proto::ngc::v1::query_response::Chunk::Complete(
-                    comp.clone(),
-                )),
-            }));
+        for (pos, (fetch, field_def)) in meta.into_iter().enumerate() {
+            let base_weight = operation_base_weight(&ctx.request.snapshot, fetch);
+            let items: Vec<gap_ngc_sdk::connector::NgcResult<gap_proto::ngc::v1::QueryResponse>> =
+                collected
+                    .slot_as_query_responses(pos)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(Ok)
+                    .collect();
             let sub_stream: gap_ngc_sdk::connector::BoxStream<gap_proto::ngc::v1::QueryResponse> =
                 Box::pin(futures_util::stream::iter(items));
-            let base_weight = operation_base_weight(&ctx.request.snapshot, fetch);
             let assembly_out = consume_and_project_fetch(
                 FetchAssemblyInput {
                     snapshot: &ctx.request.snapshot,
@@ -1657,5 +1644,334 @@ impl Service<ExecRequest> for ExecLayer {
     fn call(&mut self, req: ExecRequest) -> Self::Future {
         let this = self.clone();
         Box::pin(async move { Ok(this.execute(req).await) })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use futures_util::stream;
+    use gap_core::clock::ManualClock;
+    use gap_core::error::{ErrorCode, NgcErrorCode, NgcErrorInfo};
+    use gap_core::ids::{BranchId, BranchUid};
+    use gap_core::snapshot::{
+        BranchDescriptor, BranchLimits, BranchStatus, Capabilities, Endpoint, Protocol, Snapshot,
+        TrustTier,
+    };
+    use gap_ngc_sdk::core::ServerConfig;
+    use gap_ngc_sdk::error::{json_map_to_prost_struct, ngc_error_to_proto};
+    use gap_ngc_sdk::mock::MockConnector;
+    use gap_proto::ngc::v1::{Complete, QueryResponse, RowSetChunk, query_response};
+    use serde_json::json;
+
+    use super::*;
+    use crate::InProcess;
+
+    fn build_coalesced_peer_snapshot() -> (Arc<Snapshot>, BranchUid, Arc<Plan>) {
+        let sdl = r#"
+            type Row { value: String! }
+            type Query {
+                itemsA: [Row!]
+                itemsB: [Row!]
+            }
+        "#;
+        let schema = Schema::parse_and_validate(sdl, "coalesce_unit.graphql")
+            .expect("valid schema")
+            .into_inner();
+        let peer_uid = BranchUid::from_unix_ms(55, [0x55; 10]);
+        let mut snap = Snapshot::empty(1);
+        snap.schema = Arc::new(schema);
+        snap.branches.insert(
+            peer_uid,
+            Arc::new(BranchDescriptor {
+                id: BranchId::new("peer").expect("peer id"),
+                uid: peer_uid,
+                protocol: Protocol::Custom,
+                trust: TrustTier::T1,
+                endpoint: Endpoint {
+                    uri: "https://peer.internal:8443".to_owned(),
+                    transport: "grpc".to_owned(),
+                },
+                capabilities: Capabilities::default(),
+                limits: BranchLimits::default(),
+                spec_hash: [0x11; 32],
+                pinned_desc_hash: [0x22; 32],
+                synopsis: "peer".to_owned(),
+                operations: Vec::new(),
+                node_categories: Vec::new(),
+                edge_predicates: Vec::new(),
+                status: BranchStatus::Active,
+                subgraph_query: true,
+            }),
+        );
+        let plan = Arc::new(Plan {
+            root: PlanNode::Parallel {
+                nodes: vec![
+                    PlanNode::Fetch(Fetch {
+                        branch: BranchId::new("peer").expect("peer"),
+                        branch_uid: peer_uid,
+                        operation: "itemsA".to_owned(),
+                        arguments: BTreeMap::new(),
+                        selection: vec![SelectionField::leaf("value")],
+                        response_key: "itemsA".to_owned(),
+                        directives: Vec::new(),
+                        pushdown: gap_plan::Pushdown::default(),
+                    }),
+                    PlanNode::Fetch(Fetch {
+                        branch: BranchId::new("peer").expect("peer"),
+                        branch_uid: peer_uid,
+                        operation: "itemsB".to_owned(),
+                        arguments: BTreeMap::new(),
+                        selection: vec![SelectionField::leaf("value")],
+                        response_key: "itemsB".to_owned(),
+                        directives: Vec::new(),
+                        pushdown: gap_plan::Pushdown::default(),
+                    }),
+                ],
+            },
+            operation_name: None,
+            cost: gap_plan::PlanCost {
+                planned_cost: 2,
+                effective_budget: None,
+                warnings: Vec::new(),
+            },
+            branches: vec![BranchId::new("peer").expect("peer")],
+            policy_version: 1,
+        });
+        (Arc::new(snap), peer_uid, plan)
+    }
+
+    fn row_val(v: &str) -> prost_types::Struct {
+        json_map_to_prost_struct(json!({ "value": v }).as_object().expect("json object"))
+    }
+
+    async fn run_coalesced(
+        items: Vec<gap_ngc_sdk::connector::NgcResult<QueryResponse>>,
+    ) -> ExecResponse {
+        let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+        let (snap, peer_uid, plan) = build_coalesced_peer_snapshot();
+        let saw_coalesced = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let saw_flag = Arc::clone(&saw_coalesced);
+        let mock = MockConnector::new().on_query(move |req, _scope| {
+            assert_eq!(req.operation, "gap.peer.subgraph_query");
+            saw_flag.store(true, std::sync::atomic::Ordering::Release);
+            Ok(Box::pin(stream::iter(items.clone())))
+        });
+        let branch = Arc::new(InProcess::from_connector(
+            mock,
+            ServerConfig::default().with_clock(clock.clone()),
+        ));
+        let registry = Arc::new(
+            ConnectorRegistry::builder()
+                .register(peer_uid, branch, 8)
+                .build(),
+        );
+        let exec = ExecLayer::new(registry).with_clock(clock);
+        let resp = exec
+            .execute(ExecRequest::new(
+                snap,
+                plan,
+                Instant::now() + Duration::from_secs(5),
+            ))
+            .await;
+        assert!(
+            saw_coalesced.load(std::sync::atomic::Ordering::Acquire),
+            "test must exercise execute_coalesced_peer_fetches"
+        );
+        resp
+    }
+
+    // spec: NGC-020, NGC-096, FED-007
+    #[tokio::test]
+    async fn coalesced_peer_fetches_enforce_foreach_collector_and_truncate_on_missing_complete() {
+        let complete = || {
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            })
+        };
+
+        // 1. Unknown foreach_index -> rejected as BranchError (not coerced to 0 or dropped).
+        let resp_unknown = run_coalesced(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 99,
+                    rows: vec![row_val("evil")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await;
+        assert!(
+            !resp_unknown.errors.is_empty()
+                && resp_unknown
+                    .errors
+                    .iter()
+                    .all(|e| e.code() == ErrorCode::BranchError),
+            "unknown foreach_index must fail with BranchError: {resp_unknown:?}"
+        );
+        assert_eq!(
+            resp_unknown.data,
+            Some(json!({ "itemsA": null, "itemsB": null }))
+        );
+
+        // 2. Double close on index 0 -> rejected as BranchError.
+        let resp_double = run_coalesced(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row_val("a1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: Vec::new(),
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![row_val("b1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await;
+        assert_eq!(resp_double.errors[0].code(), ErrorCode::BranchError);
+        assert_eq!(
+            resp_double.data,
+            Some(json!({ "itemsA": null, "itemsB": null }))
+        );
+
+        // 3. Row after close on index 0 -> rejected as BranchError.
+        let resp_after_close = run_coalesced(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row_val("a1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row_val("smuggled")],
+                    last_for_index: false,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![row_val("b1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await;
+        assert_eq!(resp_after_close.errors[0].code(), ErrorCode::BranchError);
+        assert_eq!(
+            resp_after_close.data,
+            Some(json!({ "itemsA": null, "itemsB": null }))
+        );
+
+        // 4. Missing close on index 1 -> rejected as BranchError.
+        let resp_missing_close = run_coalesced(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row_val("a1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![row_val("b1")],
+                    last_for_index: false,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await;
+        assert_eq!(resp_missing_close.errors[0].code(), ErrorCode::BranchError);
+        assert_eq!(
+            resp_missing_close.data,
+            Some(json!({ "itemsA": null, "itemsB": null }))
+        );
+
+        // 5. Missing Complete -> treated as truncated (ResponseTooLarge), never silently clean.
+        let resp_no_complete = run_coalesced(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row_val("a1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![row_val("b1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+        ])
+        .await;
+        assert_eq!(resp_no_complete.data, None);
+        assert_eq!(
+            resp_no_complete.errors[0].code(),
+            ErrorCode::ResponseTooLarge
+        );
+
+        // 6. Per-index error on index 1 fails only itemsB; itemsA succeeds with partial = true.
+        let err1 = NgcErrorInfo::new(NgcErrorCode::NotFound, "itemsB missing");
+        let resp_partial = run_coalesced(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row_val("a1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: Vec::new(),
+                    last_for_index: true,
+                    error: Some(ngc_error_to_proto(&err1)),
+                })),
+            }),
+            complete(),
+        ])
+        .await;
+        assert!(resp_partial.extensions.partial);
+        assert_eq!(resp_partial.errors.len(), 1);
+        assert_eq!(
+            resp_partial.data,
+            Some(json!({ "itemsA": [{ "value": "a1" }], "itemsB": null }))
+        );
     }
 }

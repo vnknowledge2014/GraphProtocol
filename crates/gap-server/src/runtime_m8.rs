@@ -85,6 +85,7 @@ use gap_ngc_peer::transport::{
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::core::ServerConfig as SdkServerConfig;
 use gap_ngc_sdk::error::prost_struct_to_json_map_strict;
+use gap_ngc_sdk::foreach::ForeachCollector;
 use gap_ngc_sdk::grpc::GrpcClient;
 use gap_ngc_sdk::peer::{
     AuthenticatedPeer, GapPeerReceipt, HDR_PEER_RECEIPT, HDR_REQUEST_PEER_RECEIPT,
@@ -12224,7 +12225,7 @@ impl NgcPeerBackend for ServerPeerBackend {
                 traceparent: ctx_clone.traceparent,
                 metadata: BTreeMap::new(),
             };
-            let mut stream = registry
+            let stream = registry
                 .open_query(&uid, req, scope)
                 .await
                 .map_err(|e| match e {
@@ -12234,39 +12235,13 @@ impl NgcPeerBackend for ServerPeerBackend {
                     }
                 })?;
 
-            let mut rows: Vec<NgcResult<Vec<prost_types::Struct>>> =
-                vec![Ok(Vec::new()); inputs.len()];
-            let mut truncated = false;
-            let mut upstream_calls: u32 = 0;
-            let mut saw_complete = false;
-            while let Some(item) = stream.next().await {
-                let resp = item?;
-                match resp.chunk {
-                    Some(gap_proto::ngc::v1::query_response::Chunk::Rows(chunk)) => {
-                        let idx = usize::try_from(chunk.foreach_index).unwrap_or(usize::MAX);
-                        if let Some(ref proto_err) = chunk.error {
-                            if let Some(slot) = rows.get_mut(idx) {
-                                *slot = Err(gap_ngc_sdk::error::ngc_error_from_proto(proto_err));
-                            }
-                        } else if let Some(Ok(slot)) = rows.get_mut(idx) {
-                            slot.extend(chunk.rows);
-                        }
-                    }
-                    Some(gap_proto::ngc::v1::query_response::Chunk::Complete(comp)) => {
-                        saw_complete = true;
-                        if comp.truncated {
-                            truncated = true;
-                        }
-                        upstream_calls = upstream_calls.saturating_add(comp.upstream_calls);
-                    }
-                    None => {}
-                }
-            }
-            if !saw_complete || upstream_calls == 0 {
-                upstream_calls = upstream_calls.max(1);
-            }
+            let collected = ForeachCollector::new(inputs.len())
+                .collect_stream(stream)
+                .await?;
+            let truncated = collected.is_truncated();
+            let upstream_calls = collected.complete.upstream_calls.max(1);
             Ok(PeerBatchQueryResult {
-                per_input_rows: rows,
+                per_input_rows: collected.slots,
                 upstream_calls,
                 truncated,
             })
@@ -12413,8 +12388,7 @@ impl NgcPeerBackend for ServerPeerBackend {
                                 traceparent,
                                 metadata: BTreeMap::new(),
                             };
-                            let mut sub_stream = match reg_c.open_query(&uid, sub_req, scope).await
-                            {
+                            let sub_stream = match reg_c.open_query(&uid, sub_req, scope).await {
                                 Ok(s) => s,
                                 Err(gap_exec::connector_layer::BranchQueryError::Connector(
                                     info,
@@ -12430,58 +12404,47 @@ impl NgcPeerBackend for ServerPeerBackend {
                                 }
                             };
 
-                            let mut out_chunks: Vec<QueryResponse> = Vec::new();
-                            let mut truncated = false;
-                            let mut rows_total = 0_u64;
-                            let mut upstream_calls = 0_u32;
-                            let mut saw_complete = false;
-                            while let Some(item) = sub_stream.next().await {
-                                match item {
-                                    Ok(resp) => match resp.chunk {
-                                        Some(gap_proto::ngc::v1::query_response::Chunk::Rows(
-                                            mut rc,
-                                        )) => {
-                                            rows_total = rows_total.saturating_add(
-                                                u64::try_from(rc.rows.len()).unwrap_or(0),
-                                            );
-                                            rc.foreach_index = foreach_index;
-                                            out_chunks.push(QueryResponse {
+                            match ForeachCollector::new(1).collect_stream(sub_stream).await {
+                                Ok(collected) => {
+                                    let truncated = collected.is_truncated();
+                                    let upstream_calls = collected.complete.upstream_calls.max(1);
+                                    match collected.slots.into_iter().next() {
+                                        Some(Ok(rows)) => {
+                                            let rows_total =
+                                                u64::try_from(rows.len()).unwrap_or(u64::MAX);
+                                            let out_chunk = QueryResponse {
                                                 chunk: Some(
                                                     gap_proto::ngc::v1::query_response::Chunk::Rows(
-                                                        rc,
+                                                        gap_proto::ngc::v1::RowSetChunk {
+                                                            foreach_index,
+                                                            rows,
+                                                            last_for_index: true,
+                                                            error: None,
+                                                        },
                                                     ),
                                                 ),
-                                            });
+                                            };
+                                            (vec![out_chunk], truncated, rows_total, upstream_calls)
                                         }
-                                        Some(
-                                            gap_proto::ngc::v1::query_response::Chunk::Complete(
-                                                comp,
-                                            ),
-                                        ) => {
-                                            saw_complete = true;
-                                            if comp.truncated {
-                                                truncated = true;
-                                            }
-                                            upstream_calls =
-                                                upstream_calls.saturating_add(comp.upstream_calls);
-                                        }
-                                        None => {}
-                                    },
-                                    Err(info) => {
-                                        out_chunks.push(make_err_chunk(&info));
-                                        return (
-                                            out_chunks,
+                                        Some(Err(info)) => (
+                                            vec![make_err_chunk(&info)],
                                             truncated,
-                                            rows_total,
-                                            upstream_calls.max(1),
-                                        );
+                                            0_u64,
+                                            upstream_calls,
+                                        ),
+                                        None => (
+                                            vec![make_err_chunk(&NgcErrorInfo::new(
+                                                NgcErrorCode::Internal,
+                                                "subgraph query collector produced no slot",
+                                            ))],
+                                            true,
+                                            0_u64,
+                                            upstream_calls,
+                                        ),
                                     }
                                 }
+                                Err(info) => (vec![make_err_chunk(&info)], false, 0_u64, 1_u32),
                             }
-                            if !saw_complete || upstream_calls == 0 {
-                                upstream_calls = upstream_calls.max(1);
-                            }
-                            (out_chunks, truncated, rows_total, upstream_calls)
                         }
                     });
 
@@ -13342,25 +13305,48 @@ async fn compute_local_branch_sketch(
     };
 
     let mut raw_rows: Vec<prost_types::Struct> = Vec::new();
-    let mut stream_truncated = false;
+    let mut collector = ForeachCollector::new(1);
+    let mut saw_rows_chunk = false;
+    let mut hit_cap = false;
+    let mut complete_truncated = false;
     while let Some(item) = stream.next().await {
         let resp = item.map_err(|e| JoinVerifyError::SketchTransport(e.message().to_owned()))?;
         match resp.chunk {
             Some(gap_proto::ngc::v1::query_response::Chunk::Rows(chunk)) => {
+                saw_rows_chunk = true;
+                collector
+                    .observe_chunk(&chunk)
+                    .map_err(|e| JoinVerifyError::SketchTransport(e.to_string()))?;
                 if let Some(ref proto_err) = chunk.error {
                     return Err(JoinVerifyError::SketchTransport(proto_err.message.clone()));
                 }
                 raw_rows.extend(chunk.rows);
                 if raw_rows.len() > cap {
+                    hit_cap = true;
                     break;
                 }
             }
-            Some(gap_proto::ngc::v1::query_response::Chunk::Complete(comp)) if comp.truncated => {
-                stream_truncated = true;
+            Some(gap_proto::ngc::v1::query_response::Chunk::Complete(comp)) => {
+                if comp.truncated {
+                    complete_truncated = true;
+                }
+                collector
+                    .observe_complete(comp)
+                    .map_err(|e| JoinVerifyError::SketchTransport(e.to_string()))?;
             }
-            Some(gap_proto::ngc::v1::query_response::Chunk::Complete(_)) | None => {}
+            None => {}
         }
     }
+    let stream_truncated = if hit_cap {
+        true
+    } else if saw_rows_chunk {
+        let (comp, saw_complete) = collector
+            .finish_validation()
+            .map_err(|e| JoinVerifyError::SketchTransport(e.to_string()))?;
+        comp.truncated || !saw_complete
+    } else {
+        complete_truncated || !collector.saw_complete()
+    };
 
     let exact = !stream_truncated && raw_rows.len() <= cap;
     let mut sample_count: u32 = 0;
@@ -14936,7 +14922,7 @@ mod tests {
             ("vector".to_owned(), json!([1.0, 0.0, 0.0, 0.0])),
             ("topK".to_owned(), json!(1)),
         ]));
-        let mut stream = wrapped
+        let stream = wrapped
             .query(
                 QueryRequest {
                     operation: "docs.searchVectors".to_owned(),
@@ -14947,16 +14933,18 @@ mod tests {
             )
             .await
             .expect("prefixed docs.searchVectors must strip branch prefix");
-        let mut got_rows = false;
-        while let Some(item) = stream.next().await {
-            let resp = item.expect("query chunk ok");
-            if let Some(query_response::Chunk::Rows(chunk)) = resp.chunk
-                && !chunk.rows.is_empty()
-            {
-                got_rows = true;
-            }
-        }
-        assert!(got_rows);
+        let collected = ForeachCollector::new(1)
+            .collect_stream(stream)
+            .await
+            .expect("query stream must satisfy ForeachCollector");
+        assert!(!collected.is_truncated());
+        assert!(
+            collected
+                .slots
+                .first()
+                .and_then(|s| s.as_ref().ok())
+                .is_some_and(|rows| !rows.is_empty())
+        );
 
         let explain = wrapped
             .explain(
@@ -15096,6 +15084,7 @@ mod tests {
                         Ok(QueryResponse {
                             chunk: Some(query_response::Chunk::Rows(RowSetChunk {
                                 rows: vec![r],
+                                last_for_index: true,
                                 ..RowSetChunk::default()
                             })),
                         }),
@@ -16168,6 +16157,371 @@ mod tests {
         assert!(
             err.message().contains("audit commit failed"),
             "unexpected error: {err}"
+        );
+    }
+
+    // spec: NGC-020, NGC-096, FED-007
+    #[tokio::test]
+    async fn server_foreach_and_sketch_consumers_enforce_foreach_collector() {
+        use gap_core::ids::GroupId;
+        use gap_core::snapshot::{
+            BranchLimits, Capabilities as SnapCapabilities, CostHint, Endpoint, SideEffect,
+        };
+        use gap_exec::connector_layer::ConnectorRegistry;
+        use gap_ngc_sdk::foreach::ForeachCollector;
+        use gap_ngc_sdk::mock::MockConnector;
+        use gap_proto::ngc::v1::{
+            Complete, QueryRequest, QueryResponse, RowSetChunk, query_response,
+        };
+        use gap_snapshot::SnapshotHandle;
+
+        let uid = BranchUid::parse("018bcfe5-6c16-7016-8101-010101010101").expect("uid");
+        let bid = BranchId::new("shop").expect("bid");
+        let op_id = OperationId::new("shop.items").expect("op_id");
+        let mut snapshot = Snapshot::empty(1);
+        snapshot.branches.insert(
+            uid,
+            Arc::new(BranchDescriptor {
+                uid,
+                id: bid.clone(),
+                protocol: gap_core::snapshot::Protocol::Rest,
+                trust: TrustTier::T1,
+                endpoint: Endpoint {
+                    uri: "https://shop.example.test".to_owned(),
+                    transport: "http".to_owned(),
+                },
+                spec_hash: [0x11; 32],
+                pinned_desc_hash: [0x22; 32],
+                capabilities: SnapCapabilities::default(),
+                limits: BranchLimits::default(),
+                synopsis: "shop".to_owned(),
+                operations: vec![Arc::new(OperationDescriptor {
+                    id: op_id,
+                    group: GroupId::from_bytes([0x22; 16]),
+                    kind: gap_core::snapshot::OpKind::Query,
+                    side_effect: SideEffect {
+                        level: SideEffectLevel::None,
+                        verified: true,
+                        requires_approval: false,
+                    },
+                    idempotent: true,
+                    cost: CostHint::default(),
+                    desc_hash: [0xAA; 32],
+                    sdl: "items: [String!]!".into(),
+                    examples: Vec::new(),
+                })],
+                status: BranchStatus::Active,
+                node_categories: Vec::new(),
+                edge_predicates: Vec::new(),
+                subgraph_query: false,
+            }),
+        );
+        let snap_handle = Arc::new(SnapshotHandle::new(snapshot));
+        let ctx = InboundPeerContext {
+            forwarded_ctx: gap_proto::ngc::v1::CallContext {
+                request_id: "req-fc".to_owned(),
+                tenant_id: "default".to_owned(),
+                remaining_cost_units: 100,
+                ..Default::default()
+            },
+            request_id: "req-fc".to_owned(),
+            tenant_id: "default".to_owned(),
+            traceparent: String::new(),
+            snapshot_generation: 1,
+            idempotency_key: String::new(),
+            tainted_dataflow: false,
+            embedding_space: None,
+            candidate_embedding_spaces: Vec::new(),
+            operation_desc_hash_hint: None,
+            receipt_requested: false,
+            sanitized_metadata: BTreeMap::new(),
+            peer: None,
+            pinned_snapshot: None,
+        };
+        let mk_row = |id: &str| {
+            let mut m = Map::new();
+            m.insert("id".to_owned(), Value::String(id.to_owned()));
+            gap_ngc_sdk::error::json_map_to_prost_struct(&m)
+        };
+        let complete = || {
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            })
+        };
+
+        let make_backend_and_reg = |items: Vec<NgcResult<QueryResponse>>| {
+            let snap_handle = Arc::clone(&snap_handle);
+            let bid = bid.clone();
+            async move {
+                let desc = ConnectorDescription {
+                    connector_id: "shop".to_owned(),
+                    connector_version: "1.0.0".to_owned(),
+                    ngc_version: gap_proto::NGC_WIRE_VERSION.to_owned(),
+                    protocol: ProtoProtocol::Grpc as i32,
+                    spec_hash: "aa".repeat(32),
+                    schema_sdl: "type Query { items: [String!]! }".to_owned(),
+                    ..ConnectorDescription::default()
+                };
+                let conn = MockConnector::new()
+                    .on_describe(move |_, _| {
+                        Ok(DescribeResponse {
+                            description: Some(desc.clone()),
+                            ..DescribeResponse::default()
+                        })
+                    })
+                    .on_query(move |_, _| Ok(Box::pin(futures_util::stream::iter(items.clone()))));
+                let rt = wrap_connector(&bid, conn).await.expect("wrap");
+                let registry = Arc::new(
+                    ConnectorRegistry::builder()
+                        .register(uid, rt.client, 16)
+                        .build(),
+                );
+                let backend = ServerPeerBackend {
+                    node_id: "peer-1".to_owned(),
+                    snapshot_handle: snap_handle,
+                    registry: Arc::clone(&registry),
+                    signing_key: None,
+                    policy_store: None,
+                    receipts_enabled: false,
+                    profile: Profile::Dev,
+                    branch_inputs: Vec::new(),
+                    peer_parts: BTreeMap::new(),
+                };
+                (backend, registry, rt.handle)
+            }
+        };
+
+        // 1. execute_query_batch: unknown index, double close, row after close, missing close -> UpstreamError.
+        for (label, bad_items) in [
+            (
+                "unknown_index",
+                vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 42,
+                            rows: vec![mk_row("r0")],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ],
+            ),
+            (
+                "double_close",
+                vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row("r0")],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: Vec::new(),
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row("r1")],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ],
+            ),
+            (
+                "row_after_close",
+                vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row("r0")],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row("late")],
+                            last_for_index: false,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row("r1")],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ],
+            ),
+            (
+                "missing_close",
+                vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row("r0")],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row("r1")],
+                            last_for_index: false,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ],
+            ),
+        ] {
+            let (backend, _reg, _h) = make_backend_and_reg(bad_items).await;
+            let err = backend
+                .execute_query_batch(
+                    &ctx,
+                    "shop.items",
+                    &QueryRequest::default(),
+                    vec![Map::new(), Map::new()],
+                )
+                .await
+                .expect_err(&format!("{label} must be rejected"));
+            assert_eq!(
+                err.code,
+                NgcErrorCode::UpstreamError,
+                "{label} must return UpstreamError: {err:?}"
+            );
+        }
+
+        // 2. execute_query_batch: missing Complete -> truncated = true.
+        let (backend_nc, _reg_nc, _h_nc) = make_backend_and_reg(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![mk_row("r0")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![mk_row("r1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+        ])
+        .await;
+        let res_nc = backend_nc
+            .execute_query_batch(
+                &ctx,
+                "shop.items",
+                &QueryRequest::default(),
+                vec![Map::new(), Map::new()],
+            )
+            .await
+            .expect("missing Complete yields truncated batch result");
+        assert!(
+            res_nc.truncated,
+            "missing Complete must mark PeerBatchQueryResult.truncated=true"
+        );
+
+        // 3. execute_subgraph_query: missing Complete propagates truncated=true with closed slots.
+        let (backend_sq, _reg_sq, _h_sq) = make_backend_and_reg(vec![Ok(QueryResponse {
+            chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                foreach_index: 0,
+                rows: vec![mk_row("sq0")],
+                last_for_index: true,
+                error: None,
+            })),
+        })])
+        .await;
+        let sq_req = QueryRequest {
+            operation: gap_ngc_sdk::peer::ANN_PEER_SUBGRAPH_QUERY.to_owned(),
+            arguments: Some(gap_ngc_sdk::error::json_map_to_prost_struct(
+                serde_json::json!({
+                    "subqueries": [
+                        { "operation": "shop.items", "arguments": {} }
+                    ]
+                })
+                .as_object()
+                .expect("obj"),
+            )),
+            ..QueryRequest::default()
+        };
+        let sq_stream = backend_sq
+            .execute_subgraph_query(&ctx, sq_req)
+            .await
+            .expect("subgraph query opens");
+        let sq_collected = ForeachCollector::new(1)
+            .collect_stream(sq_stream)
+            .await
+            .expect("subgraph stream satisfies ForeachCollector");
+        assert!(
+            sq_collected.is_truncated(),
+            "missing Complete on subquery must propagate truncated=true"
+        );
+
+        // 4. compute_local_branch_sketch: missing Complete -> exact=false; unknown index -> error.
+        let sketch_ctx = JoinSketchContext {
+            tenant_id: "default".to_owned(),
+            salt: b"salt".to_vec(),
+            sample_size: 100,
+            bottom_k: 16,
+            ..JoinSketchContext::default()
+        };
+        let (_b1, reg_sk_nc, _h1) = make_backend_and_reg(vec![Ok(QueryResponse {
+            chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                foreach_index: 0,
+                rows: vec![mk_row("u1")],
+                last_for_index: true,
+                error: None,
+            })),
+        })])
+        .await;
+        let sk_nc = compute_local_branch_sketch(&reg_sk_nc, uid, "items", "id", &sketch_ctx)
+            .await
+            .expect("sketch missing Complete succeeds as non-exact");
+        assert!(
+            !sk_nc.exact,
+            "missing Complete in sketch must mark exact=false (truncated)"
+        );
+
+        let (_b2, reg_sk_bad, _h2) = make_backend_and_reg(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 9,
+                    rows: vec![mk_row("u1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await;
+        let sk_bad =
+            compute_local_branch_sketch(&reg_sk_bad, uid, "items", "id", &sketch_ctx).await;
+        assert!(
+            sk_bad.is_err(),
+            "unknown foreach_index in sketch must be rejected"
         );
     }
 }

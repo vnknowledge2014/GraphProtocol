@@ -6040,25 +6040,36 @@ async fn foreach_item_rejects_mutation_target_and_filters_sparse_objects_for_fet
     });
     let crm_mock = MockConnector::new().on_query(move |req, _scope| {
         let mut batch_ids = Vec::new();
+        let mut items = Vec::with_capacity(req.foreach.len() + 1);
         for key in &req.foreach {
-            if let Some(id_val) = key
+            let id_val = key
                 .values
                 .as_ref()
                 .and_then(|s| s.fields.get("id"))
                 .and_then(|v| match &v.kind {
                     Some(prost_types::value::Kind::StringValue(s)) => Some(s.clone()),
                     _ => None,
-                })
-            {
-                batch_ids.push(id_val);
-            }
+                });
+            let rows = if let Some(id) = id_val {
+                batch_ids.push(id.clone());
+                vec![common::json_obj_to_prost_struct(
+                    &json!({ "id": id, "body": format!("body-{id}") }),
+                )]
+            } else {
+                Vec::new()
+            };
+            items.push(Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: key.index,
+                    rows,
+                    last_for_index: true,
+                    error: None,
+                })),
+            }));
         }
-        cb.lock().unwrap().push(batch_ids.clone());
-        let rows: Vec<serde_json::Value> = batch_ids
-            .into_iter()
-            .map(|id| json!({ "id": id, "body": format!("body-{id}") }))
-            .collect();
-        Ok(common::stream_rows(rows))
+        cb.lock().unwrap().push(batch_ids);
+        items.push(Ok(common::complete_response()));
+        Ok(Box::pin(stream::iter(items)))
     });
     let ext_mock = MockConnector::new().on_query(|_req, _scope| {
         Ok(common::stream_rows(vec![
@@ -6499,13 +6510,11 @@ async fn pipeline_executor_masks_pii_fields_unless_principal_holds_pii_read() {
     );
     let snap = build_pipeline_snapshot(policy.policy_version_u64(), 10);
     let mock_shop = MockConnector::new().on_query(|_req, _scope| {
-        Ok(Box::pin(futures_util::stream::once(async move {
-            Ok(common::rows_response(vec![json!({
-                "id": 42,
-                "name": "Alice",
-                "ssn": "999-00-1111"
-            })]))
-        })))
+        Ok(common::stream_rows(vec![json!({
+            "id": 42,
+            "name": "Alice",
+            "ssn": "999-00-1111"
+        })]))
     });
     let registry = Arc::new(
         ConnectorRegistry::builder()

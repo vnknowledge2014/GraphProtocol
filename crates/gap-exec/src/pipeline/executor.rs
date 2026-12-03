@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use apollo_compiler::ast::OperationType;
 use apollo_compiler::schema::{ExtendedType, FieldDefinition};
-use futures_util::StreamExt as _;
 use futures_util::future::join_all;
 use gap_core::context::{AttrValue, Principal};
 use gap_core::cursor::{CursorBinding, CursorKey};
@@ -15,7 +14,8 @@ use gap_core::error::{ErrorCode, PathSegment};
 use gap_core::ids::{BranchUid, IdempotencyKey};
 use gap_core::snapshot::{BranchLimits, OpKind, SideEffectLevel, Snapshot, TrustTier};
 use gap_ngc_sdk::connector::CallScope;
-use gap_ngc_sdk::error::{json_map_to_prost_struct, ngc_error_from_proto};
+use gap_ngc_sdk::error::json_map_to_prost_struct;
+use gap_ngc_sdk::foreach::ForeachCollector;
 use gap_plan::traverse::{TraversePlanLimits, validate_and_plan_traverse_node};
 use gap_plan::{
     ArgValue, Fetch, MutateNode, PipelineStepPlan, PlanNode, SelectionField, TraverseNode,
@@ -4560,7 +4560,7 @@ impl PipelineExecutor {
                 metadata: call_metadata,
             };
 
-            let mut stream = match self
+            let stream = match self
                 .deps
                 .registry
                 .open_query(&fetch.branch_uid, query_req, call_scope)
@@ -4587,18 +4587,29 @@ impl PipelineExecutor {
                             active_step_vars: dispatched_step_vars,
                         };
                     }
-                    return StepRunOutcome::Failed {
-                        errors: vec![GraphqlError::from(gap_err)],
-                        actual_cost,
-                        touched_ops: batch_touched_ops,
-                        executed_ops,
-                        completed_mutations: Vec::new(),
-                        used_approval_proof: None,
-                        active_step_vars: dispatched_step_vars,
-                    };
+                    if ctx.pipeline.fail_fast {
+                        return StepRunOutcome::Failed {
+                            errors: vec![GraphqlError::from(gap_err)],
+                            actual_cost,
+                            touched_ops: batch_touched_ops,
+                            executed_ops,
+                            completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
+                        };
+                    }
+                    for &(global_idx, _, _) in chunk {
+                        results_array[global_idx] = serde_json::Value::Null;
+                        step_errors.push(GraphqlError::from(gap_err.clone()).with_path(vec![
+                            PathSegment::Field(step.step_id.clone()),
+                            PathSegment::Index(global_idx),
+                        ]));
+                    }
+                    continue;
                 }
                 Err(BranchQueryError::Connector(ngc_err)) => {
                     dispatched_step_vars.extend(chunk.iter().map(|(_, mv, _)| mv.clone()));
+                    actual_cost = actual_cost.saturating_add(base_weight);
                     let mapped = remap_branch_timeout_if_request_deadline(
                         map_ngc_error(
                             &ngc_err,
@@ -4613,7 +4624,7 @@ impl PipelineExecutor {
                     if mapped.code() == ErrorCode::Cancelled {
                         return StepRunOutcome::Canceled {
                             errors: vec![mapped],
-                            actual_cost: actual_cost.saturating_add(base_weight),
+                            actual_cost,
                             touched_ops: batch_touched_ops.clone(),
                             executed_ops: batch_touched_ops,
                             completed_mutations: Vec::new(),
@@ -4621,73 +4632,26 @@ impl PipelineExecutor {
                             active_step_vars: dispatched_step_vars,
                         };
                     }
-                    return StepRunOutcome::Failed {
-                        errors: vec![mapped],
-                        actual_cost: actual_cost.saturating_add(base_weight),
-                        touched_ops: batch_touched_ops.clone(),
-                        executed_ops: batch_touched_ops,
-                        completed_mutations: Vec::new(),
-                        used_approval_proof: None,
-                        active_step_vars: dispatched_step_vars,
-                    };
-                }
-            };
-
-            let mut per_local_chunks: Vec<Vec<QueryResponse>> = vec![Vec::new(); chunk.len()];
-            let mut per_local_err: Vec<Option<GraphqlError>> = vec![None; chunk.len()];
-            let mut stream_err: Option<GraphqlError> = None;
-
-            while let Some(item) = stream.next().await {
-                match item {
-                    Ok(resp) => match resp.chunk {
-                        Some(query_response::Chunk::Rows(mut row_chunk)) => {
-                            let local_idx = row_chunk.foreach_index as usize;
-                            if local_idx >= chunk.len() {
-                                continue;
-                            }
-                            if let Some(proto_err) = row_chunk.error.take() {
-                                let info = ngc_error_from_proto(&proto_err);
-                                let global_idx = chunk[local_idx].0;
-                                let mapped = remap_branch_timeout_if_request_deadline(
-                                    map_ngc_error(
-                                        &info,
-                                        Some(vec![
-                                            PathSegment::Field(step.step_id.clone()),
-                                            PathSegment::Index(global_idx),
-                                        ]),
-                                        &sensitive_secrets,
-                                    ),
-                                    request_deadline_bound,
-                                    ctx.deadline,
-                                    &ctx.limits,
-                                    step,
-                                );
-                                per_local_err[local_idx] = Some(mapped);
-                                continue;
-                            }
-                            per_local_chunks[local_idx].push(QueryResponse {
-                                chunk: Some(query_response::Chunk::Rows(row_chunk)),
-                            });
-                        }
-                        Some(query_response::Chunk::Complete(comp)) => {
-                            if comp.truncated {
-                                stream_err = Some(
-                                    GraphqlError::new(
-                                        ErrorCode::ResponseTooLarge,
-                                        "branch response exceeded connector max_response_bytes and was truncated",
-                                    )
-                                    .with_path(vec![PathSegment::Field(step.step_id.clone())]),
-                                );
-                            }
-                            break;
-                        }
-                        None => {}
-                    },
-                    Err(ngc_err) => {
-                        let mapped = remap_branch_timeout_if_request_deadline(
+                    if ctx.pipeline.fail_fast {
+                        return StepRunOutcome::Failed {
+                            errors: vec![mapped],
+                            actual_cost,
+                            touched_ops: batch_touched_ops.clone(),
+                            executed_ops: batch_touched_ops,
+                            completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
+                        };
+                    }
+                    for &(global_idx, _, _) in chunk {
+                        results_array[global_idx] = serde_json::Value::Null;
+                        let item_err = remap_branch_timeout_if_request_deadline(
                             map_ngc_error(
                                 &ngc_err,
-                                Some(vec![PathSegment::Field(step.step_id.clone())]),
+                                Some(vec![
+                                    PathSegment::Field(step.step_id.clone()),
+                                    PathSegment::Index(global_idx),
+                                ]),
                                 &sensitive_secrets,
                             ),
                             request_deadline_bound,
@@ -4695,18 +4659,86 @@ impl PipelineExecutor {
                             &ctx.limits,
                             step,
                         );
-                        stream_err = Some(mapped);
-                        break;
+                        step_errors.push(item_err);
                     }
+                    continue;
                 }
-            }
-            drop(stream);
+            };
 
-            if let Some(err) = stream_err {
-                if err.code() == ErrorCode::Cancelled {
-                    return StepRunOutcome::Canceled {
-                        errors: vec![err],
-                        actual_cost: actual_cost.saturating_add(base_weight),
+            actual_cost = actual_cost.saturating_add(base_weight);
+
+            let collected = match ForeachCollector::new(chunk.len())
+                .collect_stream(stream)
+                .await
+            {
+                Ok(c) => c,
+                Err(ngc_err) => {
+                    let mapped = remap_branch_timeout_if_request_deadline(
+                        map_ngc_error(
+                            &ngc_err,
+                            Some(vec![PathSegment::Field(step.step_id.clone())]),
+                            &sensitive_secrets,
+                        ),
+                        request_deadline_bound,
+                        ctx.deadline,
+                        &ctx.limits,
+                        step,
+                    );
+                    if mapped.code() == ErrorCode::Cancelled {
+                        return StepRunOutcome::Canceled {
+                            errors: vec![mapped],
+                            actual_cost,
+                            touched_ops: batch_touched_ops.clone(),
+                            executed_ops: batch_touched_ops,
+                            completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
+                        };
+                    }
+                    if ctx.pipeline.fail_fast {
+                        return StepRunOutcome::Failed {
+                            errors: vec![mapped],
+                            actual_cost,
+                            touched_ops: batch_touched_ops.clone(),
+                            executed_ops: batch_touched_ops,
+                            completed_mutations: Vec::new(),
+                            used_approval_proof: None,
+                            active_step_vars: dispatched_step_vars,
+                        };
+                    }
+                    for &(global_idx, _, _) in chunk {
+                        results_array[global_idx] = serde_json::Value::Null;
+                        let item_err = remap_branch_timeout_if_request_deadline(
+                            map_ngc_error(
+                                &ngc_err,
+                                Some(vec![
+                                    PathSegment::Field(step.step_id.clone()),
+                                    PathSegment::Index(global_idx),
+                                ]),
+                                &sensitive_secrets,
+                            ),
+                            request_deadline_bound,
+                            ctx.deadline,
+                            &ctx.limits,
+                            step,
+                        );
+                        step_errors.push(item_err);
+                    }
+                    continue;
+                }
+            };
+
+            if collected.saw_complete && collected.complete.truncated {
+                if ctx.pipeline.fail_fast {
+                    return StepRunOutcome::Failed {
+                        errors: vec![
+                            GraphqlError::new(
+                                ErrorCode::ResponseTooLarge,
+                                "branch response exceeded connector max_response_bytes and was truncated",
+                            )
+                            .with_path(vec![PathSegment::Field(step.step_id.clone())]),
+                        ],
+                        actual_cost,
                         touched_ops: batch_touched_ops.clone(),
                         executed_ops: batch_touched_ops,
                         completed_mutations: Vec::new(),
@@ -4714,33 +4746,74 @@ impl PipelineExecutor {
                         active_step_vars: dispatched_step_vars,
                     };
                 }
-                return StepRunOutcome::Failed {
-                    errors: vec![err],
-                    actual_cost: actual_cost.saturating_add(base_weight),
-                    touched_ops: batch_touched_ops.clone(),
-                    executed_ops: batch_touched_ops,
-                    completed_mutations: Vec::new(),
-                    used_approval_proof: None,
-                    active_step_vars: dispatched_step_vars,
-                };
+                for &(global_idx, _, _) in chunk {
+                    results_array[global_idx] = serde_json::Value::Null;
+                    step_errors.push(
+                        GraphqlError::new(
+                            ErrorCode::ResponseTooLarge,
+                            "branch response exceeded connector max_response_bytes and was truncated",
+                        )
+                        .with_path(vec![
+                            PathSegment::Field(step.step_id.clone()),
+                            PathSegment::Index(global_idx),
+                        ]),
+                    );
+                }
+                continue;
             }
 
-            actual_cost = actual_cost.saturating_add(base_weight);
+            if !collected.saw_complete {
+                step_errors.push(
+                    GraphqlError::new(
+                        ErrorCode::PartialResult,
+                        "foreach response stream ended without Complete frame (truncated)",
+                    )
+                    .with_path(vec![PathSegment::Field(step.step_id.clone())]),
+                );
+            }
 
-            for (local_idx, (global_idx, merged_vars, _)) in chunk.iter().enumerate() {
+            for ((global_idx, merged_vars, _), slot_res) in chunk.iter().zip(collected.slots) {
                 let global_idx = *global_idx;
-                if let Some(err) = per_local_err[local_idx].take() {
-                    step_errors.push(err);
-                    results_array[global_idx] = serde_json::Value::Null;
-                    continue;
-                }
+                let rows = match slot_res {
+                    Ok(rows) => rows,
+                    Err(info) => {
+                        let mapped = remap_branch_timeout_if_request_deadline(
+                            map_ngc_error(
+                                &info,
+                                Some(vec![
+                                    PathSegment::Field(step.step_id.clone()),
+                                    PathSegment::Index(global_idx),
+                                ]),
+                                &sensitive_secrets,
+                            ),
+                            request_deadline_bound,
+                            ctx.deadline,
+                            &ctx.limits,
+                            step,
+                        );
+                        step_errors.push(mapped);
+                        results_array[global_idx] = serde_json::Value::Null;
+                        continue;
+                    }
+                };
 
-                let mut resps = std::mem::take(&mut per_local_chunks[local_idx]);
-                resps.push(QueryResponse {
-                    chunk: Some(query_response::Chunk::Complete(
-                        gap_proto::ngc::v1::Complete::default(),
-                    )),
-                });
+                let resps = vec![
+                    QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(
+                            gap_proto::ngc::v1::RowSetChunk {
+                                foreach_index: 0,
+                                rows,
+                                last_for_index: true,
+                                error: None,
+                            },
+                        )),
+                    },
+                    QueryResponse {
+                        chunk: Some(query_response::Chunk::Complete(
+                            gap_proto::ngc::v1::Complete::default(),
+                        )),
+                    },
+                ];
                 let idx_stream = Box::pin(futures_util::stream::iter(resps.into_iter().map(Ok)));
                 let pii_redactor = PipelinePiiRedactor {
                     inner: &*self.deps.redactor,
@@ -8426,5 +8499,486 @@ mod tests {
                 "__typename": "OrderResult"
             })
         );
+    }
+
+    // spec: NGC-020, NGC-096, FLOW-009
+    #[tokio::test]
+    async fn foreach_item_consumer_enforces_foreach_collector_and_isolates_failed_batches() {
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+        use futures_util::stream;
+        use gap_core::clock::ManualClock;
+        use gap_core::context::PrincipalKind;
+        use gap_core::error::{NgcErrorCode, NgcErrorInfo};
+        use gap_core::ids::{BranchId, GroupId, OperationId, TenantId};
+        use gap_core::snapshot::{
+            BranchDescriptor, BranchStatus, Capabilities, CostHint, Endpoint, FieldCoordinate,
+            FieldOwnership, OperationDescriptor, Protocol, SideEffect,
+        };
+        use gap_ngc_sdk::core::ServerConfig;
+        use gap_ngc_sdk::error::ngc_error_to_proto;
+        use gap_ngc_sdk::mock::MockConnector;
+        use gap_plan::{PlanConfig, plan_query};
+        use gap_proto::ngc::v1::{Complete, RowSetChunk};
+        use gap_ql::with_gap_builtins;
+
+        use crate::InProcess;
+
+        let shop_uid = BranchUid::parse("018bcfe5-6c01-7010-8101-010101010101").expect("uid");
+        let sdl = r#"
+            type Seed @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0) {
+                ids: JSON
+            }
+            type Customer @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0) {
+                id: Int!
+                name: String!
+            }
+            type Query {
+                seed: [Seed!]! @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0)
+                customer(id: Int!): Customer @branch(id: "shop", uid: "018bcfe5-6c01-7010-8101-010101010101", protocol: GRPC, trust: T0)
+            }
+        "#;
+        let schema = with_gap_builtins(sdl).expect("schema").into_inner();
+        let shop_id = BranchId::new("shop").expect("shop");
+
+        let mk_op = |name: &str, op_sdl: &str, byte: u8| {
+            let group: GroupId = format!("{byte:02x}").repeat(16).parse().expect("group");
+            Arc::new(OperationDescriptor {
+                id: OperationId::new(format!("shop.{name}")).expect("op id"),
+                group,
+                kind: OpKind::Query,
+                side_effect: SideEffect {
+                    level: SideEffectLevel::None,
+                    verified: true,
+                    requires_approval: false,
+                },
+                idempotent: true,
+                cost: CostHint {
+                    weight: 1,
+                    default_list_size: Some(10),
+                    per_key_weight: 1,
+                },
+                desc_hash: [byte; 32],
+                sdl: Arc::from(op_sdl),
+                examples: Vec::new(),
+            })
+        };
+
+        let mut snap = Snapshot::empty_for_tenant(1, TenantId::new("acme").expect("tenant"));
+        snap.schema = Arc::new(schema);
+        let mut owners = BTreeMap::new();
+        owners.insert(FieldCoordinate::new("Query", "seed"), shop_uid);
+        owners.insert(FieldCoordinate::new("Query", "customer"), shop_uid);
+        snap.ownership = Arc::new(FieldOwnership::new(owners));
+        snap.branches.insert(
+            shop_uid,
+            Arc::new(BranchDescriptor {
+                id: shop_id,
+                uid: shop_uid,
+                protocol: Protocol::Grpc,
+                trust: TrustTier::T0,
+                endpoint: Endpoint {
+                    uri: "https://shop.internal:8443".to_owned(),
+                    transport: "grpc".to_owned(),
+                },
+                capabilities: Capabilities {
+                    foreach_batch: true,
+                    ..Capabilities::default()
+                },
+                limits: BranchLimits {
+                    max_batch_size: 2,
+                    ..BranchLimits::default()
+                },
+                spec_hash: [0x11; 32],
+                pinned_desc_hash: [0x22; 32],
+                synopsis: "shop".to_owned(),
+                operations: vec![
+                    mk_op("seed", "seed: [Seed!]!", 0x01),
+                    mk_op("customer", "customer(id: Int!): Customer", 0x02),
+                ],
+                node_categories: Vec::new(),
+                edge_predicates: Vec::new(),
+                status: BranchStatus::Active,
+                subgraph_query: false,
+            }),
+        );
+        let snap = Arc::new(snap);
+
+        let doc = r#"
+            query {
+              gap {
+                pipeline(input: {
+                  steps: [
+                    { id: "s1", gapql: "{ seed { ids } }" },
+                    {
+                      id: "s2", dependsOn: ["s1"],
+                      gapql: "query ($cid: Int!) { customer(id: $cid) { id name } }",
+                      bindings: [{ fromStep: "s1", path: "/seed/0/ids", toVar: "cid", mode: FOREACH_ITEM, onMissing: SKIP }]
+                    }
+                  ]
+                }) { state partial steps { id status data errors { code message } } }
+              }
+            }
+        "#;
+        let plan = Arc::new(
+            plan_query(
+                &snap,
+                doc,
+                None,
+                &serde_json::Map::new(),
+                &PlanConfig::default(),
+            )
+            .expect("plan"),
+        );
+        let PlanNode::DataflowPipeline(ref pipe_box) = plan.root else {
+            panic!("expected DataflowPipeline root");
+        };
+        let pipe = (**pipe_box).clone();
+
+        let mk_row = |id: i64| {
+            json_map_to_prost_struct(
+                json!({ "id": id, "name": format!("Cust-{id}") })
+                    .as_object()
+                    .expect("obj"),
+            )
+        };
+        let complete = || {
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            })
+        };
+
+        type MockForeachHandler = Arc<
+            dyn Fn(
+                    &QueryRequest,
+                ) -> gap_ngc_sdk::connector::NgcResult<
+                    Vec<gap_ngc_sdk::connector::NgcResult<QueryResponse>>,
+                > + Send
+                + Sync,
+        >;
+        let run_case = |seed_ids: serde_json::Value, handler: MockForeachHandler| {
+            let snap = Arc::clone(&snap);
+            let plan = Arc::clone(&plan);
+            let pipe = pipe.clone();
+            async move {
+                let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+                let mock = MockConnector::new().on_query(move |req, _scope| {
+                    if req.operation == "seed" {
+                        let st = json_map_to_prost_struct(
+                            json!({ "ids": seed_ids }).as_object().expect("obj"),
+                        );
+                        return Ok(Box::pin(stream::iter(vec![
+                            Ok(QueryResponse {
+                                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                                    foreach_index: 0,
+                                    rows: vec![st],
+                                    last_for_index: true,
+                                    error: None,
+                                })),
+                            }),
+                            Ok(QueryResponse {
+                                chunk: Some(query_response::Chunk::Complete(Complete {
+                                    upstream_calls: 1,
+                                    ..Complete::default()
+                                })),
+                            }),
+                        ])));
+                    }
+                    let items = handler(&req)?;
+                    Ok(Box::pin(stream::iter(items)))
+                });
+                let branch = Arc::new(InProcess::from_connector(
+                    mock,
+                    ServerConfig::default().with_clock(clock.clone()),
+                ));
+                let registry = Arc::new(
+                    ConnectorRegistry::builder()
+                        .register(shop_uid, branch, 8)
+                        .build(),
+                );
+                let mut deps = PipelineRuntimeDeps::new(registry);
+                deps.clock = clock;
+                let exec = PipelineExecutor::new(deps);
+                let ctx = PipelineExecContext::new(
+                    snap,
+                    plan,
+                    pipe,
+                    Principal::new(
+                        "agent-1",
+                        PrincipalKind::Agent,
+                        TenantId::new("acme").expect("tenant"),
+                    ),
+                    Instant::now() + Duration::from_secs(5),
+                );
+                exec.execute(&ctx).await
+            }
+        };
+
+        // 1. Unknown foreach_index -> rejected as BranchError (step fails).
+        let res_unknown = run_case(
+            json!([1, 2]),
+            Arc::new(move |_req| {
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 99,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ])
+            }),
+        )
+        .await;
+        assert_eq!(res_unknown.steps[1].status, PipelineStepStatus::Failed);
+        assert_eq!(
+            res_unknown.steps[1].errors[0].code(),
+            ErrorCode::BranchError
+        );
+
+        // 2. Double close -> rejected as BranchError.
+        let res_double = run_case(
+            json!([1, 2]),
+            Arc::new(move |_req| {
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: Vec::new(),
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row(2)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ])
+            }),
+        )
+        .await;
+        assert_eq!(res_double.steps[1].status, PipelineStepStatus::Failed);
+        assert_eq!(res_double.steps[1].errors[0].code(), ErrorCode::BranchError);
+
+        // 3. Row after close -> rejected as BranchError.
+        let res_after = run_case(
+            json!([1, 2]),
+            Arc::new(move |_req| {
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(99)],
+                            last_for_index: false,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row(2)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ])
+            }),
+        )
+        .await;
+        assert_eq!(res_after.steps[1].status, PipelineStepStatus::Failed);
+        assert_eq!(res_after.steps[1].errors[0].code(), ErrorCode::BranchError);
+
+        // 4. Missing close on index 1 -> rejected as BranchError.
+        let res_missing_close = run_case(
+            json!([1, 2]),
+            Arc::new(move |_req| {
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row(2)],
+                            last_for_index: false,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ])
+            }),
+        )
+        .await;
+        assert_eq!(
+            res_missing_close.steps[1].status,
+            PipelineStepStatus::Failed
+        );
+        assert_eq!(
+            res_missing_close.steps[1].errors[0].code(),
+            ErrorCode::BranchError
+        );
+
+        // 5. Missing Complete -> partial = true with truncation error (never silently clean).
+        let res_no_complete = run_case(
+            json!([1, 2]),
+            Arc::new(move |_req| {
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row(2)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                ])
+            }),
+        )
+        .await;
+        assert!(
+            res_no_complete.partial,
+            "missing Complete must set partial=true: {res_no_complete:?}"
+        );
+        assert!(
+            res_no_complete.steps[1]
+                .errors
+                .iter()
+                .any(|e| e.code() == ErrorCode::PartialResult),
+            "missing Complete must emit PartialResult truncation error: {:?}",
+            res_no_complete.steps[1].errors
+        );
+
+        // 6. Per-index error fails only its own index; sibling index succeeds.
+        let res_per_idx = run_case(
+            json!([1, 2]),
+            Arc::new(move |_req| {
+                let err1 = NgcErrorInfo::new(NgcErrorCode::NotFound, "cust 2 missing");
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: Vec::new(),
+                            last_for_index: true,
+                            error: Some(ngc_error_to_proto(&err1)),
+                        })),
+                    }),
+                    complete(),
+                ])
+            }),
+        )
+        .await;
+        assert!(res_per_idx.partial);
+        assert_eq!(res_per_idx.steps[1].status, PipelineStepStatus::Completed);
+        let arr = res_per_idx.steps[1]
+            .data
+            .as_ref()
+            .and_then(serde_json::Value::as_array)
+            .expect("array");
+        assert_eq!(arr[0]["customer"]["name"], "Cust-1");
+        assert!(arr[1].is_null());
+        assert_eq!(res_per_idx.steps[1].errors.len(), 1);
+
+        // 7. Multi-batch (max_batch_size = 2, 4 items -> 2 batches): failed batch 1 fails ONLY indices [2, 3]; batch 0 [0, 1] succeeds.
+        let batch_no = Arc::new(AtomicUsize::new(0));
+        let bn = Arc::clone(&batch_no);
+        let res_multi_batch = run_case(
+            json!([1, 2, 3, 4]),
+            Arc::new(move |_req| {
+                let call = bn.fetch_add(1, AtomicOrdering::SeqCst);
+                if call == 1 {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::UpstreamError,
+                        "second batch failed",
+                    ));
+                }
+                Ok(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![mk_row(1)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 1,
+                            rows: vec![mk_row(2)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    complete(),
+                ])
+            }),
+        )
+        .await;
+        assert!(
+            res_multi_batch.partial,
+            "multi-batch partial failure must set partial=true: {res_multi_batch:?}"
+        );
+        assert_eq!(
+            res_multi_batch.steps[1].status,
+            PipelineStepStatus::Completed
+        );
+        let arr2 = res_multi_batch.steps[1]
+            .data
+            .as_ref()
+            .and_then(serde_json::Value::as_array)
+            .expect("array");
+        assert_eq!(arr2.len(), 4);
+        assert_eq!(arr2[0]["customer"]["name"], "Cust-1");
+        assert_eq!(arr2[1]["customer"]["name"], "Cust-2");
+        assert!(arr2[2].is_null());
+        assert!(arr2[3].is_null());
+        assert_eq!(res_multi_batch.steps[1].errors.len(), 2);
     }
 }

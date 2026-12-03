@@ -12,6 +12,7 @@ use gap_core::error::{ErrorCode, NgcErrorInfo, PathSegment};
 use gap_core::snapshot::Snapshot;
 use gap_ngc_sdk::connector::BoxStream;
 use gap_ngc_sdk::error::ngc_error_from_proto;
+use gap_ngc_sdk::foreach::ForeachProtocolError;
 use gap_plan::{ArgValue, Fetch, SelectionDirective, SelectionField};
 use gap_proto::ngc::v1::{QueryResponse, query_response};
 use tokio_util::sync::CancellationToken;
@@ -1217,6 +1218,7 @@ pub(crate) async fn consume_and_project_fetch(
             let mut items: Vec<serde_json::Value> = Vec::new();
             let mut path = root_path.clone();
             let mut chunks_polled: usize = 0;
+            let mut saw_complete = false;
 
             while let Some(chunk_res) = stream.next().await {
                 chunks_polled = chunks_polled.saturating_add(1);
@@ -1241,6 +1243,38 @@ pub(crate) async fn consume_and_project_fetch(
 
                 match resp.chunk {
                     Some(query_response::Chunk::Rows(row_chunk)) => {
+                        if saw_complete {
+                            let info = ForeachProtocolError::ChunkAfterComplete {
+                                index: row_chunk.foreach_index,
+                            }
+                            .into_ngc_error();
+                            drop(stream);
+                            return record_ngc_root_failure(
+                                &info,
+                                root_is_non_null,
+                                sensitive_secrets,
+                                &mut ctx,
+                                root_cp,
+                                &root_path,
+                                rows_observed,
+                            );
+                        }
+                        if row_chunk.foreach_index != 0 {
+                            let info = ForeachProtocolError::UnknownIndex {
+                                index: row_chunk.foreach_index,
+                            }
+                            .into_ngc_error();
+                            drop(stream);
+                            return record_ngc_root_failure(
+                                &info,
+                                root_is_non_null,
+                                sensitive_secrets,
+                                &mut ctx,
+                                root_cp,
+                                &root_path,
+                                rows_observed,
+                            );
+                        }
                         if let Some(ref proto_err) = row_chunk.error {
                             let info = ngc_error_from_proto(proto_err);
                             drop(stream);
@@ -1344,6 +1378,20 @@ pub(crate) async fn consume_and_project_fetch(
                         }
                     }
                     Some(query_response::Chunk::Complete(comp)) => {
+                        if saw_complete {
+                            let info = ForeachProtocolError::DuplicateComplete.into_ngc_error();
+                            drop(stream);
+                            return record_ngc_root_failure(
+                                &info,
+                                root_is_non_null,
+                                sensitive_secrets,
+                                &mut ctx,
+                                root_cp,
+                                &root_path,
+                                rows_observed,
+                            );
+                        }
+                        saw_complete = true;
                         if comp.truncated {
                             drop(stream);
                             return FetchAssemblyOutcome::TooLarge {
@@ -1355,12 +1403,22 @@ pub(crate) async fn consume_and_project_fetch(
                                 rows_observed,
                             };
                         }
-                        break;
                     }
                     None => {}
                 }
             }
             drop(stream);
+
+            if !saw_complete {
+                return FetchAssemblyOutcome::TooLarge {
+                    error: GraphqlError::new(
+                        ErrorCode::ResponseTooLarge,
+                        "branch response stream ended without Complete frame (truncated)",
+                    )
+                    .with_path(root_path.clone()),
+                    rows_observed,
+                };
+            }
 
             let arr_val = serde_json::Value::Array(items);
             let final_val = apply_root_redaction(
@@ -1394,6 +1452,7 @@ pub(crate) async fn consume_and_project_fetch(
             let tname = type_name.as_str();
             let mut first_projected: Option<serde_json::Value> = None;
             let mut chunks_polled: usize = 0;
+            let mut saw_complete = false;
 
             while let Some(chunk_res) = stream.next().await {
                 chunks_polled = chunks_polled.saturating_add(1);
@@ -1418,6 +1477,38 @@ pub(crate) async fn consume_and_project_fetch(
 
                 match resp.chunk {
                     Some(query_response::Chunk::Rows(row_chunk)) => {
+                        if saw_complete {
+                            let info = ForeachProtocolError::ChunkAfterComplete {
+                                index: row_chunk.foreach_index,
+                            }
+                            .into_ngc_error();
+                            drop(stream);
+                            return record_ngc_root_failure(
+                                &info,
+                                root_is_non_null,
+                                sensitive_secrets,
+                                &mut ctx,
+                                root_cp,
+                                &root_path,
+                                rows_observed,
+                            );
+                        }
+                        if row_chunk.foreach_index != 0 {
+                            let info = ForeachProtocolError::UnknownIndex {
+                                index: row_chunk.foreach_index,
+                            }
+                            .into_ngc_error();
+                            drop(stream);
+                            return record_ngc_root_failure(
+                                &info,
+                                root_is_non_null,
+                                sensitive_secrets,
+                                &mut ctx,
+                                root_cp,
+                                &root_path,
+                                rows_observed,
+                            );
+                        }
                         if let Some(ref proto_err) = row_chunk.error {
                             let info = ngc_error_from_proto(proto_err);
                             drop(stream);
@@ -1483,6 +1574,20 @@ pub(crate) async fn consume_and_project_fetch(
                         }
                     }
                     Some(query_response::Chunk::Complete(comp)) => {
+                        if saw_complete {
+                            let info = ForeachProtocolError::DuplicateComplete.into_ngc_error();
+                            drop(stream);
+                            return record_ngc_root_failure(
+                                &info,
+                                root_is_non_null,
+                                sensitive_secrets,
+                                &mut ctx,
+                                root_cp,
+                                &root_path,
+                                rows_observed,
+                            );
+                        }
+                        saw_complete = true;
                         if comp.truncated {
                             drop(stream);
                             return FetchAssemblyOutcome::TooLarge {
@@ -1494,12 +1599,22 @@ pub(crate) async fn consume_and_project_fetch(
                                 rows_observed,
                             };
                         }
-                        break;
                     }
                     None => {}
                 }
             }
             drop(stream);
+
+            if !saw_complete {
+                return FetchAssemblyOutcome::TooLarge {
+                    error: GraphqlError::new(
+                        ErrorCode::ResponseTooLarge,
+                        "branch response stream ended without Complete frame (truncated)",
+                    )
+                    .with_path(root_path.clone()),
+                    rows_observed,
+                };
+            }
 
             let resolved_val = if let Some(val) = first_projected {
                 val
@@ -1905,5 +2020,246 @@ mod tests {
                 "leakedEmail": "alice@secret-domain.com"
             })
         );
+    }
+
+    // spec: NGC-020, NGC-096, FED-007
+    #[tokio::test]
+    async fn consume_and_project_fetch_rejects_missing_complete_and_protocol_abuse() {
+        use futures_util::stream;
+        use gap_core::ids::{BranchId, BranchUid};
+        use gap_ngc_sdk::error::json_map_to_prost_struct;
+        use gap_proto::ngc::v1::{Complete, RowSetChunk};
+
+        let sdl = r#"
+            type Item { id: ID! }
+            type Query {
+                items: [Item!]!
+                singleItem: Item
+            }
+        "#;
+        let schema = Schema::parse_and_validate(sdl, "asm_foreach.graphql")
+            .expect("schema")
+            .into_inner();
+        let mut snap = Snapshot::empty(1);
+        snap.schema = std::sync::Arc::new(schema);
+
+        let list_ty = snap
+            .schema
+            .get_object("Query")
+            .and_then(|q| q.fields.get("items"))
+            .expect("items field")
+            .ty
+            .clone();
+        let named_ty = snap
+            .schema
+            .get_object("Query")
+            .and_then(|q| q.fields.get("singleItem"))
+            .expect("singleItem field")
+            .ty
+            .clone();
+
+        let mk_fetch = |op: &str| Fetch {
+            branch: BranchId::new("shop").expect("branch"),
+            branch_uid: BranchUid::from_unix_ms(1, [1; 10]),
+            operation: op.to_owned(),
+            arguments: std::collections::BTreeMap::new(),
+            selection: vec![SelectionField::leaf("id")],
+            response_key: op.to_owned(),
+            directives: Vec::new(),
+            pushdown: gap_plan::Pushdown::default(),
+        };
+        let row =
+            || json_map_to_prost_struct(json!({ "id": "i-1" }).as_object().expect("json object"));
+        let vars = serde_json::Map::new();
+
+        // 1. Missing Complete on List stream -> TooLarge (ResponseTooLarge), never silently clean.
+        let list_no_complete: BoxStream<QueryResponse> =
+            Box::pin(stream::iter(vec![Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            })]));
+        let budget = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let list_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("items"),
+                root_field_ty: &list_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                redactor: &NoopResponseRedactor,
+                budget: &budget,
+            },
+            list_no_complete,
+        )
+        .await;
+        match list_out {
+            FetchAssemblyOutcome::TooLarge { error, .. } => {
+                assert_eq!(error.extensions.code, ErrorCode::ResponseTooLarge);
+            }
+            other => panic!("missing Complete on list must return TooLarge, got {other:?}"),
+        }
+
+        // 2. Missing Complete on Named stream -> TooLarge (ResponseTooLarge), never silently clean.
+        let named_no_complete: BoxStream<QueryResponse> =
+            Box::pin(stream::iter(vec![Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            })]));
+        let budget2 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let named_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("singleItem"),
+                root_field_ty: &named_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                redactor: &NoopResponseRedactor,
+                budget: &budget2,
+            },
+            named_no_complete,
+        )
+        .await;
+        match named_out {
+            FetchAssemblyOutcome::TooLarge { error, .. } => {
+                assert_eq!(error.extensions.code, ErrorCode::ResponseTooLarge);
+            }
+            other => panic!("missing Complete on named must return TooLarge, got {other:?}"),
+        }
+
+        // 3. Unknown foreach_index != 0 -> BranchError (PropagateTopNull on non-null items).
+        let bad_idx_stream: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 7,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        let budget3 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let bad_idx_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("items"),
+                root_field_ty: &list_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                redactor: &NoopResponseRedactor,
+                budget: &budget3,
+            },
+            bad_idx_stream,
+        )
+        .await;
+        match bad_idx_out {
+            FetchAssemblyOutcome::PropagateTopNull { errors, .. } => {
+                assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
+            }
+            other => panic!("unknown index on single fetch must fail, got {other:?}"),
+        }
+
+        // 4. Chunk after Complete -> BranchError.
+        let chunk_after_complete: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+        ]));
+        let budget4 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let cac_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("items"),
+                root_field_ty: &list_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                redactor: &NoopResponseRedactor,
+                budget: &budget4,
+            },
+            chunk_after_complete,
+        )
+        .await;
+        match cac_out {
+            FetchAssemblyOutcome::PropagateTopNull { errors, .. } => {
+                assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
+            }
+            other => panic!("chunk after Complete on single fetch must fail, got {other:?}"),
+        }
+
+        // 5. Duplicate Complete -> BranchError.
+        let dup_complete: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![row()],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        let budget5 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let dup_out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &mk_fetch("items"),
+                root_field_ty: &list_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                redactor: &NoopResponseRedactor,
+                budget: &budget5,
+            },
+            dup_complete,
+        )
+        .await;
+        match dup_out {
+            FetchAssemblyOutcome::PropagateTopNull { errors, .. } => {
+                assert_eq!(errors[0].extensions.code, ErrorCode::BranchError);
+            }
+            other => panic!("duplicate Complete on single fetch must fail, got {other:?}"),
+        }
     }
 }

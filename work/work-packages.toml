@@ -1906,6 +1906,7 @@ depends_on = ["WP-M8-17", "WP-M8-18"]
 owns = [
   "crates/gap-exec/src/exec/**",
   "crates/gap-exec/src/pipeline/executor.rs",
+  "crates/gap-exec/tests/pipeline_execution.rs",
   "crates/gap-transport/src/m8_runtime.rs",
   "crates/gap-server/src/runtime_m8.rs",
   "adapters/gap-ngc-peer/src/connector.rs",

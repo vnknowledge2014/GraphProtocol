@@ -12,7 +12,6 @@ use apollo_compiler::ast::Value as AstValue;
 use apollo_compiler::executable::{OperationType, Selection};
 use apollo_compiler::schema::{ExtendedType, FieldDefinition};
 use apollo_compiler::validation::Valid;
-use futures_util::StreamExt as _;
 use gap_core::clock::Timestamp;
 use gap_core::context::{AttrValue, Principal, PrincipalKind};
 use gap_core::error::{ErrorCode, GapError, GapResult, NgcErrorCode, NgcErrorInfo, PathSegment};
@@ -44,6 +43,7 @@ use gap_exec::response::{
 use gap_exec::{ConnectorRegistry, ExecLayer, ExecRequest, ExecResponse};
 use gap_ngc_sdk::connector::{CallScope, NgcResult};
 use gap_ngc_sdk::error::json_map_to_prost_struct;
+use gap_ngc_sdk::foreach::ForeachCollector;
 use gap_ngc_sdk::peer::{GapPeerReceipt, HDR_REQUEST_PEER_RECEIPT};
 use gap_plan::ir::{
     JoinCardinality, JoinKeyPair, JoinNode, Plan, PlanCost, PlanNode, SelectionField, plan_hash,
@@ -52,7 +52,7 @@ use gap_plan::join::{JoinFieldPlanRequest, plan_joins_for_fetch_with_directives}
 use gap_plan::pushdown::RequestedPushdown;
 use gap_proto::ngc::v1::{
     ApprovalProof, CallContext, MutateRequest, MutateResponse, QueryRequest,
-    Selection as ProtoSelection, VariableSet, query_response,
+    Selection as ProtoSelection, VariableSet,
 };
 use gap_ql::ValidatedOperation;
 use gap_sec::audit::receipt::{
@@ -6459,7 +6459,7 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
                 metadata,
             };
 
-            let mut stream = self
+            let stream = self
                 .registry
                 .open_query(&self.branch_uid, query_req, scope)
                 .await
@@ -6472,6 +6472,26 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
                 .registry
                 .get(&self.branch_uid)
                 .map_or_else(Vec::new, |b| b.sensitive_values());
+            let collected = ForeachCollector::new(keys.len())
+                .collect_stream(stream)
+                .await
+                .map_err(|info| GapError::from(map_ngc_error(&info, None, &sensitive_secrets)))?;
+
+            if collected.is_truncated() {
+                if !collected.saw_complete
+                    && collected.slots.iter().all(Result::is_err)
+                    && let Some(Err(first_err)) = collected.slots.first()
+                {
+                    return Err(map_ngc_error(first_err, None, &sensitive_secrets).into());
+                }
+                let msg = if collected.saw_complete {
+                    "branch response exceeded connector max_response_bytes and was truncated"
+                } else {
+                    "branch response stream ended without Complete frame (truncated)"
+                };
+                return Err(GapError::new(ErrorCode::ResponseTooLarge, msg));
+            }
+
             let mut keyed_entries: Vec<(Vec<Value>, Value)> = Vec::new();
             let mut extra_errors: Vec<GraphqlError> = Vec::new();
             let proj_input = ForeachProjectionInput {
@@ -6486,64 +6506,39 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
                 redactor: &*self.redactor,
                 budget: &self.budget,
             };
-            while let Some(item) = stream.next().await {
-                let resp = item.map_err(|info| map_ngc_error(&info, None, &sensitive_secrets))?;
-                match resp.chunk {
-                    Some(query_response::Chunk::Rows(chunk)) => {
-                        if let Some(ref proto_err) = chunk.error {
-                            let info = gap_ngc_sdk::error::ngc_error_from_proto(proto_err);
-                            return Err(map_ngc_error(&info, None, &sensitive_secrets).into());
+            for (key_tuple, slot_res) in keys.iter().zip(collected.slots) {
+                let rows = slot_res.map_err(|info| {
+                    GapError::from(map_ngc_error(&info, None, &sensitive_secrets))
+                })?;
+                for row_struct in rows {
+                    match project_joined_rhs_row(&proj_input, &row_struct) {
+                        ForeachRowProjection::Value { value, errors } => {
+                            extra_errors.extend(errors);
+                            keyed_entries.push((key_tuple.clone(), value));
                         }
-                        let idx = usize::try_from(chunk.foreach_index).unwrap_or(usize::MAX);
-                        if let Some(key_tuple) = keys.get(idx) {
-                            for row_struct in chunk.rows {
-                                match project_joined_rhs_row(&proj_input, &row_struct) {
-                                    ForeachRowProjection::Value { value, errors } => {
-                                        extra_errors.extend(errors);
-                                        keyed_entries.push((key_tuple.clone(), value));
-                                    }
-                                    ForeachRowProjection::NullBubble { errors } => {
-                                        let first_err = errors.first().cloned();
-                                        extra_errors.extend(errors);
-                                        if self.cardinality == JoinCardinality::OneToMany
-                                            && self.rhs_elem_non_null
-                                        {
-                                            let err = first_err.unwrap_or_else(|| {
-                                                GraphqlError::new(
-                                                    ErrorCode::TypeMismatch,
-                                                    "joined non-null list element failed projection",
-                                                )
-                                            });
-                                            return Err(GapError::new(
-                                                err.extensions.code,
-                                                err.message,
-                                            ));
-                                        }
-                                        keyed_entries.push((key_tuple.clone(), Value::Null));
-                                    }
-                                    ForeachRowProjection::TooLarge(err) => {
-                                        return Err(GapError::new(
-                                            ErrorCode::ResponseTooLarge,
-                                            err.message,
-                                        ));
-                                    }
-                                    ForeachRowProjection::Validation(err) => {
-                                        return Err(GapError::new(
-                                            ErrorCode::ValidationError,
-                                            err.message,
-                                        ));
-                                    }
-                                }
+                        ForeachRowProjection::NullBubble { errors } => {
+                            let first_err = errors.first().cloned();
+                            extra_errors.extend(errors);
+                            if self.cardinality == JoinCardinality::OneToMany
+                                && self.rhs_elem_non_null
+                            {
+                                let err = first_err.unwrap_or_else(|| {
+                                    GraphqlError::new(
+                                        ErrorCode::TypeMismatch,
+                                        "joined non-null list element failed projection",
+                                    )
+                                });
+                                return Err(GapError::new(err.extensions.code, err.message));
                             }
+                            keyed_entries.push((key_tuple.clone(), Value::Null));
+                        }
+                        ForeachRowProjection::TooLarge(err) => {
+                            return Err(GapError::new(ErrorCode::ResponseTooLarge, err.message));
+                        }
+                        ForeachRowProjection::Validation(err) => {
+                            return Err(GapError::new(ErrorCode::ValidationError, err.message));
                         }
                     }
-                    Some(query_response::Chunk::Complete(comp)) if comp.truncated => {
-                        return Err(GapError::new(
-                            ErrorCode::ResponseTooLarge,
-                            "branch response exceeded connector max_response_bytes and was truncated",
-                        ));
-                    }
-                    Some(query_response::Chunk::Complete(_)) | None => {}
                 }
             }
 
@@ -13327,5 +13322,244 @@ mod tests {
             !resp_an.extensions.partial,
             "all-null data after NullWithError must have partial=false under GQL-051"
         );
+    }
+
+    // spec: NGC-020, NGC-096, FED-007
+    #[tokio::test]
+    async fn registry_foreach_fetcher_enforces_foreach_collector_and_missing_complete() {
+        use futures_util::stream;
+        use gap_core::clock::ManualClock;
+        use gap_core::ids::BranchId;
+        use gap_core::snapshot::{BranchLimits, Capabilities, Endpoint, Protocol};
+        use gap_exec::InProcess;
+        use gap_exec::exec::NoopResponseRedactor;
+        use gap_ngc_sdk::core::ServerConfig;
+        use gap_ngc_sdk::mock::MockConnector;
+        use gap_proto::ngc::v1::{Complete, QueryResponse, RowSetChunk, query_response};
+
+        let sdl = r#"
+            type Order { id: ID! customerId: ID! }
+            type Query { ordersByCustomer(customerId: ID!): [Order!]! }
+        "#;
+        let schema = apollo_compiler::Schema::parse_and_validate(sdl, "join_unit.graphql")
+            .expect("schema")
+            .into_inner();
+        let rhs_uid = BranchUid::from_unix_ms(22, [0x22; 10]);
+        let mut snap = Snapshot::empty(1);
+        snap.schema = Arc::new(schema);
+        snap.branches.insert(
+            rhs_uid,
+            Arc::new(BranchDescriptor {
+                id: BranchId::new("orders").expect("orders"),
+                uid: rhs_uid,
+                protocol: Protocol::Grpc,
+                trust: TrustTier::T0,
+                endpoint: Endpoint {
+                    uri: "https://orders.internal:8443".to_owned(),
+                    transport: "grpc".to_owned(),
+                },
+                capabilities: Capabilities {
+                    foreach_batch: true,
+                    ..Capabilities::default()
+                },
+                limits: BranchLimits::default(),
+                spec_hash: [0x11; 32],
+                pinned_desc_hash: [0x22; 32],
+                synopsis: "orders".to_owned(),
+                operations: Vec::new(),
+                node_categories: Vec::new(),
+                edge_predicates: Vec::new(),
+                status: BranchStatus::Active,
+                subgraph_query: false,
+            }),
+        );
+        let snap = Arc::new(snap);
+
+        let mk_row = |id: &str, cid: &str| {
+            json_map_to_prost_struct(
+                json!({ "id": id, "customerId": cid })
+                    .as_object()
+                    .expect("obj"),
+            )
+        };
+        let complete = || {
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            })
+        };
+
+        let run_fetch = |items: Vec<gap_ngc_sdk::connector::NgcResult<QueryResponse>>| {
+            let snap = Arc::clone(&snap);
+            async move {
+                let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+                let mock = MockConnector::new()
+                    .on_query(move |_req, _scope| Ok(Box::pin(stream::iter(items.clone()))));
+                let branch = Arc::new(InProcess::from_connector(
+                    mock,
+                    ServerConfig::default().with_clock(clock),
+                ));
+                let registry = Arc::new(
+                    ConnectorRegistry::builder()
+                        .register(rhs_uid, branch, 8)
+                        .build(),
+                );
+                let fetcher = RegistryForeachFetcher {
+                    registry,
+                    snapshot: snap,
+                    branch_uid: rhs_uid,
+                    branch_id: "orders".to_owned(),
+                    operation: "ordersByCustomer".to_owned(),
+                    fallback_rhs_type: Some("Order".to_owned()),
+                    lhs_is_json: false,
+                    response_key: "orders".to_owned(),
+                    keys: vec![JoinKeyPair {
+                        from: "id".to_owned(),
+                        to: "customerId".to_owned(),
+                    }],
+                    selection: vec![SelectionField::leaf("id")],
+                    variables: Map::new(),
+                    deadline: Instant::now() + std::time::Duration::from_secs(5),
+                    cancel: CancellationToken::new(),
+                    request_receipt: false,
+                    budget: Arc::new(ResponseSizeBudget::new(65_536, CancellationToken::new())),
+                    cardinality: JoinCardinality::OneToMany,
+                    rhs_elem_non_null: true,
+                    redactor: Arc::new(NoopResponseRedactor),
+                };
+                fetcher
+                    .fetch_batch(vec![vec![json!("c-1")], vec![json!("c-2")]])
+                    .await
+            }
+        };
+
+        // 1. Unknown foreach_index -> BranchError.
+        let err_unknown = run_fetch(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 99,
+                    rows: vec![mk_row("o-1", "c-1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await
+        .expect_err("unknown index must fail");
+        assert_eq!(err_unknown.code(), ErrorCode::BranchError);
+
+        // 2. Double close -> BranchError.
+        let err_double = run_fetch(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![mk_row("o-1", "c-1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: Vec::new(),
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![mk_row("o-2", "c-2")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await
+        .expect_err("double close must fail");
+        assert_eq!(err_double.code(), ErrorCode::BranchError);
+
+        // 3. Row after close -> BranchError.
+        let err_after = run_fetch(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![mk_row("o-1", "c-1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![mk_row("o-evil", "c-1")],
+                    last_for_index: false,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![mk_row("o-2", "c-2")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await
+        .expect_err("row after close must fail");
+        assert_eq!(err_after.code(), ErrorCode::BranchError);
+
+        // 4. Missing close on index 1 -> BranchError.
+        let err_missing_close = run_fetch(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![mk_row("o-1", "c-1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![mk_row("o-2", "c-2")],
+                    last_for_index: false,
+                    error: None,
+                })),
+            }),
+            complete(),
+        ])
+        .await
+        .expect_err("missing close must fail");
+        assert_eq!(err_missing_close.code(), ErrorCode::BranchError);
+
+        // 5. Missing Complete -> ResponseTooLarge (truncated), never silently clean.
+        let err_no_complete = run_fetch(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![mk_row("o-1", "c-1")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 1,
+                    rows: vec![mk_row("o-2", "c-2")],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+        ])
+        .await
+        .expect_err("missing Complete must fail as ResponseTooLarge");
+        assert_eq!(err_no_complete.code(), ErrorCode::ResponseTooLarge);
     }
 }

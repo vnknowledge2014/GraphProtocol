@@ -14,6 +14,8 @@ use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::TenantId;
 use gap_core::snapshot::TrustTier;
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
+use gap_ngc_sdk::error::ngc_error_to_proto;
+use gap_ngc_sdk::foreach::{CollectedForeach, DEFAULT_MAX_ROWS_PER_CHUNK, ForeachCollector};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     CallContext, CancelTaskRequest, Complete, DescribeRequest, DescribeResponse, Event,
@@ -817,11 +819,13 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             &request.foreach,
         );
         request.ctx = Some(out_ctx);
+        let mut subgraph_count: Option<usize> = None;
         if request.operation == crate::namespace::ANN_PEER_SUBGRAPH_QUERY {
             if let Some(ref mut args_st) = request.arguments
                 && let Ok(mut args_map) = prost_struct_to_json_map_strict(args_st)
                 && let Some(Value::Array(subqueries)) = args_map.get_mut("subqueries")
             {
+                subgraph_count = Some(subqueries.len());
                 for sq in subqueries.iter_mut() {
                     if let Some(sq_obj) = sq.as_object_mut()
                         && let Some(op_str) = sq_obj.get("operation").and_then(Value::as_str)
@@ -844,6 +848,16 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         let endpoint_hint = self.shared.config.endpoint.clone();
 
         if request.foreach.is_empty() || request.foreach.len() <= batch_cap {
+            let (collector, require_all_closed) = if !request.foreach.is_empty() {
+                (
+                    ForeachCollector::with_indices(request.foreach.iter().map(|vs| vs.index))?,
+                    true,
+                )
+            } else if let Some(n) = subgraph_count {
+                (ForeachCollector::new(n), true)
+            } else {
+                (ForeachCollector::new(1), false)
+            };
             let upstream = self
                 .shared
                 .transport
@@ -851,8 +865,14 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
                 .await
                 .map_err(|e| self.scrub_err(e))?;
 
-            let wrapped =
-                wrap_single_query_stream(upstream, max_response_bytes, redactor, endpoint_hint);
+            let wrapped = wrap_single_query_stream(
+                upstream,
+                collector,
+                require_all_closed,
+                max_response_bytes,
+                redactor,
+                endpoint_hint,
+            );
             return Ok(Box::pin(GuardedStream {
                 inner: wrapped,
                 _permit: permit,
@@ -875,6 +895,8 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
 
         let mut batch_futs = Vec::with_capacity(batches.len());
         for batch in batches {
+            let batch_indices: Vec<u32> = batch.iter().map(|vs| vs.index).collect();
+            let mut collector = ForeachCollector::with_indices(batch_indices.iter().copied())?;
             let mut sub_req = request.clone();
             sub_req.foreach = batch;
             let meta_clone = metadata.clone();
@@ -883,19 +905,79 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             let calls_ref = Arc::clone(&calls_counter);
 
             batch_futs.push(async move {
+                if scope_clone.cancel.is_cancelled() {
+                    return SubBatchOutcome::Fatal(NgcErrorInfo::new(
+                        NgcErrorCode::Cancelled,
+                        "call cancelled",
+                    ));
+                }
+                if Instant::now() >= scope_clone.deadline {
+                    return SubBatchOutcome::Fatal(NgcErrorInfo::new(
+                        NgcErrorCode::DeadlineExceeded,
+                        "call deadline exceeded",
+                    ));
+                }
                 calls_ref.fetch_add(1, Ordering::AcqRel);
-                let mut stream = shared
+                let mut stream = match shared
                     .transport
                     .query(sub_req, meta_clone, &scope_clone)
                     .await
-                    .map_err(|e| {
-                        sanitize_ngc_error(e, &shared.redactor, Some(&shared.config.endpoint))
-                    })?;
-                let mut items = Vec::new();
+                {
+                    Ok(s) => s,
+                    Err(e) => {
+                        let clean =
+                            sanitize_ngc_error(e, &shared.redactor, Some(&shared.config.endpoint));
+                        if matches!(
+                            clean.code,
+                            NgcErrorCode::Cancelled | NgcErrorCode::DeadlineExceeded
+                        ) {
+                            return SubBatchOutcome::Fatal(clean);
+                        }
+                        return SubBatchOutcome::BatchFailed {
+                            indices: batch_indices,
+                            error: clean,
+                        };
+                    }
+                };
                 while let Some(item) = stream.next().await {
-                    items.push(item);
+                    match item {
+                        Ok(resp) => {
+                            if let Err(proto_err) = collector.push_response(resp) {
+                                let clean = sanitize_ngc_error(
+                                    proto_err.into_ngc_error(),
+                                    &shared.redactor,
+                                    Some(&shared.config.endpoint),
+                                );
+                                return SubBatchOutcome::Fatal(clean);
+                            }
+                        }
+                        Err(e) => {
+                            let clean = sanitize_ngc_error(
+                                e,
+                                &shared.redactor,
+                                Some(&shared.config.endpoint),
+                            );
+                            if matches!(
+                                clean.code,
+                                NgcErrorCode::Cancelled | NgcErrorCode::DeadlineExceeded
+                            ) {
+                                return SubBatchOutcome::Fatal(clean);
+                            }
+                            return SubBatchOutcome::BatchFailed {
+                                indices: batch_indices,
+                                error: clean,
+                            };
+                        }
+                    }
                 }
-                Ok::<Vec<NgcResult<QueryResponse>>, NgcErrorInfo>(items)
+                match collector.finish() {
+                    Ok(collected) => SubBatchOutcome::Validated(collected),
+                    Err(proto_err) => SubBatchOutcome::Fatal(sanitize_ngc_error(
+                        proto_err.into_ngc_error(),
+                        &shared.redactor,
+                        Some(&shared.config.endpoint),
+                    )),
+                }
             });
         }
 
@@ -1245,16 +1327,21 @@ fn apply_truncation_and_sanitize(
 
 fn wrap_single_query_stream(
     inner: BoxStream<QueryResponse>,
+    collector: ForeachCollector,
+    require_all_closed: bool,
     max_response_bytes: u64,
     redactor: Arc<Redactor>,
     endpoint_hint: String,
 ) -> BoxStream<QueryResponse> {
     struct SingleState {
         inner: BoxStream<QueryResponse>,
+        collector: Option<ForeachCollector>,
+        require_all_closed: bool,
+        saw_any_rows_chunk: bool,
         max_response_bytes: u64,
         acc_bytes: u64,
         rows_total: u64,
-        truncated: bool,
+        byte_truncated: bool,
         pending_complete: Option<Complete>,
         redactor: Arc<Redactor>,
         endpoint_hint: String,
@@ -1263,10 +1350,13 @@ fn wrap_single_query_stream(
     }
     let init = SingleState {
         inner,
+        collector: Some(collector),
+        require_all_closed,
+        saw_any_rows_chunk: false,
         max_response_bytes,
         acc_bytes: 0,
         rows_total: 0,
-        truncated: false,
+        byte_truncated: false,
         pending_complete: None,
         redactor,
         endpoint_hint,
@@ -1282,10 +1372,24 @@ fn wrap_single_query_stream(
                 Some(Ok(QueryResponse {
                     chunk: Some(query_response::Chunk::Rows(mut chunk)),
                 })) => {
+                    st.saw_any_rows_chunk = true;
+                    if let Some(ref mut collector) = st.collector
+                        && let Err(proto_err) = collector.observe_chunk(&chunk)
+                    {
+                        st.finished = true;
+                        return Some((
+                            Err(sanitize_ngc_error(
+                                proto_err.into_ngc_error(),
+                                &st.redactor,
+                                Some(&st.endpoint_hint),
+                            )),
+                            st,
+                        ));
+                    }
                     if let Err(err) = apply_truncation_and_sanitize(
                         &mut chunk,
                         &mut st.acc_bytes,
-                        &mut st.truncated,
+                        &mut st.byte_truncated,
                         st.max_response_bytes,
                         &st.redactor,
                         &st.endpoint_hint,
@@ -1300,7 +1404,16 @@ fn wrap_single_query_stream(
                             st,
                         ));
                     }
-                    st.rows_total = st.rows_total.saturating_add(chunk.rows.len() as u64);
+                    if st.byte_truncated
+                        && !chunk.last_for_index
+                        && chunk.rows.is_empty()
+                        && chunk.error.is_none()
+                    {
+                        continue;
+                    }
+                    st.rows_total = st
+                        .rows_total
+                        .saturating_add(u64::try_from(chunk.rows.len()).unwrap_or(u64::MAX));
                     return Some((
                         Ok(QueryResponse {
                             chunk: Some(query_response::Chunk::Rows(chunk)),
@@ -1311,6 +1424,19 @@ fn wrap_single_query_stream(
                 Some(Ok(QueryResponse {
                     chunk: Some(query_response::Chunk::Complete(comp)),
                 })) => {
+                    if let Some(ref mut collector) = st.collector
+                        && let Err(proto_err) = collector.observe_complete(comp.clone())
+                    {
+                        st.finished = true;
+                        return Some((
+                            Err(sanitize_ngc_error(
+                                proto_err.into_ngc_error(),
+                                &st.redactor,
+                                Some(&st.endpoint_hint),
+                            )),
+                            st,
+                        ));
+                    }
                     st.pending_complete = Some(comp);
                 }
                 Some(Ok(other)) => return Some((Ok(other), st)),
@@ -1327,22 +1453,50 @@ fn wrap_single_query_stream(
                 }
                 None => {
                     st.finished = true;
-                    let comp = match st.pending_complete.take() {
-                        Some(mut comp) => {
-                            comp.truncated = comp.truncated || st.truncated;
-                            comp.rows_total = st.rows_total;
-                            comp.upstream_calls = comp.upstream_calls.max(1);
-                            comp
+                    let comp = if st.require_all_closed || st.saw_any_rows_chunk {
+                        let collector = st.collector.take()?;
+                        match collector.finish_validation() {
+                            Ok((mut comp, saw_complete)) => {
+                                comp.truncated =
+                                    comp.truncated || !saw_complete || st.byte_truncated;
+                                comp.rows_total = st.rows_total;
+                                comp.upstream_calls = comp.upstream_calls.max(1);
+                                if !saw_complete {
+                                    comp.latency_us =
+                                        u32::try_from(st.started.elapsed().as_micros())
+                                            .unwrap_or(u32::MAX);
+                                }
+                                comp
+                            }
+                            Err(proto_err) => {
+                                return Some((
+                                    Err(sanitize_ngc_error(
+                                        proto_err.into_ngc_error(),
+                                        &st.redactor,
+                                        Some(&st.endpoint_hint),
+                                    )),
+                                    st,
+                                ));
+                            }
                         }
-                        None => {
-                            let latency_us =
-                                u32::try_from(st.started.elapsed().as_micros()).unwrap_or(u32::MAX);
-                            Complete {
-                                next_cursor: String::new(),
-                                truncated: st.truncated,
-                                rows_total: st.rows_total,
-                                upstream_calls: 1,
-                                latency_us,
+                    } else {
+                        match st.pending_complete.take() {
+                            Some(mut comp) => {
+                                comp.truncated = comp.truncated || st.byte_truncated;
+                                comp.rows_total = st.rows_total;
+                                comp.upstream_calls = comp.upstream_calls.max(1);
+                                comp
+                            }
+                            None => {
+                                let latency_us = u32::try_from(st.started.elapsed().as_micros())
+                                    .unwrap_or(u32::MAX);
+                                Complete {
+                                    next_cursor: String::new(),
+                                    truncated: true,
+                                    rows_total: st.rows_total,
+                                    upstream_calls: 1,
+                                    latency_us,
+                                }
                             }
                         }
                     };
@@ -1358,8 +1512,16 @@ fn wrap_single_query_stream(
     }))
 }
 
-type BatchedQueryResultStream =
-    Pin<Box<dyn Stream<Item = NgcResult<Vec<NgcResult<QueryResponse>>>> + Send>>;
+enum SubBatchOutcome {
+    Validated(CollectedForeach),
+    BatchFailed {
+        indices: Vec<u32>,
+        error: NgcErrorInfo,
+    },
+    Fatal(NgcErrorInfo),
+}
+
+type BatchedQueryResultStream = Pin<Box<dyn Stream<Item = SubBatchOutcome> + Send>>;
 
 fn merge_batched_query_streams(
     batch_stream: BatchedQueryResultStream,
@@ -1377,7 +1539,8 @@ fn merge_batched_query_streams(
         max_response_bytes: u64,
         acc_bytes: u64,
         rows_total: u64,
-        truncated: bool,
+        byte_truncated: bool,
+        upstream_truncated: bool,
         started: Instant,
         scope: CallScope,
         redactor: Arc<Redactor>,
@@ -1391,7 +1554,8 @@ fn merge_batched_query_streams(
         max_response_bytes,
         acc_bytes: 0,
         rows_total: 0,
-        truncated: false,
+        byte_truncated: false,
+        upstream_truncated: false,
         started,
         scope,
         redactor,
@@ -1417,61 +1581,102 @@ fn merge_batched_query_streams(
                 return Some((item, st));
             }
             match st.batch_stream.next().await {
-                Some(Ok(items)) => {
-                    for item in items {
-                        match item {
-                            Ok(QueryResponse {
-                                chunk: Some(query_response::Chunk::Rows(mut chunk)),
-                            }) => {
-                                if let Err(err) = apply_truncation_and_sanitize(
-                                    &mut chunk,
-                                    &mut st.acc_bytes,
-                                    &mut st.truncated,
-                                    st.max_response_bytes,
-                                    &st.redactor,
-                                    &st.endpoint_hint,
-                                ) {
-                                    st.pending.push_back(Err(sanitize_ngc_error(
-                                        err,
-                                        &st.redactor,
-                                        Some(&st.endpoint_hint),
-                                    )));
-                                    break;
-                                }
-                                st.rows_total =
-                                    st.rows_total.saturating_add(chunk.rows.len() as u64);
-                                st.pending.push_back(Ok(QueryResponse {
-                                    chunk: Some(query_response::Chunk::Rows(chunk)),
-                                }));
-                            }
-                            Ok(QueryResponse {
-                                chunk: Some(query_response::Chunk::Complete(c)),
-                            }) => {
-                                if c.truncated {
-                                    st.truncated = true;
-                                }
-                            }
-                            Ok(_) => {}
-                            Err(e) => {
-                                st.pending.push_back(Err(sanitize_ngc_error(
-                                    e,
+                Some(SubBatchOutcome::Validated(collected)) => {
+                    if collected.is_truncated() {
+                        st.upstream_truncated = true;
+                    }
+                    let mut aborted = false;
+                    for (idx, slot_res) in collected.indices.into_iter().zip(collected.slots) {
+                        if aborted {
+                            break;
+                        }
+                        match slot_res {
+                            Err(slot_err) => {
+                                let clean = sanitize_ngc_error(
+                                    slot_err,
                                     &st.redactor,
                                     Some(&st.endpoint_hint),
-                                )));
+                                );
+                                st.pending.push_back(Ok(QueryResponse {
+                                    chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                                        foreach_index: idx,
+                                        rows: Vec::new(),
+                                        last_for_index: true,
+                                        error: Some(ngc_error_to_proto(&clean)),
+                                    })),
+                                }));
+                            }
+                            Ok(rows) => {
+                                let step = DEFAULT_MAX_ROWS_PER_CHUNK.max(1);
+                                if rows.is_empty() {
+                                    st.pending.push_back(Ok(QueryResponse {
+                                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                                            foreach_index: idx,
+                                            rows: Vec::new(),
+                                            last_for_index: true,
+                                            error: None,
+                                        })),
+                                    }));
+                                } else {
+                                    let total_slices = rows.len().div_ceil(step);
+                                    for (slice_idx, slice) in rows.chunks(step).enumerate() {
+                                        let is_last = slice_idx + 1 == total_slices;
+                                        let mut chunk = RowSetChunk {
+                                            foreach_index: idx,
+                                            rows: slice.to_vec(),
+                                            last_for_index: is_last,
+                                            error: None,
+                                        };
+                                        if let Err(err) = apply_truncation_and_sanitize(
+                                            &mut chunk,
+                                            &mut st.acc_bytes,
+                                            &mut st.byte_truncated,
+                                            st.max_response_bytes,
+                                            &st.redactor,
+                                            &st.endpoint_hint,
+                                        ) {
+                                            st.pending.push_back(Err(sanitize_ngc_error(
+                                                err,
+                                                &st.redactor,
+                                                Some(&st.endpoint_hint),
+                                            )));
+                                            aborted = true;
+                                            break;
+                                        }
+                                        if st.byte_truncated
+                                            && !chunk.last_for_index
+                                            && chunk.rows.is_empty()
+                                        {
+                                            continue;
+                                        }
+                                        st.rows_total = st.rows_total.saturating_add(
+                                            u64::try_from(chunk.rows.len()).unwrap_or(u64::MAX),
+                                        );
+                                        st.pending.push_back(Ok(QueryResponse {
+                                            chunk: Some(query_response::Chunk::Rows(chunk)),
+                                        }));
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                Some(Err(err)) => {
+                Some(SubBatchOutcome::BatchFailed { indices, error }) => {
+                    let proto_err = ngc_error_to_proto(&error);
+                    for idx in indices {
+                        st.pending.push_back(Ok(QueryResponse {
+                            chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                                foreach_index: idx,
+                                rows: Vec::new(),
+                                last_for_index: true,
+                                error: Some(proto_err.clone()),
+                            })),
+                        }));
+                    }
+                }
+                Some(SubBatchOutcome::Fatal(err)) => {
                     st.finished = true;
-                    return Some((
-                        Err(sanitize_ngc_error(
-                            err,
-                            &st.redactor,
-                            Some(&st.endpoint_hint),
-                        )),
-                        st,
-                    ));
+                    return Some((Err(err), st));
                 }
                 None => {
                     st.finished = true;
@@ -1479,7 +1684,7 @@ fn merge_batched_query_streams(
                         u32::try_from(st.started.elapsed().as_micros()).unwrap_or(u32::MAX);
                     let complete = Complete {
                         next_cursor: String::new(),
-                        truncated: st.truncated,
+                        truncated: st.byte_truncated || st.upstream_truncated,
                         rows_total: st.rows_total,
                         upstream_calls: st.calls_handle.load(Ordering::Acquire),
                         latency_us,
@@ -1607,5 +1812,469 @@ fn maybe_propagate_embedding_space_header<S: gap_ngc_sdk::json::ProtoMessage>(
         && is_safe_header_val(&single_space)
     {
         metadata.insert(header_key.to_owned(), single_space);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use gap_ngc_sdk::error::json_map_to_prost_struct;
+    use gap_ngc_sdk::foreach::ForeachCollector;
+    use gap_proto::ngc::v1::{ErrorCode as ProtoErrorCode, NgcError as ProtoNgcError};
+    use serde_json::json;
+
+    use super::*;
+
+    type QueryHandler =
+        Arc<dyn Fn(QueryRequest) -> NgcResult<Vec<NgcResult<QueryResponse>>> + Send + Sync>;
+
+    struct MockPeerTransport {
+        on_query: QueryHandler,
+    }
+
+    impl PeerTransport for MockPeerTransport {
+        async fn describe(
+            &self,
+            _request: DescribeRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<DescribeResponse> {
+            Ok(DescribeResponse::default())
+        }
+
+        async fn health(
+            &self,
+            _request: HealthRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<HealthResponse> {
+            Ok(HealthResponse::default())
+        }
+
+        async fn query(
+            &self,
+            request: QueryRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<BoxStream<QueryResponse>> {
+            let items = (self.on_query)(request)?;
+            Ok(Box::pin(stream::iter(items)))
+        }
+
+        async fn mutate(
+            &self,
+            _request: MutateRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<MutateResponse> {
+            Ok(MutateResponse::default())
+        }
+
+        async fn sketch(
+            &self,
+            _request: SketchRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<SketchResponse> {
+            Ok(SketchResponse::default())
+        }
+
+        async fn explain(
+            &self,
+            _request: QueryRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<ExplainResponse> {
+            Ok(ExplainResponse::default())
+        }
+
+        async fn subscribe(
+            &self,
+            _request: SubscribeRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<BoxStream<Event>> {
+            Ok(Box::pin(stream::empty()))
+        }
+
+        async fn start_task(
+            &self,
+            _request: StartTaskRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<TaskStatus> {
+            Ok(TaskStatus::default())
+        }
+
+        async fn get_task(
+            &self,
+            _request: GetTaskRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<TaskStatus> {
+            Ok(TaskStatus::default())
+        }
+
+        async fn cancel_task(
+            &self,
+            _request: CancelTaskRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<TaskStatus> {
+            Ok(TaskStatus::default())
+        }
+
+        async fn watch_task(
+            &self,
+            _request: WatchTaskRequest,
+            _metadata: BTreeMap<String, String>,
+            _scope: &CallScope,
+        ) -> NgcResult<BoxStream<TaskStatus>> {
+            Ok(Box::pin(stream::empty()))
+        }
+    }
+
+    fn mk_peer(max_batch_size: u32, handler: QueryHandler) -> PeerConnector<MockPeerTransport> {
+        let mut cfg =
+            PeerConnectorConfig::new("peer_untrusted", "agg-node", "http://127.0.0.1:19999");
+        cfg.allow_insecure = true;
+        cfg.max_batch_size = max_batch_size;
+        cfg.max_in_flight = 4;
+        PeerConnector::new(cfg, MockPeerTransport { on_query: handler }).expect("peer connector")
+    }
+
+    fn mk_scope() -> CallScope {
+        let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        scope.tenant_id = "acme".to_owned();
+        scope
+    }
+
+    fn mk_chunk(index: u32, vals: &[&str], last_for_index: bool) -> NgcResult<QueryResponse> {
+        let rows = vals
+            .iter()
+            .map(|v| json_map_to_prost_struct(json!({ "id": v }).as_object().expect("obj")))
+            .collect();
+        Ok(QueryResponse {
+            chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                foreach_index: index,
+                rows,
+                last_for_index,
+                error: None,
+            })),
+        })
+    }
+
+    fn mk_vs(index: u32) -> VariableSet {
+        VariableSet {
+            index,
+            values: Some(json_map_to_prost_struct(
+                json!({ "k": index }).as_object().expect("obj"),
+            )),
+        }
+    }
+
+    fn mk_req(indices: &[u32]) -> QueryRequest {
+        QueryRequest {
+            ctx: Some(CallContext {
+                tenant_id: "acme".to_owned(),
+                ..CallContext::default()
+            }),
+            operation: "orders.byKey".to_owned(),
+            foreach: indices.iter().copied().map(mk_vs).collect(),
+            ..QueryRequest::default()
+        }
+    }
+
+    fn mk_complete() -> NgcResult<QueryResponse> {
+        Ok(QueryResponse {
+            chunk: Some(query_response::Chunk::Complete(Complete {
+                upstream_calls: 1,
+                ..Complete::default()
+            })),
+        })
+    }
+
+    async fn drain_stream(mut s: BoxStream<QueryResponse>) -> NgcResult<Vec<QueryResponse>> {
+        let mut out = Vec::new();
+        while let Some(item) = s.next().await {
+            out.push(item?);
+        }
+        Ok(out)
+    }
+
+    // spec: NGC-020, NGC-096, FED-007
+    #[tokio::test]
+    async fn untrusted_peer_single_batch_foreach_abuse_rejected_and_missing_complete_truncated() {
+        let cases: Vec<(&str, Vec<NgcResult<QueryResponse>>)> = vec![
+            (
+                "unknown_index",
+                vec![mk_chunk(99, &["evil"], true), mk_complete()],
+            ),
+            (
+                "double_close",
+                vec![
+                    mk_chunk(10, &["r10"], true),
+                    mk_chunk(10, &[], true),
+                    mk_chunk(20, &["r20"], true),
+                    mk_complete(),
+                ],
+            ),
+            (
+                "row_after_close",
+                vec![
+                    mk_chunk(10, &["r10"], true),
+                    mk_chunk(10, &["late"], false),
+                    mk_chunk(20, &["r20"], true),
+                    mk_complete(),
+                ],
+            ),
+            (
+                "non_closing_error_chunk",
+                vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 10,
+                            rows: Vec::new(),
+                            last_for_index: false,
+                            error: Some(ProtoNgcError {
+                                code: ProtoErrorCode::NotFound as i32,
+                                message: "bad err".to_owned(),
+                                retryable: false,
+                                retry_after_ms: 0,
+                                details: None,
+                            }),
+                        })),
+                    }),
+                    mk_complete(),
+                ],
+            ),
+            (
+                "missing_close",
+                vec![
+                    mk_chunk(10, &["r10"], true),
+                    mk_chunk(20, &["r20"], false),
+                    mk_complete(),
+                ],
+            ),
+            (
+                "chunk_after_complete",
+                vec![
+                    mk_chunk(10, &["r10"], true),
+                    mk_chunk(20, &["r20"], true),
+                    mk_complete(),
+                    mk_chunk(20, &["smuggled"], true),
+                ],
+            ),
+            (
+                "duplicate_complete",
+                vec![
+                    mk_chunk(10, &["r10"], true),
+                    mk_chunk(20, &["r20"], true),
+                    mk_complete(),
+                    mk_complete(),
+                ],
+            ),
+        ];
+
+        for (label, items) in cases {
+            let conn = mk_peer(4, Arc::new(move |_| Ok(items.clone())));
+            let stream = conn
+                .query(mk_req(&[10, 20]), mk_scope())
+                .await
+                .expect("stream opens");
+            let err = drain_stream(stream)
+                .await
+                .expect_err(&format!("{label} must be rejected"));
+            assert_eq!(
+                err.code,
+                NgcErrorCode::UpstreamError,
+                "{label} must fail with UPSTREAM_ERROR: {err:?}"
+            );
+        }
+
+        // Missing Complete (both indices closed) -> emitted Complete has truncated = true.
+        let conn_nc = mk_peer(
+            4,
+            Arc::new(|_| {
+                Ok(vec![
+                    mk_chunk(10, &["r10"], true),
+                    mk_chunk(20, &["r20"], true),
+                ])
+            }),
+        );
+        let stream_nc = conn_nc
+            .query(mk_req(&[10, 20]), mk_scope())
+            .await
+            .expect("stream opens");
+        let collected = ForeachCollector::with_indices([10, 20])
+            .expect("collector")
+            .collect_stream(stream_nc)
+            .await
+            .expect("valid stream with truncated Complete");
+        assert!(
+            collected.saw_complete && collected.complete.truncated,
+            "missing peer Complete must emit Complete.truncated=true"
+        );
+        assert_eq!(collected.slots[0].as_ref().expect("slot 10").len(), 1);
+        assert_eq!(collected.slots[1].as_ref().expect("slot 20").len(), 1);
+    }
+
+    // spec: NGC-020, NGC-096, FED-007
+    #[tokio::test]
+    async fn untrusted_peer_sub_batched_foreach_enforces_collector_and_isolates_failed_sub_batch() {
+        let valid_batch_response = |req: &QueryRequest, include_complete: bool| {
+            let mut items: Vec<NgcResult<QueryResponse>> = req
+                .foreach
+                .iter()
+                .map(|vs| {
+                    let label = format!("r{}", vs.index);
+                    mk_chunk(vs.index, &[label.as_str()], true)
+                })
+                .collect();
+            if include_complete {
+                items.push(mk_complete());
+            }
+            items
+        };
+
+        // 1. Cross-sub-batch index spoofing (sub-batch [30, 40] emits index 10) -> UPSTREAM_ERROR.
+        let conn_spoof = mk_peer(
+            2,
+            Arc::new(move |req| {
+                if req.foreach.iter().any(|vs| vs.index == 30) {
+                    return Ok(vec![mk_chunk(10, &["spoof"], true), mk_complete()]);
+                }
+                Ok(valid_batch_response(&req, true))
+            }),
+        );
+        let stream_spoof = conn_spoof
+            .query(mk_req(&[10, 20, 30, 40]), mk_scope())
+            .await
+            .expect("stream opens");
+        let err_spoof = drain_stream(stream_spoof)
+            .await
+            .expect_err("cross-sub-batch index spoof must fail");
+        assert_eq!(err_spoof.code, NgcErrorCode::UpstreamError);
+
+        // 2. Missing close in sub-batch [30, 40] -> UPSTREAM_ERROR.
+        let conn_open = mk_peer(
+            2,
+            Arc::new(move |req| {
+                if req.foreach.iter().any(|vs| vs.index == 30) {
+                    return Ok(vec![
+                        mk_chunk(30, &["r30"], true),
+                        mk_chunk(40, &["r40"], false),
+                        mk_complete(),
+                    ]);
+                }
+                Ok(valid_batch_response(&req, true))
+            }),
+        );
+        let stream_open = conn_open
+            .query(mk_req(&[10, 20, 30, 40]), mk_scope())
+            .await
+            .expect("stream opens");
+        let err_open = drain_stream(stream_open)
+            .await
+            .expect_err("missing close in sub-batch must fail");
+        assert_eq!(err_open.code, NgcErrorCode::UpstreamError);
+
+        // 3. Missing Complete in sub-batch [10, 20] -> Complete.truncated = true AND sibling [30, 40] rows intact.
+        let conn_nc = mk_peer(
+            2,
+            Arc::new(move |req| {
+                let include_complete = !req.foreach.iter().any(|vs| vs.index == 10);
+                Ok(valid_batch_response(&req, include_complete))
+            }),
+        );
+        let stream_nc = conn_nc
+            .query(mk_req(&[10, 20, 30, 40]), mk_scope())
+            .await
+            .expect("stream opens");
+        let col_nc = ForeachCollector::with_indices([10, 20, 30, 40])
+            .expect("collector")
+            .collect_stream(stream_nc)
+            .await
+            .expect("merged stream valid");
+        assert!(
+            col_nc.saw_complete && col_nc.complete.truncated,
+            "missing Complete in any sub-batch must set Complete.truncated=true"
+        );
+        for (i, slot) in col_nc.slots.iter().enumerate() {
+            assert_eq!(
+                slot.as_ref().expect("slot ok").len(),
+                1,
+                "slot {i} rows must be preserved when sibling sub-batch omitted Complete"
+            );
+        }
+
+        // 4. Failed sub-batch (RPC Err on [30, 40]) fails ONLY [30, 40]; [10, 20] succeed.
+        let conn_fail_rpc = mk_peer(
+            2,
+            Arc::new(move |req| {
+                if req.foreach.iter().any(|vs| vs.index == 30) {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::Unavailable,
+                        "sub-batch 2 down",
+                    ));
+                }
+                Ok(valid_batch_response(&req, true))
+            }),
+        );
+        let stream_fail_rpc = conn_fail_rpc
+            .query(mk_req(&[10, 20, 30, 40]), mk_scope())
+            .await
+            .expect("stream opens");
+        let col_fail_rpc = ForeachCollector::with_indices([10, 20, 30, 40])
+            .expect("collector")
+            .collect_stream(stream_fail_rpc)
+            .await
+            .expect("failed sub-batch must isolate errors to its own indices");
+        assert_eq!(col_fail_rpc.slots[0].as_ref().expect("idx 10").len(), 1);
+        assert_eq!(col_fail_rpc.slots[1].as_ref().expect("idx 20").len(), 1);
+        assert_eq!(
+            col_fail_rpc.slots[2].as_ref().expect_err("idx 30 err").code,
+            NgcErrorCode::Unavailable
+        );
+        assert_eq!(
+            col_fail_rpc.slots[3].as_ref().expect_err("idx 40 err").code,
+            NgcErrorCode::Unavailable
+        );
+
+        // 5. Mid-stream error in sub-batch [30, 40] fails ONLY [30, 40] cleanly without leaking unclosed chunks.
+        let conn_fail_mid = mk_peer(
+            2,
+            Arc::new(move |req| {
+                if req.foreach.iter().any(|vs| vs.index == 30) {
+                    return Ok(vec![
+                        mk_chunk(30, &["partial-30"], false),
+                        Err(NgcErrorInfo::new(
+                            NgcErrorCode::UpstreamError,
+                            "sub-batch stream reset",
+                        )),
+                    ]);
+                }
+                Ok(valid_batch_response(&req, true))
+            }),
+        );
+        let stream_fail_mid = conn_fail_mid
+            .query(mk_req(&[10, 20, 30, 40]), mk_scope())
+            .await
+            .expect("stream opens");
+        let col_fail_mid = ForeachCollector::with_indices([10, 20, 30, 40])
+            .expect("collector")
+            .collect_stream(stream_fail_mid)
+            .await
+            .expect("mid-stream failed sub-batch must close only its own indices with error");
+        assert_eq!(col_fail_mid.slots[0].as_ref().expect("idx 10").len(), 1);
+        assert_eq!(col_fail_mid.slots[1].as_ref().expect("idx 20").len(), 1);
+        assert_eq!(
+            col_fail_mid.slots[2].as_ref().expect_err("idx 30 err").code,
+            NgcErrorCode::UpstreamError
+        );
+        assert_eq!(
+            col_fail_mid.slots[3].as_ref().expect_err("idx 40 err").code,
+            NgcErrorCode::UpstreamError
+        );
     }
 }
