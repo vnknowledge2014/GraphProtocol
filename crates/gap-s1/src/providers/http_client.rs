@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 use std::io::Write;
-use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,7 +15,7 @@ use gap_route::{SINK_OPTION_KEY, SINK_OPTION_TEXT, sanitize_default};
 use crate::candle::json::{JsonValue, escape_json_str, parse_json};
 use crate::providers::types::{DecisionAnswer, DecisionBatchResponse, DecisionQuestion};
 use crate::sidecar::egress::{
-    DefaultSidecarEgressGuard, EgressGuardHook, ParsedEndpoint, resolve_and_validate,
+    EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate,
 };
 use crate::sidecar::protocol::read_http_response;
 
@@ -62,7 +61,7 @@ impl TcpHttpDecisionTransport {
         Self {
             connect_timeout: crate::sidecar::DEFAULT_SIDECAR_CONNECT_TIMEOUT,
             max_response_bytes: crate::sidecar::DEFAULT_MAX_RESPONSE_BYTES,
-            egress_guard: DefaultSidecarEgressGuard::strict().into_hook(),
+            egress_guard: GapSecEgressHook::strict().into_hook(),
         }
     }
 
@@ -70,7 +69,7 @@ impl TcpHttpDecisionTransport {
     #[must_use]
     pub fn loopback() -> Self {
         Self {
-            egress_guard: DefaultSidecarEgressGuard::loopback_allowed().into_hook(),
+            egress_guard: GapSecEgressHook::loopback_allowed().into_hook(),
             ..Self::strict()
         }
     }
@@ -100,12 +99,17 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
             .unwrap_or("/");
         let effective_total = timeout.max(Duration::from_millis(1));
         let started = Instant::now();
-        let addrs = resolve_and_validate(&parsed, self.egress_guard.as_ref())?;
+        let pinned = resolve_and_validate(&parsed, self.egress_guard.as_ref())?;
         let connect_budget = self
             .connect_timeout
             .min(effective_total)
             .max(Duration::from_millis(1));
-        let mut stream = connect_first(&addrs, connect_budget)?;
+        let mut stream = pinned.connect_tcp(connect_budget).map_err(|err| {
+            GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                format!("failed to connect to decision provider: {err}"),
+            )
+        })?;
 
         let remaining = effective_total.saturating_sub(started.elapsed());
         if remaining.is_zero() {
@@ -155,21 +159,6 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
             body: frame.body,
         })
     }
-}
-
-fn connect_first(addrs: &[SocketAddr], timeout: Duration) -> GapResult<TcpStream> {
-    let mut last_err = None;
-    for addr in addrs {
-        match TcpStream::connect_timeout(addr, timeout) {
-            Ok(stream) => return Ok(stream),
-            Err(err) => last_err = Some(err),
-        }
-    }
-    let detail = last_err.map_or_else(|| "no addresses".to_owned(), |e| e.to_string());
-    Err(GapError::new(
-        ErrorCode::DiscoveryDegraded,
-        format!("failed to connect to decision provider: {detail}"),
-    ))
 }
 
 /// Builds a sanitized single-route `choice` question map compatible with Laya, Jev, and Gemini Decision 1.

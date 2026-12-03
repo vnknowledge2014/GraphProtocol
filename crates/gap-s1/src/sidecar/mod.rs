@@ -10,7 +10,6 @@ pub mod server;
 mod tests;
 
 use std::io::Write;
-use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,9 +19,7 @@ use gap_route::s1_adapter::DecisionBackend;
 use gap_route::{GroupOption, SINK_OPTION_KEY, SINK_OPTION_TEXT, sanitize_default};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
-pub use egress::{
-    DefaultSidecarEgressGuard, EgressGuardHook, ParsedEndpoint, resolve_and_validate,
-};
+pub use egress::{EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate};
 pub use protocol::{
     DEFAULT_MAX_RESPONSE_BYTES, HttpResponseFrame, MAX_HTTP_HEADER_BYTES, SystemOneBatchRequest,
     SystemOneBatchResponse, SystemOneRequest, SystemOneResponse, read_http_response,
@@ -68,7 +65,7 @@ impl SidecarConfig {
             connect_timeout: DEFAULT_SIDECAR_CONNECT_TIMEOUT,
             io_timeout: DEFAULT_SIDECAR_IO_TIMEOUT,
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
-            egress_guard: DefaultSidecarEgressGuard::strict().into_hook(),
+            egress_guard: GapSecEgressHook::strict().into_hook(),
         }
     }
 
@@ -76,7 +73,7 @@ impl SidecarConfig {
     #[must_use]
     pub fn loopback(endpoint: impl Into<String>) -> Self {
         let mut cfg = Self::strict(endpoint);
-        cfg.egress_guard = DefaultSidecarEgressGuard::loopback_allowed().into_hook();
+        cfg.egress_guard = GapSecEgressHook::for_loopback_endpoint(&cfg.endpoint).into_hook();
         cfg
     }
 }
@@ -195,13 +192,18 @@ impl HttpSidecar {
         let effective_total = timeout.max(Duration::from_millis(1));
         let started = Instant::now();
 
-        let addrs = resolve_and_validate(&self.parsed, self.config.egress_guard.as_ref())?;
+        let pinned = resolve_and_validate(&self.parsed, self.config.egress_guard.as_ref())?;
         let connect_budget = self
             .config
             .connect_timeout
             .min(effective_total)
             .max(Duration::from_millis(1));
-        let mut stream = connect_first(&addrs, connect_budget)?;
+        let mut stream = pinned.connect_tcp(connect_budget).map_err(|err| {
+            GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                format!("failed to connect to sidecar endpoint: {err}"),
+            )
+        })?;
 
         let remaining = effective_total.saturating_sub(started.elapsed());
         if remaining.is_zero() {
@@ -264,21 +266,6 @@ impl DecisionBackend for HttpSidecar {
     ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
         Box::pin(async move { self.score_choice_sync(state_jcs, question, options, timeout) })
     }
-}
-
-fn connect_first(addrs: &[SocketAddr], timeout: Duration) -> GapResult<TcpStream> {
-    let mut last_err = None;
-    for addr in addrs {
-        match TcpStream::connect_timeout(addr, timeout) {
-            Ok(stream) => return Ok(stream),
-            Err(err) => last_err = Some(err),
-        }
-    }
-    let detail = last_err.map_or_else(|| "no addresses".to_owned(), |e| e.to_string());
-    Err(GapError::new(
-        ErrorCode::DiscoveryDegraded,
-        format!("failed to connect to sidecar endpoint: {detail}"),
-    ))
 }
 
 fn build_request(state_jcs: &str, question: &str, options: &[GroupOption]) -> SystemOneRequest {
