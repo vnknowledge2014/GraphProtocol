@@ -10,6 +10,42 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+### Added — GAP v1.1 (`Milestone M8` & Hardening `WP-M8-01`..`WP-M8-23`)
+
+- **Portable Verifiable Execution Receipts (`ADR-029`, `spec/10-receipts.md`, `REC-001`..`REC-010`, `WP-M8-03`, `WP-M8-04`):**
+  - W3C Verifiable Credentials v2.0 `eddsa-jcs-2022` execution receipts over RFC 8785 JCS canonicalization, anchoring `spec_hash`, `pinned_desc_hash`, `policy_version`, `result_hash`, and `TaintSummary`.
+  - `AuditAnchor v2` BLAKE3 Merkle inclusion proofs (`gap-sec::audit`, `gap-store::audit`) enabling offline third-party verification without audit-log access.
+  - Non-blocking `BATCHED_ASYNC` read-receipt sequencing (`REC-007`, `26,674.5 ops/s` at `N=200`, `0.043 ms` p95 in `bench/results/m8/m8_suites.json`) and CLI verification subcommands (`gap receipt verify`, `gap receipt pubkey export`).
+- **Vector Store NGC Adapter (`ADR-030`, `spec/11-vector.md`, `VEC-001`..`VEC-012`, `WP-M8-05`):**
+  - New `Layer L4` crate `adapters/gap-ngc-vector` (`#![forbid(unsafe_code)]`, `no_ml`) supporting Qdrant, pgvector, and Chroma backends.
+  - Mandatory Cedar `EmbeddingSpace` pre-filter compilation pushed down before ANN ranking (`VEC-007`, zero post-filter leakage), finite `f32` vector validation (`VEC-005`), and anti-N+1 `foreach` batch search (`8` batched vs `200` unbatched calls at `N=200`).
+- **GraphQL-Native Dataflow Pipelines (`ADR-031`, `spec/12-pipeline.md`, `FLOW-001`..`FLOW-012`, `WP-M8-06`, `WP-M8-07`):**
+  - Bounded static DAG composition via `GapQuery.pipeline` and `GapMutation.runPipeline` with JSON-pointer `TaskStepInput.bindings`, `FOREACH_ITEM` batched execution (`INV-18`, `73,744.6 ops/s` at `N=200`, `2.601 ms` p95), cross-step Rule-of-Two taint propagation (`FLOW-008`), approval suspension/resume (`decideApproval`), saga compensation, and composite `REC-009` pipeline receipts.
+- **Multi-Node Supergraph Schema Federation (`ADR-032`, `spec/13-federation.md`, `FED-001`..`FED-012`, `WP-M8-08`, `WP-M8-09`, `WP-M8-10`):**
+  - Deterministic hierarchical `NGC-042` supergraph federation via outbound `adapters/gap-ngc-peer` (`Layer L4`, `#![forbid(unsafe_code)]`, `no_ml`) and opt-in inbound `NgcPeerService` (`L3`/`L5`, default disabled).
+  - Deterministic `<peer_id>_<peer_branch>_*` schema ingestion (`ING` `G1`..`G9`), independent `ArcSwap` snapshots with `desc_hash` drift verification, tenant-salted `Sketch` cross-node `@join` proofs (`FED-006`), batched `QueryRequest.foreach` (`FED-007`), mTLS SPIFFE + RFC 8693 Token Exchange + dual Cedar `Permit(Aggregator) ∧ Permit(Peer)` (`FED-008`), `INV-20` `trace_path`/`max_hops` loop guards (`FED-009`), composable `GapPeerReceipt`s (`FED-011`), and `gap.peer.subgraph_query` coalescing (`FED-012`).
+- **Unified Outbound Network Stack (`gap-net`) & Egress CI Gate (`ADR-033`, `WP-M8-16`, `WP-M8-20`, `WP-M8-21`):**
+  - New `Layer L2` crate `crates/gap-net` (`#![forbid(unsafe_code)]`, `no_ml`) unifying all outbound HTTP/HTTPS/mTLS/gRPC connections over `gap_sec::egress` + `PinnedEndpoint::connect_tcp_async` + `tokio-rustls` (`ring`, `default-features = false`) + `hyper` + `http_body_util::Limited` + in-handshake `x509-parser` SPIFFE URI-SAN verification.
+  - Declarative IANA IPv4/IPv6 special-purpose and 8 embedded-IPv4 transition tables in `gap_sec::egress::ip`; deleted duplicate `DefaultSidecarEgressGuard`, hand-written HTTP/1.1 & chunked decoders, hand-written DER/TLS wrappers, `ServerPinnedTlsConnector`, and all production `reqwest` adapter usage.
+  - Migrated `gap-store` Surreal onto L0 trait `gap_core::net::OutboundHttpTransport` (`ARC-007`), blocking cleartext Basic Auth unless explicitly allow-listed for local dev.
+  - Added `tools/check_egress.py` (`58` Python tool tests, `387` production Rust files scanned with `0` violations) wired into `just verify`.
+- **Bounded `SEC-041` Redaction, Production Sink Wiring & `SEC-040` Hardening (`ADR-034`, `WP-M8-15`, `WP-M8-23`):**
+  - Bounded `gap_sec::vault::Redactor` to the finite linear-time, idempotent `ADR-034` pattern set (`redactor.rs` shrunk `3,427 -> ~880` LOC) and unified `REC-005` receipt verification on exact fixed-point parity (`scrub_receipt_text(field) == field`).
+  - Wired one gateway-wide `Arc<Redactor>` and `RedactingVault` across production tracing logs (`RedactingMakeWriter`), OpenTelemetry spans (`RedactingSpanProcessor`), Enricher prompts (`SEC-042`, unconditional even when `redact_before_cloud == false`), error envelopes (`gap-exec`/`gap-transport`/`gap-mcp`/`gap-agui`/`gap-s1`/`gap-ngc-graphql`/`gap-ngc-grpc`), metric labels, and receipt signing; proven end-to-end by `tests/security/secrets/secret_canary.rs`.
+  - Enforced strict Unix `0600` (`mode & 0o077 == 0`) and symlink rejection (`read_secret_file_strict`) across `FileVault`, `ServerFile::resolve_secret`, and `load_or_create_signing_key` (`SEC-040`).
+- **Unified `foreach` Wire Contract & `ResponseAccumulator` (`ADR-035`, `WP-M8-17`, `WP-M8-18`, `WP-M8-19`):**
+  - Added `SlotRows`, `partition_by_key`, `ForeachRun::into_bounded_query_stream`, and `ForeachCollector` in `gap-ngc-sdk`; eliminated all `AtomicBool` truncation side channels and enforced index-closure / missing-`Complete` invariants across every producer and consumer (including untrusted peers and `consume_and_project_fetch`).
+  - Added `gap_exec::response::ResponseAccumulator` enforcing the single `GQL-051` `partial` rule and fixed upfront request validation so mixed direct + pipeline mutations are rejected with zero side effects.
+- **Modularization, Bounded Hardening Gate, Fuzzing & Documentation (`ADR-036`, `WP-M8-11`..`WP-M8-13`, `WP-M8-22`, `WP-M8-23`):**
+  - Split all 7 monolithic M8 source/test files (`> 3,000` LOC, previously up to `26,416` LOC) into cohesive modules (max file `2,416` LOC).
+  - Completed bounded two-round `ADR-036` security review (`docs/gates/M8-hardening.md`: `0` confirmed `CRITICAL`/`HIGH` open; triaged non-blocking items in `docs/known-issues.md`) and expanded `fuzz/` from `10` to `16` parser/state-machine fuzz targets with seed corpora.
+  - Synchronously updated `README.md`, `docs/`, `book/` (`mdbook build && mdbook test`), bilingual `web/` (`40` EN/VI pages preserving all 3 Home widgets), `paper/` (`main.tex`, `references.bib`, `fig1`/`fig5`, `gap-paper.html`, `gap-paper.pdf`), `docs/traceability.md` (`408` requirements, `115` MUST, `4,506` markers, `0` uncovered MUST), and `docs/gates/M8.md`.
+
+### Security & Supply Chain (v1.1)
+
+- Resolved `RUSTSEC-2026-0592` (`url` `2.5.8 -> 2.5.9`, `form_urlencoded` `1.2.2 -> 1.2.3`) and replaced yanked `pin-project-lite` (`0.2.17 -> 0.2.19`) in the offline vendored graph (`WP-M8-14`).
+- Explicitly banned `aws-lc-rs`, `aws-lc-sys`, and `webpki-roots` in `deny.toml` (`ADR-033 §4`), using `tokio-rustls 0.26.6` (`default-features = false`, `ring` + `tls12`) and `x509-parser 0.18.1` with zero advisories, license violations, or banned crates.
+
 ## [0.1.0-rc.1] - 2026-11-16
 
 First Release Candidate (`1.0-RC`) implementing the full GAP protocol, dual-stack HTTP/2 + HTTP/3 QUIC gateway runtime, three-axis open agent facades (MCP `2026-07-28`, A2A `v1.0`, AG-UI `v1.0`), multi-provider System-1 decision models (`Laya`, `Jev`, `gemini-decision-1`), six native connectors, security & isolation pipeline, benchmark harness, chaos/soak/upgrade tests, and reproducible signed release pipeline across all 87 work packages (`M0`–`M7` + `R1`).
