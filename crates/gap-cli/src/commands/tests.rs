@@ -805,3 +805,122 @@ sqlite_path = ".gap/state.db"
     .await;
     assert_eq!(sym_code, EXIT_CONFIG_ERROR, "stderr={sym_err}");
 }
+
+// spec: GQLX-008
+// spec: ING-010
+// spec: ING-012
+#[tokio::test]
+async fn ingest_prisma_emits_sql_config_candidate_joins_and_exit_codes() {
+    let tmp = TempDir::new().unwrap();
+    let schema_path = tmp.path().join("schema.prisma");
+    let schema_src = r#"
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id    String  @id @default(uuid()) @db.Uuid
+  slug  String  @unique
+  items Item[]
+
+  @@map("accounts")
+}
+
+model Item {
+  id        Int     @id @default(autoincrement())
+  tenantId  String  @map("tenant_id") @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  account   Account @relation(fields: [accountId], references: [id])
+
+  @@map("items")
+}
+"#;
+    fs::write(&schema_path, schema_src).unwrap();
+
+    // JSON output path with branch + tenant options.
+    let (code, stdout, stderr) = run_cmd(&[
+        "--json",
+        "ingest",
+        "prisma",
+        "--schema",
+        schema_path.to_str().unwrap(),
+        "--branch",
+        "crm-sql",
+        "--tenant",
+        "acme",
+    ])
+    .await;
+    assert_eq!(code, EXIT_OK, "stderr={stderr}");
+    let val: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(val["ok"], true);
+    assert_eq!(val["dialect"].as_str(), None); // stored under sql_config & branch_proposal
+    assert_eq!(val["sql_config"]["dialect"], "postgres");
+    assert_eq!(val["sql_config"]["connector_id"], "prisma-crm-sql");
+    assert_eq!(val["branch_proposal"]["branch_id"], "crm-sql");
+    assert_eq!(val["branch_proposal"]["tenant_id"], "acme");
+    assert!(
+        val["tenant_aware_tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "items")
+    );
+    assert!(
+        val["candidate_joins"].as_array().unwrap().iter().any(|j| {
+            j["from_type"] == "Item"
+                && j["from_field"] == "account_id"
+                && j["to_type"] == "Account"
+                && j["to_field"] == "id"
+                && j["evidence"] == "Fk"
+        }),
+        "expected FK CandidateJoin in JSON output: {val}"
+    );
+
+    // Human summary output path.
+    let (h_code, h_out, h_err) = run_cmd(&[
+        "ingest",
+        "prisma",
+        "--schema",
+        schema_path.to_str().unwrap(),
+        "--dialect",
+        "sqlite",
+    ])
+    .await;
+    assert_eq!(h_code, EXIT_OK, "stderr={h_err}");
+    assert!(h_out.contains("dialect=sqlite"), "stdout={h_out}");
+    assert!(h_out.contains("table `items`"), "stdout={h_out}");
+    assert!(
+        h_out.contains("join Item.account_id -> Account.id"),
+        "stdout={h_out}"
+    );
+
+    // Missing schema file returns EXIT_NOT_FOUND (4).
+    let missing_path = tmp.path().join("does_not_exist.prisma");
+    let (m_code, _, m_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "prisma",
+        "--schema",
+        missing_path.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(m_code, EXIT_NOT_FOUND, "stderr={m_err}");
+    let m_val: Value = serde_json::from_str(&m_err).unwrap();
+    assert_eq!(m_val["exit_code"], EXIT_NOT_FOUND);
+
+    // Malformed PSL returns EXIT_CONFIG_ERROR (2).
+    let bad_path = tmp.path().join("broken.prisma");
+    fs::write(&bad_path, "model Broken {\n  id Int @id\n").unwrap();
+    let (b_code, _, b_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "prisma",
+        "--schema",
+        bad_path.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(b_code, EXIT_CONFIG_ERROR, "stderr={b_err}");
+    let b_val: Value = serde_json::from_str(&b_err).unwrap();
+    assert_eq!(b_val["exit_code"], EXIT_CONFIG_ERROR);
+}

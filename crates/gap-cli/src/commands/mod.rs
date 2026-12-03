@@ -37,6 +37,9 @@ use gap_core::snapshot::{
 };
 use gap_ingest::cisg::{ExtractLimits, Extractor, SourceHandle};
 use gap_ingest::extractors::openapi::OpenApiExtractor;
+use gap_ingest::extractors::prisma::{
+    PrismaExtractOptions, PrismaSqlDialect, extract_prisma_schema,
+};
 use gap_ingest::worker::{WorkerOutcome, WorkerPool, WorkerPoolConfig};
 use gap_models::{ModelManager, ModelManifest};
 use gap_sec::audit::{ProvAuditRecord, export_prov_jsonld};
@@ -395,6 +398,41 @@ pub struct IngestCmdArgs {
     pub sub: IngestSubCmd,
 }
 
+/// Supported SQL dialect overrides for `gap ingest prisma` (`GQLX-008`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PrismaDialectArg {
+    /// SQLite 3.x (`"sqlite"`).
+    Sqlite,
+    /// PostgreSQL 12+ (`"postgres"`).
+    Postgres,
+}
+
+impl From<PrismaDialectArg> for PrismaSqlDialect {
+    fn from(value: PrismaDialectArg) -> Self {
+        match value {
+            PrismaDialectArg::Sqlite => Self::Sqlite,
+            PrismaDialectArg::Postgres => Self::Postgres,
+        }
+    }
+}
+
+/// CLI arguments for `gap ingest prisma --schema <PATH>` (`GQLX-008`).
+#[derive(Debug, Clone, Args)]
+pub struct PrismaIngestArgs {
+    /// Path to a Prisma Schema Language (`.prisma`) file (`GQLX-008`).
+    #[arg(long)]
+    pub schema: PathBuf,
+    /// Optional target GAP branch slug (`[a-z][a-z0-9_-]*`).
+    #[arg(long)]
+    pub branch: Option<String>,
+    /// Optional tenant identifier scoping extracted operations (`tenant_id`).
+    #[arg(long)]
+    pub tenant: Option<String>,
+    /// Optional SQL dialect override (`sqlite` or `postgres`).
+    #[arg(long, value_enum)]
+    pub dialect: Option<PrismaDialectArg>,
+}
+
 /// Subcommands of `gap ingest`.
 #[derive(Debug, Subcommand)]
 pub enum IngestSubCmd {
@@ -419,6 +457,8 @@ pub enum IngestSubCmd {
         #[arg(long, default_value = "default")]
         tenant: String,
     },
+    /// Extract a pure-Rust Prisma PSL schema into `SqlConfig` tables and FK `CandidateJoin`s (`GQLX-008`).
+    Prisma(PrismaIngestArgs),
 }
 
 /// Arguments for `gap tasks`.
@@ -1831,6 +1871,9 @@ fn handle_ingest(
             spec,
             tenant,
         } => (config, spec, tenant),
+        IngestSubCmd::Prisma(prisma_args) => {
+            return run_ingest_prisma(prisma_args, json_mode, stdout, stderr);
+        }
     };
 
     let tenant_id = match TenantId::new(&tenant_raw) {
@@ -1936,6 +1979,154 @@ fn handle_ingest(
         }
         EXIT_OK
     }
+}
+
+/// Executes `gap ingest prisma --schema <path>` cleanly across both CLI dispatchers (`GQLX-008`).
+pub(crate) fn run_ingest_prisma(
+    args: PrismaIngestArgs,
+    json_mode: bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    let branch_id = match args.branch {
+        Some(raw) => match BranchId::new(&raw) {
+            Ok(id) => Some(id),
+            Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+        },
+        None => None,
+    };
+
+    let tenant_id = match args.tenant {
+        Some(raw) => match TenantId::new(&raw) {
+            Ok(id) => Some(id.as_str().to_owned()),
+            Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+        },
+        None => None,
+    };
+
+    if !args.schema.exists() {
+        return emit_err(
+            stderr,
+            json_mode,
+            EXIT_NOT_FOUND,
+            &format!("Prisma schema file `{}` not found", args.schema.display()),
+        );
+    }
+    if !args.schema.is_file() {
+        return emit_err(
+            stderr,
+            json_mode,
+            EXIT_CONFIG_ERROR,
+            &format!(
+                "Prisma schema path `{}` is not a regular file",
+                args.schema.display()
+            ),
+        );
+    }
+
+    let bytes = match fs::read(&args.schema) {
+        Ok(b) => b,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return emit_err(
+                stderr,
+                json_mode,
+                EXIT_NOT_FOUND,
+                &format!("Prisma schema file `{}` not found", args.schema.display()),
+            );
+        }
+        Err(err) => {
+            return emit_err(
+                stderr,
+                json_mode,
+                EXIT_CONFIG_ERROR,
+                &format!("failed to read `{}`: {err}", args.schema.display()),
+            );
+        }
+    };
+
+    let canonical = fs::canonicalize(&args.schema).unwrap_or_else(|_| args.schema.clone());
+    let location = format!("file://{}", canonical.display());
+    let limits = ExtractLimits::default();
+
+    let src = match SourceHandle::new(Protocol::Sql, &location, bytes, &limits) {
+        Ok(handle) => handle,
+        Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+    };
+
+    let options = PrismaExtractOptions {
+        branch_id,
+        tenant_id,
+        dialect_override: args.dialect.map(PrismaSqlDialect::from),
+    };
+
+    let extraction = match extract_prisma_schema(&src, &limits, &options) {
+        Ok(ext) => ext,
+        Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+    };
+
+    let cisg_hash = match extraction.cisg.cisg_hash() {
+        Ok(h) => h,
+        Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+    };
+
+    if json_mode {
+        let summary_json = match extraction.to_canonical_json() {
+            Ok(s) => s,
+            Err(err) => return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string()),
+        };
+        let mut obj = match serde_json::from_str::<Value>(&summary_json) {
+            Ok(Value::Object(map)) => map,
+            Ok(_) | Err(_) => JsonMap::new(),
+        };
+        obj.insert("ok".to_owned(), Value::Bool(true));
+        obj.insert(
+            "schema".to_owned(),
+            Value::String(args.schema.display().to_string()),
+        );
+        obj.insert("cisg_sha256".to_owned(), Value::String(cisg_hash));
+        return emit_json(stdout, stderr, &Value::Object(obj));
+    }
+
+    let _ = writeln!(
+        stdout,
+        "prisma `{}`: branch={} dialect={} dsn={} tables={} ops={} candidate_joins={} cisg_sha256={}",
+        args.schema.display(),
+        extraction.branch_proposal.branch_id.as_str(),
+        extraction.sql_config.dialect.as_str(),
+        extraction.sql_config.dsn,
+        extraction.tables.len(),
+        extraction.sql_config.operations.len(),
+        extraction.candidate_joins.len(),
+        cisg_hash,
+    );
+    for tbl in &extraction.tables {
+        let tenant_note = tbl
+            .tenant_column
+            .as_deref()
+            .map(|c| format!(" tenant_col={c}"))
+            .unwrap_or_default();
+        let _ = writeln!(
+            stdout,
+            "  table `{}` (model={}, cols={}, pk=[{}]{tenant_note})",
+            tbl.table_name,
+            tbl.model_name,
+            tbl.columns.len(),
+            tbl.primary_key.join(", "),
+        );
+    }
+    for join in &extraction.candidate_joins {
+        let _ = writeln!(
+            stdout,
+            "  join {}.{} -> {}.{} ({:?}, {:?})",
+            join.from.type_name,
+            join.from.field_path,
+            join.to.type_name,
+            join.to.field_path,
+            join.cardinality,
+            join.evidence,
+        );
+    }
+    EXIT_OK
 }
 
 fn handle_tasks(

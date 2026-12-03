@@ -1,8 +1,18 @@
-//! Deterministic GraphQL SDL & Introspection JSON extractor (`WP-M4-02`).
+//! Deterministic GraphQL SDL, Federation v2, Apollo Supergraph, and Introspection JSON extractor (`WP-M4-02`, `WP-M9-04`).
 //!
-//! Parses GraphQL SDL and GraphQL Introspection JSON (`__schema`) into a
-//! deterministic [`Cisg`] with bounded recursion, Relay connection detection,
-//! and Federation `@key` extraction (`ING-010`, `ING-012`, `ING-020`).
+//! Parses GraphQL SDL, Apollo Federation v2 directives (`@key`, `@shareable`, `@external`,
+//! `@provides`, `@requires`, `@override`, `@inaccessible`, `@tag`, `@link`), Apollo Supergraph SDL
+//! (`@join__graph`, `@join__type`, `@join__field`), and Introspection JSON (`__schema`) into
+//! deterministic [`Cisg`] and branch proposals (`GQLX-006`, `GQLX-007`, `ING-010`, `ING-012`,
+//! `ING-020`, `GQL-031`, `GQL-062`).
+
+mod federation;
+
+pub use federation::{
+    CrossSubgraphJoin, FederationFieldInfo, FederationKeyInfo, FederationLink, FederationTypeInfo,
+    FederationV2Schema, GraphqlBranchProposal, SupergraphImportResult,
+    import_apollo_supergraph_sdl, inspect_federation_v2_sdl,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -80,7 +90,16 @@ struct ParsedGqlSchema {
     query_type: String,
     mutation_type: String,
     subscription_type: String,
+    schema_directives: Vec<ParsedDirective>,
     types: BTreeMap<String, ParsedGqlType>,
+}
+
+#[derive(Debug, Clone)]
+struct ParsedGqlEnumValue {
+    name: String,
+    #[allow(dead_code)]
+    description: String,
+    directives: Vec<ParsedDirective>,
 }
 
 #[derive(Debug, Clone)]
@@ -88,8 +107,10 @@ struct ParsedGqlType {
     name: String,
     kind: GqlTypeKind,
     description: String,
+    directives: Vec<ParsedDirective>,
+    implements: Vec<String>,
     fields: Vec<ParsedGqlField>,
-    enum_values: Vec<String>,
+    enum_values: Vec<ParsedGqlEnumValue>,
     union_members: Vec<String>,
     key_directives: Vec<Vec<String>>,
 }
@@ -133,6 +154,7 @@ struct ParsedGqlArg {
     ty: TypeRef,
     default_value: Option<CisgValue>,
     description: String,
+    directives: Vec<ParsedDirective>,
 }
 
 #[derive(Debug, Clone)]
@@ -466,6 +488,7 @@ impl<'a> GqlParser<'a> {
                 query_type: "Query".to_string(),
                 mutation_type: "Mutation".to_string(),
                 subscription_type: "Subscription".to_string(),
+                schema_directives: Vec::new(),
                 types: BTreeMap::new(),
             },
         }
@@ -555,7 +578,7 @@ impl<'a> GqlParser<'a> {
             };
 
             match def_kw.as_str() {
-                "schema" => self.parse_schema_def()?,
+                "schema" => self.parse_schema_def(is_extend)?,
                 "type" => {
                     self.parse_object_or_interface(GqlTypeKind::Object, description, is_extend)?
                 }
@@ -695,8 +718,19 @@ impl<'a> GqlParser<'a> {
         }
     }
 
-    fn parse_schema_def(&mut self) -> Result<(), ExtractError> {
-        let _directives = self.parse_directives()?;
+    fn parse_schema_def(&mut self, is_extend: bool) -> Result<(), ExtractError> {
+        let directives = self.parse_directives()?;
+        self.schema
+            .schema_directives
+            .extend(directives.iter().cloned());
+        if is_extend && self.peek() != Some(&GqlToken::LBrace) {
+            if directives.is_empty() {
+                return Err(ExtractError::Malformed {
+                    reason: "extend schema requires directives or root operations".to_string(),
+                });
+            }
+            return Ok(());
+        }
         self.expect_tok(GqlToken::LBrace, "schema {")?;
         self.enter_depth()?;
         let res = (|| -> Result<(), ExtractError> {
@@ -769,12 +803,13 @@ impl<'a> GqlParser<'a> {
                 } else {
                     None
                 };
-                let _dirs = self.parse_directives()?;
+                let dirs = self.parse_directives()?;
                 args.push(ParsedGqlArg {
                     name,
                     ty,
                     default_value,
                     description: desc,
+                    directives: dirs,
                 });
             }
             self.pos += 1;
@@ -792,9 +827,9 @@ impl<'a> GqlParser<'a> {
     ) -> Result<(), ExtractError> {
         self.bump_item()?;
         let name = self.expect_name("type name")?;
-        let _ifaces = self.parse_implements_list()?;
+        let ifaces = self.parse_implements_list()?;
         let directives = self.parse_directives()?;
-        let keys = extract_key_directives(&directives);
+        let keys = extract_key_directives(&directives, self.limits.max_depth)?;
 
         let mut fields = Vec::new();
         if self.peek() == Some(&GqlToken::LBrace) {
@@ -843,6 +878,8 @@ impl<'a> GqlParser<'a> {
                 name,
                 kind,
                 description: String::new(),
+                directives: Vec::new(),
+                implements: Vec::new(),
                 fields: Vec::new(),
                 enum_values: Vec::new(),
                 union_members: Vec::new(),
@@ -851,6 +888,8 @@ impl<'a> GqlParser<'a> {
         if entry.description.is_empty() && !description.is_empty() {
             entry.description = description;
         }
+        entry.implements.extend(ifaces);
+        entry.directives.extend(directives);
         entry.fields.extend(fields);
         entry.key_directives.extend(keys);
         Ok(())
@@ -863,7 +902,7 @@ impl<'a> GqlParser<'a> {
     ) -> Result<(), ExtractError> {
         self.bump_item()?;
         let name = self.expect_name("input type name")?;
-        let _directives = self.parse_directives()?;
+        let directives = self.parse_directives()?;
 
         let mut fields = Vec::new();
         if self.peek() == Some(&GqlToken::LBrace) {
@@ -911,6 +950,8 @@ impl<'a> GqlParser<'a> {
                 name,
                 kind: GqlTypeKind::Input,
                 description: String::new(),
+                directives: Vec::new(),
+                implements: Vec::new(),
                 fields: Vec::new(),
                 enum_values: Vec::new(),
                 union_members: Vec::new(),
@@ -919,6 +960,7 @@ impl<'a> GqlParser<'a> {
         if entry.description.is_empty() && !description.is_empty() {
             entry.description = description;
         }
+        entry.directives.extend(directives);
         entry.fields.extend(fields);
         Ok(())
     }
@@ -930,7 +972,7 @@ impl<'a> GqlParser<'a> {
     ) -> Result<(), ExtractError> {
         self.bump_item()?;
         let name = self.expect_name("enum name")?;
-        let _directives = self.parse_directives()?;
+        let directives = self.parse_directives()?;
         let mut values = Vec::new();
         if self.peek() == Some(&GqlToken::LBrace) {
             self.pos += 1;
@@ -943,10 +985,14 @@ impl<'a> GqlParser<'a> {
                         });
                     }
                     self.bump_item()?;
-                    let _v_desc = self.parse_optional_description();
+                    let v_desc = self.parse_optional_description();
                     let v_name = self.expect_name("enum value")?;
-                    let _v_dirs = self.parse_directives()?;
-                    values.push(v_name);
+                    let v_dirs = self.parse_directives()?;
+                    values.push(ParsedGqlEnumValue {
+                        name: v_name,
+                        description: v_desc,
+                        directives: v_dirs,
+                    });
                 }
                 self.pos += 1;
                 Ok(())
@@ -963,6 +1009,8 @@ impl<'a> GqlParser<'a> {
                 name,
                 kind: GqlTypeKind::Enum,
                 description: String::new(),
+                directives: Vec::new(),
+                implements: Vec::new(),
                 fields: Vec::new(),
                 enum_values: Vec::new(),
                 union_members: Vec::new(),
@@ -971,6 +1019,7 @@ impl<'a> GqlParser<'a> {
         if entry.description.is_empty() && !description.is_empty() {
             entry.description = description;
         }
+        entry.directives.extend(directives);
         entry.enum_values.extend(values);
         Ok(())
     }
@@ -982,7 +1031,7 @@ impl<'a> GqlParser<'a> {
     ) -> Result<(), ExtractError> {
         self.bump_item()?;
         let name = self.expect_name("union name")?;
-        let _directives = self.parse_directives()?;
+        let directives = self.parse_directives()?;
         let mut members = Vec::new();
         if self.peek() == Some(&GqlToken::Eq) {
             self.pos += 1;
@@ -1004,6 +1053,8 @@ impl<'a> GqlParser<'a> {
                 name,
                 kind: GqlTypeKind::Union,
                 description: String::new(),
+                directives: Vec::new(),
+                implements: Vec::new(),
                 fields: Vec::new(),
                 enum_values: Vec::new(),
                 union_members: Vec::new(),
@@ -1012,6 +1063,7 @@ impl<'a> GqlParser<'a> {
         if entry.description.is_empty() && !description.is_empty() {
             entry.description = description;
         }
+        entry.directives.extend(directives);
         entry.union_members.extend(members);
         Ok(())
     }
@@ -1023,7 +1075,7 @@ impl<'a> GqlParser<'a> {
     ) -> Result<(), ExtractError> {
         self.bump_item()?;
         let name = self.expect_name("scalar name")?;
-        let _directives = self.parse_directives()?;
+        let directives = self.parse_directives()?;
         let entry = self
             .schema
             .types
@@ -1032,6 +1084,8 @@ impl<'a> GqlParser<'a> {
                 name,
                 kind: GqlTypeKind::Scalar,
                 description: String::new(),
+                directives: Vec::new(),
+                implements: Vec::new(),
                 fields: Vec::new(),
                 enum_values: Vec::new(),
                 union_members: Vec::new(),
@@ -1040,6 +1094,7 @@ impl<'a> GqlParser<'a> {
         if entry.description.is_empty() && !description.is_empty() {
             entry.description = description;
         }
+        entry.directives.extend(directives);
         Ok(())
     }
 
@@ -1069,23 +1124,22 @@ impl<'a> GqlParser<'a> {
     }
 }
 
-fn extract_key_directives(directives: &[ParsedDirective]) -> Vec<Vec<String>> {
+fn extract_key_directives(
+    directives: &[ParsedDirective],
+    max_depth: usize,
+) -> Result<Vec<Vec<String>>, ExtractError> {
     let mut keys = Vec::new();
     for dir in directives {
         if dir.name == "key"
             && let Some(CisgValue::String(fields_str)) = dir.args.get("fields")
         {
-            let parts: Vec<String> = fields_str
-                .split_whitespace()
-                .map(|s| s.to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+            let parts = federation::parse_federation_fieldset(fields_str, max_depth)?;
             if !parts.is_empty() {
                 keys.push(parts);
             }
         }
     }
-    keys
+    Ok(keys)
 }
 
 fn parse_graphql_sdl(
@@ -1237,6 +1291,7 @@ fn parse_introspection_json(
                             ty: a_ty,
                             default_value: None,
                             description: a_desc,
+                            directives: Vec::new(),
                         });
                     }
                 }
@@ -1267,7 +1322,15 @@ fn parse_introspection_json(
                 let eo = expect_object(item, "enum value")?;
                 let vn = optional_string(eo.get("name"), "enumValue.name")?.to_string();
                 if !vn.is_empty() {
-                    enum_values.push(vn);
+                    enum_values.push(ParsedGqlEnumValue {
+                        name: vn,
+                        description: optional_string(
+                            eo.get("description"),
+                            "enumValue.description",
+                        )?
+                        .to_string(),
+                        directives: Vec::new(),
+                    });
                 }
             }
         }
@@ -1292,6 +1355,8 @@ fn parse_introspection_json(
                 name,
                 kind,
                 description,
+                directives: Vec::new(),
+                implements: Vec::new(),
                 fields,
                 enum_values,
                 union_members,
@@ -1304,6 +1369,7 @@ fn parse_introspection_json(
         query_type,
         mutation_type,
         subscription_type,
+        schema_directives: Vec::new(),
         types,
     })
 }
@@ -1361,10 +1427,14 @@ fn build_cisg(
     src: &SourceHandle,
     protocol: Protocol,
     extractor: ExtractorInfo,
-    schema: ParsedGqlSchema,
+    mut schema: ParsedGqlSchema,
     limits: &ExtractLimits,
     started: Instant,
 ) -> Result<Cisg, ExtractError> {
+    let resolver =
+        federation::FederationLinkResolver::from_schema_directives(&schema.schema_directives);
+    federation::normalize_and_filter_inaccessible(&mut schema, &resolver, limits.max_depth)?;
+
     let mut types = Vec::new();
     let mut keys = Vec::new();
     let mut operations = Vec::new();
@@ -1390,7 +1460,7 @@ fn build_cisg(
         };
 
         if let Some((op_kind, side_effect, idempotent, root_label)) = root_kind {
-            if !parsed.description.is_empty() {
+            if !parsed.description.is_empty() && !parsed.fields.is_empty() {
                 docs.push(DocBlob {
                     id: format!("root-{}", root_label.to_ascii_lowercase()),
                     source: src.location_canonical.clone(),
@@ -1492,7 +1562,7 @@ fn build_cisg(
                     name: f.name.clone(),
                     field_type: f.ty.clone(),
                     description: UntrustedText::from_raw(desc),
-                    is_pii: false,
+                    is_pii: f.directives.iter().any(|d| d.name == "pii"),
                 }
             })
             .collect();
@@ -1512,13 +1582,39 @@ fn build_cisg(
             name: parsed.name.clone(),
             kind: parsed.kind.as_cisg_kind().to_string(),
             fields: cisg_fields,
-            enum_values: parsed.enum_values.clone(),
+            enum_values: parsed
+                .enum_values
+                .iter()
+                .map(|ev| ev.name.clone())
+                .collect(),
             json_schema: None,
             description: UntrustedText::from_raw(union_desc),
         });
     }
 
-    let candidate_joins = detect_gql_name_joins(&schema.types, &schema);
+    let mut candidate_joins = federation::derive_key_candidate_joins(&schema);
+    let mut seen_join_pairs: BTreeSet<(String, String, String, String)> = candidate_joins
+        .iter()
+        .map(|j| {
+            (
+                j.from.type_name.clone(),
+                j.from.field_path.clone(),
+                j.to.type_name.clone(),
+                j.to.field_path.clone(),
+            )
+        })
+        .collect();
+    for j in detect_gql_name_joins(&schema.types, &schema) {
+        let key = (
+            j.from.type_name.clone(),
+            j.from.field_path.clone(),
+            j.to.type_name.clone(),
+            j.to.field_path.clone(),
+        );
+        if seen_join_pairs.insert(key) {
+            candidate_joins.push(j);
+        }
+    }
 
     let mut cisg = Cisg {
         source: SourceRef {
@@ -1540,7 +1636,7 @@ fn build_cisg(
     Ok(cisg)
 }
 
-fn innermost_type_name(ty: &TypeRef) -> Option<&str> {
+pub(super) fn innermost_type_name(ty: &TypeRef) -> Option<&str> {
     let mut cur = ty;
     for _ in 0..64 {
         match cur {
@@ -1549,6 +1645,14 @@ fn innermost_type_name(ty: &TypeRef) -> Option<&str> {
         }
     }
     None
+}
+
+pub(super) fn format_type_ref(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Named(s) => s.clone(),
+        TypeRef::List(inner) => format!("[{}]", format_type_ref(inner)),
+        TypeRef::NonNull(inner) => format!("{}!", format_type_ref(inner)),
+    }
 }
 
 fn detect_graphql_pagination(
@@ -1740,7 +1844,10 @@ pub fn extract_sdl_join_directives(
         });
     }
     let started = Instant::now();
-    let schema = parse_graphql_sdl(schema_sdl, limits, started)?;
+    let mut schema = parse_graphql_sdl(schema_sdl, limits, started)?;
+    let resolver =
+        federation::FederationLinkResolver::from_schema_directives(&schema.schema_directives);
+    federation::normalize_and_filter_inaccessible(&mut schema, &resolver, limits.max_depth)?;
 
     let mut out = Vec::new();
     for (type_name, ty) in &schema.types {
@@ -2158,5 +2265,397 @@ type RootSub {
                 .iter()
                 .any(|d| d.content.text == "Alpha\n  Beta")
         );
+    }
+
+    // spec: GQLX-006
+    // spec: GQL-031
+    // spec: ING-010
+    #[test]
+    fn federation_v2_directives_parsed_and_key_candidate_joins_derived() {
+        let sdl = br#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3",
+                import: ["@key", "@shareable", "@external", "@provides", "@requires", "@override", "@inaccessible", "@tag"]
+              )
+
+            type User @key(fields: "id") @shareable @tag(name: "identity") {
+              id: ID!
+              email: String!
+              accountCode: String @external
+            }
+
+            type Review @key(fields: "id") {
+              id: ID!
+              userId: ID!
+              author: User! @provides(fields: "email")
+              summary: String @requires(fields: "author { email }")
+              legacyBody: String @override(from: "legacy-reviews")
+            }
+
+            type Query {
+              review(id: ID!): Review
+            }
+        "#;
+
+        let summary = inspect_federation_v2_sdl(
+            std::str::from_utf8(sdl).expect("utf8"),
+            &ExtractLimits::default(),
+        )
+        .expect("federation v2 inspection");
+        assert_eq!(summary.links.len(), 1);
+        assert_eq!(
+            summary.links[0].url,
+            "https://specs.apollo.dev/federation/v2.3"
+        );
+        let user_meta = summary.types.get("User").expect("User meta");
+        assert!(user_meta.shareable);
+        assert_eq!(user_meta.tags, vec!["identity".to_string()]);
+        assert_eq!(user_meta.keys.len(), 1);
+        assert_eq!(user_meta.keys[0].fields, vec!["id".to_string()]);
+
+        let author_meta = summary
+            .fields
+            .get(&("Review".to_string(), "author".to_string()))
+            .expect("Review.author meta");
+        assert_eq!(author_meta.provides, vec!["email".to_string()]);
+
+        let summary_meta = summary
+            .fields
+            .get(&("Review".to_string(), "summary".to_string()))
+            .expect("Review.summary meta");
+        assert_eq!(summary_meta.requires, vec!["author.email".to_string()]);
+
+        let override_meta = summary
+            .fields
+            .get(&("Review".to_string(), "legacyBody".to_string()))
+            .expect("Review.legacyBody meta");
+        assert_eq!(
+            override_meta.override_from.as_deref(),
+            Some("legacy-reviews")
+        );
+
+        let cisg_a = GraphqlExtractor
+            .extract(
+                &test_handle("file://fed_v2.graphql", sdl),
+                &ExtractLimits::default(),
+            )
+            .expect("federation v2 extract");
+        let cisg_b = GraphqlExtractor
+            .extract(
+                &test_handle("file://fed_v2.graphql", sdl),
+                &ExtractLimits::default(),
+            )
+            .expect("federation v2 determinism");
+        assert_eq!(cisg_a, cisg_b, "extraction must be deterministic");
+
+        // `@key(fields: "id")` on `User` produces Declared join from `Review.userId` -> `User.id`.
+        assert!(
+            cisg_a.candidate_joins.iter().any(|j| {
+                j.from.type_name == "Review"
+                    && j.from.field_path == "userId"
+                    && j.to.type_name == "User"
+                    && j.to.field_path == "id"
+                    && j.evidence == JoinEvidence::Declared
+            }),
+            "expected Declared join from Review.userId -> User.id, got {:?}",
+            cisg_a.candidate_joins
+        );
+    }
+
+    // spec: GQLX-006
+    // spec: GQL-062
+    #[test]
+    fn federation_v2_inaccessible_enforces_fail_closed_hiding() {
+        let sdl = br#"
+            extend schema
+              @link(
+                url: "https://specs.apollo.dev/federation/v2.3",
+                import: [
+                  "@key",
+                  { name: "@inaccessible", as: "@hidden" }
+                ]
+              )
+
+            enum AccountTier {
+              FREE
+              PRO
+              INTERNAL_VIP @hidden
+            }
+
+            type InternalAudit @inaccessible {
+              id: ID!
+              rawEvent: String!
+            }
+
+            union SearchResult = Order | InternalAudit
+
+            type Order @key(fields: "id") @key(fields: "internalSecret") {
+              id: ID!
+              internalSecret: String! @inaccessible
+              auditRef: InternalAudit
+              tier: AccountTier!
+              status(
+                includeArchived: Boolean = false
+                internalFlag: Boolean @hidden
+                auditFilter: InternalAudit
+              ): String
+              @join(to: "get_order", on: [["id", "id"]])
+            }
+
+            type Query {
+              order(id: ID!, debugSecret: String @inaccessible): Order
+              audit(id: ID!): InternalAudit
+              adminDump: String @hidden
+            }
+        "#;
+
+        let cisg = GraphqlExtractor
+            .extract(
+                &test_handle("file://inaccessible.graphql", sdl),
+                &ExtractLimits::default(),
+            )
+            .expect("extract with @inaccessible hiding");
+
+        // Hidden type must not appear in CISG types or root operations returning it.
+        assert!(
+            !cisg.types.iter().any(|t| t.name == "InternalAudit"),
+            "@inaccessible type leaked into CISG"
+        );
+        assert!(
+            !cisg
+                .operations
+                .iter()
+                .any(|o| o.name == "audit" || o.name == "adminDump"),
+            "@inaccessible root fields leaked into operations"
+        );
+
+        let query_order = cisg
+            .operations
+            .iter()
+            .find(|o| o.name == "order")
+            .expect("order query");
+        assert!(
+            !query_order.args.iter().any(|a| a.name == "debugSecret"),
+            "@inaccessible argument leaked onto query"
+        );
+
+        let order_ty = cisg
+            .types
+            .iter()
+            .find(|t| t.name == "Order")
+            .expect("Order type");
+        assert!(
+            !order_ty
+                .fields
+                .iter()
+                .any(|f| f.name == "internalSecret" || f.name == "auditRef"),
+            "@inaccessible field or field returning hidden type leaked"
+        );
+
+        let tier_enum = cisg
+            .types
+            .iter()
+            .find(|t| t.name == "AccountTier")
+            .expect("AccountTier enum");
+        assert_eq!(
+            tier_enum.enum_values,
+            vec!["FREE".to_string(), "PRO".to_string()],
+            "@inaccessible enum value (via @link alias) must be excluded"
+        );
+
+        let union_ty = cisg
+            .types
+            .iter()
+            .find(|t| t.name == "SearchResult")
+            .expect("SearchResult union");
+        assert!(
+            !union_ty.description.text.contains("InternalAudit"),
+            "@inaccessible union member must be pruned"
+        );
+
+        // `@key(fields: "internalSecret")` must also be stripped fail-closed.
+        let order_keys: Vec<&KeyDef> = cisg
+            .keys
+            .iter()
+            .filter(|k| k.type_name == "Order")
+            .collect();
+        assert_eq!(order_keys.len(), 1);
+        assert_eq!(order_keys[0].fields, vec!["id".to_string()]);
+    }
+
+    // spec: GQLX-007
+    // spec: GQL-031
+    // spec: GQL-062
+    // spec: ING-010
+    #[test]
+    fn supergraph_sdl_import_emits_subgraph_branches_and_cross_subgraph_joins() {
+        let supergraph_sdl = r#"
+            schema
+              @link(url: "https://specs.apollo.dev/link/v1.0")
+              @link(url: "https://specs.apollo.dev/join/v0.3", for: EXECUTION)
+              @link(url: "https://specs.apollo.dev/inaccessible/v0.2", for: SECURITY)
+            {
+              query: Query
+            }
+
+            directive @join__field(graph: join__Graph!, requires: join__FieldSet, provides: join__FieldSet, external: Boolean, override: String) repeatable on FIELD_DEFINITION
+            directive @join__graph(name: String!, url: String!) on ENUM_VALUE
+            directive @join__type(graph: join__Graph!, key: join__FieldSet, extension: Boolean! = false, resolvable: Boolean! = true) repeatable on OBJECT | INTERFACE | UNION | ENUM | INPUT_OBJECT | SCALAR
+            directive @inaccessible on FIELD_DEFINITION | OBJECT | INTERFACE | UNION | ARGUMENT_DEFINITION | SCALAR | ENUM | ENUM_VALUE | INPUT_OBJECT | INPUT_FIELD_DEFINITION
+
+            enum join__Graph {
+              ACCOUNTS @join__graph(name: "accounts", url: "https://accounts.internal/graphql")
+              REVIEWS @join__graph(name: "reviews", url: "https://reviews.internal/graphql")
+            }
+
+            scalar join__FieldSet
+
+            type Query
+              @join__type(graph: ACCOUNTS)
+              @join__type(graph: REVIEWS)
+            {
+              me: User @join__field(graph: ACCOUNTS)
+              latestReviews: [Review!]! @join__field(graph: REVIEWS)
+              internalAdminPing: String @join__field(graph: ACCOUNTS) @inaccessible
+            }
+
+            type User
+              @join__type(graph: ACCOUNTS, key: "id")
+              @join__type(graph: REVIEWS, key: "id")
+            {
+              id: ID!
+              username: String! @join__field(graph: ACCOUNTS)
+              internalNotes: String @join__field(graph: ACCOUNTS) @inaccessible
+              reviews: [Review!]! @join__field(graph: REVIEWS)
+            }
+
+            type Review
+              @join__type(graph: REVIEWS, key: "id")
+            {
+              id: ID!
+              body: String! @join__field(graph: REVIEWS)
+              authorId: ID! @join__field(graph: REVIEWS)
+              author: User! @join__field(graph: REVIEWS)
+            }
+
+            type HiddenAudit @inaccessible @join__type(graph: ACCOUNTS, key: "id") {
+              id: ID!
+            }
+        "#;
+
+        let res_a = import_apollo_supergraph_sdl(supergraph_sdl, &ExtractLimits::default())
+            .expect("supergraph import");
+        let res_b = import_apollo_supergraph_sdl(supergraph_sdl, &ExtractLimits::default())
+            .expect("deterministic re-import");
+        assert_eq!(res_a, res_b, "supergraph import must be deterministic");
+
+        assert_eq!(res_a.subgraphs.len(), 2);
+        let accounts = res_a
+            .subgraphs
+            .iter()
+            .find(|s| s.subgraph_name == "accounts")
+            .expect("accounts branch");
+        let reviews = res_a
+            .subgraphs
+            .iter()
+            .find(|s| s.subgraph_name == "reviews")
+            .expect("reviews branch");
+
+        assert_eq!(accounts.branch_id.as_str(), "accounts");
+        assert_eq!(accounts.endpoint_url, "https://accounts.internal/graphql");
+        assert_eq!(accounts.proposal.kind, Protocol::Graphql);
+
+        // Supergraph plumbing and @inaccessible elements must not leak into subgraph CISGs.
+        assert!(!accounts.cisg.types.iter().any(|t| t.name == "join__Graph"));
+        assert!(!accounts.cisg.types.iter().any(|t| t.name == "HiddenAudit"));
+        assert!(
+            !accounts
+                .cisg
+                .operations
+                .iter()
+                .any(|o| o.name == "internalAdminPing")
+        );
+        let accounts_user = accounts
+            .cisg
+            .types
+            .iter()
+            .find(|t| t.name == "User")
+            .expect("User in accounts");
+        assert!(
+            !accounts_user
+                .fields
+                .iter()
+                .any(|f| f.name == "internalNotes")
+        );
+        assert!(accounts_user.fields.iter().any(|f| f.name == "username"));
+
+        // Reviews owns Review and extends User, yielding cross-subgraph joins to accounts.
+        assert!(!res_a.cross_subgraph_joins.is_empty());
+        assert!(
+            res_a.candidate_joins.iter().any(|j| {
+                j.from.type_name == "reviews_User"
+                    && j.from.field_path == "id"
+                    && j.to.type_name == "accounts_User"
+                    && j.to.field_path == "id"
+                    && j.evidence == JoinEvidence::Declared
+            }),
+            "expected cross-subgraph @key join reviews_User.id -> accounts_User.id, got {:?}",
+            res_a.candidate_joins
+        );
+        assert!(
+            reviews
+                .cisg
+                .operations
+                .iter()
+                .any(|o| o.name == "latestReviews"),
+            "reviews Query should expose latestReviews"
+        );
+    }
+
+    // spec: GQLX-006
+    // spec: GQLX-007
+    // spec: ING-012
+    #[test]
+    fn federation_and_supergraph_reject_malformed_or_truncated_inputs() {
+        let missing_join_graph = "type Query { ok: Boolean }";
+        let err = import_apollo_supergraph_sdl(missing_join_graph, &ExtractLimits::default())
+            .expect_err("supergraph without join__Graph must fail cleanly");
+        assert!(matches!(err, ExtractError::Malformed { .. }));
+
+        let unknown_graph_ref = r#"
+            enum join__Graph {
+              A @join__graph(name: "a", url: "https://a.example/graphql")
+            }
+            type Query @join__type(graph: MISSING_SUBGRAPH) {
+              hello: String
+            }
+        "#;
+        let err = import_apollo_supergraph_sdl(unknown_graph_ref, &ExtractLimits::default())
+            .expect_err("undeclared graph enum reference must fail cleanly");
+        assert!(matches!(err, ExtractError::Malformed { .. }));
+
+        let truncated_supergraph = r#"
+            enum join__Graph {
+              A @join__graph(name: "a", url: "https://a.example/graphql")
+            }
+            type User @join__type(graph: A, key: "id { broken"
+        "#;
+        let err = import_apollo_supergraph_sdl(truncated_supergraph, &ExtractLimits::default())
+            .expect_err("truncated supergraph SDL must fail cleanly");
+        assert!(matches!(err, ExtractError::Malformed { .. }));
+
+        let bad_fieldset_sdl = br#"
+            type User @key(fields: "id { unclosed") {
+              id: ID!
+            }
+        "#;
+        let err = GraphqlExtractor
+            .extract(
+                &test_handle("file://bad_fieldset.graphql", bad_fieldset_sdl),
+                &ExtractLimits::default(),
+            )
+            .expect_err("invalid Federation FieldSet must fail with ExtractError::Malformed");
+        assert!(matches!(err, ExtractError::Malformed { .. }));
     }
 }

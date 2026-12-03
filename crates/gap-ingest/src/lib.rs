@@ -24,6 +24,17 @@ pub use cisg::{
     ExtractorInfo, FieldDef, FieldRef, JoinCardinality, JoinEvidence, KeyDef, LintStatus,
     OperationDef, Pagination, SourceHandle, SourceRef, TypeDef, TypeRef, UntrustedText, sha256_hex,
 };
+pub use extractors::graphql::{
+    CrossSubgraphJoin, FederationFieldInfo, FederationKeyInfo, FederationLink, FederationTypeInfo,
+    FederationV2Schema, GraphqlBranchProposal, SupergraphImportResult,
+    import_apollo_supergraph_sdl, inspect_federation_v2_sdl,
+};
+pub use extractors::prisma::{
+    PrismaBranchProposal, PrismaColumnDef, PrismaDatasource, PrismaEnumDef, PrismaExtractOptions,
+    PrismaExtraction, PrismaRelationDef, PrismaSchemaExtractor, PrismaSqlConfig,
+    PrismaSqlConfigColumn, PrismaSqlDialect, PrismaSqlOperationConfig, PrismaSqlType,
+    PrismaTableDef, extract_prisma_from_str, extract_prisma_schema,
+};
 pub use fetch::{DenyAllSourceFetcher, FetchError, FetchLimits, FetchedSource, SourceFetcher};
 pub use worker::{
     WorkerFailureKind, WorkerLimits, WorkerMetricsSnapshot, WorkerOutcome, WorkerPool,
