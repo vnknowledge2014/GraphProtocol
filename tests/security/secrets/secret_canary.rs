@@ -3,6 +3,7 @@
 // TM-18
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use gap_core::error::{ErrorCode, GapError, NgcErrorCode, NgcErrorInfo};
 use gap_core::snapshot::Protocol;
@@ -10,7 +11,7 @@ use gap_ingest::cisg::{
     Cisg, DocBlob, ExtractorInfo, FieldDef, SourceRef, TypeDef, TypeRef, UntrustedText,
 };
 use gap_ingest::enrich::{EnrichmentConfig, build_isolated_enrichment_prompt};
-use gap_sec::vault::{Redactor, SecretString};
+use gap_sec::vault::{EnvVault, RedactingVault, Redactor, SecretString, Vault};
 
 const CANARIES: &[(&str, &str)] = &[
     (
@@ -164,4 +165,45 @@ fn secret_canary_never_appears_in_logs_traces_errors_metrics_or_enricher_inputs(
     let raw_prompt = build_isolated_enrichment_prompt(&cisg, &EnrichmentConfig::default());
     let final_prompt = redactor.sanitize_enricher_input(&raw_prompt, 32_768);
     assert_no_canaries("Enricher prompt", &final_prompt);
+
+    // 7. ADR-034: vault-loaded secrets auto-register via `RedactingVault`, headers/cookies/JWE scrub
+    //    completely, and redaction is strictly idempotent across sinks.
+    let shared_redactor = Arc::new(Redactor::new());
+    let mut env_vars = BTreeMap::new();
+    env_vars.insert(
+        "GAP_SECRET_BRANCH_CRED".to_owned(),
+        "GAP_VAULT_LOADED_OPAQUE_CANARY_7766".to_owned(),
+    );
+    let vault = RedactingVault::new(
+        Arc::new(EnvVault::from_map("GAP_SECRET_", env_vars)),
+        shared_redactor.clone(),
+    );
+    let loaded = vault.get_secret("branch.cred").expect("load vault secret");
+    assert_eq!(format!("{loaded}"), "***");
+
+    let adr_payload = concat!(
+        "Authorization: Digest username=\"u\", response=\"canary_digest_resp\"\n",
+        "Proxy-Authorization: Basic Y2FuYXJ5OnBhc3M=\n",
+        "Cookie: sid=canary_cookie_sid; csrf=canary_cookie_csrf\n",
+        "Set-Cookie: sid=canary_set_cookie; Path=/; HttpOnly\n",
+        "jwe=eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4R0NNIn0..iv_canary.ct_canary.tag_canary ",
+        "vault=GAP_VAULT_LOADED_OPAQUE_CANARY_7766"
+    );
+    let once = shared_redactor.redact_log(adr_payload);
+    for needle in [
+        "canary_digest_resp",
+        "Y2FuYXJ5OnBhc3M=",
+        "canary_cookie_sid",
+        "canary_cookie_csrf",
+        "canary_set_cookie",
+        "ct_canary",
+        "GAP_VAULT_LOADED_OPAQUE_CANARY_7766",
+    ] {
+        assert!(!once.contains(needle), "ADR-034 canary `{needle}` leaked: {once}");
+    }
+    assert_eq!(
+        shared_redactor.redact_log(&once),
+        once,
+        "redactor must be idempotent across ADR-034 sinks"
+    );
 }

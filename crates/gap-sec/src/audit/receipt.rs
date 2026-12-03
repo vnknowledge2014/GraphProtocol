@@ -19,18 +19,7 @@ use crate::authn::crypto::{
     sha256,
 };
 use crate::authn::json::JsonValue;
-use crate::vault::redactor::{
-    AUTH_PROSE_STATUS_WORDS, BearerEqSep, QuotedEscapeStep, Redactor, SENSITIVE_KEY_NAMES,
-    bearer_sep_end, classify_bearer_eq_sep, consume_bare_stars_credential_tokens,
-    consume_scheme_trailing_tokens, consume_trailing_special_cred_and_param_tokens,
-    continue_auth_header_chain_for_sep, find_embedded_jwt_span, is_auth_param_kv_token,
-    is_json_escaped_string_close, is_nested_json_value_terminator,
-    is_trailing_even_backslashes_after_bearer, kv_key_end_after_optional_quote,
-    looks_like_json_string_close, scan_after_redacted_token, scan_post_stars_delimited_quotes,
-    scan_quoted_auth_credential_detail, scan_unquoted_auth_first_token_end,
-    scan_unquoted_bearer_token_end, scan_unquoted_kv_end, skip_json_hws_forward,
-    skip_json_ws_and_escaped_newlines, step_quoted_value_backslash,
-};
+use crate::vault::Redactor;
 
 /// W3C Verifiable Credentials v2.0 base JSON-LD context (`REC-001`).
 pub const VC_V2_CONTEXT: &str = "https://www.w3.org/ns/credentials/v2";
@@ -340,445 +329,6 @@ pub fn default_receipt_context() -> JsonValue {
     ])
 }
 
-fn find_embedded_jwt(s: &str, start_from: usize) -> Option<(usize, usize)> {
-    find_embedded_jwt_span(s, start_from)
-}
-
-fn scrub_embedded_jwts(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut pos = 0;
-    while let Some((start, end)) = find_embedded_jwt(input, pos) {
-        out.push_str(&input[pos..start]);
-        out.push_str("***");
-        pos = end;
-    }
-    out.push_str(&input[pos..]);
-    out
-}
-
-const PEM_BEGIN_LOWER: &str = "-----begin ";
-const PEM_END_LOWER: &str = "-----end ";
-
-fn has_pem_begin_marker(s: &str) -> bool {
-    s.to_ascii_lowercase().contains(PEM_BEGIN_LOWER)
-}
-
-fn is_pem_label(label: &str) -> bool {
-    !label.is_empty()
-        && label
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-' | b'_'))
-}
-
-fn scrub_generic_pem_blocks(input: &str) -> String {
-    const DASHES: &str = "-----";
-
-    let lower = input.to_ascii_lowercase();
-    if !lower.contains(PEM_BEGIN_LOWER) {
-        return input.to_owned();
-    }
-
-    let mut out = String::with_capacity(input.len());
-    let mut pos = 0;
-    while let Some(rel_start) = lower[pos..].find(PEM_BEGIN_LOWER) {
-        let start = pos + rel_start;
-        let label_start = start + PEM_BEGIN_LOWER.len();
-        let Some(rel_close) = input[label_start..].find(DASHES) else {
-            out.push_str(&input[pos..start]);
-            out.push_str("***");
-            pos = input.len();
-            break;
-        };
-        let label = &input[label_start..label_start + rel_close];
-        if !is_pem_label(label) {
-            out.push_str(&input[pos..label_start]);
-            pos = label_start;
-            continue;
-        }
-        let after_begin = label_start + rel_close + DASHES.len();
-        let block_end = if let Some(end_rel) = lower[after_begin..].find(PEM_END_LOWER) {
-            let end_label_start = after_begin + end_rel + PEM_END_LOWER.len();
-            if let Some(end_close_rel) = input[end_label_start..].find(DASHES) {
-                let end_label = &input[end_label_start..end_label_start + end_close_rel];
-                if is_pem_label(end_label) {
-                    end_label_start + end_close_rel + DASHES.len()
-                } else {
-                    input.len()
-                }
-            } else {
-                input.len()
-            }
-        } else {
-            input.len()
-        };
-        out.push_str(&input[pos..start]);
-        out.push_str("***");
-        pos = block_end;
-    }
-    out.push_str(&input[pos..]);
-    out
-}
-
-fn authority_end_offset(after_scheme: &str) -> usize {
-    after_scheme
-        .char_indices()
-        .find(|&(_, ch)| matches!(ch, '/' | '?' | '#' | '"' | '\'') || ch.is_whitespace())
-        .map_or(after_scheme.len(), |(idx, _)| idx)
-}
-
-fn has_raw_url_userinfo(s: &str) -> bool {
-    let mut pos = 0;
-    while let Some(rel) = s[pos..].find("://") {
-        let after_start = pos + rel + 3;
-        let after = &s[after_start..];
-        let auth_end = authority_end_offset(after);
-        let authority = &after[..auth_end];
-        if let Some(at_pos) = authority.rfind('@') {
-            let userinfo = &authority[..at_pos];
-            if !userinfo.is_empty() && userinfo != "***" && userinfo != "***:***" {
-                return true;
-            }
-        }
-        pos = after_start;
-    }
-    false
-}
-
-fn scrub_supplemental_url_userinfo(input: &str) -> String {
-    if !input.contains("://") {
-        return input.to_owned();
-    }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(scheme_pos) = rest.find("://") {
-        let prefix_end = scheme_pos + 3;
-        out.push_str(&rest[..prefix_end]);
-        let after_scheme = &rest[prefix_end..];
-        let auth_end = authority_end_offset(after_scheme);
-        let authority = &after_scheme[..auth_end];
-        if let Some(at_pos) = authority.rfind('@') {
-            let userinfo = &authority[..at_pos];
-            if !userinfo.is_empty() && userinfo != "***" && userinfo != "***:***" {
-                out.push_str("***");
-                out.push_str(&authority[at_pos..]);
-            } else {
-                out.push_str(authority);
-            }
-        } else {
-            out.push_str(authority);
-        }
-        rest = &after_scheme[auth_end..];
-    }
-    out.push_str(rest);
-    out
-}
-
-fn is_bearer_boundary(bytes: &[u8], i: usize) -> bool {
-    i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
-}
-
-pub(super) fn has_unredacted_bearer_token(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    let lower = s.to_ascii_lowercase();
-    let lower_bytes = lower.as_bytes();
-    let mut i = 0;
-    while i + 6 < lower_bytes.len() {
-        if lower_bytes[i..].starts_with(b"bearer")
-            && is_bearer_boundary(bytes, i)
-            && let Some(mut j) = bearer_sep_end(s, bytes, i + 6).or_else(|| {
-                match classify_bearer_eq_sep(bytes, i + 6) {
-                    BearerEqSep::NotEq => None,
-                    BearerEqSep::TripleEqEnd(_) | BearerEqSep::AssignValStart(_) => Some(i + 6),
-                }
-            })
-        {
-            match classify_bearer_eq_sep(bytes, j) {
-                BearerEqSep::NotEq => {}
-                BearerEqSep::TripleEqEnd(end) => {
-                    i = end;
-                    continue;
-                }
-                BearerEqSep::AssignValStart(val_start) => {
-                    j = val_start;
-                }
-            }
-            if j < bytes.len() {
-                if matches!(bytes[j], b'"' | b'\'') {
-                    if looks_like_json_string_close(bytes, j) {
-                        i = j + 1;
-                        continue;
-                    }
-                    let quote = bytes[j];
-                    let tok_start = j + 1;
-                    let mut k = tok_start;
-                    while k < bytes.len()
-                        && bytes[k] != quote
-                        && !matches!(bytes[k], b'\r' | b'\n' | b'\0')
-                    {
-                        if quote == b'\''
-                            && bytes[k] == b'"'
-                            && looks_like_json_string_close(bytes, k)
-                        {
-                            break;
-                        }
-                        if bytes[k] == b'\\' {
-                            match step_quoted_value_backslash(bytes, k, quote) {
-                                QuotedEscapeStep::Advance(next) => {
-                                    k = next;
-                                }
-                                QuotedEscapeStep::Break(stop) => {
-                                    k = stop;
-                                    break;
-                                }
-                            }
-                        } else {
-                            k += 1;
-                        }
-                    }
-                    if k < bytes.len() && bytes[k] == quote {
-                        if scan_post_stars_delimited_quotes(bytes, k + 1) > k + 1
-                            || consume_trailing_special_cred_and_param_tokens(
-                                bytes,
-                                lower_bytes,
-                                k + 1,
-                                false,
-                            ) > k + 1
-                            || (!s[tok_start..k].trim().is_empty()
-                                && &bytes[tok_start..k] != b"***")
-                        {
-                            return true;
-                        }
-                        i = k + 1;
-                        continue;
-                    }
-                    if k > tok_start
-                        && !s[tok_start..k].trim().is_empty()
-                        && &bytes[tok_start..k] != b"***"
-                    {
-                        return true;
-                    }
-                } else if bytes[j] == b'\\'
-                    && scan_quoted_auth_credential_detail(bytes, j).is_some()
-                {
-                    return true;
-                } else if bytes[j..].starts_with(b"***") {
-                    let after_redacted = j + 3;
-                    if scan_after_redacted_token(bytes, after_redacted).is_some()
-                        || scan_unquoted_bearer_token_end(s, bytes, after_redacted) > after_redacted
-                        || consume_trailing_special_cred_and_param_tokens(
-                            bytes,
-                            lower_bytes,
-                            after_redacted,
-                            false,
-                        ) > after_redacted
-                    {
-                        return true;
-                    }
-                } else if is_json_escaped_string_close(bytes, j) {
-                    i = j + 1;
-                    continue;
-                } else if is_trailing_even_backslashes_after_bearer(s, bytes, j) {
-                    let mut after = j;
-                    while after < bytes.len() && bytes[after] == b'\\' {
-                        after += 1;
-                    }
-                    i = after;
-                    continue;
-                } else {
-                    let next_ws = skip_json_ws_and_escaped_newlines(bytes, j);
-                    if next_ws > j {
-                        i = next_ws;
-                        continue;
-                    }
-                    if !matches!(bytes[j], b',' | b';' | b'&' | b')' | b']' | b'}') {
-                        return true;
-                    }
-                }
-            }
-            i = j;
-            continue;
-        }
-        if let Some(ch) = s[i..].chars().next() {
-            i += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    false
-}
-
-fn scrub_supplemental_bearer_tokens(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let lower = input.to_ascii_lowercase();
-    let lower_bytes = lower.as_bytes();
-    let mut out = String::with_capacity(input.len());
-    let mut i = 0;
-
-    while i < bytes.len() {
-        if i + 6 < lower_bytes.len()
-            && lower_bytes[i..].starts_with(b"bearer")
-            && is_bearer_boundary(bytes, i)
-            && let Some(mut j) = bearer_sep_end(input, bytes, i + 6).or_else(|| {
-                match classify_bearer_eq_sep(bytes, i + 6) {
-                    BearerEqSep::NotEq => None,
-                    BearerEqSep::TripleEqEnd(_) | BearerEqSep::AssignValStart(_) => Some(i + 6),
-                }
-            })
-        {
-            match classify_bearer_eq_sep(bytes, j) {
-                BearerEqSep::NotEq => {}
-                BearerEqSep::TripleEqEnd(end) => {
-                    out.push_str(&input[i..end]);
-                    i = end;
-                    continue;
-                }
-                BearerEqSep::AssignValStart(val_start) => {
-                    j = val_start;
-                }
-            }
-            if j < bytes.len() {
-                if matches!(bytes[j], b'"' | b'\'') {
-                    if !looks_like_json_string_close(bytes, j) {
-                        let quote = bytes[j];
-                        let tok_start = j + 1;
-                        let mut k = tok_start;
-                        while k < bytes.len()
-                            && bytes[k] != quote
-                            && !matches!(bytes[k], b'\r' | b'\n' | b'\0')
-                        {
-                            if quote == b'\''
-                                && bytes[k] == b'"'
-                                && looks_like_json_string_close(bytes, k)
-                            {
-                                break;
-                            }
-                            if bytes[k] == b'\\' {
-                                match step_quoted_value_backslash(bytes, k, quote) {
-                                    QuotedEscapeStep::Advance(next) => {
-                                        k = next;
-                                    }
-                                    QuotedEscapeStep::Break(stop) => {
-                                        k = stop;
-                                        break;
-                                    }
-                                }
-                            } else {
-                                k += 1;
-                            }
-                        }
-                        if k < bytes.len() && bytes[k] == quote {
-                            let mut after_chain = scan_post_stars_delimited_quotes(bytes, k + 1);
-                            after_chain = consume_trailing_special_cred_and_param_tokens(
-                                bytes,
-                                lower_bytes,
-                                after_chain,
-                                false,
-                            );
-                            if after_chain > k + 1 {
-                                out.push_str(&input[i..j]);
-                                out.push_str("***");
-                                i = after_chain;
-                                continue;
-                            }
-                            if k > tok_start && !input[tok_start..k].trim().is_empty() {
-                                out.push_str(&input[i..tok_start]);
-                                out.push_str("***");
-                                out.push(quote as char);
-                                i = k + 1;
-                                continue;
-                            }
-                            out.push_str(&input[i..=k]);
-                            i = k + 1;
-                            continue;
-                        }
-                        if k > tok_start && !input[tok_start..k].trim().is_empty() {
-                            out.push_str(&input[i..j]);
-                            out.push_str("***");
-                            i = k;
-                            continue;
-                        }
-                    }
-                } else if let Some(scan) = scan_quoted_auth_credential_detail(bytes, j)
-                    && bytes[j] == b'\\'
-                {
-                    let mut after_chain = scan_post_stars_delimited_quotes(bytes, scan.end);
-                    after_chain = consume_trailing_special_cred_and_param_tokens(
-                        bytes,
-                        lower_bytes,
-                        after_chain,
-                        false,
-                    );
-                    out.push_str(&input[i..j]);
-                    out.push_str("***");
-                    i = after_chain;
-                    continue;
-                } else if bytes[j..].starts_with(b"***") {
-                    let after_redacted = j + 3;
-                    if let Some(end) = scan_after_redacted_token(bytes, after_redacted) {
-                        let end = consume_trailing_special_cred_and_param_tokens(
-                            bytes,
-                            lower_bytes,
-                            end,
-                            false,
-                        );
-                        out.push_str(&input[i..j]);
-                        out.push_str("***");
-                        i = end;
-                        continue;
-                    }
-                    let k = scan_unquoted_bearer_token_end(input, bytes, after_redacted);
-                    let end = if k > after_redacted {
-                        consume_trailing_special_cred_and_param_tokens(bytes, lower_bytes, k, false)
-                    } else {
-                        consume_trailing_special_cred_and_param_tokens(
-                            bytes,
-                            lower_bytes,
-                            after_redacted,
-                            false,
-                        )
-                    };
-                    out.push_str(&input[i..j]);
-                    out.push_str("***");
-                    i = end;
-                    continue;
-                } else if is_json_escaped_string_close(bytes, j) {
-                    // Enclosing JSON string closing quote after `Bearer ` — leave intact.
-                } else if is_trailing_even_backslashes_after_bearer(input, bytes, j) {
-                    // Trailing even backslashes after `Bearer ` — leave intact to match `Redactor`.
-                } else {
-                    let k = scan_unquoted_bearer_token_end(input, bytes, j);
-                    if k > j {
-                        let end = consume_trailing_special_cred_and_param_tokens(
-                            bytes,
-                            lower_bytes,
-                            k,
-                            false,
-                        );
-                        out.push_str(&input[i..j]);
-                        if &bytes[j..end] == b"***" {
-                            out.push_str(&input[j..end]);
-                        } else {
-                            out.push_str("***");
-                        }
-                        i = end;
-                        continue;
-                    }
-                }
-            }
-            out.push_str(&input[i..j]);
-            i = j;
-            continue;
-        }
-        if let Some(ch) = input[i..].chars().next() {
-            out.push(ch);
-            i += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    out
-}
-
 fn is_redacted_email_or_userinfo_at(tok: &str, at_idx: usize) -> bool {
     let left = &tok[..at_idx];
     let right = &tok[at_idx + 1..];
@@ -842,18 +392,17 @@ fn scrub_emails_in_metadata(input: &str) -> String {
     out
 }
 
-fn scrub_supplemental_secrets(input: &str) -> String {
-    let pem_scrubbed = scrub_generic_pem_blocks(input);
-    let jwt_scrubbed = scrub_embedded_jwts(&pem_scrubbed);
-    scrub_supplemental_url_userinfo(&jwt_scrubbed)
+/// Single shared receipt text scrubber (`REC-005`, `SEC-041`, `ADR-034`).
+///
+/// Signing scrubs free-text metadata via this function, and verification rejects a field
+/// iff `scrub_receipt_text(field, redactor) != field` (fixed-point invariant).
+fn scrub_receipt_text(raw: &str, redactor: &Redactor) -> String {
+    let scrubbed = scrub_emails_in_metadata(&redactor.redact_text(raw));
+    redactor.redact_text(&scrubbed)
 }
 
-fn redact_and_scrub(raw: &str, redactor: &Redactor) -> String {
-    // Run Redactor::redact_text first so structured KV, auth-param, and JSON-escaped
-    // patterns are scrubbed cleanly before supplemental Bearer/PEM/JWT/userinfo passes.
-    let redacted = redactor.redact_text(raw);
-    let bearer_scrubbed = scrub_supplemental_bearer_tokens(&redacted);
-    scrub_supplemental_secrets(&bearer_scrubbed)
+fn is_receipt_text_clean(raw: &str, redactor: &Redactor) -> bool {
+    scrub_receipt_text(raw, redactor) == raw
 }
 
 fn looks_like_email(raw: &str) -> bool {
@@ -883,7 +432,7 @@ pub fn pseudonymize_actor_id(kind: ActorPrincipalKind, raw_id: &str, tenant_salt
         return format!("human:sha256:{}", hex_encode(&digest));
     }
 
-    let scrubbed = redact_and_scrub(trimmed, &Redactor::new());
+    let scrubbed = Redactor::new().redact_text(trimmed);
     match kind {
         ActorPrincipalKind::Agent => {
             let core = scrubbed.strip_prefix("agent:").unwrap_or(&scrubbed);
@@ -1019,14 +568,11 @@ impl PendingReceipt {
         let redactor = Redactor::new();
         Ok(Self {
             receipt_status: "PENDING".to_owned(),
-            receipt_id: scrub_emails_in_metadata(&redact_and_scrub(&receipt_id, &redactor)),
-            request_id: scrub_emails_in_metadata(&redact_and_scrub(&request_id, &redactor)),
+            receipt_id: scrub_receipt_text(&receipt_id, &redactor),
+            request_id: scrub_receipt_text(&request_id, &redactor),
             plan_hash,
-            pending_anchor_uri: scrub_emails_in_metadata(&redact_and_scrub(
-                &pending_anchor_uri,
-                &redactor,
-            )),
-            task_id: task_id.map(|t| scrub_emails_in_metadata(&redact_and_scrub(&t, &redactor))),
+            pending_anchor_uri: scrub_receipt_text(&pending_anchor_uri, &redactor),
+            task_id: task_id.map(|t| scrub_receipt_text(&t, &redactor)),
         })
     }
 
@@ -1034,7 +580,7 @@ impl PendingReceipt {
     #[must_use]
     pub fn to_json_value(&self) -> JsonValue {
         let redactor = Redactor::new();
-        let scrub = |raw: &str| scrub_emails_in_metadata(&redact_and_scrub(raw, &redactor));
+        let scrub = |raw: &str| scrub_receipt_text(raw, &redactor);
         let mut map = BTreeMap::new();
         map.insert(
             "receiptStatus".to_owned(),
@@ -1079,7 +625,7 @@ fn sanitize_base_str(raw: &str, redactor: &Redactor) -> GapResult<String> {
             "receipt metadata must not contain determining_policies",
         ));
     }
-    let scrubbed = redact_and_scrub(raw, redactor);
+    let scrubbed = redactor.redact_text(raw);
     if scrubbed.contains(FORBIDDEN_ORACLE_KEY) {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -1108,7 +654,13 @@ fn sanitize_required_base_str(field: &str, raw: &str, redactor: &Redactor) -> Ga
 
 fn sanitize_required_str(field: &str, raw: &str, redactor: &Redactor) -> GapResult<String> {
     let base = sanitize_required_base_str(field, raw, redactor)?;
-    let scrubbed = scrub_emails_in_metadata(&base);
+    let scrubbed = redactor.redact_text(&scrub_emails_in_metadata(&base));
+    if scrubbed.contains(FORBIDDEN_ORACLE_KEY) {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "receipt metadata must not contain determining_policies",
+        ));
+    }
     if scrubbed.trim().is_empty() {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -1161,7 +713,7 @@ fn validate_anchor_proof(
                 format!("anchorProof `{field}` must not contain determining_policies"),
             ));
         }
-        if string_has_raw_secret_pattern(raw) || redactor.redact_text(raw) != raw {
+        if !is_receipt_text_clean(raw, redactor) {
             return Err(GapError::new(
                 ErrorCode::ValidationError,
                 format!("anchorProof `{field}` must not contain PII or credential patterns"),
@@ -1663,7 +1215,9 @@ pub fn sign_execution_receipt(
             "receipt violates SEC-023 by containing determining_policies",
         ));
     }
-    if contains_raw_secret_pattern(&unsecured_doc) || contains_raw_secret_pattern(&proof_options) {
+    if contains_unredacted_receipt_content(&unsecured_doc, active_redactor)
+        || contains_unredacted_receipt_content(&proof_options, active_redactor)
+    {
         return Err(GapError::new(
             ErrorCode::ValidationError,
             "receipt violates REC-005/SEC-041 by containing raw credential or PII pattern",
@@ -1710,348 +1264,19 @@ fn contains_forbidden_security_oracle(val: &JsonValue) -> bool {
     }
 }
 
-pub(super) fn has_unredacted_kv_assignment(s: &str) -> bool {
-    let lower = s.to_ascii_lowercase();
-    let bytes = s.as_bytes();
-    let lower_bytes = lower.as_bytes();
-    let mut i = 0;
-
-    while i < bytes.len() {
-        let mut found_key: Option<(&str, usize)> = None;
-        for &key in SENSITIVE_KEY_NAMES {
-            let kb = key.as_bytes();
-            if lower_bytes[i..].starts_with(kb)
-                && (i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_'))
-            {
-                let after = i + kb.len();
-                let sep_start =
-                    skip_json_hws_forward(bytes, kv_key_end_after_optional_quote(bytes, after));
-                if bytes.get(sep_start) == Some(&b':') {
-                    found_key = Some((key, sep_start));
-                    break;
-                }
-                if bytes.get(sep_start) == Some(&b'=') {
-                    let sep_idx = if bytes.get(sep_start + 1) == Some(&b'=') {
-                        if bytes.get(sep_start + 2) == Some(&b'=') {
-                            continue;
-                        }
-                        sep_start + 1
-                    } else {
-                        sep_start
-                    };
-                    found_key = Some((key, sep_idx));
-                    break;
-                }
-            }
-        }
-
-        if let Some((matched_key, sep_idx)) = found_key {
-            let sep_byte = bytes[sep_idx];
-            let j = skip_json_hws_forward(bytes, sep_idx + 1);
-            if j < bytes.len() {
-                if matches!(bytes[j], b'"' | b'\'') {
-                    if looks_like_json_string_close(bytes, j) {
-                        i = j + 1;
-                        continue;
-                    }
-                    let quote = bytes[j];
-                    let val_start = j + 1;
-                    let mut k = val_start;
-                    while k < bytes.len()
-                        && bytes[k] != quote
-                        && !matches!(bytes[k], b'\r' | b'\n' | b'\0')
-                    {
-                        if quote == b'\''
-                            && bytes[k] == b'"'
-                            && looks_like_json_string_close(bytes, k)
-                        {
-                            break;
-                        }
-                        if bytes[k] == b'\\' {
-                            match step_quoted_value_backslash(bytes, k, quote) {
-                                QuotedEscapeStep::Advance(next) => {
-                                    k = next;
-                                }
-                                QuotedEscapeStep::Break(stop) => {
-                                    k = stop;
-                                    break;
-                                }
-                            }
-                        } else {
-                            k += 1;
-                        }
-                    }
-                    let is_auth_header =
-                        matches!(matched_key, "authorization" | "proxy-authorization");
-                    let inner = &s[val_start..k];
-                    let closed = k < bytes.len() && bytes[k] == quote;
-                    if (!closed && !inner.is_empty())
-                        || (!inner.is_empty() && inner != "***")
-                        || (closed
-                            && (scan_post_stars_delimited_quotes(bytes, k + 1) > k + 1
-                                || (is_auth_header
-                                    && (continue_auth_header_chain_for_sep(
-                                        bytes,
-                                        lower_bytes,
-                                        k + 1,
-                                        sep_byte,
-                                    ) > k + 1
-                                        || consume_scheme_trailing_tokens(
-                                            bytes,
-                                            lower_bytes,
-                                            k + 1,
-                                            sep_byte == b'=',
-                                        ) > k + 1))
-                                || (!is_auth_header
-                                    && consume_bare_stars_credential_tokens(
-                                        bytes,
-                                        lower_bytes,
-                                        k + 1,
-                                        sep_byte,
-                                    ) > k + 1)))
-                    {
-                        return true;
-                    }
-                    i = if closed { k + 1 } else { k };
-                    continue;
-                }
-                if bytes[j] == b'\\'
-                    && let Some(scan) = scan_quoted_auth_credential_detail(bytes, j)
-                {
-                    let inner = &bytes[scan.open_quote_end..scan.close_quote_start];
-                    if sep_byte == b':'
-                        && scan.esc_depth.is_some()
-                        && scan.closed_cleanly
-                        && scan.quote == b'"'
-                        && (inner == b"***" || inner.is_empty())
-                        && is_nested_json_value_terminator(bytes, scan.end)
-                    {
-                        i = scan.end;
-                        continue;
-                    }
-                    return true;
-                }
-                if bytes[j..].starts_with(b"***") {
-                    let after_redacted = j + 3;
-                    if scan_after_redacted_token(bytes, after_redacted).is_some() {
-                        return true;
-                    }
-                    if consume_bare_stars_credential_tokens(
-                        bytes,
-                        lower_bytes,
-                        after_redacted,
-                        sep_byte,
-                    ) > after_redacted
-                    {
-                        return true;
-                    }
-                    let k = if skip_json_ws_and_escaped_newlines(bytes, after_redacted)
-                        > after_redacted
-                    {
-                        after_redacted
-                    } else {
-                        scan_unquoted_kv_end(bytes, after_redacted)
-                    };
-                    if k > after_redacted {
-                        return true;
-                    }
-                    i = after_redacted;
-                    continue;
-                }
-                let is_auth_header = matches!(matched_key, "authorization" | "proxy-authorization");
-                if is_auth_header {
-                    let auth_tok_end = scan_unquoted_auth_first_token_end(bytes, j);
-                    if auth_tok_end > j && is_auth_param_kv_token(bytes, j, auth_tok_end, "") {
-                        return true;
-                    }
-                }
-                // `Bearer ...` is validated by `has_unredacted_bearer_token` (so `"Bearer ***"` stays valid),
-                // except any chained schemes/params on `Authorization` / `Proxy-Authorization` or trailing secrets after `Bearer ...`.
-                if lower_bytes[j..].starts_with(b"bearer")
-                    && let Some(b_arg) = bearer_sep_end(s, bytes, j + 6).or_else(|| {
-                        match classify_bearer_eq_sep(bytes, j + 6) {
-                            BearerEqSep::NotEq => None,
-                            BearerEqSep::TripleEqEnd(_) | BearerEqSep::AssignValStart(_) => {
-                                Some(j + 6)
-                            }
-                        }
-                    })
-                {
-                    let arg_pos = match classify_bearer_eq_sep(bytes, b_arg) {
-                        BearerEqSep::NotEq => Some(b_arg),
-                        BearerEqSep::TripleEqEnd(_) => return true,
-                        BearerEqSep::AssignValStart(v) => Some(v),
-                    };
-                    if let Some(b_arg) = arg_pos
-                        && b_arg < bytes.len()
-                    {
-                        if bytes[b_arg..].starts_with(b"***") {
-                            let after_stars = b_arg + 3;
-                            if scan_after_redacted_token(bytes, after_stars).is_some()
-                                || consume_scheme_trailing_tokens(
-                                    bytes,
-                                    lower_bytes,
-                                    after_stars,
-                                    !is_auth_header || sep_byte == b'=',
-                                ) > after_stars
-                                || (is_auth_header
-                                    && continue_auth_header_chain_for_sep(
-                                        bytes,
-                                        lower_bytes,
-                                        after_stars,
-                                        sep_byte,
-                                    ) > after_stars)
-                            {
-                                return true;
-                            }
-                        } else if matches!(bytes[b_arg], b'"' | b'\'')
-                            && !looks_like_json_string_close(bytes, b_arg)
-                        {
-                            if !is_auth_header {
-                                return true;
-                            }
-                            let quote = bytes[b_arg];
-                            let mut k = b_arg + 1;
-                            while k < bytes.len()
-                                && bytes[k] != quote
-                                && !matches!(bytes[k], b'\r' | b'\n' | b'\0')
-                            {
-                                if quote == b'\''
-                                    && bytes[k] == b'"'
-                                    && looks_like_json_string_close(bytes, k)
-                                {
-                                    break;
-                                }
-                                if bytes[k] == b'\\' {
-                                    match step_quoted_value_backslash(bytes, k, quote) {
-                                        QuotedEscapeStep::Advance(next) => k = next,
-                                        QuotedEscapeStep::Break(stop) => {
-                                            k = stop;
-                                            break;
-                                        }
-                                    }
-                                } else {
-                                    k += 1;
-                                }
-                            }
-                            if k < bytes.len() && bytes[k] == quote {
-                                let after_q = scan_post_stars_delimited_quotes(bytes, k + 1);
-                                if after_q > k + 1
-                                    || consume_scheme_trailing_tokens(
-                                        bytes,
-                                        lower_bytes,
-                                        after_q,
-                                        sep_byte == b'=',
-                                    ) > after_q
-                                    || continue_auth_header_chain_for_sep(
-                                        bytes,
-                                        lower_bytes,
-                                        after_q,
-                                        sep_byte,
-                                    ) > after_q
-                                {
-                                    return true;
-                                }
-                            }
-                        } else if bytes[b_arg] == b'\\'
-                            && let Some(scan) = scan_quoted_auth_credential_detail(bytes, b_arg)
-                        {
-                            if !is_auth_header {
-                                return true;
-                            }
-                            let after_q = scan_post_stars_delimited_quotes(bytes, scan.end);
-                            if after_q > scan.end
-                                || consume_scheme_trailing_tokens(
-                                    bytes,
-                                    lower_bytes,
-                                    after_q,
-                                    sep_byte == b'=',
-                                ) > after_q
-                                || continue_auth_header_chain_for_sep(
-                                    bytes,
-                                    lower_bytes,
-                                    after_q,
-                                    sep_byte,
-                                ) > after_q
-                            {
-                                return true;
-                            }
-                        } else {
-                            let tok_end = scan_unquoted_bearer_token_end(s, bytes, b_arg);
-                            if tok_end > b_arg {
-                                if !is_auth_header {
-                                    return true;
-                                }
-                                if is_auth_param_kv_token(bytes, b_arg, tok_end, "bearer")
-                                    || consume_scheme_trailing_tokens(
-                                        bytes,
-                                        lower_bytes,
-                                        tok_end,
-                                        sep_byte == b'=',
-                                    ) > tok_end
-                                    || continue_auth_header_chain_for_sep(
-                                        bytes,
-                                        lower_bytes,
-                                        tok_end,
-                                        sep_byte,
-                                    ) > tok_end
-                                {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                    i = j + 6;
-                    continue;
-                }
-                let val_start = j;
-                let j = scan_unquoted_kv_end(bytes, val_start);
-                if j > val_start {
-                    let is_auth_header =
-                        matches!(matched_key, "authorization" | "proxy-authorization");
-                    let first_tok_lower = &lower[val_start..j];
-                    if is_auth_header
-                        && sep_byte == b':'
-                        && AUTH_PROSE_STATUS_WORDS.contains(&first_tok_lower)
-                    {
-                        i = j;
-                        continue;
-                    }
-                    if &bytes[val_start..j] != b"***" {
-                        return true;
-                    }
-                }
-                i = j;
-                continue;
-            }
-        }
-
-        if let Some(ch) = s[i..].chars().next() {
-            i += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    false
-}
-
-fn string_has_raw_secret_pattern(s: &str) -> bool {
-    has_unredacted_bearer_token(s)
-        || has_pem_begin_marker(s)
-        || find_embedded_jwt(s, 0).is_some()
-        || has_raw_url_userinfo(s)
-        || contains_email_pattern(s)
-        || has_unredacted_kv_assignment(s)
-        || crate::vault::contains_builtin_secret_pattern(s)
-}
-
-fn contains_raw_secret_pattern(val: &JsonValue) -> bool {
+/// Fixed-point verification walk (`REC-005`, `ADR-034 §4`): rejects any JSON key or string
+/// value that is not a fixed point of [`scrub_receipt_text`].
+fn contains_unredacted_receipt_content(val: &JsonValue, redactor: &Redactor) -> bool {
     match val {
-        JsonValue::String(s) => string_has_raw_secret_pattern(s),
-        JsonValue::Array(items) => items.iter().any(contains_raw_secret_pattern),
-        JsonValue::Object(map) => map
+        JsonValue::String(s) => !is_receipt_text_clean(s, redactor),
+        JsonValue::Array(items) => items
             .iter()
-            .any(|(k, v)| string_has_raw_secret_pattern(k) || contains_raw_secret_pattern(v)),
+            .any(|item| contains_unredacted_receipt_content(item, redactor)),
+        JsonValue::Object(map) => map.iter().any(|(k, v)| {
+            !is_receipt_text_clean(k, redactor)
+                || (!matches!(k.as_str(), "proofValue" | "anchorSignatureB64")
+                    && contains_unredacted_receipt_content(v, redactor))
+        }),
         _ => false,
     }
 }
@@ -2151,10 +1376,11 @@ pub fn verify_execution_receipt_json(
             "receipt violates SEC-023 by containing `determining_policies`",
         ));
     }
-    if contains_raw_secret_pattern(&root_val) {
+    let default_redactor = Redactor::new();
+    if contains_unredacted_receipt_content(&root_val, &default_redactor) {
         return Err(verify_err(
             ReceiptVerifyErrorKind::VerificationFailed,
-            "receipt violates REC-005/SEC-041 by containing raw credential pattern",
+            "receipt violates REC-005/SEC-041 by containing raw credential or PII pattern",
         ));
     }
 
