@@ -11,9 +11,11 @@ bench = false                       # otherwise `cargo bench -- --quick` reaches
 
 [dependencies]
 gap-core.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
 
 [dev-dependencies]
 criterion = { workspace = true, features = ["cargo_bench_support"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
 
 [[bench]]
 name = "receipts_bench"

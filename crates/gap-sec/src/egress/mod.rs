@@ -12,7 +12,11 @@ pub use guard::{
     EgressGrpcAdapter, EgressGuard, EgressHttpAdapter, EgressPolicy, HopOutcome, PinnedEndpoint,
     SequenceResolver, StdDnsResolver,
 };
-pub use ip::{BlockedIpReason, CidrBlock, classify_blocked_ip};
+pub use ip::{
+    BLOCKED_IPV4_RANGES, BLOCKED_IPV6_RANGES, BlockedIpReason, BlockedRange, CidrBlock,
+    EMBEDDED_IPV4_ENCODINGS, EmbeddedIpv4Encoding, IPV6_PROTOCOL_GLOBAL_EXCEPTIONS,
+    classify_blocked_ip,
+};
 pub use url_parse::{
     ParsedTargetUrl, Scheme, UrlParseError, is_blocked_internal_hostname, parse_target_url,
     resolve_redirect_url,

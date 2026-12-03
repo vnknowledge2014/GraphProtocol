@@ -1,4 +1,4 @@
-//! IPv4/IPv6 CIDR matching and SSRF range classification (`SEC-075`, `SEC-076`).
+//! IPv4/IPv6 CIDR matching and declarative IANA + embedded-IPv4 SSRF tables (`SEC-075`, `SEC-076`, `ADR-033`).
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -25,7 +25,7 @@ pub enum BlockedIpReason {
     Multicast,
     /// Benchmarking, documentation, IETF protocol assignments, reserved, or broadcast ranges.
     ReservedOrDocumentation,
-    /// IPv6 transition/tunnel address embedding a blocked IPv4 target (IPv4-mapped, NAT64, 6to4, Teredo, compatible).
+    /// IPv6 transition/tunnel address embedding a blocked IPv4 target (IPv4-mapped, SIIT, NAT64, 6to4, Teredo, ISATAP, compatible).
     EmbeddedTunnelAddress,
 }
 
@@ -47,7 +47,7 @@ impl fmt::Display for BlockedIpReason {
     }
 }
 
-/// Parsed IPv4 or IPv6 CIDR network prefix used in branch `egress.allow[]` rules (`SEC-075`).
+/// Parsed IPv4 or IPv6 CIDR network prefix used in block-lists and branch `egress.allow[]` rules (`SEC-075`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CidrBlock {
     /// IPv4 network prefix (`network` already masked).
@@ -136,22 +136,37 @@ impl CidrBlock {
     #[must_use]
     pub const fn contains(&self, ip: IpAddr) -> bool {
         match (*self, ip) {
-            (Self::V4 { network, prefix }, IpAddr::V4(v4)) => {
-                let bits = u32::from_be_bytes(v4.octets());
-                (bits & v4_mask(prefix)) == network
-            }
-            (Self::V6 { network, prefix }, IpAddr::V6(v6)) => {
-                let bits = u128::from_be_bytes(v6.octets());
-                (bits & v6_mask(prefix)) == network
-            }
-            (Self::V4 { network, prefix }, IpAddr::V6(v6)) => match extract_ipv4_mapped(v6) {
-                Some(v4) => {
-                    let bits = u32::from_be_bytes(v4.octets());
-                    (bits & v4_mask(prefix)) == network
-                }
+            (Self::V4 { .. }, IpAddr::V4(v4)) => self.contains_v4(v4),
+            (Self::V6 { .. }, IpAddr::V6(v6)) => self.contains_v6(v6),
+            (Self::V4 { .. }, IpAddr::V6(v6)) => match extract_ipv4_mapped(v6) {
+                Some(v4) => self.contains_v4(v4),
                 None => false,
             },
             (Self::V6 { .. }, IpAddr::V4(_)) => false,
+        }
+    }
+
+    /// Returns `true` when IPv4 address `v4` falls inside this IPv4 CIDR prefix.
+    #[must_use]
+    pub const fn contains_v4(&self, v4: Ipv4Addr) -> bool {
+        match *self {
+            Self::V4 { network, prefix } => {
+                let bits = u32::from_be_bytes(v4.octets());
+                (bits & v4_mask(prefix)) == network
+            }
+            Self::V6 { .. } => false,
+        }
+    }
+
+    /// Returns `true` when IPv6 address `v6` falls inside this IPv6 CIDR prefix.
+    #[must_use]
+    pub const fn contains_v6(&self, v6: Ipv6Addr) -> bool {
+        match *self {
+            Self::V6 { network, prefix } => {
+                let bits = u128::from_be_bytes(v6.octets());
+                (bits & v6_mask(prefix)) == network
+            }
+            Self::V4 { .. } => false,
         }
     }
 }
@@ -171,6 +186,405 @@ impl fmt::Display for CidrBlock {
     }
 }
 
+/// Declarative entry in the IANA special-purpose and cloud-metadata IP block-lists (`SEC-075`, `ADR-033`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlockedRange {
+    /// Canonical masked CIDR block.
+    pub cidr: CidrBlock,
+    /// Classification reason returned when a candidate address matches [`Self::cidr`].
+    pub reason: BlockedIpReason,
+    /// Human-readable IANA / RFC provenance label for security auditing.
+    pub label: &'static str,
+}
+
+/// Declarative IPv6 transition/tunnel form that embeds one or more IPv4 addresses (`SEC-075`, `ADR-033`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EmbeddedIpv4Encoding {
+    /// IPv4-mapped IPv6 (`::ffff:0:0/96`, RFC 4291).
+    Ipv4Mapped,
+    /// IPv4-translated SIIT (`::ffff:0:0:0/96`, RFC 2765).
+    SiitTranslated,
+    /// Deprecated IPv4-compatible (`::/96`, excluding `::` and `::1`, RFC 4291).
+    Ipv4Compatible,
+    /// NAT64 well-known prefix (`64:ff9b::/96`, RFC 6052).
+    Nat64WellKnown,
+    /// NAT64 local-use prefix (`64:ff9b:1::/48`, RFC 8215 / RFC 6052 `/96`, `/48`, and `/64` positions).
+    Nat64LocalUse,
+    /// 6to4 (`2002::/16`, IPv4 in bits `16..48`, RFC 3056).
+    SixToFour,
+    /// Teredo (`2001:0000::/32`, server IPv4 in bits `32..64`, XOR-inverted client IPv4 in bits `96..128`, RFC 4380).
+    Teredo,
+    /// ISATAP interface ID (`*::0000:5efe:w.x.y.z` and u/g variants `0x0000`/`0x0100`/`0x0200`/`0x0300`, RFC 5214).
+    Isatap,
+}
+
+impl EmbeddedIpv4Encoding {
+    /// Short human-readable label for this embedded-IPv4 form.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ipv4Mapped => "IPv4-mapped (::ffff:0:0/96, RFC 4291)",
+            Self::SiitTranslated => "SIIT IPv4-translated (::ffff:0:0:0/96, RFC 2765)",
+            Self::Ipv4Compatible => "IPv4-compatible (::/96 excl. :: and ::1, RFC 4291)",
+            Self::Nat64WellKnown => "NAT64 well-known (64:ff9b::/96, RFC 6052)",
+            Self::Nat64LocalUse => "NAT64 local-use (64:ff9b:1::/48, RFC 8215 / RFC 6052)",
+            Self::SixToFour => "6to4 (2002::/16, RFC 3056)",
+            Self::Teredo => "Teredo (2001:0000::/32, RFC 4380)",
+            Self::Isatap => "ISATAP (*::0[0-3]00:5efe:a.b.c.d, RFC 5214)",
+        }
+    }
+
+    /// Extracts up to three candidate embedded IPv4 addresses carried by `v6` under this encoding.
+    #[must_use]
+    pub const fn extract(self, v6: Ipv6Addr) -> [Option<Ipv4Addr>; 3] {
+        let s = v6.segments();
+        match self {
+            Self::Ipv4Mapped => [extract_ipv4_mapped(v6), None, None],
+            Self::SiitTranslated => {
+                if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0xffff && s[5] == 0 {
+                    let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+                    [Some(v4_from_bits(low32)), None, None]
+                } else {
+                    [None, None, None]
+                }
+            }
+            Self::Ipv4Compatible => {
+                if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
+                    let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+                    if low32 > 1 {
+                        return [Some(v4_from_bits(low32)), None, None];
+                    }
+                }
+                [None, None, None]
+            }
+            Self::Nat64WellKnown => {
+                if s[0] == 0x0064
+                    && s[1] == 0xff9b
+                    && s[2] == 0
+                    && s[3] == 0
+                    && s[4] == 0
+                    && s[5] == 0
+                {
+                    let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+                    [Some(v4_from_bits(low32)), None, None]
+                } else {
+                    [None, None, None]
+                }
+            }
+            Self::Nat64LocalUse => {
+                if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001 {
+                    let low = if s[6] != 0 || s[7] != 0 || (s[3] == 0 && s[4] == 0 && s[5] == 0) {
+                        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+                        Some(v4_from_bits(low32))
+                    } else {
+                        None
+                    };
+                    // RFC 6052 §2.2 PL=48: bits 48..64 (s[3]), u=0 at bits 64..72 (s[4] >> 8),
+                    // bits 72..88 (low byte of s[4], high byte of s[5]).
+                    let pl48 = if s[3] != 0 && (s[4] >> 8) == 0 {
+                        let b = [
+                            (s[3] >> 8) as u8,
+                            (s[3] & 0xff) as u8,
+                            (s[4] & 0xff) as u8,
+                            (s[5] >> 8) as u8,
+                        ];
+                        Some(Ipv4Addr::new(b[0], b[1], b[2], b[3]))
+                    } else {
+                        None
+                    };
+                    // RFC 6052 §2.2 PL=64: u=0 at bits 64..72 (s[4] >> 8), IPv4 in bits 72..104.
+                    let pl64 = if s[3] == 0 && (s[4] >> 8) == 0 && (s[4] != 0 || s[5] != 0) {
+                        let b = [
+                            (s[4] & 0xff) as u8,
+                            (s[5] >> 8) as u8,
+                            (s[5] & 0xff) as u8,
+                            (s[6] >> 8) as u8,
+                        ];
+                        Some(Ipv4Addr::new(b[0], b[1], b[2], b[3]))
+                    } else {
+                        None
+                    };
+                    [low, pl48, pl64]
+                } else {
+                    [None, None, None]
+                }
+            }
+            Self::SixToFour => {
+                if s[0] == 0x2002 {
+                    let bits = ((s[1] as u32) << 16) | (s[2] as u32);
+                    [Some(v4_from_bits(bits)), None, None]
+                } else {
+                    [None, None, None]
+                }
+            }
+            Self::Teredo => {
+                if s[0] == 0x2001 && s[1] == 0x0000 {
+                    let server_bits = ((s[2] as u32) << 16) | (s[3] as u32);
+                    let obfuscated_client = ((s[6] as u32) << 16) | (s[7] as u32);
+                    [
+                        Some(v4_from_bits(!obfuscated_client)),
+                        Some(v4_from_bits(server_bits)),
+                        None,
+                    ]
+                } else {
+                    [None, None, None]
+                }
+            }
+            Self::Isatap => {
+                // RFC 5214 §6.1: bits 64..80 permit u/g bit variants `0x0000`, `0x0100`, `0x0200`,
+                // and `0x0300`, followed by `0x5efe` in segment 5 and the embedded IPv4 in `s[6..=7]`.
+                if (s[4] & 0xfcff) == 0 && s[5] == 0x5efe {
+                    let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
+                    [Some(v4_from_bits(low32)), None, None]
+                } else {
+                    [None, None, None]
+                }
+            }
+        }
+    }
+}
+
+/// Complete declarative table of blocked IPv4 cloud-metadata endpoints and IANA IPv4 Special-Purpose
+/// non-globally-reachable ranges (RFC 6890 and subsequent updates, `SEC-075`, `ADR-033`).
+///
+/// Entries are evaluated in order; exact cloud-metadata `/32` endpoints precede their containing
+/// link-local/CGNAT prefixes so diagnostics distinguish [`BlockedIpReason::CloudMetadata`].
+pub const BLOCKED_IPV4_RANGES: &[BlockedRange] = &[
+    // Exact cloud instance metadata endpoints (precede containing ranges for reason precision).
+    BlockedRange {
+        cidr: v4_cidr([169, 254, 169, 254], 32),
+        reason: BlockedIpReason::CloudMetadata,
+        label: "AWS/GCP/Azure/OpenStack IMDS",
+    },
+    BlockedRange {
+        cidr: v4_cidr([169, 254, 170, 2], 32),
+        reason: BlockedIpReason::CloudMetadata,
+        label: "AWS ECS Task Metadata",
+    },
+    BlockedRange {
+        cidr: v4_cidr([100, 100, 100, 200], 32),
+        reason: BlockedIpReason::CloudMetadata,
+        label: "Alibaba Cloud IMDS",
+    },
+    // IANA IPv4 Special-Purpose Address Registry (all non-globally-reachable blocks).
+    BlockedRange {
+        cidr: v4_cidr([0, 0, 0, 0], 8),
+        reason: BlockedIpReason::Unspecified,
+        label: "This network (RFC 791 / RFC 1122)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([10, 0, 0, 0], 8),
+        reason: BlockedIpReason::PrivateRfc1918,
+        label: "Private-Use (RFC 1918)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([100, 64, 0, 0], 10),
+        reason: BlockedIpReason::Cgnat,
+        label: "Shared Address Space / CGNAT (RFC 6598)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([127, 0, 0, 0], 8),
+        reason: BlockedIpReason::Loopback,
+        label: "Loopback (RFC 1122)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([169, 254, 0, 0], 16),
+        reason: BlockedIpReason::LinkLocal,
+        label: "Link-Local (RFC 3927)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([172, 16, 0, 0], 12),
+        reason: BlockedIpReason::PrivateRfc1918,
+        label: "Private-Use (RFC 1918)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([192, 0, 0, 0], 24),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "IETF Protocol Assignments (RFC 6890)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([192, 0, 2, 0], 24),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Documentation TEST-NET-1 (RFC 5737)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([192, 88, 99, 0], 24),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Deprecated 6to4 Relay Anycast (RFC 7526)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([192, 168, 0, 0], 16),
+        reason: BlockedIpReason::PrivateRfc1918,
+        label: "Private-Use (RFC 1918)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([198, 18, 0, 0], 15),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Benchmarking (RFC 2544)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([198, 51, 100, 0], 24),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Documentation TEST-NET-2 (RFC 5737)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([203, 0, 113, 0], 24),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Documentation TEST-NET-3 (RFC 5737)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([224, 0, 0, 0], 4),
+        reason: BlockedIpReason::Multicast,
+        label: "Multicast (RFC 5771)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([255, 255, 255, 255], 32),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Limited Broadcast (RFC 919 / RFC 8190)",
+    },
+    BlockedRange {
+        cidr: v4_cidr([240, 0, 0, 0], 4),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Reserved for Future Use (RFC 1112)",
+    },
+];
+
+/// Globally-reachable IANA IPv6 sub-allocations carved out of `2001::/23` (plus Teredo `2001::/32`,
+/// whose embedded IPv4 addresses are validated first via [`EMBEDDED_IPV4_ENCODINGS`]).
+pub const IPV6_PROTOCOL_GLOBAL_EXCEPTIONS: &[(CidrBlock, &str)] = &[
+    (
+        v6_cidr([0x2001, 0, 0, 0, 0, 0, 0, 0], 32),
+        "Teredo (RFC 4380; embedded client/server IPv4 validated separately)",
+    ),
+    (
+        v6_cidr([0x2001, 1, 0, 0, 0, 0, 0, 1], 128),
+        "Port Control Protocol Anycast (RFC 7723)",
+    ),
+    (
+        v6_cidr([0x2001, 1, 0, 0, 0, 0, 0, 2], 128),
+        "Traversal Using Relays around NAT Anycast (RFC 8155)",
+    ),
+    (
+        v6_cidr([0x2001, 1, 0, 0, 0, 0, 0, 3], 128),
+        "DNS-SD Anycast (RFC 9665)",
+    ),
+    (v6_cidr([0x2001, 3, 0, 0, 0, 0, 0, 0], 32), "AMT (RFC 7450)"),
+    (
+        v6_cidr([0x2001, 4, 0x0112, 0, 0, 0, 0, 0], 48),
+        "AS112-v6 (RFC 7535)",
+    ),
+    (
+        v6_cidr([0x2001, 0x0020, 0, 0, 0, 0, 0, 0], 28),
+        "ORCHIDv2 (RFC 7343)",
+    ),
+    (
+        v6_cidr([0x2001, 0x0030, 0, 0, 0, 0, 0, 0], 28),
+        "Drone Remote ID Protocol Entity Tags / DETs (RFC 9374)",
+    ),
+];
+
+/// Complete declarative table of blocked IPv6 cloud-metadata endpoints and IANA IPv6 Special-Purpose
+/// non-globally-reachable ranges (RFC 6890 through RFC 9637 / RFC 9780, `SEC-075`, `ADR-033`).
+///
+/// Evaluated after [`EMBEDDED_IPV4_ENCODINGS`] and [`IPV6_PROTOCOL_GLOBAL_EXCEPTIONS`].
+pub const BLOCKED_IPV6_RANGES: &[BlockedRange] = &[
+    // Exact cloud instance metadata endpoint (precedes `fc00::/7` ULA for reason precision).
+    BlockedRange {
+        cidr: v6_cidr([0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254], 128),
+        reason: BlockedIpReason::CloudMetadata,
+        label: "AWS EC2 IPv6 IMDS",
+    },
+    // IANA IPv6 Special-Purpose Address Registry (all non-globally-reachable blocks).
+    BlockedRange {
+        cidr: v6_cidr([0, 0, 0, 0, 0, 0, 0, 0], 128),
+        reason: BlockedIpReason::Unspecified,
+        label: "Unspecified Address (RFC 4291)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0, 0, 0, 0, 0, 0, 0, 1], 128),
+        reason: BlockedIpReason::Loopback,
+        label: "Loopback Address (RFC 4291)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x0064, 0xff9b, 1, 0, 0, 0, 0, 0], 48),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "IPv4-IPv6 Translation Local-Use (RFC 8215)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x0100, 0, 0, 0, 0, 0, 0, 0], 64),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Discard-Only Address Block (RFC 6666)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x0100, 0, 0, 1, 0, 0, 0, 0], 64),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Dummy IPv6 Prefix (RFC 9780)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x2001, 2, 0, 0, 0, 0, 0, 0], 48),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Benchmarking (RFC 5180)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x2001, 0x0010, 0, 0, 0, 0, 0, 0], 28),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Deprecated ORCHID (RFC 4843)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x2001, 0, 0, 0, 0, 0, 0, 0], 23),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "IETF Protocol Assignments (RFC 2928, excl. globally-reachable sub-allocations)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x2001, 0x0db8, 0, 0, 0, 0, 0, 0], 32),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Documentation (RFC 3849)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x3fff, 0, 0, 0, 0, 0, 0, 0], 20),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Documentation (RFC 9637)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0x5f00, 0, 0, 0, 0, 0, 0, 0], 16),
+        reason: BlockedIpReason::ReservedOrDocumentation,
+        label: "Segment Routing SRv6 SIDs (RFC 9602)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0xfc00, 0, 0, 0, 0, 0, 0, 0], 7),
+        reason: BlockedIpReason::UniqueLocalIpv6,
+        label: "Unique-Local (RFC 4193)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0xfe80, 0, 0, 0, 0, 0, 0, 0], 10),
+        reason: BlockedIpReason::LinkLocal,
+        label: "Link-Local Unicast (RFC 4291)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0xfec0, 0, 0, 0, 0, 0, 0, 0], 10),
+        reason: BlockedIpReason::UniqueLocalIpv6,
+        label: "Deprecated Site-Local (RFC 3879)",
+    },
+    BlockedRange {
+        cidr: v6_cidr([0xff00, 0, 0, 0, 0, 0, 0, 0], 8),
+        reason: BlockedIpReason::Multicast,
+        label: "Multicast (RFC 4291)",
+    },
+];
+
+/// Complete declarative table of IPv6 embedded-IPv4 transition encodings checked recursively against
+/// [`BLOCKED_IPV4_RANGES`] (`SEC-075`, `ADR-033`).
+pub const EMBEDDED_IPV4_ENCODINGS: &[EmbeddedIpv4Encoding] = &[
+    EmbeddedIpv4Encoding::Ipv4Mapped,
+    EmbeddedIpv4Encoding::SiitTranslated,
+    EmbeddedIpv4Encoding::Ipv4Compatible,
+    EmbeddedIpv4Encoding::Nat64WellKnown,
+    EmbeddedIpv4Encoding::Nat64LocalUse,
+    EmbeddedIpv4Encoding::SixToFour,
+    EmbeddedIpv4Encoding::Teredo,
+    EmbeddedIpv4Encoding::Isatap,
+];
+
 const fn v4_mask(prefix: u8) -> u32 {
     if prefix == 0 {
         0
@@ -187,24 +601,30 @@ const fn v6_mask(prefix: u8) -> u128 {
     }
 }
 
-const fn v4_in_cidr(addr: u32, net: [u8; 4], prefix: u8) -> bool {
-    let net_bits = u32::from_be_bytes(net);
+const fn v4_cidr(octets: [u8; 4], prefix: u8) -> CidrBlock {
+    let bits = u32::from_be_bytes(octets);
     let mask = v4_mask(prefix);
-    (addr & mask) == (net_bits & mask)
+    CidrBlock::V4 {
+        network: bits & mask,
+        prefix,
+    }
 }
 
-const fn v6_in_cidr(addr: u128, net: [u16; 8], prefix: u8) -> bool {
+const fn v6_cidr(segments: [u16; 8], prefix: u8) -> CidrBlock {
     let mut bytes = [0_u8; 16];
     let mut i = 0;
     while i < 8 {
-        let seg = net[i].to_be_bytes();
+        let seg = segments[i].to_be_bytes();
         bytes[i * 2] = seg[0];
         bytes[i * 2 + 1] = seg[1];
         i += 1;
     }
-    let net_bits = u128::from_be_bytes(bytes);
+    let bits = u128::from_be_bytes(bytes);
     let mask = v6_mask(prefix);
-    (addr & mask) == (net_bits & mask)
+    CidrBlock::V6 {
+        network: bits & mask,
+        prefix,
+    }
 }
 
 const fn extract_ipv4_mapped(v6: Ipv6Addr) -> Option<Ipv4Addr> {
@@ -223,64 +643,7 @@ const fn v4_from_bits(bits: u32) -> Ipv4Addr {
     Ipv4Addr::new(b[0], b[1], b[2], b[3])
 }
 
-/// Extracts embedded IPv4 addresses from IPv6 transition mechanisms (`SEC-075`):
-/// - IPv4-mapped (`::ffff:0:0/96`)
-/// - IPv4-translated (`::ffff:0:0:0/96`, RFC 2765 SIIT)
-/// - IPv4-compatible (`::/96`, excluding `::` and `::1`)
-/// - NAT64 well-known & local-use (`64:ff9b::/96`, `64:ff9b:1::/48`)
-/// - 6to4 (`2002::/16`)
-/// - Teredo (`2001:0000::/32`: both client IPv4 in `s[6]..=s[7]` and server IPv4 in `s[2]..=s[3]`)
-/// - ISATAP (`*::0:5efe:a.b.c.d` / `*::0200:5efe:a.b.c.d`)
-const fn extract_embedded_ipv4s(v6: Ipv6Addr) -> [Option<Ipv4Addr>; 2] {
-    if let Some(mapped) = extract_ipv4_mapped(v6) {
-        return [Some(mapped), None];
-    }
-    let s = v6.segments();
-    // IPv4-translated (`::ffff:0:a.b.c.d`, RFC 2765 SIIT)
-    if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0xffff && s[5] == 0 {
-        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        return [Some(v4_from_bits(low32)), None];
-    }
-    // IPv4-compatible (`::a.b.c.d`) excluding `::` (`0.0.0.0`) and `::1` (`0.0.0.1`)
-    if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
-        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        if low32 > 1 {
-            return [Some(v4_from_bits(low32)), None];
-        }
-    }
-    // NAT64 well-known prefix `64:ff9b::/96`
-    if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
-        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        return [Some(v4_from_bits(low32)), None];
-    }
-    // NAT64 local-use prefix `64:ff9b:1::/48` (IPv4 in low 32 bits)
-    if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001 {
-        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        return [Some(v4_from_bits(low32)), None];
-    }
-    // 6to4 prefix `2002::/16` -> IPv4 in segments 1..=2
-    if s[0] == 0x2002 {
-        let bits = ((s[1] as u32) << 16) | (s[2] as u32);
-        return [Some(v4_from_bits(bits)), None];
-    }
-    // Teredo `2001:0000::/32` -> server IPv4 in segments 2..=3, client IPv4 bitwise-inverted in segments 6..=7
-    if s[0] == 0x2001 && s[1] == 0x0000 {
-        let server_bits = ((s[2] as u32) << 16) | (s[3] as u32);
-        let obfuscated = ((s[6] as u32) << 16) | (s[7] as u32);
-        return [
-            Some(v4_from_bits(!obfuscated)),
-            Some(v4_from_bits(server_bits)),
-        ];
-    }
-    // ISATAP interface identifier (`*::0:5efe:a.b.c.d` / `*::0200:5efe:a.b.c.d`)
-    if (s[4] & 0xfcff) == 0 && s[5] == 0x5efe {
-        let low32 = ((s[6] as u32) << 16) | (s[7] as u32);
-        return [Some(v4_from_bits(low32)), None];
-    }
-    [None, None]
-}
-
-/// Classifies whether `ip` belongs to a blocked SSRF destination range (`SEC-075`).
+/// Classifies whether `ip` belongs to a blocked SSRF destination range (`SEC-075`, `ADR-033`).
 ///
 /// Returns `None` only for globally routable unicast addresses free of dangerous embedded IPv4
 /// tunnels or metadata endpoints.
@@ -293,95 +656,59 @@ pub const fn classify_blocked_ip(ip: IpAddr) -> Option<BlockedIpReason> {
 }
 
 const fn classify_blocked_v4(v4: Ipv4Addr) -> Option<BlockedIpReason> {
-    let bits = u32::from_be_bytes(v4.octets());
-
-    // Exact cloud instance metadata endpoints (AWS/GCP/Azure `169.254.169.254`, ECS `169.254.170.2`, Alibaba `100.100.100.200`).
-    if bits == u32::from_be_bytes([169, 254, 169, 254])
-        || bits == u32::from_be_bytes([169, 254, 170, 2])
-        || bits == u32::from_be_bytes([100, 100, 100, 200])
-    {
-        return Some(BlockedIpReason::CloudMetadata);
+    let mut idx = 0;
+    while idx < BLOCKED_IPV4_RANGES.len() {
+        if BLOCKED_IPV4_RANGES[idx].cidr.contains_v4(v4) {
+            return Some(BLOCKED_IPV4_RANGES[idx].reason);
+        }
+        idx += 1;
     }
-
-    if v4_in_cidr(bits, [0, 0, 0, 0], 8) {
-        return Some(BlockedIpReason::Unspecified);
-    }
-    if v4_in_cidr(bits, [127, 0, 0, 0], 8) {
-        return Some(BlockedIpReason::Loopback);
-    }
-    if v4_in_cidr(bits, [10, 0, 0, 0], 8)
-        || v4_in_cidr(bits, [172, 16, 0, 0], 12)
-        || v4_in_cidr(bits, [192, 168, 0, 0], 16)
-    {
-        return Some(BlockedIpReason::PrivateRfc1918);
-    }
-    if v4_in_cidr(bits, [100, 64, 0, 0], 10) {
-        return Some(BlockedIpReason::Cgnat);
-    }
-    if v4_in_cidr(bits, [169, 254, 0, 0], 16) {
-        return Some(BlockedIpReason::LinkLocal);
-    }
-    if v4_in_cidr(bits, [224, 0, 0, 0], 4) {
-        return Some(BlockedIpReason::Multicast);
-    }
-    if v4_in_cidr(bits, [192, 0, 0, 0], 24)
-        || v4_in_cidr(bits, [192, 0, 2, 0], 24)
-        || v4_in_cidr(bits, [198, 18, 0, 0], 15)
-        || v4_in_cidr(bits, [198, 51, 100, 0], 24)
-        || v4_in_cidr(bits, [203, 0, 113, 0], 24)
-        || v4_in_cidr(bits, [240, 0, 0, 0], 4)
-    {
-        return Some(BlockedIpReason::ReservedOrDocumentation);
-    }
-
     None
 }
 
 const fn classify_blocked_v6(v6: Ipv6Addr) -> Option<BlockedIpReason> {
-    let bits = u128::from_be_bytes(v6.octets());
-
-    // AWS EC2 IPv6 Instance Metadata Service `fd00:ec2::254`
-    if v6_in_cidr(bits, [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254], 128) {
-        return Some(BlockedIpReason::CloudMetadata);
-    }
-
-    if bits == 0 {
-        return Some(BlockedIpReason::Unspecified);
-    }
-    if bits == 1 {
-        return Some(BlockedIpReason::Loopback);
-    }
-    if v6_in_cidr(bits, [0xfe80, 0, 0, 0, 0, 0, 0, 0], 10) {
-        return Some(BlockedIpReason::LinkLocal);
-    }
-    if v6_in_cidr(bits, [0xfc00, 0, 0, 0, 0, 0, 0, 0], 7)
-        || v6_in_cidr(bits, [0xfec0, 0, 0, 0, 0, 0, 0, 0], 10)
-    {
-        return Some(BlockedIpReason::UniqueLocalIpv6);
-    }
-    if v6_in_cidr(bits, [0xff00, 0, 0, 0, 0, 0, 0, 0], 8) {
-        return Some(BlockedIpReason::Multicast);
-    }
-    if v6_in_cidr(bits, [0x2001, 0x0db8, 0, 0, 0, 0, 0, 0], 32) {
-        return Some(BlockedIpReason::ReservedOrDocumentation);
-    }
-
-    let embedded_list = extract_embedded_ipv4s(v6);
+    // 1. Evaluate every embedded-IPv4 encoding recursively against `BLOCKED_IPV4_RANGES` so compound
+    //    encodings (e.g. 6to4 or globally-reachable prefixes carrying an ISATAP interface ID, or
+    //    NAT64 local-use carrying cloud metadata) are caught with exact classification.
     let mut blocked_tunnel = false;
-    let mut idx = 0;
-    while idx < embedded_list.len() {
-        if let Some(embedded) = embedded_list[idx]
-            && let Some(inner_reason) = classify_blocked_v4(embedded)
-        {
-            if matches!(inner_reason, BlockedIpReason::CloudMetadata) {
-                return Some(BlockedIpReason::CloudMetadata);
+    let mut enc_idx = 0;
+    while enc_idx < EMBEDDED_IPV4_ENCODINGS.len() {
+        let candidates = EMBEDDED_IPV4_ENCODINGS[enc_idx].extract(v6);
+        let mut c_idx = 0;
+        while c_idx < candidates.len() {
+            if let Some(embedded) = candidates[c_idx]
+                && let Some(inner_reason) = classify_blocked_v4(embedded)
+            {
+                if matches!(inner_reason, BlockedIpReason::CloudMetadata) {
+                    return Some(BlockedIpReason::CloudMetadata);
+                }
+                blocked_tunnel = true;
             }
-            blocked_tunnel = true;
+            c_idx += 1;
         }
-        idx += 1;
+        enc_idx += 1;
     }
     if blocked_tunnel {
         return Some(BlockedIpReason::EmbeddedTunnelAddress);
+    }
+
+    // 2. Honor IANA globally-reachable sub-allocations inside `2001::/23` (plus public Teredo
+    //    already validated in step 1).
+    let mut exc_idx = 0;
+    while exc_idx < IPV6_PROTOCOL_GLOBAL_EXCEPTIONS.len() {
+        if IPV6_PROTOCOL_GLOBAL_EXCEPTIONS[exc_idx].0.contains_v6(v6) {
+            return None;
+        }
+        exc_idx += 1;
+    }
+
+    // 3. Check complete IANA IPv6 Special-Purpose & cloud-metadata block-list table.
+    let mut idx = 0;
+    while idx < BLOCKED_IPV6_RANGES.len() {
+        if BLOCKED_IPV6_RANGES[idx].cidr.contains_v6(v6) {
+            return Some(BLOCKED_IPV6_RANGES[idx].reason);
+        }
+        idx += 1;
     }
 
     None

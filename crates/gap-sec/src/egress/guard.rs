@@ -1,7 +1,8 @@
 //! Core DNS-pinning `EgressGuard`, redirect validator, connector adapters, and self-test (`SEC-075`, `SEC-076`, `SEC-072`).
 
 use std::fmt;
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -11,6 +12,16 @@ use gap_core::error::{ErrorCode, GapError};
 use super::ip::{BlockedIpReason, CidrBlock, classify_blocked_ip};
 use super::url_parse::{
     ParsedTargetUrl, Scheme, UrlParseError, parse_target_url, resolve_redirect_url,
+};
+
+const LOOPBACK_V4_CIDR: CidrBlock = CidrBlock::V4 {
+    network: u32::from_be_bytes([127, 0, 0, 0]),
+    prefix: 8,
+};
+
+const LOOPBACK_V6_CIDR: CidrBlock = CidrBlock::V6 {
+    network: 1,
+    prefix: 128,
 };
 
 /// Maximum HTTP redirects permitted by default (`SEC-075`).
@@ -81,6 +92,63 @@ impl Default for EgressPolicy {
 }
 
 impl EgressPolicy {
+    /// Constructs a branch [`EgressPolicy`] from `endpoint`, an `allow_insecure` local-dev HTTP
+    /// flag, and explicit branch `egress.allow[]` entries (`SEC-075`, `ADR-033`).
+    ///
+    /// When `allow_insecure` is `true`, cleartext `http://` is permitted ONLY for the normalized
+    /// host parsed from `endpoint`:
+    /// - If that host is a loopback IP literal (`127.0.0.0/8` or `::1`), loopback CIDRs
+    ///   (`127.0.0.0/8`, `::1/128`) are added to [`Self::allow_rules`].
+    /// - If that host is `"localhost"`, `"localhost"` is permitted ONLY when every resolved IP
+    ///   falls inside a permitted CIDR (loopback `127.0.0.0/8` / `::1/128`, or another explicit
+    ///   `egress.allow[]` entry).
+    /// - Arbitrary non-loopback private or metadata targets (e.g. `169.254.169.254`) are NEVER
+    ///   implicitly allow-listed by `allow_insecure`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError::InvalidPolicy`] when any entry in `egress_allow` is malformed.
+    pub fn for_branch<I, S>(
+        endpoint: &str,
+        allow_insecure: bool,
+        egress_allow: I,
+    ) -> Result<Self, EgressError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut policy = Self::default();
+        if allow_insecure && let Some(host) = extract_endpoint_host(endpoint) {
+            policy.allow_insecure_http_hosts.push(host.clone());
+            let is_loopback_literal = host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+            if is_loopback_literal || host == "localhost" {
+                policy.push_loopback_cidrs();
+            }
+        }
+        for entry in egress_allow {
+            policy.add_allow_entry(entry.as_ref())?;
+        }
+        Ok(policy)
+    }
+
+    /// Returns a local-development policy permitting cleartext `http://` ONLY to loopback
+    /// destinations (`127.0.0.1`, `::1`, and loopback-pinned `localhost`), while still blocking
+    /// cloud metadata, RFC 1918/4193 private networks, IANA special-purpose ranges, and all
+    /// embedded-IPv4 IPv6 transition addresses (`SEC-075`).
+    #[must_use]
+    pub fn loopback_dev() -> Self {
+        let mut policy = Self::default();
+        policy
+            .allow_insecure_http_hosts
+            .push("127.0.0.1".to_owned());
+        policy.allow_insecure_http_hosts.push("::1".to_owned());
+        policy
+            .allow_insecure_http_hosts
+            .push("localhost".to_owned());
+        policy.push_loopback_cidrs();
+        policy
+    }
+
     /// Returns a policy that allows `http://` only for explicitly listed local development hosts.
     #[must_use]
     pub fn with_local_dev_http_host(mut self, host: impl Into<String>) -> Self {
@@ -90,7 +158,11 @@ impl EgressPolicy {
             .trim_end_matches('.')
             .to_ascii_lowercase();
         if !normalized.is_empty() {
-            self.allow_rules.push(AllowRule::Host(normalized.clone()));
+            if normalized == "localhost" {
+                self.push_loopback_cidrs();
+            } else {
+                self.allow_rules.push(AllowRule::Host(normalized.clone()));
+            }
             self.allow_insecure_http_hosts.push(normalized);
         }
         self
@@ -106,11 +178,40 @@ impl EgressPolicy {
         Ok(())
     }
 
-    fn host_is_explicitly_allowed(&self, normalized_host: &str) -> bool {
+    fn push_loopback_cidrs(&mut self) {
+        if !self
+            .allow_rules
+            .contains(&AllowRule::Cidr(LOOPBACK_V4_CIDR))
+        {
+            self.allow_rules.push(AllowRule::Cidr(LOOPBACK_V4_CIDR));
+        }
+        if !self
+            .allow_rules
+            .contains(&AllowRule::Cidr(LOOPBACK_V6_CIDR))
+        {
+            self.allow_rules.push(AllowRule::Cidr(LOOPBACK_V6_CIDR));
+        }
+    }
+
+    fn has_explicit_host_rule(&self, normalized_host: &str) -> bool {
         self.allow_rules.iter().any(|rule| match rule {
             AllowRule::Host(h) => h == normalized_host,
             AllowRule::Cidr(_) => false,
         })
+    }
+
+    fn ip_allowed_by_cidr(&self, ip: IpAddr) -> bool {
+        self.allow_rules.iter().any(|rule| match rule {
+            AllowRule::Cidr(cidr) => cidr.contains(ip),
+            AllowRule::Host(_) => false,
+        })
+    }
+
+    fn is_loopback_only_localhost_allowed(&self, normalized_host: &str) -> bool {
+        normalized_host == "localhost"
+            && self.insecure_http_allowed_for("localhost")
+            && (self.ip_allowed_by_cidr(IpAddr::V4(Ipv4Addr::LOCALHOST))
+                || self.ip_allowed_by_cidr(IpAddr::V6(Ipv6Addr::LOCALHOST)))
     }
 
     fn ip_is_explicitly_allowed(&self, ip: IpAddr, normalized_host: &str) -> bool {
@@ -133,6 +234,50 @@ impl EgressPolicy {
         } else {
             self.max_redirects
         }
+    }
+}
+
+fn extract_endpoint_host(endpoint: &str) -> Option<String> {
+    let trimmed = endpoint.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+        return None;
+    }
+    let after_scheme = match trimmed.split_once("://") {
+        Some((_, rest)) => rest,
+        None => trimmed,
+    };
+    let auth_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..auth_end];
+    if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
+        return None;
+    }
+    let host_raw = if let Some(after_open) = authority.strip_prefix('[') {
+        let close = after_open.find(']')?;
+        let inside = &after_open[..close];
+        if inside.contains('%') {
+            return None;
+        }
+        inside
+    } else {
+        if authority.contains('[') || authority.contains(']') || authority.contains('%') {
+            return None;
+        }
+        match authority.rsplit_once(':') {
+            Some((h, _)) if !h.contains(':') => h,
+            Some(_) => return None,
+            None => authority,
+        }
+    };
+    if host_raw.ends_with("..") {
+        return None;
+    }
+    let normalized = host_raw.trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty() {
+        None
+    } else {
+        Some(normalized)
     }
 }
 
@@ -317,6 +462,54 @@ impl PinnedEndpoint {
         }
         Err(EgressError::ConnectFailed(last_err))
     }
+
+    /// Asynchronously opens a [`tokio::net::TcpStream`] strictly to the pinned socket addresses
+    /// without re-resolving DNS, bounded by a total wall-clock `timeout` (`SEC-075`, `ADR-033`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`std::io::Error`] if `pinned_addrs` is empty, every pinned address fails to
+    /// connect, or `timeout` elapses before a connection succeeds.
+    pub async fn connect_tcp_async(&self, timeout: Duration) -> io::Result<tokio::net::TcpStream> {
+        if self.pinned_addrs.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no pinned socket addresses",
+            ));
+        }
+        if timeout.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "pinned TCP connect timed out",
+            ));
+        }
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut last_err = io::Error::new(
+            io::ErrorKind::NotConnected,
+            "failed to connect to any pinned socket address",
+        );
+        for addr in &self.pinned_addrs {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "pinned TCP connect timed out",
+                ));
+            }
+            let remaining = deadline.saturating_duration_since(now);
+            match tokio::time::timeout(remaining, tokio::net::TcpStream::connect(*addr)).await {
+                Ok(Ok(stream)) => return Ok(stream),
+                Ok(Err(err)) => last_err = err,
+                Err(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("pinned TCP connect to {addr} timed out"),
+                    ));
+                }
+            }
+        }
+        Err(last_err)
+    }
 }
 
 /// Redirect step outcome returned by caller transport hooks inside [`EgressGuard::follow_redirects`].
@@ -394,6 +587,12 @@ impl EgressGuard<StdDnsResolver> {
             "https://169.254.169.254/latest/meta-data/",
             "https://[fd00:ec2::254]/latest/meta-data/",
             "https://[::ffff:169.254.169.254]/",
+            "https://[::ffff:0:127.0.0.1]/",
+            "https://[64:ff9b:1::10.0.0.1]/",
+            "https://[2001:0db9::5efe:169.254.169.254]/",
+            "https://[100::1]/",
+            "https://[2001:2::1]/",
+            "https://[3fff::1]/",
             "https://metadata.google.internal/computeMetadata/v1/",
             "https://2130706433/",
             "https://0177.0.0.1/",
@@ -451,10 +650,12 @@ impl<R: DnsResolver> EgressGuard<R> {
             });
         }
 
-        let host_allowed = self
-            .policy
-            .host_is_explicitly_allowed(&parsed.normalized_host);
-        if parsed.blocked_internal_hostname && !host_allowed {
+        let explicit_host_allowed = self.policy.has_explicit_host_rule(&parsed.normalized_host);
+        let loopback_only_localhost = !explicit_host_allowed
+            && self
+                .policy
+                .is_loopback_only_localhost_allowed(&parsed.normalized_host);
+        if parsed.blocked_internal_hostname && !explicit_host_allowed && !loopback_only_localhost {
             return Err(EgressError::BlockedHostname {
                 host: parsed.raw_host.clone(),
             });
@@ -480,6 +681,21 @@ impl<R: DnsResolver> EgressGuard<R> {
 
         for addr in &resolved {
             let ip = addr.ip();
+            if loopback_only_localhost {
+                if self.policy.ip_allowed_by_cidr(ip) {
+                    continue;
+                }
+                if let Some(reason) = classify_blocked_ip(ip) {
+                    return Err(EgressError::BlockedIp {
+                        host: parsed.normalized_host.clone(),
+                        addr: ip,
+                        reason,
+                    });
+                }
+                return Err(EgressError::BlockedHostname {
+                    host: parsed.raw_host.clone(),
+                });
+            }
             if self
                 .policy
                 .ip_is_explicitly_allowed(ip, &parsed.normalized_host)
