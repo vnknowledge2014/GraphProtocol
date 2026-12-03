@@ -217,5 +217,29 @@ state = "done"
 state = "done"
 ["WP-M8-23"]
 state = "done"
+["WP-M9-00"]
+state = "done"
+["WP-M9-01"]
+state = "done"
+["WP-M9-03"]
+state = "todo"
+["WP-M9-04"]
+state = "todo"
+["WP-M9-05"]
+state = "todo"
+["WP-M9-06"]
+state = "todo"
+["WP-M9-07"]
+state = "todo"
+["WP-M9-08"]
+state = "todo"
+["WP-M9-09"]
+state = "todo"
+["WP-M9-10"]
+state = "todo"
+["WP-M9-11"]
+state = "todo"
+["WP-M9-12"]
+state = "todo"
 ["WP-R1-01"]
 state = "done"

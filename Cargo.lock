@@ -1238,6 +1238,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "gap-ngc-ndc"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "bytes",
+ "futures-util",
+ "gap-core",
+ "gap-net",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "gap-testkit",
+ "http",
+ "proptest",
+ "prost-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "gap-ngc-olap"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "bytes",
+ "futures-util",
+ "gap-core",
+ "gap-net",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "gap-testkit",
+ "http",
+ "percent-encoding",
+ "proptest",
+ "prost-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "gap-ngc-openapi"
 version = "0.1.0"
 dependencies = [
@@ -1330,6 +1379,30 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "gap-ngc-surreal"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "bytes",
+ "futures-util",
+ "gap-core",
+ "gap-net",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "gap-testkit",
+ "http",
+ "proptest",
+ "prost-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

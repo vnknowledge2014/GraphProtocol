@@ -39,10 +39,13 @@ gap-ngc-cli = { path = "adapters/gap-ngc-cli", version = "0.1.0" }
 gap-ngc-code = { path = "adapters/gap-ngc-code", version = "0.1.0" }
 gap-ngc-graphql = { path = "adapters/gap-ngc-graphql", version = "0.1.0" }
 gap-ngc-grpc = { path = "adapters/gap-ngc-grpc", version = "0.1.0" }
+gap-ngc-ndc = { path = "adapters/gap-ngc-ndc", version = "0.1.0" }
+gap-ngc-olap = { path = "adapters/gap-ngc-olap", version = "0.1.0" }
 gap-ngc-openapi = { path = "adapters/gap-ngc-openapi", version = "0.1.0" }
 gap-ngc-peer = { path = "adapters/gap-ngc-peer", version = "0.1.0" }
 gap-ngc-sdk = { path = "crates/gap-ngc-sdk", version = "0.1.0" }
 gap-ngc-sql = { path = "adapters/gap-ngc-sql", version = "0.1.0" }
+gap-ngc-surreal = { path = "adapters/gap-ngc-surreal", version = "0.1.0" }
 gap-ngc-vector = { path = "adapters/gap-ngc-vector", version = "0.1.0" }
 gap-plan = { path = "crates/gap-plan", version = "0.1.0" }
 gap-proto = { path = "crates/gap-proto", version = "0.1.0" }

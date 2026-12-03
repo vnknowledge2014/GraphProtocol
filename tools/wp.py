@@ -30,8 +30,8 @@ STATUS_FILE = ROOT / "work" / "status.toml"
 SIZE_DAYS = {"S": 0.5, "M": 2.0, "L": 5.0}  # agent-days; XL is forbidden (split before starting)
 ROLES = {"coder", "tester", "reviewer", "analyzer"}
 STATES = {"todo", "doing", "done", "blocked"}
-ID_RE = re.compile(r"^WP-(M[0-8]|R1)-\d{2}$")
-SPEC_ID_RE = re.compile(r"\b(ARC|GQL|NGC|RTE|ING|RUN|SEC|OPS|CMP|INV|ADR|TM|REC|VEC|FLOW|FED)-(\d{2,3})\b")
+ID_RE = re.compile(r"^WP-(M[0-9]|R1)-\d{2}$")
+SPEC_ID_RE = re.compile(r"\b(ARC|GQL|GQLX|NGC|NDC|DATA|RTE|ING|RUN|SEC|OPS|CMP|INV|ADR|TM|REC|VEC|FLOW|FED)-(\d{2,3})\b")
 REQUIRED = ["id", "title", "milestone", "role", "size", "depends_on", "owns", "spec_refs", "deliverables", "acceptance"]
 
 
