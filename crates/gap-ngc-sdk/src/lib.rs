@@ -19,3 +19,9 @@ pub mod mock;
 pub mod peer;
 pub mod stdio;
 pub mod testing;
+
+pub use foreach::{
+    CanonicalKey, CollectedForeach, ForeachCollector, ForeachConfig, ForeachProtocolError,
+    ForeachRun, PartitionOptions, SlotRows, UpstreamCallsHandle, encoded_row_bytes, foreach,
+    partition_by_key, truncate_rows_to_byte_cap,
+};

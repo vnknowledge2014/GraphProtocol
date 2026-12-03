@@ -10,7 +10,10 @@ use futures_util::{StreamExt, stream};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector};
 use gap_ngc_sdk::error::ngc_error_from_proto;
-use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
+use gap_ngc_sdk::foreach::{
+    CanonicalKey, ForeachCollector, ForeachConfig, ForeachProtocolError, PartitionOptions,
+    SlotRows, encoded_row_bytes, foreach, partition_by_key, truncate_rows_to_byte_cap,
+};
 use gap_ngc_sdk::mock::{MockConnector, RpcMethod};
 use gap_proto::ngc::v1::{
     DescribeRequest, DescribeResponse, HealthRequest, QueryRequest, QueryResponse, RowSetChunk,
@@ -199,7 +202,7 @@ async fn foreach_rejects_zero_batch_size_and_duplicate_indices() {
         }],
         ForeachConfig::new(0, 4),
         &scope,
-        |_batch| async { Ok(Vec::new()) },
+        |_batch| async { Ok(Vec::<Result<SlotRows, NgcErrorInfo>>::new()) },
     );
     assert_eq!(
         zero_batch.expect_err("max_batch_size = 0 rejected").code,
@@ -213,7 +216,7 @@ async fn foreach_rejects_zero_batch_size_and_duplicate_indices() {
         }],
         ForeachConfig::new(4, 0),
         &scope,
-        |_batch| async { Ok(Vec::new()) },
+        |_batch| async { Ok(Vec::<Result<SlotRows, NgcErrorInfo>>::new()) },
     );
     assert_eq!(
         zero_inflight.expect_err("max_in_flight = 0 rejected").code,
@@ -239,7 +242,7 @@ async fn foreach_rejects_zero_batch_size_and_duplicate_indices() {
             let inv = Arc::clone(&inv_clone);
             async move {
                 inv.fetch_add(1, Ordering::SeqCst);
-                Ok(Vec::new())
+                Ok(Vec::<Result<SlotRows, NgcErrorInfo>>::new())
             }
         },
     );
@@ -1089,7 +1092,7 @@ async fn foreach_into_query_stream_counts_total_rows_and_matches_upstream_calls_
                     3 => 3,
                     _ => 0,
                 };
-                let rows = (0..count)
+                let rows: Vec<prost_types::Struct> = (0..count)
                     .map(|r| make_struct([("row", num_kind(f64::from(r)))]))
                     .collect();
                 Ok(rows)
@@ -1161,4 +1164,428 @@ async fn foreach_into_query_stream_counts_total_rows_and_matches_upstream_calls_
         "Complete.upstream_calls must match UpstreamCallsHandle"
     );
     assert_eq!(complete.upstream_calls, 2);
+}
+
+// spec: NGC-020, NGC-027, NGC-096
+#[tokio::test(start_paused = true)]
+async fn slot_rows_and_bounded_query_stream_enforce_byte_cap_and_slot_truncation() {
+    use std::sync::atomic::AtomicU32;
+
+    let scope = CallScope::for_test(Instant::now() + Duration::from_secs(30));
+
+    // 1. Per-slot `SlotRows::truncated` propagates to `Complete.truncated` with no byte cap.
+    let sets = vec![
+        VariableSet {
+            index: 0,
+            values: Some(make_struct([("k", num_kind(1.0))])),
+        },
+        VariableSet {
+            index: 1,
+            values: Some(make_struct([("k", num_kind(2.0))])),
+        },
+    ];
+    let custom_calls = Arc::new(AtomicU32::new(0));
+    let calls_in_cb = Arc::clone(&custom_calls);
+    let run = foreach(
+        sets.clone(),
+        ForeachConfig::new(2, 2),
+        &scope,
+        move |batch| {
+            let calls_in_cb = Arc::clone(&calls_in_cb);
+            async move {
+                calls_in_cb.fetch_add(3, Ordering::AcqRel);
+                let out: Vec<Result<SlotRows, NgcErrorInfo>> = batch
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, _)| {
+                        if i == 0 {
+                            Ok(SlotRows::truncated(vec![make_struct([(
+                                "v",
+                                str_kind("alpha"),
+                            )])]))
+                        } else {
+                            Ok(SlotRows::new(vec![make_struct([("v", str_kind("beta"))])]))
+                        }
+                    })
+                    .collect();
+                Ok(out)
+            }
+        },
+    )
+    .expect("foreach starts");
+
+    let collected = ForeachCollector::new(2)
+        .collect_stream(
+            run.with_upstream_calls(custom_calls)
+                .into_bounded_query_stream(0),
+        )
+        .await
+        .expect("collector accepts valid stream");
+    assert!(collected.saw_complete);
+    assert!(
+        collected.complete.truncated,
+        "SlotRows.truncated must propagate to Complete.truncated"
+    );
+    assert_eq!(collected.complete.rows_total, 2);
+    assert_eq!(collected.complete.upstream_calls, 3);
+    assert_eq!(collected.slots[0].as_ref().expect("slot 0").len(), 1);
+    assert_eq!(collected.slots[1].as_ref().expect("slot 1").len(), 1);
+
+    // 2. Exact `NGC-027` byte-cap boundary: 2 rows fit at `exact_cap`, cut at `exact_cap - 1`,
+    //    while still closing every index cleanly for `ForeachCollector`.
+    let r1 = make_struct([("payload", str_kind("aaaaaaaaaa"))]);
+    let r2 = make_struct([("payload", str_kind("bbbbbbbbbb"))]);
+    let exact_cap = encoded_row_bytes(&r1) + encoded_row_bytes(&r2);
+
+    let r1_a = r1.clone();
+    let r2_a = r2.clone();
+    let run_exact = foreach(
+        sets.clone(),
+        ForeachConfig::new(2, 1).with_max_rows_per_chunk(1),
+        &scope,
+        move |_batch| {
+            let r1 = r1_a.clone();
+            let r2 = r2_a.clone();
+            async move {
+                Ok(vec![
+                    Ok(SlotRows::new(vec![r1])),
+                    Ok(SlotRows::new(vec![r2])),
+                ])
+            }
+        },
+    )
+    .expect("exact run");
+    let exact_out = ForeachCollector::new(2)
+        .collect_stream(run_exact.into_bounded_query_stream(exact_cap))
+        .await
+        .expect("exact cap valid");
+    assert!(!exact_out.complete.truncated);
+    assert_eq!(exact_out.complete.rows_total, 2);
+
+    let r1_b = r1.clone();
+    let r2_b = r2.clone();
+    let run_cut = foreach(
+        sets,
+        ForeachConfig::new(2, 1).with_max_rows_per_chunk(1),
+        &scope,
+        move |_batch| {
+            let r1 = r1_b.clone();
+            let r2 = r2_b.clone();
+            async move {
+                Ok(vec![
+                    Ok(SlotRows::new(vec![r1.clone(), r1])),
+                    Ok(SlotRows::new(vec![r2])),
+                ])
+            }
+        },
+    )
+    .expect("cut run");
+    let cut_out = ForeachCollector::new(2)
+        .collect_stream(run_cut.into_bounded_query_stream(exact_cap - 1))
+        .await
+        .expect("truncated stream must still close every foreach index cleanly");
+    assert!(cut_out.complete.truncated);
+    assert_eq!(cut_out.complete.rows_total, 1);
+
+    // 3. `truncate_rows_to_byte_cap` matches exact boundary semantics.
+    let mut solo = vec![r1.clone(), r2.clone()];
+    assert!(!truncate_rows_to_byte_cap(&mut solo, exact_cap));
+    assert_eq!(solo.len(), 2);
+    assert!(truncate_rows_to_byte_cap(&mut solo, exact_cap - 1));
+    assert_eq!(solo.len(), 1);
+    assert!(!truncate_rows_to_byte_cap(&mut solo, 0));
+}
+
+// spec: NGC-020, NGC-027, NGC-096, CMP-050
+#[test]
+fn partition_by_key_preserves_order_handles_duplicates_and_enforces_caps_without_silent_drops() {
+    use serde_json::json;
+
+    // 1. Canonical JSON key equality (1 == 1.0, -0.0 == 0), duplicate requested keys, order preserved.
+    let keys = vec![
+        CanonicalKey::from_json_value(&json!(1)),
+        CanonicalKey::from_json_value(&json!(2)),
+        CanonicalKey::from_json_value(&json!(1.0)),
+        CanonicalKey::from_json_value(&json!(3)),
+    ];
+    let rows = vec![
+        (json!(2), "two-a"),
+        (json!(1.0), "one-a"),
+        (json!(999), "unrequested"),
+        (json!(1), "one-b"),
+        (json!(2), "two-b"),
+    ];
+    let partitioned = partition_by_key(
+        &keys,
+        rows,
+        |(k, _)| Some(CanonicalKey::from_json_value(k)),
+        |(_, label)| make_struct([("label", str_kind(label))]),
+        PartitionOptions::default(),
+    );
+    assert_eq!(partitioned.len(), 4);
+    let slot0 = partitioned[0].as_ref().expect("slot 0");
+    let slot1 = partitioned[1].as_ref().expect("slot 1");
+    let slot2 = partitioned[2].as_ref().expect("slot 2");
+    let slot3 = partitioned[3].as_ref().expect("slot 3");
+    assert_eq!(slot0.rows.len(), 2);
+    assert_eq!(
+        slot0.rows, slot2.rows,
+        "duplicate key slots must receive identical rows"
+    );
+    assert_eq!(slot1.rows.len(), 2);
+    assert!(slot3.rows.is_empty());
+    assert!(!slot0.truncated && !slot1.truncated && !slot2.truncated && !slot3.truncated);
+
+    // 2. Per-slot cap truncates excess rows and sets `SlotRows.truncated = true`.
+    let cap_keys = vec![1_i64, 2_i64];
+    let cap_rows = vec![(1_i64, "a"), (1, "b"), (1, "c"), (1, "d"), (2, "x")];
+    let capped = partition_by_key(
+        &cap_keys,
+        cap_rows,
+        |(k, _)| Some(*k),
+        |(_, label)| make_struct([("label", str_kind(label))]),
+        PartitionOptions {
+            per_slot_cap: Some(2),
+            upstream_truncated: false,
+            fail_unverified_trailing_slots: true,
+        },
+    );
+    let c0 = capped[0].as_ref().expect("slot 0 capped");
+    let c1 = capped[1].as_ref().expect("slot 1 intact");
+    assert_eq!(c0.rows.len(), 2);
+    assert!(c0.truncated);
+    assert_eq!(c1.rows.len(), 1);
+    assert!(!c1.truncated);
+
+    // 3. Skewed driver-truncated batch fails unverified trailing slots with `RESOURCE_EXHAUSTED` (`CMP-050`).
+    let skewed_rows = vec![(1_i64, "a"), (1, "b"), (1, "c"), (1, "d"), (1, "e")];
+    let skewed = partition_by_key(
+        &cap_keys,
+        skewed_rows,
+        |(k, _)| Some(*k),
+        |(_, label)| make_struct([("label", str_kind(label))]),
+        PartitionOptions {
+            per_slot_cap: Some(2),
+            upstream_truncated: true,
+            fail_unverified_trailing_slots: true,
+        },
+    );
+    let s0 = skewed[0].as_ref().expect("slot 0 truncated ok");
+    assert_eq!(s0.rows.len(), 2);
+    assert!(s0.truncated);
+    let s1_err = skewed[1]
+        .as_ref()
+        .expect_err("trailing slot with < cap rows under upstream_truncated must error");
+    assert_eq!(s1_err.code, NgcErrorCode::ResourceExhausted);
+}
+
+// spec: NGC-020, NGC-096, FED-007
+#[tokio::test]
+async fn foreach_collector_rejects_protocol_abuse_and_marks_missing_complete_truncated() {
+    use gap_ngc_sdk::error::ngc_error_to_proto;
+    use gap_proto::ngc::v1::Complete;
+
+    let row = make_struct([("id", num_kind(1.0))]);
+
+    // 1. Valid interleaved stream with explicit non-contiguous indices + isolated per-index error.
+    let mut c = ForeachCollector::with_indices([10, 20, 30]).expect("distinct indices");
+    c.push_chunk(RowSetChunk {
+        foreach_index: 20,
+        rows: vec![row.clone()],
+        last_for_index: false,
+        error: None,
+    })
+    .expect("open chunk");
+    c.push_chunk(RowSetChunk {
+        foreach_index: 10,
+        rows: Vec::new(),
+        last_for_index: true,
+        error: Some(ngc_error_to_proto(&NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "bad key 10",
+        ))),
+    })
+    .expect("per-index error chunk");
+    c.push_chunk(RowSetChunk {
+        foreach_index: 20,
+        rows: vec![row.clone()],
+        last_for_index: true,
+        error: None,
+    })
+    .expect("closing chunk 20");
+    c.push_chunk(RowSetChunk {
+        foreach_index: 30,
+        rows: Vec::new(),
+        last_for_index: true,
+        error: None,
+    })
+    .expect("empty closing chunk 30");
+    c.push_complete(Complete {
+        next_cursor: String::new(),
+        truncated: false,
+        rows_total: 2,
+        upstream_calls: 1,
+        latency_us: 42,
+    })
+    .expect("complete");
+    let done = c.finish().expect("valid finish");
+    assert!(done.saw_complete);
+    assert!(!done.is_truncated());
+    assert_eq!(done.indices, vec![10, 20, 30]);
+    assert_eq!(
+        done.slots[0].as_ref().expect_err("slot 10 failed").code,
+        NgcErrorCode::InvalidArgument
+    );
+    assert_eq!(done.slots[1].as_ref().expect("slot 20 ok").len(), 2);
+    assert!(done.slots[2].as_ref().expect("slot 30 empty ok").is_empty());
+    assert_eq!(done.slot_as_query_responses(1).expect("pos 1").len(), 2);
+
+    // 2. Unknown index rejected.
+    let mut c_unk = ForeachCollector::new(2);
+    assert_eq!(
+        c_unk.push_chunk(RowSetChunk {
+            foreach_index: 2,
+            rows: vec![row.clone()],
+            last_for_index: true,
+            error: None,
+        }),
+        Err(ForeachProtocolError::UnknownIndex { index: 2 })
+    );
+
+    // 3. Double close rejected.
+    let mut c_dbl = ForeachCollector::new(1);
+    c_dbl
+        .push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: vec![row.clone()],
+            last_for_index: true,
+            error: None,
+        })
+        .expect("first close");
+    assert_eq!(
+        c_dbl.push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: Vec::new(),
+            last_for_index: true,
+            error: None,
+        }),
+        Err(ForeachProtocolError::DoubleClose { index: 0 })
+    );
+
+    // 4. Row after close rejected.
+    let mut c_after = ForeachCollector::new(1);
+    c_after
+        .push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: vec![row.clone()],
+            last_for_index: true,
+            error: None,
+        })
+        .expect("close");
+    assert_eq!(
+        c_after.push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: vec![row.clone()],
+            last_for_index: false,
+            error: None,
+        }),
+        Err(ForeachProtocolError::RowAfterClose { index: 0 })
+    );
+
+    // 5. Error on non-closing chunk rejected.
+    let mut c_nonclose_err = ForeachCollector::new(1);
+    assert_eq!(
+        c_nonclose_err.push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: Vec::new(),
+            last_for_index: false,
+            error: Some(ngc_error_to_proto(&NgcErrorInfo::new(
+                NgcErrorCode::UpstreamError,
+                "bad",
+            ))),
+        }),
+        Err(ForeachProtocolError::ErrorOnNonClosingChunk { index: 0 })
+    );
+
+    // 6. Chunk after Complete and duplicate Complete rejected.
+    let mut c_post = ForeachCollector::new(1);
+    c_post
+        .push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: Vec::new(),
+            last_for_index: true,
+            error: None,
+        })
+        .expect("close");
+    c_post
+        .push_complete(Complete::default())
+        .expect("first complete");
+    assert_eq!(
+        c_post.push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: Vec::new(),
+            last_for_index: false,
+            error: None,
+        }),
+        Err(ForeachProtocolError::ChunkAfterComplete { index: 0 })
+    );
+    assert_eq!(
+        c_post.push_complete(Complete::default()),
+        Err(ForeachProtocolError::DuplicateComplete)
+    );
+
+    // 7. Missing close rejected on finish (both never-seen and open-not-closed indices).
+    let mut c_miss = ForeachCollector::new(3);
+    c_miss
+        .push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: vec![row.clone()],
+            last_for_index: true,
+            error: None,
+        })
+        .expect("close 0");
+    c_miss
+        .push_chunk(RowSetChunk {
+            foreach_index: 1,
+            rows: vec![row.clone()],
+            last_for_index: false,
+            error: None,
+        })
+        .expect("open 1");
+    assert_eq!(
+        c_miss.finish().expect_err("missing close must fail"),
+        ForeachProtocolError::MissingClose {
+            open_indices: vec![1, 2],
+        }
+    );
+
+    // 8. Missing `Complete` frame when all indices closed -> `saw_complete = false` & `truncated = true`.
+    let mut c_no_comp = ForeachCollector::new(1);
+    c_no_comp
+        .push_chunk(RowSetChunk {
+            foreach_index: 0,
+            rows: vec![row.clone()],
+            last_for_index: true,
+            error: None,
+        })
+        .expect("close 0");
+    let no_comp = c_no_comp.finish().expect("closed indices without complete");
+    assert!(!no_comp.saw_complete);
+    assert!(no_comp.complete.truncated);
+    assert!(no_comp.is_truncated());
+    assert_eq!(no_comp.complete.rows_total, 1);
+
+    // 9. Pass-through `observe_chunk` / `finish_validation` enforces the exact same contract without buffering rows.
+    let mut pass = ForeachCollector::new(1);
+    pass.observe_chunk(&RowSetChunk {
+        foreach_index: 0,
+        rows: vec![row],
+        last_for_index: true,
+        error: None,
+    })
+    .expect("observe ok");
+    let (comp, saw) = pass.finish_validation().expect("validation ok");
+    assert!(!saw);
+    assert!(comp.truncated);
+    assert_eq!(comp.rows_total, 1);
 }

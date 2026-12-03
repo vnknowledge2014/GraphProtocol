@@ -10,7 +10,7 @@ use futures_util::stream::{self, Stream};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::error::json_map_to_prost_struct;
-use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
+use gap_ngc_sdk::foreach::{ForeachConfig, SlotRows, foreach, truncate_rows_to_byte_cap};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, HealthRequest,
@@ -383,13 +383,20 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                     timeout,
                 })
                 .await?;
-            let decoded = extract_single_result(
+            let mut decoded = extract_single_result(
                 &op,
                 wire.data.as_ref(),
                 &wire.errors,
                 prepared.relay_unwrap,
             )?;
+            let truncated =
+                truncate_rows_to_byte_cap(&mut decoded.rows, self.shared.config.max_response_bytes);
             let rows_total = u64::try_from(decoded.rows.len()).unwrap_or(u64::MAX);
+            let next_cursor = if truncated {
+                String::new()
+            } else {
+                decoded.next_cursor
+            };
             let latency_us = u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX);
 
             let mut chunks = vec![Ok(QueryResponse {
@@ -402,8 +409,8 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             })];
             chunks.push(Ok(QueryResponse {
                 chunk: Some(query_response::Chunk::Complete(Complete {
-                    next_cursor: decoded.next_cursor,
-                    truncated: false,
+                    next_cursor,
+                    truncated,
                     rows_total,
                     upstream_calls: 1,
                     latency_us,
@@ -483,11 +490,15 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                             timeout,
                         })
                         .await?;
-                    extract_entities_batch_results(
+                    let batch = extract_entities_batch_results(
                         merged_batch.len(),
                         wire.data.as_ref(),
                         &wire.errors,
-                    )
+                    )?;
+                    Ok(batch
+                        .into_iter()
+                        .map(|r| r.map(SlotRows::new))
+                        .collect::<Vec<_>>())
                 } else {
                     let (prepared, aliases) = build_aliased_batch_call(
                         &op,
@@ -506,19 +517,23 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                             timeout,
                         })
                         .await?;
-                    extract_aliased_batch_results(
+                    let batch = extract_aliased_batch_results(
                         &op,
                         &aliases,
                         wire.data.as_ref(),
                         &wire.errors,
                         prepared.relay_unwrap,
-                    )
+                    )?;
+                    Ok(batch
+                        .into_iter()
+                        .map(|r| r.map(SlotRows::new))
+                        .collect::<Vec<_>>())
                 }
             }
         })?;
 
         Ok(Box::pin(GuardedQueryStream {
-            inner: run.into_query_stream(),
+            inner: run.into_bounded_query_stream(self.shared.config.max_response_bytes),
             _permit: permit,
         }))
     }
@@ -626,3 +641,82 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
 
 #[allow(dead_code)]
 fn _unused(_: BTreeMap<String, String>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::GraphqlWireResponse;
+    use gap_ngc_sdk::foreach::ForeachCollector;
+    use gap_proto::ngc::v1::VariableSet;
+    use http::StatusCode;
+
+    struct StaticBatchTransport;
+
+    impl GraphqlTransport for StaticBatchTransport {
+        async fn post(&self, _req: GraphqlHttpRequest) -> NgcResult<GraphqlWireResponse> {
+            Ok(GraphqlWireResponse {
+                status: StatusCode::OK,
+                is_graphql_body: true,
+                data: Some(json!({
+                    "_b0": { "id": "1", "bio": "x".repeat(80) },
+                    "_b1": { "id": "2", "bio": "y".repeat(80) }
+                })),
+                errors: Vec::new(),
+            })
+        }
+    }
+
+    // spec: NGC-020, NGC-027, NGC-096
+    #[tokio::test]
+    async fn graphql_foreach_enforces_max_response_bytes_and_closes_every_index() {
+        let sdl = r#"
+            type User { id: ID! bio: String! }
+            type Query { user(id: ID!): User }
+        "#;
+        let cfg = GraphqlConfig {
+            endpoint: "http://127.0.0.1:4000/graphql".to_owned(),
+            branch_namespace: "gql".to_owned(),
+            max_batch_size: 4,
+            max_response_bytes: 120,
+            ..GraphqlConfig::default()
+        };
+        let conn =
+            GraphqlConnector::from_sdl(cfg, StaticBatchTransport, sdl).expect("build graphql");
+        let scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        let make_var = |id: &str| {
+            let mut m = Map::new();
+            m.insert("id".to_owned(), Value::String(id.to_owned()));
+            json_map_to_prost_struct(&m)
+        };
+        let stream = conn
+            .query(
+                QueryRequest {
+                    operation: "user".to_owned(),
+                    foreach: vec![
+                        VariableSet {
+                            index: 0,
+                            values: Some(make_var("1")),
+                        },
+                        VariableSet {
+                            index: 1,
+                            values: Some(make_var("2")),
+                        },
+                    ],
+                    ..QueryRequest::default()
+                },
+                scope,
+            )
+            .await
+            .expect("foreach stream opens");
+        let collected = ForeachCollector::new(2)
+            .collect_stream(stream)
+            .await
+            .expect("foreach stream satisfies NGC-020");
+        assert!(collected.saw_complete);
+        assert!(
+            collected.complete.truncated,
+            "graphql foreach exceeding max_response_bytes must set Complete.truncated = true"
+        );
+        assert!(collected.complete.rows_total < 2);
+    }
+}

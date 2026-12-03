@@ -10,7 +10,7 @@ use futures_util::stream::{self, Stream, StreamExt as _};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::error::json_map_to_prost_struct;
-use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
+use gap_ngc_sdk::foreach::{ForeachConfig, SlotRows, foreach, truncate_rows_to_byte_cap};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, Event,
@@ -397,13 +397,17 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
                 .await?;
             let row =
                 decode_to_value(&method.output_desc, &resp_bytes, request.selection.as_ref())?;
+            let mut rows = vec![row];
+            let truncated =
+                truncate_rows_to_byte_cap(&mut rows, self.shared.config.max_response_bytes);
+            let rows_total = u64::try_from(rows.len()).unwrap_or(u64::MAX);
             let latency_us = u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX);
 
             let items = vec![
                 Ok(QueryResponse {
                     chunk: Some(query_response::Chunk::Rows(RowSetChunk {
                         foreach_index: 0,
-                        rows: vec![row],
+                        rows,
                         last_for_index: true,
                         error: None,
                     })),
@@ -411,8 +415,8 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
                 Ok(QueryResponse {
                     chunk: Some(query_response::Chunk::Complete(Complete {
                         next_cursor: String::new(),
-                        truncated: false,
-                        rows_total: 1,
+                        truncated,
+                        rows_total,
                         upstream_calls: 1,
                         latency_us,
                     })),
@@ -468,7 +472,7 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
                                 Err(e) => Err(e),
                                 Ok(raw) => {
                                     decode_to_value(&method.output_desc, &raw, selection.as_ref())
-                                        .map(|row| vec![row])
+                                        .map(|row| SlotRows::new(vec![row]))
                                 }
                             },
                         },
@@ -480,7 +484,7 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
         })?;
 
         Ok(Box::pin(GuardedQueryStream {
-            inner: run.into_query_stream(),
+            inner: run.into_bounded_query_stream(self.shared.config.max_response_bytes),
             _permit: permit,
         }))
     }
@@ -708,5 +712,142 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
             version: self.shared.config.connector_version.clone(),
             details: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{AdminClassificationPolicy, DescriptorSource, TrustTier};
+    use bytes::Bytes;
+    use gap_ngc_sdk::foreach::ForeachCollector;
+    use gap_proto::ngc::v1::VariableSet;
+    use http::uri::PathAndQuery;
+    use prost::Message as _;
+    use prost_reflect::{DescriptorPool, DeserializeOptions, DynamicMessage};
+    use serde_json::Value;
+    use std::path::PathBuf;
+
+    struct StaticUnaryTransport {
+        reply_bytes: Bytes,
+    }
+
+    impl GrpcTransport for StaticUnaryTransport {
+        async fn unary(
+            &self,
+            _path: PathAndQuery,
+            _metadata: MetadataMap,
+            _request_bytes: Bytes,
+            _timeout_dur: Duration,
+        ) -> NgcResult<Bytes> {
+            Ok(self.reply_bytes.clone())
+        }
+
+        async fn server_streaming(
+            &self,
+            _path: PathAndQuery,
+            _metadata: MetadataMap,
+            _request_bytes: Bytes,
+            _timeout_dur: Duration,
+        ) -> NgcResult<BoxStream<Bytes>> {
+            Err(NgcErrorInfo::new(
+                NgcErrorCode::Unimplemented,
+                "not used in test",
+            ))
+        }
+
+        async fn bidi_streaming(
+            &self,
+            _path: PathAndQuery,
+            _metadata: MetadataMap,
+            _requests: Vec<Bytes>,
+            _timeout_dur: Duration,
+        ) -> NgcResult<Vec<Bytes>> {
+            Err(NgcErrorInfo::new(
+                NgcErrorCode::Unimplemented,
+                "not used in test",
+            ))
+        }
+    }
+
+    // spec: NGC-020, NGC-027, NGC-096
+    #[tokio::test]
+    async fn grpc_foreach_enforces_max_response_bytes_and_closes_every_index() {
+        let proto_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/grpc/inventory.proto");
+        let proto_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/grpc");
+        let fds = protox::compile([&proto_path], [&proto_dir]).expect("compile fixture proto");
+        let pool = DescriptorPool::from_file_descriptor_set(fds.clone()).expect("pool");
+        let cfg = GrpcConfig {
+            endpoint: "http://127.0.0.1:50051".to_owned(),
+            source: DescriptorSource::FileDescriptorSet(fds.encode_to_vec()),
+            trust_tier: TrustTier::T1,
+            admin_policy: AdminClassificationPolicy {
+                accept_idempotency_options: true,
+                ..AdminClassificationPolicy::default()
+            },
+            max_batch_size: 4,
+            max_response_bytes: 90,
+            ..GrpcConfig::default()
+        };
+        let bundle = extract_grpc_schema(&pool, "test-hash".to_owned(), &cfg).expect("schema");
+        let query_method = bundle
+            .methods
+            .get("InventoryService_GetItem")
+            .expect("fixture exposes InventoryService_GetItem");
+        let op_name = query_method.operation_name.clone();
+        let json_reply = json!({
+            "sku": "SKU-001",
+            "name": "x".repeat(70),
+            "stock": 42
+        });
+        let encoded_json = json_reply.to_string();
+        let mut de = serde_json::Deserializer::from_str(&encoded_json);
+        let opts = DeserializeOptions::new().deny_unknown_fields(false);
+        let msg = DynamicMessage::deserialize_with_options(
+            query_method.output_desc.clone(),
+            &mut de,
+            &opts,
+        )
+        .expect("encode dynamic reply");
+        let reply_bytes = Bytes::from(msg.encode_to_vec());
+
+        let conn = GrpcConnector::from_bundle(cfg, StaticUnaryTransport { reply_bytes }, bundle);
+        let scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        let make_var = |sku: &str| {
+            let mut m = Map::new();
+            m.insert("sku".to_owned(), Value::String(sku.to_owned()));
+            json_map_to_prost_struct(&m)
+        };
+        let stream = conn
+            .query(
+                QueryRequest {
+                    operation: op_name,
+                    foreach: vec![
+                        VariableSet {
+                            index: 0,
+                            values: Some(make_var("SKU-1")),
+                        },
+                        VariableSet {
+                            index: 1,
+                            values: Some(make_var("SKU-2")),
+                        },
+                    ],
+                    ..QueryRequest::default()
+                },
+                scope,
+            )
+            .await
+            .expect("grpc foreach stream opens");
+        let collected = ForeachCollector::new(2)
+            .collect_stream(stream)
+            .await
+            .expect("grpc foreach stream satisfies NGC-020");
+        assert!(collected.saw_complete);
+        assert!(
+            collected.complete.truncated,
+            "grpc foreach exceeding max_response_bytes must set Complete.truncated = true"
+        );
+        assert!(collected.complete.rows_total < 2);
     }
 }

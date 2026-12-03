@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
 
-use futures_util::stream::{self, Stream, StreamExt};
+use futures_util::stream::{self, Stream};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
-use gap_ngc_sdk::error::{json_map_to_prost_struct, prost_struct_to_json_map};
-use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
+use gap_ngc_sdk::error::json_map_to_prost_struct;
+use gap_ngc_sdk::foreach::{ForeachConfig, SlotRows, foreach, truncate_rows_to_byte_cap};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
@@ -559,7 +559,11 @@ impl<B: VectorBackend> VectorConnector<B> {
                     .await?;
                     return Ok(res
                         .into_iter()
-                        .map(|r| r.map(|rows| rows.iter().map(json_map_to_prost_struct).collect()))
+                        .map(|r| {
+                            r.map(|rows| {
+                                SlotRows::new(rows.iter().map(json_map_to_prost_struct).collect())
+                            })
+                        })
                         .collect());
                 }
                 if op_name == "getPoints" {
@@ -575,7 +579,11 @@ impl<B: VectorBackend> VectorConnector<B> {
                     .await?;
                     return Ok(res
                         .into_iter()
-                        .map(|r| r.map(|rows| rows.iter().map(json_map_to_prost_struct).collect()))
+                        .map(|r| {
+                            r.map(|rows| {
+                                SlotRows::new(rows.iter().map(json_map_to_prost_struct).collect())
+                            })
+                        })
                         .collect());
                 }
 
@@ -591,91 +599,18 @@ impl<B: VectorBackend> VectorConnector<B> {
                 .await?;
                 Ok(res
                     .into_iter()
-                    .map(|r| r.map(|rows| rows.iter().map(json_map_to_prost_struct).collect()))
+                    .map(|r| {
+                        r.map(|rows| {
+                            SlotRows::new(rows.iter().map(json_map_to_prost_struct).collect())
+                        })
+                    })
                     .collect())
             }
         })?;
 
-        let (chunk_stream, _) = run.into_parts();
-        let started = Instant::now();
-
-        struct ForeachStreamState {
-            chunk_stream: BoxStream<RowSetChunk>,
-            calls_handle: Arc<AtomicU32>,
-            max_response_bytes: u64,
-            acc_bytes: u64,
-            rows_total: u64,
-            truncated: bool,
-            started: Instant,
-            finished: bool,
-        }
-
-        let init = ForeachStreamState {
-            chunk_stream,
-            calls_handle: calls_for_complete,
-            max_response_bytes,
-            acc_bytes: 0,
-            rows_total: 0,
-            truncated: false,
-            started,
-            finished: false,
-        };
-
-        let inner: BoxStream<QueryResponse> = Box::pin(stream::unfold(init, |mut st| async move {
-            if st.finished {
-                return None;
-            }
-            match st.chunk_stream.next().await {
-                Some(Ok(mut chunk)) => {
-                    if st.truncated {
-                        chunk.rows.clear();
-                    } else if st.max_response_bytes > 0 && !chunk.rows.is_empty() {
-                        let mut kept = Vec::with_capacity(chunk.rows.len());
-                        for row in chunk.rows {
-                            let row_map = prost_struct_to_json_map(&row);
-                            let row_bytes = u64::try_from(encoded_json_struct_len(&row_map))
-                                .unwrap_or(u64::MAX);
-                            if st.acc_bytes.saturating_add(row_bytes) > st.max_response_bytes {
-                                st.truncated = true;
-                                break;
-                            }
-                            st.acc_bytes = st.acc_bytes.saturating_add(row_bytes);
-                            kept.push(row);
-                        }
-                        chunk.rows = kept;
-                    }
-                    st.rows_total = st.rows_total.saturating_add(chunk.rows.len() as u64);
-                    Some((
-                        Ok(QueryResponse {
-                            chunk: Some(query_response::Chunk::Rows(chunk)),
-                        }),
-                        st,
-                    ))
-                }
-                Some(Err(err)) => {
-                    st.finished = true;
-                    Some((Err(err), st))
-                }
-                None => {
-                    st.finished = true;
-                    let latency_us =
-                        u32::try_from(st.started.elapsed().as_micros()).unwrap_or(u32::MAX);
-                    let complete = Complete {
-                        next_cursor: String::new(),
-                        truncated: st.truncated,
-                        rows_total: st.rows_total,
-                        upstream_calls: st.calls_handle.load(Ordering::Acquire),
-                        latency_us,
-                    };
-                    Some((
-                        Ok(QueryResponse {
-                            chunk: Some(query_response::Chunk::Complete(complete)),
-                        }),
-                        st,
-                    ))
-                }
-            }
-        }));
+        let inner = run
+            .with_upstream_calls(calls_for_complete)
+            .into_bounded_query_stream(max_response_bytes);
 
         Ok(Box::pin(GuardedQueryStream {
             inner,
@@ -1178,33 +1113,16 @@ impl<B: VectorBackend> Connector for VectorConnector<B> {
         let predicate = request.predicate.as_ref();
         let started = Instant::now();
 
-        let (mut rows, calls) = match op_name.as_str() {
+        let (rows, calls) = match op_name.as_str() {
             "searchVectors" => self.run_search_vectors(&args, predicate, &scope).await?,
             "getPoints" => self.run_get_points(&args, predicate, &scope).await?,
             "searchByText" => self.run_search_by_text(&args, predicate, &scope).await?,
             _ => unreachable!(),
         };
 
-        let max_response_bytes = self.shared.config.max_response_bytes;
-        let mut truncated = false;
-        if max_response_bytes > 0 {
-            let mut acc_bytes = 0_u64;
-            let mut keep = 0_usize;
-            for row in &rows {
-                let row_bytes = u64::try_from(encoded_json_struct_len(row)).unwrap_or(u64::MAX);
-                if acc_bytes.saturating_add(row_bytes) > max_response_bytes {
-                    truncated = true;
-                    break;
-                }
-                acc_bytes = acc_bytes.saturating_add(row_bytes);
-                keep += 1;
-            }
-            if truncated {
-                rows.truncate(keep);
-            }
-        }
-
-        let structs: Vec<_> = rows.iter().map(json_map_to_prost_struct).collect();
+        let mut structs: Vec<_> = rows.iter().map(json_map_to_prost_struct).collect();
+        let truncated =
+            truncate_rows_to_byte_cap(&mut structs, self.shared.config.max_response_bytes);
 
         let rows_total = u64::try_from(structs.len()).unwrap_or(u64::MAX);
         let latency_us = u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX);
@@ -2001,56 +1919,4 @@ fn point_to_json_map(
         ),
     );
     map
-}
-
-const fn varint_len_u64(mut v: u64) -> usize {
-    let mut len = 1;
-    while v >= 0x80 {
-        v >>= 7;
-        len += 1;
-    }
-    len
-}
-
-fn varint_len_usize(v: usize) -> usize {
-    varint_len_u64(u64::try_from(v).unwrap_or(u64::MAX))
-}
-
-fn encoded_json_value_len(val: &Value) -> usize {
-    match val {
-        Value::Null => 1 + 1,
-        Value::Bool(_) => 1 + 1,
-        Value::Number(_) => 1 + 8,
-        Value::String(s) => 1 + varint_len_usize(s.len()) + s.len(),
-        Value::Array(items) => {
-            let inner: usize = items
-                .iter()
-                .map(|elem| {
-                    let elem_len = encoded_json_value_len(elem);
-                    1 + varint_len_usize(elem_len) + elem_len
-                })
-                .sum();
-            1 + varint_len_usize(inner) + inner
-        }
-        Value::Object(map) => {
-            let inner = encoded_json_struct_len(map);
-            1 + varint_len_usize(inner) + inner
-        }
-    }
-}
-
-fn encoded_json_struct_len(map: &Map<String, Value>) -> usize {
-    map.iter()
-        .map(|(k, v)| {
-            let key_len = if k.is_empty() {
-                0
-            } else {
-                1 + varint_len_usize(k.len()) + k.len()
-            };
-            let v_inner = encoded_json_value_len(v);
-            let val_len = 1 + varint_len_usize(v_inner) + v_inner;
-            let entry_len = key_len + val_len;
-            1 + varint_len_usize(entry_len) + entry_len
-        })
-        .sum()
 }

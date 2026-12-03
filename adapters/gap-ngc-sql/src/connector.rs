@@ -3,15 +3,17 @@
 use std::collections::BTreeSet;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use futures_util::stream::{self, Stream, StreamExt};
+use futures_util::stream::{self, Stream};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::error::json_map_to_prost_struct;
-use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
+use gap_ngc_sdk::foreach::{
+    ForeachConfig, PartitionOptions, SlotRows, foreach, partition_by_key, truncate_rows_to_byte_cap,
+};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, HealthRequest,
@@ -23,7 +25,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::config::{Dialect, OperationConfig, OperationKind, SqlConfig};
+use crate::config::{Dialect, OperationConfig, OperationKind, SqlConfig, SqlType};
 use crate::driver::{Driver, SqlParam, SqlRow, SqlValue};
 use crate::template::{
     BoundStatement, build_foreach_params, build_get_by_key, build_list_with_args,
@@ -66,68 +68,6 @@ impl Stream for GuardedQueryStream {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.inner.as_mut().poll_next(cx)
     }
-}
-
-/// Exact protobuf varint byte length of a non-negative `u64`.
-const fn varint_len_u64(mut v: u64) -> usize {
-    let mut len = 1;
-    while v >= 0x80 {
-        v >>= 7;
-        len += 1;
-    }
-    len
-}
-
-fn varint_len_usize(v: usize) -> usize {
-    varint_len_u64(u64::try_from(v).unwrap_or(u64::MAX))
-}
-
-fn encoded_prost_value_len(val: &prost_types::Value) -> usize {
-    use prost_types::value::Kind;
-    match &val.kind {
-        None => 0,
-        Some(Kind::NullValue(v)) => {
-            #[allow(clippy::cast_sign_loss)]
-            let bits = *v as i64 as u64;
-            1 + varint_len_u64(bits)
-        }
-        Some(Kind::NumberValue(_)) => 1 + 8,
-        Some(Kind::StringValue(s)) => 1 + varint_len_usize(s.len()) + s.len(),
-        Some(Kind::BoolValue(_)) => 1 + 1,
-        Some(Kind::StructValue(st)) => {
-            let inner = encoded_prost_struct_len(st);
-            1 + varint_len_usize(inner) + inner
-        }
-        Some(Kind::ListValue(list)) => {
-            let inner: usize = list
-                .values
-                .iter()
-                .map(|elem| {
-                    let elem_len = encoded_prost_value_len(elem);
-                    1 + varint_len_usize(elem_len) + elem_len
-                })
-                .sum();
-            1 + varint_len_usize(inner) + inner
-        }
-    }
-}
-
-/// Exact prost wire encoded byte length of a [`prost_types::Struct`] (`NGC-027`).
-fn encoded_prost_struct_len(st: &prost_types::Struct) -> usize {
-    st.fields
-        .iter()
-        .map(|(k, v)| {
-            let key_len = if k.is_empty() {
-                0
-            } else {
-                1 + varint_len_usize(k.len()) + k.len()
-            };
-            let v_inner = encoded_prost_value_len(v);
-            let val_len = 1 + varint_len_usize(v_inner) + v_inner;
-            let entry_len = key_len + val_len;
-            1 + varint_len_usize(entry_len) + entry_len
-        })
-        .sum()
 }
 
 fn pascal_case(ident: &str) -> String {
@@ -410,24 +350,57 @@ fn extract_selection<'a>(
         .collect())
 }
 
-fn sql_param_matches_value(param: &SqlParam, value: &SqlValue) -> bool {
-    match (param, value) {
-        (SqlParam::Integer(a), SqlValue::Integer(b)) => a == b,
-        (SqlParam::Integer(a), SqlValue::Real(b)) => (*a as f64) == *b,
-        (SqlParam::Real(a), SqlValue::Real(b)) => {
-            let na = if *a == 0.0 { 0.0 } else { *a };
-            let nb = if *b == 0.0 { 0.0 } else { *b };
-            na == nb
+const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
+
+/// Canonical SQL key used by [`partition_by_key`] to match typed bind parameters against driver cells.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum SqlKey {
+    Bool(bool),
+    Int(i64),
+    RealBits(u64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+impl SqlKey {
+    fn from_f64(f: f64) -> Self {
+        if f == 0.0 {
+            return Self::Int(0);
         }
-        (SqlParam::Real(a), SqlValue::Integer(b)) => {
-            let na = if *a == 0.0 { 0.0 } else { *a };
-            na == (*b as f64)
+        if f.is_nan() {
+            return Self::RealBits(f64::NAN.to_bits());
         }
-        (SqlParam::Text(a), SqlValue::Text(b)) => a == b,
-        (SqlParam::Bool(a), SqlValue::Bool(b)) => a == b,
-        (SqlParam::Bool(a), SqlValue::Integer(b)) => *a == (*b != 0),
-        (SqlParam::Blob(a), SqlValue::Blob(b)) => a == b,
-        _ => false,
+        if f.is_finite()
+            && f.fract() == 0.0
+            && (-MAX_EXACT_F64_INT..=MAX_EXACT_F64_INT).contains(&f)
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            return Self::Int(f as i64);
+        }
+        Self::RealBits(f.to_bits())
+    }
+
+    fn from_param(param: &SqlParam) -> Option<Self> {
+        match param {
+            SqlParam::Bool(b) => Some(Self::Bool(*b)),
+            SqlParam::Integer(i) => Some(Self::Int(*i)),
+            SqlParam::Real(f) => Some(Self::from_f64(*f)),
+            SqlParam::Text(s) => Some(Self::Text(s.clone())),
+            SqlParam::Blob(b) => Some(Self::Blob(b.clone())),
+            SqlParam::Null | SqlParam::Array(_) => None,
+        }
+    }
+
+    fn from_value(value: &SqlValue, col_type: Option<&SqlType>) -> Option<Self> {
+        match (value, col_type) {
+            (SqlValue::Bool(b), _) => Some(Self::Bool(*b)),
+            (SqlValue::Integer(n), Some(SqlType::Boolean)) => Some(Self::Bool(*n != 0)),
+            (SqlValue::Integer(i), _) => Some(Self::Int(*i)),
+            (SqlValue::Real(f), _) => Some(Self::from_f64(*f)),
+            (SqlValue::Text(s), _) => Some(Self::Text(s.clone())),
+            (SqlValue::Blob(b), _) => Some(Self::Blob(b.clone())),
+            (SqlValue::Null, _) => None,
+        }
     }
 }
 
@@ -606,8 +579,6 @@ impl<D: Driver> SqlConnector<D> {
         let scope_owned = scope.clone();
         let upstream_calls = Arc::new(AtomicU32::new(0));
         let calls_for_complete = Arc::clone(&upstream_calls);
-        let row_cap_truncated = Arc::new(AtomicBool::new(false));
-        let row_cap_truncated_for_complete = Arc::clone(&row_cap_truncated);
 
         let mut fetch_names = selected_names.clone();
         if !fetch_names.is_empty() {
@@ -626,11 +597,9 @@ impl<D: Driver> SqlConnector<D> {
             let selected_names = selected_names.clone();
             let fetch_names = fetch_names.clone();
             let upstream_calls = Arc::clone(&upstream_calls);
-            let row_cap_truncated = Arc::clone(&row_cap_truncated);
 
             async move {
-                let mut outcomes: Vec<Option<NgcResult<Vec<prost_types::Struct>>>> =
-                    vec![None; var_structs.len()];
+                let mut outcomes: Vec<Option<NgcResult<SlotRows>>> = vec![None; var_structs.len()];
                 let mut valid_positions: Vec<(usize, SqlParam)> =
                     Vec::with_capacity(var_structs.len());
 
@@ -708,35 +677,36 @@ impl<D: Driver> SqlConnector<D> {
                     };
 
                     let driver_truncated = rows.len() > batch_row_cap;
-                    let key_count = valid_positions.len();
                     let key_col = &op_cfg.key_columns[0];
+                    let key_col_type = op_cfg.column(key_col).map(|c| &c.sql_type);
                     let selected_refs: Vec<&str> =
                         selected_names.iter().map(String::as_str).collect();
-                    for (pos, param) in valid_positions {
-                        let mut matched: Vec<prost_types::Struct> = rows
-                            .iter()
-                            .filter(|row| {
+                    let keys: Vec<SqlKey> = valid_positions
+                        .iter()
+                        .filter_map(|(_, param)| SqlKey::from_param(param))
+                        .collect();
+                    if keys.len() == valid_positions.len() {
+                        let partitioned = partition_by_key(
+                            &keys,
+                            rows,
+                            |row| {
                                 row.get(key_col.as_str())
-                                    .is_some_and(|val| sql_param_matches_value(&param, val))
-                            })
-                            .cloned()
-                            .map(|row| row_to_struct(&op_cfg, row, &selected_refs))
-                            .collect();
-                        if matched.len() > per_slot_cap {
-                            matched.truncate(per_slot_cap);
-                            row_cap_truncated.store(true, Ordering::Release);
-                            outcomes[pos] = Some(Ok(matched));
-                        } else if driver_truncated && key_count > 1 && matched.len() < per_slot_cap
-                        {
-                            // Driver stopped at `fetch_cap` before all keys could be verified;
-                            // never emit false-empty or silently truncated trailing slots (`CMP-050`).
-                            row_cap_truncated.store(true, Ordering::Release);
-                            outcomes[pos] = Some(Err(NgcErrorInfo::new(
-                                NgcErrorCode::ResourceExhausted,
-                                "foreach batch exceeded total row_cap bound before all keys could be verified",
-                            )));
-                        } else {
-                            outcomes[pos] = Some(Ok(matched));
+                                    .and_then(|val| SqlKey::from_value(val, key_col_type))
+                            },
+                            |row| row_to_struct(&op_cfg, row, &selected_refs),
+                            PartitionOptions {
+                                per_slot_cap: Some(per_slot_cap),
+                                upstream_truncated: driver_truncated,
+                                fail_unverified_trailing_slots: true,
+                            },
+                        );
+                        for ((pos, _), slot_res) in valid_positions.into_iter().zip(partitioned) {
+                            outcomes[pos] = Some(slot_res);
+                        }
+                    } else {
+                        let err = invalid("foreach key parameter cannot be null or array");
+                        for (pos, _) in valid_positions {
+                            outcomes[pos] = Some(Err(err.clone()));
                         }
                     }
                 }
@@ -756,90 +726,9 @@ impl<D: Driver> SqlConnector<D> {
             }
         })?;
 
-        let max_response_bytes = self.shared.config.max_response_bytes;
-        let (chunk_stream, _) = run.into_parts();
-        struct ForeachStreamState {
-            chunks: BoxStream<RowSetChunk>,
-            upstream_calls: Arc<AtomicU32>,
-            row_cap_truncated: Arc<AtomicBool>,
-            max_response_bytes: u64,
-            acc_bytes: u64,
-            truncated: bool,
-            rows_total: u64,
-            done: bool,
-        }
-
-        let inner: BoxStream<QueryResponse> = Box::pin(stream::unfold(
-            ForeachStreamState {
-                chunks: chunk_stream,
-                upstream_calls: calls_for_complete,
-                row_cap_truncated: row_cap_truncated_for_complete,
-                max_response_bytes,
-                acc_bytes: 0,
-                truncated: false,
-                rows_total: 0,
-                done: false,
-            },
-            |mut st| async move {
-                if st.done {
-                    return None;
-                }
-                match st.chunks.next().await {
-                    Some(Ok(mut chunk)) => {
-                        if chunk.error.is_none() {
-                            if st.truncated {
-                                chunk.rows.clear();
-                            } else if st.max_response_bytes > 0 && !chunk.rows.is_empty() {
-                                let mut keep_count = 0_usize;
-                                for row in &chunk.rows {
-                                    let row_bytes = u64::try_from(encoded_prost_struct_len(row))
-                                        .unwrap_or(u64::MAX);
-                                    if st.acc_bytes.saturating_add(row_bytes)
-                                        > st.max_response_bytes
-                                    {
-                                        st.truncated = true;
-                                        break;
-                                    }
-                                    st.acc_bytes = st.acc_bytes.saturating_add(row_bytes);
-                                    keep_count += 1;
-                                }
-                                if st.truncated {
-                                    chunk.rows.truncate(keep_count);
-                                }
-                            }
-                            st.rows_total = st.rows_total.saturating_add(chunk.rows.len() as u64);
-                        }
-                        Some((
-                            Ok(QueryResponse {
-                                chunk: Some(query_response::Chunk::Rows(chunk)),
-                            }),
-                            st,
-                        ))
-                    }
-                    Some(Err(err)) => {
-                        st.done = true;
-                        Some((Err(err), st))
-                    }
-                    None => {
-                        st.done = true;
-                        let truncated =
-                            st.truncated || st.row_cap_truncated.load(Ordering::Acquire);
-                        Some((
-                            Ok(QueryResponse {
-                                chunk: Some(query_response::Chunk::Complete(Complete {
-                                    next_cursor: String::new(),
-                                    truncated,
-                                    rows_total: st.rows_total,
-                                    upstream_calls: st.upstream_calls.load(Ordering::Acquire),
-                                    latency_us: 0,
-                                })),
-                            }),
-                            st,
-                        ))
-                    }
-                }
-            },
-        ));
+        let inner = run
+            .with_upstream_calls(calls_for_complete)
+            .into_bounded_query_stream(self.shared.config.max_response_bytes);
 
         Ok(Box::pin(GuardedQueryStream {
             inner,
@@ -1056,24 +945,8 @@ impl<D: Driver> Connector for SqlConnector<D> {
                         .map(|r| row_to_struct(&st.op, r, &selected_refs))
                         .collect();
 
-                    let mut truncated_by_bytes = false;
-                    if st.max_response_bytes > 0 {
-                        let mut acc_bytes = 0_u64;
-                        let mut keep_count = 0_usize;
-                        for row in &structs {
-                            let row_bytes =
-                                u64::try_from(encoded_prost_struct_len(row)).unwrap_or(u64::MAX);
-                            if acc_bytes.saturating_add(row_bytes) > st.max_response_bytes {
-                                truncated_by_bytes = true;
-                                break;
-                            }
-                            acc_bytes = acc_bytes.saturating_add(row_bytes);
-                            keep_count += 1;
-                        }
-                        if truncated_by_bytes {
-                            structs.truncate(keep_count);
-                        }
-                    }
+                    let truncated_by_bytes =
+                        truncate_rows_to_byte_cap(&mut structs, st.max_response_bytes);
 
                     let emitted = structs.len();
                     let emitted_u64 = u64::try_from(emitted).unwrap_or(u64::MAX);
