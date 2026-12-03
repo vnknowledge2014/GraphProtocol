@@ -21,11 +21,11 @@ The automated checker [`dist/check-ste100.py`](../../dist/check-ste100.py) audit
 
 | Chapter | Focus Area | Spec Anchors |
 |---|---|---|
-| [`00-DICTIONARY.md`](00-DICTIONARY.md) | Approved nouns, approved verbs, and banned filler | `ARC-001`, `CMP-001` |
-| [`01-SYSTEM-OVERVIEW.md`](01-SYSTEM-OVERVIEW.md) | Three-plane architecture, invariants, and crossover limits | `ARC-002`, `INV-01`–`INV-20`, `ADR-017` |
-| [`02-OPERATING-PROCEDURES.md`](02-OPERATING-PROCEDURES.md) | Build, HTTP/3, GraphQL, MCP, `AG-UI`, and System-1 startup | `OPS-005`, `CMP-008`, `CMP-025`, `RTE-047` |
-| [`03-CONNECTORS-AND-INGESTION.md`](03-CONNECTORS-AND-INGESTION.md) | Connectors, proposals, join checks, and snapshot diffs | `NGC-001`, `ING-052`, `ADR-012` |
-| [`04-SECURITY-AND-FAULT-PROCEDURES.md`](04-SECURITY-AND-FAULT-PROCEDURES.md) | Cedar policies, audit verification, drift freeze, and backup/restore | `SEC-020`, `SEC-082`, `SEC-092`, `OPS-043` |
+| [`00-DICTIONARY.md`](00-DICTIONARY.md) | Approved nouns, approved verbs, and banned filler | `ARC-001`, `CMP-001`, `REC-001` |
+| [`01-SYSTEM-OVERVIEW.md`](01-SYSTEM-OVERVIEW.md) | Three-plane architecture, invariants, M8 capabilities, and limits | `ARC-002`, `INV-01`–`INV-20`, `ADR-017`, `ADR-029`–`ADR-036` |
+| [`02-OPERATING-PROCEDURES.md`](02-OPERATING-PROCEDURES.md) | Build, HTTP/3, GraphQL, MCP, `AG-UI`, System-1, and receipts | `OPS-005`, `CMP-008`, `CMP-025`, `RTE-047`, `REC-010` |
+| [`03-CONNECTORS-AND-INGESTION.md`](03-CONNECTORS-AND-INGESTION.md) | Eight connectors (`vector`, `peer`), proposals, and snapshots | `NGC-001`, `VEC-001`, `FED-001`, `ING-052`, `ADR-012` |
+| [`04-SECURITY-AND-FAULT-PROCEDURES.md`](04-SECURITY-AND-FAULT-PROCEDURES.md) | Cedar, `gap-net`, `SEC-041`, receipts, audit, drift, and recovery | `SEC-020`, `SEC-041`, `SEC-075`, `SEC-082`, `SEC-092`, `REC-010` |
 
 ## 3. Audit This Manual `[PROCEDURAL]`
 

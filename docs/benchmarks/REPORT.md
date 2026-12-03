@@ -1,6 +1,6 @@
-# GAP 1.0-RC Performance & Benchmark Report (`ADR-021`, `ADR-017`, `CMP-008`, `RTE-069`)
+# GAP `1.0-RC` & `v1.1` (M8) Performance & Benchmark Report (`ADR-021`, `ADR-017`, `CMP-008`, `RTE-069`)
 
-This report publishes all measured performance, token-efficiency, and routing-quality evidence for Graph Agent Protocol (`GAP`) at commit `e31d7e0`. Per `ADR-021`, only directly measured results from `bench/results/gapbench/`, `bench/results/routebench/final/`, `bench/results/routebench/s1_comparison/`, and `bench/results/perf/` are reported; unexecuted external gates (live multi-provider LLM `G-9` runs) are explicitly marked pending.
+This report publishes all measured performance, token-efficiency, routing-quality, and Milestone M8 capability evidence for Graph Agent Protocol (`GAP`). Per `ADR-021`, only directly measured results from `bench/results/gapbench/` (commit `e31d7e0`), `bench/results/m8/` (commit `2a511b1`, `release` profile), `bench/results/routebench/final/`, `bench/results/routebench/s1_comparison/`, `bench/results/perf/`, and `WP-M8-11` Criterion suites are reported; unexecuted external gates (live multi-provider LLM `G-9` runs) are explicitly marked pending.
 
 ---
 
@@ -129,3 +129,47 @@ Selective accuracies on Test at `50%` / `70%` / `90%` coverage: `0.8333` / `0.88
 - **Extension X-1 (`@format(as: COLUMNAR)`, `spec/02-gap-ql.md` §12, `GQL-003`):**
   - End-to-end GAP-Bench token consumption across `api_lookup`, `cross_branch_join`, and `code_graph` is governed by schema discovery (`203,421 -> 651` tokens) and server-side multi-hop reductions (`4 -> 2` and `11 -> 1` round-trips), **not** repeated JSON property keys in large array payloads.
   - Because GAP-Bench measures `< 20%` suite-level end-to-end token savings attributable to wire columnarization across the 3 benchmark suites, wire activation of `@format(as: COLUMNAR)` is evaluated and formally closed for `1.0-RC` in `WP-M7-09` (`docs/decisions/x1-columnar.md`).
+
+---
+
+## 7. GAP `v1.1` (Milestone M8) Deterministic Benchmarks (`ADR-029`..`ADR-032`, `WP-M8-11`)
+
+Measured in `release` profile (`macos/x86_64`, commit `2a511b1`, `seed = 0x4741_504D_3800_0001`, `N in [10, 50, 200]`) and stored in [`bench/results/m8/m8_suites.json`](../../bench/results/m8/m8_suites.json), [`bench/results/m8/baseline.json`](../../bench/results/m8/baseline.json), and [`bench/results/m8/README.md`](../../bench/results/m8/README.md). Verify offline at any time via `cargo run --release -p gapbench --offline --locked -- --verify-results bench/results/m8`.
+
+### 7.1 M8 Capability Gate Verdicts (`all_m8_gates_pass = true`)
+
+| Capability | Invariants Verified | Gate Verdict |
+|---|---|---|
+| Portable Execution Receipts (`eddsa-jcs-2022` + `AuditAnchor` v2) | `REC-001`, `REC-002`, `REC-004`, `REC-008` | **PASS** |
+| Non-Blocking Read Sequencing (`BATCHED_ASYNC`) | `REC-007`, `INV-02` | **PASS** |
+| Vector NGC Adapter (Cedar Pre-Filter + `foreach` Batching) | `VEC-007`, `VEC-008`, `INV-09`, `INV-18` | **PASS** |
+| Dataflow Pipeline (`FOREACH_ITEM` + Rule-of-Two Taint) | `FLOW-006`, `FLOW-008`, `INV-18` | **PASS** |
+| Multi-Node Supergraph Federation (`foreach` + `INV-20` + `Sketch`) | `FED-006`, `FED-007`, `FED-009`, `FED-012`, `INV-18`, `INV-20` | **PASS** |
+
+Core baseline regression checks re-verified in `bench/results/m8/baseline.json` (`N in [10, 50, 200]`): `G-F1 = 651` tokens (`<= 1,200`, PASS), `G-C1 = 0.84%` uncached / `0.48%` cached (`119.32x` / `208.68x`, `1.000` accuracy, PASS), `__search` recall@10 = `1.0000` (PASS), `__search` p95 max = `1.755 ms` (`<= 40.0 ms`, PASS).
+
+### 7.2 M8 Deterministic Suite Measurements (`bench/results/m8/m8_suites.json`, `release` Profile)
+
+| Suite | `N` | Workload | Ops | p50 (ms) | p95 (ms) | p99 (ms) | Throughput (ops/s) | Upstream Calls (Batched / Unbatched) | Round-Trips (B / U) | Verdict |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `receipts` | 10 | `vc_eddsa_jcs_2022_and_merkle_v2` | 10 | 2.468 | 2.751 | 2.751 | 395.4 | 0 / 0 | 1 / 1 | **PASS** |
+| `receipts` | 50 | `vc_eddsa_jcs_2022_and_merkle_v2` | 50 | 2.459 | 2.697 | 2.762 | 402.7 | 0 / 0 | 1 / 1 | **PASS** |
+| `receipts` | 200 | `vc_eddsa_jcs_2022_and_merkle_v2` | 200 | 2.537 | 2.727 | 3.071 | 390.2 | 0 / 0 | 1 / 1 | **PASS** |
+| `receipts` | 10 | `nonblocking_batched_async_vs_sync_read_receipts` | 10 | 0.034 | 0.086 | 0.086 | 23,222.6 | 1 / 10 | 1 / 1 | **PASS** |
+| `receipts` | 50 | `nonblocking_batched_async_vs_sync_read_receipts` | 50 | 0.033 | 0.036 | 0.073 | 27,805.9 | 1 / 50 | 1 / 1 | **PASS** |
+| `receipts` | 200 | `nonblocking_batched_async_vs_sync_read_receipts` | 200 | 0.035 | 0.043 | 0.070 | 26,674.5 | 1 / 200 | 1 / 1 | **PASS** |
+| `vector` | 10 | `cedar_prefilter_and_foreach_batch_search` | 30 | 1.339 | 1.741 | 1.741 | 6,723.5 | 1 / 10 | 1 / 10 | **PASS** |
+| `vector` | 50 | `cedar_prefilter_and_foreach_batch_search` | 150 | 4.843 | 5.001 | 5.001 | 10,280.7 | 2 / 50 | 1 / 50 | **PASS** |
+| `vector` | 200 | `cedar_prefilter_and_foreach_batch_search` | 600 | 18.249 | 18.407 | 18.407 | 11,043.6 | 8 / 200 | 1 / 200 | **PASS** |
+| `pipeline` | 10 | `foreach_item_batched_and_rule_of_two` | 30 | 0.295 | 0.602 | 0.602 | 23,395.0 | 1 / 10 | 1 / 10 | **PASS** |
+| `pipeline` | 50 | `foreach_item_batched_and_rule_of_two` | 150 | 0.755 | 0.928 | 0.928 | 57,497.9 | 2 / 50 | 1 / 50 | **PASS** |
+| `pipeline` | 200 | `foreach_item_batched_and_rule_of_two` | 600 | 2.540 | 2.601 | 2.601 | 73,744.6 | 8 / 200 | 1 / 200 | **PASS** |
+| `federation` | 10 | `peer_foreach_batch_inv20_sketch_and_coalesce` | 30 | 0.990 | 0.992 | 0.992 | 10,365.3 | 1 / 10 | 1 / 10 | **PASS** |
+| `federation` | 50 | `peer_foreach_batch_inv20_sketch_and_coalesce` | 150 | 3.142 | 3.172 | 3.172 | 15,908.6 | 2 / 50 | 1 / 50 | **PASS** |
+| `federation` | 200 | `peer_foreach_batch_inv20_sketch_and_coalesce` | 600 | 9.889 | 11.023 | 11.023 | 19,574.6 | 8 / 200 | 1 / 200 | **PASS** |
+
+**Key M8 Observations (`ADR-021`):**
+1. **Non-Blocking Read Receipts (`REC-007`, `INV-02`):** Enqueuing `PendingReceipt` on `BATCHED_ASYNC` takes **`0.033–0.035 ms`** p50 (`23.2k–27.8k ops/s`) and collapses `200` audit flushes into `1`, whereas full synchronous Ed25519 + JCS + Merkle v2 signing + verification takes **`2.459–2.537 ms`** p50 (`~390–403 ops/s`), confirming why opt-in receipts keep non-receipt hot-path overhead at zero.
+2. **`INV-18` Anti-N+1 Batching Across Vector, Pipeline, and Peer Federation:** At `N = 200`, all three subsystems compress **`200` unbatched upstream calls down to `8` batched calls** (`<= ceil(200 / 25)`) and **`200` client round-trips down to `1`**, reaching **`73,744.6 ops/s`** (`2.540 ms` p50) on static dataflow pipelines, **`19,574.6 ops/s`** (`9.889 ms` p50) on federated peer queries, and **`11,043.6 ops/s`** (`18.249 ms` p50) on Cedar-prefiltered vector batches.
+3. **Criterion Microbenchmarks (`WP-M8-11`, `cargo bench --workspace --bench '*' -- --quick`):** `receipt_sign_eddsa_jcs_2022` `956.16 µs`, `receipt_verify_eddsa_jcs_2022` `1.059 ms`, `receipt_verify_anchored_v2` `3.075 ms`, `pending_receipt_batched_async` `53.41 µs`; `vector_prefilter_compile_and_translate` `40.96 µs`, `vector_validate_384d_input` `81.42 µs`; `peer_inv20_context_guard` `1.30 µs`, `peer_describe_normalize_and_hash` `8.08 µs`, `peer_sketch_validation_roundtrip` `315.06 µs`.
+4. **Hardening Overhead & Security Gate (`ADR-033`..`ADR-036`):** Full M8 hardening gate ([`docs/gates/M8-hardening.md`](../gates/M8-hardening.md)) passes with `0` confirmed `CRITICAL`/`HIGH` findings, `0` egress violations across `387` production Rust files, and `16` audited parser/state-machine fuzz targets.

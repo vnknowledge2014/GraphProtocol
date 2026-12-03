@@ -12,8 +12,8 @@
       }
     } catch (_e) {}
   </script>
-  <title>GAP-QL &amp; Gom Lô Join — Tài liệu GAP</title>
-  <meta name="description" content="Dùng truy vấn GraphQL chuẩn apollo-compiler với cơ chế gom batch DataLoader và bảng ngưỡng hòa vốn minh bạch." />
+  <title>GAP-QL, Gom Lô Join &amp; Dataflow Pipelines — Tài liệu GAP</title>
+  <meta name="description" content="Dùng truy vấn GraphQL chuẩn apollo-compiler với gom batch DataLoader, static pipeline M8 và bảng ngưỡng hòa vốn minh bạch." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/gap-ql-and-joins.html" />
   <link rel="alternate" hreflang="en" href="../../concepts/gap-ql-and-joins.html" />
   <link rel="alternate" hreflang="vi" href="gap-ql-and-joins.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v0.1.0-rc.1</span>
+          <span class="badge-ver">v1.1 (M8)</span>
         </a>
       </div>
 
@@ -87,13 +87,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="drawer-concepts">Kiến trúc Cốt lõi</p>
   <ul aria-labelledby="drawer-concepts">
-    <li><a class="nav-link" href="architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link is-active" href="gap-ql-and-joins.html" aria-current="page">GAP-QL &amp; Gom Lô Join</a></li>
+    <li><a class="nav-link" href="architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link is-active" href="gap-ql-and-joins.html" aria-current="page">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -105,7 +105,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="drawer-security">Bảo mật Zero-Trust</p>
   <ul aria-labelledby="drawer-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Bảo mật Zero-Trust &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -148,13 +148,13 @@
 <div class="nav-group" data-section-id="concepts">
   <p class="nav-group-title" id="side-concepts">Kiến trúc Cốt lõi</p>
   <ul aria-labelledby="side-concepts">
-    <li><a class="nav-link" href="architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link is-active" href="gap-ql-and-joins.html" aria-current="page">GAP-QL &amp; Gom Lô Join</a></li>
+    <li><a class="nav-link" href="architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link is-active" href="gap-ql-and-joins.html" aria-current="page">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -166,7 +166,7 @@
 <div class="nav-group" data-section-id="security">
   <p class="nav-group-title" id="side-security">Bảo mật Zero-Trust</p>
   <ul aria-labelledby="side-security">
-    <li><a class="nav-link" href="../security/zero-trust.html">Bảo mật Zero-Trust &amp; Cedar</a></li>
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="lab">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 32 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -194,11 +194,11 @@
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
     <li><a href="architecture.html">Kiến trúc Cốt lõi</a></li>
-    <li><a href="gap-ql-and-joins.html" aria-current="page">GAP-QL &amp; Gom Lô Join</a></li>
+    <li><a href="gap-ql-and-joins.html" aria-current="page">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
-          <span class="read-time">7 phút</span>
+          <span class="read-time">8 phút</span>
           <span class="copy copy-md-wrap">
             <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
               <span class="icon" aria-hidden="true"></span>
@@ -215,14 +215,14 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
 - Ở `N=1.000` cross-branch join: giảm **99,0%** token không cache (**93,5%** có cache) và giảm nửa số lượt LLM (`4 -&gt; 2`).
 - Trên `code_graph` (24 symbols): tiết kiệm **119,3x** đến **208,7x** (`11 -&gt; 1` lượt).</textarea>
 
-        <h1 id="article-title" tabindex="-1">GAP-QL &amp; Gom Lô Join</h1>
+        <h1 id="article-title" tabindex="-1">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</h1>
         <p class="article-lead">GAP-QL là hồ sơ GraphQL chuẩn mực do <code>apollo-compiler</code> phân tích cú pháp, kết hợp cơ chế gom batch <code>DataLoader</code> giúp chặn đứng vòng lặp N+1 (<code>INV-18</code>).</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Vì sao mô hình hóa khám phá bằng field GraphQL chuẩn tương thích mọi công cụ có sẵn.</li><li>Cơ chế khử trùng lặp khóa join giới hạn số lời gọi ở <code>ceil(unique_keys / max_batch)</code> (<code>INV-18</code>).</li><li>Bảng đối chứng số token thật trên <code>N=10..1.000</code> có và không có Prompt Cache.</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#valid-graphql-profile">Không Chế Cú pháp Lạ (<code>GQL-001</code>)</a><a class="toc-inline-link" href="#dataloader-batching">Triệt tiêu Lỗi Thác nước N+1 (<code>INV-18</code>)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#valid-graphql-profile">Không Chế Cú pháp Lạ (<code>GQL-001</code>)</a><a class="toc-inline-link" href="#dataloader-batching">Triệt tiêu Lỗi Thác nước N+1 (<code>INV-18</code>)</a><a class="toc-inline-link" href="#static-dataflow-pipelines">Static Dataflow Pipelines Chuẩn GraphQL (<code>ADR-031</code>, <code>FLOW-001</code>..<code>012</code>)</a></nav></details>
 
         <section id="valid-graphql-profile" tabindex="-1" class="doc-section">
   <h2>Không Chế Cú pháp Lạ (<code>GQL-001</code>)</h2>
@@ -248,7 +248,7 @@ directive @pii(kind: String!) on FIELD_DEFINITION</code></pre>
 </figure>
 </section><section id="dataloader-batching" tabindex="-1" class="doc-section">
   <h2>Triệt tiêu Lỗi Thác nước N+1 (<code>INV-18</code>)</h2>
-  <p>Khi một truy vấn lấy 50 khách hàng kèm ghi chú từ nhánh MCP hoặc SQL khác, client phẳng sẽ phát 50 lần gọi nối tiếp. Bộ thực thi GAP rút trích các khóa duy nhất, chia lô đúng giới hạn <code>maxBatch</code> và chỉ gửi tối đa <code>ceil(unique_keys / max_batch)</code> khung <code>BatchQuery</code> — được kiểm tra tự động qua <code>VER-040</code>.</p><figure class="diagram-frame">
+  <p>Khi một truy vấn lấy 50 khách hàng kèm ghi chú từ nhánh MCP hoặc SQL khác, client phẳng sẽ phát 50 lần gọi nối tiếp. Bộ thực thi GAP rút trích các khóa duy nhất, chia lô đúng giới hạn <code>maxBatch</code> qua hợp đồng dùng chung <code>SlotRows</code> + <code>ForeachCollector</code> (<code>ADR-035</code>) và chỉ gửi tối đa <code>ceil(unique_keys / max_batch)</code> khung <code>BatchQuery</code> — được kiểm tra tự động qua <code>VER-040</code>.</p><figure class="diagram-frame">
   <svg role="img" aria-label="So sánh thác nước N+1 qua LLM và gom lô DataLoader BatchJoin INV-18" viewBox="0 0 860 198" width="860" height="198" xmlns="http://www.w3.org/2000/svg">
     <title>So sánh thác nước N+1 qua LLM và gom lô DataLoader BatchJoin INV-18</title>
     <defs>
@@ -320,13 +320,20 @@ directive @pii(kind: String!) on FIELD_DEFINITION</code></pre>
 <tr><th scope="row"><code>code_graph</code> · 24 symbols</th><td>141.681,3</td><td><strong>1.187,4 (119,3x)</strong></td><td>137.810,4</td><td><strong>660,4 (208,7x)</strong></td><td>11 -> 1</td></tr></tbody>
   </table>
 </div>
+</section><section id="static-dataflow-pipelines" tabindex="-1" class="doc-section">
+  <h2>Static Dataflow Pipelines Chuẩn GraphQL (<code>ADR-031</code>, <code>FLOW-001</code>..<code>012</code>)</h2>
+  <p>GAP <code>v1.1</code> mở rộng <code>builtin.graphql</code> bằng DAG tĩnh hữu hạn không chu trình — <code>GapQuery.pipeline</code>, <code>GapMutation.runPipeline</code> và <code>TaskStepInput.bindings</code> — dùng con trỏ JSON RFC 6901, tuyệt đối không nhúng ngôn ngữ script hay vòng lặp (<code>ADR-019</code>). Mọi yêu cầu được xác thực trọn vẹn trước khi chạy bất kỳ tác dụng phụ nào và hợp nhất kết quả qua một <code>ResponseAccumulator</code> duy nhất (<code>GQL-051</code>, <code>ADR-035</code>):</p>
+<ul>
+  <li><strong>Gom lô <code>FOREACH_ITEM</code> (<code>FLOW-006</code>, <code>INV-18</code>):</strong> Nén <code>200</code> lời gọi rời rạc xuống <code>8</code> lời gọi trong đúng <code>1</code> round-trip với thông lượng <strong>73.744,6 ops/s</strong> (<code>2,540 ms</code> p50, bản release, <code>bench/results/m8/m8_suites.json</code>).</li>
+  <li><strong>An toàn Xuyên bước (<code>FLOW-007</code>..<code>FLOW-009</code>):</strong> Kiểm tra Cedar cho toàn bộ bước trước bước 1, lan truyền vết bẩn Rule-of-Two đơn điệu xuyên bước (chống lách qua xoay vòng <code>contextId</code>), tùy chọn <code>saga: true</code> bù trừ ngược và biên nhận gộp <code>REC-009</code>.</li>
+</ul>
 </section>
 
-        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="progressive-disclosure.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Khám phá Lũy tiến (651 Tokens)</span></a><a class="pager-card pager-next" href="../connectors/overview.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Kết nối Dữ liệu (NGC)</span></a></nav>
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="progressive-disclosure.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Khám phá Lũy tiến (651 Tokens)</span></a><a class="pager-card pager-next" href="../connectors/overview.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Kết nối Dữ liệu (8 NGC)</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-09 và số liệu đo thật ADR-021.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -340,7 +347,7 @@ directive @pii(kind: String!) on FIELD_DEFINITION</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#valid-graphql-profile">Không Chế Cú pháp Lạ (<code>GQL-001</code>)</a><a class="toc-link" href="#dataloader-batching">Triệt tiêu Lỗi Thác nước N+1 (<code>INV-18</code>)</a>
+          <a class="toc-link" href="#valid-graphql-profile">Không Chế Cú pháp Lạ (<code>GQL-001</code>)</a><a class="toc-link" href="#dataloader-batching">Triệt tiêu Lỗi Thác nước N+1 (<code>INV-18</code>)</a><a class="toc-link" href="#static-dataflow-pipelines">Static Dataflow Pipelines Chuẩn GraphQL (<code>ADR-031</code>, <code>FLOW-001</code>..<code>012</code>)</a>
         </nav>
       </div>
     </aside>

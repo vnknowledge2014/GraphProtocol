@@ -26,14 +26,14 @@ def build_en_part1() -> dict[str, dict]:
     u, a, _ = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
-            "built in Rust across 32 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, "
-            "CLI tools, codebases, MCP servers, and A2A peers behind one progressive interface."
+            "Graph Agent Protocol (GAP v1.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
+            "built in Rust across 35 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, "
+            "CLI tools, codebases, external vector stores, federated GAP peer supergraphs, MCP servers, and A2A peers behind one progressive interface."
         ),
         "learn_bullets": [
             "Connect heterogeneous tools without dumping 200k+ schema tokens into every LLM prompt.",
-            "Eliminate agent N+1 round-trips using DataLoader join batching and wait-free ArcSwap snapshots.",
-            "Enforce default-deny Cedar authorization, rug-pull description pinning, and SSRF egress guards.",
+            "Eliminate agent N+1 round-trips using DataLoader join batching, static dataflow pipelines (`ADR-031`), and wait-free ArcSwap snapshots.",
+            "Enforce default-deny Cedar authorization, W3C VC v2.0 execution receipts (`ADR-029`), unified `gap-net` SPIFFE/SSRF pinning (`ADR-033`), and bounded `SEC-041` redaction (`ADR-034`).",
         ],
         "sections": [
             {
@@ -43,9 +43,9 @@ def build_en_part1() -> dict[str, dict]:
                 "html": f"""<div class="stat-strip">
   <div class="stat-item"><span class="stat-num">651</span><span class="stat-label">tokens constant (vs 203,421 Direct-MCP)</span></div>
   <div class="stat-item"><span class="stat-num">99%</span><span class="stat-label">token reduction at N=1,000 tools</span></div>
+  <div class="stat-item"><span class="stat-num">73.7k</span><span class="stat-label">ops/s M8 static pipeline (25x batch)</span></div>
   <div class="stat-item"><span class="stat-num">5,013</span><span class="stat-label">req/s QUIC throughput</span></div>
-  <div class="stat-item"><span class="stat-num">28.86 ms</span><span class="stat-label">recovery after SIGKILL</span></div>
-  <div class="stat-item"><span class="stat-num">32</span><span class="stat-label">layered Rust crates, zero ML on hot path</span></div>
+  <div class="stat-item"><span class="stat-num">35</span><span class="stat-label">layered Rust crates · 0/387 egress violations</span></div>
 </div>
 <p>Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands.</p>
 <div class="track-grid">
@@ -294,22 +294,42 @@ def build_en_part1() -> dict[str, dict]:
     <p>Replace linear schema growth (<code>203,421</code> tokens at <code>N=1,000</code>) with constant 5-tool MCP discovery (<code>L0 -&gt; L1 -&gt; L2</code>).</p>
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
-    <h3>6 Native Graph Connectors</h3>
-    <p>Declarative OpenAPI, SQL, GraphQL, gRPC, sandboxed CLI, and tree-sitter Code AST adapters gated by Propose-Not-Activate.</p>
+    <h3>8 Native Graph Connectors</h3>
+    <p>Declarative OpenAPI, SQL, GraphQL, gRPC, sandboxed CLI, Code AST, <strong>Vector</strong> (Qdrant/pgvector/Chroma), and <strong>Peer</strong> (<code>NGC-042</code>) over <code>gap-net</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
     <h3>MCP, A2A &amp; AG-UI Facades</h3>
-    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code> durable tasks, and AG-UI <code>v1.0</code> <code>/ag-ui</code> SSE approval interrupts from one binary.</p>
+    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code> durable tasks, static pipelines (<code>GapQuery.pipeline</code>), and AG-UI <code>v1.0</code> SSE interrupts from one binary.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
-    <h3>Zero-Trust Agent Governance</h3>
-    <p>Cedar policies, <code>T0/T1/T2</code> isolation, <code>&lt;gap:untrusted&gt;</code> escaping, DriftMonitor rug-pull freeze, EgressGuard SSRF, and BLAKE3 audits.</p>
+    <h3>Zero-Trust, Receipts &amp; M8 Hardening</h3>
+    <p>Cedar policies, W3C VC v2.0 <code>eddsa-jcs-2022</code> receipts, unified <code>gap-net</code> SPIFFE/SSRF (<code>0/387</code>), bounded <code>SEC-041</code> redaction, and <code>0</code> CRITICAL/HIGH open.</p>
   </a>
   <a class="pillar-card" href="{esc(u('routers-and-http3'))}">
     <h3>HTTP/3 QUIC &amp; System-1 Routing</h3>
     <p>5,013 req/s multiplexed QUIC (<code>2.36 ms</code> p95, <code>0-RTT</code> off) alongside <code>95.24%</code> top-1 baseline routing and <code>INV-17</code> fallback.</p>
   </a>
 </div>""",
+            },
+            {
+                "id": "gap-v11-m8",
+                "h2": "What's New in GAP v1.1 (M8 Capabilities & Hardening)",
+                "subheadings": [],
+                "html": """<p>Milestone M8 (<code>ADR-029</code>..<code>ADR-032</code>) and the post-M8 hardening wave (<code>ADR-033</code>..<code>ADR-036</code>, <code>WP-M8-14</code>..<code>WP-M8-23</code>) add four zero-ML execution capabilities and a unified hardened infrastructure verified in <code>bench/results/m8/m8_suites.json</code> (release profile) and <code>docs/gates/M8-hardening.md</code>:</p>"""
+                + data_table(
+                    "GAP v1.1 (M8) Measured Release Benchmarks at N = 200 (bench/results/m8/m8_suites.json)",
+                    ["M8 Capability", "Specs & ADRs", "Measured p50 (N=200)", "Throughput", "Batching / Gate"],
+                    [
+                        ["<strong>Execution Receipts (VC v2.0 + Merkle v2)</strong>", "<code>REC-001..010</code> · <code>ADR-029</code>", "2.537 ms (sync) · <strong>0.035 ms</strong> (<code>BATCHED_ASYNC</code>)", "390.2 ops/s · <strong>26,674.5 ops/s</strong>", "1 vs 200 flushes · <strong>PASS</strong>"],
+                        ["<strong>Vector NGC (Qdrant / pgvector / Chroma)</strong>", "<code>VEC-001..012</code> · <code>ADR-030</code>", "18.249 ms (Cedar pre-filter before ANN)", "<strong>11,043.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Static Dataflow Pipelines (DAG)</strong>", "<code>FLOW-001..012</code> · <code>ADR-031</code>", "<strong>2.540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)", "<strong>73,744.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Multi-Node Supergraph Federation</strong>", "<code>FED-001..012</code> · <code>ADR-032</code>", "9.889 ms (mTLS SPIFFE + <code>Sketch</code> + <code>INV-20</code>)", "<strong>19,574.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                    ],
+                )
+                + """<ul>
+  <li><strong>Unified L2 <code>gap-net</code> &amp; Single Egress Guard (<code>ADR-033</code>):</strong> All outbound HTTP/gRPC traffic runs over <code>hyper</code> + <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pinning with <code>0</code> violations across <code>387</code> production files (<code>tools/check_egress.py</code>).</li>
+  <li><strong>Bounded <code>SEC-041</code> Redaction &amp; Two-Round Security Gate (<code>ADR-034</code>..<code>ADR-036</code>):</strong> Shared <code>Redactor</code> + <code>RedactingVault</code> (strict <code>0600</code> files) scrub every production sink; shared <code>ForeachCollector</code> + <code>ResponseAccumulator</code> enforce single-path closure; independent Round 2 audit verified <strong>0 confirmed CRITICAL/HIGH</strong> open across <strong>16 fuzz targets</strong>.</li>
+</ul>""",
             },
             {
                 "id": "measured-highlights",
@@ -341,7 +361,7 @@ def build_en_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch join token savings at N=1,000 uncached &amp; 24-symbol code-graph efficiency</div></div>
   <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">HTTP/3 QUIC throughput (2.36 ms p95, 0 errors, 0-RTT off) alongside 1,064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">87 / 87 WP</div><div class="lbl">100% specs traced (2,516 markers) · 136/136 conformance (CI) · 0 RUSTSEC advisories</div></div>
+  <div class="kpi"><div class="val">109 / 110 WP</div><div class="lbl">408 specs (115 MUST · 4,506 markers) · 35 crates · 16 fuzz targets · 0/387 egress · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('quickstart'))}">Follow the 10-Min Quickstart</a>
@@ -381,14 +401,15 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 32 layered Rust crates.
+Graph Agent Protocol (GAP v1.1) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 35 layered Rust crates (8 NGC adapters, 16 CLI commands, 408 traced requirements / 115 MUST / 4,506 markers, 16 fuzz targets, 0 egress violations across 387 files).
 
-## Measured Highlights (ADR-021)
+## Measured Highlights (ADR-021, M8 Release)
 - Constant MCP `tools/list` schema: **651 tokens** from N=10 to 1,000 tools (vs. 203,421 in Direct-MCP)
 - Token reduction at N=1,000 cross-branch joins: **99.0%** uncached (**93.5%** cached), turns 4 -> 2
 - Code-graph efficiency (24 symbols): **119.32x** uncached / **208.68x** cached, turns 11 -> 1
+- GAP v1.1 (M8, N=200 release): Static Pipelines **73,745 ops/s** (2.54 ms p50), `BATCHED_ASYNC` Receipts **26,675 ops/s** (0.035 ms p50), Peer Supergraph Federation **19,575 ops/s**, Vector Cedar Pre-Filter **11,044 ops/s** (all 200 -> 8 calls, 1 RT)
 - Dual-stack transport: **5,013 req/s** HTTP/3 QUIC (2.36 ms p95, 0-RTT disabled) & **1,064 req/s** TCP HTTP/2 (11.54 ms p95)
-- Crash resilience & footprint: **28.86 ms** SIGKILL recovery, **9.32 MiB** idle RSS, **28.1 MB** bit-reproducible binary, **0** RUSTSEC advisories
+- Hardening & resilience: **0 confirmed CRITICAL/HIGH** (`docs/gates/M8-hardening.md`), **28.86 ms** SIGKILL recovery, **9.32 MiB** idle RSS, **0** RUSTSEC advisories
 
 ## Start Here
 - [What is GAP?](getting-started/what-is-gap.html)
@@ -456,7 +477,7 @@ Graph Agent Protocol (GAP) is an open-source (Apache-2.0), typed GraphQL-profile
                     [
                         ["<code>gateway</code>", "Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call.", "<code>gap-cli</code> / <code>gap-server</code>"],
                         ["<code>branch</code>", "One upstream backend source (an API, DB, CLI, codebase, or MCP server).", "Configured via <code>[[branches]]</code> in <code>gap.toml</code>"],
-                        ["<code>connector (NGC)</code>", "Adapter projecting any backend into one typed protobuf + GraphQL schema.", "6 shipped adapters under <code>adapters/gap-ngc-*</code>"],
+                        ["<code>connector (NGC)</code>", "Adapter projecting any backend into one typed protobuf + GraphQL schema.", "8 shipped adapters under <code>adapters/gap-ngc-*</code> (incl. Vector &amp; Peer)"],
                         ["<code>snapshot</code>", "Immutable compiled bundle of schemas, indexes, and Cedar rules pinned per request.", "<code>gap-snapshot</code> (<code>ArcSwap</code>)"],
                         ["<code>principal</code>", "Authenticated human, agent, or service caller evaluated by Cedar default-deny policy.", "<code>gap-sec</code> + <code>policies/default.cedar</code>"],
                     ],
@@ -646,7 +667,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code>: crates in the hot execution plane (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>) fail CI immediately if any ML crate ever enters their dependency tree.</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>35 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>387</code> production Rust files by <code>tools/check_egress.py</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -824,7 +845,7 @@ GAP keeps MCP `tools/list` fixed at 651 tokens regardless of whether 10 or 1,000
                 "id": "dataloader-batching",
                 "h2": "Preventing N+1 Waterfalls (`INV-18`)",
                 "subheadings": [],
-                "html": """<p>Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks, and sends at most <code>ceil(unique_keys / max_batch)</code> <code>BatchQuery</code> frames—validated on every CI run (<code>VER-040</code>).</p>"""
+                "html": """<p>Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks via shared <code>SlotRows</code> + <code>ForeachCollector</code> (<code>ADR-035</code>), and sends at most <code>ceil(unique_keys / max_batch)</code> <code>BatchQuery</code> frames—validated on every CI run (<code>VER-040</code>).</p>"""
                 + svg_batch_join("en")
                 + metric_bar_chart(
                     "gapbench-highlight",
@@ -850,6 +871,16 @@ GAP keeps MCP `tools/list` fixed at 651 tokens regardless of whether 10 or 1,000
                         ["<code>code_graph</code> · 24 symbols", "141,681.3", "<strong>1,187.4 (119.3x)</strong>", "137,810.4", "<strong>660.4 (208.7x)</strong>", "11 -> 1"],
                     ],
                 ),
+            },
+            {
+                "id": "static-dataflow-pipelines",
+                "h2": "GraphQL-Native Static Dataflow Pipelines (`ADR-031`, `FLOW-001`..`012`)",
+                "subheadings": [],
+                "html": """<p>GAP <code>v1.1</code> extends <code>builtin.graphql</code> with bounded, acyclic static DAGs—<code>GapQuery.pipeline</code>, <code>GapMutation.runPipeline</code>, and <code>TaskStepInput.bindings</code>—using RFC 6901 JSON Pointer bindings with zero embedded scripting or loops (<code>ADR-019</code>). All requests validate upfront before any side effect and fold every step through one <code>ResponseAccumulator</code> (<code>GQL-051</code>, <code>ADR-035</code>):</p>
+<ul>
+  <li><strong><code>FOREACH_ITEM</code> Batching (<code>FLOW-006</code>, <code>INV-18</code>):</strong> Compresses <code>200</code> unbatched calls to <code>8</code> calls in <code>1</code> round-trip at <strong>73,744.6 ops/s</strong> (<code>2.540 ms</code> p50, release profile, <code>bench/results/m8/m8_suites.json</code>).</li>
+  <li><strong>Cross-Step Security (<code>FLOW-007</code>..<code>FLOW-009</code>):</strong> Pre-step Cedar evaluation runs before step 1, static Rule-of-Two taint propagates monotonically across steps (immune to <code>contextId</code> rotation), optional <code>saga: true</code> runs reverse compensation, and <code>REC-009</code> emits composite pipeline receipts.</li>
+</ul>""",
             },
         ],
         "markdown": """# GAP-QL & Batched Joins
@@ -900,20 +931,23 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
             },
             {
                 "id": "six-connectors",
-                "h2": "All 6 Shipped NGC Adapters",
+                "h2": "All 8 Shipped NGC Adapters (`ADR-030`, `ADR-032`, `ADR-033`, `ADR-035`)",
                 "subheadings": [],
                 "html": data_table(
-                    "Capabilities of the 6 reference Native Graph Connectors",
+                    "Capabilities of the 8 reference Native Graph Connectors",
                     ["Adapter Crate", "Backend Source", "Batching & Safety Mechanism"],
                     [
-                        ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>EgressGuard</code> IP pinning."],
+                        ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning."],
                         ["<code>gap-ngc-sql</code>", "SQLite / PostgreSQL schemas", "Projects foreign keys into joinable graph edges with <code>IN (...)</code> parameterized batches."],
-                        ["<code>gap-ngc-graphql</code>", "Existing GraphQL subgraphs", "Forwards typed sub-selections via <code>apollo-compiler</code> validation."],
-                        ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with TLS/mTLS support and deadline propagation."],
+                        ["<code>gap-ngc-graphql</code>", "Existing GraphQL subgraphs", "Forwards typed sub-selections via <code>apollo-compiler</code> + <code>gap-net</code>."],
+                        ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation."],
                         ["<code>gap-ngc-cli</code>", "Local CLI executables", "Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars."],
                         ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings."],
+                        ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls)."],
+                        ["<strong><code>gap-ngc-peer</code></strong>", "Remote GAP nodes (<code>NGC-042</code>)", "Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>)."],
                     ],
-                ),
+                )
+                + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>""",
             },
             {
                 "id": "propose-not-activate",

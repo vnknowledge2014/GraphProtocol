@@ -43,7 +43,7 @@ Ngay sau khi đẩy repo lên GitHub ở chế độ Public:
 ## Bước 3 — Công bố Preprint lên arXiv
 
 Kho bài báo LaTeX hoàn chỉnh đã được đóng gói sẵn tại:
-- Mã nguồn LaTeX: [`paper/main.tex`](../../paper/main.tex) + [`paper/references.bib`](../../paper/references.bib) + 4 hình vector TikZ tại `paper/figures/*.tex`
+- Mã nguồn LaTeX: [`paper/main.tex`](../../paper/main.tex) + [`paper/references.bib`](../../paper/references.bib) + 5 hình vector TikZ tại `paper/figures/*.tex` (đã cập nhật đầy đủ GAP `v1.1` / M8: Receipts, Vector, Pipeline, Supergraph Federation, `gap-net` và bảng đo `bench/results/m8/m8_suites.json`)
 - Bản xem trước Markdown/PDF/HTML: [`GAP-PAPER.md`](GAP-PAPER.md), [`paper/gap-paper.pdf`](../../paper/gap-paper.pdf), [`paper/gap-paper.html`](../../paper/gap-paper.html)
 
 1. Xuất gói tar chuẩn arXiv AutoTeX:
@@ -61,7 +61,7 @@ Kho bài báo LaTeX hoàn chỉnh đã được đóng gói sẵn tại:
 
 ## Bước 4 — Chạy Nốt Cổng GA `v1.0.0` ngay trên Máy 64 GB (`Colima`) + GitHub Actions Miễn phí (`OPS-030`, `VER-053`)
 
-Không cần thuê máy ảo cloud trả phí. Toàn bộ các cổng Linux/CI có thể xác minh tự động đã chạy xanh qua **GitHub Actions miễn phí** (`CI` [`44233030991`](https://github.com/vnknowledge2014/GraphProtocol/actions/runs/44233030991) với coverage `81.26%` regions / `80.08%` lines và `136/136` conformance, `Release` [`44233037780`](https://github.com/vnknowledge2014/GraphProtocol/actions/runs/44233037780) với Distroless `nonroot` `19.4 MB` + `Cosign` + `SLSA v1.0`, `Nightly` [`44233039093`](https://github.com/vnknowledge2014/GraphProtocol/actions/runs/44233039093) với `10/10` fuzzers `libFuzzer` + `ASan`) kết hợp với **Colima Linux Ubuntu 24.04 (`x86_64`)** ngay trên máy Mac 64 GB (`Bubblewrap 0.9.0`, `promtool 16 rules`, `graphql-js 16.13.2`, container `gap:ci`).
+Không cần thuê máy ảo cloud trả phí. Toàn bộ các cổng Linux/CI có thể xác minh tự động đã chạy xanh qua **GitHub Actions miễn phí** (`CI` [`44233030991`](https://github.com/vnknowledge2014/GraphProtocol/actions/runs/44233030991) với coverage `81.26%` regions / `80.08%` lines và `136/136` conformance, `Release` [`44233037780`](https://github.com/vnknowledge2014/GraphProtocol/actions/runs/44233037780) với Distroless `nonroot` `19.4 MB` + `Cosign` + `SLSA v1.0`, `Nightly` [`44233039093`](https://github.com/vnknowledge2014/GraphProtocol/actions/runs/44233039093) với fuzzers `libFuzzer` + `ASan` — đã mở rộng lên **`16` fuzz targets** ở làn cứng hóa M8 [`docs/gates/M8-hardening.md`](../gates/M8-hardening.md) với `0` lỗi `CRITICAL`/`HIGH` và `0` vi phạm egress trên `387` tệp Rust) kết hợp với **Colima Linux Ubuntu 24.04 (`x86_64`)** ngay trên máy Mac 64 GB (`Bubblewrap 0.9.0`, `promtool 16 rules`, `graphql-js 16.13.2`, container `gap:ci`).
 
 Nếu muốn chạy trọn vẹn pha thử bền kéo dài theo thời gian thực (`72 h` soak `G-11` = `259200 s` và `24 h`/target fuzzing `G-14` = `86400 s` + `cargo-mutants`) trước khi đổi tên tag từ `v0.1.0-rc.1` sang `v1.0.0`:
 

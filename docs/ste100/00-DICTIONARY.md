@@ -23,6 +23,10 @@ Controlled vocabulary eliminates ambiguity for human operators and language mode
 | `visibility bitset` | A precomputed bitmask hiding unauthorized schema items (`INV-05`) | permission mask, access filter |
 | `HTTP/3 (QUIC)` | Encrypted UDP transport using TLS 1.3 ALPN `h3` without `0-RTT` (`OPS-005`) | HTTP3 proxy, QUIC tunnel |
 | `AG-UI` | Frontend event stream endpoint at `/ag-ui` handling SSE and approval interrupts (`CMP-025`) | chat socket, UI webhook |
+| `execution receipt` | Signed W3C VC v2.0 `eddsa-jcs-2022` attestation with optional `AuditAnchor` v2 proof (`REC-001`) | signed log, proof token |
+| `vector branch` | A `gap-ngc-vector` `branch` pushing Cedar pre-filters before ANN ranking (`VEC-008`) | embedding store, RAG plugin |
+| `dataflow pipeline` | A bounded acyclic static DAG in `GapQuery.pipeline` or `GapMutation.runPipeline` (`FLOW-001`) | script workflow, macro graph |
+| `peer supergraph` | A federated remote GAP node over `gap-ngc-peer` and `NgcPeerService` (`FED-001`) | mesh node, proxy hop |
 
 ## 3. Approved Procedural Verbs `[REFERENCE]`
 

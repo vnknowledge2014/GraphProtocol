@@ -1,6 +1,6 @@
 # Graph Agent Protocol (GAP) Documentation
 
-> Typed GraphQL-profile gateway, progressive discovery, batched federation, and zero-trust governance runtime in Rust (32 crates).
+> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines, W3C VC v2.0 receipts, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.1 / 35 crates).
 
 ## English Documentation
 
@@ -16,13 +16,13 @@
 - [Course 4: Zero-Trust, Cedar & HTTP/3](https://vnknowledge2014.github.io/GraphProtocol/academy/enterprise-zero-trust.html): 4 lessons: enforce T0/T1/T2 + <gap:untrusted>, write Cedar two-person rules, block rug pulls & SSRF, and deploy HTTP/3 QUIC.
 - [Three-Plane Architecture](https://vnknowledge2014.github.io/GraphProtocol/concepts/architecture.html): Why Execution, Discovery, and Control sit on strictly separated planes backed by lock-free ArcSwap snapshots and AVL OrdMap.
 - [Progressive Disclosure (651 Tokens)](https://vnknowledge2014.github.io/GraphProtocol/concepts/progressive-disclosure.html): Walk through L0 __metaGraph, L1 __search, and L2 __type with Cedar visibility bitsets from N=10 to N=1,000 tools.
-- [GAP-QL & Batched Joins](https://vnknowledge2014.github.io/GraphProtocol/concepts/gap-ql-and-joins.html): Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching and honest crossover rules.
-- [Native Graph Connectors (NGC)](https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html): Connect REST/OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, and Code ASTs declaratively with propose-not-activate gates.
+- [GAP-QL, Joins & Dataflow Pipelines](https://vnknowledge2014.github.io/GraphProtocol/concepts/gap-ql-and-joins.html): Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching, static M8 pipelines, and honest crossover rules.
+- [Native Graph Connectors (8 NGC)](https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html): Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate.
 - [MCP, A2A & AG-UI Facades](https://vnknowledge2014.github.io/GraphProtocol/agents/facades-and-hosts.html): Expose one gateway simultaneously over MCP 2026-07-28, A2A v1.0 Agent Cards, and AG-UI v1.0 interactive SSE approvals.
 - [System-1 Routers & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html): Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.
-- [Zero-Trust Governance & Cedar](https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html): Configure T0/T1/T2 trust tiers, Cedar two-person mutation rules, DriftMonitor anti-rug-pull freeze, EgressGuard SSRF, and BLAKE3 audits.
+- [Zero-Trust, Receipts & Hardening](https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html): Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening.
 - [Interactive Lab & Calculator](https://vnknowledge2014.github.io/GraphProtocol/lab/playground.html): Experiment with real GAP-Bench numbers, test live gap serve queries, track your 6-level checklist, and take the 6-question quiz.
-- [CLI, Runbooks & 32 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 15 gap CLI subcommands, 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 32-crate DAG map.
+- [CLI, Runbooks & 35 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.
 - [20 Invariants, STE-100 & Paper](https://vnknowledge2014.github.io/GraphProtocol/reference/invariants-and-glossary.html): Audit INV-01..20 verification status, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.
 
 ## Tài liệu Tiếng Việt (Vietnamese)
@@ -39,13 +39,13 @@
 - [Khóa 4: Zero-Trust, Cedar & HTTP/3](https://vnknowledge2014.github.io/GraphProtocol/vi/academy/enterprise-zero-trust.html): 4 bài thực hành: phân tầng T0/T1/T2, viết luật Cedar duyệt 2 người, chặn rug-pull & SSRF và vận hành HTTP/3 QUIC.
 - [Kiến trúc 3 Mặt phẳng](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/architecture.html): Vì sao Thực thi, Khám phá và Kiểm soát tách thành 3 mặt phẳng độc lập trên nền snapshot ArcSwap và AVL OrdMap.
 - [Khám phá Lũy tiến (651 Tokens)](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/progressive-disclosure.html): Theo dõi từng bước L0 __metaGraph, L1 __search và L2 __type kèm visibility bitset ở quy mô 10 đến 1.000 tool.
-- [GAP-QL & Gom Lô Join](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/gap-ql-and-joins.html): Dùng truy vấn GraphQL chuẩn apollo-compiler với cơ chế gom batch DataLoader và bảng ngưỡng hòa vốn minh bạch.
-- [Kết nối Dữ liệu (NGC)](https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html): Ánh xạ REST/OpenAPI, SQL, GraphQL, gRPC, CLI sandbox và Code AST vào chung hợp đồng NGC kèm duyệt Proposal.
+- [GAP-QL, Gom Lô Join & Dataflow Pipelines](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/gap-ql-and-joins.html): Dùng truy vấn GraphQL chuẩn apollo-compiler với gom batch DataLoader, static pipeline M8 và bảng ngưỡng hòa vốn minh bạch.
+- [Kết nối Dữ liệu (8 NGC)](https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html): Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, kho Vector và nút GAP liên kết qua gap-net kèm duyệt Proposal.
 - [Tích hợp MCP, A2A & AG-UI](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/facades-and-hosts.html): Phục vụ đồng thời giao diện MCP 2026-07-28, tác vụ ngang hàng A2A v1.0 và luồng duyệt AG-UI v1.0 SSE.
 - [Định tuyến System-1 & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html): So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC.
-- [Bảo mật Zero-Trust & Cedar](https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html): Thiết lập phân tầng T0/T1/T2, luật Cedar duyệt 2 người, DriftMonitor chống rug-pull, EgressGuard SSRF và chuỗi BLAKE3.
+- [Zero-Trust, Biên nhận & Cứng hóa](https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html): Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8.
 - [Phòng Lab & Bộ tính Token](https://vnknowledge2014.github.io/GraphProtocol/vi/lab/playground.html): Thử nghiệm số liệu thật GAP-Bench, chạy truy vấn gap serve sống, theo dõi checklist 6 cấp và làm bài kiểm tra.
-- [Tra cứu CLI, Runbooks & 32 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 15 lệnh gap CLI, 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 32 crate Rust.
+- [Tra cứu CLI, Runbooks & 35 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 35 crate Rust.
 - [20 Bất biến, STE-100 & Bài báo](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/invariants-and-glossary.html): Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.
 
 ## Academic Paper & Citation

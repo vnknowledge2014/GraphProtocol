@@ -17,13 +17,13 @@
   \node[box, draw=blue!60!black, minimum width=2.15cm, minimum height=0.95cm] (plan) at (-4.15, 1.65)
     {\textbf{GAP-QL Plan}\\ArcSwap + OrdMap\\Tenant Cache};
   \node[box, draw=blue!60!black, minimum width=2.15cm, minimum height=0.95cm] (exec) at (-1.75, 1.65)
-    {\textbf{Batch Exec}\\DataLoader\\P2C + Breaker};
+    {\textbf{Batch \& Flow}\\ForeachCollector\\DAG + Accum};
   \node[box, draw=blue!60!black, minimum width=2.15cm, minimum height=0.95cm] (guard) at (0.65, 1.65)
-    {\textbf{Sec Guard}\\EgressGuard\\Sandbox + T2};
+    {\textbf{\texttt{gap-net} Guard}\\SPIFFE + SSRF\\SEC-041 + T2};
 
   \node[box, draw=black!40, minimum width=9.2cm, minimum height=0.82cm] (ngc) at (-2.95, 0.32)
-    {\textbf{NGC Adapters \& Durable Stores}\\
-     OpenAPI $\cdot$ GraphQL $\cdot$ gRPC $\cdot$ SQL $\cdot$ CLI $\cdot$ Code Graph (\texttt{tree-sitter}) $\cdot$ SQLite Context/Tasks/BLAKE3 Audit};
+    {\textbf{8 NGC Adapters, Durable Stores \& W3C VC v2.0 Receipts}\\
+     OpenAPI $\cdot$ GraphQL $\cdot$ gRPC $\cdot$ SQL $\cdot$ CLI $\cdot$ Code $\cdot$ Vector $\cdot$ Peer (\texttt{NGC-042}) $\cdot$ \texttt{AuditAnchor} v2};
 
   \draw[fill=teal!6, draw=teal!70!black, rounded corners=4pt, thick] (2.25, 1.35) rectangle (7.8, 2.75);
   \node[anchor=west, font=\scriptsize\bfseries, text=teal!60!black] at (2.4, 2.50) {Plane 2: Calibrated Discovery};
@@ -40,7 +40,7 @@
      Wait-Free Swap + Error-Spike Rollback};
 
   \node[box, fill=gray!6, draw=black!45, minimum width=15.6cm, align=left] (inv) at (0, -1.25)
-    {\textbf{Cross-Cutting Invariants:} \texttt{INV-01} single snapshot per request; \texttt{INV-09} \texttt{TenantId} in every key; \texttt{INV-15} \texttt{Secret<T>} redaction; \texttt{OPS-005} 0-RTT disabled; \texttt{SEC-080} \texttt{<gap:untrusted>} tagging.};
+    {\textbf{Cross-Cutting Invariants (35 Crates):} \texttt{INV-01} snapshot pin; \texttt{ADR-033} \texttt{gap-net} (0/387 egress violations); \texttt{ADR-034} \texttt{SEC-041} redactor; \texttt{REC-001} VC v2.0; \texttt{INV-18}/\texttt{INV-20} batch \& loop guard.};
 
   \draw[->, thick] (-2.95, 3.00) -- (-2.95, 2.76);
   \draw[->, thick, draw=teal!70!black] (5.0, 3.00) -- (5.0, 2.76);

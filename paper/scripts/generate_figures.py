@@ -73,20 +73,20 @@ def generate_fig1_architecture() -> tuple[str, str]:
   <text x="236" y="214" text-anchor="middle" font-size="9.8" fill="{SLATE}">Tenant PlanCache</text>
 
   <rect x="310" y="160" width="124" height="68" rx="6" fill="#FFFFFF" stroke="{BLUE}" stroke-width="1.2"/>
-  <text x="372" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="{NAVY}">Batch Executor</text>
-  <text x="372" y="199" text-anchor="middle" font-size="9.8" fill="{SLATE}">DataLoader Join O(1)</text>
-  <text x="372" y="214" text-anchor="middle" font-size="9.8" fill="{SLATE}">P2C LB + Breaker</text>
+  <text x="372" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="{NAVY}">Batch &amp; Pipeline</text>
+  <text x="372" y="199" text-anchor="middle" font-size="9.8" fill="{SLATE}">ForeachCollector O(1)</text>
+  <text x="372" y="214" text-anchor="middle" font-size="9.8" fill="{SLATE}">DAG + ResponseAccum</text>
 
   <rect x="446" y="160" width="118" height="68" rx="6" fill="#FFFFFF" stroke="{BLUE}" stroke-width="1.2"/>
-  <text x="505" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="{NAVY}">Security Guard</text>
-  <text x="505" y="199" text-anchor="middle" font-size="9.8" fill="{SLATE}">EgressGuard SSRF</text>
-  <text x="505" y="214" text-anchor="middle" font-size="9.8" fill="{SLATE}">OS Sandbox &amp; T2 Tag</text>
+  <text x="505" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="{NAVY}">gap-net &amp; Guard</text>
+  <text x="505" y="199" text-anchor="middle" font-size="9.8" fill="{SLATE}">SPIFFE + EgressGuard</text>
+  <text x="505" y="214" text-anchor="middle" font-size="9.8" fill="{SLATE}">SEC-041 + T2 Sandbox</text>
 
   <!-- Sub-box inside Plane 1 -->
   <rect x="40" y="244" width="524" height="84" rx="6" fill="#FFFFFF" stroke="{BORDER}" stroke-width="1.2"/>
-  <text x="302" y="267" text-anchor="middle" font-size="11.5" font-weight="700" fill="{NAVY}">Native Graph Connector (NGC) Adapters + Durable Multi-Tenant State</text>
-  <text x="302" y="287" text-anchor="middle" font-size="10.2" fill="{SLATE}">OpenAPI  |  GraphQL  |  gRPC  |  SQL (SQLite/PostgreSQL)  |  Sandboxed CLI  |  Code Graph (tree-sitter)</text>
-  <text x="302" y="306" text-anchor="middle" font-size="10.2" fill="{TEAL}">ContextStore (SQLite WAL/FTS5 + opt. SurrealDB)  ·  TaskStore Leases  ·  BLAKE3 Audit Chain</text>
+  <text x="302" y="266" text-anchor="middle" font-size="11.2" font-weight="700" fill="{NAVY}">8 Native Graph Connectors (NGC) + Durable Stores &amp; W3C VC v2.0 Receipts</text>
+  <text x="302" y="286" text-anchor="middle" font-size="9.9" fill="{SLATE}">OpenAPI | GraphQL | gRPC | SQL | CLI | Code (tree-sitter) | Vector (Qdrant/pgvec/Chroma) | Peer (NGC-042)</text>
+  <text x="302" y="305" text-anchor="middle" font-size="9.9" fill="{TEAL}">ContextStore (SQLite/SurrealDB) · TaskStore · BLAKE3 AuditAnchor v2 · eddsa-jcs-2022 Receipts</text>
 
   <!-- Plane 2: Discovery -->
   <rect x="604" y="122" width="312" height="104" rx="8" fill="#ECFDF5" stroke="{TEAL}" stroke-width="1.8"/>
@@ -106,9 +106,9 @@ def generate_fig1_architecture() -> tuple[str, str]:
   <rect x="24" y="366" width="892" height="114" rx="8" fill="{LIGHT_BG}" stroke="{BORDER}" stroke-width="1.4"/>
   <text x="42" y="390" font-size="12" font-weight="700" fill="{NAVY}">Core Architectural Guarantees &amp; Verified Runtime Invariants</text>
   <text x="42" y="411" font-size="10.5" fill="{SLATE}">1. Wait-Free Snapshot Atomicity (INV-01, INV-02): Each request pins one Arc&lt;Snapshot&gt; backed by pure-Rust persistent AVL OrdMap.</text>
-  <text x="42" y="430" font-size="10.5" fill="{SLATE}">2. Multi-Tenant &amp; Supply-Chain Hygiene (INV-09, ADR-002): TenantId in all keys; zero unsafe outside S1; zero RUSTSEC advisories.</text>
-  <text x="42" y="449" font-size="10.5" fill="{SLATE}">3. Rug-Pull &amp; Replay Defense (INV-08, OPS-005): Drift freezes mutations; T2 output in &lt;gap:untrusted&gt;; HTTP/3 0-RTT disabled.</text>
-  <text x="42" y="468" font-size="10.5" fill="{SLATE}">4. Strict Layering (ARC-002): L0..L6 acyclic crate DAG ensures zero ML runtime crates reach execution, transport, or authz.</text>
+  <text x="42" y="430" font-size="10.5" fill="{SLATE}">2. Unified Outbound &amp; Redaction (ADR-033, ADR-034): L2 gap-net SPIFFE/SSRF (0/387 violations); SEC-041 redactor + 0600 secrets.</text>
+  <text x="42" y="449" font-size="10.5" fill="{SLATE}">3. Rug-Pull, Receipts &amp; Federation (INV-08, REC-001, FED-008): Drift freeze; offline VC v2.0 proofs; dual Cedar + INV-20 loop guard.</text>
+  <text x="42" y="468" font-size="10.5" fill="{SLATE}">4. Strict Layering (ARC-002): 35 crates across L0..L6 ensure zero ML crates reach execution, gap-net, vector, peer, or authz.</text>
 
   <!-- Directional Connectors -->
   <line x1="290" y1="90" x2="290" y2="119" stroke="{NAVY}" stroke-width="1.8" marker-end="url(#arr-navy)"/>
@@ -135,13 +135,13 @@ def generate_fig1_architecture() -> tuple[str, str]:
   \node[box, draw=blue!60!black, minimum width=2.15cm, minimum height=0.95cm] (plan) at (-4.15, 1.65)
     {\textbf{GAP-QL Plan}\\ArcSwap + OrdMap\\Tenant Cache};
   \node[box, draw=blue!60!black, minimum width=2.15cm, minimum height=0.95cm] (exec) at (-1.75, 1.65)
-    {\textbf{Batch Exec}\\DataLoader\\P2C + Breaker};
+    {\textbf{Batch \& Flow}\\ForeachCollector\\DAG + Accum};
   \node[box, draw=blue!60!black, minimum width=2.15cm, minimum height=0.95cm] (guard) at (0.65, 1.65)
-    {\textbf{Sec Guard}\\EgressGuard\\Sandbox + T2};
+    {\textbf{\texttt{gap-net} Guard}\\SPIFFE + SSRF\\SEC-041 + T2};
 
   \node[box, draw=black!40, minimum width=9.2cm, minimum height=0.82cm] (ngc) at (-2.95, 0.32)
-    {\textbf{NGC Adapters \& Durable Stores}\\
-     OpenAPI $\cdot$ GraphQL $\cdot$ gRPC $\cdot$ SQL $\cdot$ CLI $\cdot$ Code Graph (\texttt{tree-sitter}) $\cdot$ SQLite Context/Tasks/BLAKE3 Audit};
+    {\textbf{8 NGC Adapters, Durable Stores \& W3C VC v2.0 Receipts}\\
+     OpenAPI $\cdot$ GraphQL $\cdot$ gRPC $\cdot$ SQL $\cdot$ CLI $\cdot$ Code $\cdot$ Vector $\cdot$ Peer (\texttt{NGC-042}) $\cdot$ \texttt{AuditAnchor} v2};
 
   \draw[fill=teal!6, draw=teal!70!black, rounded corners=4pt, thick] (2.25, 1.35) rectangle (7.8, 2.75);
   \node[anchor=west, font=\scriptsize\bfseries, text=teal!60!black] at (2.4, 2.50) {Plane 2: Calibrated Discovery};
@@ -158,7 +158,7 @@ def generate_fig1_architecture() -> tuple[str, str]:
      Wait-Free Swap + Error-Spike Rollback};
 
   \node[box, fill=gray!6, draw=black!45, minimum width=15.6cm, align=left] (inv) at (0, -1.25)
-    {\textbf{Cross-Cutting Invariants:} \texttt{INV-01} single snapshot per request; \texttt{INV-09} \texttt{TenantId} in every key; \texttt{INV-15} \texttt{Secret<T>} redaction; \texttt{OPS-005} 0-RTT disabled; \texttt{SEC-080} \texttt{<gap:untrusted>} tagging.};
+    {\textbf{Cross-Cutting Invariants (35 Crates):} \texttt{INV-01} snapshot pin; \texttt{ADR-033} \texttt{gap-net} (0/387 egress violations); \texttt{ADR-034} \texttt{SEC-041} redactor; \texttt{REC-001} VC v2.0; \texttt{INV-18}/\texttt{INV-20} batch \& loop guard.};
 
   \draw[->, thick] (-2.95, 3.00) -- (-2.95, 2.76);
   \draw[->, thick, draw=teal!70!black] (5.0, 3.00) -- (5.0, 2.76);
@@ -505,18 +505,127 @@ def generate_fig4_runtime_latencies(m3: dict, s1: dict, ga_local: dict) -> tuple
     return svg, tex
 
 
+def generate_fig5_m8_capabilities(m8: dict) -> tuple[str, str]:
+    """Generate GAP v1.1 (M8) throughput & INV-18 batching chart from bench/results/m8/m8_suites.json."""
+    rows_200 = {
+        (r["suite"], r["workload"]): r
+        for r in m8["m8_suites"]
+        if r["n"] == 200
+    }
+    p = rows_200[("pipeline", "foreach_item_batched_and_rule_of_two")]
+    ra = rows_200[("receipts", "nonblocking_batched_async_vs_sync_read_receipts")]
+    f = rows_200[("federation", "peer_foreach_batch_inv20_sketch_and_coalesce")]
+    v = rows_200[("vector", "cedar_prefilter_and_foreach_batch_search")]
+    rv = rows_200[("receipts", "vc_eddsa_jcs_2022_and_merkle_v2")]
+
+    entries = [
+        (
+            "Pipeline FOREACH_ITEM",
+            p["throughput_ops_per_sec"],
+            TEAL,
+            f"{p['throughput_ops_per_sec']:,.0f} ops/s · {p['p50_latency_ms']:.2f} ms p50 · {p['upstream_calls_batched']}/{p['upstream_calls_unbatched']} calls",
+        ),
+        (
+            "Receipts BATCHED_ASYNC",
+            ra["throughput_ops_per_sec"],
+            BLUE,
+            f"{ra['throughput_ops_per_sec']:,.0f} ops/s · {ra['p50_latency_ms']:.3f} ms p50 · {ra['upstream_calls_batched']}/{ra['upstream_calls_unbatched']} flush",
+        ),
+        (
+            "Peer Federation + Sketch",
+            f["throughput_ops_per_sec"],
+            TEAL,
+            f"{f['throughput_ops_per_sec']:,.0f} ops/s · {f['p50_latency_ms']:.2f} ms p50 · {f['upstream_calls_batched']}/{f['upstream_calls_unbatched']} calls",
+        ),
+        (
+            "Vector Cedar Pre-Filter",
+            v["throughput_ops_per_sec"],
+            PURPLE,
+            f"{v['throughput_ops_per_sec']:,.0f} ops/s · {v['p50_latency_ms']:.2f} ms p50 · {v['upstream_calls_batched']}/{v['upstream_calls_unbatched']} calls",
+        ),
+        (
+            "Receipt VC + Merkle v2",
+            rv["throughput_ops_per_sec"],
+            ORANGE,
+            f"{rv['throughput_ops_per_sec']:,.1f} ops/s · {rv['p50_latency_ms']:.2f} ms p50 · offline verify",
+        ),
+    ]
+
+    w, h = 880, 320
+    pad_l, pad_r, pad_t, pad_b = 186, 260, 64, 52
+    pw = w - pad_l - pad_r
+    ph = h - pad_t - pad_b
+    x_min_log, x_max_log = 2.0, 5.05
+
+    def x_px(val: float) -> float:
+        lv = math.log10(max(val, 100.0))
+        return pad_l + pw * (lv - x_min_log) / (x_max_log - x_min_log)
+
+    grid = []
+    for exp, lbl in ((2, "100"), (3, "1k"), (4, "10k"), (5, "100k ops/s")):
+        gx = x_px(10**exp)
+        grid.append(f'<line x1="{gx:.1f}" y1="{pad_t}" x2="{gx:.1f}" y2="{pad_t + ph}" stroke="{BORDER}" stroke-dasharray="3 3"/>')
+        grid.append(f'<text x="{gx:.1f}" y="{pad_t + ph + 18}" text-anchor="middle" font-size="10" fill="{SLATE}">{esc_xml(lbl)}</text>')
+
+    bars = []
+    row_h = ph / len(entries)
+    for idx, (name, ops_s, col, lbl) in enumerate(entries):
+        cy = pad_t + row_h * (idx + 0.5)
+        bw = max(8.0, x_px(ops_s) - pad_l)
+        bars.append(f'<text x="{pad_l - 10}" y="{cy + 4:.1f}" text-anchor="end" font-size="11" font-weight="600" fill="{NAVY}">{esc_xml(name)}</text>')
+        bars.append(f'<rect x="{pad_l}" y="{cy - 10:.1f}" width="{bw:.1f}" height="20" fill="{col}" rx="3"/>')
+        bars.append(f'<text x="{pad_l + bw + 8:.1f}" y="{cy + 4:.1f}" font-size="9.8" font-weight="700" fill="{col}">{esc_xml(lbl)}</text>')
+
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="Helvetica, Arial, sans-serif">
+  <rect x="0" y="0" width="{w}" height="{h}" fill="#FFFFFF"/>
+  <rect x="24" y="14" width="{w - 48}" height="32" rx="5" fill="{LIGHT_BG}" stroke="{BORDER}"/>
+  <text x="38" y="34" font-size="10.8" font-weight="700" fill="{NAVY}">GAP v1.1 (M8) Measured Throughput &amp; INV-18 Call Compression at N = 200 (Release Profile · bench/results/m8/m8_suites.json)</text>
+  {''.join(grid)}
+  <line x1="{pad_l}" y1="{pad_t}" x2="{pad_l}" y2="{pad_t + ph}" stroke="{NAVY}" stroke-width="1.5"/>
+  <line x1="{pad_l}" y1="{pad_t + ph}" x2="{pad_l + pw + 10}" y2="{pad_t + ph}" stroke="{NAVY}" stroke-width="1.5"/>
+  {''.join(bars)}
+  <text x="{pad_l + pw/2}" y="{h - 10}" text-anchor="middle" font-size="11" font-weight="700" fill="{NAVY}">Throughput (log10 ops/s · 25x Upstream Call Reduction 200 -&gt; 8, 1 Client Round-Trip)</text>
+</svg>"""
+
+    tex_rows = []
+    for idx, (name, ops_s, _col, lbl) in enumerate(entries):
+        y = (len(entries) - 1 - idx) * 0.56 + 0.42
+        x_val = (math.log10(max(ops_s, 100.0)) - 2.0) * 1.95
+        tcol = "teal!75!black" if idx in (0, 2) else ("blue!75!black" if idx == 1 else ("violet!75!black" if idx == 3 else "orange!80!black"))
+        short_lbl = lbl.split(" · ")[0] + " (" + lbl.split(" · ")[1] + ")"
+        tex_rows.append(
+            f"  \\node[anchor=east, font=\\tiny] at (0,{y:.2f}) {{{esc_tex(name)}}};\n"
+            f"  \\fill[{tcol}] (0,{y - 0.16:.2f}) rectangle ({x_val:.2f},{y + 0.16:.2f}) "
+            f"node[right, xshift=3pt, yshift=-3pt, font=\\tiny, text=black] {{{esc_tex(short_lbl)}}};"
+        )
+    tex = "\n".join([
+        r"\begin{tikzpicture}[x=1cm, y=1cm]",
+        r"  \draw[->] (0,0) -- (0,3.25);",
+        r"  \draw[->] (0,0) -- (6.3,0) node[below, pos=0.5, yshift=-10pt, font=\scriptsize] {M8 Throughput at $N=200$ ($\log_{10}$ ops/s)};",
+        *[
+            f"  \\draw[dotted, gray!45] ({(exp - 2.0) * 1.95:.2f},0) node[below, font=\\tiny, text=black] {{{lbl}}} -- ({(exp - 2.0) * 1.95:.2f},3.15);"
+            for exp, lbl in ((2, "$10^2$"), (3, "$10^3$"), (4, "$10^4$"), (5, "$10^5$"))
+        ],
+        *tex_rows,
+        r"\end{tikzpicture}",
+    ])
+    return svg, tex
+
+
 def main() -> None:
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     gapbench = json.loads((ROOT / "bench/results/gapbench/baseline.json").read_text(encoding="utf-8"))
     m3 = json.loads((ROOT / "bench/results/perf/m3-baseline.json").read_text(encoding="utf-8"))
     s1 = json.loads((ROOT / "bench/results/routebench/s1_comparison/s1_comparison.json").read_text(encoding="utf-8"))
     ga_local = json.loads((ROOT / "bench/results/ga_local/report.json").read_text(encoding="utf-8"))
+    m8 = json.loads((ROOT / "bench/results/m8/m8_suites.json").read_text(encoding="utf-8"))
 
     outputs = {
         "fig1_architecture": generate_fig1_architecture(),
         "fig2_schema_scaling": generate_fig2_schema_scaling(gapbench),
         "fig3_crossover_regimes": generate_fig3_crossover_regimes(gapbench),
         "fig4_runtime_latencies": generate_fig4_runtime_latencies(m3, s1, ga_local),
+        "fig5_m8_capabilities": generate_fig5_m8_capabilities(m8),
     }
     for stem, (svg, tex) in outputs.items():
         (FIG_DIR / f"{stem}.svg").write_text(svg, encoding="utf-8")

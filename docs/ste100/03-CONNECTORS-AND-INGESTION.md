@@ -1,8 +1,8 @@
 # Connectors, Ingestion Proposals, and Snapshots `[DESCRIPTIVE]`
 
-## 1. Six Reference Connectors (`NGC-001`)
+## 1. Eight Reference Connectors (`NGC-001`, `ADR-030`, `ADR-032`)
 
-GAP ships six `connector` adapters inside `adapters/`:
+GAP ships eight `connector` adapters inside `adapters/`:
 
 1. `gap-ngc-openapi` converts OpenAPI 3.0 specifications and groups keys via `x-gap-in-param`.
 2. `gap-ngc-graphql` forwards typed operations and batched selections to downstream GraphQL services.
@@ -10,6 +10,10 @@ GAP ships six `connector` adapters inside `adapters/`:
 4. `gap-ngc-sql` maps database tables and foreign keys into typed graph nodes and edges.
 5. `gap-ngc-cli` wraps allow-listed command binaries inside an OS sandbox (`SEC-070`).
 6. `gap-ngc-code` parses repository files with `tree-sitter` to build compact AST code graphs.
+7. `gap-ngc-vector` connects Qdrant, `pgvector`, and Chroma with Cedar pre-filters before ANN ranking (`VEC-008`).
+8. `gap-ngc-peer` mounts remote GAP nodes over `NGC-042` with mTLS SPIFFE and `INV-20` loop guards (`FED-008`).
+
+All eight adapters route outbound network traffic through `gap-net` (`ADR-033`) and stream bounded frames through `ForeachCollector` (`ADR-035`).
 
 ## 2. Safe Ingestion and Join Verification (`ADR-012`)
 

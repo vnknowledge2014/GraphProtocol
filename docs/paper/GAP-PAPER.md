@@ -1,21 +1,21 @@
 # Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents
 
 **Author:** Duy Đức Nguyễn (Infinite Agent Labs) · `office@infiniteagentlabs.com` · https://orcid.org/0009-0009-4741-5637
-**Version / Date:** `0.1.0-rc.1` · 2026-11-16 · **Licence:** `Apache-2.0` · **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`
+**Version / Date:** `v1.1` (Milestone M8 + Hardening) · 2026-12-03 · **Licence:** `Apache-2.0` · **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`
 **LaTeX Source & arXiv Bundle:** [`paper/main.tex`](../../paper/main.tex) · [`paper/references.bib`](../../paper/references.bib) · [`CITATION.cff`](../../CITATION.cff)
 
 ---
 
 ## Abstract
 
-AI agents increasingly interact with heterogeneous backends—REST/OpenAPI services, SQL stores, GraphQL subgraphs, gRPC services, CLI executables, codebases, Model Context Protocol (MCP) tool servers, peer Agent2Agent (A2A) workers, and interactive AG-UI user interfaces. Current practice splits these capabilities across flat JSON-RPC tool catalogs (MCP), horizontal agent task endpoints (A2A), and ad-hoc frontend streams, causing $O(N)$ prompt schema inflation (`203,421` tokens at `1,000` tools), client-driven $N+1$ join waterfalls, unpinned mutable descriptions vulnerable to semantic rug pulls, and non-deterministic hot-path routing.
+AI agents increasingly interact with heterogeneous backends—REST/OpenAPI services, SQL stores, GraphQL subgraphs, gRPC services, CLI executables, codebases, external vector stores, federated peer supergraphs, Model Context Protocol (MCP) tool servers, peer Agent2Agent (A2A) workers, and interactive AG-UI user interfaces. Current practice splits these capabilities across flat JSON-RPC tool catalogs (MCP), horizontal agent task endpoints (A2A), and ad-hoc frontend streams, causing $O(N)$ prompt schema inflation (`203,421` tokens at `1,000` tools), client-driven $N+1$ join waterfalls, unpinned mutable descriptions vulnerable to semantic rug pulls, and non-deterministic hot-path routing.
 
 **Graph Agent Protocol (GAP)** resolves these problems as a unified, strongly typed GraphQL-profile gateway organized into three separated architectural planes:
-1. A **Zero-ML deterministic execution plane** enforcing Cedar policies (`INV-04`), tenant-isolated query planning (`INV-09`), batched DataLoader federation (`INV-18`), and wait-free per-request snapshot pinning (`INV-01`, `INV-02`).
+1. A **Zero-ML deterministic execution plane** enforcing Cedar policies (`INV-04`), tenant-isolated query planning (`INV-09`), static GraphQL dataflow pipelines (`ADR-031`), batched DataLoader federation (`INV-18`), unified L2 outbound networking (`gap-net` with in-handshake SPIFFE pinning, `ADR-033`), and wait-free per-request snapshot pinning (`INV-01`, `INV-02`).
 2. A **Three-level progressive discovery plane** (`__metaGraph` -> `__search` -> `__type`) exporting an invariant five-tool MCP `2026-07-28` facade (**`651` tokens** across `N = 10..1,000`), A2A v1.0 tasks, and AG-UI v1.0 (`/ag-ui`) SSE + approval interrupt streams alongside calibrated retrieval (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1`) with transparent deterministic fallback (`INV-17`, `RTE-044`, `RTE-047`..`049`).
-3. A **Zero-Trust ingestion & snapshot control plane** enforcing propose-not-activate onboarding, SHA-256 description pinning with immediate `BranchStatus::Drift` freeze against rug pulls (`SEC-082`, `INV-08`), DNS-pinned egress SSRF defense (`SEC-075`), sandboxed execution (`SEC-070`), and BLAKE3 hash-chained audit logs (`INV-10`, `SEC-092`).
+3. A **Zero-Trust ingestion & snapshot control plane** enforcing propose-not-activate onboarding, SHA-256 description pinning with immediate `BranchStatus::Drift` freeze against rug pulls (`SEC-082`, `INV-08`), DNS-pinned egress SSRF defense (`SEC-075`), bounded `SEC-041` redaction across all production sinks (`ADR-034`), sandboxed execution (`SEC-070`), and BLAKE3 hash-chained audit logs (`INV-10`, `SEC-092`) with opt-in W3C VC v2.0 `eddsa-jcs-2022` execution receipts (`ADR-029`).
 
-Implemented across **32 layered Rust crates** (`Edition 2024`, toolchain `1.98.1`) with zero `RUSTSEC` advisories, GAP cuts cross-branch token usage at `N = 1,000` by **99.0%** uncached (**93.5%** cached) and reduces code-graph context by **119.3x–208.7x**, while quantifying the exact crossover regimes (`N <= 50` cached flat RPC) where Direct-MCP retains an advantage. Measured locally on the bit-reproducible `28.1 MB` (`28,084,064 B`) release binary over dual-stack `HTTP/1.1+HTTP/2` TCP and `HTTP/3` QUIC (`RFC 9114`, `0-RTT` disabled per `OPS-005`), GAP cold-starts in **`1,055.03 ms`** at **`9.32 MiB`** idle RSS, sustains **`1,063.6 req/s`** mixed TCP load (`11.544 ms` p95, `0` errors) and **`5,013.1 req/s`** multiplexed QUIC load (`2.364 ms` p95, `0` errors), verifies live `AG-UI v1.0` SSE streaming (`/ag-ui`), and recovers from OS `SIGKILL` (`kill -9`) in **`28.86 ms`**.
+Implemented across **35 layered Rust crates** (`Edition 2024`, toolchain `1.100.1`, `8` Native Graph Connectors, `408` spec requirements / `115` MUST / `4,506` test markers, `16` fuzz targets, `0` egress violations across `387` production files, `0` confirmed `CRITICAL`/`HIGH` findings in bounded two-round hardening, and `0` `RUSTSEC` advisories), GAP cuts cross-branch token usage at `N = 1,000` by **99.0%** uncached (**93.5%** cached) and reduces code-graph context by **119.3x–208.7x**, while quantifying the exact crossover regimes (`N <= 50` cached flat RPC) where Direct-MCP retains an advantage. On GAP `v1.1` (M8) deterministic release suites at `N = 200` (`bench/results/m8/m8_suites.json`), `QueryRequest.foreach` compresses `200` upstream calls down to `8` in `1` round-trip across Cedar-prefiltered vector search (**`11,043.6 ops/s`**, `18.249 ms` p50), static pipelines (**`73,744.6 ops/s`**, `2.540 ms` p50), and peer supergraph federation (**`19,574.6 ops/s`**, `9.889 ms` p50), while non-blocking `BATCHED_ASYNC` read receipts sustain **`26,674.5 ops/s`** (**`0.035 ms`** p50). Measured locally on the bit-reproducible `28.1 MB` (`28,084,064 B`) release binary over dual-stack `HTTP/1.1+HTTP/2` TCP and `HTTP/3` QUIC (`RFC 9114`, `0-RTT` disabled per `OPS-005`), GAP cold-starts in **`1,055.03 ms`** at **`9.32 MiB`** idle RSS, sustains **`1,063.6 req/s`** mixed TCP load (`11.544 ms` p95, `0` errors) and **`5,013.1 req/s`** multiplexed QUIC load (`2.364 ms` p95, `0` errors), verifies live `AG-UI v1.0` SSE streaming (`/ag-ui`), and recovers from OS `SIGKILL` (`kill -9`) in **`28.86 ms`**.
 
 ---
 
@@ -41,7 +41,7 @@ Every external backend (*branch*) carries an explicit trust tier:
 - **`T1` (Admin-Approved):** Vetted branches with cryptographically pinned schema (`spec_hash`) and sanitized description digests (`desc_hash`, `SEC-061`).
 - **`T2` (Untrusted / External):** Default tier for unverified sources; outputs are length-capped, scrubbed, and isolated inside escaped `<gap:untrusted source="...">...</gap:untrusted>` tags (`SEC-080`, `CMP-007`), while process launches fail closed without OS sandbox support (`SEC-071`).
 
-GAP continuously verifies **20 normative architectural invariants (`INV-01`..`INV-20`)** and **17 security threat controls (`TM-01`..`TM-12`, `TM-15`..`TM-18`, `TM-20`..`TM-22`)** defined across `spec/01-architecture.md` and `spec/07-security.md`, backed by automated static checks (`tools/check_layers.py`) and strict test traceability (`tools/spec_trace.py --strict`: `362` requirements, `89` MUST, `0` uncovered, `2,515` markers).
+GAP continuously verifies **20 normative architectural invariants (`INV-01`..`INV-20`)** and **17 security threat controls (`TM-01`..`TM-12`, `TM-15`..`TM-18`, `TM-20`..`TM-22`)** defined across `spec/01-architecture.md` and `spec/07-security.md`, backed by automated static checks (`tools/check_layers.py`, `tools/check_egress.py`) and strict test traceability (`tools/spec_trace.py --strict`: `408` requirements, `115` MUST, `0` uncovered, `4,506` markers across `spec/00`–`spec/13`).
 
 ---
 
@@ -53,6 +53,11 @@ GAP continuously verifies **20 normative architectural invariants (`INV-01`..`IN
 - **Native Graph Connectors (`NGC-001`) & Batched Joins (`INV-18`):** Connectors expose uniform `Describe`, `BatchQuery`, `Mutate`, `StreamEvents`, and `Ping` contracts. Ingestion requires data-verified join containment checks (`ADR-012`), and runtime executors deduplicate join keys deterministically to dispatch $O(\lceil U / B \rceil)$ upstream frames.
 - **Dual-Stack HTTP/2 + HTTP/3 over QUIC (`ADR-026`, `OPS-005`):** `gap-transport` serves `/graphql`, `/graphql/stream` (SSE), `/mcp`, and health routes concurrently over TCP (`HTTP/1.1` + `HTTP/2` with `Alt-Svc: h3=":<port>"; ma=86400`) and UDP QUIC (`HTTP/3`, RFC 9114, TLS 1.3 ALPN `h3` via `quinn` + `h3`). TLS 1.3 `0-RTT` early data is explicitly disabled (`max_early_data_size = 0`) to stop mutation replay, and `profile = "prod"` fails closed if `http3_listen` lacks explicit cert/key secrets.
 - **Durable A2A Tasks (`ADR-016`, `RUN-091`):** Supports the 8-state asynchronous task lifecycle with persistent SQLite leases and peer delegation hop counters preventing cycles (`INV-20`).
+- **GAP `v1.1` (M8) Extensions (`ADR-029`..`ADR-032`, `spec/10`..`spec/13`):**
+  - **Portable Execution Receipts (`REC-001`..`REC-010`):** Opt-in W3C Verifiable Credentials v2.0 JSON-LD attestations signed strictly via `eddsa-jcs-2022` over RFC 8785 JCS digests + `AuditAnchor` v2 BLAKE3 Merkle inclusion proofs, non-blocking `BATCHED_ASYNC` read sequencing (`INV-02`), and offline `gap receipt verify`.
+  - **Vector Store NGC (`VEC-001`..`VEC-012`):** Zero-ML `adapters/gap-ngc-vector` (Qdrant, `pgvector`, Chroma) enforcing finite `f32` validation, mandatory Cedar `EmbeddingSpace` + `tenant_id` pre-filters *before* ANN ranking (`INV-05`, `INV-09`), and `QueryRequest.foreach` batching.
+  - **Static Dataflow Pipelines (`FLOW-001`..`FLOW-012`):** Bounded acyclic DAGs (`GapQuery.pipeline`, `GapMutation.runPipeline`, `TaskStepInput.bindings`) with RFC 6901 JSON Pointer bindings, `FOREACH_ITEM` batching, cross-step Rule-of-Two taint propagation immune to `contextId` rotation, optional `saga: true` compensation, and `REC-009` composite receipts.
+  - **Multi-Node Supergraph Federation (`FED-001`..`FED-012`):** Deterministic `NGC-042` composition via `adapters/gap-ngc-peer` & inbound `NgcPeerService`, tenant-salted `Sketch` cross-node `@join` proofs, mTLS SPIFFE + RFC 8693 Token Exchange + dual Cedar evaluation, and `INV-20` loop guards.
 
 ---
 
@@ -63,15 +68,17 @@ GAP continuously verifies **20 normative architectural invariants (`INV-01`..`IN
 - **SSRF & Sandbox Defense (`SEC-070`, `SEC-075`):** `EgressGuard` pins resolved DNS IPs, blocks loopback/private/CGNAT/cloud metadata (`169.254.169.254`), obfuscated numeric IPs, and userinfo URLs across redirects; local binaries require SHA-256 allowlists inside OS sandboxes.
 - **Wait-Free Swap & Rollback (`INV-01`, `INV-02`, `ADR-009`):** `SnapshotHandle` publishes compiled generations atomically via `ArcSwap` (zero locks on readers; reclamation offloaded from the swapper thread) guarded by `RollbackWatcher` and BLAKE3 tamper-evident audit chains (`INV-10`, W3C PROV-O export).
 
+- **Unified Outbound Stack, Bounded Redaction & Hardening (`ADR-033`..`ADR-036`, `WP-M8-14`..`WP-M8-23`):** All outbound HTTP/gRPC clients route through Layer L2 `crates/gap-net` (`hyper` + `tokio-rustls` `ring` + `x509-parser` in-handshake SPIFFE pin + `http_body_util::Limited`) and the single declarative IANA + embedded-IPv4 `gap_sec::egress` guard, enforced by CI gate `tools/check_egress.py` (`0` violations across `387` production files). A single bounded, linear-time `SEC-041` redactor (`RedactingMakeWriter`, `RedactingSpanProcessor`, `RedactingVault`, `LlmEnricher`, error envelopes, and fixed-point `REC-005` receipt verification) plus strict `0600` symlink-rejecting secret reads (`SEC-040`), single-contract `ForeachCollector` / `ResponseAccumulator` (`GQL-051`), and bounded two-round independent security review ([`docs/gates/M8-hardening.md`](../gates/M8-hardening.md): `PASS`, `0` confirmed `CRITICAL`/`HIGH` open) harden the full gateway.
+
 ---
 
 ## 5. Reference Implementation & Verification Matrix
 
-- **32 Layered Rust Crates (`L0`–`L6`):** Pure-Rust `protox` codegen (`gap-proto`), SQLite durability with online `backup_to`/`restore_from` (`gap-store`), optional non-BSL-contaminating `store-surreal` isolation (`ADR-020`), owned zero-`unsafe` persistent AVL `OrdMap` snapshot maps (`gap-core`) + direct `rustls-pki-types` PEM parsing (`gap-transport`), 6 native connectors (`OpenAPI`, `GraphQL`, `gRPC`, `SQL`, `CLI`, `tree-sitter` `Code`), inbound `gap-mcp` / `gap-a2a` / `gap-agui`, multi-provider `gap-s1` (`Candle`, `Laya`, `Jev`, `gemini-decision-1`), and the `gap` binary (`15` operational commands).
+- **35 Layered Rust Crates (`L0`–`L6`):** Pure-Rust `protox` codegen (`gap-proto`), SQLite durability with online `backup_to`/`restore_from` (`gap-store`), optional non-BSL-contaminating `store-surreal` isolation (`ADR-020`), owned zero-`unsafe` persistent AVL `OrdMap` snapshot maps (`gap-core`), unified L2 outbound `gap-net` (`ADR-033`), **8 native connectors** (`OpenAPI`, `GraphQL`, `gRPC`, `SQL`, `CLI`, `tree-sitter` `Code`, `Vector`, `Peer`), inbound `gap-mcp` / `gap-a2a` / `gap-agui` / `NgcPeerService`, multi-provider `gap-s1` (`Candle`, `Laya`, `Jev`, `gemini-decision-1`), and the `gap` binary (`16` operational subcommands including `gap receipt verify` / `pubkey export`).
 - **Offline Hardening Results:**
-  - `cargo fmt --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace`, and `cargo deny --offline check advisories bans licenses sources` all pass (`0` warnings, `0` `RUSTSEC` advisories with `ignore = []`, `0` BSL packages in CycloneDX 1.5 SBOM of `437` components).
-  - Conformance: **`135 / 136`** local tests pass (`133` batch + `2` loopback HTTP socket NGC kits; `1` differential test awaits external `node` + `graphql` 16.x).
-  - Property & Resilience: `365/365` proptests (`1,024` cases across `9` crates), `10` fuzz harnesses seeded (`34` inputs), `3/3` upgrade/backup-restore drills, `4/4` chaos scenarios, `4/4` soak/shutdown/rug-pull scenarios.
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace`, `python3 tools/check_egress.py` (`0/387`), `python3 tools/check_layers.py` (`35` crates), and `cargo deny --offline check advisories bans licenses sources` all pass (`0` warnings, `0` `RUSTSEC` advisories, `aws-lc-rs`/`webpki-roots` banned).
+  - Conformance & M8 Adversarial Security: `135/136` local (`136/136` CI with `graphql-js 16.13.2`) + `12/12` M8 adversarial security tests (`tests/m8_adversarial/`).
+  - Property & Resilience: `365/365` proptests (`1,024` cases across `9` crates), **`16` fuzz targets** seeded under `fuzz/corpus/` (`10` pre-M8 + `6` M8 hardening targets), `3/3` upgrade/backup-restore drills, `4/4` chaos scenarios, `4/4` soak/shutdown/rug-pull scenarios.
 
 ---
 
@@ -121,6 +128,20 @@ GAP continuously verifies **20 normative architectural invariants (`INV-01`..`IN
 | Live TCP Mixed Load (`800` reqs, `8` threads, `urllib` -> subprocesses) | **`1,063.6 req/s`**, `0` errors, **`11.544 ms`** p95 (`18.346 ms` p99) | `bench/results/ga_local/report.json` |
 | Live HTTP/3 QUIC Load (`8` mux conns, `800` reqs, `0-RTT` off, in-process fixtures) | **`5,013.1 req/s`**, `0` errors, **`2.364 ms`** p95 (`2.710 ms` p99) | `bench/results/ga_local/report.json` |
 | OS `SIGKILL` (`kill -9`) Crash Recovery to `/readyz` `200 OK` | **`28.86 ms`** (clean `SIGTERM` exit `0`) | `bench/results/ga_local/report.json` |
+
+### 6.4 GAP `v1.1` (Milestone M8) Deterministic Capability Benchmarks (`bench/results/m8/m8_suites.json`)
+
+![Figure 5: GAP v1.1 M8 capability throughput and INV-18 batching](../../paper/figures/fig5_m8_capabilities.svg)
+
+| Suite | Workload | `N` | p50 (ms) | p95 (ms) | Throughput (ops/s) | Calls (Batched / Unbatched) | RTs (B / U) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `receipts` | `vc_eddsa_jcs_2022_and_merkle_v2` | 10 / 50 / 200 | 2.468 / 2.459 / 2.537 | 2.751 / 2.697 / 2.727 | 395.4 / 402.7 / 390.2 | 0 / 0 | 1 / 1 |
+| `receipts` | `nonblocking_batched_async_vs_sync_read_receipts` | 10 / 50 / 200 | **0.034 / 0.033 / 0.035** | 0.086 / 0.036 / 0.043 | **23,222.6 / 27,805.9 / 26,674.5** | **1 / `N`** | 1 / 1 |
+| `vector` | `cedar_prefilter_and_foreach_batch_search` | 10 / 50 / 200 | 1.339 / 4.843 / 18.249 | 1.741 / 5.001 / 18.407 | 6,723.5 / 10,280.7 / 11,043.6 | **1 / 2 / 8 vs `N`** | **1 / `N`** |
+| `pipeline` | `foreach_item_batched_and_rule_of_two` | 10 / 50 / 200 | **0.295 / 0.755 / 2.540** | 0.602 / 0.928 / 2.601 | **23,395.0 / 57,497.9 / 73,744.6** | **1 / 2 / 8 vs `N`** | **1 / `N`** |
+| `federation` | `peer_foreach_batch_inv20_sketch_and_coalesce` | 10 / 50 / 200 | 0.990 / 3.142 / 9.889 | 0.992 / 3.172 / 11.023 | 10,365.3 / 15,908.6 / 19,574.6 | **1 / 2 / 8 vs `N`** | **1 / `N`** |
+
+All five M8 capability gates pass (`release` profile, commit `2a511b1`, `all_m8_gates_pass = true`), confirming `25x` upstream call compression (`200 -> 8`, `INV-18`) in `1` client round-trip across vector, pipeline, and peer federation alongside `33–35 µs` non-blocking `BATCHED_ASYNC` read-receipt queuing (`REC-007`, `INV-02`).
 
 ---
 

@@ -1,4 +1,4 @@
-// Dữ liệu thực tế từ repository Graph Agent Protocol (0.1.0-rc.1) cho phiên bản Tiếng Việt (`vi.html`).
+// Dữ liệu thực tế từ repository Graph Agent Protocol (`v1.1` / M8) cho phiên bản Tiếng Việt (`vi/index.html`).
 "use strict";
 
 window.GAP_DATA = {
@@ -44,7 +44,7 @@ window.GAP_DATA = {
     playLivePrefix: "Phản hồi thật từ gap serve",
     playLiveErrorPrefix: "Lỗi gọi live: ",
     playSimulatedNote: "Kết quả mô phỏng chuẩn xác từ fixture repo (bấm Bật Lab nếu muốn gọi socket thật).",
-    allLayersLabel: "Tất cả (32)",
+    allLayersLabel: "Tất cả (35)",
     cliRunPrefix: "Chạy",
     cliHelpAriaPrefix: "Kết quả trợ giúp của lệnh",
     cliOfflineHint: "Hãy chạy qua `python3 web/serve.py` để thực thi trực tiếp từ binary `gap`",
@@ -92,41 +92,41 @@ window.GAP_DATA = {
     {
       id: "exec-p2c",
       plane: "Mặt phẳng 1 — Thực thi Tất định (Zero-ML)",
-      title: "Dual-Stack HTTP/2+3, AG-UI v1.0 & P2C",
-      crates: "gap-exec, gap-balance, gap-transport, gap-agui",
-      invariants: "INV-12, INV-18, OPS-005, CMP-025..028",
-      latency: "5.013 req/s H3 QUIC (2,36 ms p95) · 1.064 req/s TCP",
+      title: "Dual-Stack HTTP/2+3, Static Pipelines, AG-UI v1.0 & P2C",
+      crates: "gap-exec, gap-balance, gap-transport, gap-agui, gap-ngc-sdk",
+      invariants: "INV-12, INV-18, OPS-005, FLOW-001..012, ADR-035",
+      latency: "5.013 req/s H3 QUIC · 73.745 ops/s pipeline M8",
       summary:
-        "Tầng truyền tải dual-stack phục vụ đồng thời HTTP/1.1+HTTP/2 TCP (Alt-Svc), HTTP/3 QUIC RFC 9114 (tắt 0-RTT chống replay) và AG-UI v1.0 (/ag-ui SSE + interrupt). Bộ thực thi gom batch DataLoader dập tắt lỗi N+1.",
+        "Tầng truyền tải dual-stack phục vụ đồng thời HTTP/1.1+2 (Alt-Svc), HTTP/3 QUIC (tắt 0-RTT) và AG-UI v1.0 SSE. Static DAG GapQuery.pipeline / GapMutation.runPipeline chạy qua ForeachCollector và ResponseAccumulator dùng chung.",
       details:
-        "HTTP/3 tắt hoàn toàn max_early_data_size = 0 (OPS-005) và bắt buộc tls_cert/tls_key ở profile prod. AG-UI tạm dừng mutation cần duyệt qua RUN_FINISHED interrupt và bọc T2 trong <gap:untrusted>. P2C dùng EWMA atomic CAS (44 ns).",
-      files: ["crates/gap-transport/src/http3.rs", "adapters/gap-agui/src/facade.rs", "crates/gap-exec/src/join/mod.rs"]
+        "Mọi connector đều dùng chung SlotRows + into_bounded_query_stream + ForeachCollector (ADR-035), nén 200 lời gọi xuống 8 trong 1 round-trip. Theo dõi taint Rule-of-Two xuyên bước và validate trước khi thực thi ngăn tác dụng phụ lỗi.",
+      files: ["crates/gap-transport/src/http3.rs", "crates/gap-exec/src/pipeline/", "crates/gap-ngc-sdk/src/foreach/"]
     },
     {
       id: "egress-sandbox",
       plane: "Mặt phẳng 1 — Thực thi Tất định (Zero-ML)",
-      title: "EgressGuard SSRF + Sandbox + T2 Tag",
-      crates: "gap-sec, gap-ingest",
-      invariants: "INV-07, INV-15, SEC-075, SEC-080",
-      latency: "Chặn rebinding & cloud metadata tại chỗ",
+      title: "gap-net SPIFFE/SSRF + Bộ che SEC-041 + Sandbox",
+      crates: "gap-net, gap-sec, gap-core, gap-ingest",
+      invariants: "INV-07, INV-15, SEC-040, SEC-041, SEC-075, ADR-033, ADR-034",
+      latency: "0 vi phạm egress trên 387 tệp Rust sản xuất (cổng CI)",
       summary:
-        "Mọi kết nối đi ra qua EgressGuard đều chỉ phân giải DNS 1 lần, ghim thẳng vào IP an toàn (chặn 127.0.0.1, RFC1918, 169.254.169.254, IP bát phân/thập lục phân) và chặn redirect xuống HTTP.",
+        "Tầng mạng outbound L2 duy nhất gap-net định tuyến mọi kết nối HTTP/gRPC qua hyper + tokio-rustls (ring) + x509-parser ghim SPIFFE trong handshake cùng bộ chặn IANA + embedded-IPv4 gap_sec::egress (tools/check_egress.py).",
       details:
-        "Mọi tiến trình CLI/MCP stdio cấp T2 bắt buộc chạy trong Bubblewrap/nsjail (Linux) hoặc Seatbelt (macOS) kèm kiểm tra SHA-256 trước khi chạy. Dữ liệu trả về từ T1/T2 được bọc trong <gap:untrusted> và escape toàn bộ thẻ đóng giả mạo.",
-      files: ["crates/gap-sec/src/egress/", "crates/gap-ingest/src/cisg/"]
+        "Bộ che bí mật tuyến tính SEC-041 Redactor + RedactingVault gắn vào mọi sink (log, trace OTel, lỗi, metrics, Enricher, biên nhận điểm bất động REC-005), còn read_secret_file_strict ép quyền 0600 và chặn symlink.",
+      files: ["crates/gap-net/", "crates/gap-sec/src/egress/", "crates/gap-sec/src/vault/redactor.rs"]
     },
     {
       id: "ngc-stores",
       plane: "Mặt phẳng 1 — Thực thi Tất định (Zero-ML)",
-      title: "6 NGC Adapters + SQLite/BLAKE3 Stores",
-      crates: "adapters/gap-ngc-*, crates/gap-store",
-      invariants: "INV-13, INV-14, INV-19",
-      latency: "Online SQLite backup; SIGKILL recover 28.86 ms",
+      title: "8 NGC Adapters (Vector + Peer) + Biên nhận W3C VC v2.0",
+      crates: "adapters/gap-ngc-*, crates/gap-store, crates/gap-sec",
+      invariants: "INV-13, INV-14, INV-19, REC-001..010, VEC-001..012, FED-001..012",
+      latency: "26.675 ops/s biên nhận BATCHED_ASYNC · 28,86 ms SIGKILL",
       summary:
-        "6 adapter chính thức chuyển đổi OpenAPI, GraphQL, gRPC, SQL, CLI và Code Tree-Sitter về hợp đồng protobuf thống nhất. Toàn bộ state bền vững lưu trong SQLite cô lập theo TenantScope.",
+        "8 adapter NGC chính thức ánh xạ OpenAPI, GraphQL, gRPC, SQL, CLI, Code AST, kho Vector (Qdrant/pgvector/Chroma đẩy tiền lọc Cedar trước ANN) và nút GAP liên kết (NGC-042) trên nền SQLite/BLAKE3.",
       details:
-        "Mỗi hành động nhạy cảm, phê duyệt hoặc đổi policy đều ghi vào chuỗi nhật ký AuditLog nối nhau bằng mã băm BLAKE3 (xuất chuẩn W3C PROV-O JSON-LD). Sao lưu trực tuyến dùng SQLite backup API không chặn luồng đọc.",
-      files: ["proto/gap/ngc/v1/ngc.proto", "crates/gap-store/src/sqlite/", "crates/gap-store/src/audit/"]
+        "Biên nhận thực thi tùy chọn W3C VC v2.0 eddsa-jcs-2022 + bằng chứng Merkle AuditAnchor v2 kiểm chứng offline qua `gap receipt verify` không cần đọc AuditLog; chế độ đọc bất đồng bộ BATCHED_ASYNC chạy p50 0,035 ms.",
+      files: ["adapters/gap-ngc-vector/", "adapters/gap-ngc-peer/", "crates/gap-sec/src/audit/receipt.rs"]
     },
     {
       id: "discovery-3-level",
@@ -246,52 +246,52 @@ window.GAP_DATA = {
     },
     {
       id: "level-3",
-      tabLabel: "3. Builder (NGC Connectors)",
+      tabLabel: "3. Builder (8 NGC Connectors)",
       badge: "Mở rộng nguồn dữ liệu",
-      title: "Cấp độ 3 — Builder: 6 Native Graph Connectors & Quy trình Ingestion",
+      title: "Cấp độ 3 — Builder: 8 Native Graph Connectors (Vector & Peer) & Ingestion",
       goal:
-        "Biết cách đưa API, cơ sở dữ liệu SQL, kho mã nguồn hoặc CLI nội bộ của bạn thành nhánh đồ thị chuẩn NGC và kiểm duyệt an toàn trước khi xuất bản.",
+        "Đưa API REST, SQL, gRPC, GraphQL, CLI sandbox, kho mã nguồn, kho Vector và nút GAP liên kết thành nhánh đồ thị chuẩn NGC qua gap-net.",
       concepts: [
-        "6 adapter mẫu nằm sẵn trong adapters/: OpenAPI (dùng x-gap-in-param để batch), GraphQL, gRPC (biên dịch .proto hoàn toàn bằng protox thuần Rust), SQL (ánh xạ bảng & khóa ngoại), CLI (chạy trong sandbox), và Code Graph (dùng tree-sitter).",
-        "Mọi nguồn mới đều đi qua quy trình Propose-Not-Activate: gap ingest trích xuất -> sinh Proposal -> người quản trị xem diff (gap snapshot diff) -> duyệt bằng gap proposals approve -> cập nhật snapshot không downtime.",
-        "Khi viết connector riêng dựa trên gap-ngc-sdk, bạn kiểm chứng nó bằng bộ NGC Kit tại conformance/ngc/."
+        "8 adapter mẫu nằm sẵn trong adapters/: OpenAPI, GraphQL, gRPC (protox), SQL, CLI (sandbox), Code (tree-sitter), Vector (Qdrant/pgvector/Chroma với tiền lọc Cedar trước ANN) và Peer (liên kết siêu đồ thị NGC-042).",
+        "Mọi adapter đều đi qua tầng mạng L2 gap-net (ADR-033) và dùng chung hợp đồng SlotRows / ForeachCollector (ADR-035).",
+        "Quy trình Propose-Not-Activate: gap ingest sinh Proposal CISG và kiểm chứng cạnh @join liên nhánh / liên nút bằng dữ liệu Sketch có muối tenant."
       ],
-      commands: `# Trích xuất thử schema và xem hàng đợi Proposal\n./target/dist/gap ingest once --config examples/walking-skeleton/gap.toml --tenant default\n./target/dist/gap proposals list\n\n# Kiểm chứng 3 bộ NGC Conformance Kit\nCI=1 cargo nextest run --no-pager -j 1 -p gap-conformance --test ngc_kit_openapi --test ngc_kit_sql --test ngc_kit_mcp --offline`,
+      commands: `# Trích xuất thử schema và xem hàng đợi Proposal\n./target/dist/gap ingest once --config examples/walking-skeleton/gap.toml --tenant default\n./target/dist/gap proposals list\n\n# Kiểm chứng bộ benchmark M8 (Receipts, Vector, Pipeline, Federation)\ncargo run --release -p gapbench --offline --locked -- --verify-results bench/results/m8`,
       files: [
         "docs/guides/connector-authoring.md",
-        "proto/gap/ngc/v1/ngc.proto",
-        "crates/gap-ngc-sdk/",
-        "adapters/"
+        "adapters/gap-ngc-vector/",
+        "adapters/gap-ngc-peer/",
+        "crates/gap-ngc-sdk/"
       ],
       checklist: [
         "Chạy gap ingest once trên walking-skeleton mà không làm gián đoạn server",
-        "Đọc mã nguồn adapter gần nhất với hệ thống của bạn (OpenAPI, SQL hoặc Code)",
-        "Chạy các bài test ngc_kit_* trong gap-conformance"
+        "Đọc cơ chế đẩy tiền lọc Cedar trong gap-ngc-vector và chặn vòng lặp INV-20 trong gap-ngc-peer",
+        "Kiểm chứng bộ số liệu M8 bench/results/m8 bằng gapbench"
       ]
     },
     {
       id: "level-4",
       tabLabel: "4. Security Engineer (Zero-Trust)",
       badge: "Bảo mật Agent",
-      title: "Cấp độ 4 — Security: T0/T1/T2, Cedar, Chống Rug-Pull & SSRF Guard",
+      title: "Cấp độ 4 — Security: Cedar, gap-net, SEC-041 & Biên nhận W3C VC v2.0",
       goal:
-        "Làm chủ toàn bộ ma trận phòng thủ 17 lỗ hổng khiến GAP trở thành cổng tường lửa cho AI agent thực thụ.",
+        "Làm chủ phòng vệ Zero-Trust GAP v1.1: phân tầng T0/T1/T2, Cedar, ghim SPIFFE/SSRF trong gap-net, bộ che SEC-041 và kiểm chứng biên nhận offline.",
       concepts: [
-        "Phân bậc tin cậy T0 (ký Ed25519), T1 (đã duyệt hash), T2 (chưa tin cậy). Kết quả trả về từ T1/T2 bị bọc trong thẻ <gap:untrusted source=\"...\"> và tự động escape nếu kẻ tấn công chèn </gap:untrusted> giả.",
-        "Chống MCP Rug-Pull (SEC-082): Nếu một MCP server lén đổi mô tả tool sau khi đã được duyệt, DriftMonitor phát hiện sai lệch desc_hash và đóng băng nhánh sang BranchStatus::Drift, giữ nguyên bản mô tả an toàn đã ghim (INV-08).",
-        "EgressGuard chặn mọi kỹ thuật SSRF (DNS rebinding, IP bát phân/thập lục phân, IPv4-mapped IPv6, metadata AWS/GCP 169.254.169.254) bằng cách ghim kết nối thẳng vào IP đã phân giải hợp lệ."
+        "Tầng L2 gap-net + bộ chặn IANA/embedded-IPv4 gap_sec::egress chặn DNS rebinding, IP riêng/metadata (169.254.169.254) và sai lệch SPIFFE (0 vi phạm egress trên 387 tệp Rust).",
+        "Bộ che bí mật tuyến tính SEC-041 Redactor + RedactingVault lọc sạch log, trace OTel, lỗi, metrics, Enricher và biên nhận (điểm bất động REC-005); SEC-040 ép quyền 0600 và chặn symlink.",
+        "Biên nhận thực thi tùy chọn W3C VC v2.0 eddsa-jcs-2022 + AuditAnchor v2 BLAKE3 Merkle được kiểm chứng offline qua `gap receipt verify` (ADR-029)."
       ],
-      commands: `# Kiểm tra cú pháp và nạp nóng chính sách Cedar\n./target/dist/gap policy check --dir policies\n\n# Xác minh chuỗi băm kiểm toán BLAKE3 (không có lỗ hổng giả mạo log)\nCI=1 cargo nextest run --no-pager -j 1 -p gap-server --test injection_corpus --offline`,
+      commands: `# Kiểm tra chính sách Cedar, cổng egress CI và xuất khóa công khai kiểm chứng biên nhận\n./target/dist/gap policy check --dir policies\npython3 tools/check_egress.py\n./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem`,
       files: [
-        "spec/07-security.md",
-        "policies/schema.cedarschema",
-        "docs/security/pentest-scope.md",
-        "crates/gap-ingest/src/drift/monitor.rs"
+        "docs/gates/M8-hardening.md",
+        "spec/10-receipts.md",
+        "crates/gap-net/",
+        "crates/gap-sec/src/vault/redactor.rs"
       ],
       checklist: [
-        "Đọc luật forbid mutation IRREVERSIBLE trong policies/default.cedar",
-        "Chạy kịch bản Security Demo (<gap:untrusted> & GAP_FORBIDDEN) ở Mục 3",
-        "Xem 17 hạng mục ma trận bảo mật trong docs/security/pentest-scope.md"
+        "Đọc báo cáo cổng cứng hóa docs/gates/M8-hardening.md (0 CRITICAL/HIGH, 16 fuzz targets)",
+        "Chạy python3 tools/check_egress.py (0 vi phạm trên 387 tệp Rust sản xuất)",
+        "Thử các kịch bản Bảo mật & Biên nhận M8 trong Phòng Lab Tương tác"
       ]
     },
     {
@@ -323,25 +323,25 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Kiến trúc sư giao thức",
-      title: "Cấp độ 6 — Master: 32 Crates L0-L6, Truy vết Spec, Định tuyến S1 & Tự mở rộng",
+      title: "Cấp độ 6 — Master: 35 Crates L0-L6, Truy vết Spec, M8 & ASD-STE100",
       goal:
-        "Nắm toàn quyền làm chủ kiến trúc 32 crates Rust, đọc hiểu mọi quyết định thiết kế (ADR-001..028), quy trình benchmark tái lập, HTTP/3 QUIC, AG-UI v1.0, Laya/Jev/Gemini Decision 1 và chuẩn ASD-STE100.",
+        "Làm chủ kiến trúc 35 crates Rust, ADR-001..036, GAP v1.1 (Biên nhận, Vector, Pipeline, Liên kết Siêu đồ thị), cứng hóa hậu-M8, benchmark tái lập và chuẩn ASD-STE100.",
       concepts: [
-        "Mọi crate đều phải tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-transport, gap-snapshot, gap-balance phụ thuộc vào crate ML). Supply chain sạch 0 lỗ hổng RUSTSEC nhờ AVL OrdMap tự chủ và rustls-pki-types.",
-        "100% yêu cầu MUST trong spec/00..09 (89 MUST / 362 tổng yêu cầu) đều được gắn thẻ // spec: <ID> trên bài test thực tế và kiểm tra nghiêm ngặt qua tools/spec_trace.py --strict (2.516 markers).",
-        "Theo tinh thần ADR-021, toàn bộ số liệu đều kèm đường dẫn tái lập (./bench/results/gapbench/reproduce.sh, python3 dist/verify-ga-local.py) và công khai cả vùng thua cuộc (N<=50 cached, X-1 columnar, S1 f32 fallback)."
+        "Mọi crate tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector và gap-ngc-peer phụ thuộc ML). Supply chain sạch 0 RUSTSEC và 0/387 vi phạm egress.",
+        "100% yêu cầu MUST trong spec/00..13 (115 MUST / 408 tổng yêu cầu) gắn thẻ // spec: <ID> kiểm tra qua tools/spec_trace.py --strict (4.506 markers), đi kèm 16 fuzz target kiểm thử parser & máy trạng thái.",
+        "Theo ADR-021, toàn bộ số liệu đều kèm script tái lập (./bench/results/gapbench/reproduce.sh, bench/results/m8/, python3 dist/verify-ga-local.py) và công khai vùng đối chứng trung thực."
       ],
-      commands: `# Toàn bộ cổng kiểm chứng kiến trúc & truy vết chuẩn Master\npython3 tools/check_layers.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
+      commands: `# Toàn bộ cổng kiểm chứng kiến trúc, egress & truy vết chuẩn Master\npython3 tools/check_layers.py\npython3 tools/check_egress.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
       files: [
         "spec/01-architecture.md",
         "docs/01-DECISIONS.md",
+        "docs/gates/M8-hardening.md",
         "docs/benchmarks/REPORT.md",
-        "docs/paper/GAP-PAPER.md",
-        "docs/ste100/README.md"
+        "docs/paper/GAP-PAPER.md"
       ],
       checklist: [
-        "Chạy python3 tools/check_layers.py và python3 tools/spec_trace.py --strict đạt PASS 0 lỗi",
-        "Chạy thử python3 dist/verify-ga-local.py để tự đo lại cold-start, tải hỗn hợp và kill -9",
+        "Chạy check_layers.py (35 crates), check_egress.py (0/387) và spec_trace.py --strict (115 MUST / 4.506 markers)",
+        "Kiểm tra số liệu M8 release trong bench/results/m8/ và docs/gates/M8-hardening.md",
         "Hoàn thành Quiz 6 câu ở cuối trang với điểm tối đa"
       ]
     }
@@ -740,41 +740,80 @@ window.GAP_DATA = {
         ],
         data: null
       }
+    },
+    {
+      id: "m8-pipeline-receipt",
+      label: "8. GAP v1.1 (M8): Static Dataflow Pipeline + Biên nhận W3C VC v2.0 (Mô phỏng)",
+      endpoint: "Mô phỏng POST /graphql (ADR-029 + ADR-030 + ADR-031)",
+      note: "Nối tìm kiếm Vector có tiền lọc Cedar vào truy vấn lô FOREACH_ITEM trong 1 round-trip và trả kèm Biên nhận thực thi W3C VC v2.0 eddsa-jcs-2022 kiểm chứng offline.",
+      liveSupported: false,
+      requestJson: {
+        query: "query { gap { pipeline(input: { steps: [{ id: \"s1\", operation: \"kb_searchVectors\" }, { id: \"s2\", operation: \"shop_orders\", bindings: [{ fromStep: \"s1\", pointer: \"/matches/*/docId\", mode: FOREACH_ITEM, toArg: \"customer_id\" }] }] }) { steps { id data } taintedDataflow } } }",
+        extensions: { gap: { features: ["executionReceipt"] } }
+      },
+      simulatedResponse: {
+        data: {
+          gap: {
+            pipeline: {
+              taintedDataflow: false,
+              steps: [
+                { id: "s1", data: { matches: [{ docId: "1", score: 0.94 }] } },
+                { id: "s2", data: [{ id: 101, status: "paid", total_cents: 4200 }] }
+              ]
+            }
+          }
+        },
+        extensions: {
+          gap: {
+            generation: 1,
+            partial: false,
+            executionReceipt: {
+              "@context": ["https://www.w3.org/ns/credentials/v2", "https://gap.protocol/ns/receipt/v1"],
+              type: ["VerifiableCredential", "GapExecutionReceipt"],
+              credentialSubject: { snapshotGeneration: "1", decision: "ALLOW", pipelineSteps: 2 },
+              proof: { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", proofPurpose: "assertionMethod" }
+            }
+          }
+        }
+      }
     }
   ],
 
   crates: [
-    { name: "gap-core", layer: "L0", role: "Kiểu cốt lõi (TenantScope, Snapshot, AVL OrdMap, Config TLS/HTTP3/[router], Secret<T>)" },
+    { name: "gap-core", layer: "L0", role: "Kiểu cốt lõi (TenantScope, Snapshot, AVL OrdMap, TextRedactor/OTel, Config HTTP/3 & [router], Secret<T>)" },
     { name: "gap-proto", layer: "L1", role: "Biên dịch .proto thuần Rust bằng protox (NGC v1, Gateway v1, A2A)" },
-    { name: "gap-ql", layer: "L1", role: "Lexer/Parser/Validator GAP-QL (apollo-compiler) và builtin SDL" },
+    { name: "gap-ql", layer: "L1", role: "Lexer/Parser/Validator GAP-QL (apollo-compiler), AST pipeline tĩnh và builtin SDL" },
     { name: "gap-index", layer: "L1", role: "Chỉ mục lai BM25 + HNSW + visibility bitset (0 phụ thuộc ML)" },
     { name: "gap-store", layer: "L1", role: "SQLite Context/Tasks/Idempotency/BLAKE3 AuditLog + opt-in store-surreal" },
-    { name: "gap-sec", layer: "L1", role: "Cedar RBAC/ABAC, EgressGuard SSRF, Sandbox, Quotas, Redaction, PROV-O" },
+    { name: "gap-sec", layer: "L1", role: "Cedar RBAC/ABAC, bộ chặn IANA egress, bộ che SEC-041, Vault 0600, biên nhận W3C VC v2.0 & AuditAnchor v2" },
     { name: "gap-balance", layer: "L1", role: "EWMA atomic CAS, P2C, Circuit Breaker, Retry Budget (0 lock)" },
     { name: "gap-models", layer: "L1", role: "Quản lý manifest model, kiểm tra SHA-256 fail-closed (SEC-102)" },
+    { name: "gap-net", layer: "L2", role: "Tầng mạng outbound HTTP/gRPC thống nhất (hyper + tokio-rustls ring + x509-parser SPIFFE + Limited, ADR-033)" },
     { name: "gap-route", layer: "L2", role: "Mặt phẳng khám phá, split-conformal abstention, hiệu chuẩn nhiệt độ" },
-    { name: "gap-plan", layer: "L2", role: "Query Planner + PlanCache khóa theo tenant/policy/branch_set" },
-    { name: "gap-ingest", layer: "L2", role: "Worker pool, CISG linter, xác minh @join theo dữ liệu, DriftMonitor" },
-    { name: "gap-ngc-sdk", layer: "L2", role: "SDK chuẩn xây dựng Native Graph Connector (gRPC / HTTP / stdio)" },
+    { name: "gap-plan", layer: "L2", role: "Query & Pipeline Planner + PlanCache khóa theo tenant/policy/branch_set" },
+    { name: "gap-ingest", layer: "L2", role: "Worker pool, CISG linter, xác minh @join theo dữ liệu, Enricher che bí mật & DriftMonitor" },
+    { name: "gap-ngc-sdk", layer: "L2", role: "SDK chuẩn NGC (SlotRows, into_bounded_query_stream, ForeachCollector, ADR-035)" },
     { name: "gap-snapshot", layer: "L3", role: "ArcSwap SnapshotHandle, pre-warm publisher & RollbackWatcher" },
-    { name: "gap-exec", layer: "L3", role: "Bộ thực thi truy vấn, gom batch join (INV-18), codec columnar X-1" },
-    { name: "gap-s1", layer: "L3", role: "Adapter Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 (INV-17)" },
+    { name: "gap-exec", layer: "L3", role: "Bộ thực thi truy vấn & static dataflow pipeline, gom batch FOREACH (INV-18) & ResponseAccumulator (GQL-051)" },
+    { name: "gap-s1", layer: "L3", role: "Adapter Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 qua gap-net (INV-17)" },
     { name: "gap-transport", layer: "L4", role: "Dual-stack HTTP/1.1+2 (Alt-Svc) + HTTP/3 QUIC (quinn/h3, 0-RTT off) & gRPC" },
     { name: "gap-mcp", layer: "L4", role: "Facade MCP 2026-07-28 phía vào (5 tools) & outbound MCP client" },
     { name: "gap-a2a", layer: "L4", role: "Facade A2A v1.0, Agent Card & chống vòng lặp hop (INV-20)" },
     { name: "gap-agui", layer: "L4", role: "Facade AG-UI v1.0 (/ag-ui SSE, StateSnapshot, Interrupt/Resume & <gap:untrusted>)" },
-    { name: "gap-ngc-openapi", layer: "L4", role: "Connector OpenAPI 3.0 hỗ trợ batch x-gap-in-param" },
-    { name: "gap-ngc-grpc", layer: "L4", role: "Connector gRPC/Protobuf phản chiếu dịch vụ" },
-    { name: "gap-ngc-graphql", layer: "L4", role: "Connector liên kết GraphQL subgraph" },
+    { name: "gap-ngc-openapi", layer: "L4", role: "Connector OpenAPI 3.0 hỗ trợ batch x-gap-in-param qua gap-net" },
+    { name: "gap-ngc-grpc", layer: "L4", role: "Connector gRPC/Protobuf phản chiếu dịch vụ qua gap-net" },
+    { name: "gap-ngc-graphql", layer: "L4", role: "Connector liên kết GraphQL subgraph qua gap-net" },
     { name: "gap-ngc-sql", layer: "L4", role: "Connector ánh xạ bảng & khóa ngoại SQL sang đồ thị" },
     { name: "gap-ngc-cli", layer: "L4", role: "Connector bọc công cụ dòng lệnh an toàn trong sandbox" },
     { name: "gap-ngc-code", layer: "L4", role: "Connector phân tích AST mã nguồn đa ngôn ngữ (tree-sitter)" },
-    { name: "gap-server", layer: "L5", role: "Lắp ráp runtime dual-stack HTTP/2+3 QUIC, serve stdio và tắt máy 2 pha" },
+    { name: "gap-ngc-vector", layer: "L4", role: "Adapter kho Vector Zero-ML (Qdrant, pgvector, Chroma) đẩy tiền lọc Cedar trước ANN (ADR-030)" },
+    { name: "gap-ngc-peer", layer: "L4", role: "Adapter liên kết siêu đồ thị NGC-042 Zero-ML (mTLS SPIFFE, RFC 8693, Sketch, INV-20, ADR-032)" },
+    { name: "gap-server", layer: "L5", role: "Lắp ráp runtime (HTTP/2+3 QUIC, NgcPeerService phía vào, RedactingVault, Arc<Redactor> dùng chung)" },
     { name: "gap-conformance", layer: "L5", role: "Bộ kiểm chuẩn conformance đa giao thức & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Harness đo chất lượng định tuyến & calibration G-S1" },
-    { name: "gapbench", layer: "L5", role: "Harness đo hiệu quả token Direct-MCP vs GAP trên N=10..1000" },
+    { name: "gapbench", layer: "L5", role: "Harness đo hiệu quả token Direct-MCP vs GAP & các suite tất định M8" },
     { name: "enrichment-bench", layer: "L5", role: "Benchmark trích xuất & làm giàu metadata" },
-    { name: "gap-cli", layer: "L6", role: "Binary `gap` hoàn chỉnh với 15 lệnh con (OPS-044)" },
+    { name: "gap-cli", layer: "L6", role: "Binary `gap` hoàn chỉnh với 16 lệnh con gồm `gap receipt` (OPS-044)" },
     { name: "gap-testkit", layer: "Dev", role: "Crate hỗ trợ test (chaos suite, test doubles; cấm dùng ở runtime)" }
   ],
 
@@ -788,6 +827,7 @@ window.GAP_DATA = {
     { sub: "snapshot", summary: "Kiểm tra (`show`), so sánh (`diff`), hoặc lùi thế hệ snapshot (`rollback`)" },
     { sub: "policy", summary: "Kiểm tra (`check`) và nạp nóng luật Cedar (`reload`) không gián đoạn" },
     { sub: "audit", summary: "Kiểm tra toàn vẹn chuỗi băm BLAKE3 (`verify`) và xuất W3C PROV-O (`export`)" },
+    { sub: "receipt", summary: "Kiểm chứng biên nhận W3C VC v2.0 `eddsa-jcs-2022` offline (`verify`) và xuất khóa công khai Ed25519 (`pubkey export`, `REC-010`)" },
     { sub: "calibrate", summary: "Hiệu chỉnh nhiệt độ & ngưỡng split-conformal từ bảng dữ liệu thật (`RTE-068`)" },
     { sub: "bench", summary: "Chạy micro-benchmark cục bộ về extraction và diff (`ADR-021`)" },
     { sub: "ingest", summary: "Chạy trích xuất schema (`once` hoặc worker pool `run`)" },
@@ -842,7 +882,11 @@ window.GAP_DATA = {
     { term: "proposal", def: "Đề xuất thay đổi schema hoặc cạnh @join đang chờ quản trị viên duyệt.", forbidden: "draft patch, pending update" },
     { term: "untrusted envelope", def: "Thẻ <gap:untrusted> cô lập văn bản từ nhánh T1/T2 (SEC-080).", forbidden: "safety tag, wrapper" },
     { term: "audit chain", def: "Nhật ký SQLite nối tiếp bằng mã băm mật mã BLAKE3 (INV-14).", forbidden: "event trail, history log" },
-    { term: "HTTP/3 (QUIC)", def: "Giao thức truyền tải mã hóa UDP dùng TLS 1.3 ALPN h3, tắt 0-RTT chống replay (OPS-005).", forbidden: "HTTP3 proxy, QUIC tunnel" }
+    { term: "HTTP/3 (QUIC)", def: "Giao thức truyền tải mã hóa UDP dùng TLS 1.3 ALPN h3, tắt 0-RTT chống replay (OPS-005).", forbidden: "HTTP3 proxy, QUIC tunnel" },
+    { term: "execution receipt", def: "Biên nhận W3C VC v2.0 ký eddsa-jcs-2022 kèm tùy chọn bằng chứng Merkle AuditAnchor v2 (REC-001).", forbidden: "signed log, proof token" },
+    { term: "vector branch", def: "Nhánh gap-ngc-vector đẩy bộ lọc Cedar xuống trước bước xếp hạng ANN (VEC-008).", forbidden: "embedding store, RAG plugin" },
+    { term: "dataflow pipeline", def: "DAG tĩnh hữu hạn không chu trình qua GapQuery.pipeline / GapMutation.runPipeline (FLOW-001).", forbidden: "script workflow, macro graph" },
+    { term: "peer supergraph", def: "Nút GAP từ xa được liên kết qua gap-ngc-peer và NgcPeerService (FED-001).", forbidden: "mesh node, proxy hop" }
   ],
 
   quiz: [

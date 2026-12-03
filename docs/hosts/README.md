@@ -16,6 +16,15 @@ Any MCP-speaking agent host connects to `gap-server` over stateless Streamable H
 
 Untrusted payloads from `T2` (and configured `T1`) branches are wrapped in `<gap:untrusted source="branch/op">…</gap:untrusted>` (`CMP-007`) and MUST be treated strictly as data (`CMP-003`, `ADR-014`).
 
+## GAP `v1.1` Capabilities Accessible Over the 5-Tool MCP Surface (`ADR-029`..`ADR-032`)
+
+Without adding a single extra MCP tool (keeping `tools/list` invariant at **`651` tokens**, `CMP-008`), connected hosts automatically gain all GAP `v1.1` capabilities:
+
+- **Vector Search (`VEC-001`..`VEC-012`):** Discover and query Cedar-prefiltered Qdrant, `pgvector`, and Chroma spaces through `gap_search` / `gap_query`.
+- **Static Dataflow Pipelines (`FLOW-001`..`FLOW-012`):** Execute multi-hop read pipelines (`GapQuery.pipeline`) via `gap_query`, guarded mutating pipelines (`GapMutation.runPipeline`) via `gap_mutate`, and durable bound task pipelines (`TaskStepInput.bindings`) via `gap_task` — cutting multi-hop LLM round-trips while enforcing cross-step Rule-of-Two taint checks.
+- **Federated Peer Supergraphs (`FED-001`..`FED-012`):** Query remote peer GAP nodes mounted under `<peer_id>_<peer_branch>_*` prefixes transparently under dual Cedar authorization and `INV-20` loop guards.
+- **Portable Execution Receipts (`REC-001`..`REC-010`):** Opt into W3C VC v2.0 `eddsa-jcs-2022` receipts (`extensions.gap.features: ["executionReceipt"]`) and verify them offline via `gap receipt verify`; all returned error envelopes are scrubbed through the bounded `SEC-041` redactor (`ADR-034`).
+
 ## Verification Status Across Hosts (`CMP-009`)
 
 | Host | Primary Setup | Verification Status |

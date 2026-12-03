@@ -7,9 +7,10 @@ Every request and upstream response passes deterministic security gates:
 1. **Trust Tiers (`SEC-060`–`SEC-061`):** Branches carry tier `T0` (signed manifest), `T1` (approved hashes), or `T2` (untrusted).
 2. **Untrusted Envelope (`SEC-080`):** Upstream text from `T1`/`T2` branches enters `<gap:untrusted>` tags with escaped inner closing tags.
 3. **Rug-Pull Drift Freeze (`SEC-082`, `INV-08`):** `DriftMonitor` computes fresh description hashes during polls and freezes modified branches into `BranchStatus::Drift`.
-4. **SSRF Egress Guard (`SEC-075`):** `EgressGuard` resolves DNS once, blocks private and cloud metadata addresses, and connects to pinned IPs.
-5. **Audit Integrity (`SEC-092`, `INV-10`):** Every SQLite audit record chains sequential BLAKE3 hashes per `tenant` chain and per `system` chain.
-6. **HTTP/3 Replay and TLS Guard (`OPS-005`):** The QUIC listener disables TLS 1.3 `0-RTT` early data and rejects missing `prod` certificates.
+4. **Unified Outbound Stack and SSRF Guard (`SEC-075`, `ADR-033`):** `gap-net` routes every outbound HTTP and gRPC call through `gap_sec::egress` IP pinning and in-handshake SPIFFE verification.
+5. **Bounded Redaction and `0600` Files (`SEC-040`, `SEC-041`, `ADR-034`):** `Redactor` scrubs logs, traces, errors, metrics, Enricher inputs, and receipts. `read_secret_file_strict` rejects symlinks and non-`0600` files.
+6. **Audit Integrity and Receipts (`SEC-092`, `REC-001`, `INV-10`):** Every SQLite audit record chains sequential BLAKE3 hashes and supports offline W3C VC v2.0 `execution receipt` checks.
+7. **HTTP/3 Replay and TLS Guard (`OPS-005`):** The QUIC listener disables TLS 1.3 `0-RTT` early data and rejects missing `prod` certificates.
 
 ## 2. Validate and Reload Cedar Policies `[PROCEDURAL]`
 
@@ -33,6 +34,7 @@ Every request and upstream response passes deterministic security gates:
 ```bash
 ./target/dist/gap audit verify --db .gap/audit.db --nightly
 ./target/dist/gap audit export --db .gap/audit.db --chain system --format prov-jsonld
+python3 tools/check_egress.py
 ```
 
 ## 4. Roll Back a Faulty Snapshot Generation `[PROCEDURAL]`

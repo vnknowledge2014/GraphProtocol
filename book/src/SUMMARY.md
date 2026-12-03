@@ -40,6 +40,10 @@
 - [07 — Security, Policy, and Audit](../../spec/07-security.md)
 - [08 — Operations, Observability, and Release Engineering](../../spec/08-operations.md)
 - [09 — Compatibility Facades and Reference Connectors](../../spec/09-compat.md)
+- [10 — Portable Execution Receipts](../../spec/10-receipts.md)
+- [11 — Vector Store NGC Adapter](../../spec/11-vector.md)
+- [12 — GraphQL Dataflow Pipelines](../../spec/12-pipeline.md)
+- [13 — Multi-Node Supergraph Federation](../../spec/13-federation.md)
 
 # Architecture, Plan, and Verification
 
@@ -55,9 +59,15 @@
 
 - [HTTP/3 QUIC Transport Design](../../docs/decisions/2026-11-16-http3-quic-transport.md)
 - [AG-UI v1.0 & System-1 Decision Models](../../docs/decisions/2026-11-17-agui-and-decision-models.md)
+- [M8 Portable Execution Receipts Design](../../docs/decisions/2026-11-21-m8-execution-receipts.md)
+- [M8 Vector Store NGC Adapter Design](../../docs/decisions/2026-11-21-m8-ngc-vector.md)
+- [M8 GraphQL Dataflow Pipelines Design](../../docs/decisions/2026-11-21-m8-graphql-dataflow-pipeline.md)
+- [M8 Multi-Node Supergraph Federation Design](../../docs/decisions/2026-11-21-m8-supergraph-federation.md)
 - [Gate G-S1 Calibration Decision](../../docs/decisions/G-S1.md)
 - [GAP-Bench Benchmark Report](../../docs/benchmarks/REPORT.md)
 - [1.0-RC Readiness Gate](../../docs/gates/RC.md)
+- [M8 Hardening Gate Report](../../docs/gates/M8-hardening.md)
+- [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 
 # ASD-STE100 Aircraft Manual

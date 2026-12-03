@@ -104,3 +104,17 @@ export GAP_SERVER__TLS_SELF_SIGNED_DEV="true"
 curl -sS http://127.0.0.1:8080/ag-ui/capabilities \
   -H 'Authorization: Bearer gap_dev_skeleton_key_01'
 ```
+
+## 8. Export a Public Key and Verify an Execution Receipt `[PROCEDURAL]`
+
+> **NOTE:** Offline verification validates W3C VC v2.0 `eddsa-jcs-2022` signatures and optional `AuditAnchor` v2 Merkle proofs without `AuditLog` access (`REC-010`).
+
+1. Send a `/graphql` request with `extensions.gap.features: ["executionReceipt"]` and save `extensions.gap.executionReceipt` to `receipt.json`.
+2. Export the gateway Ed25519 public key with `gap receipt pubkey export`.
+3. Run `gap receipt verify` with `--pubkey` and optional `--anchor`.
+4. Verify the command exits with code `0`.
+
+```bash
+./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
+./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json
+```

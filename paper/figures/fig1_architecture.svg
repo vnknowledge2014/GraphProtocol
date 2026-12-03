@@ -33,20 +33,20 @@
   <text x="236" y="214" text-anchor="middle" font-size="9.8" fill="#475569">Tenant PlanCache</text>
 
   <rect x="310" y="160" width="124" height="68" rx="6" fill="#FFFFFF" stroke="#0072B2" stroke-width="1.2"/>
-  <text x="372" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="#1B365D">Batch Executor</text>
-  <text x="372" y="199" text-anchor="middle" font-size="9.8" fill="#475569">DataLoader Join O(1)</text>
-  <text x="372" y="214" text-anchor="middle" font-size="9.8" fill="#475569">P2C LB + Breaker</text>
+  <text x="372" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="#1B365D">Batch &amp; Pipeline</text>
+  <text x="372" y="199" text-anchor="middle" font-size="9.8" fill="#475569">ForeachCollector O(1)</text>
+  <text x="372" y="214" text-anchor="middle" font-size="9.8" fill="#475569">DAG + ResponseAccum</text>
 
   <rect x="446" y="160" width="118" height="68" rx="6" fill="#FFFFFF" stroke="#0072B2" stroke-width="1.2"/>
-  <text x="505" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="#1B365D">Security Guard</text>
-  <text x="505" y="199" text-anchor="middle" font-size="9.8" fill="#475569">EgressGuard SSRF</text>
-  <text x="505" y="214" text-anchor="middle" font-size="9.8" fill="#475569">OS Sandbox &amp; T2 Tag</text>
+  <text x="505" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="#1B365D">gap-net &amp; Guard</text>
+  <text x="505" y="199" text-anchor="middle" font-size="9.8" fill="#475569">SPIFFE + EgressGuard</text>
+  <text x="505" y="214" text-anchor="middle" font-size="9.8" fill="#475569">SEC-041 + T2 Sandbox</text>
 
   <!-- Sub-box inside Plane 1 -->
   <rect x="40" y="244" width="524" height="84" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="302" y="267" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1B365D">Native Graph Connector (NGC) Adapters + Durable Multi-Tenant State</text>
-  <text x="302" y="287" text-anchor="middle" font-size="10.2" fill="#475569">OpenAPI  |  GraphQL  |  gRPC  |  SQL (SQLite/PostgreSQL)  |  Sandboxed CLI  |  Code Graph (tree-sitter)</text>
-  <text x="302" y="306" text-anchor="middle" font-size="10.2" fill="#009E73">ContextStore (SQLite WAL/FTS5 + opt. SurrealDB)  ·  TaskStore Leases  ·  BLAKE3 Audit Chain</text>
+  <text x="302" y="266" text-anchor="middle" font-size="11.2" font-weight="700" fill="#1B365D">8 Native Graph Connectors (NGC) + Durable Stores &amp; W3C VC v2.0 Receipts</text>
+  <text x="302" y="286" text-anchor="middle" font-size="9.9" fill="#475569">OpenAPI | GraphQL | gRPC | SQL | CLI | Code (tree-sitter) | Vector (Qdrant/pgvec/Chroma) | Peer (NGC-042)</text>
+  <text x="302" y="305" text-anchor="middle" font-size="9.9" fill="#009E73">ContextStore (SQLite/SurrealDB) · TaskStore · BLAKE3 AuditAnchor v2 · eddsa-jcs-2022 Receipts</text>
 
   <!-- Plane 2: Discovery -->
   <rect x="604" y="122" width="312" height="104" rx="8" fill="#ECFDF5" stroke="#009E73" stroke-width="1.8"/>
@@ -66,9 +66,9 @@
   <rect x="24" y="366" width="892" height="114" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4"/>
   <text x="42" y="390" font-size="12" font-weight="700" fill="#1B365D">Core Architectural Guarantees &amp; Verified Runtime Invariants</text>
   <text x="42" y="411" font-size="10.5" fill="#475569">1. Wait-Free Snapshot Atomicity (INV-01, INV-02): Each request pins one Arc&lt;Snapshot&gt; backed by pure-Rust persistent AVL OrdMap.</text>
-  <text x="42" y="430" font-size="10.5" fill="#475569">2. Multi-Tenant &amp; Supply-Chain Hygiene (INV-09, ADR-002): TenantId in all keys; zero unsafe outside S1; zero RUSTSEC advisories.</text>
-  <text x="42" y="449" font-size="10.5" fill="#475569">3. Rug-Pull &amp; Replay Defense (INV-08, OPS-005): Drift freezes mutations; T2 output in &lt;gap:untrusted&gt;; HTTP/3 0-RTT disabled.</text>
-  <text x="42" y="468" font-size="10.5" fill="#475569">4. Strict Layering (ARC-002): L0..L6 acyclic crate DAG ensures zero ML runtime crates reach execution, transport, or authz.</text>
+  <text x="42" y="430" font-size="10.5" fill="#475569">2. Unified Outbound &amp; Redaction (ADR-033, ADR-034): L2 gap-net SPIFFE/SSRF (0/387 violations); SEC-041 redactor + 0600 secrets.</text>
+  <text x="42" y="449" font-size="10.5" fill="#475569">3. Rug-Pull, Receipts &amp; Federation (INV-08, REC-001, FED-008): Drift freeze; offline VC v2.0 proofs; dual Cedar + INV-20 loop guard.</text>
+  <text x="42" y="468" font-size="10.5" fill="#475569">4. Strict Layering (ARC-002): 35 crates across L0..L6 ensure zero ML crates reach execution, gap-net, vector, peer, or authz.</text>
 
   <!-- Directional Connectors -->
   <line x1="290" y1="90" x2="290" y2="119" stroke="#1B365D" stroke-width="1.8" marker-end="url(#arr-navy)"/>

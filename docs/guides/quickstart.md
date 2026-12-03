@@ -1,6 +1,6 @@
 # 5-Minute Quickstart (Walking Skeleton)
 
-Normative specification: `OPS-001`, `OPS-005`, `OPS-044`, `CMP-001`, `CMP-009`, `CMP-025` ([09-compat.md](../../spec/09-compat.md)).
+Normative specification: `OPS-001`, `OPS-005`, `OPS-044`, `CMP-001`, `CMP-009`, `CMP-025` ([09-compat.md](../../spec/09-compat.md)), `REC-001`, `REC-010` ([10-receipts.md](../../spec/10-receipts.md)).
 
 Run a complete local GAP supergraph combining two downstream branches (`shop` over OpenAPI REST and `notes` over MCP HTTP) behind one GraphQL endpoint (`POST /graphql`), one static 5-tool MCP `2026-07-28` facade (`POST /mcp`), and one AG-UI `v1.0` SSE stream (`POST /ag-ui`).
 
@@ -123,6 +123,26 @@ curl -sS -N http://127.0.0.1:8080/ag-ui \
       }
     }
   }'
+```
+
+### 4.2 Request and Verify a Portable Execution Receipt (`REC-001`, `REC-010`, `ADR-029`)
+
+Clients opt into W3C Verifiable Credentials v2.0 (`eddsa-jcs-2022`) execution receipts per request via `extensions.gap.features: ["executionReceipt"]` with zero overhead on non-receipt traffic (`INV-02`):
+
+```bash
+# Request a signed receipt in extensions.gap.executionReceipt
+curl -sS http://127.0.0.1:8080/graphql \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/graphql-response+json' \
+  -H 'Authorization: Bearer gap_dev_skeleton_key_01' \
+  -d '{
+    "query": "{ customer(id: 1) { id name tier } }",
+    "extensions": { "gap": { "features": ["executionReceipt"] } }
+  }' | jq '.extensions.gap.executionReceipt' > receipt.json
+
+# Export the gateway Ed25519 public key and verify the receipt completely offline
+./target/debug/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
+./target/debug/gap receipt verify receipt.json --pubkey gateway.pub.pem
 ```
 
 ## 5. Inspect Telemetry Labels (`OPS-020`)

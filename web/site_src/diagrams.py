@@ -17,7 +17,7 @@ def svg_mental_model(lang: str) -> str:
         g_box1 = "5 MCP Tools tĩnh (cố định 651 tok)"
         g_box2 = "Khám phá L0 -> L1 -> L2 + Cedar"
         g_arr = "DataLoader Batch + ArcSwap (2 lượt)"
-        g_box3 = "6 NGC Branches · Chặn SSRF & Drift"
+        g_box3 = "8 NGC Branches · gap-net & Drift Guard"
     else:
         title = "Comparison of flat Direct-MCP vs Unified GAP Supergraph"
         b_head = "Without GAP (Flat Direct-MCP)"
@@ -29,7 +29,7 @@ def svg_mental_model(lang: str) -> str:
         g_box1 = "5 Static MCP Tools (Fixed 651 tok)"
         g_box2 = "L0 -> L1 -> L2 Discovery + Cedar AuthZ"
         g_arr = "DataLoader Batch + ArcSwap (2 turns)"
-        g_box3 = "6 NGC Branches · SSRF & Drift Guard"
+        g_box3 = "8 NGC Branches · gap-net & Drift Guard"
 
     return f"""<figure class="diagram-frame">
   <svg role="img" aria-label="{esc(title)}" viewBox="0 0 860 304" width="860" height="304" xmlns="http://www.w3.org/2000/svg">
@@ -248,7 +248,7 @@ def svg_facade_flow(lang: str) -> str:
         gw1, gw2 = "Cổng GAP", "(gap-server)"
         gw_l1 = "Cedar · ArcSwap"
         gw_l2 = "DataLoader · BLAKE3"
-        ngc = "6 NGC Connectors"
+        ngc = "8 NGC Connectors"
     else:
         title = "AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC"
         hosts = "AI Hosts & UI"
@@ -260,7 +260,7 @@ def svg_facade_flow(lang: str) -> str:
         gw1, gw2 = "GAP Gateway", "(gap-server)"
         gw_l1 = "Cedar · ArcSwap"
         gw_l2 = "DataLoader · BLAKE3"
-        ngc = "6 NGC Connectors"
+        ngc = "8 NGC Connectors"
 
     return f"""<figure class="diagram-frame">
   <svg role="img" aria-label="{esc(title)}" viewBox="0 0 860 206" width="860" height="206" xmlns="http://www.w3.org/2000/svg">
@@ -297,9 +297,9 @@ def svg_facade_flow(lang: str) -> str:
     <line x1="632" y1="101" x2="654" y2="101" stroke="var(--ok)" stroke-width="2" marker-end="url(#ff-arr-ok)"/>
     <rect x="656" y="20" width="192" height="162" rx="10" fill="var(--surface-alt)" stroke="var(--border)"/>
     <text x="752" y="54" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">{esc(ngc)}</text>
-    <text x="752" y="90" text-anchor="middle" fill="var(--muted)" font-size="12">OpenAPI · SQL</text>
-    <text x="752" y="114" text-anchor="middle" fill="var(--muted)" font-size="12">GraphQL · gRPC</text>
-    <text x="752" y="138" text-anchor="middle" fill="var(--muted)" font-size="12">CLI · Code AST</text>
+    <text x="752" y="90" text-anchor="middle" fill="var(--muted)" font-size="11.5">OpenAPI · SQL · GraphQL</text>
+    <text x="752" y="114" text-anchor="middle" fill="var(--muted)" font-size="11.5">gRPC · CLI · Code AST</text>
+    <text x="752" y="138" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="600">Vector · Peer Supergraph</text>
   </svg>
   <figcaption class="diagram-caption">{esc(title)}</figcaption>
 </figure>"""

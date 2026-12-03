@@ -14,6 +14,7 @@ Normative specification: [08 — Operations, Observability, and Release Engineer
 | `gap snapshot show / diff / rollback` | Inspect active generation, diff supergraphs, or roll back cleanly (`INV-01`) |
 | `gap policy ...` | Validate and reload Cedar authorization rules (`SEC-020`) |
 | `gap audit verify / export` | Verify BLAKE3 hash chains (`SEC-092`) and export W3C PROV-O JSON-LD (`SEC-093`) |
+| `gap receipt verify / pubkey export` | Offline verify W3C VC v2.0 `eddsa-jcs-2022` execution receipts + `AuditAnchor` v2 Merkle proofs and export gateway Ed25519 public keys (`REC-010`, `ADR-029`) |
 | `gap ingest once / run` | Trigger deterministic schema/context extraction (`ING-010`, `ING-070`) |
 | `gap proposals list / show / approve / deny` | Review ingestion and schema-drift proposals |
 | `gap tasks list / show / cancel` | Inspect and manage durable A2A tasks (`RUN-080`..`RUN-086`) |
@@ -28,7 +29,8 @@ Pre-built operational assets live under `ops/`:
 
 - **Prometheus Rules:** [ops/prometheus/alerts.yml](../../ops/prometheus/alerts.yml) configures recording rules and all 9 alerts (`SwapStuck`, `AutoRollback`, `BreakerFlapping`, `BranchDrift`, `S1Drift`, `IngestBacklog`, `AuditVerifyFail`, `TaskLeaseExpiry`, `OverloadShedding`).
 - **Grafana Dashboards:** [gap-overview.json](../../ops/grafana/gap-overview.json), [gap-routing-s1.json](../../ops/grafana/gap-routing-s1.json), and [gap-security-ingest.json](../../ops/grafana/gap-security-ingest.json).
-- **OTel Collector:** [ops/otel/collector.yaml](../../ops/otel/collector.yaml) scrubs authorization headers, raw `tenant`/`tenant_id`, and `graphql.document` attributes (`OPS-020`, `INV-15`) and applies tail-based sampling (`ERROR` spans, latency `> 500ms`, policy denies, discovery abstentions, snapshot swaps, plus 10% baseline).
+- **OTel Collector & Production Sink Redaction (`SEC-041`, `ADR-034`):** [ops/otel/collector.yaml](../../ops/otel/collector.yaml) scrubs authorization headers, raw `tenant`/`tenant_id`, and `graphql.document` attributes (`OPS-020`, `INV-15`) and applies tail-based sampling (`ERROR` spans, latency `> 500ms`, policy denies, discovery abstentions, snapshot swaps, plus 10% baseline). Inside `gap-server`, `RedactingMakeWriter` (JSON/compact logs), `RedactingSpanProcessor` (`--features otel`), and `ConnectorRegistryBuilder::sanitize_label` scrub all registered vault secrets and `SEC-041` built-in patterns before emission.
+- **CI Egress & Hardening Gates (`ADR-033`, `ADR-036`):** Run `python3 tools/check_egress.py` (`0` violations across `387` production Rust files) alongside `just verify`. See [M8 Hardening Gate Report](../gates/M8-hardening.md) and [Known Issues](../known-issues.md) for full hardening audit status.
 
 ## 3. Health Probes, Graceful Shutdown, and Rollbacks (`RUN-090`)
 

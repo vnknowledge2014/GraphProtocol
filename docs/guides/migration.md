@@ -1,6 +1,6 @@
 # Migration Guide
 
-Normative specification: `ADR-017` ([01-DECISIONS.md](../01-DECISIONS.md)), `CMP-008`, `ING-010`, `OPS-044`.
+Normative specification: `ADR-017`, `ADR-029`..`ADR-032` ([01-DECISIONS.md](../01-DECISIONS.md)), `CMP-008`, `ING-010`, `OPS-044`.
 
 ## 1. When to Adopt GAP (`ADR-017` Criterion)
 
@@ -38,6 +38,18 @@ Instead of registering 10–100 separate MCP servers in Claude Code, Antigravity
 1. Move upstream MCP HTTP/stdio servers into `[[branches]]` (`protocol = "mcp"`) inside `gap.toml`.
 2. Explicitly allow-list any `--stdio` binaries (`SEC-072`).
 3. Point your IDE/agent host at the single GAP endpoint `http://127.0.0.1:8080/mcp` (see [Host Integration Guides](../hosts/README.md)).
+
+### Vector Stores (`gap-ngc-vector`, `ADR-030`, `VEC-001`..`VEC-012`)
+
+1. Configure a `vector` branch targeting Qdrant, PostgreSQL `pgvector`, or Chroma with explicit `EmbeddingSpace` declarations and dimensions.
+2. Declare Cedar policies over `EmbeddingSpace in [Branch]` so mandatory `tenant_id` and attribute pre-filters push down into the backend *before* ANN `topK` ranking (`INV-05`, `INV-09`).
+3. Pair `searchVectors` with `GapQuery.pipeline` (`FOREACH_ITEM` bindings, `ADR-031`) to fetch hydrated relational/REST records in one round-trip without N+1 loops (`INV-18`).
+
+### Multi-Node Supergraph Federation (`gap-ngc-peer` & `NgcPeerService`, `ADR-032`, `FED-001`..`FED-012`)
+
+1. Enable `[federation] inbound_enabled = true` with mTLS SPIFFE + RFC 8693 Token Exchange on regional/domain peer GAP nodes (disabled by default).
+2. Mount peers on the aggregator node using `adapters/gap-ngc-peer`; peer schemas compile deterministically under `<peer_id>_<peer_branch>_*` prefixes and default to `T2` until approved via `gap proposals approve`.
+3. Cross-node `@join` edges require tenant-salted `Sketch` proofs and human approval (`FED-006`) and execute via batched `QueryRequest.foreach` (`FED-007`) under dual Cedar `Permit(Aggregator) ∧ Permit(Peer)` and `INV-20` loop guards (`FED-008`, `FED-009`).
 
 ### Interactive Agent Frontends (`AG-UI v1.0`, `CMP-025`..`CMP-028`)
 
