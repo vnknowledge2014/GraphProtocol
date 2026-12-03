@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -39,7 +39,7 @@ use crate::error::{
     drift_error, forbidden_error, hop_limit_error, loop_detected_error,
     prost_struct_to_json_map_strict,
 };
-use crate::foreach::{ForeachConfig, foreach};
+use crate::foreach::{ForeachConfig, SlotRows, foreach};
 use crate::grpc::GrpcService;
 use crate::http::router as http_router_from_core;
 
@@ -2197,8 +2197,6 @@ where
             let sets = request.foreach;
             let backend_calls = Arc::new(AtomicU32::new(0));
             let backend_calls_for_batch = Arc::clone(&backend_calls);
-            let batch_truncated = Arc::new(AtomicBool::new(false));
-            let batch_truncated_for_batch = Arc::clone(&batch_truncated);
 
             let run = foreach(
                 sets,
@@ -2210,7 +2208,6 @@ where
                     let op_c = op_name.clone();
                     let base_c = base_req.clone();
                     let calls_acc = Arc::clone(&backend_calls_for_batch);
-                    let truncated_acc = Arc::clone(&batch_truncated_for_batch);
                     async move {
                         let mut converted = Vec::with_capacity(inputs.len());
                         for st in &inputs {
@@ -2220,27 +2217,18 @@ where
                             .execute_query_batch(&ctx_c, &op_c, &base_c, converted)
                             .await?;
                         calls_acc.fetch_add(batch_res.upstream_calls, Ordering::AcqRel);
-                        if batch_res.truncated {
-                            truncated_acc.store(true, Ordering::Release);
-                        }
-                        Ok(batch_res.per_input_rows)
+                        let trunc = batch_res.truncated;
+                        let slots: Vec<NgcResult<SlotRows>> = batch_res
+                            .per_input_rows
+                            .into_iter()
+                            .map(|r| r.map(|rows| SlotRows::with_truncated(rows, trunc)))
+                            .collect();
+                        Ok(slots)
                     }
                 },
             )?;
-            let mapped = run.into_query_stream().map(move |item| {
-                item.map(|mut resp| {
-                    if let Some(gap_proto::ngc::v1::query_response::Chunk::Complete(ref mut c)) =
-                        resp.chunk
-                    {
-                        c.upstream_calls = backend_calls.load(Ordering::Acquire);
-                        if batch_truncated.load(Ordering::Acquire) {
-                            c.truncated = true;
-                        }
-                    }
-                    resp
-                })
-            });
-            Box::pin(mapped) as BoxStream<QueryResponse>
+            run.with_upstream_calls(backend_calls)
+                .into_bounded_query_stream(0)
         } else {
             self.backend.execute_query_single(&ctx, request).await?
         };

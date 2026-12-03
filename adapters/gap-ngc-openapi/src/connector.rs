@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime};
@@ -11,11 +11,14 @@ use std::time::{Duration, SystemTime};
 use axum::http::header::{HeaderName, HeaderValue, RETRY_AFTER};
 use axum::http::{HeaderMap, StatusCode};
 use futures_util::Stream;
-use futures_util::stream::{self, StreamExt};
+use futures_util::stream;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::error::{json_map_to_prost_struct, prost_struct_to_json_map_strict};
-use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
+use gap_ngc_sdk::foreach::{
+    CanonicalKey, ForeachConfig, PartitionOptions, SlotRows, foreach, partition_by_key,
+    truncate_rows_to_byte_cap,
+};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, HealthRequest,
@@ -445,68 +448,6 @@ fn decode_and_verify_cursor(
     Ok(token.offset)
 }
 
-/// Exact protobuf varint byte length of a non-negative `u64`.
-const fn varint_len_u64(mut v: u64) -> usize {
-    let mut len = 1;
-    while v >= 0x80 {
-        v >>= 7;
-        len += 1;
-    }
-    len
-}
-
-fn varint_len_usize(v: usize) -> usize {
-    varint_len_u64(u64::try_from(v).unwrap_or(u64::MAX))
-}
-
-fn encoded_prost_value_len(val: &prost_types::Value) -> usize {
-    use prost_types::value::Kind;
-    match &val.kind {
-        None => 0,
-        Some(Kind::NullValue(v)) => {
-            #[allow(clippy::cast_sign_loss)]
-            let bits = *v as i64 as u64;
-            1 + varint_len_u64(bits)
-        }
-        Some(Kind::NumberValue(_)) => 1 + 8,
-        Some(Kind::StringValue(s)) => 1 + varint_len_usize(s.len()) + s.len(),
-        Some(Kind::BoolValue(_)) => 1 + 1,
-        Some(Kind::StructValue(st)) => {
-            let inner = encoded_prost_struct_len(st);
-            1 + varint_len_usize(inner) + inner
-        }
-        Some(Kind::ListValue(list)) => {
-            let inner: usize = list
-                .values
-                .iter()
-                .map(|elem| {
-                    let elem_len = encoded_prost_value_len(elem);
-                    1 + varint_len_usize(elem_len) + elem_len
-                })
-                .sum();
-            1 + varint_len_usize(inner) + inner
-        }
-    }
-}
-
-/// Exact prost wire encoded byte length of a [`prost_types::Struct`] (`NGC-027`).
-fn encoded_prost_struct_len(st: &prost_types::Struct) -> usize {
-    st.fields
-        .iter()
-        .map(|(k, v)| {
-            let key_len = if k.is_empty() {
-                0
-            } else {
-                1 + varint_len_usize(k.len()) + k.len()
-            };
-            let v_inner = encoded_prost_value_len(v);
-            let val_len = 1 + varint_len_usize(v_inner) + v_inner;
-            let entry_len = key_len + val_len;
-            1 + varint_len_usize(entry_len) + entry_len
-        })
-        .sum()
-}
-
 fn json_payload_to_rows(payload: Value) -> Vec<prost_types::Struct> {
     match payload {
         Value::Null => Vec::new(),
@@ -527,19 +468,6 @@ fn json_payload_to_rows(payload: Value) -> Vec<prost_types::Struct> {
             wrapper.insert("value".to_owned(), other);
             vec![json_map_to_prost_struct(&wrapper)]
         }
-    }
-}
-
-fn json_key_matches(row_field: &Value, key: &Value) -> bool {
-    if let (Some(ia), Some(ib)) = (
-        json_number_as_exact_i64(row_field),
-        json_number_as_exact_i64(key),
-    ) {
-        return ia == ib;
-    }
-    match (row_field.as_f64(), key.as_f64()) {
-        (Some(fa), Some(fb)) if row_field.is_number() && key.is_number() => (fa - fb).abs() == 0.0,
-        _ => row_field == key,
     }
 }
 
@@ -1084,8 +1012,6 @@ impl<U: Upstream> OpenApiConnector<U> {
 
         let attempts = Arc::new(AtomicU32::new(0));
         let attempts_for_complete = Arc::clone(&attempts);
-        let upstream_truncated = Arc::new(AtomicBool::new(false));
-        let upstream_truncated_for_complete = Arc::clone(&upstream_truncated);
         let shared = Arc::clone(&self.shared);
         let scope_owned = scope.clone();
 
@@ -1099,7 +1025,6 @@ impl<U: Upstream> OpenApiConnector<U> {
                 scope_owned,
                 shared,
                 attempts,
-                upstream_truncated,
             )?
         } else {
             self.start_emulated_foreach(
@@ -1113,89 +1038,9 @@ impl<U: Upstream> OpenApiConnector<U> {
             )?
         };
 
-        let max_response_bytes = self.shared.config.max_response_bytes;
-        let (chunk_stream, _sdk_calls) = foreach_run.into_parts();
-        struct ForeachStreamState {
-            chunks: BoxStream<RowSetChunk>,
-            attempts: Arc<AtomicU32>,
-            upstream_truncated: Arc<AtomicBool>,
-            max_response_bytes: u64,
-            acc_bytes: u64,
-            truncated: bool,
-            rows_total: u64,
-            done: bool,
-        }
-
-        let inner: BoxStream<QueryResponse> = Box::pin(stream::unfold(
-            ForeachStreamState {
-                chunks: chunk_stream,
-                attempts: attempts_for_complete,
-                upstream_truncated: upstream_truncated_for_complete,
-                max_response_bytes,
-                acc_bytes: 0,
-                truncated: false,
-                rows_total: 0,
-                done: false,
-            },
-            |mut st| async move {
-                if st.done {
-                    return None;
-                }
-                match st.chunks.next().await {
-                    Some(Ok(mut chunk)) => {
-                        if chunk.error.is_none() {
-                            if st.truncated {
-                                chunk.rows.clear();
-                            } else if st.max_response_bytes > 0 && !chunk.rows.is_empty() {
-                                let mut keep_count = 0_usize;
-                                for row in &chunk.rows {
-                                    let row_bytes = u64::try_from(encoded_prost_struct_len(row))
-                                        .unwrap_or(u64::MAX);
-                                    if st.acc_bytes.saturating_add(row_bytes)
-                                        > st.max_response_bytes
-                                    {
-                                        st.truncated = true;
-                                        break;
-                                    }
-                                    st.acc_bytes = st.acc_bytes.saturating_add(row_bytes);
-                                    keep_count += 1;
-                                }
-                                if st.truncated {
-                                    chunk.rows.truncate(keep_count);
-                                }
-                            }
-                            st.rows_total = st.rows_total.saturating_add(chunk.rows.len() as u64);
-                        }
-                        Some((
-                            Ok(QueryResponse {
-                                chunk: Some(query_response::Chunk::Rows(chunk)),
-                            }),
-                            st,
-                        ))
-                    }
-                    Some(Err(err)) => {
-                        st.done = true;
-                        Some((Err(err), st))
-                    }
-                    None => {
-                        st.done = true;
-                        Some((
-                            Ok(QueryResponse {
-                                chunk: Some(query_response::Chunk::Complete(Complete {
-                                    next_cursor: String::new(),
-                                    truncated: st.truncated
-                                        || st.upstream_truncated.load(Ordering::Acquire),
-                                    rows_total: st.rows_total,
-                                    upstream_calls: st.attempts.load(Ordering::Acquire),
-                                    latency_us: 0,
-                                })),
-                            }),
-                            st,
-                        ))
-                    }
-                }
-            },
-        ));
+        let inner = foreach_run
+            .with_upstream_calls(attempts_for_complete)
+            .into_bounded_query_stream(self.shared.config.max_response_bytes);
 
         Ok(Box::pin(GuardedQueryStream {
             inner,
@@ -1214,7 +1059,6 @@ impl<U: Upstream> OpenApiConnector<U> {
         scope_owned: CallScope,
         shared: Arc<ConnectorShared<U>>,
         attempts: Arc<AtomicU32>,
-        upstream_truncated: Arc<AtomicBool>,
     ) -> NgcResult<gap_ngc_sdk::foreach::ForeachRun> {
         let Some(target_name) = self.shared.by_path.get(&nb.path) else {
             return Err(NgcErrorInfo::new(
@@ -1250,7 +1094,6 @@ impl<U: Upstream> OpenApiConnector<U> {
             let nb = nb.clone();
             let scope_owned = scope_owned.clone();
             let attempts = Arc::clone(&attempts);
-            let upstream_truncated = Arc::clone(&upstream_truncated);
 
             async move {
                 struct NativeBatchGroup {
@@ -1258,7 +1101,7 @@ impl<U: Upstream> OpenApiConnector<U> {
                     entries: Vec<(usize, Value)>,
                 }
 
-                let mut elem_outcomes: Vec<Option<NgcResult<Vec<prost_types::Struct>>>> =
+                let mut elem_outcomes: Vec<Option<NgcResult<SlotRows>>> =
                     vec![None; batch_structs.len()];
                 let mut groups: BTreeMap<String, NativeBatchGroup> = BTreeMap::new();
 
@@ -1443,8 +1286,10 @@ impl<U: Upstream> OpenApiConnector<U> {
                         }
                     };
 
+                    // Native batch targets are collection endpoints: HTTP 404 is an upstream error,
+                    // never silently swallowed as empty rows (`ADR-035`, `NGC-020`).
                     let payload_opt = match shared
-                        .send_with_retry(built, true, &scope_owned, &attempts)
+                        .send_with_retry(built, false, &scope_owned, &attempts)
                         .await
                     {
                         Ok(p) => p,
@@ -1462,22 +1307,40 @@ impl<U: Upstream> OpenApiConnector<U> {
                         }
                     };
 
-                    let decode_objects = |payload: Option<Value>| -> Vec<Map<String, Value>> {
-                        match payload {
-                            None | Some(Value::Null) => Vec::new(),
-                            Some(Value::Array(items)) => items
-                                .into_iter()
-                                .filter_map(|v| match v {
-                                    Value::Object(m) => Some(m),
-                                    _ => None,
-                                })
-                                .collect(),
-                            Some(Value::Object(m)) => vec![m],
-                            Some(_) => Vec::new(),
+                    let decode_objects =
+                        |payload: Option<Value>| -> NgcResult<Vec<Map<String, Value>>> {
+                            match payload {
+                                None | Some(Value::Null) => Ok(Vec::new()),
+                                Some(Value::Array(items)) => items
+                                    .into_iter()
+                                    .map(|v| match v {
+                                        Value::Object(m) => Ok(m),
+                                        _ => Err(NgcErrorInfo::new(
+                                            NgcErrorCode::UpstreamError,
+                                            "native batch endpoint returned non-object element in array",
+                                        )),
+                                    })
+                                    .collect(),
+                                Some(Value::Object(m)) => Ok(vec![m]),
+                                Some(_) => Err(NgcErrorInfo::new(
+                                    NgcErrorCode::UpstreamError,
+                                    "native batch endpoint returned non-object/non-array JSON payload",
+                                )),
+                            }
+                        };
+
+                    let mut raw_objects = match decode_objects(payload_opt) {
+                        Ok(objs) => objs,
+                        Err(err) => {
+                            for (pos, _) in group.entries {
+                                elem_outcomes[pos] = Some(Err(err.clone()));
+                            }
+                            continue;
                         }
                     };
 
-                    let mut raw_objects = decode_objects(payload_opt);
+                    let mut group_truncated = false;
+                    let mut page_error: Option<NgcErrorInfo> = None;
                     if let Some(lim) = sent_limit {
                         let lim_usize = usize::try_from(lim).unwrap_or(usize::MAX);
                         if raw_objects.len() >= lim_usize {
@@ -1490,13 +1353,17 @@ impl<U: Upstream> OpenApiConnector<U> {
                                 .as_ref()
                                 .is_some_and(is_strict_object_schema);
                             let needs_more = if is_single_object_item {
+                                let canonical_req_keys: Vec<CanonicalKey> = keys_array
+                                    .iter()
+                                    .map(CanonicalKey::from_json_value)
+                                    .collect();
                                 raw_objects.len() > key_count
-                                    || keys_array.iter().any(|kv| {
+                                    || canonical_req_keys.iter().any(|ck| {
                                         let count = raw_objects
                                             .iter()
                                             .filter(|row| {
                                                 row.get(&nb.key_field).is_some_and(|field_val| {
-                                                    json_key_matches(field_val, kv)
+                                                    CanonicalKey::from_json_value(field_val) == *ck
                                                 })
                                             })
                                             .count();
@@ -1520,18 +1387,23 @@ impl<U: Upstream> OpenApiConnector<U> {
                                         break;
                                     };
                                     match shared
-                                        .send_with_retry(next_built, true, &scope_owned, &attempts)
+                                        .send_with_retry(next_built, false, &scope_owned, &attempts)
                                         .await
                                     {
-                                        Ok(next_payload) => {
-                                            let page_objs = decode_objects(next_payload);
-                                            last_page_len = page_objs.len();
-                                            if page_objs.is_empty() {
+                                        Ok(next_payload) => match decode_objects(next_payload) {
+                                            Ok(page_objs) => {
+                                                last_page_len = page_objs.len();
+                                                if page_objs.is_empty() {
+                                                    break;
+                                                }
+                                                raw_objects.extend(page_objs);
+                                                pages += 1;
+                                            }
+                                            Err(err) => {
+                                                page_error = Some(err);
                                                 break;
                                             }
-                                            raw_objects.extend(page_objs);
-                                            pages += 1;
-                                        }
+                                        },
                                         Err(err) => {
                                             if matches!(
                                                 err.code,
@@ -1540,33 +1412,49 @@ impl<U: Upstream> OpenApiConnector<U> {
                                             ) {
                                                 return Err(err);
                                             }
+                                            page_error = Some(err);
                                             break;
                                         }
                                     }
                                 }
-                                if last_page_len >= lim_usize {
-                                    upstream_truncated.store(true, Ordering::Release);
+                                if page_error.is_none() && last_page_len >= lim_usize {
+                                    group_truncated = true;
                                 }
                             } else if !target_reg.extracted.has_offset_pagination && needs_more {
-                                upstream_truncated.store(true, Ordering::Release);
+                                group_truncated = true;
                             }
                         }
                     }
 
-                    for (pos, key_val) in group.entries {
-                        let matched: Vec<prost_types::Struct> = raw_objects
-                            .iter()
-                            .filter(|row| {
-                                row.get(&nb.key_field)
-                                    .is_some_and(|field_val| json_key_matches(field_val, &key_val))
-                            })
-                            .map(json_map_to_prost_struct)
-                            .collect();
-                        elem_outcomes[pos] = Some(Ok(matched));
+                    if let Some(err) = page_error {
+                        for (pos, _) in group.entries {
+                            elem_outcomes[pos] = Some(Err(err.clone()));
+                        }
+                        continue;
+                    }
+
+                    let slot_keys: Vec<CanonicalKey> = group
+                        .entries
+                        .iter()
+                        .map(|(_, kv)| CanonicalKey::from_json_value(kv))
+                        .collect();
+                    let partitioned = partition_by_key(
+                        &slot_keys,
+                        raw_objects,
+                        |row| row.get(&nb.key_field).map(CanonicalKey::from_json_value),
+                        |row| json_map_to_prost_struct(&row),
+                        PartitionOptions {
+                            per_slot_cap: None,
+                            upstream_truncated: group_truncated,
+                            fail_unverified_trailing_slots: false,
+                        },
+                    );
+                    for ((pos, _), slot_res) in group.entries.into_iter().zip(partitioned) {
+                        elem_outcomes[pos] = Some(slot_res);
                     }
                 }
 
-                let finalized: Vec<NgcResult<Vec<prost_types::Struct>>> = elem_outcomes
+                let finalized: Vec<NgcResult<SlotRows>> = elem_outcomes
                     .into_iter()
                     .map(|opt| {
                         opt.unwrap_or_else(|| {
@@ -1605,7 +1493,7 @@ impl<U: Upstream> OpenApiConnector<U> {
             let attempts = Arc::clone(&attempts);
 
             async move {
-                let mut results = Vec::with_capacity(batch_structs.len());
+                let mut results: Vec<NgcResult<SlotRows>> = Vec::with_capacity(batch_structs.len());
                 for st in &batch_structs {
                     let mut merged = base_args.clone();
                     match prost_struct_to_json_map_strict(st) {
@@ -1630,8 +1518,10 @@ impl<U: Upstream> OpenApiConnector<U> {
                         .send_with_retry(built, is_keyed, &scope_owned, &attempts)
                         .await
                     {
-                        Ok(None) => results.push(Ok(Vec::new())),
-                        Ok(Some(payload)) => results.push(Ok(json_payload_to_rows(payload))),
+                        Ok(None) => results.push(Ok(SlotRows::empty())),
+                        Ok(Some(payload)) => {
+                            results.push(Ok(SlotRows::new(json_payload_to_rows(payload))));
+                        }
                         Err(err) => {
                             if matches!(
                                 err.code,
@@ -1911,24 +1801,7 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
                         }
                     }
 
-                    let mut truncated = false;
-                    if st.max_response_bytes > 0 {
-                        let mut acc_bytes = 0_u64;
-                        let mut keep_count = 0_usize;
-                        for row in &rows {
-                            let row_bytes =
-                                u64::try_from(encoded_prost_struct_len(row)).unwrap_or(u64::MAX);
-                            if acc_bytes.saturating_add(row_bytes) > st.max_response_bytes {
-                                truncated = true;
-                                break;
-                            }
-                            acc_bytes = acc_bytes.saturating_add(row_bytes);
-                            keep_count += 1;
-                        }
-                        if truncated {
-                            rows.truncate(keep_count);
-                        }
-                    }
+                    let truncated = truncate_rows_to_byte_cap(&mut rows, st.max_response_bytes);
 
                     let emitted_u64 = u64::try_from(rows.len()).unwrap_or(u64::MAX);
                     let next_cursor =
@@ -4762,7 +4635,7 @@ mod tests {
         let exact_cap: u64 = probe_chunks[0]
             .rows
             .iter()
-            .map(|r| u64::try_from(encoded_prost_struct_len(r)).expect("u64"))
+            .map(gap_ngc_sdk::foreach::encoded_row_bytes)
             .sum();
 
         // 1. `C10`: rows whose encoded byte total equals `max_response_bytes` are NOT truncated.
@@ -7291,5 +7164,246 @@ mod tests {
         assert_eq!(complete3.rows_total, 64);
         assert!(complete3.truncated);
         assert_eq!(complete3.upstream_calls, 32);
+    }
+
+    // spec: NGC-020, NGC-027, NGC-096
+    #[tokio::test]
+    async fn native_foreach_404_reports_upstream_error_instead_of_empty_rows() {
+        let make_doc = || {
+            serde_json::to_vec(&json!({
+                "openapi": "3.1.0",
+                "info": { "title": "Batch404", "version": "1.0.0" },
+                "paths": {
+                    "/items": {
+                        "get": {
+                            "operationId": "listItems",
+                            "parameters": [
+                                {
+                                    "name": "ids",
+                                    "in": "query",
+                                    "schema": { "type": "array", "items": { "type": "integer" } }
+                                },
+                                {
+                                    "name": "limit",
+                                    "in": "query",
+                                    "schema": { "type": "integer", "minimum": 1, "maximum": 2 }
+                                },
+                                {
+                                    "name": "offset",
+                                    "in": "query",
+                                    "schema": { "type": "integer", "minimum": 0 }
+                                }
+                            ],
+                            "responses": {
+                                "200": {
+                                    "description": "ok",
+                                    "content": {
+                                        "application/json": {
+                                            "schema": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": { "type": "integer" },
+                                                        "name": { "type": "string" }
+                                                    },
+                                                    "required": ["id"]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "/items/{id}": {
+                        "get": {
+                            "operationId": "getItem",
+                            "parameters": [
+                                {
+                                    "name": "id",
+                                    "in": "path",
+                                    "required": true,
+                                    "schema": { "type": "integer" }
+                                }
+                            ],
+                            "x-gap-in-param": {
+                                "path": "/items",
+                                "param": "ids",
+                                "key_field": "id",
+                                "max_batch_size": 2
+                            },
+                            "responses": {
+                                "200": {
+                                    "description": "ok",
+                                    "content": {
+                                        "application/json": {
+                                            "schema": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": { "type": "integer" },
+                                                        "name": { "type": "string" }
+                                                    },
+                                                    "required": ["id"]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }))
+            .expect("serialize doc")
+        };
+
+        // 1. Initial native batch HTTP 404 -> UPSTREAM_ERROR on both slots in that batch,
+        //    while sibling batch succeeds cleanly.
+        struct Batch404Upstream {
+            fail_on_offset_page: bool,
+        }
+
+        impl Upstream for Batch404Upstream {
+            async fn send(&self, req: UpstreamRequest) -> Result<UpstreamResponse, UpstreamError> {
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    axum::http::header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                );
+                if self.fail_on_offset_page {
+                    if req.path_and_query.contains("offset=2") {
+                        return Ok(UpstreamResponse {
+                            status: StatusCode::NOT_FOUND,
+                            headers,
+                            body: b"{\"error\":\"page missing\"}".to_vec(),
+                        });
+                    }
+                    return Ok(UpstreamResponse {
+                        status: StatusCode::OK,
+                        headers,
+                        body: serde_json::to_vec(&json!([
+                            { "id": 1, "name": "a1" },
+                            { "id": 2, "name": "b1" }
+                        ]))
+                        .expect("json"),
+                    });
+                }
+                if req.path_and_query.contains("ids=1") {
+                    return Ok(UpstreamResponse {
+                        status: StatusCode::NOT_FOUND,
+                        headers,
+                        body: b"{\"error\":\"batch route missing\"}".to_vec(),
+                    });
+                }
+                Ok(UpstreamResponse {
+                    status: StatusCode::OK,
+                    headers,
+                    body: serde_json::to_vec(&json!([{ "id": 3, "name": "ok3" }])).expect("json"),
+                })
+            }
+        }
+
+        let conn_initial = OpenApiConnector::from_document_bytes(
+            &make_doc(),
+            OpenApiConfig::default(),
+            &StaticCredentialSource::new(),
+            Batch404Upstream {
+                fail_on_offset_page: false,
+            },
+        )
+        .expect("build conn_initial");
+        let (chunks1, _complete1) = collect_stream(
+            conn_initial
+                .query(
+                    QueryRequest {
+                        operation: "getItem".to_owned(),
+                        foreach: vec![
+                            VariableSet {
+                                index: 0,
+                                values: Some(json_struct(&json!({ "id": 1 }))),
+                            },
+                            VariableSet {
+                                index: 1,
+                                values: Some(json_struct(&json!({ "id": 2 }))),
+                            },
+                            VariableSet {
+                                index: 2,
+                                values: Some(json_struct(&json!({ "id": 3 }))),
+                            },
+                        ],
+                        ..QueryRequest::default()
+                    },
+                    scope_in(Duration::from_secs(5)),
+                )
+                .await
+                .expect("foreach starts"),
+        )
+        .await
+        .expect("foreach completes");
+
+        let by_idx1: BTreeMap<u32, _> = chunks1.iter().map(|c| (c.foreach_index, c)).collect();
+        for failed_idx in [0_u32, 1] {
+            let err = by_idx1[&failed_idx]
+                .error
+                .as_ref()
+                .expect("native batch 404 must emit per-index error, never silent empty rows");
+            assert_eq!(
+                err.code,
+                gap_proto::ngc::v1::ErrorCode::UpstreamError as i32
+            );
+            assert!(by_idx1[&failed_idx].last_for_index);
+        }
+        assert!(by_idx1[&2].error.is_none());
+        assert_eq!(by_idx1[&2].rows.len(), 1);
+
+        // 2. Offset page 2 returning HTTP 404 -> UPSTREAM_ERROR on every slot in that group.
+        let conn_page2 = OpenApiConnector::from_document_bytes(
+            &make_doc(),
+            OpenApiConfig::default(),
+            &StaticCredentialSource::new(),
+            Batch404Upstream {
+                fail_on_offset_page: true,
+            },
+        )
+        .expect("build conn_page2");
+        let (chunks2, _complete2) = collect_stream(
+            conn_page2
+                .query(
+                    QueryRequest {
+                        operation: "getItem".to_owned(),
+                        foreach: vec![
+                            VariableSet {
+                                index: 0,
+                                values: Some(json_struct(&json!({ "id": 1 }))),
+                            },
+                            VariableSet {
+                                index: 1,
+                                values: Some(json_struct(&json!({ "id": 2 }))),
+                            },
+                        ],
+                        ..QueryRequest::default()
+                    },
+                    scope_in(Duration::from_secs(5)),
+                )
+                .await
+                .expect("page2 foreach starts"),
+        )
+        .await
+        .expect("page2 foreach completes");
+
+        let by_idx2: BTreeMap<u32, _> = chunks2.iter().map(|c| (c.foreach_index, c)).collect();
+        for failed_idx in [0_u32, 1] {
+            let err = by_idx2[&failed_idx]
+                .error
+                .as_ref()
+                .expect("native batch page 2 HTTP 404 must fail group slots with UpstreamError");
+            assert_eq!(
+                err.code,
+                gap_proto::ngc::v1::ErrorCode::UpstreamError as i32
+            );
+        }
     }
 }
