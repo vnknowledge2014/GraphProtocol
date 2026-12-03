@@ -1,15 +1,18 @@
-//! Upstream HTTP transport trait and `reqwest`-backed `HttpUpstream` (`CMP-033`).
+//! Upstream HTTP transport trait and `gap-net`-backed `HttpUpstream` (`ADR-033`, `CMP-033`, `SEC-075`).
 
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, HOST};
+use axum::http::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_TYPE, HOST};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use bytes::Bytes;
+use gap_net::{GapNetError, HttpClient, HttpRequest as NetHttpRequest, TlsClientConfig};
 use gap_sec::egress::{
     AllowRule, CidrBlock, EgressGuard, EgressHttpAdapter, EgressPolicy, PinnedEndpoint,
 };
+use http::Method;
 use serde_json::{Value, json};
 use thiserror::Error;
 
@@ -126,13 +129,21 @@ impl<U: Upstream> Upstream for Arc<U> {
     }
 }
 
-fn map_reqwest_error(err: &reqwest::Error) -> UpstreamError {
-    if err.is_timeout() {
-        UpstreamError::Timeout
-    } else if err.is_connect() {
-        UpstreamError::Connect
-    } else {
-        UpstreamError::Transport
+fn map_gap_net_error(err: GapNetError) -> UpstreamError {
+    match err {
+        GapNetError::Egress(_) => UpstreamError::EgressDenied,
+        GapNetError::Timeout(_) | GapNetError::Cancelled => UpstreamError::Timeout,
+        GapNetError::Connect(_)
+        | GapNetError::TlsHandshake(_)
+        | GapNetError::CertificateParse(_)
+        | GapNetError::SpiffePinMismatch { .. } => UpstreamError::Connect,
+        GapNetError::BodyTooLarge { max_bytes } => UpstreamError::BodyTooLarge { max_bytes },
+        GapNetError::InvalidConfig(_)
+        | GapNetError::MissingTlsConfig
+        | GapNetError::InvalidSniHost { .. }
+        | GapNetError::RedirectDenied { .. }
+        | GapNetError::Protocol(_)
+        | GapNetError::Io(_) => UpstreamError::Transport,
     }
 }
 
@@ -141,15 +152,6 @@ pub trait ChunkSource {
     /// Yields the next body chunk, or `Ok(None)` at EOF.
     fn next_chunk(&mut self)
     -> impl Future<Output = Result<Option<Vec<u8>>, UpstreamError>> + Send;
-}
-
-impl ChunkSource for reqwest::Response {
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, UpstreamError> {
-        self.chunk()
-            .await
-            .map(|opt| opt.map(|bytes| bytes.to_vec()))
-            .map_err(|e| map_reqwest_error(&e))
-    }
 }
 
 impl<F, Fut> ChunkSource for F
@@ -272,33 +274,12 @@ fn build_openapi_egress_policy(
     allow_insecure_upstream: bool,
     egress_allow: &[String],
 ) -> Result<EgressPolicy, UpstreamError> {
-    let mut policy = EgressPolicy::default();
-    if allow_insecure_upstream && let Some(host_str) = base_url.as_url().host_str() {
-        let trimmed = host_str.trim_start_matches('[').trim_end_matches(']');
-        let normalized = trimmed.trim_end_matches('.').to_ascii_lowercase();
-        if !normalized.is_empty() {
-            policy.allow_insecure_http_hosts.push(normalized.clone());
-            let is_loopback = normalized.parse::<IpAddr>().is_ok_and(is_loopback_ip);
-            if is_loopback {
-                if let Ok(rule) = AllowRule::parse("127.0.0.0/8") {
-                    policy.allow_rules.push(rule);
-                }
-                if let Ok(rule) = AllowRule::parse("::1/128") {
-                    policy.allow_rules.push(rule);
-                }
-            } else if normalized == "localhost" {
-                policy
-                    .allow_rules
-                    .push(AllowRule::Host("localhost".to_owned()));
-            }
-        }
-    }
-    for entry in egress_allow {
-        policy
-            .add_allow_entry(entry)
-            .map_err(|_| UpstreamError::EgressDenied)?;
-    }
-    Ok(policy)
+    EgressPolicy::for_branch(
+        base_url.as_url().as_str(),
+        allow_insecure_upstream,
+        egress_allow,
+    )
+    .map_err(|_| UpstreamError::EgressDenied)
 }
 
 fn pin_openapi_url(
@@ -318,10 +299,11 @@ fn pin_openapi_url(
     Ok(pinned)
 }
 
-/// `reqwest`-backed HTTP/1.1 upstream transport protected by [`EgressGuard`] (`CMP-033`, `SEC-075`).
+/// `gap-net`-backed HTTP/1.1 & HTTP/2 upstream transport protected by [`EgressGuard`] (`ADR-033`,
+/// `CMP-033`, `SEC-075`).
 #[derive(Debug, Clone)]
 pub struct HttpUpstream {
-    client: reqwest::Client,
+    client: HttpClient,
     base_url: ValidatedBaseUrl,
     max_body_bytes: usize,
     allow_binary: bool,
@@ -330,8 +312,8 @@ pub struct HttpUpstream {
 }
 
 impl HttpUpstream {
-    /// Builds a redirect-disabled (`Policy::none()`), proxy-disabled, fail-closed `EgressGuard`-enforced
-    /// `HttpUpstream` (`CMP-033`, `SEC-075`).
+    /// Builds a redirect-disabled, proxy-disabled, fail-closed `EgressGuard`-enforced
+    /// `HttpUpstream` (`ADR-033`, `CMP-033`, `SEC-075`).
     pub fn new(
         base_url: ValidatedBaseUrl,
         max_body_bytes: usize,
@@ -341,7 +323,7 @@ impl HttpUpstream {
     }
 
     /// Builds an `EgressGuard`-enforced `HttpUpstream` with explicit `allow_insecure_upstream` and
-    /// `egress.allow[]` policy overrides (`CMP-031`, `CMP-033`, `SEC-075`).
+    /// `egress.allow[]` policy overrides (`ADR-033`, `CMP-031`, `CMP-033`, `SEC-075`).
     pub fn new_with_egress(
         base_url: ValidatedBaseUrl,
         max_body_bytes: usize,
@@ -351,17 +333,16 @@ impl HttpUpstream {
     ) -> Result<Self, UpstreamError> {
         let policy = build_openapi_egress_policy(&base_url, allow_insecure_upstream, egress_allow)?;
         let require_loopback_for_localhost = !egress_allows_localhost(egress_allow);
-        let egress_adapter = EgressHttpAdapter::new(EgressGuard::new(policy));
+        let egress_adapter = EgressHttpAdapter::new(EgressGuard::new(policy.clone()));
         let _ = pin_openapi_url(
             &egress_adapter,
             base_url.as_url().as_str(),
             require_loopback_for_localhost,
         )?;
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
-            .map_err(|_| UpstreamError::Transport)?;
+        let client = HttpClient::new(policy)
+            .with_max_redirects(0)
+            .with_return_redirects(true)
+            .with_max_response_bytes(max_body_bytes);
         Ok(Self {
             client,
             base_url,
@@ -370,6 +351,13 @@ impl HttpUpstream {
             egress_adapter,
             require_loopback_for_localhost,
         })
+    }
+
+    /// Attaches a [`TlsClientConfig`] enabling `https://` upstream calls (`ADR-033`).
+    #[must_use]
+    pub fn with_tls(mut self, tls: TlsClientConfig) -> Self {
+        self.client = self.client.with_tls(tls);
+        self
     }
 
     /// Borrows the locked [`ValidatedBaseUrl`].
@@ -411,61 +399,50 @@ impl Upstream for HttpUpstream {
             target_url.as_str(),
             self.require_loopback_for_localhost,
         )?;
-        let pinned_target = format!("http://{}{}", pinned.primary_addr(), pinned.path_and_query);
 
         let http_method =
-            reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| UpstreamError::Transport)?;
-        let mut builder = self
-            .client
-            .request(http_method, &pinned_target)
-            .timeout(req.timeout);
-        if let Ok(host_hdr) = HeaderValue::from_str(&pinned.host_header) {
-            builder = builder.header(HOST, host_hdr);
-        }
+            Method::from_bytes(method.as_bytes()).map_err(|_| UpstreamError::Transport)?;
+        let mut net_req = NetHttpRequest::new(http_method, target_url.as_str())
+            .with_timeout(req.timeout)
+            .with_max_response_bytes(self.max_body_bytes)
+            .with_max_redirects(0);
+
         let mut has_accept = false;
         let mut has_content_type = false;
         for (name, val) in req.headers {
-            // Never send `Accept-Encoding` (`reqwest` has compression off in v0) or override pinned `Host`.
+            // Never send `Accept-Encoding` or override pinned `Host`.
             if name == ACCEPT_ENCODING || name == HOST {
                 continue;
             }
             if name == ACCEPT {
                 has_accept = true;
             }
-            if name == axum::http::header::CONTENT_TYPE {
+            if name == CONTENT_TYPE {
                 has_content_type = true;
             }
-            builder = builder.header(name, val);
+            net_req = net_req.with_header(name, val);
         }
         if !has_accept && !self.allow_binary {
-            builder = builder.header(ACCEPT, HeaderValue::from_static("application/json"));
+            net_req = net_req.with_header(ACCEPT, HeaderValue::from_static("application/json"));
         }
         if let Some(bytes) = body {
             if !has_content_type {
-                builder = builder.header(
-                    axum::http::header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/json"),
-                );
+                net_req =
+                    net_req.with_header(CONTENT_TYPE, HeaderValue::from_static("application/json"));
             }
-            builder = builder.body(bytes);
+            net_req.body = Bytes::from(bytes);
         }
 
-        let response = builder.send().await.map_err(|e| map_reqwest_error(&e))?;
-        let status = response.status();
-        let headers = response.headers().clone();
-
-        let header_cl = headers
-            .get(CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<u64>().ok());
-        let declared_len = response.content_length().or(header_cl);
-
-        let body = read_capped_chunks(declared_len, self.max_body_bytes, response).await?;
+        let response = self
+            .client
+            .send_pinned(&pinned, net_req)
+            .await
+            .map_err(map_gap_net_error)?;
 
         Ok(UpstreamResponse {
-            status,
-            headers,
-            body,
+            status: response.status,
+            headers: response.headers,
+            body: response.body.to_vec(),
         })
     }
 }
@@ -641,10 +618,10 @@ mod tests {
             "HttpUpstream must never send Accept-Encoding"
         );
 
-        // Verify `HttpUpstream` never follows HTTP 3xx redirects (`redirect::Policy::none()`).
+        // Verify `HttpUpstream` never follows HTTP 3xx redirects (`max_redirects = 0`).
         let mut redir_hdr = HeaderMap::new();
         redir_hdr.insert(
-            reqwest::header::LOCATION,
+            axum::http::header::LOCATION,
             HeaderValue::from_str(&format!("http://{addr}/customers/2")).expect("loc"),
         );
         svc.push_scripted_response(UpstreamResponse {

@@ -7,7 +7,7 @@ default:
     @just --list
 
 # Run all local CI checks before pushing
-verify: fmt lint docs deny tools-test layers wp-validate refs spec-trace test conformance
+verify: fmt lint docs deny tools-test layers egress wp-validate refs spec-trace test conformance
 
 # Format check across the Rust workspace
 fmt:
@@ -39,6 +39,10 @@ conformance:
 # Verify crate layering and ARC-002 (no ML crates in hot path)
 layers:
     python3 tools/check_layers.py
+
+# Verify unified outbound egress via gap-net / gap_sec::egress (ADR-033 §5, SEC-075)
+egress:
+    python3 tools/check_egress.py
 
 # Validate work-package plan integrity (ADR-022)
 wp-validate:

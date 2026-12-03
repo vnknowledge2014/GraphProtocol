@@ -10,12 +10,18 @@
 )]
 
 pub mod error;
+pub mod grpc;
 pub mod http_client;
 pub mod spiffe;
 pub mod stream;
 pub mod tls;
+pub mod transport;
 
 pub use error::GapNetError;
+pub use grpc::{
+    DEFAULT_GRPC_CONNECT_TIMEOUT, connect_pinned_grpc_channel, connect_pinned_grpc_channel_lazy,
+    connect_pinned_grpc_for_branch,
+};
 pub use http_client::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_REDIRECTS, DEFAULT_REQUEST_TIMEOUT, HttpClient,
     HttpRequest, HttpResponse, HttpStreamingResponse,
@@ -29,3 +35,4 @@ pub use tls::{
     ServerTlsStream, TlsClientConfig, TlsServerAcceptor, build_client_cert_verifier,
     default_alpn_protocols,
 };
+pub use transport::GapNetHttpTransport;

@@ -87,6 +87,11 @@ pub struct GraphqlConfig {
     pub credentials: Vec<GraphqlCredential>,
     /// Explicit dev/test override permitting credentials over non-loopback `http://`.
     pub allow_insecure_non_loopback: bool,
+    /// Explicit local-dev override permitting cleartext `http://` (and loopback when endpoint is
+    /// loopback) under `EgressPolicy::for_branch` (`SEC-075`). Defaults to `false` (fail closed).
+    pub allow_insecure: bool,
+    /// Explicit per-branch `egress.allow[]` host or CIDR overrides (`SEC-075`).
+    pub egress_allow: Vec<String>,
     /// Reject mutation execution (`read_only = true` hides/blocks `Mutate`).
     pub read_only: bool,
     /// Prefer Apollo Federation `_entities(representations: $reps)` for `foreach` when upstream advertises it and mapping matches.
@@ -121,6 +126,8 @@ impl Default for GraphqlConfig {
             schema_source: UpstreamSchemaSource::LiveIntrospection,
             credentials: Vec::new(),
             allow_insecure_non_loopback: false,
+            allow_insecure: false,
+            egress_allow: Vec::new(),
             read_only: false,
             prefer_federation_entities: true,
             entity_mappings: BTreeMap::new(),

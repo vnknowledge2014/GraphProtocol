@@ -230,7 +230,7 @@ fn surreal_schema_quotas_and_http_wire_transport_work_cleanly() {
             .is_none()
     );
 
-    // 4. HttpSurrealTransport sends valid SurrealDB 3.x HTTP/1.1 `/sql` wire framing.
+    // 4. HttpSurrealTransport routes SurrealDB 3.x HTTP/1.1 `/sql` over injected gap-net OutboundHttpTransport.
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let addr = listener.local_addr().expect("local addr");
     let server = thread::spawn(move || {
@@ -247,8 +247,12 @@ fn surreal_schema_quotas_and_http_wire_transport_work_cleanly() {
             if let Some((head, body)) = req_text.split_once("\r\n\r\n") {
                 let expected_len = head
                     .lines()
-                    .find_map(|l| l.strip_prefix("Content-Length: "))
-                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
                     .unwrap_or(0);
                 if body.len() >= expected_len {
                     break;
@@ -256,10 +260,11 @@ fn surreal_schema_quotas_and_http_wire_transport_work_cleanly() {
             }
         }
         let req_str = String::from_utf8(collected).expect("utf8");
+        let req_lower = req_str.to_ascii_lowercase();
         assert!(req_str.starts_with("POST /sql HTTP/1.1\r\n"));
-        assert!(req_str.contains("NS: gap\r\n"));
-        assert!(req_str.contains("DB: context\r\n"));
-        assert!(req_str.contains("Authorization: Basic "));
+        assert!(req_lower.contains("ns: gap\r\n"));
+        assert!(req_lower.contains("db: context\r\n"));
+        assert!(req_lower.contains("authorization: basic "));
         assert!(req_str.contains("DEFINE TABLE OVERWRITE nodes SCHEMAFULL;"));
 
         let resp_body = r#"[{"status":"OK","time":"1ms","result":null}]"#;
@@ -271,10 +276,15 @@ fn surreal_schema_quotas_and_http_wire_transport_work_cleanly() {
         sock.write_all(resp.as_bytes()).expect("write resp");
     });
 
-    let mut remote_cfg = SurrealConfig::remote(format!("http://{addr}"));
+    let mut remote_cfg =
+        SurrealConfig::remote(format!("http://{addr}")).with_allow_insecure_http_host("127.0.0.1");
     remote_cfg.username = Some("root".to_owned());
     remote_cfg.password = Some("secret".to_owned());
-    let transport = HttpSurrealTransport::new(&remote_cfg).expect("transport");
+    let http_transport: Arc<dyn gap_core::net::OutboundHttpTransport> = Arc::new(
+        gap_net::GapNetHttpTransport::from_policy(gap_sec::egress::EgressPolicy::loopback_dev()),
+    );
+    let transport = HttpSurrealTransport::with_transport(&remote_cfg, Arc::clone(&http_transport))
+        .expect("transport");
     let reply = transport
         .execute_surrealql("DEFINE TABLE OVERWRITE nodes SCHEMAFULL;")
         .expect("execute_surrealql");
@@ -283,9 +293,13 @@ fn surreal_schema_quotas_and_http_wire_transport_work_cleanly() {
     server.join().expect("server thread");
 }
 
-// spec: SEC-075, OPS-042
+// spec: SEC-075, OPS-042, ARC-007
 #[test]
 fn http_surreal_transport_rejects_crlf_and_control_char_header_injection() {
+    let http_transport: Arc<dyn gap_core::net::OutboundHttpTransport> = Arc::new(
+        gap_net::GapNetHttpTransport::from_policy(gap_sec::egress::EgressPolicy::loopback_dev()),
+    );
+
     for bad_ns in [
         "gap\r\nX-Injected-Header: pwned",
         "gap\nAuthorization: Basic YWRtaW46YWRtaW4=",
@@ -299,7 +313,7 @@ fn http_surreal_transport_rejects_crlf_and_control_char_header_injection() {
     ] {
         let mut cfg = SurrealConfig::remote("http://127.0.0.1:8000");
         cfg.namespace = bad_ns.to_owned();
-        let err = HttpSurrealTransport::new(&cfg)
+        let err = HttpSurrealTransport::with_transport(&cfg, Arc::clone(&http_transport))
             .expect_err(&format!("namespace `{bad_ns:?}` must be rejected"));
         assert_eq!(
             err,
@@ -327,7 +341,7 @@ fn http_surreal_transport_rejects_crlf_and_control_char_header_injection() {
     ] {
         let mut cfg = SurrealConfig::remote("http://127.0.0.1:8000");
         cfg.database = bad_db.to_owned();
-        let err = HttpSurrealTransport::new(&cfg)
+        let err = HttpSurrealTransport::with_transport(&cfg, Arc::clone(&http_transport))
             .expect_err(&format!("database `{bad_db:?}` must be rejected"));
         assert!(matches!(
             err,
@@ -343,10 +357,12 @@ fn http_surreal_transport_rejects_crlf_and_control_char_header_injection() {
         "http://127.0.0.1:8000?x=1",
         "http://127.0.0.1:8000#frag",
         "http://127.0.0.1:8000\\evil",
+        "http://user:pass@127.0.0.1:8000",
+        "ftp://127.0.0.1:8000",
     ] {
         let cfg = SurrealConfig::remote(bad_ep);
         assert!(
-            HttpSurrealTransport::new(&cfg).is_err(),
+            HttpSurrealTransport::with_transport(&cfg, Arc::clone(&http_transport)).is_err(),
             "endpoint `{bad_ep}` must be rejected"
         );
     }
@@ -354,8 +370,111 @@ fn http_surreal_transport_rejects_crlf_and_control_char_header_injection() {
     let mut ok_cfg = SurrealConfig::remote("http://127.0.0.1:8000");
     ok_cfg.namespace = "tenant_ns-1".to_owned();
     ok_cfg.database = "tenant_db-1".to_owned();
-    let ok_transport = HttpSurrealTransport::new(&ok_cfg).expect("valid config");
-    let wire = String::from_utf8(ok_transport.format_http_request("INFO FOR DB;")).expect("utf8");
-    assert!(wire.contains("NS: tenant_ns-1\r\n"));
-    assert!(wire.contains("DB: tenant_db-1\r\n"));
+    let ok_transport = HttpSurrealTransport::with_transport(&ok_cfg, Arc::clone(&http_transport))
+        .expect("valid config");
+    let req = ok_transport.build_outbound_request("INFO FOR DB;");
+    assert_eq!(req.url, "http://127.0.0.1:8000/sql");
+    assert!(
+        req.headers
+            .iter()
+            .any(|(k, v)| k == "NS" && v == "tenant_ns-1")
+    );
+    assert!(
+        req.headers
+            .iter()
+            .any(|(k, v)| k == "DB" && v == "tenant_db-1")
+    );
+}
+
+// spec: SEC-075, SEC-076, INV-15, ARC-007
+#[test]
+fn surreal_http_transport_enforces_egress_guard_fail_closed_open_and_blocks_cleartext_basic_auth() {
+    let clock: Arc<dyn Clock> = Arc::new(ManualClock::new(1_700_000_000_000));
+    let strict_http: Arc<dyn gap_core::net::OutboundHttpTransport> = Arc::new(
+        gap_net::GapNetHttpTransport::from_policy(gap_sec::egress::EgressPolicy::default()),
+    );
+
+    // 1. `SurrealContextStore::open` with a remote endpoint MUST fail closed without an injected
+    //    `OutboundHttpTransport` (`ADR-033 §3`, `ARC-007`).
+    let open_err = SurrealContextStore::open(
+        SurrealConfig::remote("https://db.example.com"),
+        Arc::clone(&clock),
+    )
+    .expect_err("remote SurrealContextStore::open without OutboundHttpTransport must fail closed");
+    assert!(matches!(
+        open_err,
+        StoreError::Invalid {
+            field: "transport",
+            ..
+        }
+    ));
+
+    // 2. Basic Auth credentials over cleartext `http://` MUST be rejected unless host is
+    //    explicitly allow-listed for local development (`SEC-075`, `INV-15`).
+    let mut cleartext_auth = SurrealConfig::remote("http://127.0.0.1:8000");
+    cleartext_auth.username = Some("root".to_owned());
+    cleartext_auth.password = Some("super-secret-password".to_owned());
+    let auth_err = HttpSurrealTransport::with_transport(&cleartext_auth, Arc::clone(&strict_http))
+        .expect_err("cleartext http:// Basic Auth without explicit allow-list must fail");
+    assert!(matches!(
+        auth_err,
+        StoreError::Invalid {
+            field: "endpoint",
+            ..
+        }
+    ));
+    assert!(
+        !auth_err.to_string().contains("super-secret-password"),
+        "error message must never leak credentials"
+    );
+
+    // Non-loopback cleartext Basic Auth is also rejected; HTTPS Basic Auth is accepted at config time.
+    let mut remote_clear_auth = SurrealConfig::remote("http://surreal.internal:8000");
+    remote_clear_auth.username = Some("root".to_owned());
+    remote_clear_auth.password = Some("s3cr3t".to_owned());
+    assert!(
+        HttpSurrealTransport::with_transport(&remote_clear_auth, Arc::clone(&strict_http)).is_err()
+    );
+
+    let mut https_auth = SurrealConfig::remote("https://db.example.com");
+    https_auth.username = Some("root".to_owned());
+    https_auth.password = Some("canary-pass-999".to_owned());
+    let https_transport =
+        HttpSurrealTransport::with_transport(&https_auth, Arc::clone(&strict_http))
+            .expect("https Basic Auth config allowed");
+    assert!(
+        !format!("{https_transport:?}").contains("canary-pass-999"),
+        "Debug must redact Basic Auth credentials"
+    );
+
+    // 3. EgressGuard rejects metadata, RFC1918 private IPs, and unallowed loopback with 0 connects.
+    for blocked_url in [
+        "http://169.254.169.254:80",
+        "http://10.0.0.5:8000",
+        "http://127.0.0.1:8000",
+        "https://169.254.169.254",
+        "https://[fd00:ec2::254]",
+        "https://metadata.google.internal",
+    ] {
+        let cfg = SurrealConfig::remote(blocked_url);
+        let store = SurrealContextStore::open_with_http_transport(
+            cfg,
+            Arc::clone(&clock),
+            Arc::clone(&strict_http),
+        )
+        .expect("store initializes with injected transport");
+        let err = store
+            .ensure_schema()
+            .expect_err(&format!("egress guard must reject `{blocked_url}`"));
+        assert!(
+            matches!(
+                err,
+                StoreError::Invalid {
+                    field: "endpoint",
+                    ..
+                }
+            ),
+            "expected egress denial for `{blocked_url}`, got {err:?}"
+        );
+    }
 }

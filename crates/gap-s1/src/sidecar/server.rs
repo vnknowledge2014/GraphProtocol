@@ -91,7 +91,6 @@ impl LoopbackSidecarServer {
 impl Drop for LoopbackSidecarServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(50));
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }

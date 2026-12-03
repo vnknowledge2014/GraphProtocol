@@ -660,3 +660,126 @@ async fn limited_enforces_cap_on_chunked_without_content_length_and_strips_frami
         "custom header must be forwarded: {raw_req}"
     );
 }
+
+// spec: ARC-007, SEC-075, SEC-076
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gap_net_http_transport_enforces_egress_and_bridges_blocking_l1_callers() {
+    use gap_core::net::{OutboundHttpError, OutboundHttpRequest, OutboundHttpTransport};
+    use gap_net::GapNetHttpTransport;
+
+    let app = Router::new()
+        .route("/sql", post(|| async { r#"[{"status":"OK"}]"# }))
+        .route(
+            "/redir",
+            get(|| async {
+                (
+                    axum::http::StatusCode::FOUND,
+                    [(axum::http::header::LOCATION, "/sql")],
+                    "",
+                )
+            }),
+        );
+    let (addr, stop_tx, handle) = spawn_plain_axum_server(app).await;
+
+    // 1. Strict transport rejects metadata, RFC1918, and unallowed loopback.
+    let strict = GapNetHttpTransport::from_policy(EgressPolicy::default());
+    for blocked in [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/sql",
+        &format!("http://{addr}/sql"),
+    ] {
+        let err = strict
+            .send_blocking(OutboundHttpRequest::post(blocked, b"INFO FOR DB;".to_vec()))
+            .expect_err("strict policy must block");
+        assert!(
+            matches!(err, OutboundHttpError::EgressDenied(_)),
+            "expected EgressDenied for {blocked}, got {err:?}"
+        );
+    }
+
+    // 2. Allow-listed loopback succeeds through the L0 OutboundHttpTransport trait (even inside Tokio runtime).
+    let dev = GapNetHttpTransport::from_policy(EgressPolicy::loopback_dev());
+    let resp = dev
+        .send_blocking(
+            OutboundHttpRequest::post(format!("http://{addr}/sql"), b"INFO FOR DB;".to_vec())
+                .with_header("NS", "gap")
+                .with_header("DB", "context")
+                .with_max_redirects(0),
+        )
+        .expect("loopback POST /sql succeeds");
+    assert_eq!(resp.status, 200);
+    assert_eq!(resp.body, br#"[{"status":"OK"}]"#);
+
+    // 3. `with_return_redirects(true)` with `max_redirects = 0` returns 302 without following.
+    let ret_client = HttpClient::new(EgressPolicy::loopback_dev())
+        .with_max_redirects(0)
+        .with_return_redirects(true);
+    let redir_resp = ret_client
+        .send(HttpRequest::get(format!("http://{addr}/redir")))
+        .await
+        .expect("returns 302 directly");
+    assert_eq!(redir_resp.status, axum::http::StatusCode::FOUND);
+
+    let _ = stop_tx.send(());
+    let _ = handle.await;
+}
+
+// spec: SEC-075, SEC-076
+#[tokio::test]
+async fn pinned_grpc_channel_blocks_ssrf_and_missing_tls_and_allows_allowlisted_loopback() {
+    use gap_net::{DEFAULT_GRPC_CONNECT_TIMEOUT, connect_pinned_grpc_for_branch};
+
+    for blocked in [
+        "http://169.254.169.254:50051",
+        "http://[fd00:ec2::254]:50051",
+        "http://metadata.google.internal:50051",
+        "http://10.0.0.5:50051",
+        "http://127.0.0.1:50051",
+    ] {
+        let err =
+            connect_pinned_grpc_for_branch(blocked, false, &[], None, DEFAULT_GRPC_CONNECT_TIMEOUT)
+                .expect_err("strict gRPC egress must block");
+        assert!(
+            matches!(err, GapNetError::Egress(_)),
+            "expected GapNetError::Egress for {blocked}, got {err:?}"
+        );
+    }
+
+    // `allow_insecure = true` NEVER implicitly allow-lists cloud metadata or RFC1918.
+    for still_blocked in ["http://169.254.169.254:50051", "http://10.0.0.5:50051"] {
+        let err = connect_pinned_grpc_for_branch(
+            still_blocked,
+            true,
+            &[],
+            None,
+            DEFAULT_GRPC_CONNECT_TIMEOUT,
+        )
+        .expect_err("metadata/private must remain blocked even with allow_insecure");
+        assert!(matches!(err, GapNetError::Egress(_)));
+    }
+
+    // `https://` without TlsClientConfig fails closed with MissingTlsConfig.
+    let mut tls_policy = EgressPolicy::default();
+    tls_policy
+        .add_allow_entry("127.0.0.1/32")
+        .expect("allow loopback");
+    let guard = gap_sec::egress::EgressGuard::new(tls_policy);
+    let tls_err = gap_net::connect_pinned_grpc_channel_lazy(
+        "https://127.0.0.1:50051",
+        &guard,
+        None,
+        DEFAULT_GRPC_CONNECT_TIMEOUT,
+    )
+    .expect_err("https without tls config must fail closed");
+    assert_eq!(tls_err, GapNetError::MissingTlsConfig);
+
+    // Allow-listed loopback `http://127.0.0.1:<port>` constructs a pinned lazy channel cleanly.
+    let _chan = connect_pinned_grpc_for_branch(
+        "http://127.0.0.1:50051",
+        true,
+        &[],
+        None,
+        DEFAULT_GRPC_CONNECT_TIMEOUT,
+    )
+    .expect("allow-listed loopback gRPC channel builds");
+}

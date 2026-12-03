@@ -9,21 +9,22 @@ pub mod server;
 #[cfg(test)]
 mod tests;
 
-use std::io::Write;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::traits::BoxFuture;
+use gap_net::{GapNetError, HttpClient, HttpRequest as NetHttpRequest};
 use gap_route::s1_adapter::DecisionBackend;
 use gap_route::{GroupOption, SINK_OPTION_KEY, SINK_OPTION_TEXT, sanitize_default};
+use gap_sec::egress::EgressPolicy;
+use http::header::{ACCEPT, CONTENT_TYPE};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
 pub use egress::{EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate};
 pub use protocol::{
     DEFAULT_MAX_RESPONSE_BYTES, HttpResponseFrame, MAX_HTTP_HEADER_BYTES, SystemOneBatchRequest,
-    SystemOneBatchResponse, SystemOneRequest, SystemOneResponse, read_http_response,
-    serialize_json_value,
+    SystemOneBatchResponse, SystemOneRequest, SystemOneResponse, serialize_json_value,
 };
 pub use server::LoopbackSidecarServer;
 
@@ -190,51 +191,47 @@ impl HttpSidecar {
         timeout: Duration,
     ) -> GapResult<HttpResponseFrame> {
         let effective_total = timeout.max(Duration::from_millis(1));
-        let started = Instant::now();
+        let mut pinned = resolve_and_validate(&self.parsed, self.config.egress_guard.as_ref())?;
+        pinned.path_and_query = path.to_owned();
 
-        let pinned = resolve_and_validate(&self.parsed, self.config.egress_guard.as_ref())?;
-        let connect_budget = self
-            .config
-            .connect_timeout
-            .min(effective_total)
-            .max(Duration::from_millis(1));
-        let mut stream = pinned.connect_tcp(connect_budget).map_err(|err| {
+        let target_url = format!("http://{}{path}", pinned.host_header);
+        let req = NetHttpRequest::post(target_url, json_body.as_bytes().to_vec())
+            .with_header(
+                CONTENT_TYPE,
+                http::HeaderValue::from_static("application/json"),
+            )
+            .with_header(ACCEPT, http::HeaderValue::from_static("application/json"))
+            .with_timeout(effective_total)
+            .with_max_response_bytes(self.config.max_response_bytes)
+            .with_max_redirects(0);
+
+        let client = HttpClient::new(EgressPolicy::default())
+            .with_timeout(effective_total)
+            .with_max_response_bytes(self.config.max_response_bytes)
+            .with_max_redirects(0);
+        let resp = client
+            .send_pinned_blocking(&pinned, req)
+            .map_err(|err| match err {
+                GapNetError::BodyTooLarge { max_bytes } => GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!("sidecar response_too_large: body exceeds {max_bytes} bytes"),
+                ),
+                other => GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!("sidecar HTTP request failed: {other}"),
+                ),
+            })?;
+
+        let body = String::from_utf8(resp.body.to_vec()).map_err(|_| {
             GapError::new(
                 ErrorCode::DiscoveryDegraded,
-                format!("failed to connect to sidecar endpoint: {err}"),
+                "sidecar HTTP response body is not valid UTF-8",
             )
         })?;
-
-        let remaining = effective_total.saturating_sub(started.elapsed());
-        if remaining.is_zero() {
-            return Err(GapError::new(
-                ErrorCode::DiscoveryDegraded,
-                "sidecar request timeout exhausted during connect",
-            ));
-        }
-
-        let _ = stream.set_write_timeout(Some(remaining));
-        let _ = stream.set_read_timeout(Some(remaining));
-
-        let http_req = format!(
-            "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json_body}",
-            self.parsed.host_header(),
-            json_body.len()
-        );
-        stream.write_all(http_req.as_bytes()).map_err(|err| {
-            GapError::new(
-                ErrorCode::DiscoveryDegraded,
-                format!("sidecar HTTP write timeout/error: {err}"),
-            )
-        })?;
-        stream.flush().map_err(|err| {
-            GapError::new(
-                ErrorCode::DiscoveryDegraded,
-                format!("sidecar HTTP flush error: {err}"),
-            )
-        })?;
-
-        read_http_response(&mut stream, self.config.max_response_bytes)
+        Ok(HttpResponseFrame {
+            status_code: resp.status.as_u16(),
+            body,
+        })
     }
 }
 

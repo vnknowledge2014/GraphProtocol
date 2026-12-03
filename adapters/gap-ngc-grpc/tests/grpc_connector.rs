@@ -632,6 +632,7 @@ async fn grpc_descriptor_sources_and_t2_vs_t1_classification() {
         connector_id: "inv-t2".to_owned(),
         source: DescriptorSource::FileDescriptorSet(fds_bytes),
         trust_tier: TrustTier::T2,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: true,
             ..AdminClassificationPolicy::default()
@@ -694,6 +695,7 @@ async fn grpc_descriptor_sources_and_t2_vs_t1_classification() {
             include_dirs: vec![fixture_proto_dir()],
         },
         trust_tier: TrustTier::T1,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: true,
             ..AdminClassificationPolicy::default()
@@ -746,6 +748,7 @@ async fn grpc_descriptor_sources_and_t2_vs_t1_classification() {
             proto_text,
         )]),
         trust_tier: TrustTier::T1,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: false,
             approved_query_methods: approved,
@@ -785,6 +788,7 @@ async fn grpc_live_server_reflection_v1_and_v1alpha_fallback() {
             services: Vec::new(),
         },
         trust_tier: TrustTier::T1,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: true,
             ..AdminClassificationPolicy::default()
@@ -804,6 +808,7 @@ async fn grpc_live_server_reflection_v1_and_v1alpha_fallback() {
             services: vec!["acme.inventory.v1.InventoryService".to_owned()],
         },
         trust_tier: TrustTier::T1,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: true,
             ..AdminClassificationPolicy::default()
@@ -827,6 +832,7 @@ async fn grpc_query_foreach_dedup_mutate_and_subscribe() {
             services: Vec::new(),
         },
         trust_tier: TrustTier::T1,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: true,
             ..AdminClassificationPolicy::default()
@@ -1080,6 +1086,7 @@ async fn inv_15_grpc_per_method_deadlines_credentials_redaction_and_no_bearer_pa
             services: Vec::new(),
         },
         trust_tier: TrustTier::T1,
+        allow_insecure: true,
         admin_policy: AdminClassificationPolicy {
             accept_idempotency_options: true,
             ..AdminClassificationPolicy::default()
@@ -1145,4 +1152,86 @@ async fn inv_15_grpc_per_method_deadlines_credentials_redaction_and_no_bearer_pa
     assert_eq!(err.code, NgcErrorCode::DeadlineExceeded);
 
     handle.abort();
+}
+
+// spec: SEC-075, SEC-076, TM-06
+#[tokio::test]
+async fn grpc_transport_blocks_private_metadata_and_unallowed_loopback_with_zero_connects() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback listener");
+    let addr = listener.local_addr().expect("addr");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = Arc::clone(&hits);
+    let srv = tokio::spawn(async move {
+        while let Ok((_sock, _)) = listener.accept().await {
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let fds_bytes = compile_fixture_fds().encode_to_vec();
+
+    // 1. Metadata, RFC1918 private networks, IPv6 metadata, and un-allow-listed loopback MUST be
+    //    rejected fail-closed with `allow_insecure: false`.
+    let blocked_strict = [
+        "http://169.254.169.254:50051",
+        "https://169.254.169.254:50051",
+        "http://[fd00:ec2::254]:50051",
+        "http://[::ffff:169.254.169.254]:50051",
+        "http://metadata.google.internal:50051",
+        "http://10.0.0.5:50051",
+        "http://192.168.1.10:50051",
+        &format!("http://{addr}"),
+    ];
+    for ep in blocked_strict {
+        let err = GrpcConnector::connect(GrpcConfig {
+            endpoint: ep.to_owned(),
+            source: DescriptorSource::FileDescriptorSet(fds_bytes.clone()),
+            allow_insecure: false,
+            ..GrpcConfig::default()
+        })
+        .await
+        .expect_err(&format!("strict gRPC egress must block `{ep}`"));
+        assert!(
+            matches!(
+                err.code,
+                NgcErrorCode::PermissionDenied | NgcErrorCode::InvalidArgument
+            ),
+            "expected egress denial for `{ep}`, got {err:?}"
+        );
+    }
+
+    // 2. Cloud metadata & RFC1918 MUST remain blocked even when `allow_insecure: true`.
+    for still_blocked in [
+        "http://169.254.169.254:50051",
+        "http://[fd00:ec2::254]:50051",
+        "http://metadata.google.internal:50051",
+        "http://10.0.0.5:50051",
+    ] {
+        let err = GrpcConnector::connect(GrpcConfig {
+            endpoint: still_blocked.to_owned(),
+            source: DescriptorSource::FileDescriptorSet(fds_bytes.clone()),
+            allow_insecure: true,
+            ..GrpcConfig::default()
+        })
+        .await
+        .expect_err(&format!(
+            "gRPC egress must block `{still_blocked}` even with allow_insecure"
+        ));
+        assert!(
+            matches!(
+                err.code,
+                NgcErrorCode::PermissionDenied | NgcErrorCode::InvalidArgument
+            ),
+            "expected egress denial for `{still_blocked}`, got {err:?}"
+        );
+    }
+
+    tokio::task::yield_now().await;
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "EgressGuard must reject before any TCP connect attempt"
+    );
+    srv.abort();
 }

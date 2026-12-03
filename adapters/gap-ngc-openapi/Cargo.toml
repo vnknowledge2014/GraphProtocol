@@ -10,15 +10,17 @@ description = "Zero-ETL OpenAPI 3.x / REST Native Graph Connector adapter (L4)."
 [dependencies]
 axum.workspace = true
 blake3.workspace = true
+bytes.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
+gap-net.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
 gap-sec.workspace = true
+http.workspace = true
 percent-encoding.workspace = true
 prost-types.workspace = true
 regex.workspace = true
-reqwest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true

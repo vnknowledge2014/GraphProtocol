@@ -19,6 +19,8 @@ rustls-pki-types.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
 tokio-rustls.workspace = true
+tonic.workspace = true
+tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
 x509-parser.workspace = true
 

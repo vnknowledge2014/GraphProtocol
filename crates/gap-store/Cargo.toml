@@ -21,5 +21,7 @@ tracing.workspace = true
 uuid = { workspace = true, features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
+gap-net.workspace = true
+gap-sec.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

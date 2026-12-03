@@ -11,14 +11,16 @@ description = "Inbound 5-tool stateless MCP facade and outbound MCP branch conne
 apollo-compiler.workspace = true
 axum.workspace = true
 blake3.workspace = true
+bytes.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
+gap-net.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
 gap-ql.workspace = true
 gap-sec.workspace = true
+http.workspace = true
 prost-types.workspace = true
-reqwest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
@@ -26,6 +28,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 tokio-util.workspace = true
 tracing.workspace = true
+url.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]

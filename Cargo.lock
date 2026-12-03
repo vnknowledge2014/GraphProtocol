@@ -1089,8 +1089,10 @@ dependencies = [
  "apollo-compiler",
  "axum",
  "blake3",
+ "bytes",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-ql",
@@ -1098,9 +1100,9 @@ dependencies = [
  "gap-snapshot",
  "gap-testkit",
  "gap-transport",
+ "http",
  "proptest",
  "prost-types",
- "reqwest",
  "serde",
  "serde_json",
  "sha2",
@@ -1108,6 +1110,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -1136,6 +1139,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tonic",
+ "tower",
  "tracing",
  "x509-parser",
 ]
@@ -1183,6 +1188,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-ql",
@@ -1190,7 +1196,6 @@ dependencies = [
  "http",
  "proptest",
  "prost-types",
- "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1208,6 +1213,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-sec",
@@ -1236,17 +1242,19 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "blake3",
+ "bytes",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-ql",
  "gap-sec",
+ "http",
  "percent-encoding",
  "proptest",
  "prost-types",
  "regex",
- "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1327,12 +1335,15 @@ dependencies = [
 name = "gap-ngc-vector"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "criterion",
  "futures-util",
  "gap-core",
+ "gap-net",
  "gap-ngc-sdk",
  "gap-proto",
  "gap-sec",
+ "http",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1400,8 +1411,10 @@ name = "gap-s1"
 version = "0.1.0"
 dependencies = [
  "gap-core",
+ "gap-net",
  "gap-route",
  "gap-sec",
+ "http",
 ]
 
 [[package]]
@@ -1495,6 +1508,8 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "gap-core",
+ "gap-net",
+ "gap-sec",
  "proptest",
  "rusqlite",
  "serde",

@@ -1,10 +1,15 @@
-//! Outbound HTTP GraphQL transport handling HTTP `200`/`294` + `application/graphql-response+json` (`ADR-023`, `NGC-025`, `SEC-011`, `INV-15`).
+//! Outbound `gap-net` HTTP GraphQL transport handling HTTP `200`/`294` +
+//! `application/graphql-response+json` under `EgressGuard` (`ADR-023`, `ADR-033`, `NGC-025`,
+//! `SEC-011`, `SEC-075`, `INV-15`).
 
 use std::future::Future;
 use std::time::Duration;
 
+use bytes::Bytes;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo, clamp_error_message};
+use gap_net::{GapNetError, HttpClient, HttpRequest as NetHttpRequest, TlsClientConfig};
 use gap_ngc_sdk::connector::{CallScope, NgcResult};
+use gap_sec::egress::EgressPolicy;
 use http::header::{ACCEPT, CONTENT_TYPE};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use serde_json::{Map, Value, json};
@@ -51,36 +56,61 @@ pub trait GraphqlTransport: Send + Sync + 'static {
     ) -> impl Future<Output = NgcResult<GraphqlWireResponse>> + Send;
 }
 
-/// `reqwest`-backed GraphQL-over-HTTP transport (`ADR-023`, `CMP-033`, `INV-15`).
+/// `gap-net`-backed GraphQL-over-HTTP transport enforced by `EgressGuard` (`ADR-023`, `ADR-033`,
+/// `CMP-033`, `SEC-075`, `INV-15`).
 #[derive(Debug, Clone)]
 pub struct ReqwestGraphqlTransport {
-    client: reqwest::Client,
+    client: HttpClient,
     endpoint: String,
     max_body_bytes: usize,
 }
 
 impl ReqwestGraphqlTransport {
-    /// Builds a redirect-disabled, proxy-disabled `reqwest` GraphQL transport targeting `endpoint`.
+    /// Builds a fail-closed, redirect-disabled, `EgressGuard`-enforced GraphQL transport targeting
+    /// `endpoint` (`ADR-033`, `SEC-075`).
+    ///
+    /// Rejects private, loopback, link-local, cloud metadata, and cleartext `http://` targets by
+    /// default. Use [`Self::new_with_egress`] to opt into local-dev `allow_insecure` or explicit
+    /// `egress_allow` entries.
     ///
     /// # Errors
     ///
-    /// Returns `INVALID_ARGUMENT` if endpoint validation fails or `INTERNAL` if HTTP client creation fails.
+    /// Returns `PERMISSION_DENIED` / `INVALID_ARGUMENT` if `endpoint` fails `EgressGuard` checks.
     pub fn new(endpoint: impl Into<String>, max_body_bytes: usize) -> NgcResult<Self> {
+        Self::new_with_egress(endpoint, max_body_bytes, false, &[], None)
+    }
+
+    /// Builds a `gap-net`-backed GraphQL transport with explicit branch egress overrides and
+    /// optional [`TlsClientConfig`] (`ADR-033`, `SEC-075`).
+    ///
+    /// # Errors
+    ///
+    /// Returns `PERMISSION_DENIED` / `INVALID_ARGUMENT` if `egress_allow` is malformed or
+    /// `endpoint` fails `EgressGuard::check_and_pin`.
+    pub fn new_with_egress(
+        endpoint: impl Into<String>,
+        max_body_bytes: usize,
+        allow_insecure: bool,
+        egress_allow: &[String],
+        tls: Option<TlsClientConfig>,
+    ) -> NgcResult<Self> {
         let endpoint = endpoint.into();
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
-            .map_err(|_| {
-                NgcErrorInfo::new(
-                    NgcErrorCode::Internal,
-                    "failed to initialize GraphQL reqwest client",
-                )
-            })?;
+        let max_body_bytes = max_body_bytes.max(1024);
+        let policy = EgressPolicy::for_branch(&endpoint, allow_insecure, egress_allow)
+            .map_err(|err| NgcErrorInfo::from(err.into_gap_error()))?;
+        let client = HttpClient::new(policy)
+            .with_optional_tls(tls)
+            .with_max_redirects(0)
+            .with_max_response_bytes(max_body_bytes);
+        // Fail closed immediately on blocked SSRF / cleartext endpoints before issuing any request.
+        let _ = client
+            .guard()
+            .check_and_pin(&endpoint)
+            .map_err(|err| NgcErrorInfo::from(err.into_gap_error()))?;
         Ok(Self {
             client,
             endpoint,
-            max_body_bytes: max_body_bytes.max(1024),
+            max_body_bytes,
         })
     }
 }
@@ -246,82 +276,68 @@ impl GraphqlTransport for ReqwestGraphqlTransport {
             )
         })?;
 
-        let mut builder = self
-            .client
-            .post(&self.endpoint)
-            .timeout(req.timeout)
-            .header(CONTENT_TYPE, "application/json")
-            .header(
+        let mut net_req = NetHttpRequest::post(&self.endpoint, Bytes::from(body_bytes))
+            .with_timeout(req.timeout)
+            .with_max_response_bytes(self.max_body_bytes)
+            .with_max_redirects(0)
+            .with_header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+            .with_header(
                 ACCEPT,
-                "application/graphql-response+json, application/json;q=0.9",
+                HeaderValue::from_static(
+                    "application/graphql-response+json, application/json;q=0.9",
+                ),
             );
 
         for (name, val) in &req.headers {
-            builder = builder.header(name, val);
+            net_req = net_req.with_header(name.clone(), val.clone());
         }
 
-        let response = builder.body(body_bytes).send().await.map_err(|err| {
-            if err.is_timeout() {
+        let response = self.client.send(net_req).await.map_err(|err| match err {
+            GapNetError::Egress(e) => NgcErrorInfo::from(e.into_gap_error()),
+            GapNetError::Timeout(_) => NgcErrorInfo::new(
+                NgcErrorCode::DeadlineExceeded,
+                "upstream GraphQL HTTP request timed out",
+            )
+            .with_retry(true, 0),
+            GapNetError::Connect(_)
+            | GapNetError::TlsHandshake(_)
+            | GapNetError::CertificateParse(_)
+            | GapNetError::SpiffePinMismatch { .. } => NgcErrorInfo::new(
+                NgcErrorCode::Unavailable,
+                "failed to connect to upstream GraphQL endpoint",
+            )
+            .with_retry(true, 100),
+            GapNetError::BodyTooLarge { max_bytes } => NgcErrorInfo::new(
+                NgcErrorCode::UpstreamError,
+                format!("upstream GraphQL response exceeded {max_bytes} bytes cap"),
+            ),
+            GapNetError::RedirectDenied { .. } => NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "upstream GraphQL HTTP redirect denied by egress policy",
+            ),
+            GapNetError::MissingTlsConfig => NgcErrorInfo::new(
+                NgcErrorCode::FailedPrecondition,
+                "https:// GraphQL endpoint requires configured TLS client config",
+            ),
+            GapNetError::Cancelled => NgcErrorInfo::new(
+                NgcErrorCode::Cancelled,
+                "upstream GraphQL HTTP request cancelled",
+            ),
+            GapNetError::InvalidConfig(_) | GapNetError::InvalidSniHost { .. } => {
                 NgcErrorInfo::new(
-                    NgcErrorCode::DeadlineExceeded,
-                    "upstream GraphQL HTTP request timed out",
-                )
-                .with_retry(true, 0)
-            } else if err.is_connect() {
-                NgcErrorInfo::new(
-                    NgcErrorCode::Unavailable,
-                    "failed to connect to upstream GraphQL endpoint",
-                )
-                .with_retry(true, 100)
-            } else {
-                NgcErrorInfo::new(
-                    NgcErrorCode::UpstreamError,
-                    "upstream GraphQL HTTP request failed",
+                    NgcErrorCode::InvalidArgument,
+                    "invalid upstream GraphQL HTTP request",
                 )
             }
+            GapNetError::Protocol(_) | GapNetError::Io(_) => NgcErrorInfo::new(
+                NgcErrorCode::UpstreamError,
+                "upstream GraphQL HTTP request failed",
+            ),
         })?;
 
-        let status = response.status();
-        let headers = response.headers().clone();
-        if let Some(cl) = response.content_length()
-            && usize::try_from(cl).unwrap_or(usize::MAX) > self.max_body_bytes
-        {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                format!(
-                    "upstream GraphQL response exceeded {} bytes cap",
-                    self.max_body_bytes
-                ),
-            ));
-        }
-
-        let mut raw_body = Vec::new();
-        let mut resp = response;
-        while let Some(chunk) = resp.chunk().await.map_err(|err| {
-            if err.is_timeout() {
-                NgcErrorInfo::new(
-                    NgcErrorCode::DeadlineExceeded,
-                    "upstream GraphQL response body read timed out",
-                )
-                .with_retry(true, 0)
-            } else {
-                NgcErrorInfo::new(
-                    NgcErrorCode::UpstreamError,
-                    "failed while streaming upstream GraphQL response body",
-                )
-            }
-        })? {
-            if raw_body.len().saturating_add(chunk.len()) > self.max_body_bytes {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::UpstreamError,
-                    format!(
-                        "upstream GraphQL response exceeded {} bytes cap",
-                        self.max_body_bytes
-                    ),
-                ));
-            }
-            raw_body.extend_from_slice(&chunk);
-        }
+        let status = response.status;
+        let headers = response.headers;
+        let raw_body = response.body;
 
         let (is_graphql_response_ct, is_json_ct) = content_type_is_graphql(&headers);
 
@@ -357,7 +373,13 @@ impl GraphqlTransport for ReqwestGraphqlTransport {
 pub(crate) fn build_default_transport(
     config: &GraphqlConfig,
 ) -> NgcResult<ReqwestGraphqlTransport> {
-    ReqwestGraphqlTransport::new(config.endpoint.clone(), config.max_upstream_body_bytes)
+    ReqwestGraphqlTransport::new_with_egress(
+        config.endpoint.clone(),
+        config.max_upstream_body_bytes,
+        config.allow_insecure,
+        &config.egress_allow,
+        None,
+    )
 }
 
 /// Helper for constructing a GraphQL `{ "data": ... }` JSON value in internal paths (re-export convenience).

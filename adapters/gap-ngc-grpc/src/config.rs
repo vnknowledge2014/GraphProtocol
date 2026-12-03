@@ -248,6 +248,11 @@ pub struct GrpcConfig {
     pub credentials: Vec<GrpcCredential>,
     /// Permit sending credentials over non-loopback `http://` (tests/dev only).
     pub allow_insecure_non_loopback: bool,
+    /// Explicit local-dev override permitting cleartext `http://` (and loopback when endpoint is
+    /// loopback) under `EgressPolicy::for_branch` (`SEC-075`). Defaults to `false` (fail closed).
+    pub allow_insecure: bool,
+    /// Explicit per-branch `egress.allow[]` host or CIDR overrides (`SEC-075`).
+    pub egress_allow: Vec<String>,
     /// Default per-RPC timeout in milliseconds (`NGC-025`).
     pub default_timeout_ms: u32,
     /// Optional per-method deadline overrides keyed by operation name or `"pkg.Service/Method"`.
@@ -275,6 +280,8 @@ impl Default for GrpcConfig {
             admin_policy: AdminClassificationPolicy::default(),
             credentials: Vec::new(),
             allow_insecure_non_loopback: false,
+            allow_insecure: false,
+            egress_allow: Vec::new(),
             default_timeout_ms: 10_000,
             method_deadlines: BTreeMap::new(),
             max_batch_size: 64,

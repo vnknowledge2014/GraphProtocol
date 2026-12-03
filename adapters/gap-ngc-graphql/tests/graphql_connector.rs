@@ -442,6 +442,7 @@ async fn graphql_describe_sdl_introspection_and_branch_namespacing() {
         branch_namespace: "inv".to_owned(),
         endpoint: "http://127.0.0.1:4000/graphql".to_owned(),
         schema_source: UpstreamSchemaSource::Sdl(sdl),
+        allow_insecure: true,
         ..GraphqlConfig::default()
     })
     .await
@@ -507,6 +508,7 @@ async fn graphql_describe_sdl_introspection_and_branch_namespacing() {
         connector_id: "inv-gql-intro".to_owned(),
         branch_namespace: "inv".to_owned(),
         schema_source: UpstreamSchemaSource::IntrospectionJson(sample_introspection_json()),
+        allow_insecure: true,
         ..GraphqlConfig::default()
     })
     .await
@@ -530,6 +532,7 @@ async fn graphql_describe_sdl_introspection_and_branch_namespacing() {
         branch_namespace: "inv".to_owned(),
         endpoint,
         schema_source: UpstreamSchemaSource::LiveIntrospection,
+        allow_insecure: true,
         ..GraphqlConfig::default()
     })
     .await
@@ -552,6 +555,7 @@ async fn graphql_rewrite_executable_document_types() {
     let conn = GraphqlConnector::connect(GraphqlConfig {
         branch_namespace: "inv".to_owned(),
         schema_source: UpstreamSchemaSource::Sdl(sdl),
+        allow_insecure: true,
         ..GraphqlConfig::default()
     })
     .await
@@ -601,6 +605,7 @@ async fn inv_18_graphql_foreach_aliased_and_federation_entities_batching() {
         branch_namespace: "inv".to_owned(),
         endpoint: endpoint.clone(),
         schema_source: UpstreamSchemaSource::Sdl(sdl.clone()),
+        allow_insecure: true,
         prefer_federation_entities: false,
         max_batch_size: 4,
         max_in_flight: 4,
@@ -686,6 +691,7 @@ async fn inv_18_graphql_foreach_aliased_and_federation_entities_batching() {
         branch_namespace: "inv".to_owned(),
         endpoint,
         schema_source: UpstreamSchemaSource::Sdl(sdl),
+        allow_insecure: true,
         prefer_federation_entities: true,
         entity_mappings,
         max_batch_size: 3,
@@ -767,6 +773,7 @@ async fn graphql_relay_cursor_pagination_and_mutation_dry_run() {
         branch_namespace: "inv".to_owned(),
         endpoint: endpoint.clone(),
         schema_source: UpstreamSchemaSource::Sdl(sdl.clone()),
+        allow_insecure: true,
         supports_dry_run: true,
         ..GraphqlConfig::default()
     })
@@ -872,6 +879,7 @@ async fn graphql_relay_cursor_pagination_and_mutation_dry_run() {
         branch_namespace: "inv".to_owned(),
         endpoint,
         schema_source: UpstreamSchemaSource::Sdl(sdl),
+        allow_insecure: true,
         read_only: true,
         ..GraphqlConfig::default()
     })
@@ -951,6 +959,7 @@ async fn graphql_wire_adr_023_status_codes_and_graphql_response_json() {
         branch_namespace: "inv".to_owned(),
         endpoint,
         schema_source: UpstreamSchemaSource::Sdl(sdl),
+        allow_insecure: true,
         default_timeout_ms: 50,
         ..GraphqlConfig::default()
     })
@@ -1050,6 +1059,7 @@ async fn inv_15_graphql_credentials_redaction_and_no_bearer_passthrough() {
         endpoint,
         schema_source: UpstreamSchemaSource::Sdl(sdl),
         credentials: vec![bearer, header],
+        allow_insecure: true,
         ..GraphqlConfig::default()
     })
     .await
@@ -1085,4 +1095,86 @@ async fn inv_15_graphql_credentials_redaction_and_no_bearer_passthrough() {
     assert_eq!(calls[0].api_key.as_deref(), Some("gql-api-key-secret"));
 
     handle.abort();
+}
+
+// spec: SEC-075, SEC-076, TM-06
+#[tokio::test]
+async fn graphql_transport_blocks_private_metadata_and_unallowed_loopback_with_zero_connects() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback listener");
+    let addr = listener.local_addr().expect("addr");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_bg = Arc::clone(&hits);
+    let srv = tokio::spawn(async move {
+        while let Ok((_sock, _)) = listener.accept().await {
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let sdl = load_fixture_sdl();
+
+    // 1. Metadata, RFC1918 private networks, IPv6 metadata, and un-allow-listed loopback MUST be
+    //    rejected fail-closed with `allow_insecure: false`.
+    let blocked_strict = [
+        "http://169.254.169.254/graphql",
+        "https://169.254.169.254/graphql",
+        "http://[fd00:ec2::254]/graphql",
+        "http://[::ffff:169.254.169.254]/graphql",
+        "http://metadata.google.internal/graphql",
+        "http://10.0.0.5/graphql",
+        "http://192.168.1.10/graphql",
+        &format!("http://{addr}/graphql"),
+    ];
+    for ep in blocked_strict {
+        let err = GraphqlConnector::connect(GraphqlConfig {
+            endpoint: ep.to_owned(),
+            schema_source: UpstreamSchemaSource::Sdl(sdl.clone()),
+            allow_insecure: false,
+            ..GraphqlConfig::default()
+        })
+        .await
+        .expect_err(&format!("strict GraphQL egress must block `{ep}`"));
+        assert!(
+            matches!(
+                err.code,
+                NgcErrorCode::PermissionDenied | NgcErrorCode::InvalidArgument
+            ),
+            "expected egress denial for `{ep}`, got {err:?}"
+        );
+    }
+
+    // 2. Cloud metadata & RFC1918 MUST remain blocked even when `allow_insecure: true`.
+    for still_blocked in [
+        "http://169.254.169.254/graphql",
+        "http://[fd00:ec2::254]/graphql",
+        "http://metadata.google.internal/graphql",
+        "http://10.0.0.5/graphql",
+    ] {
+        let err = GraphqlConnector::connect(GraphqlConfig {
+            endpoint: still_blocked.to_owned(),
+            schema_source: UpstreamSchemaSource::Sdl(sdl.clone()),
+            allow_insecure: true,
+            ..GraphqlConfig::default()
+        })
+        .await
+        .expect_err(&format!(
+            "GraphQL egress must block `{still_blocked}` even with allow_insecure"
+        ));
+        assert!(
+            matches!(
+                err.code,
+                NgcErrorCode::PermissionDenied | NgcErrorCode::InvalidArgument
+            ),
+            "expected egress denial for `{still_blocked}`, got {err:?}"
+        );
+    }
+
+    tokio::task::yield_now().await;
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "EgressGuard must reject before any TCP connect attempt"
+    );
+    srv.abort();
 }

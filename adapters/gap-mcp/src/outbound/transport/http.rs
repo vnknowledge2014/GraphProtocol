@@ -8,10 +8,16 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use bytes::Bytes;
 use futures_util::stream::{self, Stream, StreamExt};
 use gap_core::secret::SecretString;
-use gap_sec::egress::{AllowRule, DnsResolver, EgressGuard, EgressPolicy};
+use gap_net::{
+    DEFAULT_MAX_BODY_BYTES, GapNetError, HttpClient, HttpRequest as NetHttpRequest, TlsClientConfig,
+};
+use gap_sec::egress::{AllowRule, DnsResolver, EgressGuard, EgressPolicy, PinnedEndpoint};
+use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use serde_json::{Value, json};
+use url::Url;
 
 use super::{CallOptions, HeaderHints, McpTransport, Reply};
 use crate::outbound::error::McpError;
@@ -332,7 +338,7 @@ impl<C: HttpPost> McpTransport for HttpTransport<C> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// reqwest-backed client
+// gap-net-backed client
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /// Failure to build a [`ReqwestPost`].
@@ -341,10 +347,10 @@ pub enum HttpConfigError {
     /// The endpoint URL does not parse or has no host.
     #[error("invalid MCP endpoint URL")]
     InvalidUrl,
-    /// `https` needs a TLS backend, which is not vendored: refused (fail closed).
-    #[error("https MCP endpoints are not supported in v0 (no TLS backend)")]
+    /// `https` needs an explicit [`TlsClientConfig`]: refused (fail closed).
+    #[error("https MCP endpoints require configured TLS client config")]
     TlsUnsupported,
-    /// Only `http` is supported.
+    /// Only `http` and `https` are supported.
     #[error("unsupported MCP endpoint scheme")]
     UnsupportedScheme,
     /// The URL carries userinfo, a query or a fragment.
@@ -361,11 +367,12 @@ pub enum HttpConfigError {
     Client,
 }
 
-/// `reqwest`-backed [`HttpPost`] (HTTP/1.1, redirects off, no proxy, no TLS, `EgressGuard`-pinned).
+/// `gap-net`-backed [`HttpPost`] (`hyper` + `tokio-rustls`, redirects off, no proxy,
+/// `EgressGuard`-pinned, `http_body_util::Limited` bounded) (`ADR-033`, `SEC-075`, `CMP-010`).
 pub struct ReqwestPost {
-    client: reqwest::Client,
-    url: reqwest::Url,
-    host_header: String,
+    client: HttpClient,
+    url: Url,
+    pinned: PinnedEndpoint,
     bearer: Option<SecretString>,
 }
 
@@ -378,7 +385,7 @@ impl std::fmt::Debug for ReqwestPost {
     }
 }
 
-fn is_loopback(url: &reqwest::Url) -> bool {
+fn is_loopback(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
@@ -408,47 +415,24 @@ fn egress_allows_localhost(egress_allow: &[String]) -> bool {
 }
 
 fn build_mcp_egress_policy(
-    url: &reqwest::Url,
+    url: &Url,
     allow_insecure_upstream: bool,
     egress_allow: &[String],
 ) -> Result<EgressPolicy, HttpConfigError> {
-    let mut policy = EgressPolicy::default();
-    if allow_insecure_upstream && let Some(host_str) = url.host_str() {
-        let trimmed = host_str.trim_start_matches('[').trim_end_matches(']');
-        let normalized = trimmed.trim_end_matches('.').to_ascii_lowercase();
-        if !normalized.is_empty() {
-            policy.allow_insecure_http_hosts.push(normalized.clone());
-            let is_loopback_literal = normalized.parse::<IpAddr>().is_ok_and(is_loopback_ip);
-            if is_loopback_literal {
-                if let Ok(rule) = AllowRule::parse("127.0.0.0/8") {
-                    policy.allow_rules.push(rule);
-                }
-                if let Ok(rule) = AllowRule::parse("::1/128") {
-                    policy.allow_rules.push(rule);
-                }
-            } else if normalized == "localhost" {
-                policy
-                    .allow_rules
-                    .push(AllowRule::Host("localhost".to_owned()));
-            }
-        }
-    }
-    for entry in egress_allow {
-        policy
-            .add_allow_entry(entry)
-            .map_err(|_| HttpConfigError::EgressDenied)?;
-    }
-    Ok(policy)
+    EgressPolicy::for_branch(url.as_str(), allow_insecure_upstream, egress_allow)
+        .map_err(|_| HttpConfigError::EgressDenied)
 }
 
 fn validate_endpoint_url(
     endpoint: &str,
     bearer: Option<&SecretString>,
     allow_insecure_upstream: bool,
-) -> Result<reqwest::Url, HttpConfigError> {
-    let url = reqwest::Url::parse(endpoint).map_err(|_| HttpConfigError::InvalidUrl)?;
+    has_tls: bool,
+) -> Result<Url, HttpConfigError> {
+    let url = Url::parse(endpoint).map_err(|_| HttpConfigError::InvalidUrl)?;
     match url.scheme() {
         "http" => {}
+        "https" if has_tls => {}
         "https" => return Err(HttpConfigError::TlsUnsupported),
         _ => return Err(HttpConfigError::UnsupportedScheme),
     }
@@ -462,7 +446,8 @@ fn validate_endpoint_url(
     {
         return Err(HttpConfigError::MalformedUrl);
     }
-    if bearer.is_some() && !is_loopback(&url) && !allow_insecure_upstream {
+    if url.scheme() == "http" && bearer.is_some() && !is_loopback(&url) && !allow_insecure_upstream
+    {
         return Err(HttpConfigError::InsecureCredentials);
     }
     Ok(url)
@@ -470,7 +455,7 @@ fn validate_endpoint_url(
 
 impl ReqwestPost {
     /// Validates `endpoint` (an `http://host:port/path` URL) against a fail-closed default
-    /// [`EgressGuard`] and builds the DNS-pinned client (`SEC-075`, `TM-06`).
+    /// [`EgressGuard`] and builds the DNS-pinned `gap-net` client (`ADR-033`, `SEC-075`, `TM-06`).
     pub fn new(
         endpoint: &str,
         bearer: Option<SecretString>,
@@ -480,14 +465,37 @@ impl ReqwestPost {
     }
 
     /// Validates `endpoint` against an [`EgressGuard`] built with explicit `egress.allow[]`
-    /// host/CIDR overrides (`SEC-075`, `TM-06`).
+    /// host/CIDR overrides (`ADR-033`, `SEC-075`, `TM-06`).
     pub fn new_with_egress_allow(
         endpoint: &str,
         bearer: Option<SecretString>,
         allow_insecure_upstream: bool,
         egress_allow: &[String],
     ) -> Result<Self, HttpConfigError> {
-        let url = validate_endpoint_url(endpoint, bearer.as_ref(), allow_insecure_upstream)?;
+        Self::new_with_egress_allow_and_tls(
+            endpoint,
+            bearer,
+            allow_insecure_upstream,
+            egress_allow,
+            None,
+        )
+    }
+
+    /// Validates `endpoint` against an [`EgressGuard`] with explicit `egress.allow[]` overrides
+    /// and an optional [`TlsClientConfig`] for `https://` MCP servers (`ADR-033`, `SEC-075`).
+    pub fn new_with_egress_allow_and_tls(
+        endpoint: &str,
+        bearer: Option<SecretString>,
+        allow_insecure_upstream: bool,
+        egress_allow: &[String],
+        tls: Option<TlsClientConfig>,
+    ) -> Result<Self, HttpConfigError> {
+        let url = validate_endpoint_url(
+            endpoint,
+            bearer.as_ref(),
+            allow_insecure_upstream,
+            tls.is_some(),
+        )?;
         let policy = build_mcp_egress_policy(&url, allow_insecure_upstream, egress_allow)?;
         let egress = EgressGuard::new(policy);
         Self::build_with_egress_inner(
@@ -496,27 +504,29 @@ impl ReqwestPost {
             bearer,
             &egress,
             !egress_allows_localhost(egress_allow),
+            tls,
         )
     }
 
     /// Validates `endpoint` using an explicit [`EgressGuard`] (supporting custom [`DnsResolver`]s
-    /// for DNS-pinning and rebinding verification, `SEC-075`, `SEC-076`).
+    /// for DNS-pinning and rebinding verification, `ADR-033`, `SEC-075`, `SEC-076`).
     pub fn new_with_egress<R: DnsResolver>(
         endpoint: &str,
         bearer: Option<SecretString>,
         allow_insecure_upstream: bool,
         egress: &EgressGuard<R>,
     ) -> Result<Self, HttpConfigError> {
-        let url = validate_endpoint_url(endpoint, bearer.as_ref(), allow_insecure_upstream)?;
-        Self::build_with_egress_inner(endpoint, url, bearer, egress, true)
+        let url = validate_endpoint_url(endpoint, bearer.as_ref(), allow_insecure_upstream, false)?;
+        Self::build_with_egress_inner(endpoint, url, bearer, egress, true, None)
     }
 
     fn build_with_egress_inner<R: DnsResolver>(
         endpoint: &str,
-        url: reqwest::Url,
+        url: Url,
         bearer: Option<SecretString>,
         egress: &EgressGuard<R>,
         require_loopback_for_localhost: bool,
+        tls: Option<TlsClientConfig>,
     ) -> Result<Self, HttpConfigError> {
         let pinned = egress
             .check_and_pin(endpoint)
@@ -532,84 +542,77 @@ impl ReqwestPost {
                 }
             }
         }
-        let mut builder = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy();
-        if pinned.tls_sni_host.parse::<IpAddr>().is_err() {
-            builder = builder.resolve_to_addrs(&pinned.tls_sni_host, &pinned.pinned_addrs);
-            if let Some(raw_host) = url.host_str() {
-                let trimmed_host = raw_host.trim_start_matches('[').trim_end_matches(']');
-                if !trimmed_host.eq_ignore_ascii_case(&pinned.tls_sni_host) {
-                    builder = builder.resolve_to_addrs(trimmed_host, &pinned.pinned_addrs);
-                }
-            }
-        }
-        let client = builder.build().map_err(|_| HttpConfigError::Client)?;
+        let client = HttpClient::new(EgressPolicy::default())
+            .with_optional_tls(tls)
+            .with_max_redirects(0)
+            .with_return_redirects(true)
+            .with_max_response_bytes(DEFAULT_MAX_BODY_BYTES);
         Ok(Self {
             client,
             url,
-            host_header: pinned.host_header,
+            pinned,
             bearer,
         })
     }
 }
 
-fn map_reqwest_error(err: &reqwest::Error) -> McpError {
-    if err.is_timeout() {
-        McpError::Timeout
-    } else if err.is_connect() {
-        McpError::Connect
-    } else {
-        McpError::Transport
+fn map_gap_net_error(err: GapNetError) -> McpError {
+    match err {
+        GapNetError::Timeout(_) => McpError::Timeout,
+        GapNetError::Cancelled => McpError::Cancelled,
+        GapNetError::Connect(_)
+        | GapNetError::TlsHandshake(_)
+        | GapNetError::CertificateParse(_)
+        | GapNetError::SpiffePinMismatch { .. } => McpError::Connect,
+        GapNetError::BodyTooLarge { .. } => McpError::FrameTooLarge,
+        GapNetError::Egress(_)
+        | GapNetError::InvalidConfig(_)
+        | GapNetError::MissingTlsConfig
+        | GapNetError::InvalidSniHost { .. }
+        | GapNetError::RedirectDenied { .. }
+        | GapNetError::Protocol(_)
+        | GapNetError::Io(_) => McpError::Transport,
     }
 }
 
 fn apply_request_headers(
-    mut builder: reqwest::RequestBuilder,
+    mut req: NetHttpRequest,
     headers: Vec<(String, String)>,
-    host_header: &str,
     bearer: Option<&SecretString>,
-) -> Result<reqwest::RequestBuilder, McpError> {
+) -> Result<NetHttpRequest, McpError> {
     for (name, value) in headers {
         if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("authorization") {
             continue;
         }
-        let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+        let hdr_name = HeaderName::from_bytes(name.as_bytes())
             .map_err(|_| McpError::Protocol("invalid header name"))?;
-        let value = reqwest::header::HeaderValue::from_str(&value)
+        let hdr_value = HeaderValue::from_str(&value)
             .map_err(|_| McpError::Protocol("invalid header value"))?;
-        builder = builder.header(name, value);
+        req = req.with_header(hdr_name, hdr_value);
     }
-    let host_hdr = reqwest::header::HeaderValue::from_str(host_header)
-        .map_err(|_| McpError::Protocol("invalid pinned host header"))?;
-    builder = builder.header(reqwest::header::HOST, host_hdr);
     if let Some(token) = bearer {
-        let mut value =
-            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
-                .map_err(|_| McpError::Protocol("invalid bearer token"))?;
+        let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
+            .map_err(|_| McpError::Protocol("invalid bearer token"))?;
         value.set_sensitive(true);
-        builder = builder.header(reqwest::header::AUTHORIZATION, value);
+        req = req.with_header(AUTHORIZATION, value);
     }
-    Ok(builder)
+    Ok(req)
 }
 
 impl HttpPost for ReqwestPost {
     async fn post(&self, req: HttpRequest) -> Result<HttpReply, McpError> {
-        let builder = self
+        let net_req = NetHttpRequest::post(self.url.as_str(), Bytes::from(req.body))
+            .with_timeout(req.timeout)
+            .with_max_redirects(0);
+        let net_req = apply_request_headers(net_req, req.headers, self.bearer.as_ref())?;
+        let streaming = self
             .client
-            .post(self.url.clone())
-            .timeout(req.timeout)
-            .body(req.body);
-        let builder = apply_request_headers(
-            builder,
-            req.headers,
-            &self.host_header,
-            self.bearer.as_ref(),
-        )?;
-        let response = builder.send().await.map_err(|e| map_reqwest_error(&e))?;
-        let status = response.status().as_u16();
-        let headers = response
-            .headers()
+            .send_pinned_streaming(&self.pinned, net_req)
+            .await
+            .map_err(map_gap_net_error)?;
+        let status = streaming.status.as_u16();
+        let headers = streaming
+            .headers
             .iter()
             .filter_map(|(k, v)| {
                 v.to_str()
@@ -617,12 +620,12 @@ impl HttpPost for ReqwestPost {
                     .map(|v| (k.as_str().to_ascii_lowercase(), v.to_owned()))
             })
             .collect();
-        let body: BodyStream = Box::pin(stream::unfold(Some(response), |state| async move {
-            let mut response = state?;
-            match response.chunk().await {
-                Ok(Some(bytes)) => Some((Ok(bytes.to_vec()), Some(response))),
-                Ok(None) => None,
-                Err(err) => Some((Err(map_reqwest_error(&err)), None)),
+        let body: BodyStream = Box::pin(stream::unfold(Some(streaming), |state| async move {
+            let mut streaming = state?;
+            match streaming.next_chunk().await {
+                Some(Ok(bytes)) => Some((Ok(bytes.to_vec()), Some(streaming))),
+                None => None,
+                Some(Err(err)) => Some((Err(map_gap_net_error(err)), None)),
             }
         }));
         Ok(HttpReply {
@@ -633,14 +636,16 @@ impl HttpPost for ReqwestPost {
     }
 
     async fn delete(&self, headers: Vec<(String, String)>) -> Result<u16, McpError> {
-        let builder = self
+        let net_req = NetHttpRequest::delete(self.url.as_str())
+            .with_timeout(Duration::from_secs(5))
+            .with_max_redirects(0);
+        let net_req = apply_request_headers(net_req, headers, self.bearer.as_ref())?;
+        let response = self
             .client
-            .delete(self.url.clone())
-            .timeout(Duration::from_secs(5));
-        let builder =
-            apply_request_headers(builder, headers, &self.host_header, self.bearer.as_ref())?;
-        let response = builder.send().await.map_err(|e| map_reqwest_error(&e))?;
-        Ok(response.status().as_u16())
+            .send_pinned(&self.pinned, net_req)
+            .await
+            .map_err(map_gap_net_error)?;
+        Ok(response.status.as_u16())
     }
 }
 

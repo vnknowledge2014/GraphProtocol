@@ -10,11 +10,14 @@ description = "Vector store Native Graph Connector adapter for Qdrant, pgvector,
 bench = false                       # otherwise `cargo bench -- --quick` reaches libtest and fails
 
 [dependencies]
+bytes.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
+gap-net.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
 gap-sec.workspace = true
+http.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true

@@ -99,17 +99,26 @@ impl<T> std::fmt::Debug for GrpcConnector<T> {
 }
 
 impl GrpcConnector<TonicChannelTransport> {
-    /// Connects to the configured gRPC endpoint lazily and loads descriptors from [`GrpcConfig::source`].
+    /// Connects to the configured gRPC endpoint via `gap-net` (`EgressGuard` + DNS pinning) and
+    /// loads descriptors from [`GrpcConfig::source`] (`ADR-033`, `SEC-075`).
     ///
     /// # Errors
     ///
-    /// Returns `INVALID_ARGUMENT` / `FAILED_PRECONDITION` / `UNAVAILABLE` if endpoint, credentials,
-    /// or descriptor loading fails.
+    /// Returns `PERMISSION_DENIED` / `INVALID_ARGUMENT` / `FAILED_PRECONDITION` / `UNAVAILABLE` if
+    /// egress policy, endpoint, credentials, or descriptor loading fails.
     pub async fn connect(config: GrpcConfig) -> NgcResult<Self> {
         let max_dec = usize::try_from(config.max_response_bytes)
             .unwrap_or(usize::MAX)
             .max(64 * 1024);
-        let transport = TonicChannelTransport::connect_lazy(&config.endpoint, max_dec)?;
+        let connect_timeout = Duration::from_millis(u64::from(config.default_timeout_ms.max(1)));
+        let transport = TonicChannelTransport::connect_with_egress(
+            &config.endpoint,
+            max_dec,
+            config.allow_insecure,
+            &config.egress_allow,
+            None,
+            connect_timeout,
+        )?;
         Self::with_transport(config, transport).await
     }
 }

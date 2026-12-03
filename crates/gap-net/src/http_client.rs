@@ -296,6 +296,7 @@ pub struct HttpClient<R: DnsResolver = StdDnsResolver> {
     timeout: Duration,
     max_response_bytes: usize,
     max_redirects: usize,
+    return_redirects: bool,
 }
 
 impl HttpClient<StdDnsResolver> {
@@ -317,6 +318,7 @@ impl<R: DnsResolver> HttpClient<R> {
             timeout: DEFAULT_REQUEST_TIMEOUT,
             max_response_bytes: DEFAULT_MAX_BODY_BYTES,
             max_redirects,
+            return_redirects: false,
         }
     }
 
@@ -353,6 +355,15 @@ impl<R: DnsResolver> HttpClient<R> {
     #[must_use]
     pub fn with_max_redirects(mut self, max_redirects: usize) -> Self {
         self.max_redirects = max_redirects.min(DEFAULT_MAX_REDIRECTS);
+        self
+    }
+
+    /// When `true` and `max_redirects == 0`, returns HTTP `3xx` responses directly to the caller
+    /// without following `Location` instead of failing with [`GapNetError::RedirectDenied`]
+    /// (`SEC-075`, `CMP-010`, `CMP-033`).
+    #[must_use]
+    pub const fn with_return_redirects(mut self, return_redirects: bool) -> Self {
+        self.return_redirects = return_redirects;
         self
     }
 
@@ -422,7 +433,7 @@ impl<R: DnsResolver> HttpClient<R> {
                 .await?;
 
             let status = resp.status();
-            if status.is_redirection() {
+            if status.is_redirection() && !(max_redirects == 0 && self.return_redirects) {
                 if max_redirects == 0 {
                     return Err(GapNetError::RedirectDenied {
                         status: status.as_u16(),
@@ -537,31 +548,123 @@ impl<R: DnsResolver> HttpClient<R> {
     ///
     /// Returns [`GapNetError`] on runtime creation failure or any error returned by [`Self::send`].
     pub fn send_blocking(&self, request: HttpRequest) -> Result<HttpResponse, GapNetError> {
-        let run_on_local_rt = || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|err| {
-                    GapNetError::Io(format!("failed to build blocking tokio runtime: {err}"))
-                })?;
-            rt.block_on(self.send(request))
-        };
+        run_blocking_future(self.send(request))
+    }
 
-        if tokio::runtime::Handle::try_current().is_err() {
-            return run_on_local_rt();
+    /// Executes `request` asynchronously directly against a pre-validated, DNS-pinned
+    /// [`PinnedEndpoint`] without performing a second DNS lookup (`ADR-033`, `SEC-075`, `SEC-076`).
+    ///
+    /// Never follows HTTP `3xx` redirects: returns [`GapNetError::RedirectDenied`] unless
+    /// [`Self::with_return_redirects`] is enabled, in which case the raw `3xx` response is
+    /// returned without dialing the `Location` target.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError`] on missing TLS config, TLS/SPIFFE failure, disallowed redirect,
+    /// timeout, or HTTP framing error.
+    pub async fn send_pinned_streaming(
+        &self,
+        pinned: &PinnedEndpoint,
+        request: HttpRequest,
+    ) -> Result<HttpStreamingResponse, GapNetError> {
+        let timeout = request.timeout.unwrap_or(self.timeout);
+        if timeout.is_zero() {
+            return Err(GapNetError::Timeout("HTTP request timed out".to_owned()));
+        }
+        let max_bytes = request
+            .max_response_bytes
+            .unwrap_or(self.max_response_bytes);
+        let deadline = Instant::now() + timeout;
+
+        let (resp, driver) = self
+            .send_single_hop(
+                pinned,
+                &request.method,
+                &request.headers,
+                request.body,
+                deadline,
+            )
+            .await?;
+
+        let status = resp.status();
+        if status.is_redirection() && !self.return_redirects {
+            return Err(GapNetError::RedirectDenied {
+                status: status.as_u16(),
+            });
         }
 
-        std::thread::scope(|scope| {
-            let handle = std::thread::Builder::new()
-                .name("gap-net-blocking".to_owned())
-                .spawn_scoped(scope, run_on_local_rt)
-                .map_err(|err| {
-                    GapNetError::Io(format!("failed to spawn blocking bridge thread: {err}"))
-                })?;
-            handle.join().map_err(|_| {
-                GapNetError::Io("gap-net blocking bridge thread terminated unexpectedly".to_owned())
-            })?
+        let version = resp.version();
+        let (parts, incoming) = resp.into_parts();
+        let initial_oversized = parts
+            .headers
+            .get(CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .is_some_and(|cl| cl > max_bytes);
+
+        let final_url = if request.url.is_empty() {
+            let scheme = match pinned.scheme {
+                Scheme::Http => "http",
+                Scheme::Https => "https",
+            };
+            format!("{scheme}://{}{}", pinned.host_header, pinned.path_and_query)
+        } else {
+            request.url
+        };
+
+        Ok(HttpStreamingResponse {
+            status: parts.status,
+            headers: parts.headers,
+            final_url,
+            version,
+            body: Limited::new(incoming, max_bytes),
+            max_bytes,
+            initial_oversized,
+            deadline,
+            _conn_driver: driver,
         })
+    }
+
+    /// Executes `request` asynchronously directly against a pre-validated [`PinnedEndpoint`] and
+    /// collects the bounded response body into [`HttpResponse`] (`ADR-033`, `SEC-075`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError`] on TLS/connect failure, disallowed redirect, body-cap overflow,
+    /// timeout, or HTTP protocol error.
+    pub async fn send_pinned(
+        &self,
+        pinned: &PinnedEndpoint,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, GapNetError> {
+        let streaming = self.send_pinned_streaming(pinned, request).await?;
+        let status = streaming.status;
+        let headers = streaming.headers.clone();
+        let final_url = streaming.final_url.clone();
+        let version = streaming.version;
+        let body = streaming.collect_bytes().await?;
+        Ok(HttpResponse {
+            status,
+            headers,
+            body,
+            final_url,
+            version,
+        })
+    }
+
+    /// Bounded synchronous bridge executing [`Self::send_pinned`] for blocking callers whose
+    /// [`PinnedEndpoint`] was already resolved by an [`EgressGuard`] hook (`ADR-033`, `RTE-049`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError`] on runtime creation failure or any error returned by
+    /// [`Self::send_pinned`].
+    pub fn send_pinned_blocking(
+        &self,
+        pinned: &PinnedEndpoint,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, GapNetError> {
+        run_blocking_future(self.send_pinned(pinned, request))
     }
 
     async fn send_single_hop(
@@ -638,6 +741,38 @@ impl<R: DnsResolver> HttpClient<R> {
             Ok((resp, driver))
         }
     }
+}
+
+fn run_blocking_future<F, T>(future: F) -> Result<T, GapNetError>
+where
+    F: std::future::Future<Output = Result<T, GapNetError>> + Send,
+    T: Send,
+{
+    let run_on_local_rt = move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| {
+                GapNetError::Io(format!("failed to build blocking tokio runtime: {err}"))
+            })?;
+        rt.block_on(future)
+    };
+
+    if tokio::runtime::Handle::try_current().is_err() {
+        return run_on_local_rt();
+    }
+
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("gap-net-blocking".to_owned())
+            .spawn_scoped(scope, run_on_local_rt)
+            .map_err(|err| {
+                GapNetError::Io(format!("failed to spawn blocking bridge thread: {err}"))
+            })?;
+        handle.join().map_err(|_| {
+            GapNetError::Io("gap-net blocking bridge thread terminated unexpectedly".to_owned())
+        })?
+    })
 }
 
 fn build_hyper_request(

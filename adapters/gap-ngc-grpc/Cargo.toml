@@ -11,6 +11,7 @@ blake3.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 gap-core.workspace = true
+gap-net.workspace = true
 gap-ngc-sdk.workspace = true
 gap-proto.workspace = true
 gap-sec.workspace = true

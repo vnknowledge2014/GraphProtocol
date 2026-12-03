@@ -7,6 +7,9 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo, clamp_error_message};
+use gap_net::{
+    DEFAULT_GRPC_CONNECT_TIMEOUT, GapNetError, TlsClientConfig, connect_pinned_grpc_for_branch,
+};
 use gap_ngc_sdk::connector::{BoxStream, NgcResult};
 use http::uri::PathAndQuery;
 use prost::Message as _;
@@ -18,7 +21,7 @@ use tokio_stream::iter;
 use tonic::Code;
 use tonic::client::Grpc;
 use tonic::metadata::MetadataMap;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 
 use crate::codec::RawBytesCodec;
 use crate::config::DescriptorSource;
@@ -144,19 +147,53 @@ impl TonicChannelTransport {
         }
     }
 
-    /// Creates a lazy HTTP/2 `Channel` targeting `endpoint`.
+    /// Creates a fail-closed, DNS-pinned HTTP/2 `Channel` targeting `endpoint` through
+    /// `gap-net` (`ADR-033 §2`, `SEC-075`).
+    ///
+    /// Rejects private, loopback, link-local, cloud metadata, and cleartext `http://` targets by
+    /// default. Use [`Self::connect_with_egress`] to opt into local-dev `allow_insecure` or
+    /// explicit `egress_allow` entries.
     ///
     /// # Errors
     ///
-    /// Returns `INVALID_ARGUMENT` if `endpoint` cannot be parsed as a valid tonic `Endpoint`.
+    /// Returns `PERMISSION_DENIED` / `INVALID_ARGUMENT` / `FAILED_PRECONDITION` if `endpoint`
+    /// fails `EgressGuard` or TLS requirements.
     pub fn connect_lazy(endpoint: &str, max_decoding_bytes: usize) -> NgcResult<Self> {
-        let ep = Endpoint::from_shared(endpoint.to_owned()).map_err(|err| {
-            NgcErrorInfo::new(
-                NgcErrorCode::InvalidArgument,
-                format!("invalid gRPC endpoint URI: {err}"),
-            )
-        })?;
-        Ok(Self::new(ep.connect_lazy(), max_decoding_bytes))
+        Self::connect_with_egress(
+            endpoint,
+            max_decoding_bytes,
+            false,
+            &[],
+            None,
+            DEFAULT_GRPC_CONNECT_TIMEOUT,
+        )
+    }
+
+    /// Creates an `EgressGuard`-pinned HTTP/2 `Channel` through `gap-net` with explicit branch
+    /// `allow_insecure`, `egress_allow`, optional [`TlsClientConfig`], and `connect_timeout`
+    /// (`ADR-033 §2`, `SEC-075`).
+    ///
+    /// # Errors
+    ///
+    /// Returns `PERMISSION_DENIED` / `INVALID_ARGUMENT` / `FAILED_PRECONDITION` if `endpoint`
+    /// fails `EgressGuard::check_and_pin` or lacks required TLS config.
+    pub fn connect_with_egress(
+        endpoint: &str,
+        max_decoding_bytes: usize,
+        allow_insecure: bool,
+        egress_allow: &[String],
+        tls: Option<TlsClientConfig>,
+        connect_timeout: Duration,
+    ) -> NgcResult<Self> {
+        let channel = connect_pinned_grpc_for_branch(
+            endpoint,
+            allow_insecure,
+            egress_allow,
+            tls,
+            connect_timeout,
+        )
+        .map_err(GapNetError::into_ngc_error)?;
+        Ok(Self::new(channel, max_decoding_bytes))
     }
 
     async fn ready_grpc_client(

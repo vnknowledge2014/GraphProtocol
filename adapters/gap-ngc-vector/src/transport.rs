@@ -1,25 +1,30 @@
-//! `EgressGuard`-pinned TCP & HTTP/1.1 transport and `Vault` credential resolution (`VEC-010`, `VEC-012`, `SEC-075`, `INV-15`).
+//! `gap-net`-backed `EgressGuard`-pinned TCP & HTTP/1.1+HTTP/2 transport and `Vault` credential
+//! resolution (`ADR-033`, `VEC-010`, `VEC-012`, `SEC-075`, `INV-15`).
 
 use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
 use gap_core::config::SecretRef;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
+use gap_net::{
+    GapNetError, HttpClient, HttpRequest as NetHttpRequest, PinnedStream, TlsClientConfig,
+    connect_pinned_stream,
+};
 use gap_ngc_sdk::connector::{CallScope, NgcResult};
 use gap_sec::egress::{
-    AllowRule, DnsResolver, EgressGuard, EgressPolicy, PinnedEndpoint, Scheme, StdDnsResolver,
+    AllowRule, DnsResolver, EgressPolicy, PinnedEndpoint, Scheme, StdDnsResolver,
 };
 use gap_sec::vault::{Redactor, SecretString, Vault};
+use http::Method;
+use http::header::{ACCEPT, CONTENT_TYPE, RETRY_AFTER};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::Instant;
 
 use crate::error::{map_http_status_error, sanitize_message, sanitize_upstream_error};
-
-const MAX_HEADER_BYTES: usize = 64 * 1024;
 
 /// Supported HTTP methods for Qdrant/Chroma REST backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,16 +38,16 @@ pub enum HttpMethod {
 }
 
 impl HttpMethod {
-    const fn as_str(self) -> &'static str {
+    const fn to_http_method(self) -> Method {
         match self {
-            Self::Get => "GET",
-            Self::Post => "POST",
-            Self::Put => "PUT",
+            Self::Get => Method::GET,
+            Self::Post => Method::POST,
+            Self::Put => Method::PUT,
         }
     }
 }
 
-/// Parsed HTTP/1.1 response returned by [`EgressTcpTransport`].
+/// Parsed HTTP response returned by [`EgressTcpTransport`].
 #[derive(Debug, Clone)]
 pub struct HttpResponse {
     /// HTTP status code.
@@ -73,60 +78,23 @@ pub struct ParsedPgDsn {
 fn is_loopback_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback(),
-        IpAddr::V6(v6) => v6.is_loopback(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
     }
 }
 
-fn extract_host_from_endpoint(endpoint: &str) -> Option<String> {
-    let (_, rest) = endpoint.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, r)| r);
-    if let Some(after_open) = host_port.strip_prefix('[') {
-        let (v6, _) = after_open.split_once(']')?;
-        return Some(v6.to_ascii_lowercase());
-    }
-    let host = host_port.split(':').next()?;
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.trim_end_matches('.').to_ascii_lowercase())
-    }
-}
-
-/// Constructs an [`EgressPolicy`] for a vector backend endpoint (`VEC-010`, `SEC-075`).
+/// Constructs an [`EgressPolicy`] for a vector backend endpoint (`VEC-010`, `SEC-075`, `ADR-033`).
 ///
-/// When `allow_insecure` is `true`, cleartext `http://` is permitted for the endpoint host,
-/// and loopback CIDRs (`127.0.0.0/8`, `::1/128`, plus `"localhost"` when the host is `"localhost"`)
-/// are allowed — **never** blindly adding `AllowRule::Host` for arbitrary IPs such as `169.254.169.254`.
+/// Delegates directly to [`EgressPolicy::for_branch`] so loopback/local-dev HTTP opt-in never
+/// implicitly allow-lists cloud metadata or arbitrary private ranges.
 pub fn build_egress_policy(
     endpoint: &str,
     allow_insecure: bool,
     egress_allow: &[String],
 ) -> NgcResult<EgressPolicy> {
-    let mut policy = EgressPolicy::default();
-    if allow_insecure && let Some(host) = extract_host_from_endpoint(endpoint) {
-        policy.allow_insecure_http_hosts.push(host.clone());
-        let is_loopback = host.parse::<IpAddr>().map(is_loopback_ip).unwrap_or(false);
-        if is_loopback {
-            if let Ok(rule) = AllowRule::parse("127.0.0.0/8") {
-                policy.allow_rules.push(rule);
-            }
-            if let Ok(rule) = AllowRule::parse("::1/128") {
-                policy.allow_rules.push(rule);
-            }
-        } else if host == "localhost" {
-            policy
-                .allow_rules
-                .push(AllowRule::Host("localhost".to_owned()));
-        }
-    }
-
-    for entry in egress_allow {
-        policy
-            .add_allow_entry(entry)
-            .map_err(|e| NgcErrorInfo::from(e.into_gap_error()))?;
-    }
-    Ok(policy)
+    EgressPolicy::for_branch(endpoint, allow_insecure, egress_allow)
+        .map_err(|e| NgcErrorInfo::from(e.into_gap_error()))
 }
 
 /// Parses a `postgres://` or `postgresql://` DSN, forbidding embedded `user:pass@` credentials (`INV-15`).
@@ -280,9 +248,10 @@ pub fn egress_allows_localhost(egress_allow: &[String]) -> bool {
     })
 }
 
-/// `EgressGuard`-pinned TCP & bounded HTTP/1.1 transport (`VEC-010`, `VEC-012`, `SEC-075`).
+/// `gap-net`-backed `EgressGuard`-pinned TCP & bounded HTTP transport (`ADR-033`, `VEC-010`,
+/// `VEC-012`, `SEC-075`).
 pub struct EgressTcpTransport<R: DnsResolver = StdDnsResolver> {
-    guard: EgressGuard<R>,
+    http_client: HttpClient<R>,
     redactor: Arc<Redactor>,
     endpoint_hint: String,
     request_timeout: Duration,
@@ -322,14 +291,25 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
         request_timeout: Duration,
         max_upstream_body_bytes: usize,
     ) -> Self {
+        let http_client = HttpClient::with_resolver(policy, resolver)
+            .with_timeout(request_timeout)
+            .with_max_response_bytes(max_upstream_body_bytes)
+            .with_max_redirects(0);
         Self {
-            guard: EgressGuard::with_resolver(policy, resolver),
+            http_client,
             redactor,
             endpoint_hint: endpoint_hint.into(),
             request_timeout,
             max_upstream_body_bytes,
             require_loopback_for_localhost: true,
         }
+    }
+
+    /// Attaches a [`TlsClientConfig`] enabling `https://` vector backend connections (`ADR-033`).
+    #[must_use]
+    pub fn with_tls(mut self, tls: TlsClientConfig) -> Self {
+        self.http_client = self.http_client.with_tls(tls);
+        self
     }
 
     /// Configures whether `"localhost"` is allowed to resolve to non-loopback IPs when explicitly
@@ -353,20 +333,23 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
     }
 
     fn ip_allowed_by_cidr_rule(&self, ip: IpAddr) -> bool {
-        self.guard
+        self.http_client
+            .guard()
             .policy()
             .allow_rules
             .iter()
             .any(|rule| matches!(rule, AllowRule::Cidr(cidr) if cidr.contains(ip)))
     }
 
-    /// Validates `url` through [`EgressGuard::check_and_pin`] without performing any secondary DNS lookup.
+    /// Validates `url` through [`gap_sec::egress::EgressGuard::check_and_pin`] without performing
+    /// any secondary DNS lookup.
     ///
     /// Also ensures `"localhost"` only resolves to loopback addresses (or explicit CIDR rules)
     /// unless `"localhost"` was explicitly added to `egress_allow` (`VEC-010`).
     pub fn pin_url(&self, url: &str) -> NgcResult<PinnedEndpoint> {
         let pinned = self
-            .guard
+            .http_client
+            .guard()
             .check_and_pin(url)
             .map_err(|e| self.map_egress_error(e))?;
         if self.require_loopback_for_localhost && pinned.tls_sni_host == "localhost" {
@@ -382,7 +365,8 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
         Ok(pinned)
     }
 
-    /// Connects a [`TcpStream`] strictly to `pinned.pinned_addrs` within `scope` cancel/deadline (`INV-12`, `SEC-075`).
+    /// Connects a pinned [`TcpStream`] strictly to `pinned.pinned_addrs` via `gap-net` within
+    /// `scope` cancel/deadline (`ADR-033`, `INV-12`, `SEC-075`).
     pub async fn connect_pinned(
         &self,
         pinned: &PinnedEndpoint,
@@ -393,47 +377,49 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
         }
         let op_deadline = Instant::now() + self.request_timeout;
         let deadline = scope.deadline.min(op_deadline);
-        if Instant::now() >= deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::DeadlineExceeded,
                 "call deadline exceeded",
             ));
         }
 
-        let mut last_err = String::new();
-        for addr in &pinned.pinned_addrs {
-            tokio::select! {
-                biased;
-                () = scope.cancel.cancelled() => {
-                    return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
-                }
-                () = sleep_until(deadline) => {
-                    return Err(NgcErrorInfo::new(
+        tokio::select! {
+            biased;
+            () = scope.cancel.cancelled() => {
+                Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"))
+            }
+            res = connect_pinned_stream(pinned, None, remaining) => {
+                match res {
+                    Ok(PinnedStream::Plain(stream)) => Ok(stream),
+                    Ok(PinnedStream::Tls(_)) => Err(NgcErrorInfo::new(
+                        NgcErrorCode::FailedPrecondition,
+                        "plain TCP stream expected for non-TLS vector backend",
+                    )),
+                    Err(GapNetError::Timeout(_)) => Err(NgcErrorInfo::new(
                         NgcErrorCode::DeadlineExceeded,
                         "upstream connection timed out",
-                    ));
-                }
-                res = TcpStream::connect(addr) => {
-                    match res {
-                        Ok(stream) => return Ok(stream),
-                        Err(err) => {
-                            last_err = err.to_string();
-                        }
-                    }
+                    )),
+                    Err(GapNetError::MissingTlsConfig) => Err(NgcErrorInfo::new(
+                        NgcErrorCode::FailedPrecondition,
+                        "https:// vector endpoint requires configured TLS client config",
+                    )),
+                    Err(err) => Err(sanitize_upstream_error(
+                        NgcErrorCode::Unavailable,
+                        &format!("upstream connection failed: {err}"),
+                        &self.redactor,
+                        Some(&self.endpoint_hint),
+                    )),
                 }
             }
         }
-        Err(sanitize_upstream_error(
-            NgcErrorCode::Unavailable,
-            &format!("upstream connection failed: {last_err}"),
-            &self.redactor,
-            Some(&self.endpoint_hint),
-        ))
     }
 
-    /// Sends a bounded HTTP/1.1 JSON request over an `EgressGuard`-pinned [`TcpStream`],
-    /// refusing redirects and stripping caller `authorization` metadata (`VEC-010`, `VEC-012`),
-    /// returning `(result, upstream_calls)` (`0` on pre-network rejection, `1` once TCP connect succeeds and HTTP is transmitted).
+    /// Sends a bounded HTTP JSON request over `gap-net` (`hyper` + `tokio-rustls` +
+    /// `http_body_util::Limited`), refusing redirects and stripping caller `authorization`
+    /// metadata (`ADR-033`, `VEC-010`, `VEC-012`), returning `(result, upstream_calls)` (`0` on
+    /// pre-network rejection or connect failure, `1` once HTTP exchange begins).
     pub async fn send_json_request_counted(
         &self,
         method: HttpMethod,
@@ -446,11 +432,11 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
             Ok(p) => p,
             Err(e) => return (Err(e), 0),
         };
-        if pinned.scheme == Scheme::Https {
+        if pinned.scheme == Scheme::Https && self.http_client.tls().is_none() {
             return (
                 Err(NgcErrorInfo::new(
                     NgcErrorCode::FailedPrecondition,
-                    "https:// vector endpoint requires workspace TLS connector (tokio-rustls not enabled)",
+                    "https:// vector endpoint requires configured TLS client config",
                 )),
                 0,
             );
@@ -476,25 +462,48 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
             None => Vec::new(),
         };
 
-        let mut req_buf = String::with_capacity(256 + body_bytes.len());
-        req_buf.push_str(method.as_str());
-        req_buf.push(' ');
-        req_buf.push_str(&pinned.path_and_query);
-        req_buf.push_str(" HTTP/1.1\r\nHost: ");
-        req_buf.push_str(&pinned.host_header);
-        req_buf.push_str("\r\nConnection: close\r\nAccept: application/json\r\n");
-        if !scope.traceparent.is_empty() && is_safe_header_val(&scope.traceparent) {
-            req_buf.push_str("traceparent: ");
-            req_buf.push_str(&scope.traceparent);
-            req_buf.push_str("\r\n");
+        if scope.cancel.is_cancelled() {
+            return (
+                Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled")),
+                0,
+            );
         }
-        if !scope.request_id.is_empty() && is_safe_header_val(&scope.request_id) {
-            req_buf.push_str("x-request-id: ");
-            req_buf.push_str(&scope.request_id);
-            req_buf.push_str("\r\n");
+        let deadline = scope.deadline.min(Instant::now() + self.request_timeout);
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return (
+                Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "call deadline exceeded",
+                )),
+                0,
+            );
+        }
+
+        let mut net_req = NetHttpRequest::new(method.to_http_method(), full_url)
+            .with_header(ACCEPT, http::HeaderValue::from_static("application/json"))
+            .with_timeout(remaining)
+            .with_max_response_bytes(self.max_upstream_body_bytes)
+            .with_max_redirects(0);
+        net_req.body = Bytes::from(body_bytes);
+
+        if !scope.traceparent.is_empty()
+            && is_safe_header_val(&scope.traceparent)
+            && let Ok(updated) = net_req
+                .clone()
+                .with_header_str("traceparent", &scope.traceparent)
+        {
+            net_req = updated;
+        }
+        if !scope.request_id.is_empty()
+            && is_safe_header_val(&scope.request_id)
+            && let Ok(updated) = net_req
+                .clone()
+                .with_header_str("x-request-id", &scope.request_id)
+        {
+            net_req = updated;
         }
         for (k, v) in extra_headers {
-            // Never forward caller-supplied authorization via extra_headers unless explicit Vault credential.
             if !is_safe_header_name(k) || !is_safe_header_val(v) {
                 return (
                     Err(NgcErrorInfo::new(
@@ -504,78 +513,60 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
                     0,
                 );
             }
-            req_buf.push_str(k);
-            req_buf.push_str(": ");
-            req_buf.push_str(v);
-            req_buf.push_str("\r\n");
+            match net_req.with_header_str(k, v) {
+                Ok(updated) => net_req = updated,
+                Err(_) => {
+                    return (
+                        Err(NgcErrorInfo::new(
+                            NgcErrorCode::InvalidArgument,
+                            "invalid outbound HTTP header",
+                        )),
+                        0,
+                    );
+                }
+            }
         }
         if json_body.is_some() {
-            req_buf.push_str("Content-Type: application/json\r\n");
-            req_buf.push_str(&format!("Content-Length: {}\r\n", body_bytes.len()));
-        }
-        req_buf.push_str("\r\n");
-
-        let mut stream = match self.connect_pinned(&pinned, scope).await {
-            Ok(s) => s,
-            Err(e) => return (Err(e), 0),
-        };
-        let deadline = scope.deadline.min(Instant::now() + self.request_timeout);
-
-        if let Err(e) = write_all_scoped(
-            &mut stream,
-            req_buf.as_bytes(),
-            scope,
-            deadline,
-            &self.redactor,
-            &self.endpoint_hint,
-        )
-        .await
-        {
-            return (Err(e), 1);
-        }
-        if !body_bytes.is_empty()
-            && let Err(e) = write_all_scoped(
-                &mut stream,
-                &body_bytes,
-                scope,
-                deadline,
-                &self.redactor,
-                &self.endpoint_hint,
-            )
-            .await
-        {
-            return (Err(e), 1);
-        }
-
-        let raw = match read_http_response_capped(
-            &mut stream,
-            self.max_upstream_body_bytes,
-            scope,
-            deadline,
-            &self.redactor,
-            &self.endpoint_hint,
-        )
-        .await
-        {
-            Ok(r) => r,
-            Err(e) => return (Err(e), 1),
-        };
-
-        if (300..400).contains(&raw.status) {
-            return (
-                Err(NgcErrorInfo::new(
-                    NgcErrorCode::PermissionDenied,
-                    "outbound HTTP redirect denied by vector egress policy (SEC-075)",
-                )),
-                1,
+            net_req = net_req.with_header(
+                CONTENT_TYPE,
+                http::HeaderValue::from_static("application/json"),
             );
         }
 
-        (Ok(raw), 1)
+        let resp_res = tokio::select! {
+            biased;
+            () = scope.cancel.cancelled() => {
+                return (
+                    Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled")),
+                    0,
+                );
+            }
+            res = self.http_client.send_pinned(&pinned, net_req) => res,
+        };
+
+        match resp_res {
+            Ok(resp) => {
+                let retry_after_ms = resp
+                    .headers
+                    .get(RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+                    .map(|secs| u32::try_from(secs.saturating_mul(1000)).unwrap_or(u32::MAX));
+                (
+                    Ok(HttpResponse {
+                        status: resp.status.as_u16(),
+                        retry_after_ms,
+                        body: resp.body.to_vec(),
+                    }),
+                    1,
+                )
+            }
+            Err(err) => self.map_net_error_counted(err),
+        }
     }
 
-    /// Sends a bounded HTTP/1.1 JSON request over an `EgressGuard`-pinned [`TcpStream`],
-    /// refusing redirects and stripping caller `authorization` metadata (`VEC-010`, `VEC-012`).
+    /// Sends a bounded HTTP JSON request over `gap-net`, refusing redirects and stripping caller
+    /// `authorization` metadata (`ADR-033`, `VEC-010`, `VEC-012`).
     pub async fn send_json_request(
         &self,
         method: HttpMethod,
@@ -648,10 +639,92 @@ impl<R: DnsResolver> EgressTcpTransport<R> {
 
     fn map_egress_error(&self, err: gap_sec::egress::EgressError) -> NgcErrorInfo {
         let gap_err = err.into_gap_error();
-        let mut info = NgcErrorInfo::from(gap_err);
+        let info = NgcErrorInfo::from(gap_err);
         let msg = sanitize_message(info.message(), &self.redactor, Some(&self.endpoint_hint));
-        info = NgcErrorInfo::new(info.code, msg);
-        info
+        NgcErrorInfo::new(info.code, msg)
+    }
+
+    fn map_net_error_counted(&self, err: GapNetError) -> (NgcResult<HttpResponse>, u32) {
+        match err {
+            GapNetError::Egress(e) => (Err(self.map_egress_error(e)), 0),
+            GapNetError::MissingTlsConfig => (
+                Err(NgcErrorInfo::new(
+                    NgcErrorCode::FailedPrecondition,
+                    "https:// vector endpoint requires configured TLS client config",
+                )),
+                0,
+            ),
+            GapNetError::InvalidConfig(msg) | GapNetError::InvalidSniHost { reason: msg, .. } => (
+                Err(sanitize_upstream_error(
+                    NgcErrorCode::InvalidArgument,
+                    &msg,
+                    &self.redactor,
+                    Some(&self.endpoint_hint),
+                )),
+                0,
+            ),
+            GapNetError::Connect(msg) => (
+                Err(sanitize_upstream_error(
+                    NgcErrorCode::Unavailable,
+                    &format!("upstream connection failed: {msg}"),
+                    &self.redactor,
+                    Some(&self.endpoint_hint),
+                )),
+                0,
+            ),
+            GapNetError::TlsHandshake(msg) | GapNetError::CertificateParse(msg) => (
+                Err(sanitize_upstream_error(
+                    NgcErrorCode::Unavailable,
+                    &format!("upstream TLS handshake failed: {msg}"),
+                    &self.redactor,
+                    Some(&self.endpoint_hint),
+                )),
+                1,
+            ),
+            GapNetError::SpiffePinMismatch { expected } => (
+                Err(sanitize_upstream_error(
+                    NgcErrorCode::Unavailable,
+                    &format!("peer certificate SPIFFE pin mismatch for `{expected}`"),
+                    &self.redactor,
+                    Some(&self.endpoint_hint),
+                )),
+                1,
+            ),
+            GapNetError::Timeout(msg) => (
+                Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    sanitize_message(&msg, &self.redactor, Some(&self.endpoint_hint)),
+                )),
+                1,
+            ),
+            GapNetError::Cancelled => (
+                Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled")),
+                0,
+            ),
+            GapNetError::BodyTooLarge { max_bytes } => (
+                Err(NgcErrorInfo::new(
+                    NgcErrorCode::ResourceExhausted,
+                    format!("upstream response body exceeds cap of {max_bytes} bytes"),
+                )),
+                1,
+            ),
+            GapNetError::RedirectDenied { .. } => (
+                Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "outbound HTTP redirect denied by vector egress policy (SEC-075)",
+                )),
+                1,
+            ),
+            GapNetError::Protocol(msg) | GapNetError::Io(msg) => (
+                Err(sanitize_upstream_error(
+                    NgcErrorCode::UpstreamError,
+                    &format!("upstream HTTP error: {msg}"),
+                    &self.redactor,
+                    Some(&self.endpoint_hint),
+                )),
+                1,
+            ),
+        }
     }
 }
 
@@ -664,406 +737,4 @@ fn is_safe_header_name(name: &str) -> bool {
 
 fn is_safe_header_val(val: &str) -> bool {
     !val.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
-}
-
-async fn write_all_scoped(
-    stream: &mut TcpStream,
-    bytes: &[u8],
-    scope: &CallScope,
-    deadline: Instant,
-    redactor: &Redactor,
-    endpoint_hint: &str,
-) -> NgcResult<()> {
-    let mut offset = 0_usize;
-    while offset < bytes.len() {
-        tokio::select! {
-            biased;
-            () = scope.cancel.cancelled() => {
-                return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
-            }
-            () = sleep_until(deadline) => {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::DeadlineExceeded,
-                    "upstream write timed out",
-                ));
-            }
-            res = stream.write(&bytes[offset..]) => {
-                match res {
-                    Ok(0) => {
-                        return Err(sanitize_upstream_error(
-                            NgcErrorCode::UpstreamError,
-                            "upstream closed connection while writing request",
-                            redactor,
-                            Some(endpoint_hint),
-                        ));
-                    }
-                    Ok(n) => offset += n,
-                    Err(err) => {
-                        return Err(sanitize_upstream_error(
-                            NgcErrorCode::UpstreamError,
-                            &format!("upstream write error: {err}"),
-                            redactor,
-                            Some(endpoint_hint),
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-async fn read_chunk_scoped(
-    stream: &mut TcpStream,
-    buf: &mut [u8],
-    scope: &CallScope,
-    deadline: Instant,
-    redactor: &Redactor,
-    endpoint_hint: &str,
-) -> NgcResult<usize> {
-    tokio::select! {
-        biased;
-        () = scope.cancel.cancelled() => {
-            Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"))
-        }
-        () = sleep_until(deadline) => {
-            Err(NgcErrorInfo::new(
-                NgcErrorCode::DeadlineExceeded,
-                "upstream response timed out",
-            ))
-        }
-        res = stream.read(buf) => {
-            res.map_err(|err| {
-                sanitize_upstream_error(
-                    NgcErrorCode::UpstreamError,
-                    &format!("upstream read error: {err}"),
-                    redactor,
-                    Some(endpoint_hint),
-                )
-            })
-        }
-    }
-}
-
-async fn read_http_response_capped(
-    stream: &mut TcpStream,
-    max_body_bytes: usize,
-    scope: &CallScope,
-    deadline: Instant,
-    redactor: &Redactor,
-    endpoint_hint: &str,
-) -> NgcResult<HttpResponse> {
-    let mut raw = Vec::with_capacity(4096);
-    let mut tmp = [0_u8; 8192];
-    let header_end;
-
-    loop {
-        if let Some(pos) = find_header_end(&raw) {
-            header_end = pos;
-            break;
-        }
-        if raw.len() > MAX_HEADER_BYTES {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "upstream HTTP response headers exceeded 64 KiB cap",
-            ));
-        }
-        let n =
-            read_chunk_scoped(stream, &mut tmp, scope, deadline, redactor, endpoint_hint).await?;
-        if n == 0 {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "upstream closed connection before completing HTTP headers",
-            ));
-        }
-        raw.extend_from_slice(&tmp[..n]);
-    }
-
-    let head_bytes = &raw[..header_end];
-    let head_str = std::str::from_utf8(head_bytes).map_err(|_| {
-        NgcErrorInfo::new(
-            NgcErrorCode::UpstreamError,
-            "upstream HTTP headers are not valid UTF-8",
-        )
-    })?;
-    let mut lines = head_str.split("\r\n");
-    let status_line = lines.next().ok_or_else(|| {
-        NgcErrorInfo::new(
-            NgcErrorCode::UpstreamError,
-            "missing HTTP status line from vector backend",
-        )
-    })?;
-    let status = parse_http_status_line(status_line)?;
-
-    let mut content_length: Option<usize> = None;
-    let mut is_chunked = false;
-    let mut retry_after_ms: Option<u32> = None;
-
-    for line in lines {
-        if let Some((name, val)) = line.split_once(':') {
-            let lname = name.trim().to_ascii_lowercase();
-            let tval = val.trim();
-            if lname == "content-length" {
-                let len = tval.parse::<usize>().map_err(|_| {
-                    NgcErrorInfo::new(
-                        NgcErrorCode::UpstreamError,
-                        "invalid Content-Length header from vector backend",
-                    )
-                })?;
-                if len > max_body_bytes {
-                    return Err(NgcErrorInfo::new(
-                        NgcErrorCode::ResourceExhausted,
-                        format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-                    ));
-                }
-                content_length = Some(len);
-            } else if lname == "transfer-encoding" && tval.to_ascii_lowercase().contains("chunked")
-            {
-                is_chunked = true;
-            } else if lname == "retry-after"
-                && let Ok(secs) = tval.parse::<u64>()
-            {
-                retry_after_ms = Some(u32::try_from(secs.saturating_mul(1000)).unwrap_or(u32::MAX));
-            }
-        }
-    }
-
-    let mut body_buf = raw[(header_end + 4)..].to_vec();
-    if is_chunked {
-        while !chunked_body_complete(&body_buf, max_body_bytes)? {
-            if body_buf.len() > max_body_bytes.saturating_add(64 * 1024) {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::ResourceExhausted,
-                    format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-                ));
-            }
-            let n = read_chunk_scoped(stream, &mut tmp, scope, deadline, redactor, endpoint_hint)
-                .await?;
-            if n == 0 {
-                break;
-            }
-            body_buf.extend_from_slice(&tmp[..n]);
-        }
-        let decoded = decode_chunked_body(&body_buf, max_body_bytes)?;
-        return Ok(HttpResponse {
-            status,
-            retry_after_ms,
-            body: decoded,
-        });
-    }
-
-    if let Some(expected) = content_length {
-        while body_buf.len() < expected {
-            let n = read_chunk_scoped(stream, &mut tmp, scope, deadline, redactor, endpoint_hint)
-                .await?;
-            if n == 0 {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::UpstreamError,
-                    "upstream closed connection before sending full Content-Length body",
-                ));
-            }
-            if body_buf.len().saturating_add(n) > max_body_bytes {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::ResourceExhausted,
-                    format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-                ));
-            }
-            body_buf.extend_from_slice(&tmp[..n]);
-        }
-        body_buf.truncate(expected);
-        return Ok(HttpResponse {
-            status,
-            retry_after_ms,
-            body: body_buf,
-        });
-    }
-
-    loop {
-        if body_buf.len() > max_body_bytes {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::ResourceExhausted,
-                format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-            ));
-        }
-        let n =
-            read_chunk_scoped(stream, &mut tmp, scope, deadline, redactor, endpoint_hint).await?;
-        if n == 0 {
-            break;
-        }
-        if body_buf.len().saturating_add(n) > max_body_bytes {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::ResourceExhausted,
-                format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-            ));
-        }
-        body_buf.extend_from_slice(&tmp[..n]);
-    }
-
-    Ok(HttpResponse {
-        status,
-        retry_after_ms,
-        body: body_buf,
-    })
-}
-
-fn find_header_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4).position(|w| w == b"\r\n\r\n")
-}
-
-fn parse_http_status_line(line: &str) -> NgcResult<u16> {
-    let mut parts = line.split_whitespace();
-    let proto = parts.next().unwrap_or("");
-    let code_str = parts.next().unwrap_or("");
-    if !proto.starts_with("HTTP/1.") {
-        return Err(NgcErrorInfo::new(
-            NgcErrorCode::UpstreamError,
-            "unexpected HTTP response protocol from vector backend",
-        ));
-    }
-    code_str.parse::<u16>().map_err(|_| {
-        NgcErrorInfo::new(
-            NgcErrorCode::UpstreamError,
-            "invalid HTTP status code from vector backend",
-        )
-    })
-}
-
-fn chunked_body_complete(buf: &[u8], max_body_bytes: usize) -> NgcResult<bool> {
-    let mut pos = 0_usize;
-    let mut total_decoded = 0_usize;
-    loop {
-        let Some(rel_crlf) = buf[pos..].windows(2).position(|w| w == b"\r\n") else {
-            return Ok(false);
-        };
-        let size_end = pos.checked_add(rel_crlf).ok_or_else(|| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "chunk header offset overflow in HTTP response",
-            )
-        })?;
-        let size_line = std::str::from_utf8(&buf[pos..size_end]).map_err(|_| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "invalid UTF-8 in chunked HTTP response",
-            )
-        })?;
-        let hex_part = size_line.split(';').next().unwrap_or("").trim();
-        let chunk_len = usize::from_str_radix(hex_part, 16).map_err(|_| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "invalid HTTP chunk length from vector backend",
-            )
-        })?;
-        pos = size_end.checked_add(2).ok_or_else(|| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "chunk header offset overflow in HTTP response",
-            )
-        })?;
-        if chunk_len == 0 {
-            let end_pos = pos.checked_add(2).ok_or_else(|| {
-                NgcErrorInfo::new(
-                    NgcErrorCode::UpstreamError,
-                    "chunk terminator offset overflow in HTTP response",
-                )
-            })?;
-            return Ok(buf.len() >= end_pos);
-        }
-        if chunk_len > max_body_bytes
-            || total_decoded
-                .checked_add(chunk_len)
-                .is_none_or(|sum| sum > max_body_bytes)
-        {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::ResourceExhausted,
-                format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-            ));
-        }
-        total_decoded += chunk_len;
-        let next_pos = pos
-            .checked_add(chunk_len)
-            .and_then(|n| n.checked_add(2))
-            .ok_or_else(|| {
-                NgcErrorInfo::new(
-                    NgcErrorCode::ResourceExhausted,
-                    format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-                )
-            })?;
-        if buf.len() < next_pos {
-            return Ok(false);
-        }
-        pos = next_pos;
-    }
-}
-
-fn decode_chunked_body(buf: &[u8], max_body_bytes: usize) -> NgcResult<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut pos = 0_usize;
-    loop {
-        let Some(rel_crlf) = buf[pos..].windows(2).position(|w| w == b"\r\n") else {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "truncated chunked HTTP response from vector backend",
-            ));
-        };
-        let size_end = pos.checked_add(rel_crlf).ok_or_else(|| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "chunk header offset overflow in HTTP response",
-            )
-        })?;
-        let size_line = std::str::from_utf8(&buf[pos..size_end]).map_err(|_| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "invalid UTF-8 in chunked HTTP response",
-            )
-        })?;
-        let hex_part = size_line.split(';').next().unwrap_or("").trim();
-        let chunk_len = usize::from_str_radix(hex_part, 16).map_err(|_| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "invalid HTTP chunk length from vector backend",
-            )
-        })?;
-        pos = size_end.checked_add(2).ok_or_else(|| {
-            NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "chunk header offset overflow in HTTP response",
-            )
-        })?;
-        if chunk_len == 0 {
-            return Ok(out);
-        }
-        if chunk_len > max_body_bytes
-            || out
-                .len()
-                .checked_add(chunk_len)
-                .is_none_or(|sum| sum > max_body_bytes)
-        {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::ResourceExhausted,
-                format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-            ));
-        }
-        let chunk_end = pos.checked_add(chunk_len).ok_or_else(|| {
-            NgcErrorInfo::new(
-                NgcErrorCode::ResourceExhausted,
-                format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-            )
-        })?;
-        let next_pos = chunk_end.checked_add(2).ok_or_else(|| {
-            NgcErrorInfo::new(
-                NgcErrorCode::ResourceExhausted,
-                format!("upstream response body exceeds cap of {max_body_bytes} bytes"),
-            )
-        })?;
-        if buf.len() < next_pos {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::UpstreamError,
-                "truncated HTTP chunk body from vector backend",
-            ));
-        }
-        out.extend_from_slice(&buf[pos..chunk_end]);
-        pos = next_pos;
-    }
 }

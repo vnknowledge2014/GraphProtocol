@@ -14,7 +14,7 @@ use gap_route::{GroupOption, SINK_OPTION_KEY, SINK_OPTION_TEXT};
 use gap_sec::egress::{EgressGuard, EgressPolicy, PinnedEndpoint, SequenceResolver};
 
 use super::egress::{EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate};
-use super::protocol::{SystemOneRequest, read_http_response};
+use super::protocol::SystemOneRequest;
 use super::{HttpSidecar, LoopbackSidecarServer, SidecarConfig};
 use crate::candle::{LayaCandle, Precision, parse_json};
 
@@ -108,12 +108,12 @@ fn sidecar_single_and_batch_roundtrip_matches_laya_candle_golden_oracle() {
         assert!((s - d).abs() <= 1e-5, "batch[1] mismatch: {s} vs {d}");
     }
 
-    // Also verify `omni decide --endpoint` compatible request JSON roundtrip + chunked HTTP parser.
+    // Also verify `omni decide --endpoint` compatible request JSON roundtrip + chunked HTTP via gap-net.
     let omni_req = SystemOneRequest {
         head: "choice".to_owned(),
         state_jcs: state_a.to_owned(),
         question: S1_CHOICE_QUESTION.to_owned(),
-        options: opts_a,
+        options: opts_a.clone(),
         temperature: 1.0,
     };
     let parsed_req = parse_json(&omni_req.to_json_string()).expect("valid request JSON");
@@ -122,11 +122,24 @@ fn sidecar_single_and_batch_roundtrip_matches_laya_candle_golden_oracle() {
         Some("choice")
     );
 
-    let chunked_raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n19\r\n{\"logits\":[1.0,0.2,-0.5]}\r\n0\r\n\r\n";
-    let mut cursor = std::io::Cursor::new(&chunked_raw[..]);
-    let frame = read_http_response(&mut cursor, 4096).expect("chunked decode");
-    assert_eq!(frame.status_code, 200);
-    assert_eq!(frame.body, r#"{"logits":[1.0,0.2,-0.5]}"#);
+    let chunked_listener = TcpListener::bind("127.0.0.1:0").expect("bind chunked listener");
+    let chunked_addr = chunked_listener.local_addr().unwrap();
+    let chunked_srv = thread::spawn(move || {
+        if let Ok((mut stream, _)) = chunked_listener.accept() {
+            let mut drain = [0u8; 2048];
+            let _ = stream.read(&mut drain);
+            let chunked_raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n19\r\n{\"logits\":[1.0,0.2,-0.5]}\r\n0\r\n\r\n";
+            let _ = stream.write_all(chunked_raw);
+        }
+    });
+    let chunked_sidecar =
+        HttpSidecar::new(SidecarConfig::loopback(format!("http://{chunked_addr}")))
+            .expect("chunked sidecar");
+    let chunked_logits = chunked_sidecar
+        .score_choice_sync(state_a, S1_CHOICE_QUESTION, &opts_a, Duration::from_secs(2))
+        .expect("chunked HTTP/1.1 decoded via gap-net hyper");
+    assert_eq!(chunked_logits, vec![1.0, 0.2, -0.5]);
+    let _ = chunked_srv.join();
 }
 
 // spec: RTE-044

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use gap_core::clock::{Clock, Timestamp};
 use gap_core::ids::{TaskId, TenantScope};
+use gap_core::net::OutboundHttpTransport;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use uuid::{Builder as UuidBuilder, Uuid};
 
@@ -54,11 +55,39 @@ impl std::fmt::Debug for SurrealContextStore {
 impl SurrealContextStore {
     /// Opens a [`SurrealContextStore`] configured with `config` and deterministic `clock`.
     ///
-    /// If `config.endpoint` is `Some(...)`, validates the HTTP endpoint and prepares a remote
-    /// [`HttpSurrealTransport`]; otherwise runs purely on the embedded transactional engine.
+    /// Runs purely on the embedded transactional engine when `config.endpoint` is `None`. Fails
+    /// closed when `config.endpoint` is `Some(...)` because remote SurrealDB HTTP `/sql` endpoints
+    /// require an explicit `EgressGuard`-enforced [`OutboundHttpTransport`] via
+    /// [`Self::open_with_http_transport`] (`ADR-033 §3`, `ARC-007`, `SEC-075`).
     pub fn open(config: SurrealConfig, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
         let remote: Option<Arc<dyn SurrealTransport>> = match &config.endpoint {
             Some(_) => Some(Arc::new(HttpSurrealTransport::new(&config)?)),
+            None => None,
+        };
+        let engine = Arc::new(InMemorySurrealEngine::new());
+        let _ = engine.execute_surrealql(SURREAL_SCHEMA_SURREALQL);
+        Ok(Self {
+            config,
+            engine,
+            remote,
+            clock,
+            uuid_seq: AtomicU64::new(0),
+        })
+    }
+
+    /// Opens a [`SurrealContextStore`] injecting an `EgressGuard`-pinned
+    /// [`OutboundHttpTransport`] (e.g. `gap_net::GapNetHttpTransport`) for remote HTTP(S) `/sql`
+    /// communication (`ADR-033 §3`, `ARC-007`, `SEC-075`).
+    pub fn open_with_http_transport(
+        config: SurrealConfig,
+        clock: Arc<dyn Clock>,
+        http_transport: Arc<dyn OutboundHttpTransport>,
+    ) -> Result<Self, StoreError> {
+        let remote: Option<Arc<dyn SurrealTransport>> = match &config.endpoint {
+            Some(_) => Some(Arc::new(HttpSurrealTransport::with_transport(
+                &config,
+                http_transport,
+            )?)),
             None => None,
         };
         let engine = Arc::new(InMemorySurrealEngine::new());

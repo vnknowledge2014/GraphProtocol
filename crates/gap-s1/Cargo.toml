@@ -11,5 +11,7 @@ s1-ort = []
 
 [dependencies]
 gap-core.workspace = true
+gap-net.workspace = true
 gap-route.workspace = true
 gap-sec.workspace = true
+http.workspace = true

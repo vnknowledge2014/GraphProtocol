@@ -1,13 +1,14 @@
-//! SurrealDB 3.x configuration, pluggable transport, HTTP `/sql` client, and transactional
-//! in-memory SurrealQL engine (`ADR-020`, `ADR-002`).
+//! SurrealDB 3.x configuration, pluggable transport, `OutboundHttpTransport`-backed HTTP `/sql`
+//! client, and transactional in-memory SurrealQL engine (`ADR-020`, `ADR-002`, `ADR-033`,
+//! `SEC-075`, `ARC-007`).
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::fmt;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use gap_core::ids::TaskId;
+use gap_core::net::{OutboundHttpError, OutboundHttpRequest, OutboundHttpTransport};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -17,11 +18,15 @@ use crate::types::{
     DEFAULT_MAX_EDGES_PER_TENANT, DEFAULT_MAX_NODES_PER_TENANT, EdgeResolution, Scope,
 };
 
-/// Configuration for [`crate::surreal::SurrealContextStore`] (`ADR-020`).
+/// Default hard cap on a single SurrealDB `/sql` HTTP response body (`16 MiB`, `ADR-033`).
+pub const DEFAULT_SURREAL_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Configuration for [`crate::surreal::SurrealContextStore`] (`ADR-020`, `ADR-033`, `SEC-075`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SurrealConfig {
-    /// Optional HTTP endpoint for an external SurrealDB 3.x server (e.g. `http://127.0.0.1:8000`).
-    /// When `None`, the backend operates purely on the embedded deterministic engine.
+    /// Optional HTTP(S) endpoint for an external SurrealDB 3.x server (e.g. `https://db.example.com`
+    /// or local-dev allow-listed `http://127.0.0.1:8000`). When `None`, the backend operates purely
+    /// on the embedded deterministic engine.
     pub endpoint: Option<String>,
     /// SurrealDB namespace (`NS` header).
     pub namespace: String,
@@ -31,11 +36,15 @@ pub struct SurrealConfig {
     pub username: Option<String>,
     /// Optional HTTP Basic auth password for remote SurrealDB servers.
     pub password: Option<String>,
+    /// Explicit local-development hosts permitted to carry Basic Auth over cleartext `http://`
+    /// (`SEC-075`, `INV-15`). Empty by default (fail closed).
+    #[serde(default)]
+    pub allow_insecure_http_hosts: Vec<String>,
     /// Per-tenant active node ceiling (`ING-064`).
     pub max_nodes_per_tenant: u64,
     /// Per-tenant active edge ceiling (`ING-064`).
     pub max_edges_per_tenant: u64,
-    /// TCP connect/read timeout when `endpoint` is configured.
+    /// Request wall-clock timeout when `endpoint` is configured.
     pub timeout: Duration,
 }
 
@@ -47,6 +56,7 @@ impl Default for SurrealConfig {
             database: "context".to_owned(),
             username: None,
             password: None,
+            allow_insecure_http_hosts: Vec::new(),
             max_nodes_per_tenant: DEFAULT_MAX_NODES_PER_TENANT,
             max_edges_per_tenant: DEFAULT_MAX_EDGES_PER_TENANT,
             timeout: Duration::from_secs(5),
@@ -61,13 +71,35 @@ impl SurrealConfig {
         Self::default()
     }
 
-    /// Creates a configuration pointing at an HTTP SurrealDB 3.x `/sql` endpoint.
+    /// Creates a configuration pointing at an HTTP(S) SurrealDB 3.x `/sql` endpoint.
     #[must_use]
     pub fn remote(endpoint: impl Into<String>) -> Self {
         Self {
             endpoint: Some(endpoint.into()),
             ..Self::default()
         }
+    }
+
+    /// Explicitly allow-lists `host` for cleartext local-development `http://` Basic Auth
+    /// (`SEC-075`).
+    #[must_use]
+    pub fn with_allow_insecure_http_host(mut self, host: impl Into<String>) -> Self {
+        let normalized = normalize_host(&host.into());
+        if !normalized.is_empty()
+            && !self
+                .allow_insecure_http_hosts
+                .iter()
+                .any(|existing| existing == &normalized)
+        {
+            self.allow_insecure_http_hosts.push(normalized);
+        }
+        self
+    }
+
+    fn allows_insecure_http_for(&self, normalized_host: &str) -> bool {
+        self.allow_insecure_http_hosts
+            .iter()
+            .any(|h| normalize_host(h) == normalized_host)
     }
 }
 
@@ -81,162 +113,284 @@ pub trait SurrealTransport: Send + Sync {
     fn execute_surrealql(&self, surrealql: &str) -> Result<Vec<JsonValue>, StoreError>;
 }
 
-/// Stdlib HTTP/1.1 SurrealDB 3.x `/sql` wire transport (`http://host:port`) with Basic auth
-/// and bounded timeouts (`ADR-020`).
-#[derive(Debug, Clone)]
+/// `OutboundHttpTransport`-backed SurrealDB 3.x `/sql` wire transport enforcing `SEC-075`,
+/// DNS pinning, TLS, bounded response caps, and no cleartext Basic Auth outside explicitly
+/// allow-listed local development hosts (`ADR-020`, `ADR-033 §3`, `ARC-007`).
+#[derive(Clone)]
 pub struct HttpSurrealTransport {
-    authority: String,
-    base_path: String,
+    sql_url: String,
     namespace: String,
     database: String,
     auth_header: Option<String>,
     timeout: Duration,
+    max_response_bytes: usize,
+    http_transport: Arc<dyn OutboundHttpTransport>,
+}
+
+impl fmt::Debug for HttpSurrealTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpSurrealTransport")
+            .field("sql_url", &self.sql_url)
+            .field("namespace", &self.namespace)
+            .field("database", &self.database)
+            .field("has_auth", &self.auth_header.is_some())
+            .field("timeout", &self.timeout)
+            .field("max_response_bytes", &self.max_response_bytes)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpSurrealTransport {
-    /// Parses an `http://host[:port][/prefix]` SurrealDB 3.x endpoint URL.
+    /// Fail-closed legacy constructor rejecting remote endpoints without an injected
+    /// [`OutboundHttpTransport`] (`ADR-033 §3`, `ARC-007`).
+    ///
+    /// Use [`Self::with_transport`] with a `gap_net::GapNetHttpTransport` (or mock in tests).
     pub fn new(config: &SurrealConfig) -> Result<Self, StoreError> {
-        let raw = config.endpoint.as_deref().ok_or(StoreError::Invalid {
-            field: "endpoint",
-            reason: "surreal endpoint must not be empty",
-        })?;
-        let rest = raw.strip_prefix("http://").ok_or(StoreError::Invalid {
-            field: "endpoint",
-            reason: "surreal HTTP transport expects an http:// endpoint",
-        })?;
-        if rest.is_empty()
-            || rest.contains('@')
-            || rest.contains('?')
-            || rest.contains('#')
-            || rest.contains('\\')
-            || rest.chars().any(|c| c.is_control() || c.is_whitespace())
-        {
-            return Err(StoreError::Invalid {
-                field: "endpoint",
-                reason: "invalid surreal endpoint host",
-            });
-        }
-        validate_header_value(&config.namespace, "namespace")?;
-        validate_header_value(&config.database, "database")?;
-        let (host_port, base_path) = match rest.split_once('/') {
-            Some((h, p)) => (h, format!("/{}", p.trim_matches('/'))),
-            None => (rest, String::new()),
-        };
-        if host_port.is_empty() {
-            return Err(StoreError::Invalid {
-                field: "endpoint",
-                reason: "missing surreal endpoint host",
-            });
-        }
-        let authority = if host_port.contains(':') {
-            host_port.to_owned()
-        } else {
-            format!("{host_port}:8000")
-        };
-        let auth_header = match (&config.username, &config.password) {
-            (Some(u), Some(p)) => Some(format!(
-                "Basic {}",
-                encode_base64(format!("{u}:{p}").as_bytes())
-            )),
-            (None, None) => None,
-            _ => {
-                return Err(StoreError::Invalid {
-                    field: "username",
-                    reason: "both username and password must be provided together",
-                });
-            }
-        };
+        let _ = validate_surreal_config(config)?;
+        Err(StoreError::Invalid {
+            field: "transport",
+            reason: "remote SurrealDB endpoint requires an injected OutboundHttpTransport (use HttpSurrealTransport::with_transport)",
+        })
+    }
+
+    /// Validates `config` (enforcing `https://` or allow-listed local-dev `http://` for Basic
+    /// Auth) and binds an [`HttpSurrealTransport`] to an injected `EgressGuard`-enforced
+    /// [`OutboundHttpTransport`] (`ADR-033 §3`, `SEC-075`, `ARC-007`).
+    pub fn with_transport(
+        config: &SurrealConfig,
+        http_transport: Arc<dyn OutboundHttpTransport>,
+    ) -> Result<Self, StoreError> {
+        let (sql_url, auth_header) = validate_surreal_config(config)?;
         Ok(Self {
-            authority,
-            base_path,
+            sql_url,
             namespace: config.namespace.clone(),
             database: config.database.clone(),
             auth_header,
             timeout: config.timeout,
+            max_response_bytes: DEFAULT_SURREAL_MAX_RESPONSE_BYTES,
+            http_transport,
         })
     }
 
-    /// Formats the HTTP/1.1 `POST /sql` request payload without performing network I/O.
+    /// Overrides the maximum response body size in bytes accepted from `/sql`.
     #[must_use]
-    pub fn format_http_request(&self, surrealql: &str) -> Vec<u8> {
-        let path = if self.base_path.is_empty() || self.base_path == "/" {
-            "/sql".to_owned()
-        } else {
-            format!("{}/sql", self.base_path)
-        };
-        let mut req = format!(
-            "POST {path} HTTP/1.1\r\n\
-             Host: {}\r\n\
-             Accept: application/json\r\n\
-             Content-Type: text/plain; charset=utf-8\r\n\
-             NS: {}\r\n\
-             DB: {}\r\n\
-             Connection: close\r\n\
-             Content-Length: {}\r\n",
-            self.authority,
-            self.namespace,
-            self.database,
-            surrealql.len(),
-        );
+    pub const fn with_max_response_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_response_bytes = max_bytes;
+        self
+    }
+
+    /// Returns the resolved `/sql` target URL.
+    #[must_use]
+    pub fn sql_url(&self) -> &str {
+        &self.sql_url
+    }
+
+    /// Builds the [`OutboundHttpRequest`] for `POST /sql` without performing network I/O.
+    #[must_use]
+    pub fn build_outbound_request(&self, surrealql: &str) -> OutboundHttpRequest {
+        let mut req = OutboundHttpRequest::post(&self.sql_url, surrealql.as_bytes().to_vec())
+            .with_header("Accept", "application/json")
+            .with_header("Content-Type", "text/plain; charset=utf-8")
+            .with_header("NS", &self.namespace)
+            .with_header("DB", &self.database)
+            .with_timeout(self.timeout)
+            .with_max_response_bytes(self.max_response_bytes)
+            .with_max_redirects(0);
         if let Some(ref auth) = self.auth_header {
-            req.push_str("Authorization: ");
-            req.push_str(auth);
-            req.push_str("\r\n");
+            req = req.with_header("Authorization", auth);
         }
-        req.push_str("\r\n");
-        let mut bytes = req.into_bytes();
-        bytes.extend_from_slice(surrealql.as_bytes());
-        bytes
+        req
     }
 }
 
 impl SurrealTransport for HttpSurrealTransport {
     fn execute_surrealql(&self, surrealql: &str) -> Result<Vec<JsonValue>, StoreError> {
-        let addr = self
-            .authority
-            .parse::<std::net::SocketAddr>()
-            .or_else(|_| {
-                use std::net::ToSocketAddrs as _;
-                self.authority
-                    .to_socket_addrs()
-                    .ok()
-                    .and_then(|mut it| it.next())
-                    .ok_or(())
-            })
-            .map_err(|()| StoreError::Backend)?;
-        let mut stream =
-            TcpStream::connect_timeout(&addr, self.timeout).map_err(|_| StoreError::Backend)?;
-        let _ = stream.set_read_timeout(Some(self.timeout));
-        let _ = stream.set_write_timeout(Some(self.timeout));
-
-        let payload = self.format_http_request(surrealql);
-        stream
-            .write_all(&payload)
-            .map_err(|_| StoreError::Backend)?;
-        stream.flush().map_err(|_| StoreError::Backend)?;
-
-        let mut raw = Vec::new();
-        stream
-            .read_to_end(&mut raw)
-            .map_err(|_| StoreError::Backend)?;
-        let text = String::from_utf8(raw).map_err(|_| StoreError::Backend)?;
-        let (head, body) = text.split_once("\r\n\r\n").ok_or(StoreError::Backend)?;
-        let status_code = head
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .and_then(|code| code.parse::<u16>().ok())
-            .ok_or(StoreError::Backend)?;
-        if !(200..300).contains(&status_code) {
+        let req = self.build_outbound_request(surrealql);
+        let resp = self
+            .http_transport
+            .send_blocking(req)
+            .map_err(map_outbound_http_error)?;
+        if !(200..300).contains(&resp.status) {
             return Err(StoreError::Backend);
         }
+        let text = std::str::from_utf8(&resp.body).map_err(|_| StoreError::Corrupt)?;
         let parsed: JsonValue =
-            serde_json::from_str(body.trim()).map_err(|_| StoreError::Corrupt)?;
+            serde_json::from_str(text.trim()).map_err(|_| StoreError::Corrupt)?;
         match parsed {
             JsonValue::Array(arr) => Ok(arr),
             other => Ok(vec![other]),
         }
     }
+}
+
+fn map_outbound_http_error(err: OutboundHttpError) -> StoreError {
+    match err {
+        OutboundHttpError::EgressDenied(_) | OutboundHttpError::RedirectDenied { .. } => {
+            StoreError::Invalid {
+                field: "endpoint",
+                reason: "surreal outbound request denied by egress policy",
+            }
+        }
+        OutboundHttpError::InvalidConfig(_) => StoreError::Invalid {
+            field: "endpoint",
+            reason: "invalid surreal outbound HTTP configuration",
+        },
+        OutboundHttpError::Connect(_)
+        | OutboundHttpError::Timeout(_)
+        | OutboundHttpError::BodyTooLarge { .. }
+        | OutboundHttpError::Protocol(_)
+        | OutboundHttpError::Io(_) => StoreError::Backend,
+    }
+}
+
+fn validate_surreal_config(config: &SurrealConfig) -> Result<(String, Option<String>), StoreError> {
+    let raw = config.endpoint.as_deref().ok_or(StoreError::Invalid {
+        field: "endpoint",
+        reason: "surreal endpoint must not be empty",
+    })?;
+    let (scheme, rest) = if let Some(r) = raw.strip_prefix("https://") {
+        ("https", r)
+    } else if let Some(r) = raw.strip_prefix("http://") {
+        ("http", r)
+    } else {
+        return Err(StoreError::Invalid {
+            field: "endpoint",
+            reason: "surreal HTTP transport expects an https:// or allow-listed http:// endpoint",
+        });
+    };
+    if rest.is_empty()
+        || rest.contains('@')
+        || rest.contains('?')
+        || rest.contains('#')
+        || rest.contains('\\')
+        || rest.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(StoreError::Invalid {
+            field: "endpoint",
+            reason: "invalid surreal endpoint host",
+        });
+    }
+    validate_header_value(&config.namespace, "namespace")?;
+    validate_header_value(&config.database, "database")?;
+
+    let (host_port, base_path) = match rest.split_once('/') {
+        Some((h, p)) => {
+            let trimmed_path = p.trim_matches('/');
+            if trimmed_path.is_empty() {
+                (h, String::new())
+            } else {
+                (h, format!("/{trimmed_path}"))
+            }
+        }
+        None => (rest, String::new()),
+    };
+    if host_port.is_empty() {
+        return Err(StoreError::Invalid {
+            field: "endpoint",
+            reason: "missing surreal endpoint host",
+        });
+    }
+
+    let (normalized_host, authority) = parse_host_port(host_port, scheme)?;
+
+    let auth_header = match (&config.username, &config.password) {
+        (Some(u), Some(p)) => {
+            if scheme == "http" && !config.allows_insecure_http_for(&normalized_host) {
+                return Err(StoreError::Invalid {
+                    field: "endpoint",
+                    reason: "refusing to send Basic Auth credentials over cleartext http:// unless host is explicitly allow-listed for local development",
+                });
+            }
+            Some(format!(
+                "Basic {}",
+                encode_base64(format!("{u}:{p}").as_bytes())
+            ))
+        }
+        (None, None) => None,
+        _ => {
+            return Err(StoreError::Invalid {
+                field: "username",
+                reason: "both username and password must be provided together",
+            });
+        }
+    };
+
+    let sql_path = if base_path.is_empty() || base_path == "/" {
+        "/sql".to_owned()
+    } else if base_path.ends_with("/sql") {
+        base_path
+    } else {
+        format!("{base_path}/sql")
+    };
+    let sql_url = format!("{scheme}://{authority}{sql_path}");
+    Ok((sql_url, auth_header))
+}
+
+fn parse_host_port(host_port: &str, scheme: &str) -> Result<(String, String), StoreError> {
+    if let Some(after_open) = host_port.strip_prefix('[') {
+        let Some((v6, rem)) = after_open.split_once(']') else {
+            return Err(StoreError::Invalid {
+                field: "endpoint",
+                reason: "malformed IPv6 host in surreal endpoint",
+            });
+        };
+        if v6.is_empty() || v6.contains('%') {
+            return Err(StoreError::Invalid {
+                field: "endpoint",
+                reason: "invalid IPv6 literal in surreal endpoint",
+            });
+        }
+        let authority = if let Some(port_str) = rem.strip_prefix(':') {
+            validate_port(port_str)?;
+            host_port.to_owned()
+        } else if rem.is_empty() {
+            if scheme == "http" {
+                format!("[{v6}]:8000")
+            } else {
+                format!("[{v6}]")
+            }
+        } else {
+            return Err(StoreError::Invalid {
+                field: "endpoint",
+                reason: "malformed IPv6 authority in surreal endpoint",
+            });
+        };
+        Ok((normalize_host(v6), authority))
+    } else if let Some((h, port_str)) = host_port.rsplit_once(':') {
+        if h.is_empty() || h.contains(':') {
+            return Err(StoreError::Invalid {
+                field: "endpoint",
+                reason: "invalid surreal endpoint host",
+            });
+        }
+        validate_port(port_str)?;
+        Ok((normalize_host(h), host_port.to_owned()))
+    } else {
+        let authority = if scheme == "http" {
+            format!("{host_port}:8000")
+        } else {
+            host_port.to_owned()
+        };
+        Ok((normalize_host(host_port), authority))
+    }
+}
+
+fn validate_port(port_str: &str) -> Result<(), StoreError> {
+    match port_str.parse::<u16>() {
+        Ok(port) if port > 0 => Ok(()),
+        _ => Err(StoreError::Invalid {
+            field: "endpoint",
+            reason: "invalid surreal endpoint port",
+        }),
+    }
+}
+
+fn normalize_host(raw: &str) -> String {
+    raw.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
 }
 
 fn validate_header_value(value: &str, field: &'static str) -> Result<(), StoreError> {
