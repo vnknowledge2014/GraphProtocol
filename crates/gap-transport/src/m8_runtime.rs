@@ -38,6 +38,9 @@ use gap_exec::mutate::{
     MutationTarget,
 };
 use gap_exec::pipeline::{PipelineExecContext, PipelineRuntimeDeps};
+use gap_exec::response::{
+    gql051_partial, has_populated_data, pipeline_result_partial, refresh_response_partial,
+};
 use gap_exec::{ConnectorRegistry, ExecLayer, ExecRequest, ExecResponse};
 use gap_ngc_sdk::connector::{CallScope, NgcResult};
 use gap_ngc_sdk::error::json_map_to_prost_struct;
@@ -959,6 +962,19 @@ pub fn evaluate_authz(
                             )],
                         });
                     }
+                    if has_active_builtin_operation(
+                        &req.snapshot.schema,
+                        &req.validated,
+                        &coerced_vars,
+                    ) {
+                        return Err(PipelineError::GraphqlRequest {
+                            status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                            errors: vec![GapError::new(
+                                ErrorCode::UnsupportedFeature,
+                                "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported",
+                            )],
+                        });
+                    }
                     let (surface, _) =
                         build_touched_surface_for_op(req, &branch_val, &coerced_vars);
                     let t2 = surface
@@ -1198,30 +1214,39 @@ pub fn evaluate_authz(
                 } else {
                     OperationDispatchKind::StandardQuery
                 };
-                if surface_kind == OperationDispatchKind::DirectMutation
-                    && has_active_pipeline_selection(
+                if surface_kind == OperationDispatchKind::DirectMutation {
+                    let active_pipe = has_active_pipeline_selection(
                         &req.snapshot.schema,
                         &req.validated,
                         &coerced_vars,
-                    )
-                {
-                    let _ = evaluate_standard_surface_authz_with_commit(
-                        state,
-                        &policy,
-                        req,
-                        &branch_val,
-                        surface_kind,
-                        context_id,
-                        &coerced_vars,
-                        false,
-                    )?;
-                    return Err(PipelineError::GraphqlRequest {
-                        status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-                        errors: vec![GapError::new(
-                            ErrorCode::UnsupportedFeature,
-                            "mixing direct branch mutations with `gap.runPipeline` in a single Mutation operation is unsupported",
-                        )],
-                    });
+                    );
+                    let active_builtin = !active_pipe
+                        && has_active_builtin_operation(
+                            &req.snapshot.schema,
+                            &req.validated,
+                            &coerced_vars,
+                        );
+                    if active_pipe || active_builtin {
+                        let _ = evaluate_standard_surface_authz_with_commit(
+                            state,
+                            &policy,
+                            req,
+                            &branch_val,
+                            surface_kind,
+                            context_id,
+                            &coerced_vars,
+                            false,
+                        )?;
+                        let msg = if active_pipe {
+                            "mixing direct branch mutations with `gap.runPipeline` in a single Mutation operation is unsupported"
+                        } else {
+                            "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported"
+                        };
+                        return Err(PipelineError::GraphqlRequest {
+                            status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                            errors: vec![GapError::new(ErrorCode::UnsupportedFeature, msg)],
+                        });
+                    }
                 }
                 let outcome = evaluate_standard_surface_authz(
                     state,
@@ -6209,7 +6234,7 @@ fn execute_plan_node_with_branches<'a>(
                 } else {
                     Some(Value::Object(combined_data))
                 };
-                let partial = data.is_some() && !combined_errors.is_empty();
+                let partial = gql051_partial(data.as_ref(), &combined_errors, false);
                 (
                     ExecResponse {
                         data,
@@ -7166,10 +7191,11 @@ async fn execute_join_root_inner(
 
     let mut errors = lhs_resp.errors;
     errors.extend(join_errors);
-    let partial = !errors.is_empty();
+    let data_val = Value::Object(data_map);
+    let partial = gql051_partial(Some(&data_val), &errors, false);
     (
         ExecResponse {
-            data: Some(Value::Object(data_map)),
+            data: Some(data_val),
             errors,
             extensions: GapExtensions {
                 generation: req.snapshot.generation,
@@ -7392,9 +7418,67 @@ where
     let mut applied_with_approval = false;
     let approval_proof = req.approval.as_ref().and_then(parse_approval_proof_json);
 
-    let coerced_vars = coerced_vars_map(&*req.validated.coerced_variables);
+    let coerced_vars = effective_vars_for_exec_req(req);
     let mutation_fields =
         collect_direct_mutation_fields(&req.snapshot, &req.validated, &coerced_vars);
+    // Validate every active direct-mutation root selection BEFORE executing any side effect
+    // (`ADR-035 §3`).
+    let mut pre_errors = Vec::new();
+    for field in &mutation_fields {
+        let fname = field.name.as_str();
+        if fname.starts_with("__") {
+            continue;
+        }
+        if fname == "gap" {
+            pre_errors.push(GraphqlError::new(
+                ErrorCode::UnsupportedFeature,
+                "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported",
+            ));
+            continue;
+        }
+        let coord = FieldCoordinate::new("Mutation", fname);
+        let Some(branch_uid) = req.snapshot.ownership.owner(&coord) else {
+            pre_errors.push(GraphqlError::new(
+                ErrorCode::UnknownField,
+                format!("mutation field `{fname}` has no owning branch"),
+            ));
+            continue;
+        };
+        if !req.snapshot.branches.contains_key(&branch_uid) {
+            pre_errors.push(GraphqlError::new(
+                ErrorCode::BranchError,
+                "owning branch missing from snapshot",
+            ));
+            continue;
+        }
+        if let Err(err) = check_branch_uid_usable(&req.snapshot, branch_uid) {
+            pre_errors.push(GraphqlError::from(err));
+        }
+    }
+    if !pre_errors.is_empty() {
+        return (
+            ExecResponse {
+                data: None,
+                errors: pre_errors,
+                extensions: GapExtensions {
+                    generation,
+                    cost: CostSummary {
+                        planned: planned_cost,
+                        actual: 0,
+                    },
+                    partial: false,
+                    receipt: None,
+                    provenance: Vec::new(),
+                },
+            },
+            RuntimeExecAttribution {
+                branches: Vec::new(),
+                taint: TaintSummary::default(),
+                has_mutation_op: false,
+            },
+        );
+    }
+
     let total_mutation_fields = mutation_fields
         .iter()
         .filter(|f| !f.name.as_str().starts_with("__"))
@@ -7648,13 +7732,14 @@ where
         }
     }
 
-    let partial = !errors.is_empty() && data_map.values().any(|v| !v.is_null());
+    let data = if data_map.is_empty() && !errors.is_empty() {
+        None
+    } else {
+        Some(Value::Object(data_map))
+    };
+    let partial = gql051_partial(data.as_ref(), &errors, false);
     let mut resp = ExecResponse {
-        data: if data_map.is_empty() && !errors.is_empty() {
-            None
-        } else {
-            Some(Value::Object(data_map))
-        },
+        data,
         errors,
         extensions: GapExtensions {
             generation,
@@ -7711,15 +7796,7 @@ where
     };
 
     merge_root(&mut resp);
-    if !resp.errors.is_empty()
-        && resp
-            .data
-            .as_ref()
-            .and_then(Value::as_object)
-            .is_some_and(|m| m.values().any(|v| !v.is_null()))
-    {
-        resp.extensions.partial = true;
-    }
+    refresh_response_partial(&mut resp, false);
 
     if req.request_receipt
         && state.receipt_config.receipts_enabled
@@ -7789,9 +7866,7 @@ where
             Err(err) => {
                 resp.extensions.receipt = None;
                 resp.errors.push(GraphqlError::from(err));
-                if resp.data.is_some() {
-                    resp.extensions.partial = true;
-                }
+                refresh_response_partial(&mut resp, false);
             }
         }
     }
@@ -8096,31 +8171,41 @@ pub fn normalize_pipeline_step_errors(
     }
 }
 
+fn effective_vars_for_exec_req(req: &ExecStageRequest) -> Map<String, Value> {
+    let mut merged = coerced_vars_map(&*req.validated.coerced_variables);
+    for (k, v) in &req.variables {
+        merged.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    merged
+}
+
 /// Executes a `PlanNode::DataflowPipeline` through `ExecLayer::execute_pipeline` with full caller
 /// `Principal`, `SessionRiskTracker`, `PolicyStore`, `AuditLog`, `ApprovalGate`, and receipt wiring
-/// (`FLOW-007`..`FLOW-012`, `REC-009`).
+/// (`FLOW-007`..`FLOW-012`, `REC-009`, `ADR-035 §3`).
+#[allow(clippy::too_many_lines)]
 pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) -> ExecResponse {
     let generation = req.snapshot.generation;
     let planned_cost = req.cached_plan.request_cost.planned_cost;
+    let reject_before_exec = |errors: Vec<GraphqlError>| ExecResponse {
+        data: None,
+        errors,
+        extensions: GapExtensions {
+            generation,
+            cost: CostSummary {
+                planned: planned_cost,
+                actual: 0,
+            },
+            partial: false,
+            receipt: None,
+            provenance: Vec::new(),
+        },
+    };
 
     let PlanNode::DataflowPipeline(ref pipe) = req.cached_plan.plan.root else {
-        return ExecResponse {
-            data: None,
-            errors: vec![GraphqlError::new(
-                ErrorCode::Internal,
-                "expected DataflowPipeline plan node",
-            )],
-            extensions: GapExtensions {
-                generation,
-                cost: CostSummary {
-                    planned: planned_cost,
-                    actual: 0,
-                },
-                partial: false,
-                receipt: None,
-                provenance: Vec::new(),
-            },
-        };
+        return reject_before_exec(vec![GraphqlError::new(
+            ErrorCode::Internal,
+            "expected DataflowPipeline plan node",
+        )]);
     };
 
     let root_type = if pipe.is_mutation {
@@ -8149,6 +8234,8 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         "pipeline"
     };
 
+    let effective_vars = effective_vars_for_exec_req(req);
+
     let active_root_fields = if let Some(op) = req.validated.operation() {
         let op_sels: Vec<&Selection> = op.selection_set.selections.iter().collect();
         match collect_active_graphql_fields(
@@ -8156,24 +8243,11 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
             &req.validated.document,
             root_type,
             &op_sels,
-            &req.variables,
+            &effective_vars,
         ) {
             Ok(fields) => fields,
             Err(err) => {
-                return ExecResponse {
-                    data: None,
-                    errors: vec![GraphqlError::from(err)],
-                    extensions: GapExtensions {
-                        generation,
-                        cost: CostSummary {
-                            planned: planned_cost,
-                            actual: 0,
-                        },
-                        partial: false,
-                        receipt: None,
-                        provenance: Vec::new(),
-                    },
-                };
+                return reject_before_exec(vec![GraphqlError::from(err)]);
             }
         }
     } else {
@@ -8189,7 +8263,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                 &req.validated.document,
                 gap_type,
                 &rf.child_selections,
-                &req.variables,
+                &effective_vars,
             ) {
                 Ok(subs) => {
                     if subs.iter().any(|sf| sf.name == pipe_field_name) {
@@ -8198,29 +8272,71 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                     gap_subfields_by_key.push((rf.response_key.clone(), subs));
                 }
                 Err(err) => {
-                    return ExecResponse {
-                        data: None,
-                        errors: vec![GraphqlError::from(err)],
-                        extensions: GapExtensions {
-                            generation,
-                            cost: CostSummary {
-                                planned: planned_cost,
-                                actual: 0,
-                            },
-                            partial: false,
-                            receipt: None,
-                            provenance: Vec::new(),
-                        },
-                    };
+                    return reject_before_exec(vec![GraphqlError::from(err)]);
                 }
             }
         }
     }
 
+    // Complete ALL request-shape validation BEFORE any mutation or pipeline step executes
+    // (`ADR-035 §3`).
+    let has_other_gap_subfields = gap_subfields_by_key.iter().any(|(_, subs)| {
+        subs.iter()
+            .any(|sf| sf.name != "__typename" && sf.name != pipe_field_name)
+    });
+    let has_search_or_metagraph = active_root_fields
+        .iter()
+        .any(|rf| matches!(rf.name.as_str(), "__search" | "__metaGraph"));
+    let branch_val =
+        strip_builtin_and_skipped_root_selections(&req.validated, &effective_vars, true);
+
+    if pipe.is_mutation
+        && branch_val.is_some()
+        && (pipeline_active || has_other_gap_subfields || has_search_or_metagraph)
+    {
+        let msg = if pipeline_active {
+            "mixing direct branch mutations with `gap.runPipeline` in a single Mutation operation is unsupported"
+        } else {
+            "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported"
+        };
+        return reject_before_exec(vec![GraphqlError::new(ErrorCode::UnsupportedFeature, msg)]);
+    }
+
+    if pipe.is_mutation
+        && (has_other_gap_subfields || has_search_or_metagraph)
+        && state.builtin_dispatcher.is_none()
+    {
+        return reject_before_exec(vec![GraphqlError::new(
+            ErrorCode::UnsupportedFeature,
+            "built-in GAP dispatcher is not configured",
+        )]);
+    }
+
+    let header_or_ext_idem = req.idempotency_key.clone().or_else(|| {
+        req.approval.as_ref().and_then(|a| {
+            a.get("idempotencyKey")
+                .or_else(|| a.get("idempotency_key"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned)
+        })
+    });
+    if pipeline_active
+        && let (Some(req_key), Some(input_key)) = (
+            header_or_ext_idem.as_deref(),
+            pipe.idempotency_key.as_deref(),
+        )
+        && req_key != input_key
+    {
+        return reject_before_exec(vec![GraphqlError::new(
+            ErrorCode::IdempotencyConflict,
+            "request Idempotency-Key conflicts with MutatingPipelineInput.idempotencyKey",
+        )]);
+    }
+
     if !pipeline_active {
         if pipe.is_mutation
-            && let Some(branch_val) =
-                strip_builtin_and_skipped_root_selections(&req.validated, &req.variables, true)
+            && let Some(branch_val) = branch_val
         {
             let mut branch_req = req.clone();
             branch_req.validated = branch_val;
@@ -8268,6 +8384,55 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                 .await;
             return mut_resp;
         }
+        if pipe.is_mutation
+            && (has_other_gap_subfields || has_search_or_metagraph)
+            && let Some(ref hook) = state.builtin_dispatcher
+            && let Some(non_pipe_val) = strip_pipeline_subfield_for_builtin(
+                &req.validated,
+                pipe_field_name,
+                &effective_vars,
+            )
+        {
+            let approval_proofs = req
+                .approval
+                .as_ref()
+                .map(extract_approval_proofs)
+                .unwrap_or_default();
+            if let Some(mut builtin_resp) = hook
+                .execute_builtin(crate::app::BuiltinExecRequest {
+                    request_id: &req.request_id,
+                    principal: &req.principal,
+                    snapshot: &req.snapshot,
+                    validated: &non_pipe_val,
+                    raw_variables: &effective_vars,
+                    persisted_store: state.persisted_store.as_ref(),
+                    request_receipt: req.request_receipt && state.receipt_config.receipts_enabled,
+                    sync_read_receipts: state.receipt_config.sync_read_receipts,
+                    deadline: req.deadline,
+                    cancel: req.cancel.clone(),
+                    limits: state.config.exec,
+                    approval_proofs,
+                    idempotency_key: req.idempotency_key.as_deref(),
+                    context_id: req.context_id.as_deref(),
+                })
+                .await
+            {
+                if builtin_resp.extensions.cost.actual > 0 {
+                    attach_standard_receipt_with_extra(
+                        state,
+                        req,
+                        &mut builtin_resp,
+                        true,
+                        &[],
+                        None,
+                        &[],
+                        TaintSummary::default(),
+                        &[],
+                    );
+                }
+                return builtin_resp;
+            }
+        }
         let mut root = Map::new();
         let mut gap_iter = gap_subfields_by_key.into_iter();
         for rf in &active_root_fields {
@@ -8288,28 +8453,6 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         return ExecResponse {
             data: Some(Value::Object(root)),
             errors: Vec::new(),
-            extensions: GapExtensions {
-                generation,
-                cost: CostSummary {
-                    planned: planned_cost,
-                    actual: 0,
-                },
-                partial: false,
-                receipt: None,
-                provenance: Vec::new(),
-            },
-        };
-    }
-
-    if pipe.is_mutation
-        && strip_builtin_and_skipped_root_selections(&req.validated, &req.variables, true).is_some()
-    {
-        return ExecResponse {
-            data: None,
-            errors: vec![GraphqlError::new(
-                ErrorCode::UnsupportedFeature,
-                "mixing direct branch mutations with `gap.runPipeline` in a single Mutation operation is unsupported",
-            )],
             extensions: GapExtensions {
                 generation,
                 cost: CostSummary {
@@ -8344,38 +8487,6 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         .with_pipeline_deps(deps);
 
     let mut pipe_plan = (**pipe).clone();
-    let header_or_ext_idem = req.idempotency_key.clone().or_else(|| {
-        req.approval.as_ref().and_then(|a| {
-            a.get("idempotencyKey")
-                .or_else(|| a.get("idempotency_key"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_owned)
-        })
-    });
-    if let (Some(req_key), Some(input_key)) = (
-        header_or_ext_idem.as_deref(),
-        pipe_plan.idempotency_key.as_deref(),
-    ) && req_key != input_key
-    {
-        return ExecResponse {
-            data: None,
-            errors: vec![GraphqlError::new(
-                ErrorCode::IdempotencyConflict,
-                "request Idempotency-Key conflicts with MutatingPipelineInput.idempotencyKey",
-            )],
-            extensions: GapExtensions {
-                generation,
-                cost: CostSummary {
-                    planned: planned_cost,
-                    actual: 0,
-                },
-                partial: false,
-                receipt: None,
-                provenance: Vec::new(),
-            },
-        };
-    }
     if pipe_plan.idempotency_key.is_none() {
         pipe_plan.idempotency_key = header_or_ext_idem.or_else(|| Some(req.request_id.clone()));
     }
@@ -8392,7 +8503,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         req.principal.clone(),
         req.deadline,
     );
-    pctx.variables = req.variables.clone();
+    pctx.variables = effective_vars.clone();
     pctx.cancel = req.cancel.clone();
     pctx.limits = state.config.exec;
     pctx.max_pipeline_fanout = usize::try_from(state.config.limits.max_pipeline_fanout)
@@ -8478,20 +8589,14 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         obj.remove("stepProvenance");
     }
 
-    let has_other_gap_subfields = gap_subfields_by_key.iter().any(|(_, subs)| {
-        subs.iter()
-            .any(|sf| sf.name != "__typename" && sf.name != pipe_field_name)
-    });
-    let has_search_or_metagraph = active_root_fields
-        .iter()
-        .any(|rf| matches!(rf.name.as_str(), "__search" | "__metaGraph"));
     let mut extra_gap_entries_by_root: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut extra_builtin_root_entries: Map<String, Value> = Map::new();
     let mut builtin_untrusted = false;
+    let mut builtin_partial = false;
     if (has_other_gap_subfields || has_search_or_metagraph)
         && let Some(ref hook) = state.builtin_dispatcher
         && let Some(non_pipe_val) =
-            strip_pipeline_subfield_for_builtin(&req.validated, pipe_field_name, &req.variables)
+            strip_pipeline_subfield_for_builtin(&req.validated, pipe_field_name, &effective_vars)
     {
         let approval_proofs = req
             .approval
@@ -8504,7 +8609,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                 principal: &req.principal,
                 snapshot: &req.snapshot,
                 validated: &non_pipe_val,
-                raw_variables: &req.variables,
+                raw_variables: &effective_vars,
                 persisted_store: state.persisted_store.as_ref(),
                 request_receipt: false,
                 sync_read_receipts: state.receipt_config.sync_read_receipts,
@@ -8517,6 +8622,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
             })
             .await
         {
+            builtin_partial |= builtin_resp.extensions.partial;
             errors.extend(builtin_resp.errors);
             if builtin_resp
                 .extensions
@@ -8585,28 +8691,11 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
     let mut branch_sensitive = false;
     let mut branch_untrusted = false;
     let mut branch_peer_receipts: Vec<GapPeerReceipt> = Vec::new();
-    if let Some(branch_val) =
-        strip_builtin_and_skipped_root_selections(&req.validated, &req.variables, true)
+    // Mixed direct + pipeline mutations were already rejected before any execution (`ADR-035 §3`);
+    // only read queries execute sibling branch root selections alongside `gap.pipeline`.
+    if !pipe.is_mutation
+        && let Some(branch_val) = branch_val
     {
-        if pipe.is_mutation {
-            return ExecResponse {
-                data: None,
-                errors: vec![GraphqlError::new(
-                    ErrorCode::UnsupportedFeature,
-                    "mixing direct branch mutations with `gap.runPipeline` in a single Mutation operation is unsupported",
-                )],
-                extensions: GapExtensions {
-                    generation,
-                    cost: CostSummary {
-                        planned: planned_cost,
-                        actual: 0,
-                    },
-                    partial: false,
-                    receipt: None,
-                    provenance: Vec::new(),
-                },
-            };
-        }
         let plan_cfg = gap_plan::planner::PlanConfig {
             limits: state.config.limits.clone(),
             cost_model: gap_ql::CostModelConfig::default(),
@@ -8663,7 +8752,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                     &req.snapshot,
                     &branch_req.cached_plan.plan.root,
                     &branch_bindings,
-                    &req.variables,
+                    &effective_vars,
                     &req.authz_outcome,
                     branch_resp.data.as_ref(),
                 );
@@ -8697,17 +8786,25 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
 
     let has_intro_roots = !intro_map.is_empty();
     let mut root = Map::new();
+    let mut non_pipeline_populated = builtin_partial;
     let mut gap_iter = gap_subfields_by_key.into_iter();
     for rf in &active_root_fields {
         if rf.name == "__typename" {
+            non_pipeline_populated = true;
             root.insert(rf.response_key.clone(), Value::String(root_type.to_owned()));
         } else if matches!(rf.name.as_str(), "__schema" | "__type") {
             let val = intro_map.remove(&rf.response_key).unwrap_or(Value::Null);
+            if has_populated_data(Some(&val)) {
+                non_pipeline_populated = true;
+            }
             root.insert(rf.response_key.clone(), val);
         } else if matches!(rf.name.as_str(), "__search" | "__metaGraph") {
             let val = extra_builtin_root_entries
                 .remove(&rf.response_key)
                 .unwrap_or(Value::Null);
+            if has_populated_data(Some(&val)) {
+                non_pipeline_populated = true;
+            }
             root.insert(rf.response_key.clone(), val);
         } else if rf.name == "gap"
             && let Some((gap_key, subs)) = gap_iter.next()
@@ -8718,6 +8815,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
             let mut gap_wrapper = Map::new();
             for sf in subs {
                 if sf.name == "__typename" {
+                    non_pipeline_populated = true;
                     gap_wrapper.insert(sf.response_key, Value::String(gap_type.to_owned()));
                 } else if sf.name == pipe_field_name {
                     match project_graphql_json_value(
@@ -8726,7 +8824,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                         "PipelineResult",
                         &sf.child_selections,
                         &inner_pipe_val,
-                        &req.variables,
+                        &effective_vars,
                     ) {
                         Ok(projected) => {
                             gap_wrapper.insert(sf.response_key, projected);
@@ -8737,17 +8835,23 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
                         }
                     }
                 } else if let Some(v) = gap_extra.remove(&sf.response_key) {
+                    if has_populated_data(Some(&v)) {
+                        non_pipeline_populated = true;
+                    }
                     gap_wrapper.insert(sf.response_key, v);
                 }
             }
             root.insert(gap_key, Value::Object(gap_wrapper));
         } else if let Some(v) = branch_root_map.remove(&rf.response_key) {
+            if has_populated_data(Some(&v)) {
+                non_pipeline_populated = true;
+            }
             root.insert(rf.response_key.clone(), v);
         }
     }
 
     let mut partial =
-        pipe_res.partial || (!errors.is_empty() && root.values().any(|v| !v.is_null()));
+        pipeline_result_partial(&pipe_res, non_pipeline_populated, !errors.is_empty());
 
     let has_mixed_root = !branch_bindings.is_empty()
         || has_other_gap_subfields
@@ -8890,7 +8994,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         receipt = None;
         errors.push(GraphqlError::from(err));
     }
-    partial = pipe_res.partial || (!errors.is_empty() && root.values().any(|v| !v.is_null()));
+    partial = pipeline_result_partial(&pipe_res, non_pipeline_populated, !errors.is_empty());
 
     ExecResponse {
         data: Some(Value::Object(root)),
@@ -9222,10 +9326,10 @@ pub fn apply_authz_report_to_response(report: Option<&PlanAuthzReport>, resp: &m
         if let Some(ref err) = fail_fd.client_error {
             resp.errors.push(GraphqlError::from(err.clone()));
         }
+        refresh_response_partial(resp, false);
         return;
     }
 
-    let mut nulled_any = false;
     if let Some(ref mut data) = resp.data {
         for fd in &report.field_decisions {
             if fd.outcome == FieldDecisionOutcome::RedactedPii {
@@ -9234,9 +9338,7 @@ pub fn apply_authz_report_to_response(report: Option<&PlanAuthzReport>, resp: &m
         }
         for fd in &report.field_decisions {
             if fd.outcome == FieldDecisionOutcome::NullWithError {
-                if set_path_value(data, &fd.path, Value::Null) {
-                    nulled_any = true;
-                }
+                let _ = set_path_value(data, &fd.path, Value::Null);
                 if let Some(ref err) = fd.client_error {
                     resp.errors.push(GraphqlError::from(err.clone()));
                 }
@@ -9251,9 +9353,7 @@ pub fn apply_authz_report_to_response(report: Option<&PlanAuthzReport>, resp: &m
             }
         }
     }
-    if nulled_any && !resp.errors.is_empty() {
-        resp.extensions.partial = true;
-    }
+    refresh_response_partial(resp, false);
 }
 
 /// Applies field-level `AuthzOutcome` nulling/PII masking (`SEC-021`, `SEC-023`, `SEC-111`, `RUN-061`)
@@ -9304,10 +9404,10 @@ fn apply_authz_outcome_to_response_with_raw(
         if let Some(ref err) = fail_fd.client_error {
             resp.errors.push(GraphqlError::from(err.clone()));
         }
+        refresh_response_partial(resp, false);
         return;
     }
 
-    let mut nulled_any = false;
     if let Some(ref mut data) = resp.data {
         // Apply RedactedPii before NullWithError so a less-strict PII mask can never overwrite
         // a NullWithError decision on a polymorphic selection lacking `__typename`.
@@ -9341,9 +9441,6 @@ fn apply_authz_outcome_to_response_with_raw(
             if fd.outcome == FieldDecisionOutcome::NullWithError {
                 let seg_outcome =
                     set_surface_path_segments(data, raw_data, &meta.segments, schema, &Value::Null);
-                if seg_outcome == SegmentNullOutcome::Changed {
-                    nulled_any = true;
-                }
                 if seg_outcome != SegmentNullOutcome::MismatchedTypename
                     && let Some(ref err) = fd.client_error
                     && emitted_null_err_keys.insert((
@@ -9376,9 +9473,7 @@ fn apply_authz_outcome_to_response_with_raw(
             }
         }
     }
-    if nulled_any && !resp.errors.is_empty() {
-        resp.extensions.partial = true;
-    }
+    refresh_response_partial(resp, false);
 }
 
 fn set_surface_path_segments(
@@ -9596,9 +9691,7 @@ pub(crate) fn attach_standard_receipt_with_extra(
         Err(err) => {
             resp.extensions.receipt = None;
             resp.errors.push(GraphqlError::from(err));
-            if resp.data.is_some() {
-                resp.extensions.partial = true;
-            }
+            refresh_response_partial(resp, resp.extensions.partial);
         }
     }
 }
@@ -12880,5 +12973,359 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    // spec: GQL-051, FLOW-008, FLOW-009, FLOW-012, REC-009
+    #[tokio::test]
+    async fn wp_m8_18_execute_pipeline_stage_validates_mixed_mutations_before_execution() {
+        use gap_core::ids::{BranchId, BranchUid};
+        use gap_core::snapshot::{BranchStatus, Endpoint, Protocol, TrustTier};
+        use gap_exec::InProcess;
+        use gap_ngc_sdk::core::ServerConfig as SdkServerConfig;
+        use gap_ngc_sdk::mock::MockConnector;
+        use gap_plan::cache::{CachedPlan, PlanCache, PlanCacheConfig, PlanCacheStatus};
+        use gap_proto::ngc::v1::{
+            Capabilities as ProtoCapabilities, ConnectorDescription, Limits as ProtoLimits,
+            MutateResponse, MutationOutcome, OpKind as ProtoOpKind,
+            OperationDescriptor as ProtoOpDesc, SideEffectHint,
+        };
+        use gap_sec::authz::{FieldDecision, FieldDecisionOutcome, PlanAuthzReport};
+        use gap_snapshot::compose::{BranchInput, compose};
+        use gap_snapshot::{SnapshotBuilder, SnapshotHandle};
+
+        let sdl = r#"
+            type OrderRes { id: ID! ok: Boolean! }
+            type Query { ping: String! }
+            type Mutation { createOrder(sku: String!): OrderRes! }
+        "#;
+        let branch_uid =
+            BranchUid::parse("018bcfe5-6c01-7010-8101-010101010199").expect("branch uid");
+        let tenant = TenantId::new("acme").expect("tenant");
+
+        let mk_op = |name: &str, kind: ProtoOpKind, se: SideEffectHint| ProtoOpDesc {
+            name: name.to_owned(),
+            kind: kind as i32,
+            description: name.to_owned(),
+            input_schema: None,
+            output_schema: None,
+            side_effect_hint: se as i32,
+            idempotent_hint: true,
+            supports_dry_run: true,
+            compensation_operation: String::new(),
+            examples: Vec::new(),
+            cost_weight: 1,
+            pagination: 0,
+            key_fields: Vec::new(),
+            annotations: std::collections::HashMap::new(),
+        };
+        let branch_in = BranchInput {
+            id: BranchId::new("shop").expect("id"),
+            uid: branch_uid,
+            protocol: Protocol::Grpc,
+            trust: TrustTier::T0,
+            endpoint: Endpoint {
+                uri: "https://shop.internal:8443".to_owned(),
+                transport: "grpc".to_owned(),
+            },
+            description: ConnectorDescription {
+                connector_id: "shop".to_owned(),
+                connector_version: "1.0.0".to_owned(),
+                ngc_version: "gap/0.1".to_owned(),
+                protocol: gap_proto::ngc::v1::Protocol::Grpc as i32,
+                spec_hash: "22".repeat(32),
+                capabilities: Some(ProtoCapabilities {
+                    idempotency: true,
+                    dry_run: true,
+                    ..ProtoCapabilities::default()
+                }),
+                limits: Some(ProtoLimits {
+                    max_batch_size: 64,
+                    max_in_flight: 64,
+                    max_page_size: 200,
+                    default_timeout_ms: 120_000,
+                    max_response_bytes: 4_194_304,
+                }),
+                schema_sdl: sdl.to_owned(),
+                operations: vec![
+                    mk_op("ping", ProtoOpKind::Query, SideEffectHint::SeNone),
+                    mk_op(
+                        "createOrder",
+                        ProtoOpKind::Mutation,
+                        SideEffectHint::SeReversible,
+                    ),
+                ],
+                meta: None,
+                auth: None,
+            },
+            status: BranchStatus::Active,
+        };
+        let comp = compose(&[branch_in]).expect("compose");
+        let base = Snapshot::empty_for_tenant(0, tenant.clone());
+        let built_at = Timestamp::from_unix_millis(1_700_000_000_000).expect("ts");
+        let snap = SnapshotBuilder::new(&base, comp)
+            .built_at(built_at)
+            .builder("test")
+            .build();
+        let snapshot = Arc::new(snap);
+        let valid_schema = Valid::assume_valid_ref(&*snapshot.schema);
+
+        let mut_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut_calls_c = Arc::clone(&mut_calls);
+        let mock = MockConnector::new().on_mutate(move |_req, _scope| {
+            mut_calls_c.fetch_add(1, Ordering::SeqCst);
+            let mut m = Map::new();
+            m.insert("id".to_owned(), Value::String("ord-1".to_owned()));
+            m.insert("ok".to_owned(), Value::Bool(true));
+            Ok(MutateResponse {
+                outcome: MutationOutcome::OutcomeApplied as i32,
+                was_replayed: false,
+                result: Some(json_map_to_prost_struct(&m)),
+                dry_run_report: None,
+                compensation_token: String::new(),
+                error: None,
+            })
+        });
+        let clock: Arc<dyn gap_core::clock::Clock> =
+            Arc::new(gap_core::clock::ManualClock::new(1_700_000_000_000));
+        let in_proc = Arc::new(InProcess::from_connector(
+            mock,
+            SdkServerConfig::default().with_clock(Arc::clone(&clock)),
+        ));
+        let registry = Arc::new(
+            ConnectorRegistry::builder()
+                .register(branch_uid, in_proc, 16)
+                .build(),
+        );
+        let state = AppState::new(
+            Arc::new(SnapshotHandle::new((*snapshot).clone())),
+            Arc::clone(&registry),
+            Arc::new(PlanCache::new(PlanCacheConfig::default())),
+            crate::config::TransportConfig::default(),
+            Arc::new(crate::metrics::TransportMetrics::new()),
+        );
+
+        let mut principal = Principal::new("operator", PrincipalKind::Service, tenant);
+        principal.scopes = BTreeSet::from(["read:all".to_owned(), "mutate:run".to_owned()]);
+        let persisted_store = gap_ql::InMemoryPersistedStore::new();
+        let vis = gap_ql::AllowAllVisibility::with_admin_schema(false);
+        let plan_cfg = gap_plan::planner::PlanConfig::default();
+
+        // Case 1: Mixed direct mutation with GraphQL default variable `$skipDirect: Boolean! = false`
+        // and active `gap.runPipeline` (calling `execute_pipeline_stage` directly with empty
+        // `req.variables`) MUST reject before executing the pipeline step (0 upstream calls).
+        let mixed_doc = r#"
+            mutation($skipDirect: Boolean! = false) {
+                createOrder(sku: "direct") @skip(if: $skipDirect) { id ok }
+                gap {
+                    runPipeline(input: {
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"pipe\") { id ok } }" }]
+                    }) { state }
+                }
+            }
+        "#;
+        let validated_mixed =
+            gap_ql::validate_document(valid_schema, mixed_doc, None, &Map::new()).expect("valid");
+        let pipe_plan = gap_plan::pipeline::plan_pipeline_operation(
+            &snapshot,
+            &validated_mixed,
+            &plan_cfg,
+            gap_core::config::OperationMode::Open,
+            false,
+            &persisted_store,
+            &vis,
+        )
+        .expect("pipeline plan");
+        let cached_plan = CachedPlan {
+            request_cost: gap_ql::CostEstimate {
+                planned_cost: pipe_plan.cost.planned_cost,
+                effective_budget: pipe_plan.cost.effective_budget,
+                warnings: Vec::new(),
+            },
+            plan: Arc::new(pipe_plan),
+            status: PlanCacheStatus::Miss,
+        };
+        let authz_outcome = AuthzOutcome {
+            report: None,
+            surface_fields: Vec::new(),
+            authz_context: AuthzContext::minimal(principal.tenant.clone()),
+            policy: None,
+            dispatch_kind: OperationDispatchKind::Pipeline,
+        };
+        let exec_req = ExecStageRequest {
+            request_id: "req-wp-m8-18-mixed".to_owned(),
+            snapshot: Arc::clone(&snapshot),
+            cached_plan,
+            variables: Map::new(),
+            include_tokens_estimate: false,
+            sse_mode: false,
+            deadline: Instant::now() + std::time::Duration::from_secs(5),
+            cancel: CancellationToken::new(),
+            principal: principal.clone(),
+            operation_name: None,
+            dispatch_kind: OperationDispatchKind::Pipeline,
+            authz_outcome,
+            authz_context: AuthzContext::minimal(principal.tenant.clone()),
+            validated: validated_mixed,
+            directives: gap_ql::ExecutableDirectives::default(),
+            policy: None,
+            request_receipt: false,
+            dry_run: None,
+            approval: None,
+            context_id: None,
+            idempotency_key: None,
+            auth_session_id: "sess-wp-m8-18".to_owned(),
+        };
+        let resp_mixed = execute_pipeline_stage(&state, &exec_req).await;
+        assert!(resp_mixed.data.is_none(), "mixed resp={resp_mixed:?}");
+        assert!(!resp_mixed.extensions.partial);
+        assert_eq!(resp_mixed.extensions.cost.actual, 0);
+        assert_eq!(
+            resp_mixed.errors[0].extensions.code,
+            ErrorCode::UnsupportedFeature
+        );
+        assert_eq!(
+            mut_calls.load(Ordering::SeqCst),
+            0,
+            "mixed direct+pipeline mutation must make 0 upstream calls"
+        );
+
+        // Case 2: Mixed direct mutation + `@skip(if: $skipPipe) runPipeline` (with `$skipPipe = true`
+        // reusing a cached `DataflowPipeline` plan) + active `submitTask` MUST reject before
+        // executing the direct mutation (0 upstream calls).
+        let mixed_skip_pipe_doc = r#"
+            mutation($skipPipe: Boolean!) {
+                createOrder(sku: "direct-sneaky") { id ok }
+                gap {
+                    runPipeline(input: {
+                        steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"pipe\") { id ok } }" }]
+                    }) @skip(if: $skipPipe) { state }
+                    submitTask(input: {
+                        steps: [{ id: "t0", gapql: "{ ping }" }]
+                    }) { id }
+                }
+            }
+        "#;
+        let vars_false = json!({ "skipPipe": false })
+            .as_object()
+            .expect("obj")
+            .clone();
+        let validated_plan_time =
+            gap_ql::validate_document(valid_schema, mixed_skip_pipe_doc, None, &vars_false)
+                .expect("valid plan-time");
+        let pipe_plan_skip = gap_plan::pipeline::plan_pipeline_operation(
+            &snapshot,
+            &validated_plan_time,
+            &plan_cfg,
+            gap_core::config::OperationMode::Open,
+            false,
+            &persisted_store,
+            &vis,
+        )
+        .expect("pipeline plan");
+        let vars_true = json!({ "skipPipe": true })
+            .as_object()
+            .expect("obj")
+            .clone();
+        let validated_skip =
+            gap_ql::validate_document(valid_schema, mixed_skip_pipe_doc, None, &vars_true)
+                .expect("valid exec-time skip");
+        let mut exec_req_skip = exec_req.clone();
+        exec_req_skip.request_id = "req-wp-m8-18-skip-mixed".to_owned();
+        exec_req_skip.validated = validated_skip;
+        exec_req_skip.variables = vars_true;
+        exec_req_skip.cached_plan = CachedPlan {
+            request_cost: gap_ql::CostEstimate {
+                planned_cost: pipe_plan_skip.cost.planned_cost,
+                effective_budget: pipe_plan_skip.cost.effective_budget,
+                warnings: Vec::new(),
+            },
+            plan: Arc::new(pipe_plan_skip),
+            status: PlanCacheStatus::Hit,
+        };
+        let resp_skip = execute_pipeline_stage(&state, &exec_req_skip).await;
+        assert!(resp_skip.data.is_none(), "skip resp={resp_skip:?}");
+        assert!(!resp_skip.extensions.partial);
+        assert_eq!(resp_skip.extensions.cost.actual, 0);
+        assert_eq!(
+            resp_skip.errors[0].extensions.code,
+            ErrorCode::UnsupportedFeature
+        );
+        assert_eq!(
+            mut_calls.load(Ordering::SeqCst),
+            0,
+            "direct + skipped runPipeline + active submitTask must make 0 upstream calls"
+        );
+
+        // Case 3: Canonical `GQL-051` partial rule in `apply_authz_report_to_response`:
+        // `FailWhole` clears `partial` to `false`, and all-null `data` stays `partial = false`.
+        let fail_whole_report = PlanAuthzReport {
+            allowed_execution: false,
+            policy_version_matches: true,
+            policy_version_u64: 1,
+            field_decisions: vec![FieldDecision {
+                path: "ping".to_owned(),
+                outcome: FieldDecisionOutcome::FailWhole,
+                client_error: Some(GapError::new(
+                    ErrorCode::Forbidden,
+                    GENERIC_FORBIDDEN_MESSAGE,
+                )),
+            }],
+            redaction_map: BTreeMap::new(),
+            document_error: None,
+        };
+        let mut resp_fw = ExecResponse {
+            data: Some(json!({ "ping": "ok" })),
+            errors: Vec::new(),
+            extensions: GapExtensions {
+                generation: 1,
+                cost: CostSummary {
+                    planned: 1,
+                    actual: 1,
+                },
+                partial: true,
+                receipt: None,
+                provenance: Vec::new(),
+            },
+        };
+        apply_authz_report_to_response(Some(&fail_whole_report), &mut resp_fw);
+        assert!(resp_fw.data.is_none());
+        assert!(!resp_fw.extensions.partial);
+        assert_eq!(resp_fw.errors.len(), 1);
+
+        let all_null_report = PlanAuthzReport {
+            allowed_execution: true,
+            policy_version_matches: true,
+            policy_version_u64: 1,
+            field_decisions: vec![FieldDecision {
+                path: "ping".to_owned(),
+                outcome: FieldDecisionOutcome::NullWithError,
+                client_error: Some(GapError::new(
+                    ErrorCode::Forbidden,
+                    GENERIC_FORBIDDEN_MESSAGE,
+                )),
+            }],
+            redaction_map: BTreeMap::new(),
+            document_error: None,
+        };
+        let mut resp_an = ExecResponse {
+            data: Some(json!({ "ping": "ok" })),
+            errors: Vec::new(),
+            extensions: GapExtensions {
+                generation: 1,
+                cost: CostSummary {
+                    planned: 1,
+                    actual: 1,
+                },
+                partial: false,
+                receipt: None,
+                provenance: Vec::new(),
+            },
+        };
+        apply_authz_report_to_response(Some(&all_null_report), &mut resp_an);
+        assert_eq!(resp_an.data, Some(json!({ "ping": null })));
+        assert!(
+            !resp_an.extensions.partial,
+            "all-null data after NullWithError must have partial=false under GQL-051"
+        );
     }
 }

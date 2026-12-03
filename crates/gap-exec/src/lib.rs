@@ -61,6 +61,7 @@ pub mod join;
 pub(crate) mod lockfree;
 pub mod mutate;
 pub mod pipeline;
+pub mod response;
 pub mod saga;
 pub mod shadow;
 pub mod tasks;
@@ -74,4 +75,10 @@ pub use exec::{
     DEFAULT_MAX_PARALLEL_FETCHES, DEFAULT_MAX_RESPONSE_BYTES, ExecLayer, ExecLimits, ExecRequest,
     ExecResponse, GapExtensions, GraphqlError, GraphqlErrorExtensions, NoopResponseRedactor,
     ResponseRedactor, map_ngc_error, sanitize_connector_message,
+};
+pub use response::{
+    AccumulatedPipelineResponse, PendingStepApproval, ResponseAccumulator, StepExecutionAccounting,
+    StepOutcomeKind, StepOutcomeUpdate, gql051_partial, gql051_partial_flag, has_populated_data,
+    pipeline_result_has_populated_progress, pipeline_result_partial, refresh_response_partial,
+    value_has_populated_data,
 };
