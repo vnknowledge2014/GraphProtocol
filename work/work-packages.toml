@@ -1928,6 +1928,7 @@ owns = [
   "Cargo.lock",
   "deny.toml",
   "tools/layers.toml",
+  "tools/test_check_layers.py",
   "docs/evidence/crate-versions.md",
   "crates/gap-transport/**",
   "adapters/gap-ngc-peer/**",
