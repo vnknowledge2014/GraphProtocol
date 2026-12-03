@@ -1761,7 +1761,7 @@ title = "Synchronous updates to docs, book, bilingual EN/VI web portal, and LaTe
 milestone = "M8"
 role = "coder"
 size = "M"
-depends_on = ["WP-M8-11"]
+depends_on = ["WP-M8-11", "WP-M8-23"]
 owns = [
   "docs/guides/**",
   "docs/hosts/**",
@@ -1809,3 +1809,184 @@ acceptance = [
   "python3 tools/wp.py validate",
   "just verify",
 ]
+
+# --- M8 hardening after the Antigravity hand-over (ADR-033..ADR-036, 2026-12-03) ---
+
+[[wp]]
+id = "WP-M8-14"
+title = "M8 hardening decisions: ADR-033..036, spec clarifications for SEC-041/SEC-075, hardening plan"
+milestone = "M8"
+role = "analyzer"
+size = "S"
+depends_on = ["WP-M8-11", "WP-M3-06", "WP-M7-11"]
+owns = ["docs/01-DECISIONS.md", "spec/07-security.md"]
+spec_refs = ["ADR-033", "ADR-034", "ADR-035", "ADR-036", "SEC-041", "SEC-075"]
+deliverables = ["ADR-033..036 accepted; SEC-041 finite pattern set and SEC-075 embedded-IPv4 forms stated normatively"]
+acceptance = ["python3 tools/check_refs.py", "python3 tools/wp.py validate", "python3 tools/spec_trace.py --warn"]
+
+[[wp]]
+id = "WP-M8-15"
+title = "Redactor bounded to SEC-041; receipt verification by fixed point; single redactor"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-14"]
+owns = [
+  "crates/gap-sec/src/vault/**",
+  "crates/gap-sec/src/audit/**",
+  "adapters/gap-mcp/src/outbound/error.rs",
+  "tests/security/secrets/**",
+  "tests/security/receipts/**",
+  "tests/m8_adversarial/receipts.rs",
+]
+spec_refs = ["ADR-034", "SEC-041", "SEC-042", "INV-15", "TM-18", "REC-005"]
+deliverables = ["redactor ~650 LOC with the ADR-034 pattern set; receipt.rs uses redact_text fixed point, no mirrored parser; gap-mcp uses gap-sec Redactor"]
+acceptance = ["cargo nextest run -p gap-sec", "cargo nextest run -p gap-mcp", "python3 tools/spec_trace.py --warn"]
+
+[[wp]]
+id = "WP-M8-16"
+title = "Single egress guard: gap_sec::egress block-lists as data; gap-s1 uses gap-sec"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-14"]
+owns = ["crates/gap-sec/src/egress/**", "crates/gap-s1/**", "Cargo.lock"]
+spec_refs = ["ADR-033", "SEC-075", "SEC-076", "RTE-049", "ARC-001"]
+deliverables = ["one guard with IANA + embedded-IPv4 tables, EgressPolicy::for_branch, PinnedEndpoint::connect_tcp_async; DefaultSidecarEgressGuard deleted"]
+acceptance = ["cargo nextest run -p gap-sec -p gap-s1", "python3 tools/check_layers.py"]
+
+[[wp]]
+id = "WP-M8-17"
+title = "Foreach contract (producers): SlotRows, partition_by_key, bounded query stream in gap-ngc-sdk"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-14"]
+owns = [
+  "crates/gap-ngc-sdk/src/**",
+  "crates/gap-ngc-sdk/tests/**",
+  "adapters/gap-ngc-sql/**",
+  "adapters/gap-ngc-openapi/src/connector.rs",
+  "adapters/gap-ngc-vector/src/connector.rs",
+  "adapters/gap-mcp/src/outbound/connector.rs",
+  "adapters/gap-ngc-graphql/src/connector.rs",
+  "adapters/gap-ngc-grpc/src/connector.rs",
+]
+spec_refs = ["ADR-035", "NGC-020", "NGC-027", "NGC-096", "CMP-050"]
+deliverables = ["one NGC-027 byte cap and Complete builder; no AtomicBool truncation side channels; OpenAPI native batch 404 is an error"]
+acceptance = ["cargo nextest run -p gap-ngc-sdk -p gap-ngc-sql -p gap-ngc-openapi -p gap-ngc-vector -p gap-mcp"]
+
+[[wp]]
+id = "WP-M8-18"
+title = "ResponseAccumulator with the single GQL-051 partial rule; validate before execute"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-14"]
+owns = [
+  "crates/gap-exec/src/pipeline/**",
+  "crates/gap-exec/src/response.rs",
+  "crates/gap-exec/src/lib.rs",
+  "crates/gap-exec/tests/pipeline_execution.rs",
+  "crates/gap-transport/src/m8_runtime.rs",
+  "crates/gap-server/src/runtime_m8.rs",
+  "crates/gap-server/tests/m8_runtime.rs",
+]
+spec_refs = ["ADR-035", "GQL-051", "FLOW-008", "FLOW-009", "FLOW-012", "REC-009"]
+deliverables = ["all outcomes through ResponseAccumulator::apply; Canceled/Failed arms propagate; mixed direct+pipeline mutation rejected before any side effect"]
+acceptance = ["cargo nextest run -p gap-exec -p gap-transport -p gap-server"]
+
+[[wp]]
+id = "WP-M8-19"
+title = "Foreach contract (consumers): ForeachCollector at every consumer incl. untrusted peers"
+milestone = "M8"
+role = "coder"
+size = "S"
+depends_on = ["WP-M8-17", "WP-M8-18"]
+owns = [
+  "crates/gap-exec/src/exec/**",
+  "crates/gap-exec/src/pipeline/executor.rs",
+  "crates/gap-transport/src/m8_runtime.rs",
+  "crates/gap-server/src/runtime_m8.rs",
+  "adapters/gap-ngc-peer/src/connector.rs",
+]
+spec_refs = ["ADR-035", "NGC-020", "NGC-096", "FLOW-009", "FED-007"]
+deliverables = ["unknown index, double close, row after close, missing close rejected; missing Complete counts as truncated"]
+acceptance = ["cargo nextest run -p gap-exec -p gap-transport -p gap-server -p gap-ngc-peer"]
+
+[[wp]]
+id = "WP-M8-20"
+title = "gap-net (L2): hyper + tokio-rustls client, in-handshake SPIFFE pin; peer and transport migrated"
+milestone = "M8"
+role = "coder"
+size = "L"
+depends_on = ["WP-M8-16", "WP-M8-19"]
+owns = [
+  "crates/gap-net/**",
+  "Cargo.toml",
+  "Cargo.lock",
+  "deny.toml",
+  "tools/layers.toml",
+  "docs/evidence/crate-versions.md",
+  "crates/gap-transport/**",
+  "adapters/gap-ngc-peer/**",
+  "crates/gap-server/src/runtime_m8.rs",
+]
+spec_refs = ["ADR-033", "SEC-075", "FED-008", "SEC-100", "ARC-001"]
+deliverables = ["hand-written HTTP/1.1 + TLS wrappers + DER parser deleted from gap-transport and gap-ngc-peer; ServerPinnedTlsConnector injection layer removed"]
+acceptance = ["cargo deny check advisories bans licenses sources", "cargo nextest run -p gap-net -p gap-transport -p gap-ngc-peer -p gap-server", "python3 tools/check_layers.py"]
+
+[[wp]]
+id = "WP-M8-21"
+title = "Every remaining outbound client on gap-net + egress CI gate"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-20"]
+owns = [
+  "adapters/gap-ngc-vector/src/transport.rs",
+  "crates/gap-s1/src/sidecar/**",
+  "crates/gap-s1/src/providers/**",
+  "crates/gap-store/src/surreal/**",
+  "crates/gap-core/src/net.rs",
+  "adapters/gap-ngc-openapi/src/upstream.rs",
+  "adapters/gap-mcp/src/outbound/transport/**",
+  "adapters/gap-ngc-graphql/src/transport.rs",
+  "adapters/gap-ngc-grpc/src/reflect.rs",
+  "tools/check_egress.py",
+  "tools/test_check_egress.py",
+  "justfile",
+]
+spec_refs = ["ADR-033", "SEC-075", "SEC-076", "ARC-007"]
+deliverables = ["Surreal, vector, System-1, OpenAPI, MCP, GraphQL and gRPC clients pinned and guarded; tools/check_egress.py in just verify"]
+acceptance = ["python3 tools/check_egress.py", "cargo nextest run --workspace --exclude gap-snapshot"]
+
+[[wp]]
+id = "WP-M8-22"
+title = "Split monolithic M8 files into modules (behaviour-preserving)"
+milestone = "M8"
+role = "coder"
+size = "M"
+depends_on = ["WP-M8-15", "WP-M8-21"]
+owns = [
+  "crates/gap-server/src/**",
+  "crates/gap-transport/src/**",
+  "crates/gap-exec/src/**",
+  "adapters/gap-ngc-openapi/src/**",
+  "crates/gap-server/tests/**",
+]
+spec_refs = ["ARC-001"]
+deliverables = ["no source file above 3,000 lines in gap-server, gap-transport, gap-exec, gap-ngc-openapi; public API unchanged"]
+acceptance = ["cargo clippy --workspace --all-targets -- -D warnings", "cargo nextest run --workspace --exclude gap-snapshot"]
+
+[[wp]]
+id = "WP-M8-23"
+title = "Bounded M8 security review (ADR-036): SEC-041 sink wiring, triaged findings, parser fuzz targets"
+milestone = "M8"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M8-22"]
+owns = ["docs/known-issues.md", "docs/gates/M8-hardening.md", "fuzz/**"]
+spec_refs = ["ADR-036", "SEC-041", "INV-15", "TM-18", "SEC-100"]
+deliverables = ["docs/gates/M8-hardening.md listing each finding with cited requirement, severity, outcome; no confirmed CRITICAL/HIGH open"]
+acceptance = ["test -f docs/gates/M8-hardening.md", "python3 tools/spec_trace.py --strict"]

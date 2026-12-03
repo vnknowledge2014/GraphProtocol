@@ -4,7 +4,7 @@ Status legend: **Accepted** = binding for agents · **Default** = binding unless
 Changing an Accepted ADR requires: new ADR that supersedes it + spec diff + conformance/test diff, in one change set (ADR-022).
 Normative keywords (MUST, SHOULD, MAY) follow RFC 2119 / RFC 8174.
 
-Index: 001 GraphQL profile · 002 toolchain/deps · 003 three planes · 004 open-jev · 005 System-1 backend · 006 capability groups · 007 RouteBench & adoption gate · 008 split-conformal · 009 snapshot lifecycle · 010 operation-level index · 011 telemetry/LB/breaker · 012 join verification · 013 trust tiers · 014 poisoning/sandbox/SSRF · 015 mutations · 016 tasks · 017 MCP/A2A facade · 018 tenant · 019 deferred scope · 020 ContextStore · 021 measured claims · 022 agent execution protocol · 023 error model · 024 naming/versioning · 025 scope/capacity/deferral clarifications · 026 HTTP/3 QUIC transport · 027 AG-UI v1.0 facade · 028 multi-provider System-1 decision models · 029 portable execution receipts · 030 vector NGC adapter · 031 GraphQL dataflow pipeline · 032 multi-node supergraph federation.
+Index: 001 GraphQL profile · 002 toolchain/deps · 003 three planes · 004 open-jev · 005 System-1 backend · 006 capability groups · 007 RouteBench & adoption gate · 008 split-conformal · 009 snapshot lifecycle · 010 operation-level index · 011 telemetry/LB/breaker · 012 join verification · 013 trust tiers · 014 poisoning/sandbox/SSRF · 015 mutations · 016 tasks · 017 MCP/A2A facade · 018 tenant · 019 deferred scope · 020 ContextStore · 021 measured claims · 022 agent execution protocol · 023 error model · 024 naming/versioning · 025 scope/capacity/deferral clarifications · 026 HTTP/3 QUIC transport · 027 AG-UI v1.0 facade · 028 multi-provider System-1 decision models · 029 portable execution receipts · 030 vector NGC adapter · 031 GraphQL dataflow pipeline · 032 multi-node supergraph federation · 033 one outbound network stack · 034 bounded redaction · 035 foreach contract and response accumulator · 036 bounded adversarial hardening.
 
 ---
 
@@ -239,3 +239,48 @@ Authorization is always evaluated by the deterministic policy engine (ADR-014) a
 3. Enforce mTLS SPIFFE + RFC 8693 Token Exchange (zero client bearer passthrough) + dual Cedar `Permit(Aggregator) ∧ Permit(Peer)` (`FED-008`), mandatory `INV-20` `trace_path` cycle and `max_hops` guards (`FED-009`), federated `MutateRequest`/Rule-of-Two gating (`FED-010`), composable `GapPeerReceipt`s (`FED-011`), and optional `gap.peer.subgraph_query` coalescing (`FED-012`).
 **Consequences:** Multiple GAP nodes compose into a typed multi-domain supergraph with bounded discovery tokens, zero N+1 joins, and independent node sovereignty.
 **Verification:** `adapters/gap-ngc-peer`, `gap-ngc-sdk`, `gap-ingest`, and `gap-snapshot` tests (`FED-001`..`FED-012`), dual-node conformance (`NGC-091`), `INV-20` loop matrix, and `tools/check_layers.py`.
+
+## ADR-033 — One outbound network stack (`gap-net`) and one egress guard
+**Status:** Accepted (2026-12-03; human-approved licence gate for `tokio-rustls` and `x509-parser`; `WP-M8-16`, `WP-M8-20`, `WP-M8-21`)
+**Context:** M8 accumulated four hand-written chunked decoders, two hand-written rustls stream wrappers, a hand-written DER/SAN parser on the SPIFFE path, two diverging SSRF guards (`gap-sec` and a byte-for-byte copy in `gap-s1`) and three outbound clients with no guard at all (`gap-store` Surreal, `gap-ngc-graphql`, `gap-ngc-grpc`). M7 Phase 2 Iterations 37–38 patched these one call site at a time and every patch exposed a sibling site.
+**Decision:**
+1. `gap_sec::egress` is the only SSRF/egress guard (`SEC-075`, `SEC-076`). Blocked ranges are data tables (IANA IPv4/IPv6 special-purpose registries plus embedded-IPv4 forms: IPv4-mapped/-compatible, SIIT, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo, ISATAP). Every other guard implementation is deleted; `gap-s1` (L3) depends on `gap-sec` (L1) directly as `ARC-001` allows.
+2. New crate `crates/gap-net` (Layer L2, `#![forbid(unsafe_code)]`, no ML dependencies) owns every outbound HTTP and gRPC connection: guard → resolve once → connect to the pinned address → TLS with `tokio-rustls` (`ring` provider, `default-features = false`) → `hyper` HTTP/1.1 or HTTP/2 client. Response bodies are capped with `http_body_util::Limited`; SPIFFE ID pinning is enforced during the handshake by a `ServerCertVerifier` that delegates to `WebPkiServerVerifier` and then requires an exact URI-SAN match parsed with `x509-parser`. Hand-written HTTP/1.1 framing, TLS stream wrappers and DER parsing are deleted.
+3. L1 crates that need outbound I/O (`gap-store`) receive a transport trait defined in `gap-core`; `gap-server` injects the `gap-net` implementation (`ARC-007`).
+4. `deny.toml` bans `aws-lc-rs`/`aws-lc-sys` and `webpki-roots`; new TLS dependencies are declared with `default-features = false`.
+5. `tools/check_egress.py` (CI gate) fails on raw socket, DNS or HTTP-client construction (`TcpStream::connect`, `to_socket_addrs`, `lookup_host`, `reqwest::Client::builder`, `Endpoint::from_shared`, `connect_lazy`) outside an allow-list (`gap-net`, `gap-sec` egress, test, bench and conformance harnesses).
+**Consequences:** SSRF and TLS behaviour is auditable in one place and about 3.8k lines are deleted. `hyper` error messages differ from the hand-written parsers, so tests that asserted those exact messages are rewritten. Blocking callers (RFC 8693 STS, System-1 sidecar) move to async or use a bounded blocking bridge.
+**Verification:** `SEC-075`/`SEC-076` vector tables, `gap-net` loopback TLS/mTLS/SPIFFE tests, `cargo deny check`, `tools/check_egress.py`, `tools/check_layers.py`.
+
+## ADR-034 — Redaction bounded to SEC-041; receipts verify by fixed point
+**Status:** Accepted (2026-12-03; human-approved security change; supersedes the M7 Phase 2 Iteration 36 free-text heuristics; `WP-M8-15`)
+**Context:** Iteration 36 grew `crates/gap-sec/src/vault/redactor.rs` from 423 to 3,427 lines, and `audit/receipt.rs` imported about 25 redactor internals to run a second, mirrored parser. Reviewers kept constructing synthetic header variants (non-breaking spaces, tight colons, pipe chains, `param=val` chains) that `SEC-041` never required, so the target was unbounded and every sign/verify mismatch became a new finding.
+**Decision:**
+1. Secrets are protected by type (`Secret<T>` formats as `***`) and by value: every secret loaded through the vault is registered and scrubbed by exact value in every sink. This is the `INV-15` guarantee.
+2. Free-text pattern rules are a finite, documented set: PEM private-key blocks; whole `Authorization`/`Proxy-Authorization` header values; standalone `Bearer <token68>`; JWS/JWE; known token prefixes; URL userinfo; values of sensitive keys in `k=v`, `k: v`, JSON `"k":"v"`, query strings and `Cookie`/`Set-Cookie`. Text outside this set is not a `SEC-041` violation unless it contains a registered secret.
+3. The redactor is idempotent, linear-time and fails toward over-redaction.
+4. Receipt verification (`REC-005`) rejects a field if and only if `redact_text(field) != field`: signing and verification use one scrubber, so they cannot disagree.
+5. Every sink named in `SEC-041` (logs, traces, errors, metrics, enricher inputs) is wired through the redactor in production code, proven by the canary test.
+**Consequences:** The redactor shrinks to roughly 650 lines and about 11k lines of tests for synthetic variants are removed; sign/verify parity holds by construction.
+**Verification:** `tests/security/secrets/secret_canary.rs`, `gap-sec` vault and audit tests, `REC-005` receipt tests.
+
+## ADR-035 — One foreach contract and one response accumulator
+**Status:** Accepted (2026-12-03; `WP-M8-17`, `WP-M8-18`, `WP-M8-19`)
+**Context:** Connectors carried five hand-written `NGC-027` byte-cap streams and three `AtomicBool` truncation side channels, consumers did not enforce `NGC-020` index closure (an untrusted peer could leave indices open or mislabel rows), `partial` was computed by nine different rules, and one pipeline path validated the request only after mutations had executed.
+**Decision:**
+1. `gap-ngc-sdk` (L2) provides `SlotRows`, `partition_by_key`, `ForeachRun::into_bounded_query_stream` and `ForeachCollector`. Producers and consumers use them. An unknown index, a double close, a row after close or a missing close is an error; a missing `Complete` counts as truncated; a failed batch fails only its own indices (`NGC-020`, `NGC-027`, `NGC-096`).
+2. `gap-exec` (L3) provides `ResponseAccumulator`. Every step outcome goes through `apply`, and `finish` computes `partial` with the single `GQL-051` rule, so error, taint, receipt and risk updates cannot be skipped (`FLOW-008`, `FLOW-009`, `FLOW-012`, `REC-009`).
+3. Request validation and authorization complete before any side effect.
+**Consequences:** One byte-cap implementation, no truncation side channels, one `partial` rule.
+**Verification:** `NGC-020`/`NGC-027`/`NGC-096`, `GQL-051` and `FLOW-*` tests, plus new tests for peer index abuse and for rejecting mixed direct-and-pipeline mutations before execution.
+
+## ADR-036 — Bounded adversarial hardening
+**Status:** Accepted (2026-12-03; replaces the M7 Phase 2 Tier-5 exit rule "both fresh challengers find zero gaps")
+**Context:** The M7 Phase 2 loop ran 38 iterations under an uncapped exit rule that LLM challengers can never satisfy on a 30-crate workspace. No finding was ever triaged or rejected; each iteration found two to nine issues and many came from the previous iteration's point fixes.
+**Decision:**
+1. A finding is actionable only if it cites a violated `MUST`, invariant (`INV-*`) or threat (`TM-*`), or demonstrates a confirmed exploit with a reproducer. Other findings go to `docs/known-issues.md`.
+2. Severity is assigned by a reviewer independent of the finder.
+3. Fixes target the bug class (shared guard, helper or type) and add a gate or test that prevents recurrence of the class.
+4. Hardening is capped at two rounds per milestone and ends when no confirmed `CRITICAL` or `HIGH` finding remains.
+**Consequences:** Hardening terminates and its output is a smaller, verifiable code base rather than a growing set of special cases.
+**Verification:** gate reports list each finding with its cited requirement, severity, owner and outcome.
