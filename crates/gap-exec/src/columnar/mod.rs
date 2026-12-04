@@ -224,6 +224,104 @@ impl ColumnarTable {
     }
 }
 
+/// Recursively converts homogeneous JSON object lists under keys listed in `columnar_fields`
+/// into lossless `{ "columns": [...], "rows": [[...], ...] }` objects (`GQL-073`, `ADR-039`).
+///
+/// Empty arrays encode as `{"columns":[],"rows":[]}`. Non-array fields and heterogeneous or
+/// scalar-element arrays pass through deterministically without error so existing payloads are
+/// never corrupted.
+pub fn apply_columnar_to_json(
+    data: &mut Option<Value>,
+    columnar_fields: &BTreeSet<String>,
+) -> usize {
+    fn visit(value: &mut Value, columnar_fields: &BTreeSet<String>, encoded: &mut usize) {
+        match value {
+            Value::Object(map) => {
+                for (key, val) in map.iter_mut() {
+                    if columnar_fields.contains(key)
+                        && let Value::Array(items) = val
+                        && let Ok(table) = ColumnarTable::from_homogeneous_objects(items)
+                        && let Ok(as_json) = serde_json::to_value(table)
+                    {
+                        *val = as_json;
+                        *encoded = encoded.saturating_add(1);
+                        continue;
+                    }
+                    visit(val, columnar_fields, encoded);
+                }
+            }
+            Value::Array(items) => {
+                for item in items.iter_mut() {
+                    visit(item, columnar_fields, encoded);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let Some(root) = data.as_mut() else {
+        return 0;
+    };
+    if columnar_fields.is_empty() {
+        return 0;
+    }
+    let mut encoded = 0_usize;
+    visit(root, columnar_fields, &mut encoded);
+    encoded
+}
+
+/// Converts homogeneous JSON object lists ONLY at exact annotated GraphQL response-key paths
+/// (`columnar_paths`, e.g. `["events"]` or `["order", "events"]`), leaving same-named fields at
+/// other depths/paths untouched (`GQL-073`, `ADR-039`).
+pub fn apply_columnar_to_json_paths(
+    data: &mut Option<Value>,
+    columnar_paths: &BTreeSet<Vec<String>>,
+) -> usize {
+    fn visit(
+        value: &mut Value,
+        columnar_paths: &BTreeSet<Vec<String>>,
+        cur_path: &mut Vec<String>,
+        encoded: &mut usize,
+    ) {
+        match value {
+            Value::Object(map) => {
+                for (key, val) in map.iter_mut() {
+                    cur_path.push(key.clone());
+                    if columnar_paths.contains(cur_path)
+                        && let Value::Array(items) = val
+                        && let Ok(table) = ColumnarTable::from_homogeneous_objects(items)
+                        && let Ok(as_json) = serde_json::to_value(table)
+                    {
+                        *val = as_json;
+                        *encoded = encoded.saturating_add(1);
+                        cur_path.pop();
+                        continue;
+                    }
+                    visit(val, columnar_paths, cur_path, encoded);
+                    cur_path.pop();
+                }
+            }
+            Value::Array(items) => {
+                for item in items.iter_mut() {
+                    visit(item, columnar_paths, cur_path, encoded);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let Some(root) = data.as_mut() else {
+        return 0;
+    };
+    if columnar_paths.is_empty() {
+        return 0;
+    }
+    let mut encoded = 0_usize;
+    let mut cur_path = Vec::new();
+    visit(root, columnar_paths, &mut cur_path, &mut encoded);
+    encoded
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -341,5 +439,61 @@ mod tests {
             "expected > 40% payload compression on synthetic 5-column homogeneous array, got {:.3}",
             savings.reduction_ratio
         );
+    }
+
+    // spec: GQL-073
+    #[test]
+    fn gql_073_apply_columnar_to_json_transforms_only_annotated_homogeneous_fields() {
+        let mut root = Some(json!({
+            "events": [
+                {"id": "e1", "tenant_id": "t1", "status": "ok"},
+                {"id": "e2", "tenant_id": "t1", "status": "warn"}
+            ],
+            "other": [
+                {"id": "x", "val": 1}
+            ],
+            "mixed": [
+                {"id": "m1"},
+                42
+            ]
+        }));
+        let fields = std::collections::BTreeSet::from(["events".to_owned(), "mixed".to_owned()]);
+        let encoded = super::apply_columnar_to_json(&mut root, &fields);
+        assert_eq!(encoded, 1);
+        let root_val = root.unwrap();
+        assert_eq!(
+            root_val["events"]["columns"],
+            json!(["id", "status", "tenant_id"])
+        );
+        assert_eq!(
+            root_val["events"]["rows"],
+            json!([["e1", "ok", "t1"], ["e2", "warn", "t1"]])
+        );
+        // Non-annotated and non-homogeneous lists pass through untouched.
+        assert!(root_val["other"].is_array());
+        assert!(root_val["mixed"].is_array());
+    }
+
+    // spec: GQL-073
+    #[test]
+    fn gql_073_apply_columnar_to_json_paths_scopes_by_exact_response_path() {
+        let mut root = Some(json!({
+            "events": [
+                {"id": "e1", "status": "ok"},
+                {"id": "e2", "status": "warn"}
+            ],
+            "nested": {
+                "events": [
+                    {"id": "n1", "status": "nested"}
+                ]
+            }
+        }));
+        let paths = std::collections::BTreeSet::from([vec!["events".to_owned()]]);
+        let encoded = super::apply_columnar_to_json_paths(&mut root, &paths);
+        assert_eq!(encoded, 1);
+        let root_val = root.unwrap();
+        assert_eq!(root_val["events"]["columns"], json!(["id", "status"]));
+        // Same-named field under an unannotated path remains a normal JSON array.
+        assert!(root_val["nested"]["events"].is_array());
     }
 }

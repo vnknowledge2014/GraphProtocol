@@ -1,0 +1,393 @@
+{
+  "schema_version": "gapbench-m9/v1",
+  "environment": {
+    "git_commit": "c7b26d2",
+    "os": "macos",
+    "arch": "x86_64",
+    "build_profile": "release",
+    "seed": 5134473342778081281
+  },
+  "m9_suites": [
+    {
+      "suite": "columnar_analytics",
+      "n": 50,
+      "workload": "columnar_encode_decode_savings",
+      "seed": 5134473342778081281,
+      "ops_count": 1250,
+      "p50_latency_ms": 0.068126,
+      "p95_latency_ms": 0.07119299999999999,
+      "p99_latency_ms": 0.161485,
+      "throughput_ops_per_sec": 450025.0753972012,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 1,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "row_json_bytes": 8993,
+      "columnar_json_bytes": 4359,
+      "payload_reduction_ratio": 0.5152896697431335,
+      "invariants_verified": [
+        "GQL-073",
+        "DATA-005"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "columnar_analytics",
+      "n": 200,
+      "workload": "columnar_encode_decode_savings",
+      "seed": 5134473342778081281,
+      "ops_count": 5000,
+      "p50_latency_ms": 0.277429,
+      "p95_latency_ms": 0.425064,
+      "p99_latency_ms": 0.446438,
+      "throughput_ops_per_sec": 431488.95966458466,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 1,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "row_json_bytes": 36269,
+      "columnar_json_bytes": 17385,
+      "payload_reduction_ratio": 0.5206650307425074,
+      "invariants_verified": [
+        "GQL-073",
+        "DATA-005"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "columnar_analytics",
+      "n": 1000,
+      "workload": "columnar_encode_decode_savings",
+      "seed": 5134473342778081281,
+      "ops_count": 25000,
+      "p50_latency_ms": 1.39761,
+      "p95_latency_ms": 1.8387580000000001,
+      "p99_latency_ms": 1.966168,
+      "throughput_ops_per_sec": 417214.8591773017,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 1,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "row_json_bytes": 181796,
+      "columnar_json_bytes": 86912,
+      "payload_reduction_ratio": 0.5219256749323418,
+      "invariants_verified": [
+        "GQL-073",
+        "DATA-005"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 10,
+      "workload": "hasura_in_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 100,
+      "p50_latency_ms": 0.052335,
+      "p95_latency_ms": 0.297105,
+      "p99_latency_ms": 0.297105,
+      "throughput_ops_per_sec": 125923.17427137704,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "GQLX-003",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 10,
+      "workload": "ndc_variables_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 100,
+      "p50_latency_ms": 0.062120999999999996,
+      "p95_latency_ms": 0.155276,
+      "p99_latency_ms": 0.155276,
+      "throughput_ops_per_sec": 136929.65375967752,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "NDC-003",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 10,
+      "workload": "olap_in_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 100,
+      "p50_latency_ms": 0.201488,
+      "p95_latency_ms": 0.299515,
+      "p99_latency_ms": 0.299515,
+      "throughput_ops_per_sec": 45472.6311601205,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "DATA-004",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 10,
+      "workload": "surreal_inside_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 100,
+      "p50_latency_ms": 0.078691,
+      "p95_latency_ms": 0.158179,
+      "p99_latency_ms": 0.158179,
+      "throughput_ops_per_sec": 113115.39014063637,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 10,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 10,
+      "invariants_verified": [
+        "DATA-010",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 50,
+      "workload": "hasura_in_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 500,
+      "p50_latency_ms": 0.21735100000000002,
+      "p95_latency_ms": 0.310658,
+      "p99_latency_ms": 0.310658,
+      "throughput_ops_per_sec": 218081.4848383209,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "GQLX-003",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 50,
+      "workload": "ndc_variables_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 500,
+      "p50_latency_ms": 0.287933,
+      "p95_latency_ms": 0.373635,
+      "p99_latency_ms": 0.373635,
+      "throughput_ops_per_sec": 167513.33489902463,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "NDC-003",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 50,
+      "workload": "olap_in_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 500,
+      "p50_latency_ms": 3.855328,
+      "p95_latency_ms": 4.4857830000000005,
+      "p99_latency_ms": 4.4857830000000005,
+      "throughput_ops_per_sec": 12752.699848579543,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "DATA-004",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 50,
+      "workload": "surreal_inside_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 500,
+      "p50_latency_ms": 0.298769,
+      "p95_latency_ms": 0.334056,
+      "p99_latency_ms": 0.334056,
+      "throughput_ops_per_sec": 163759.23069843638,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 50,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 50,
+      "invariants_verified": [
+        "DATA-010",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 200,
+      "workload": "hasura_in_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 2000,
+      "p50_latency_ms": 0.75799,
+      "p95_latency_ms": 0.808283,
+      "p99_latency_ms": 0.808283,
+      "throughput_ops_per_sec": 261193.6156444528,
+      "upstream_calls_batched": 4,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "GQLX-003",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 200,
+      "workload": "ndc_variables_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 2000,
+      "p50_latency_ms": 1.085245,
+      "p95_latency_ms": 1.145086,
+      "p99_latency_ms": 1.145086,
+      "throughput_ops_per_sec": 183033.23965997185,
+      "upstream_calls_batched": 4,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "NDC-003",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 200,
+      "workload": "olap_in_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 2000,
+      "p50_latency_ms": 97.828379,
+      "p95_latency_ms": 105.615559,
+      "p99_latency_ms": 105.615559,
+      "throughput_ops_per_sec": 2132.7478297872553,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "DATA-004",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "batched_foreach_adapters",
+      "n": 200,
+      "workload": "surreal_inside_foreach",
+      "seed": 5134473342778081281,
+      "ops_count": 2000,
+      "p50_latency_ms": 1.0952,
+      "p95_latency_ms": 1.847117,
+      "p99_latency_ms": 1.847117,
+      "throughput_ops_per_sec": 161032.8647947938,
+      "upstream_calls_batched": 4,
+      "upstream_calls_unbatched": 200,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 200,
+      "invariants_verified": [
+        "DATA-010",
+        "INV-18"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "subscription_sse_relay",
+      "n": 10,
+      "workload": "sub_authz_pii_taint_cancel",
+      "seed": 5134473342778081281,
+      "ops_count": 50,
+      "p50_latency_ms": 0.24736000000000002,
+      "p95_latency_ms": 0.467274,
+      "p99_latency_ms": 0.467274,
+      "throughput_ops_per_sec": 33196.27697114513,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 1,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "GQLX-009",
+        "GQLX-010",
+        "SEC-050",
+        "INV-12"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "subscription_sse_relay",
+      "n": 50,
+      "workload": "sub_authz_pii_taint_cancel",
+      "seed": 5134473342778081281,
+      "ops_count": 250,
+      "p50_latency_ms": 0.8096629999999999,
+      "p95_latency_ms": 0.827352,
+      "p99_latency_ms": 0.827352,
+      "throughput_ops_per_sec": 62544.954185821065,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 1,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "GQLX-009",
+        "GQLX-010",
+        "SEC-050",
+        "INV-12"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "subscription_sse_relay",
+      "n": 200,
+      "workload": "sub_authz_pii_taint_cancel",
+      "seed": 5134473342778081281,
+      "ops_count": 1000,
+      "p50_latency_ms": 2.625554,
+      "p95_latency_ms": 3.07842,
+      "p99_latency_ms": 3.07842,
+      "throughput_ops_per_sec": 72373.57386063368,
+      "upstream_calls_batched": 1,
+      "upstream_calls_unbatched": 1,
+      "round_trips_batched": 1,
+      "round_trips_unbatched": 1,
+      "invariants_verified": [
+        "GQLX-009",
+        "GQLX-010",
+        "SEC-050",
+        "INV-12"
+      ],
+      "passed": true
+    }
+  ],
+  "m9_gates": {
+    "columnar_payload_savings_pass": true,
+    "batched_foreach_inv18_pass": true,
+    "subscription_sse_hardening_pass": true,
+    "all_m9_gates_pass": true
+  }
+}

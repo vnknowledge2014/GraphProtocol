@@ -21,16 +21,49 @@ gap-core = { path = "../crates/gap-core" }
 gap-exec = { path = "../crates/gap-exec" }
 gap-ingest = { path = "../crates/gap-ingest" }
 gap-net = { path = "../crates/gap-net" }
+gap-ngc-ndc = { path = "../adapters/gap-ngc-ndc" }
+gap-ngc-olap = { path = "../adapters/gap-ngc-olap" }
 gap-ngc-sdk = { path = "../crates/gap-ngc-sdk" }
+gap-ngc-surreal = { path = "../adapters/gap-ngc-surreal" }
 gap-ngc-vector = { path = "../adapters/gap-ngc-vector" }
 gap-proto = { path = "../crates/gap-proto" }
 gap-ql = { path = "../crates/gap-ql" }
 gap-route = { path = "../crates/gap-route" }
 gap-sec = { path = "../crates/gap-sec" }
 prost = "0.14.4"
+serde_json = "1.0.154"
+tokio = { version = "1.54", features = ["time"] }
 # Pin from docs/evidence/crate-versions.md (`cargo-fuzz / libfuzzer-sys: 0.13.2 / 0.4.13`);
 # awaits online re-verification by the reviewer.
 libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "fuzz_prisma_psl"
+path = "fuzz_targets/fuzz_prisma_psl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_ndc_json"
+path = "fuzz_targets/fuzz_ndc_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_olap_guard"
+path = "fuzz_targets/fuzz_olap_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_surreal_query"
+path = "fuzz_targets/fuzz_surreal_query.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "fuzz_cursor_decode"

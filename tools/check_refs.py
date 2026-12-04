@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-AREAS = "ARC|GQL|NGC|RTE|ING|RUN|SEC|OPS|CMP|VER|INV|TM|ADR|REC|VEC|FLOW|FED"
+AREAS = "ARC|GQL|GQLX|NGC|NDC|DATA|RTE|ING|RUN|SEC|OPS|CMP|VER|INV|TM|ADR|REC|VEC|FLOW|FED"
 SKIP_DIRS = {"target", ".git", ".local", "node_modules", "__pycache__"}
 
 

@@ -129,6 +129,14 @@ async fn peer_config_defaults_to_t2_and_validates_bounds() -> Result<(), TestErr
         mcp: None,
         vector: None,
         peer: Some(spec.clone()),
+        graphql: None,
+        sql: None,
+        grpc: None,
+        cli: None,
+        code: None,
+        ndc: None,
+        olap: None,
+        surreal: None,
     };
     let fed = FederationConfig::default();
     let cfg = PeerConfig::from_branch_spec(&branch_id, &spec, &fed, branch.trust_tier())?;

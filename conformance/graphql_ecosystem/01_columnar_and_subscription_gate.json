@@ -1,0 +1,33 @@
+{
+  "name": "columnar output directive and plain-POST subscription gate",
+  "class": ["Core", "NGC"],
+  "spec": ["GQL-073", "GQLX-009"],
+  "schema": "fixtures/ecosystem.graphql",
+  "principal": "operator",
+  "steps": [
+    {
+      "request": {
+        "query": "query { stepFetch(id: \"1\") @format(as: COLUMNAR) { id status } }"
+      },
+      "expect": {
+        "status": 200,
+        "errors": []
+      }
+    },
+    {
+      "request": {
+        "query": "subscription { stepUpdates(topic: \"orders\") { id status } }"
+      },
+      "expect": {
+        "status": 422,
+        "errors": [
+          {
+            "extensions": {
+              "code": "GAP_UNSUPPORTED_FEATURE"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

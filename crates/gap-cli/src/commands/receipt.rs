@@ -18,6 +18,7 @@ use gap_sec::audit::{
 use gap_sec::crypto::{
     Ed25519SigningKey, Ed25519VerifyingKey, base64_decode, base64url_decode, hex_decode, hex_encode,
 };
+use gap_sec::vault::{VaultError, read_secret_file_strict};
 use gap_server::ServerFile;
 use serde_json::json;
 
@@ -591,16 +592,24 @@ fn load_or_create_csprng_signing_key(key_path: &Path) -> Result<Ed25519SigningKe
 }
 
 fn read_hex_seed_key_file(key_path: &Path) -> Result<Ed25519SigningKey, (i32, String)> {
-    let raw = fs::read_to_string(key_path).map_err(|e| {
+    let secret = read_secret_file_strict(key_path).map_err(|err| {
+        let code = match err {
+            VaultError::InvalidKey { .. }
+            | VaultError::InsecurePermissions { .. }
+            | VaultError::InvalidUtf8 { .. } => EXIT_CONFIG_ERROR,
+            VaultError::NotFound { .. } | VaultError::ProviderUnavailable { .. } => {
+                EXIT_RUNTIME_ERROR
+            }
+        };
         (
-            EXIT_RUNTIME_ERROR,
+            code,
             format!(
-                "failed reading receipt signing key `{}`: {e}",
+                "failed reading receipt signing key `{}`: {err}",
                 key_path.display()
             ),
         )
     })?;
-    parse_private_ed25519(&raw).ok_or_else(|| {
+    parse_private_ed25519(secret.expose_secret()).ok_or_else(|| {
         (
             EXIT_CONFIG_ERROR,
             format!(

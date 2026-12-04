@@ -1,0 +1,28 @@
+{
+  "name": "federation and hasura parameterized lookup with execution receipt",
+  "class": ["Federation", "NGC"],
+  "spec": ["GQLX-001", "GQLX-004", "REC-006"],
+  "schema": "fixtures/ecosystem.graphql",
+  "principal": "operator",
+  "request": {
+    "query": "query ($id: ID!) { stepFetch(id: $id) { id status } lookupDetail(id: $id) { id status } }",
+    "variables": { "id": "fed-1" },
+    "extensions": {
+      "gap": {
+        "features": ["executionReceipt"],
+        "requires": ["executionReceipt"]
+      }
+    }
+  },
+  "expect": {
+    "status": 200,
+    "errors": [],
+    "extensions": {
+      "gap": {
+        "receipt": {
+          "type": ["VerifiableCredential", "GapExecutionReceipt"]
+        }
+      }
+    }
+  }
+}

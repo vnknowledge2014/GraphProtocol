@@ -1,0 +1,3 @@
+model Evil { id String @@map("users; DROP TABLE users; --") }
+sql = "postgresql://user:super_secret@host/db"
+{{{{ malformed {{{{

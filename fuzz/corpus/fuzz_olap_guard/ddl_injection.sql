@@ -1,0 +1,1 @@
+ALTER TABLE events DELETE WHERE 1=1; DROP TABLE events;

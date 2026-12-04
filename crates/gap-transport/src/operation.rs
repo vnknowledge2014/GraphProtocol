@@ -838,6 +838,30 @@ pub fn prepare_http_operation_for_caller_with_promoted_vars(
     caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
     promote_non_null_vars: &std::collections::BTreeSet<String>,
 ) -> Result<PreparedHttpOperation, PipelineError> {
+    prepare_http_operation_for_caller_with_media_and_promoted_vars(
+        snapshot,
+        http_req,
+        config,
+        persisted_store,
+        caller_authz,
+        promote_non_null_vars,
+        false,
+    )
+}
+
+/// Like [`prepare_http_operation_for_caller_with_promoted_vars`], carrying whether the HTTP
+/// transport negotiated `Accept: text/event-stream` (`graphql-sse`) so branch-owned
+/// `Subscription` operations may be accepted (`GQLX-009`).
+#[allow(clippy::too_many_lines)]
+pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
+    snapshot: &Snapshot,
+    http_req: &ParsedHttpGraphqlRequest,
+    config: &TransportConfig,
+    persisted_store: &dyn PersistedOperationStore,
+    caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
+    promote_non_null_vars: &std::collections::BTreeSet<String>,
+    is_sse: bool,
+) -> Result<PreparedHttpOperation, PipelineError> {
     let empty_vars = Map::new();
     let vars = http_req.variables.as_ref().unwrap_or(&empty_vars);
 
@@ -933,7 +957,9 @@ pub fn prepare_http_operation_for_caller_with_promoted_vars(
         None => None,
     };
 
-    if selected_ast_kind == Some(AstOpKind::Subscription) {
+    if selected_ast_kind == Some(AstOpKind::Subscription)
+        && (!is_sse || snapshot.schema.schema_definition.subscription.is_none())
+    {
         return Err(graphql_req_err(
             StatusCode::UNPROCESSABLE_ENTITY,
             GapError::new(
@@ -1060,13 +1086,57 @@ pub fn prepare_http_operation_for_caller_with_promoted_vars(
 
     if let Some(op) = validated.operation() {
         if op.operation_type.is_subscription() {
-            return Err(graphql_req_err(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                GapError::new(
-                    ErrorCode::UnsupportedFeature,
-                    "GraphQL subscriptions are not supported in GAP v1",
-                ),
-            ));
+            if !is_sse {
+                return Err(graphql_req_err(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    GapError::new(
+                        ErrorCode::UnsupportedFeature,
+                        "GraphQL subscriptions require Accept: text/event-stream (graphql-sse)",
+                    ),
+                ));
+            }
+            let sub_root = snapshot
+                .schema
+                .schema_definition
+                .subscription
+                .as_ref()
+                .map_or("Subscription", |n| n.as_str());
+            let op_sels: Vec<&apollo_compiler::executable::Selection> =
+                op.selection_set.selections.iter().collect();
+            let coerced = crate::m8_runtime::coerced_vars_map(&*validated.coerced_variables);
+            let active_roots = crate::m8_runtime::collect_active_graphql_fields(
+                &snapshot.schema,
+                &validated.document,
+                sub_root,
+                &op_sels,
+                &coerced,
+            )
+            .map_err(|err| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, err))?;
+            if active_roots.len() != 1 {
+                return Err(graphql_req_err(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        "GraphQL Subscription operations must select exactly one root field",
+                    ),
+                ));
+            }
+            let root_field = &active_roots[0];
+            if gap_exec::subscribe::resolve_branch_subscription_owner(
+                snapshot,
+                sub_root,
+                &root_field.name,
+            )
+            .is_none()
+            {
+                return Err(graphql_req_err(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    GapError::new(
+                        ErrorCode::UnsupportedFeature,
+                        "GraphQL subscriptions are only supported for branch-owned Subscription fields",
+                    ),
+                ));
+            }
         }
         if http_req.is_get && op.operation_type.is_mutation() {
             return Err(PipelineError::Transport {
@@ -1086,7 +1156,7 @@ pub fn prepare_http_operation_for_caller_with_promoted_vars(
     let directives = extract_executable_directives(&validated)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     directives
-        .ensure_columnar_allowed(false)
+        .ensure_columnar_allowed(config.allow_columnar_format)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
     if let Some(ref budget) = directives.budget {
@@ -1406,11 +1476,13 @@ pub fn serialize_exec_response_envelope_with_extra_and_redactor(
         }
     }
 
+    let mut data_val = exec_response.data.clone().unwrap_or(Value::Null);
+    if let Some(r) = redactor {
+        r.redact_json_registered_secrets(&mut data_val);
+    }
+
     let mut root = Map::with_capacity(3);
-    root.insert(
-        "data".to_owned(),
-        exec_response.data.clone().unwrap_or(Value::Null),
-    );
+    root.insert("data".to_owned(), data_val);
     if !exec_response.errors.is_empty() {
         let fallback;
         let effective = match redactor {

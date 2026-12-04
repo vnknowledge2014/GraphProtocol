@@ -10,6 +10,7 @@
 
 pub mod agent;
 pub mod m8;
+pub mod m9;
 pub mod metrics;
 pub mod synth;
 
@@ -30,6 +31,8 @@ struct CliArgs {
     llm_model: Option<String>,
     out_dir: PathBuf,
     verify_results: Option<PathBuf>,
+    m9_out: Option<PathBuf>,
+    verify_m9: Option<PathBuf>,
     help: bool,
 }
 
@@ -43,6 +46,8 @@ impl Default for CliArgs {
             llm_model: None,
             out_dir: PathBuf::from("target/gapbench-out"),
             verify_results: None,
+            m9_out: None,
+            verify_m9: None,
             help: false,
         }
     }
@@ -112,6 +117,18 @@ fn parse_cli(args: impl Iterator<Item = String>) -> Result<CliArgs, BenchError> 
                 })?;
                 cfg.verify_results = Some(PathBuf::from(val));
             }
+            "--m9-out" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--m9-out`".to_owned())
+                })?;
+                cfg.m9_out = Some(PathBuf::from(val));
+            }
+            "--verify-m9" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--verify-m9`".to_owned())
+                })?;
+                cfg.verify_m9 = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(BenchError::Cli(format!(
                     "unrecognized argument `{other}` (pass `--help` for usage)"
@@ -160,6 +177,8 @@ fn print_usage() {
          \t--llm-model <name>                                       Model id forwarded to `--llm-endpoint`\n\
          \t--out <dir>                                              Output directory for baseline.json + README.md\n\
          \t--verify-results <dir>                                   Validate existing baseline.json + README.md bundle\n\
+         \t--m9-out <dir>                                           Run M9 suites and write m9_suites.json + README.md\n\
+         \t--verify-m9 <dir>                                        Validate existing M9 bundle\n\
          \t-h, --help                                               Print help\n"
     );
 }
@@ -381,6 +400,37 @@ fn verify_results_bundle(
 async fn async_main(cfg: CliArgs) -> Result<(), BenchError> {
     if cfg.help {
         print_usage();
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.verify_m9 {
+        let bundle = m9::verify_m9_bundle(dir)?;
+        println!(
+            "GAP-Bench M9 verified: dir={}, rows={}, all_m9_gates={}",
+            dir.display(),
+            bundle.m9_suites.len(),
+            bundle.m9_gates.all_m9_gates_pass,
+        );
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.m9_out {
+        let bundle = m9::run_m9_suites().await?;
+        m9::write_m9_bundle(dir, &bundle)?;
+        println!(
+            "GAP-Bench M9 complete: out={}, rows={}, columnar={}, foreach={}, sub={}, all_m9_gates={}",
+            dir.display(),
+            bundle.m9_suites.len(),
+            bundle.m9_gates.columnar_payload_savings_pass,
+            bundle.m9_gates.batched_foreach_inv18_pass,
+            bundle.m9_gates.subscription_sse_hardening_pass,
+            bundle.m9_gates.all_m9_gates_pass,
+        );
+        if !bundle.m9_gates.all_m9_gates_pass {
+            return Err(BenchError::Cli(
+                "one or more M9 capability gates failed".to_owned(),
+            ));
+        }
         return Ok(());
     }
 

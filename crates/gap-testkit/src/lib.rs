@@ -12,10 +12,13 @@
 pub mod canary;
 pub mod chaos;
 pub mod clock;
+pub mod http3;
 pub mod mock_ngc;
 pub mod port;
 pub mod snapshot;
 pub mod tracing_capture;
+
+pub use http3::{Http3Client, Http3ResponseStream};
 
 #[cfg(test)]
 mod workspace_policy_tests {

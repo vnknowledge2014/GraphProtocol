@@ -31,10 +31,10 @@ pub fn classify_operation(
     {
         return OperationDispatchKind::Builtin;
     }
-    if op.operation_type == OperationType::Mutation {
-        OperationDispatchKind::DirectMutation
-    } else {
-        OperationDispatchKind::StandardQuery
+    match op.operation_type {
+        OperationType::Mutation => OperationDispatchKind::DirectMutation,
+        OperationType::Subscription => OperationDispatchKind::BranchSubscription,
+        OperationType::Query => OperationDispatchKind::StandardQuery,
     }
 }
 

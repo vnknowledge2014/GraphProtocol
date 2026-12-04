@@ -1,0 +1,20 @@
+{
+  "name": "readonly agent is denied data adapter write operations",
+  "class": ["NGC", "Secure"],
+  "spec": ["DATA-002", "DATA-006", "SEC-021"],
+  "schema": "fixtures/data_adapters.graphql",
+  "principal": "agent-readonly",
+  "request": {
+    "query": "mutation { deleteSensitive(id: \"row-1\") { id ok } }"
+  },
+  "expect": {
+    "status": 403,
+    "errors": [
+      {
+        "extensions": {
+          "code": "GAP_FORBIDDEN"
+        }
+      }
+    ]
+  }
+}

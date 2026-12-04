@@ -41,8 +41,8 @@ use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::core::{ServerConfig, ServerCore};
 use gap_ngc_sdk::grpc::GrpcClient;
 use gap_proto::ngc::v1::{
-    HealthRequest, HealthResponse, MutateRequest, MutateResponse, QueryRequest, QueryResponse,
-    ServingStatus,
+    Event, HealthRequest, HealthResponse, MutateRequest, MutateResponse, QueryRequest,
+    QueryResponse, ServingStatus, SubscribeRequest,
 };
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{Instant as TokioInstant, Sleep, sleep, sleep_until};
@@ -62,19 +62,15 @@ use resilience::{classify_error_code, is_retryable, jittered_backoff};
 
 // ─── Streams ─────────────────────────────────────────────────────────────────
 
-/// Stream wrapper enforcing `CallScope::cancel` and `CallScope::deadline` on a streamed query.
-struct ScopedQueryStream {
-    inner: Option<BoxStream<QueryResponse>>,
+/// Stream wrapper enforcing `CallScope::cancel` and `CallScope::deadline` on a streamed RPC.
+struct ScopedStream<T> {
+    inner: Option<BoxStream<T>>,
     cancel_fut: Pin<Box<WaitForCancellationFutureOwned>>,
     sleep: Pin<Box<Sleep>>,
 }
 
-impl ScopedQueryStream {
-    fn new(
-        inner: BoxStream<QueryResponse>,
-        cancel: CancellationToken,
-        deadline: TokioInstant,
-    ) -> Self {
+impl<T> ScopedStream<T> {
+    fn new(inner: BoxStream<T>, cancel: CancellationToken, deadline: TokioInstant) -> Self {
         Self {
             inner: Some(inner),
             cancel_fut: Box::pin(cancel.cancelled_owned()),
@@ -87,8 +83,8 @@ impl ScopedQueryStream {
     }
 }
 
-impl Stream for ScopedQueryStream {
-    type Item = NgcResult<QueryResponse>;
+impl<T: 'static> Stream for ScopedStream<T> {
+    type Item = NgcResult<T>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
@@ -129,8 +125,8 @@ impl Stream for ScopedQueryStream {
 
 /// Stream wrapper that records a telemetry outcome exactly once at the first terminal event.
 /// Dropped-without-completion = no record + probe permit released without outcome.
-struct AccountedStream {
-    inner: Option<BoxStream<QueryResponse>>,
+struct AccountedStream<T> {
+    inner: Option<BoxStream<T>>,
     slot: Arc<TelemetrySlot>,
     counters: Arc<AtomicCounters>,
     probe_permit: Option<ProbePermit>,
@@ -141,7 +137,7 @@ struct AccountedStream {
     recorded: bool,
 }
 
-impl AccountedStream {
+impl<T> AccountedStream<T> {
     fn elapsed_now(&self) -> Now {
         let wall = self.clock.now_instant();
         let elapsed = wall.saturating_duration_since(self.epoch);
@@ -177,8 +173,8 @@ impl AccountedStream {
     }
 }
 
-impl Stream for AccountedStream {
-    type Item = NgcResult<QueryResponse>;
+impl<T: 'static> Stream for AccountedStream<T> {
+    type Item = NgcResult<T>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
@@ -232,6 +228,22 @@ pub trait BranchClient: Send + Sync + 'static {
         })
     }
 
+    /// Opens a streaming `Subscribe` RPC against this branch under `scope` (`GQLX-009`).
+    ///
+    /// Default returns `UNIMPLEMENTED` so `Query`-only mocks remain compatible.
+    fn subscribe(
+        &self,
+        _request: SubscribeRequest,
+        _scope: CallScope,
+    ) -> Pin<Box<dyn Future<Output = NgcResult<BoxStream<Event>>> + Send + '_>> {
+        Box::pin(async {
+            Err(NgcErrorInfo::new(
+                NgcErrorCode::Unimplemented,
+                "branch client does not implement Subscribe",
+            ))
+        })
+    }
+
     /// Reports the branch's health status.
     /// Default returns `Serving` so existing clients keep working without change.
     fn health(
@@ -280,7 +292,39 @@ impl BranchClient for GrpcClient {
             if let Some(raw) = resp_meta.get(gap_ngc_sdk::peer::HDR_PEER_RECEIPT) {
                 gap_ngc_sdk::peer::record_collected_peer_receipt_json(raw);
             }
-            Ok(Box::pin(ScopedQueryStream::new(stream, cancel, deadline)) as BoxStream<_>)
+            Ok(Box::pin(ScopedStream::new(stream, cancel, deadline)) as BoxStream<_>)
+        })
+    }
+
+    fn subscribe(
+        &self,
+        request: SubscribeRequest,
+        scope: CallScope,
+    ) -> Pin<Box<dyn Future<Output = NgcResult<BoxStream<Event>>> + Send + '_>> {
+        Box::pin(async move {
+            if scope.cancel.is_cancelled() {
+                return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+            }
+            if TokioInstant::now() >= scope.deadline {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "call deadline exceeded",
+                ));
+            }
+            let cancel = scope.cancel.clone();
+            let deadline = scope.deadline;
+            let metadata = scope.metadata;
+            let stream = tokio::select! {
+                biased;
+                () = cancel.cancelled() => {
+                    return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+                }
+                () = sleep_until(deadline) => {
+                    return Err(NgcErrorInfo::new(NgcErrorCode::DeadlineExceeded, "call deadline exceeded"));
+                }
+                res = self.subscribe_with_metadata(request, &metadata) => res?,
+            };
+            Ok(Box::pin(ScopedStream::new(stream, cancel, deadline)) as BoxStream<_>)
         })
     }
 
@@ -398,7 +442,40 @@ impl<C: Connector> BranchClient for InProcess<C> {
                 res = self.core.query(request, metadata, cancel.clone()) => res?,
             };
             let boxed: BoxStream<QueryResponse> = Box::pin(core_stream);
-            Ok(Box::pin(ScopedQueryStream::new(boxed, cancel, deadline)) as BoxStream<_>)
+            Ok(Box::pin(ScopedStream::new(boxed, cancel, deadline)) as BoxStream<_>)
+        })
+    }
+
+    fn subscribe(
+        &self,
+        request: SubscribeRequest,
+        scope: CallScope,
+    ) -> Pin<Box<dyn Future<Output = NgcResult<BoxStream<Event>>> + Send + '_>> {
+        Box::pin(async move {
+            if scope.cancel.is_cancelled() {
+                return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+            }
+            if TokioInstant::now() >= scope.deadline {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "call deadline exceeded",
+                ));
+            }
+            let cancel = scope.cancel.clone();
+            let deadline = scope.deadline;
+            let metadata = scope.metadata;
+            let core_stream = tokio::select! {
+                biased;
+                () = cancel.cancelled() => {
+                    return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+                }
+                () = sleep_until(deadline) => {
+                    return Err(NgcErrorInfo::new(NgcErrorCode::DeadlineExceeded, "call deadline exceeded"));
+                }
+                res = self.core.subscribe(request, metadata, cancel.clone()) => res?,
+            };
+            let boxed: BoxStream<Event> = Box::pin(core_stream);
+            Ok(Box::pin(ScopedStream::new(boxed, cancel, deadline)) as BoxStream<_>)
         })
     }
 
@@ -1286,6 +1363,157 @@ impl ConnectorRegistry {
             }
         }
         res.map_err(BranchQueryError::Connector)
+    }
+
+    /// Opens a streaming `Subscribe` RPC on branch `uid` with circuit-breaker admission,
+    /// non-queueing bulkhead during dial, and RAII `InFlightGuard` (`GQLX-009`, `INV-02`, `INV-12`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BranchQueryError::Registry`] on unknown/unhealthy/saturated branch or
+    /// [`BranchQueryError::Connector`] on upstream RPC error.
+    pub async fn open_subscribe(
+        &self,
+        uid: &BranchUid,
+        request: SubscribeRequest,
+        scope: CallScope,
+    ) -> Result<BoxStream<Event>, BranchQueryError> {
+        let Some(branch) = self.entries.get(uid) else {
+            return Err(BranchQueryError::Registry(GapError::new(
+                ErrorCode::BranchUnavailable,
+                format!("no client registered for branch `{uid}`"),
+            )));
+        };
+        if scope.cancel.is_cancelled() {
+            return Err(BranchQueryError::Connector(NgcErrorInfo::new(
+                NgcErrorCode::Cancelled,
+                "call cancelled before dispatch",
+            )));
+        }
+        if TokioInstant::now() >= scope.deadline {
+            return Err(BranchQueryError::Connector(NgcErrorInfo::new(
+                NgcErrorCode::DeadlineExceeded,
+                "call deadline exceeded before dispatch",
+            )));
+        }
+
+        let now = self.now();
+        let mut rng = match self.rng_seed {
+            Some(seed) => XorShift64::new(seed),
+            None => XorShift64::with_thread_local(|r| *r),
+        };
+        let candidates: Vec<Candidate<'_>> = branch
+            .replicas
+            .iter()
+            .map(|entry| Candidate {
+                uid: entry.replica.tiebreak,
+                slot: &entry.replica.slot,
+            })
+            .collect();
+
+        let Some(branch_idx) = select_excluding(&candidates, &[], now, &mut rng) else {
+            return Err(BranchQueryError::Registry(GapError::new(
+                ErrorCode::BranchUnavailable,
+                format!("branch `{uid}` all replicas open"),
+            )));
+        };
+        let entry = &branch.replicas[branch_idx];
+
+        let probe_permit = match entry.replica.slot.breaker().admit(now) {
+            Admission::Allowed => None,
+            Admission::Probe(permit) => Some(permit),
+            Admission::Rejected { retry_after } => {
+                entry
+                    .counters
+                    .breaker_rejections
+                    .fetch_add(1, Ordering::Relaxed);
+                return Err(BranchQueryError::Registry(
+                    GapError::new(
+                        ErrorCode::BranchUnavailable,
+                        format!(
+                            "branch `{uid}` breaker Open (retry_after={}ms)",
+                            retry_after.as_millis()
+                        ),
+                    )
+                    .with_retry(
+                        true,
+                        Some(u32::try_from(retry_after.as_millis()).unwrap_or(u32::MAX)),
+                    ),
+                ));
+            }
+        };
+
+        let _bulkhead_permit = match Arc::clone(&entry.replica.bulkhead).try_acquire_owned() {
+            Ok(p) => p,
+            Err(_) => {
+                entry
+                    .counters
+                    .bulkhead_rejections
+                    .fetch_add(1, Ordering::Relaxed);
+                return Err(BranchQueryError::Registry(
+                    GapError::new(
+                        ErrorCode::Overloaded,
+                        format!("branch `{uid}` all replicas saturated"),
+                    )
+                    .with_retry(true, None),
+                ));
+            }
+        };
+
+        let in_flight_guard = InFlightGuard::acquire(&entry.replica.slot);
+        let mut merged_scope = scope;
+        for (k, v) in &entry.replica.metadata {
+            merged_scope
+                .metadata
+                .entry(k.clone())
+                .or_insert_with(|| v.clone());
+        }
+
+        let call_start = Instant::now();
+        let stream_result = entry.replica.client.subscribe(request, merged_scope).await;
+        drop(_bulkhead_permit);
+
+        match stream_result {
+            Ok(stream) => {
+                let accounted = AccountedStream {
+                    inner: Some(stream),
+                    slot: Arc::clone(&entry.replica.slot),
+                    counters: Arc::clone(&entry.counters),
+                    probe_permit,
+                    _in_flight: Some(in_flight_guard),
+                    start: call_start,
+                    epoch: std::time::Instant::now()
+                        .checked_sub(self.epoch.elapsed())
+                        .unwrap_or_else(std::time::Instant::now),
+                    clock: Arc::clone(&self.clock),
+                    recorded: false,
+                };
+                Ok(Box::pin(accounted) as BoxStream<Event>)
+            }
+            Err(err) => {
+                let outcome = classify_error_code(err.code);
+                let latency = call_start.elapsed();
+                let now_rec = self.now();
+                if let Some(permit) = probe_permit {
+                    permit.record(outcome, latency, now_rec);
+                } else {
+                    entry.replica.slot.record(outcome, latency, now_rec);
+                }
+                match outcome {
+                    Outcome::Ok => {}
+                    Outcome::Failure => {
+                        entry.counters.calls_failed.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Outcome::ClientError => {
+                        entry
+                            .counters
+                            .calls_client_error
+                            .fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                Err(BranchQueryError::Connector(err))
+            }
+        }
     }
 }
 

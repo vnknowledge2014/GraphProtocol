@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 35 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, CLI tools, codebases, external vector stores, federated GAP peer supergraphs, MCP servers, and A2A peers behind one progressive interface."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2a) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x, MCP, and A2A—behind one progressive interface."
   },
   {
     "title": "Choose Your Learning Track — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 73.7k ops/s M8 static pipeline (25x batch) 5,013 req/s QUIC throughput 35 layered Rust crates · 0/387 egress ",
-    "keywords": "Choose Your Learning Track GAP Documentation Hub 651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 73.7k ops/s M8 static pipeline (25x batch) 5,013 req/s QUIC throughput 35 layered Rust crates · 0/387 egress violations Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands. Beginner · 8 min Learn GraphQL &amp; GAP Basics Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, ! guarantees, and an interactive"
+    "snippet": "651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 52.2% columnar JSON savings (417k ops/s) 5,013 req/s QUIC throughput 38 layered crates · 12 protocols · 0/415",
+    "keywords": "Choose Your Learning Track GAP Documentation Hub 651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 52.2% columnar JSON savings (417k ops/s) 5,013 req/s QUIC throughput 38 layered crates · 12 protocols · 0/415 egress Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands. Beginner · 8 min Learn GraphQL &amp; GAP Basics Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, ! guarantees, and an interactive Qu"
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 🎭 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 🔓 Probabilistic"
   },
   {
-    "title": "What's New in GAP v1.1 (M8 Capabilities & Hardening) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.1 (M8) & v1.2a (M9 Capabilities & Hardening) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "Milestone M8 ( ADR-029 .. ADR-032 ) and the post-M8 hardening wave ( ADR-033 .. ADR-036 , WP-M8-14 .. WP-M8-23 ) add four zero-ML execution capabilities and a unified hardened infrastructure",
-    "keywords": "What's New in GAP v1.1 (M8 Capabilities & Hardening) GAP Documentation Hub Milestone M8 ( ADR-029 .. ADR-032 ) and the post-M8 hardening wave ( ADR-033 .. ADR-036 , WP-M8-14 .. WP-M8-23 ) add four zero-ML execution capabilities and a unified hardened infrastructure verified in bench/results/m8/m8_suites.json (release profile) and docs/gates/M8-hardening.md : GAP v1.1 (M8) Measured Release Benchmarks at N = 200 (bench/results/m8/m8_suites.json) M8 Capability Specs &amp; ADRs Measured p50 (N=200) Throughput Batching / Gat"
+    "snippet": "Milestones M8 ( ADR-029 .. ADR-032 ), hardening wave ( ADR-033 .. ADR-036 ), and M9 GAP v1.2a ( ADR-037 .. ADR-040 ) expand GAP to 12 unified protocols with zero new third-party crates, veri",
+    "keywords": "What's New in GAP v1.1 (M8) & v1.2a (M9 Capabilities & Hardening) GAP Documentation Hub Milestones M8 ( ADR-029 .. ADR-032 ), hardening wave ( ADR-033 .. ADR-036 ), and M9 GAP v1.2a ( ADR-037 .. ADR-040 ) expand GAP to 12 unified protocols with zero new third-party crates, verified in bench/results/m8/m8_suites.json , bench/results/m9/m9_suites.json , and docs/gates/M9-hardening.md : GAP v1.1 (M8) &amp; v1.2a (M9) Measured Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Specs &amp; ADRs Measured p50 (N=200 unless n"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -428,11 +428,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "How a REST API Becomes a Graph Branch Native Graph Connectors (8 NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
   },
   {
-    "title": "All 8 Shipped NGC Adapters (ADR-030, ADR-032, ADR-033, ADR-035) — Native Graph Connectors (8 NGC)",
+    "title": "All 11 Shipped NGC Adapters (ADR-030, ADR-032..040) — Native Graph Connectors (8 NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#six-connectors",
-    "snippet": "Capabilities of the 8 reference Native Graph Connectors Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batch",
-    "keywords": "All 8 Shipped NGC Adapters (ADR-030, ADR-032, ADR-033, ADR-035) Native Graph Connectors (8 NGC) Capabilities of the 8 reference Native Graph Connectors Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql Existing GraphQL subgraphs Forwards typed sub-selections via apollo-compiler + gap-net . "
+    "snippet": "Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports",
+    "keywords": "All 11 Shipped NGC Adapters (ADR-030, ADR-032..040) Native Graph Connectors (8 NGC) Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Hasura _in foreach , b"
   },
   {
     "title": "Safe Activation: Propose-Not-Activate & @join Verification — Native Graph Connectors (8 NGC)",
@@ -512,11 +512,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense Zero-Trust, Receipts & Hardening Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomputes JCS BLAKE3 desc_hash ; mismatch freezes branch in BranchStatus::Drift while serving only pinned text. Indirect Prompt Injection &lt;gap:untrusted&gt; ( SEC-080 ) Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output. SSRF / DN"
   },
   {
-    "title": "Portable Execution Receipts & Post-M8 Hardening (ADR-029, ADR-033..036) — Zero-Trust, Receipts & Hardening",
+    "title": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#m8-receipts-hardening",
     "snippet": "Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.03",
-    "keywords": "Portable Execution Receipts & Post-M8 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M8 Hardening Gate:"
+    "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M9 Hardening Gate:"
   },
   {
     "title": "Interactive Lab & Calculator",
@@ -547,25 +547,25 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "6-Question Architecture & Security Quiz Interactive Lab & Calculator Current score: 0 / 6"
   },
   {
-    "title": "CLI, Runbooks & 35 Crates",
+    "title": "CLI, Runbooks & 38 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html",
-    "snippet": "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.",
-    "keywords": "CLI, Runbooks & 35 Crates Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map. Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 35 strictly layered crates."
+    "snippet": "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.",
+    "keywords": "CLI, Runbooks & 38 Crates Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map. Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
   },
   {
-    "title": "16 CLI Subcommands & 9 Incident Runbooks — CLI, Runbooks & 35 Crates",
+    "title": "16 CLI Subcommands & 9 Incident Runbooks — CLI, Runbooks & 38 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html#cli-and-runbooks",
     "snippet": "Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 16 Subcommands of the gap Binary 9 Operational Runbook",
-    "keywords": "16 CLI Subcommands & 9 Incident Runbooks CLI, Runbooks & 35 Crates Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 16 Subcommands of the gap Binary 9 Operational Runbooks (Prometheus Alerts) Expand all Collapse all"
+    "keywords": "16 CLI Subcommands & 9 Incident Runbooks CLI, Runbooks & 38 Crates Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 16 Subcommands of the gap Binary 9 Operational Runbooks (Prometheus Alerts) Expand all Collapse all"
   },
   {
-    "title": "35-Crate Rust Architecture Map (Layers L0-L6) — CLI, Runbooks & 35 Crates",
+    "title": "38-Crate Rust Architecture Map (Layers L0-L6) — CLI, Runbooks & 38 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html#crate-layer-map",
-    "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py across 35 crates; outbound egress verified across 387 production files by tools/check_egress.py ). Select a layer ",
-    "keywords": "35-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 35 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 35 crates; outbound egress verified across 387 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
+    "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py across 38 crates; outbound egress verified across 415 production files by tools/check_egress.py ). Select a layer ",
+    "keywords": "38-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 38 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 38 crates; outbound egress verified across 415 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
   },
   {
     "title": "20 Invariants, STE-100 & Paper",

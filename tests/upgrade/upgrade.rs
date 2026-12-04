@@ -165,7 +165,7 @@ impl BranchFactory for UpgradeBranchFactory {
                     rt.handle = Box::new((rt.handle, fake));
                     Ok(rt)
                 }
-                BranchProtocol::Vector | BranchProtocol::Peer => {
+                _ => {
                     Err(BranchBuildError::ConnectorInit {
                         branch_id: branch.id.clone(),
                         reason:

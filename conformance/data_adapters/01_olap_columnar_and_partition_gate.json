@@ -1,0 +1,27 @@
+{
+  "name": "olap columnar query executes cleanly with execution receipt",
+  "class": ["NGC"],
+  "spec": ["DATA-001", "DATA-003", "GQL-073"],
+  "schema": "fixtures/data_adapters.graphql",
+  "principal": "operator",
+  "request": {
+    "query": "query { stepFetch(id: \"part-2026-12-01\") @format(as: COLUMNAR) { id status } }",
+    "extensions": {
+      "gap": {
+        "features": ["executionReceipt"],
+        "requires": ["executionReceipt"]
+      }
+    }
+  },
+  "expect": {
+    "status": 200,
+    "errors": [],
+    "extensions": {
+      "gap": {
+        "receipt": {
+          "type": ["VerifiableCredential", "GapExecutionReceipt"]
+        }
+      }
+    }
+  }
+}

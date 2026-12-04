@@ -23,7 +23,10 @@ gap-agui = 4
 gap-ngc-openapi = 4
 gap-ngc-grpc = 4
 gap-ngc-graphql = 4
+gap-ngc-ndc = 4
+gap-ngc-olap = 4
 gap-ngc-sql = 4
+gap-ngc-surreal = 4
 gap-ngc-cli = 4
 gap-ngc-code = 4
 gap-ngc-vector = 4
@@ -40,5 +43,5 @@ crates = ["gap-testkit"]
 
 [forbidden]
 # Execution-plane crates must not reach discovery/ML code (ARC-002).
-no_ml = ["gap-exec", "gap-plan", "gap-net", "gap-transport", "gap-snapshot", "gap-balance", "gap-ngc-vector", "gap-ngc-peer"]
+no_ml = ["gap-exec", "gap-plan", "gap-net", "gap-transport", "gap-snapshot", "gap-balance", "gap-ngc-vector", "gap-ngc-peer", "gap-ngc-ndc", "gap-ngc-olap", "gap-ngc-surreal"]
 ml_crates = ["gap-s1", "gap-route", "gap-models", "candle-core", "candle-nn", "candle-transformers", "ort", "tokenizers", "fastembed"]

@@ -1,10 +1,10 @@
 //! GraphQL document type rewriting (`<ns>_<Type>` -> upstream `<Type>`), selection rendering, Relay cursor wrapping, and aliased / `_entities` batch builders (`spec/09-compat.md` §5.4, `NGC-020`, `NGC-026`, `INV-18`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use apollo_compiler::ast::{self, Selection as AstSelection, Type as AstType};
 use apollo_compiler::schema::ExtendedType;
-use apollo_compiler::{Name, Node, Schema};
+use apollo_compiler::{Name, Schema};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::is_allowed_graphql_identifier;
 use gap_ngc_sdk::connector::NgcResult;
@@ -13,7 +13,7 @@ use gap_proto::ngc::v1::{OpKind, Page, Selection, SelectionField};
 use serde_json::{Map, Value};
 
 use crate::config::EntityBatchMapping;
-use crate::schema::{ExtractedGraphqlOp, GraphqlArgDef, RelayConnectionInfo};
+use crate::schema::{ExtractedGraphqlOp, RelayConnectionInfo};
 
 /// Rendered upstream GraphQL query/mutation ready for HTTP `POST` execution.
 #[derive(Debug, Clone)]
@@ -206,6 +206,7 @@ pub fn build_single_call(
 ) -> NgcResult<PreparedGraphqlCall> {
     let op_keyword = match op.kind {
         OpKind::Mutation => "mutation",
+        OpKind::Subscription => "subscription",
         _ => "query",
     };
     let op_doc_name = "GapSingleOp".to_owned();
@@ -395,6 +396,22 @@ fn render_operation_selection(
     upstream_schema: &Schema,
     branch_to_upstream: &BTreeMap<String, String>,
 ) -> NgcResult<(String, bool)> {
+    render_operation_selection_with_required_leaf(
+        op,
+        selection,
+        upstream_schema,
+        branch_to_upstream,
+        None,
+    )
+}
+
+fn render_operation_selection_with_required_leaf(
+    op: &ExtractedGraphqlOp,
+    selection: Option<&Selection>,
+    upstream_schema: &Schema,
+    branch_to_upstream: &BTreeMap<String, String>,
+    required_default_leaf: Option<&str>,
+) -> NgcResult<(String, bool)> {
     if !op.returns_composite {
         return Ok((String::new(), false));
     }
@@ -409,6 +426,8 @@ fn render_operation_selection(
         if wants_connection_shape {
             let mut rendered = render_selection_fields(
                 selection.map_or(&[], |s| s.fields.as_slice()),
+                upstream_schema,
+                Some(relay.connection_type.as_str()),
                 branch_to_upstream,
                 1,
             )?;
@@ -421,11 +440,12 @@ fn render_operation_selection(
         }
 
         // Caller asked for item fields directly or omitted selection -> unwrap Relay `edges { node { ... } cursor } pageInfo`.
-        let node_body = render_composite_body(
+        let node_body = render_composite_body_inner(
             selection,
             &relay.node_type,
             upstream_schema,
             branch_to_upstream,
+            required_default_leaf,
         )?;
         let wrapped = format!(
             " {{\n    edges {{\n      cursor\n      node {{\n{node_body}\n      }}\n    }}\n    pageInfo {{\n      hasNextPage\n      endCursor\n    }}\n  }}"
@@ -433,11 +453,12 @@ fn render_operation_selection(
         return Ok((wrapped, true));
     }
 
-    let body = render_composite_body(
+    let body = render_composite_body_inner(
         selection,
         &op.return_named_type,
         upstream_schema,
         branch_to_upstream,
+        required_default_leaf,
     )?;
     Ok((format!(" {{\n{body}\n  }}"), false))
 }
@@ -448,24 +469,65 @@ fn render_composite_body(
     upstream_schema: &Schema,
     branch_to_upstream: &BTreeMap<String, String>,
 ) -> NgcResult<String> {
+    render_composite_body_inner(
+        selection,
+        upstream_type_name,
+        upstream_schema,
+        branch_to_upstream,
+        None,
+    )
+}
+
+fn render_composite_body_inner(
+    selection: Option<&Selection>,
+    upstream_type_name: &str,
+    upstream_schema: &Schema,
+    branch_to_upstream: &BTreeMap<String, String>,
+    required_default_leaf: Option<&str>,
+) -> NgcResult<String> {
+    if is_upstream_type_inaccessible(upstream_schema, upstream_type_name) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("GraphQL type `{upstream_type_name}` is marked @inaccessible"),
+        ));
+    }
+
     if let Some(sel) = selection
         && !sel.fields.is_empty()
     {
-        return render_selection_fields(&sel.fields, branch_to_upstream, 2);
+        return render_selection_fields(
+            &sel.fields,
+            upstream_schema,
+            Some(upstream_type_name),
+            branch_to_upstream,
+            2,
+        );
     }
 
     // Default scalar/enum leaf selection from upstream schema when caller left Selection empty.
     let mut leaf_fields = Vec::new();
+    let mut saw_required = required_default_leaf.is_none();
     if let Some(obj) = upstream_schema.get_object(upstream_type_name) {
         for (fname, fcomp) in &obj.fields {
+            if has_inaccessible_ast_directive(&fcomp.directives)
+                || is_upstream_type_inaccessible(upstream_schema, unwrap_named_type(&fcomp.ty))
+            {
+                continue;
+            }
             let is_leaf = is_scalar_or_enum(upstream_schema, &fcomp.ty);
             if is_leaf {
+                if required_default_leaf == Some(fname.as_str()) {
+                    saw_required = true;
+                }
                 leaf_fields.push(format!("      {}", fname.as_str()));
                 if leaf_fields.len() >= 32 {
                     break;
                 }
             }
         }
+    }
+    if !saw_required && let Some(req_leaf) = required_default_leaf {
+        leaf_fields.push(format!("      {req_leaf}"));
     }
     if leaf_fields.is_empty() {
         leaf_fields.push("      __typename".to_owned());
@@ -489,6 +551,8 @@ fn is_scalar_or_enum(schema: &Schema, ty: &AstType) -> bool {
 
 fn render_selection_fields(
     fields: &[SelectionField],
+    upstream_schema: &Schema,
+    parent_upstream_type: Option<&str>,
     branch_to_upstream: &BTreeMap<String, String>,
     depth: usize,
 ) -> NgcResult<String> {
@@ -508,10 +572,20 @@ fn render_selection_fields(
             let target_ty = branch_to_upstream
                 .get(branch_ty)
                 .map_or(branch_ty, String::as_str);
+            if is_upstream_type_inaccessible(upstream_schema, target_ty) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    format!("GraphQL type `{target_ty}` is marked @inaccessible"),
+                ));
+            }
             let child_body = match &field.children {
-                Some(ch) if !ch.fields.is_empty() => {
-                    render_selection_fields(&ch.fields, branch_to_upstream, depth + 1)?
-                }
+                Some(ch) if !ch.fields.is_empty() => render_selection_fields(
+                    &ch.fields,
+                    upstream_schema,
+                    Some(target_ty),
+                    branch_to_upstream,
+                    depth + 1,
+                )?,
                 _ => format!("{indent}  __typename"),
             };
             lines.push(format!(
@@ -526,6 +600,13 @@ fn render_selection_fields(
                 format!("invalid GraphQL selection field name `{raw_name}`"),
             ));
         }
+
+        let child_upstream_type = if raw_name == "__typename" {
+            None
+        } else {
+            validate_accessible_field(upstream_schema, parent_upstream_type, raw_name)?
+        };
+
         let prefix = if field.alias.is_empty() {
             String::new()
         } else {
@@ -541,7 +622,13 @@ fn render_selection_fields(
 
         let child_block = match &field.children {
             Some(ch) if !ch.fields.is_empty() => {
-                let inner = render_selection_fields(&ch.fields, branch_to_upstream, depth + 1)?;
+                let inner = render_selection_fields(
+                    &ch.fields,
+                    upstream_schema,
+                    child_upstream_type.as_deref(),
+                    branch_to_upstream,
+                    depth + 1,
+                )?;
                 format!(" {{\n{inner}\n{indent}}}")
             }
             _ => String::new(),
@@ -797,6 +884,525 @@ fn first_error_message(errors: &[Value]) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-/// Validates that a batch variable slice does not exceed `BTreeSet` invariants (unused dummy check helper removed).
-#[allow(dead_code)]
-fn _unused(_: &BTreeSet<String>, _: &GraphqlArgDef, _: &Node<ast::Field>) {}
+/// Prepared `BatchStrategy::HasuraInFilter` GraphQL query bundle (`GQLX-004`, `NGC-020`, `INV-18`).
+#[derive(Debug, Clone)]
+pub struct HasuraInBatchCall {
+    /// Executable GraphQL query passing `$<filter_arg>: { <key_field>: { _in: [...] } }`.
+    pub prepared: PreparedGraphqlCall,
+    /// True if `key_field` was auto-injected into an explicit caller `Selection` for partitioning
+    /// and should be stripped before yielding rows downstream.
+    pub injected_key_field: bool,
+}
+
+/// Builds ONE GraphQL query bundling a batch of join keys into `{ <filter_arg>: { <key_field>: { _in: [...] } } }`
+/// (`GQLX-004`, `NGC-020`, `NGC-027`, `ADR-035`, `INV-18`).
+///
+/// When `selection` is non-empty and omits `key_field`, `key_field` is transparently added to the
+/// upstream selection and `injected_key_field` is set to `true` so callers can partition rows and
+/// strip the key before emitting downstream.
+///
+/// # Errors
+///
+/// Returns `INVALID_ARGUMENT` if `op` is not a query, `filter_arg` / `key_field` is invalid or
+/// missing from `op.args`, or required non-filter arguments are missing from `base_args`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_hasura_in_batch_call(
+    op: &ExtractedGraphqlOp,
+    base_args: &Map<String, Value>,
+    filter_arg: &str,
+    key_field: &str,
+    keys: &[Value],
+    selection: Option<&Selection>,
+    upstream_schema: &Schema,
+    branch_to_upstream: &BTreeMap<String, String>,
+) -> NgcResult<HasuraInBatchCall> {
+    if op.kind != OpKind::Query {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!(
+                "HasuraInFilter batching requires a Query operation, got `{}`",
+                op.name
+            ),
+        ));
+    }
+    if !is_allowed_graphql_identifier(filter_arg) || filter_arg.starts_with("__") {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("invalid HasuraInFilter filter_arg `{filter_arg}`"),
+        ));
+    }
+    if !is_allowed_graphql_identifier(key_field) || key_field.starts_with("__") {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("invalid HasuraInFilter key_field `{key_field}`"),
+        ));
+    }
+
+    let filter_arg_def = op
+        .args
+        .iter()
+        .find(|a| a.name == filter_arg)
+        .ok_or_else(|| {
+            NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                format!(
+                    "operation `{}` does not declare HasuraInFilter argument `{filter_arg}`",
+                    op.name
+                ),
+            )
+        })?;
+
+    let mut in_pred = Map::new();
+    in_pred.insert("_in".to_owned(), Value::Array(keys.to_vec()));
+    let mut key_clause = Map::new();
+    key_clause.insert(key_field.to_owned(), Value::Object(in_pred));
+
+    let filter_value = match base_args.get(filter_arg) {
+        None | Some(Value::Null) => Value::Object(key_clause),
+        Some(Value::Object(existing)) if existing.is_empty() => Value::Object(key_clause),
+        Some(Value::Object(existing)) => {
+            if existing.contains_key(key_field) {
+                Value::Object(Map::from_iter([(
+                    "_and".to_owned(),
+                    Value::Array(vec![
+                        Value::Object(existing.clone()),
+                        Value::Object(key_clause),
+                    ]),
+                )]))
+            } else {
+                let mut merged = existing.clone();
+                if let Some((k, v)) = key_clause.into_iter().next() {
+                    merged.insert(k, v);
+                }
+                Value::Object(merged)
+            }
+        }
+        Some(_) => {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                format!(
+                    "HasuraInFilter base argument `{filter_arg}` on `{}` must be an object",
+                    op.name
+                ),
+            ));
+        }
+    };
+
+    let op_doc_name = "GapHasuraInBatch".to_owned();
+    let mut var_decls = Vec::new();
+    let mut arg_bindings = Vec::new();
+    let mut variables = Map::new();
+
+    for arg_def in &op.args {
+        if arg_def.name == filter_arg_def.name {
+            var_decls.push(format!("${filter_arg}: {}", arg_def.upstream_type));
+            arg_bindings.push(format!("{filter_arg}: ${filter_arg}"));
+            variables.insert(filter_arg.to_owned(), filter_value.clone());
+        } else if let Some(val) = base_args.get(&arg_def.name) {
+            var_decls.push(format!("${}: {}", arg_def.name, arg_def.upstream_type));
+            arg_bindings.push(format!("{}: ${}", arg_def.name, arg_def.name));
+            variables.insert(arg_def.name.clone(), val.clone());
+        } else if arg_def.required {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                format!(
+                    "missing required GraphQL argument `{}` on `{}`",
+                    arg_def.name, op.name
+                ),
+            ));
+        }
+    }
+
+    let (effective_selection, injected_key_field) = match selection {
+        Some(sel) if !sel.fields.is_empty() => {
+            if selection_contains_plain_field(&sel.fields, key_field) {
+                (Some(sel.clone()), false)
+            } else {
+                let mut cloned = sel.clone();
+                cloned.fields.push(SelectionField {
+                    name: key_field.to_owned(),
+                    alias: String::new(),
+                    args: None,
+                    children: None,
+                });
+                (Some(cloned), true)
+            }
+        }
+        _ => (selection.cloned(), false),
+    };
+
+    // Ensure key_field is accessible even if default selection omitted it or >32 scalar fields exist.
+    let target_item_type = op
+        .relay
+        .as_ref()
+        .map_or(op.return_named_type.as_str(), |r| r.node_type.as_str());
+    if validate_accessible_field(upstream_schema, Some(target_item_type), key_field).is_err() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("HasuraInFilter key_field `{target_item_type}.{key_field}` is @inaccessible"),
+        ));
+    }
+
+    let required_default_leaf = effective_selection
+        .as_ref()
+        .is_none_or(|s| s.fields.is_empty())
+        .then_some(key_field);
+    let (sel_str, relay_unwrap) = render_operation_selection_with_required_leaf(
+        op,
+        effective_selection.as_ref(),
+        upstream_schema,
+        branch_to_upstream,
+        required_default_leaf,
+    )?;
+
+    let decls_part = format!("({})", var_decls.join(", "));
+    let args_part = format!("({})", arg_bindings.join(", "));
+    let query = format!(
+        "query {op_doc_name}{decls_part} {{\n  {}{args_part}{sel_str}\n}}",
+        op.name
+    );
+
+    Ok(HasuraInBatchCall {
+        prepared: PreparedGraphqlCall {
+            query,
+            variables,
+            operation_name: op_doc_name,
+            relay_unwrap,
+        },
+        injected_key_field,
+    })
+}
+
+/// Extracts flat JSON object rows from a `HasuraInFilter` upstream GraphQL batch response (`GQLX-004`).
+///
+/// # Errors
+///
+/// Returns `UPSTREAM_ERROR` if upstream reported GraphQL errors or returned a non-object row.
+pub fn extract_hasura_in_batch_rows(
+    op: &ExtractedGraphqlOp,
+    data: Option<&Value>,
+    errors: &[Value],
+    relay_unwrap: bool,
+) -> NgcResult<Vec<Map<String, Value>>> {
+    if let Some(msg) = first_error_message(errors) {
+        return Err(NgcErrorInfo::new(NgcErrorCode::UpstreamError, msg));
+    }
+
+    let Some(field_val) = data
+        .and_then(Value::as_object)
+        .and_then(|m| m.get(&op.name))
+    else {
+        return Ok(Vec::new());
+    };
+
+    if field_val.is_null() {
+        return Ok(Vec::new());
+    }
+
+    if op.relay.is_some()
+        && let Value::Object(conn) = field_val
+    {
+        if relay_unwrap {
+            let mut rows = Vec::new();
+            if let Some(edges) = conn.get("edges").and_then(Value::as_array) {
+                for edge in edges {
+                    if let Some(node) = edge.get("node").and_then(Value::as_object) {
+                        rows.push(node.clone());
+                    }
+                }
+            }
+            return Ok(rows);
+        }
+        return Ok(vec![conn.clone()]);
+    }
+
+    match field_val {
+        Value::Object(obj) => Ok(vec![obj.clone()]),
+        Value::Array(items) => {
+            let mut rows = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    Value::Object(obj) => rows.push(obj.clone()),
+                    Value::Null => {}
+                    _ => {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::UpstreamError,
+                            format!(
+                                "HasuraInFilter operation `{}` returned non-object element in array",
+                                op.name
+                            ),
+                        ));
+                    }
+                }
+            }
+            Ok(rows)
+        }
+        _ => Err(NgcErrorInfo::new(
+            NgcErrorCode::UpstreamError,
+            format!(
+                "HasuraInFilter operation `{}` returned scalar instead of object/list",
+                op.name
+            ),
+        )),
+    }
+}
+
+fn selection_contains_plain_field(fields: &[SelectionField], target: &str) -> bool {
+    fields
+        .iter()
+        .any(|f| f.alias.trim().is_empty() && f.name.trim() == target)
+}
+
+fn has_inaccessible_directive(directives: &apollo_compiler::schema::DirectiveList) -> bool {
+    directives.iter().any(|d| {
+        let name = d.name.as_str();
+        name == "inaccessible" || name == "federation__inaccessible"
+    })
+}
+
+fn has_inaccessible_ast_directive(directives: &ast::DirectiveList) -> bool {
+    directives.iter().any(|d| {
+        let name = d.name.as_str();
+        name == "inaccessible" || name == "federation__inaccessible"
+    })
+}
+
+fn unwrap_named_type(ty: &AstType) -> &str {
+    match ty {
+        AstType::Named(n) | AstType::NonNullNamed(n) => n.as_str(),
+        AstType::List(inner) | AstType::NonNullList(inner) => unwrap_named_type(inner),
+    }
+}
+
+fn is_upstream_type_inaccessible(schema: &Schema, type_name: &str) -> bool {
+    schema
+        .types
+        .get(type_name)
+        .is_some_and(|ext| has_inaccessible_directive(ext.directives()))
+}
+
+fn validate_accessible_field(
+    schema: &Schema,
+    parent_type: Option<&str>,
+    field_name: &str,
+) -> NgcResult<Option<String>> {
+    let Some(parent) = parent_type else {
+        return Ok(None);
+    };
+    let field_opt = match schema.types.get(parent) {
+        Some(ExtendedType::Object(obj)) => obj.fields.get(field_name),
+        Some(ExtendedType::Interface(iface)) => iface.fields.get(field_name),
+        _ => None,
+    };
+    let Some(fcomp) = field_opt else {
+        return Ok(None);
+    };
+    if has_inaccessible_ast_directive(&fcomp.directives) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("GraphQL field `{parent}.{field_name}` is marked @inaccessible"),
+        ));
+    }
+    let ret_ty = unwrap_named_type(&fcomp.ty);
+    if is_upstream_type_inaccessible(schema, ret_ty) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("GraphQL field `{parent}.{field_name}` returns @inaccessible type `{ret_ty}`"),
+        ));
+    }
+    Ok(Some(ret_ty.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::GraphqlConfig;
+    use crate::schema::build_bundle_from_sdl;
+    use gap_ngc_sdk::foreach::{CanonicalKey, PartitionOptions, partition_by_key};
+    use proptest::prelude::*;
+
+    // spec: GQLX-003
+    #[test]
+    fn selection_and_default_leaves_enforce_inaccessible_fail_closed() {
+        let sdl = r#"
+            directive @inaccessible on FIELD_DEFINITION | OBJECT
+            type SecretMeta @inaccessible { token: String! }
+            type Item {
+              id: ID!
+              title: String!
+              secretNote: String @inaccessible
+              secretMeta: SecretMeta
+            }
+            type Query {
+              item(id: ID!): Item
+            }
+        "#;
+        let bundle = build_bundle_from_sdl(sdl, &GraphqlConfig::default()).expect("bundle");
+        let op = bundle.operations.get("item").expect("item op");
+        let mut args = Map::new();
+        args.insert("id".to_owned(), Value::String("1".to_owned()));
+
+        // Default leaf selection must omit @inaccessible fields.
+        let default_call = build_single_call(
+            op,
+            &args,
+            None,
+            &bundle.upstream_schema,
+            &bundle.branch_to_upstream_type,
+        )
+        .expect("default call");
+        assert!(default_call.query.contains("id"));
+        assert!(default_call.query.contains("title"));
+        assert!(!default_call.query.contains("secretNote"));
+        assert!(!default_call.query.contains("secretMeta"));
+
+        // Explicitly selecting an @inaccessible field fails closed.
+        let bad_sel = Selection {
+            fields: vec![SelectionField {
+                name: "secretNote".to_owned(),
+                alias: String::new(),
+                args: None,
+                children: None,
+            }],
+        };
+        let err = build_single_call(
+            op,
+            &args,
+            Some(&bad_sel),
+            &bundle.upstream_schema,
+            &bundle.branch_to_upstream_type,
+        )
+        .expect_err("@inaccessible selection must fail closed");
+        assert_eq!(err.code, NgcErrorCode::InvalidArgument);
+    }
+
+    // spec: GQLX-004, NGC-020, INV-18
+    #[test]
+    fn hasura_in_batch_builds_filter_injects_missing_key_and_renders_subscription() {
+        let sdl = r#"
+            input UserBoolExp {
+              id: IdFilter
+              active: BoolFilter
+            }
+            input IdFilter { _in: [ID!] }
+            input BoolFilter { _eq: Boolean }
+            type User { id: ID! name: String! email: String! }
+            type Query {
+              users(where: UserBoolExp, limit: Int): [User!]!
+            }
+            type Subscription {
+              userChanged(id: ID!): User!
+            }
+        "#;
+        let bundle = build_bundle_from_sdl(sdl, &GraphqlConfig::default()).expect("bundle");
+        let op = bundle.operations.get("users").expect("users op");
+
+        let mut base = Map::new();
+        base.insert(
+            "where".to_owned(),
+            serde_json::json!({"active": {"_eq": true}}),
+        );
+        base.insert("limit".to_owned(), serde_json::json!(50));
+
+        // Caller omits `id` from selection -> builder must auto-inject `id` and flag `injected_key_field`.
+        let sel = Selection {
+            fields: vec![SelectionField {
+                name: "name".to_owned(),
+                alias: String::new(),
+                args: None,
+                children: None,
+            }],
+        };
+        let call = build_hasura_in_batch_call(
+            op,
+            &base,
+            "where",
+            "id",
+            &[Value::String("u1".into()), Value::String("u2".into())],
+            Some(&sel),
+            &bundle.upstream_schema,
+            &bundle.branch_to_upstream_type,
+        )
+        .expect("hasura batch call");
+
+        assert!(call.injected_key_field);
+        assert!(
+            call.prepared
+                .query
+                .contains("users(where: $where, limit: $limit)")
+        );
+        assert!(call.prepared.query.contains("id"));
+        assert!(call.prepared.query.contains("name"));
+        assert_eq!(
+            call.prepared.variables["where"],
+            serde_json::json!({
+                "active": { "_eq": true },
+                "id": { "_in": ["u1", "u2"] }
+            })
+        );
+
+        let sub_op = bundle.operations.get("userChanged").expect("sub op");
+        let mut sub_args = Map::new();
+        sub_args.insert("id".to_owned(), Value::String("u9".into()));
+        let sub_call = build_single_call(
+            sub_op,
+            &sub_args,
+            None,
+            &bundle.upstream_schema,
+            &bundle.branch_to_upstream_type,
+        )
+        .expect("subscription call");
+        assert!(sub_call.query.starts_with("subscription GapSingleOp("));
+    }
+
+    proptest! {
+        // Validates ADR-035 SlotRows/partition_by_key behavior.
+        // spec: GQLX-004, INV-18
+        #[test]
+        fn prop_hasura_in_partition_aligns_duplicates_and_missing_keys(
+            slot_keys in prop::collection::vec(0_i64..8, 1..20),
+            present_rows in prop::collection::vec((0_i64..8, "[a-z]{1,6}"), 0..24),
+        ) {
+            let canon_keys: Vec<CanonicalKey> = slot_keys
+                .iter()
+                .map(|k| CanonicalKey::from_json_value(&Value::from(*k)))
+                .collect();
+            let mut rows = Vec::with_capacity(present_rows.len());
+            for (k, tag) in &present_rows {
+                let mut m = Map::new();
+                m.insert("id".to_owned(), Value::from(*k));
+                m.insert("tag".to_owned(), Value::String(tag.clone()));
+                rows.push(m);
+            }
+
+            let slots = partition_by_key(
+                &canon_keys,
+                rows,
+                |r| r.get("id").map(CanonicalKey::from_json_value),
+                |r| json_map_to_prost_struct(&r),
+                PartitionOptions::default(),
+            );
+            prop_assert_eq!(slots.len(), slot_keys.len());
+
+            for (slot_idx, key) in slot_keys.iter().enumerate() {
+                let expected_tags: Vec<String> = present_rows
+                    .iter()
+                    .filter(|(rk, _)| rk == key)
+                    .map(|(_, t)| t.clone())
+                    .collect();
+                let got_slot = slots[slot_idx].as_ref().expect("slot ok");
+                let got_tags: Vec<String> = got_slot
+                    .rows
+                    .iter()
+                    .filter_map(|st| {
+                        prost_struct_to_json_map(st)
+                            .get("tag")
+                            .and_then(Value::as_str)
+                            .map(ToOwned::to_owned)
+                    })
+                    .collect();
+                prop_assert_eq!(got_tags, expected_tags);
+            }
+        }
+    }
+}

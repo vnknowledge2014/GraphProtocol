@@ -32,6 +32,7 @@ pub(super) async fn fetch_remote_sketch(
     request: SketchRequest,
     profile: Profile,
     peer_parts: Option<&PeerConnectorParts>,
+    default_redactor: Option<&Arc<gap_sec::vault::Redactor>>,
 ) -> Result<SketchResponse, gap_ingest::gates::join_verify::JoinVerifyError> {
     use gap_ingest::gates::join_verify::JoinVerifyError;
     if !ep.uri.starts_with("http://") && !ep.uri.starts_with("https://") {
@@ -47,7 +48,9 @@ pub(super) async fn fetch_remote_sketch(
             fallback.allow_insecure = profile != Profile::Prod;
             (
                 fallback,
-                Arc::new(gap_sec::vault::Redactor::new()),
+                default_redactor
+                    .cloned()
+                    .unwrap_or_else(|| Arc::new(gap_sec::vault::Redactor::new())),
                 None,
                 None,
             )
@@ -397,9 +400,13 @@ pub(super) async fn fetch_branch_sketch(
     sketch_ctx: &JoinSketchContext,
     profile: Profile,
     peer_parts: Option<&PeerConnectorParts>,
+    default_redactor: Option<&Arc<gap_sec::vault::Redactor>>,
 ) -> Result<SketchResponse, gap_ingest::gates::join_verify::JoinVerifyError> {
     let is_peer_branch = bd.protocol == gap_core::snapshot::Protocol::Custom
-        && bd.endpoint.transport != "vector"
+        && !matches!(
+            bd.endpoint.transport.as_str(),
+            "vector" | "ndc" | "olap" | "surreal"
+        )
         && (bd.endpoint.uri.starts_with("http://") || bd.endpoint.uri.starts_with("https://"))
         && bd.capabilities.sketch;
     if is_peer_branch {
@@ -422,7 +429,15 @@ pub(super) async fn fetch_branch_sketch(
             sample_size: sketch_ctx.sample_size,
             salt: sketch_ctx.salt.clone(),
         };
-        fetch_remote_sketch(&bd.id, &bd.endpoint, req, profile, peer_parts).await
+        fetch_remote_sketch(
+            &bd.id,
+            &bd.endpoint,
+            req,
+            profile,
+            peer_parts,
+            default_redactor,
+        )
+        .await
     } else {
         compute_local_branch_sketch(registry, bd.uid, local_op, field_path, sketch_ctx).await
     }
@@ -464,6 +479,7 @@ pub async fn verify_proposed_peer_joins_at_startup_with_config(
     tenant_salt: [u8; 32],
     profile: Profile,
 ) {
+    let default_redactor = server_file.map(|sf| Arc::clone(sf.secret_redactor()));
     let peer_parts = server_file
         .map(|sf| build_peer_connector_parts_map(sf, snapshot))
         .unwrap_or_default();
@@ -549,6 +565,7 @@ pub async fn verify_proposed_peer_joins_at_startup_with_config(
                 &sketch_ctx,
                 profile,
                 peer_parts.get(&lhs.id),
+                default_redactor.as_ref(),
             )
             .await;
             responses.insert((lhs.uid, lhs_op.clone(), lhs_key.clone()), lhs_res);
@@ -562,6 +579,7 @@ pub async fn verify_proposed_peer_joins_at_startup_with_config(
                 &sketch_ctx,
                 profile,
                 peer_parts.get(&rhs.id),
+                default_redactor.as_ref(),
             )
             .await;
             responses.insert((rhs.uid, rhs_op_name.clone(), rhs_key.clone()), rhs_res);
@@ -779,6 +797,7 @@ pub(super) async fn fetch_remote_describe(
     known_spec_hash: String,
     profile: Profile,
     peer_parts: Option<&PeerConnectorParts>,
+    default_redactor: Option<&Arc<gap_sec::vault::Redactor>>,
 ) -> Result<DescribeResponse, DriftError> {
     if !ep.uri.starts_with("http://") && !ep.uri.starts_with("https://") {
         return Err(DriftError::PollTransport(
@@ -793,7 +812,9 @@ pub(super) async fn fetch_remote_describe(
             fallback.allow_insecure = profile != Profile::Prod;
             (
                 fallback,
-                Arc::new(gap_sec::vault::Redactor::new()),
+                default_redactor
+                    .cloned()
+                    .unwrap_or_else(|| Arc::new(gap_sec::vault::Redactor::new())),
                 None,
                 None,
             )
@@ -835,15 +856,20 @@ pub(super) async fn fetch_remote_describe(
             .map_err(|_| DriftError::PollTransport("gRPC describe call timed out".to_owned()))?
             .map_err(|e| DriftError::PollTransport(redactor.redact_error_message(e.message())))?
     } else {
-        let mut transport = HttpPeerTransport::from_config_with_redactor(&pcfg, redactor)
-            .map_err(|e| DriftError::PollTransport(e.message().to_owned()))?;
+        let redactor_for_err = Arc::clone(&redactor);
+        let mut transport =
+            HttpPeerTransport::from_config_with_redactor(&pcfg, redactor).map_err(|e| {
+                DriftError::PollTransport(redactor_for_err.redact_error_message(e.message()))
+            })?;
         if let Some(ref tls) = tls_cfg {
             transport = transport.with_tls_config(tls.clone());
         }
         transport
             .describe(request, metadata, &scope)
             .await
-            .map_err(|e| DriftError::PollTransport(e.message().to_owned()))?
+            .map_err(|e| {
+                DriftError::PollTransport(redactor_for_err.redact_error_message(e.message()))
+            })?
     };
 
     if resp.not_modified && resp.description.is_none() && has_known_hash {
@@ -965,6 +991,7 @@ pub fn spawn_drift_monitor_with_config(
         .map_or_else(DriftPollConfig::from_env_or_default, |ms| {
             DriftPollConfig::with_base_interval(Duration::from_millis(ms))
         });
+    let default_redactor = server_file.map(|sf| Arc::clone(sf.secret_redactor()));
     let interval = cfg.base_interval.max(Duration::from_millis(25));
     let mut monitor = DriftMonitor::new(cfg);
     let now = clock.now_timestamp();
@@ -1080,6 +1107,7 @@ pub fn spawn_drift_monitor_with_config(
                                 hash.clone(),
                                 profile,
                                 peer_parts.as_ref(),
+                                default_redactor.as_ref(),
                             )
                             .await;
                             if let Ok(ref desc_resp) = res

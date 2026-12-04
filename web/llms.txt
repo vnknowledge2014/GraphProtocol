@@ -22,7 +22,7 @@
 - [System-1 Routers & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html): Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.
 - [Zero-Trust, Receipts & Hardening](https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html): Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening.
 - [Interactive Lab & Calculator](https://vnknowledge2014.github.io/GraphProtocol/lab/playground.html): Experiment with real GAP-Bench numbers, test live gap serve queries, track your 6-level checklist, and take the 6-question quiz.
-- [CLI, Runbooks & 35 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.
+- [CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.
 - [20 Invariants, STE-100 & Paper](https://vnknowledge2014.github.io/GraphProtocol/reference/invariants-and-glossary.html): Audit INV-01..20 verification status, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.
 
 ## Tài liệu Tiếng Việt (Vietnamese)
@@ -45,7 +45,7 @@
 - [Định tuyến System-1 & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html): So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC.
 - [Zero-Trust, Biên nhận & Cứng hóa](https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html): Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8.
 - [Phòng Lab & Bộ tính Token](https://vnknowledge2014.github.io/GraphProtocol/vi/lab/playground.html): Thử nghiệm số liệu thật GAP-Bench, chạy truy vấn gap serve sống, theo dõi checklist 6 cấp và làm bài kiểm tra.
-- [Tra cứu CLI, Runbooks & 35 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 35 crate Rust.
+- [Tra cứu CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.
 - [20 Bất biến, STE-100 & Bài báo](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/invariants-and-glossary.html): Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.
 
 ## Academic Paper & Citation

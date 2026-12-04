@@ -245,7 +245,7 @@ GAP simultaneously exposes:
             },
             {
                 "id": "m8-receipts-hardening",
-                "h2": "Portable Execution Receipts & Post-M8 Hardening (`ADR-029`, `ADR-033`..`036`)",
+                "h2": "Portable Execution Receipts & M8/M9 Hardening (`ADR-029`, `ADR-033`..`036`)",
                 "subheadings": [],
                 "html": """<p>Opt into portable W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) execution receipts via <code>extensions.gap.features: ["executionReceipt"]</code>. Non-blocking <code>BATCHED_ASYNC</code> sequencing runs in <strong>0.035 ms</strong> p50 (<strong>26,674.5 ops/s</strong> at <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), and third-party auditors verify receipts offline without <code>AuditLog</code> access:</p>"""
                 + code_block(
@@ -257,8 +257,8 @@ GAP simultaneously exposes:
                 )
                 + callout(
                     "important",
-                    "Bounded Two-Round M8 Hardening Gate: PASS (ADR-036)",
-                    "<p>Independent Round 2 verification (<code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong> and <strong>0 open HIGH</strong> findings after class-level remediation (<code>F-01</code>..<code>F-09</code>), audited all <strong>16 parser/state-machine fuzz targets</strong>, verified <strong>0 egress violations across 387 production Rust files</strong>, and logged non-blocking items transparently in <code>docs/known-issues.md</code>.</p>",
+                    "Bounded Two-Round M9 Hardening Gate: PASS (ADR-036)",
+                    "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all 12 protocols and data/SSE redaction paths (<code>M9-F-01</code>..<code>M9-F-12</code>), audited all <strong>20 parser/state-machine fuzz targets</strong> (<code>60</code> seed files), verified <strong>0 egress violations across 415 production Rust files</strong>, and logged non-blocking items transparently in <code>docs/known-issues.md</code>.</p>",
                 ),
             },
         ],
@@ -396,12 +396,12 @@ Use this interactive page (`lab/playground.html`) in the browser to:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 35 strictly layered crates."
+            "Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
         ),
         "learn_bullets": [
             "Browse all 16 `gap` CLI subcommands (incl. `receipt`) and run live `--help` locally via `serve.py`.",
             "Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.",
-            "Filter all 35 Rust crates (incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`) by dependency layer (`L0` through `L6` and `Dev`).",
+            "Filter all 38 Rust crates (incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) by dependency layer (`L0` through `L6` and `Dev`).",
         ],
         "sections": [
             {
@@ -428,14 +428,14 @@ Use this interactive page (`lab/playground.html`) in the browser to:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "35-Crate Rust Architecture Map (Layers L0-L6)",
+                "h2": "38-Crate Rust Architecture Map (Layers L0-L6)",
                 "subheadings": [],
-                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 35 crates; outbound egress verified across 387 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
+                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 415 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Filter crates by architectural layer"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
         ],
-        "markdown": """# CLI, Runbooks & 35 Crates
+        "markdown": """# CLI, Runbooks & 38 Crates
 
 ## Exit Codes (`OPS-044`)
 - `0`: success
@@ -444,7 +444,7 @@ Use this interactive page (`lab/playground.html`) in the browser to:
 - `3`: policy/integrity denial
 - `4`: resource not found
 
-Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 35 crates interactively in `reference/cli-and-ops.html`.
+Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.
 """,
     }
 
@@ -508,7 +508,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.1 (Milestone M8 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2a (Milestone M9 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -517,7 +517,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
         ],
         "markdown": """# 20 Invariants, ASD-STE100 & Academic Paper
 
-- **20 Architectural Invariants (`INV-01..20`):** Enforced across 408 requirements (115 MUST / 4,506 test markers) via `tools/spec_trace.py --strict`, 16 fuzz targets, and 0/387 egress violations (`tools/check_egress.py`).
+- **20 Architectural Invariants (`INV-01..20`):** Enforced across 441 requirements (148 MUST / 4,805 test markers) via `tools/spec_trace.py --strict`, 20 fuzz targets, and 0/415 egress violations (`tools/check_egress.py`).
 - **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
 - **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`

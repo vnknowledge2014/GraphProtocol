@@ -289,6 +289,8 @@ pub struct TransportConfig {
     pub sse_channel_capacity: usize,
     /// Maximum JSON nesting depth accepted on HTTP request bodies (`default 64`, `Brief §3.4`).
     pub max_json_depth: usize,
+    /// Allow `@format(as: COLUMNAR)` response transformation (`ADR-039`, `GQL-073`; default `true`).
+    pub allow_columnar_format: bool,
 }
 
 impl fmt::Debug for TransportConfig {
@@ -305,6 +307,7 @@ impl fmt::Debug for TransportConfig {
             .field("operation_mode", &self.operation_mode)
             .field("sse_channel_capacity", &self.sse_channel_capacity)
             .field("max_json_depth", &self.max_json_depth)
+            .field("allow_columnar_format", &self.allow_columnar_format)
             .finish()
     }
 }
@@ -332,6 +335,7 @@ impl TransportConfig {
             operation_mode: None,
             sse_channel_capacity: DEFAULT_SSE_CHANNEL_CAPACITY,
             max_json_depth: DEFAULT_MAX_JSON_DEPTH,
+            allow_columnar_format: true,
         }
     }
 
@@ -364,6 +368,7 @@ impl TransportConfig {
             operation_mode: None,
             sse_channel_capacity: DEFAULT_SSE_CHANNEL_CAPACITY,
             max_json_depth: DEFAULT_MAX_JSON_DEPTH,
+            allow_columnar_format: true,
         };
         cfg.validated()
     }

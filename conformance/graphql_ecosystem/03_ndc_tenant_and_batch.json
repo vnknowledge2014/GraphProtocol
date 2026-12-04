@@ -1,0 +1,33 @@
+{
+  "name": "ndc readonly principal is denied procedure mutation while aliased reads succeed",
+  "class": ["NGC", "Secure"],
+  "spec": ["NDC-002", "NDC-003", "SEC-021"],
+  "schema": "fixtures/ecosystem.graphql",
+  "principal": "agent-readonly",
+  "steps": [
+    {
+      "request": {
+        "query": "query { a: stepFetch(id: \"1\") { id status } b: stepFetch(id: \"2\") { id status } }"
+      },
+      "expect": {
+        "status": 200,
+        "errors": []
+      }
+    },
+    {
+      "request": {
+        "query": "mutation { stepApply(id: \"1\") { id ok } }"
+      },
+      "expect": {
+        "status": 403,
+        "errors": [
+          {
+            "extensions": {
+              "code": "GAP_FORBIDDEN"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

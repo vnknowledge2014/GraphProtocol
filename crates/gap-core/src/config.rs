@@ -18,8 +18,14 @@ use crate::snapshot::TrustTier;
 
 mod branches;
 pub use branches::{
-    ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec, McpBranchSpec,
-    McpTransportKind, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, VectorBackendKind,
+    ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec, CliBranchSpec,
+    CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec, GraphqlAuthBranchKind,
+    GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec,
+    McpBranchSpec, McpTransportKind, NdcBranchSpec, OlapAuthBranchKind, OlapAuthBranchSpec,
+    OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
+    OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, SqlBranchSpec,
+    SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
+    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, VectorBackendKind,
     VectorBranchSpec, validate_branches_and_keys,
 };
 use branches::{has_embedded_userinfo, is_http_url};
@@ -1323,7 +1329,7 @@ max_cost_units = 10000
         assert!(empty_seg.is_err());
     }
 
-    // spec: OPS-001
+    // spec: OPS-001, DATA-014
     #[test]
     fn config_schema_file_is_up_to_date() {
         let schema_path =
@@ -1335,6 +1341,25 @@ max_cost_units = 10000
             committed, expected,
             "docs/config.schema.json is out of date with GapConfig::json_schema_pretty()"
         );
+        for proto in [
+            "\"openapi\"",
+            "\"mcp\"",
+            "\"vector\"",
+            "\"peer\"",
+            "\"graphql\"",
+            "\"sql\"",
+            "\"grpc\"",
+            "\"cli\"",
+            "\"code\"",
+            "\"ndc\"",
+            "\"olap\"",
+            "\"surreal\"",
+        ] {
+            assert!(
+                committed.contains(proto),
+                "docs/config.schema.json missing v1.2a BranchProtocol variant {proto}"
+            );
+        }
     }
 
     // spec: OPS-005, INV-15

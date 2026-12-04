@@ -337,7 +337,7 @@
       "pattern": "^[a-z][a-z0-9_-]{1,62}$"
     },
     "BranchProtocol": {
-      "description": "Wire protocol of a configured branch.",
+      "description": "Wire protocol of a configured branch (`DATA-012`: all 12 runtime protocols supported in v1.2a).",
       "oneOf": [
         {
           "description": "An OpenAPI 3.x REST service (`gap-ngc-openapi`).",
@@ -358,6 +358,46 @@
           "description": "A federated peer GAP node (`gap-ngc-peer`, `FED-002`).",
           "type": "string",
           "const": "peer"
+        },
+        {
+          "description": "An upstream GraphQL API (`gap-ngc-graphql`, `GQLX-001`..`GQLX-010`).",
+          "type": "string",
+          "const": "graphql"
+        },
+        {
+          "description": "A parameterized relational SQL database (`gap-ngc-sql`, `CMP-050`).",
+          "type": "string",
+          "const": "sql"
+        },
+        {
+          "description": "A dynamic Protobuf/gRPC service (`gap-ngc-grpc`).",
+          "type": "string",
+          "const": "grpc"
+        },
+        {
+          "description": "A sandboxed sha256-pinned local CLI executable (`gap-ngc-cli`, `CMP-060`).",
+          "type": "string",
+          "const": "cli"
+        },
+        {
+          "description": "A repository source & documentation code graph (`gap-ngc-code`, `ING-060`).",
+          "type": "string",
+          "const": "code"
+        },
+        {
+          "description": "A Hasura v3 OpenDD / Native Data Connector v0.2 (`gap-ngc-ndc`, `NDC-001`..`NDC-008`).",
+          "type": "string",
+          "const": "ndc"
+        },
+        {
+          "description": "A guarded analytical OLAP engine (`gap-ngc-olap`, `DATA-001`..`DATA-006`).",
+          "type": "string",
+          "const": "olap"
+        },
+        {
+          "description": "A BSL-free SurrealDB 3.x HTTP/SQL endpoint (`gap-ngc-surreal`, `DATA-007`..`DATA-011`).",
+          "type": "string",
+          "const": "surreal"
         }
       ]
     },
@@ -365,6 +405,50 @@
       "description": "One `[[branches]]` entry.",
       "type": "object",
       "properties": {
+        "cli": {
+          "description": "Sandboxed CLI binary settings (`protocol = \"cli\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CliBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "description": "Repository code/doc graph settings (`protocol = \"code\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graphql": {
+          "description": "Upstream GraphQL settings (`protocol = \"graphql\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphqlBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grpc": {
+          "description": "Dynamic gRPC settings (`protocol = \"grpc\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrpcBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "description": "Unique branch slug.",
           "$ref": "#/$defs/BranchId"
@@ -374,6 +458,28 @@
           "anyOf": [
             {
               "$ref": "#/$defs/McpBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ndc": {
+          "description": "Hasura v3 OpenDD / NDC v0.2 settings (`protocol = \"ndc\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NdcBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "olap": {
+          "description": "Guarded analytical OLAP settings (`protocol = \"olap\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OlapBranchSpec"
             },
             {
               "type": "null"
@@ -403,8 +509,30 @@
           ]
         },
         "protocol": {
-          "description": "Wire protocol; selects which of `openapi` / `mcp` / `vector` / `peer` must be present.",
+          "description": "Wire protocol; selects which protocol sub-table (`[branches.<protocol>]`) must be present.",
           "$ref": "#/$defs/BranchProtocol"
+        },
+        "sql": {
+          "description": "Parameterized SQL settings (`protocol = \"sql\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SqlBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "surreal": {
+          "description": "BSL-free SurrealDB 3.x HTTP/SQL settings (`protocol = \"surreal\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SurrealBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "trust": {
           "description": "Trust tier (`ADR-013`); `T2` for `peer` (`FED-005`) and `T1` otherwise when absent.",
@@ -450,6 +578,198 @@
       "type": "string",
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "CliBranchSpec": {
+      "description": "`[branches.cli]`: sandboxed, sha256-pinned local binary connector (`CMP-060`, `SEC-061`).",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Absolute path to the allow-listed executable binary (`SEC-061`).",
+          "type": "string"
+        },
+        "env_allowlist": {
+          "description": "Environment variable keys permitted into child sandbox.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gateway_auth_secret": {
+          "description": "Optional internal bearer secret (`SecretRef`) shared between gateway & connector (`NGC-082`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations": {
+          "description": "Allow-listed CLI operations.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CliOperationBranchSpec"
+          }
+        },
+        "schema_sdl": {
+          "description": "Inline GraphQL SDL snippet when `schema_sdl_path` is omitted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_sdl_path": {
+          "description": "Path to a GraphQL SDL file relative to `gap.toml` describing operations.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "description": "Pinned 64-hex `sha256` digest of the executable.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "sha256",
+        "operations"
+      ]
+    },
+    "CliOpKind": {
+      "description": "Operation kind for `[branches.cli.operations]`.",
+      "oneOf": [
+        {
+          "description": "Read-only query.",
+          "type": "string",
+          "const": "query"
+        },
+        {
+          "description": "Side-effecting mutation.",
+          "type": "string",
+          "const": "mutation"
+        }
+      ]
+    },
+    "CliOperationBranchSpec": {
+      "description": "Per-operation argv binding for `[branches.cli.operations]` (`CMP-060`).",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Direct argv template tokens (e.g. `[\"status\", \"--format\", \"json\"]`; never shell-expanded).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "description": "Human description emitted in SDL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "idempotent": {
+          "description": "Whether retries are safe.",
+          "type": "boolean",
+          "default": false
+        },
+        "kind": {
+          "description": "`query` vs `mutation`.",
+          "$ref": "#/$defs/CliOpKind",
+          "default": "query"
+        },
+        "name": {
+          "description": "Operation identifier exposed in `Describe`.",
+          "type": "string"
+        },
+        "side_effect": {
+          "description": "Side-effect level (`none`, `reversible`, `irreversible`).",
+          "$ref": "#/$defs/CliSideEffectKind",
+          "default": "none"
+        },
+        "supports_dry_run": {
+          "description": "Whether `dry_run` is supported on mutations.",
+          "type": "boolean",
+          "default": false
+        },
+        "timeout_ms": {
+          "description": "Per-invocation timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "CliSideEffectKind": {
+      "description": "Side-effect classification for CLI operations (`ADR-015`).",
+      "oneOf": [
+        {
+          "description": "Read-only.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "Reversible mutation.",
+          "type": "string",
+          "const": "reversible"
+        },
+        {
+          "description": "Non-reversible mutation.",
+          "type": "string",
+          "const": "irreversible"
+        }
+      ]
+    },
+    "CodeBranchSpec": {
+      "description": "`[branches.code]`: native repository source/documentation graph branch (`ING-060`).",
+      "type": "object",
+      "properties": {
+        "debounce_ms": {
+          "description": "Index file-watcher debounce interval in milliseconds (`>= 1`, default `500`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "index_on_startup": {
+          "description": "Run initial index scan on server startup (default `true`).",
+          "type": "boolean",
+          "default": true
+        },
+        "repo_id": {
+          "description": "Stable repository slug used in node IDs.",
+          "type": "string"
+        },
+        "root_dir": {
+          "description": "Repository directory path relative to `gap.toml` (or `\".\"`).",
+          "type": "string"
+        },
+        "scip_paths": {
+          "description": "Optional SCIP/LSIF JSON paths relative to `gap.toml`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo_id",
+        "root_dir"
+      ]
     },
     "FederationConfig": {
       "description": "`[federation]` multi-node `NGC-042` supergraph federation settings (`FED-001`..`FED-012`).",
@@ -530,6 +850,429 @@
         }
       },
       "additionalProperties": false
+    },
+    "GraphqlAuthBranchKind": {
+      "description": "Authentication mode for `[branches.graphql]`.",
+      "oneOf": [
+        {
+          "description": "No upstream credentials.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "`Authorization: Bearer <secret>`.",
+          "type": "string",
+          "const": "bearer"
+        },
+        {
+          "description": "Custom header (`name: <secret>`).",
+          "type": "string",
+          "const": "api_key"
+        },
+        {
+          "description": "Short-lived gateway-minted Hasura JWT (`GQLX-001`).",
+          "type": "string",
+          "const": "hasura_claims"
+        },
+        {
+          "description": "RFC 8693 / OAuth2 client-credentials token exchange (`GQLX-002`).",
+          "type": "string",
+          "const": "token_exchange"
+        }
+      ]
+    },
+    "GraphqlAuthBranchSpec": {
+      "description": "`[branches.graphql.auth]`: upstream authentication using [`SecretRef`] only (`INV-15`).",
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "description": "JWS signing algorithm when `kind = \"hasura_claims\"`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HasuraJwtAlgSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allowed_roles": {
+          "description": "Allowed Hasura roles when `kind = \"hasura_claims\"`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "audience": {
+          "description": "RFC 8707 audience when `kind = \"token_exchange\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_id": {
+          "description": "OAuth client id when `kind = \"token_exchange\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_role": {
+          "description": "Default Hasura role when `kind = \"hasura_claims\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "description": "Issuer claim when `kind = \"hasura_claims\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "Upstream auth scheme.",
+          "$ref": "#/$defs/GraphqlAuthBranchKind",
+          "default": "none"
+        },
+        "name": {
+          "description": "Header name when `kind = \"api_key\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "description": "Optional space-delimited scope when `kind = \"token_exchange\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secret": {
+          "description": "Credential or signing-key [`SecretRef`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "token_endpoint": {
+          "description": "Token exchange endpoint URL (`https://...`) when `kind = \"token_exchange\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ttl_secs": {
+          "description": "Token TTL seconds (`1..=60`) for Hasura JWT minting.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "GraphqlBatchKind": {
+      "description": "Federated `foreach` batching mode for GraphQL upstreams (`GQLX-004`).",
+      "oneOf": [
+        {
+          "description": "Apollo Federation `_entities` / aliased root calls.",
+          "type": "string",
+          "const": "entities"
+        },
+        {
+          "description": "Hasura `{ <filter_arg>: { <key_field>: { _in: [...] } } }` batching.",
+          "type": "string",
+          "const": "hasura_in_filter"
+        }
+      ]
+    },
+    "GraphqlBranchSpec": {
+      "description": "`[branches.graphql]`: upstream GraphQL API connector (`GQLX-001`..`GQLX-010`).",
+      "type": "object",
+      "properties": {
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` outside loopback (`SEC-075`).",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Outbound upstream authentication (`SecretRef` only).",
+          "$ref": "#/$defs/GraphqlAuthBranchSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "batch_strategy": {
+          "description": "`foreach` batching strategy (`entities` or `hasura_in_filter`).",
+          "$ref": "#/$defs/GraphqlBatchKind",
+          "default": "entities"
+        },
+        "default_timeout_ms": {
+          "description": "Default HTTP timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`SEC-075`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "Upstream GraphQL HTTP(S) endpoint URL without embedded credentials.",
+          "type": "string"
+        },
+        "federation_v2_discovery": {
+          "description": "Enable Apollo Federation v2 `{ _service { sdl } }` discovery (`GQLX-003`).",
+          "type": "boolean",
+          "default": false
+        },
+        "hasura_filter_arg": {
+          "description": "Filter argument name for Hasura `_in` batching (default `\"where\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hasura_key_field": {
+          "description": "Join key field inside Hasura `_in` filter (default `\"id\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hasura_query_field": {
+          "description": "Target query field when `batch_strategy = \"hasura_in_filter\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_batch_size": {
+          "description": "Max `foreach` keys per batch (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Max concurrent upstream calls (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_page_size": {
+          "description": "Advertised max page size (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "prefer_federation_entities": {
+          "description": "Prefer `_entities` batching when upstream supports Federation.",
+          "type": "boolean",
+          "default": true
+        },
+        "read_only": {
+          "description": "Reject mutations on this upstream GraphQL branch.",
+          "type": "boolean",
+          "default": false
+        },
+        "schema_sdl_path": {
+          "description": "Optional GraphQL SDL file path relative to `gap.toml` (skips live introspection).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint"
+      ]
+    },
+    "GrpcBranchSpec": {
+      "description": "`[branches.grpc]`: dynamic Protobuf/gRPC branch (`spec/09-compat.md` §5.3).",
+      "type": "object",
+      "properties": {
+        "accept_idempotency_options": {
+          "description": "Allow admin-trusted T0/T1 branches to elevate idempotent RPCs to `QUERY` (`ADR-015`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` outside loopback (`SEC-075`).",
+          "type": "boolean",
+          "default": false
+        },
+        "approved_query_methods": {
+          "description": "Explicit unary methods approved as read-only queries (`pkg.Service/Method`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auth": {
+          "description": "Outbound credential (`SecretRef` only).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "default_timeout_ms": {
+          "description": "Default RPC deadline in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "descriptor_set_path": {
+          "description": "Compiled `FileDescriptorSet` file path relative to `gap.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`SEC-075`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "gRPC endpoint URL (`http://` or `https://`, without inline credentials).",
+          "type": "string"
+        },
+        "include_dirs": {
+          "description": "Include directories for `proto_files`, relative to `gap.toml`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_batch_size": {
+          "description": "Max `foreach` batch size (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Max concurrent gRPC calls (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_page_size": {
+          "description": "Advertised max page size (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "proto_files": {
+          "description": "`.proto` file paths relative to `gap.toml`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reflection_services": {
+          "description": "Service filter list when using Server Reflection.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "use_server_reflection": {
+          "description": "Query live gRPC Server Reflection when static descriptors are absent.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint"
+      ]
+    },
+    "HasuraJwtAlgSpec": {
+      "description": "JWS algorithm for Hasura claims minting (`GQLX-001`).",
+      "oneOf": [
+        {
+          "description": "Ed25519 asymmetric JWS (`EdDSA`).",
+          "type": "string",
+          "const": "ed_dsa"
+        },
+        {
+          "description": "HMAC-SHA256 symmetric JWS (`HS256`).",
+          "type": "string",
+          "const": "hs256"
+        }
+      ]
     },
     "LimitsConfig": {
       "description": "`[limits]` query complexity, depth, size, and deadline caps (`spec/02-gap-ql.md` §8, `OPS-020`).",
@@ -702,6 +1445,471 @@
           "type": "string",
           "const": "stdio"
         }
+      ]
+    },
+    "NdcBranchSpec": {
+      "description": "`[branches.ndc]`: Hasura v3 OpenDD / Native Data Connector v0.2 branch (`NDC-001`..`NDC-008`).",
+      "type": "object",
+      "properties": {
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` outside loopback (`SEC-075`).",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Outbound upstream authentication (`SecretRef` only).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`SEC-075`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "NDC v0.2 HTTP(S) base URL without embedded credentials (`INV-15`).",
+          "type": "string"
+        },
+        "global_read_only_collections": {
+          "description": "Global read-only collections explicitly exempt from per-tenant predicate injection.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_batch_size": {
+          "description": "Maximum `variables[]` batch size for `foreach` (`>= 1`, `NDC-003`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Max concurrent upstream requests (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_rows": {
+          "description": "Hard upper bound per `POST /query` (`1..=1_000`, `NDC-005`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "read_only": {
+          "description": "Read-only posture (`true` by default).",
+          "type": "boolean",
+          "default": true
+        },
+        "tenant_column": {
+          "description": "Tenant isolation column enforced on every collection query (`INV-09`).",
+          "type": "string",
+          "default": "tenant_id"
+        },
+        "timeout_ms": {
+          "description": "Per-request HTTP timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint"
+      ]
+    },
+    "OlapAuthBranchKind": {
+      "description": "Authentication scheme for `[branches.olap.auth]`.",
+      "oneOf": [
+        {
+          "description": "Unauthenticated (dev / local network).",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "ClickHouse `X-ClickHouse-User` + `X-ClickHouse-Key` from `SecretRef`.",
+          "type": "string",
+          "const": "clickhouse_headers"
+        },
+        {
+          "description": "Custom HTTP header from `SecretRef`.",
+          "type": "string",
+          "const": "header"
+        }
+      ]
+    },
+    "OlapAuthBranchSpec": {
+      "description": "`[branches.olap.auth]`: ClickHouse credential settings using [`SecretRef`] only (`INV-15`).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Credential mechanism.",
+          "$ref": "#/$defs/OlapAuthBranchKind",
+          "default": "none"
+        },
+        "name": {
+          "description": "Custom header name when `kind = \"header\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secret": {
+          "description": "Password / API key [`SecretRef`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "user": {
+          "description": "ClickHouse user name when `kind = \"clickhouse_headers\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "OlapBranchSpec": {
+      "description": "`[branches.olap]`: guarded analytical OLAP branch (`DATA-001`..`DATA-006`, `ADR-039`).",
+      "type": "object",
+      "properties": {
+        "allow_append_insert": {
+          "description": "Explicit opt-in for batched append-only `INSERT FORMAT JSONEachRow` (`DATA-006`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` outside loopback (`SEC-075`).",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Outbound ClickHouse authentication (`SecretRef` only).",
+          "$ref": "#/$defs/OlapAuthBranchSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "database": {
+          "description": "Default analytical database name.",
+          "type": "string",
+          "default": "default"
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`SEC-075`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "Backend HTTP(S) endpoint URL without embedded credentials (`INV-15`).",
+          "type": "string"
+        },
+        "engine": {
+          "description": "Analytical SQL engine (`clickhouse_http`).",
+          "$ref": "#/$defs/OlapEngineKind",
+          "default": "clickhouse_http"
+        },
+        "max_batch_keys": {
+          "description": "Maximum `foreach` `IN` key batch (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "max_bytes_to_read": {
+          "description": "ClickHouse `max_bytes_to_read` query setting (`>= 1`, `DATA-002`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "max_insert_batch_rows": {
+          "description": "Maximum rows per append-only INSERT batch (`1..=1_000`, `DATA-006`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "max_result_rows": {
+          "description": "Gateway response row limit (`1..=1_000`, `GQL-040`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "max_rows_to_read": {
+          "description": "ClickHouse `max_rows_to_read` query setting (`>= 1`, `DATA-002`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "read_only": {
+          "description": "Read-only default (`true` by default per `ADR-039`, `DATA-002`).",
+          "type": "boolean",
+          "default": true
+        },
+        "tables": {
+          "description": "Allow-listed analytical tables.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OlapTableBranchSpec"
+          }
+        },
+        "timeout_ms": {
+          "description": "Per-call HTTP timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "writable_tables": {
+          "description": "Allow-listed target tables when `allow_append_insert = true`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint",
+        "tables"
+      ]
+    },
+    "OlapColumnBranchSpec": {
+      "description": "Column definition inside `[branches.olap.tables.columns]`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Column identifier (`[A-Za-z_][A-Za-z0-9_]{0,63}`).",
+          "type": "string"
+        },
+        "nullable": {
+          "description": "Whether the column allows `null`.",
+          "type": "boolean",
+          "default": false
+        },
+        "pii": {
+          "description": "Marks `@pii` for gateway masking (`SEC-050`).",
+          "type": "boolean",
+          "default": false
+        },
+        "scalar_type": {
+          "description": "Column scalar type.",
+          "$ref": "#/$defs/OlapScalarBranchKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "scalar_type"
+      ]
+    },
+    "OlapEngineKind": {
+      "description": "Analytical SQL engine dialect (`DATA-001`).",
+      "oneOf": [
+        {
+          "description": "ClickHouse HTTP interface.",
+          "type": "string",
+          "const": "clickhouse_http"
+        }
+      ]
+    },
+    "OlapScalarBranchKind": {
+      "description": "Scalar types supported by `[branches.olap.tables.columns]`.",
+      "oneOf": [
+        {
+          "description": "UTF-8 string.",
+          "type": "string",
+          "const": "string"
+        },
+        {
+          "description": "64-bit signed integer.",
+          "type": "string",
+          "const": "int64"
+        },
+        {
+          "description": "64-bit float.",
+          "type": "string",
+          "const": "float64"
+        },
+        {
+          "description": "Boolean.",
+          "type": "string",
+          "const": "bool"
+        },
+        {
+          "description": "Calendar date.",
+          "type": "string",
+          "const": "date"
+        },
+        {
+          "description": "Timestamp.",
+          "type": "string",
+          "const": "date_time"
+        },
+        {
+          "description": "Structured JSON.",
+          "type": "string",
+          "const": "json"
+        }
+      ]
+    },
+    "OlapTableBranchSpec": {
+      "description": "Configured analytical table under `[branches.olap.tables]`.",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "description": "Allow-listed columns exposed on SDL (`DATA-004`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OlapColumnBranchSpec"
+          }
+        },
+        "database": {
+          "description": "Optional explicit database overriding `[branches.olap].database`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Optional table description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "global_small_lookup": {
+          "description": "Explicit opt-in for small shared dimension lookups without `tenant_id`.",
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "description": "Analytical SQL table name.",
+          "type": "string"
+        },
+        "partition_keys": {
+          "description": "Mandatory partition / primary keys enforced before dispatch (`DATA-003`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tenant_column": {
+          "description": "Tenant isolation column (`\"tenant_id\"` by default, `INV-09`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "columns"
       ]
     },
     "OpenApiBranchSpec": {
@@ -1179,6 +2387,228 @@
       },
       "additionalProperties": false
     },
+    "SqlBranchSpec": {
+      "description": "`[branches.sql]`: parameterized relational database branch (`CMP-050`).",
+      "type": "object",
+      "properties": {
+        "dialect": {
+          "description": "SQL dialect (`sqlite` or `postgres`).",
+          "$ref": "#/$defs/SqlDialectKind",
+          "default": "sqlite"
+        },
+        "dsn": {
+          "description": "Database DSN or `:memory:` / SQLite path without embedded credentials (`INV-15`).",
+          "type": "string"
+        },
+        "max_batch_size": {
+          "description": "Max `foreach` batch size (`1..=10_000`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Max concurrent queries (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_page_size": {
+          "description": "Advertised max page size (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "operations": {
+          "description": "Allow-listed SQL query operations.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SqlOperationSpec"
+          }
+        },
+        "password_secret": {
+          "description": "Optional password [`SecretRef`] injected outside DSN strings (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "dsn",
+        "operations"
+      ]
+    },
+    "SqlColumnSpec": {
+      "description": "Column descriptor for `[branches.sql.operations.columns]`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "SQL column name (`[A-Za-z_][A-Za-z0-9_]*`).",
+          "type": "string"
+        },
+        "nullable": {
+          "description": "Whether NULL values are permitted.",
+          "type": "boolean",
+          "default": false
+        },
+        "sql_type": {
+          "description": "Mapped SQL scalar type.",
+          "$ref": "#/$defs/SqlColumnTypeKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sql_type"
+      ]
+    },
+    "SqlColumnTypeKind": {
+      "description": "Column scalar type (`CMP-050`).",
+      "oneOf": [
+        {
+          "description": "Text string.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "64-bit integer.",
+          "type": "string",
+          "const": "integer"
+        },
+        {
+          "description": "64-bit float.",
+          "type": "string",
+          "const": "float"
+        },
+        {
+          "description": "Boolean.",
+          "type": "string",
+          "const": "boolean"
+        },
+        {
+          "description": "UUID identifier.",
+          "type": "string",
+          "const": "uuid"
+        },
+        {
+          "description": "Timestamp.",
+          "type": "string",
+          "const": "timestamp"
+        },
+        {
+          "description": "Structured JSON.",
+          "type": "string",
+          "const": "json"
+        },
+        {
+          "description": "Binary blob.",
+          "type": "string",
+          "const": "bytes"
+        }
+      ]
+    },
+    "SqlDialectKind": {
+      "description": "Relational SQL dialect (`CMP-052`).",
+      "oneOf": [
+        {
+          "description": "SQLite 3.x.",
+          "type": "string",
+          "const": "sqlite"
+        },
+        {
+          "description": "PostgreSQL 12+.",
+          "type": "string",
+          "const": "postgres"
+        }
+      ]
+    },
+    "SqlOpKind": {
+      "description": "Operation shape exposed by a configured SQL table (`CMP-050`).",
+      "oneOf": [
+        {
+          "description": "Single-row lookup by key columns.",
+          "type": "string",
+          "const": "get_by_key"
+        },
+        {
+          "description": "Paginated / filtered table scan.",
+          "type": "string",
+          "const": "list"
+        }
+      ]
+    },
+    "SqlOperationSpec": {
+      "description": "Operation descriptor for `[branches.sql.operations]`.",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "description": "Allow-listed selectable/filterable columns.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SqlColumnSpec"
+          }
+        },
+        "key_columns": {
+          "description": "Key column(s) used for `get_by_key` and `foreach` batching.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "description": "Query shape (`list` or `get_by_key`).",
+          "$ref": "#/$defs/SqlOpKind",
+          "default": "list"
+        },
+        "name": {
+          "description": "GraphQL / NGC operation name (`[A-Za-z_][A-Za-z0-9_]*`).",
+          "type": "string"
+        },
+        "row_cap": {
+          "description": "Maximum returned rows per call (`1..=1_000`, default `100`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "statement_timeout_ms": {
+          "description": "Statement timeout in milliseconds (`>= 1`, default `5_000`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "table": {
+          "description": "Backing database table name (`[A-Za-z_][A-Za-z0-9_]*`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "table",
+        "columns",
+        "key_columns"
+      ]
+    },
     "StorageConfig": {
       "description": "`[storage]` state store, blob store, and bounded blocking-pool settings (`OPS-003`, `ARC-010`, `ARC-011`).",
       "type": "object",
@@ -1209,6 +2639,204 @@
         }
       },
       "additionalProperties": false
+    },
+    "SurrealAuthBranchKind": {
+      "description": "Authentication mode for `[branches.surreal.auth]`.",
+      "oneOf": [
+        {
+          "description": "Unauthenticated local dev.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "HTTP Basic auth (`username`/`username_secret` + password `secret`).",
+          "type": "string",
+          "const": "basic"
+        },
+        {
+          "description": "HTTP Bearer token.",
+          "type": "string",
+          "const": "bearer"
+        },
+        {
+          "description": "SurrealDB JWT token.",
+          "type": "string",
+          "const": "jwt"
+        }
+      ]
+    },
+    "SurrealAuthBranchSpec": {
+      "description": "`[branches.surreal.auth]`: credentials via [`SecretRef`] only (`INV-15`).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Auth scheme.",
+          "$ref": "#/$defs/SurrealAuthBranchKind",
+          "default": "none"
+        },
+        "secret": {
+          "description": "Password / bearer / JWT [`SecretRef`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "username": {
+          "description": "Non-secret username when `kind = \"basic\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "username_secret": {
+          "description": "Optional username [`SecretRef`] when `kind = \"basic\"`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "SurrealBranchSpec": {
+      "description": "`[branches.surreal]`: BSL-free SurrealDB 3.x HTTP `/sql` branch (`DATA-007`..`DATA-011`, `ADR-040`).",
+      "type": "object",
+      "properties": {
+        "allow_insecure": {
+          "description": "Permit cleartext `http://` outside loopback (`SEC-075`).",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Outbound upstream authentication (`SecretRef` only).",
+          "$ref": "#/$defs/SurrealAuthBranchSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "database": {
+          "description": "Target `surreal-db` database (`DATA-008`).",
+          "type": "string"
+        },
+        "egress_allow": {
+          "description": "Explicit outbound egress allow-list (`SEC-075`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "endpoint": {
+          "description": "SurrealDB 3.x HTTP(S) base URL without embedded credentials (`INV-15`).",
+          "type": "string"
+        },
+        "max_batch_size": {
+          "description": "Max `foreach` `INSIDE $ids` batch size (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_depth": {
+          "description": "Maximum `RELATE` traversal depth (`1..=16`, `DATA-011`, `GQL-040`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "max_in_flight": {
+          "description": "Max concurrent upstream requests (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_rows": {
+          "description": "Maximum returned rows (`1..=1_000`, `DATA-011`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "namespace": {
+          "description": "Target `surreal-ns` namespace (`DATA-008`).",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "Reject `Mutate` when `true` (default `true`).",
+          "type": "boolean",
+          "default": true
+        },
+        "tenant_field": {
+          "description": "Mandatory tenant isolation field (`\"tenant_id\"` by default, `DATA-009`).",
+          "type": "string",
+          "default": "tenant_id"
+        },
+        "timeout_ms": {
+          "description": "Per-call HTTP timeout in milliseconds (`>= 1`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "endpoint",
+        "namespace",
+        "database"
+      ]
     },
     "TelemetryConfig": {
       "description": "`[telemetry]` structured logging and OpenTelemetry settings (`OPS-010`, `spec/08-operations.md` §§2, 4).",

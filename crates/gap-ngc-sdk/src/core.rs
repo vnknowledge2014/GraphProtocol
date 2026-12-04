@@ -149,13 +149,39 @@ impl ServerConfig {
     }
 }
 
-/// Converts an [`http::HeaderMap`] into lower-case call metadata (`NGC-080`, `NGC-094`).
+fn is_identity_spoofing_header(lower_name: &str) -> bool {
+    matches!(
+        lower_name,
+        "x-gap-user"
+            | "x-gap-user-id"
+            | "x-gap-tenant"
+            | "x-gap-tenant-id"
+            | "x-gap-principal"
+            | "x-gap-principal-id"
+            | "x-gap-roles"
+            | "x-user-id"
+            | "x-tenant-id"
+            | "user-id"
+            | "user_id"
+            | "tenant_id"
+            | "principal_id"
+    ) || lower_name.starts_with("x-hasura-")
+}
+
+/// Converts an [`http::HeaderMap`] into lower-case call metadata, stripping inbound identity
+/// headers (`x-gap-user*`, `x-gap-tenant*`, `x-gap-principal*`, `x-gap-roles`, `x-user-id`,
+/// `x-tenant-id`, `x-hasura-*`) so callers cannot spoof verified [`CallContext`] identity via
+/// HTTP/gRPC metadata (`NGC-080`, `NGC-094`, `INV-04`, `INV-09`, `SEC-011`).
 #[must_use]
 pub fn headers_to_metadata(headers: &http::HeaderMap) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for (name, value) in headers {
+        let lower = name.as_str().to_ascii_lowercase();
+        if is_identity_spoofing_header(&lower) {
+            continue;
+        }
         if let Ok(v) = value.to_str() {
-            out.insert(name.as_str().to_ascii_lowercase(), v.to_owned());
+            out.insert(lower, v.to_owned());
         }
     }
     out
@@ -770,5 +796,68 @@ impl<C: Connector> ServerCore<C> {
             noop_sanitize,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use http::{HeaderMap, HeaderName, HeaderValue};
+
+    use super::headers_to_metadata;
+
+    // spec: INV-04, INV-09, SEC-011, NGC-094
+    #[test]
+    fn headers_to_metadata_strips_identity_spoofing_headers_and_preserves_peer_headers() {
+        let mut headers = HeaderMap::new();
+        for (name, val) in [
+            ("X-Gap-User-Id", "spoof-user"),
+            ("X-Gap-Tenant", "spoof-tenant"),
+            ("X-Gap-Principal-Id", "spoof-principal"),
+            ("X-Gap-Roles", "admin"),
+            ("X-User-Id", "spoof-u"),
+            ("X-Tenant-Id", "spoof-t"),
+            ("X-Hasura-Role", "admin"),
+            ("x-hasura-user-id", "spoof-hasura"),
+            (
+                "traceparent",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            ),
+            ("x-gap-execution-receipt", "true"),
+            ("x-gap-embedding-space", "bge-small-en-v1.5"),
+        ] {
+            headers.insert(
+                HeaderName::from_bytes(name.as_bytes()).expect("header name"),
+                HeaderValue::from_str(val).expect("header value"),
+            );
+        }
+
+        let meta = headers_to_metadata(&headers);
+        for stripped in [
+            "x-gap-user-id",
+            "x-gap-tenant",
+            "x-gap-principal-id",
+            "x-gap-roles",
+            "x-user-id",
+            "x-tenant-id",
+            "x-hasura-role",
+            "x-hasura-user-id",
+        ] {
+            assert!(
+                !meta.contains_key(stripped),
+                "identity header `{stripped}` must be stripped: {meta:?}"
+            );
+        }
+        assert_eq!(
+            meta.get("traceparent").map(String::as_str),
+            Some("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        );
+        assert_eq!(
+            meta.get("x-gap-execution-receipt").map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(
+            meta.get("x-gap-embedding-space").map(String::as_str),
+            Some("bge-small-en-v1.5")
+        );
     }
 }

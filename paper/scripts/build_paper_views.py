@@ -48,6 +48,7 @@ def build_html(
     s1: dict,
     m3: dict,
     m8: dict,
+    m9: dict,
 ) -> Path:
     fig1 = (PAPER_DIR / "figures" / "fig1_architecture.svg").read_text(encoding="utf-8")
     fig2 = (PAPER_DIR / "figures" / "fig2_schema_scaling.svg").read_text(encoding="utf-8")
@@ -67,6 +68,25 @@ def build_html(
             f"<td><strong>{r['throughput_ops_per_sec']:,.1f}</strong></td>"
             f"<td><strong>{r['upstream_calls_batched']}</strong> / {r['upstream_calls_unbatched']}</td>"
             f"<td><strong>{r['round_trips_batched']}</strong> / {r['round_trips_unbatched']}</td></tr>"
+        )
+
+    # Table 4 rows directly from bench/results/m9/m9_suites.json (release profile)
+    t4_rows = []
+    for r in m9["m9_suites"]:
+        savings = (
+            f"<strong>{r['payload_reduction_ratio'] * 100.0:.1f}%</strong> json"
+            if r.get("payload_reduction_ratio") is not None
+            else f"1 RT · {r['round_trips_batched']}/{r['round_trips_unbatched']}"
+        )
+        t4_rows.append(
+            f"<tr><td class=\"mono\">{html.escape(r['suite'])}</td>"
+            f"<td class=\"mono\">{html.escape(r['workload'])}</td>"
+            f"<td>{r['n']}</td>"
+            f"<td>{r['p50_latency_ms']:.3f}</td>"
+            f"<td>{r['p95_latency_ms']:.3f}</td>"
+            f"<td><strong>{r['throughput_ops_per_sec']:,.1f}</strong></td>"
+            f"<td><strong>{r['upstream_calls_batched']}</strong> / {r['upstream_calls_unbatched']}</td>"
+            f"<td>{savings}</td></tr>"
         )
 
     # Table 1 rows directly from baseline.json
@@ -315,13 +335,13 @@ def build_html(
   <h1>Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents</h1>
   <div class="author"><strong>{author_esc}</strong> &middot; {affil_esc} &middot; <code>{email_esc}</code> &middot; ORCID: <a href="{orcid_esc}">{orcid_id}</a></div>
   <div class="meta-line">
-    Reference Release <code>v1.1</code> (Milestone M8 + Hardening) &middot; December 3, 2026 &middot; Apache-2.0 &middot;
+    Reference Release <code>v1.2a</code> (Milestone M9 + Hardening) &middot; December 4, 2026 &middot; Apache-2.0 &middot;
     Code &amp; Artifacts: <a href="{repo_esc}">{repo_esc}</a>
   </div>
 </header>
 
 <div class="abstract">
-  <strong>Abstract.</strong> AI agents increasingly invoke REST/OpenAPI APIs, SQL stores, GraphQL subgraphs, gRPC endpoints, CLI utilities, codebases, external vector stores, federated peer supergraphs, Model Context Protocol (MCP) tool servers, peer Agent2Agent (A2A) workers, and interactive AG-UI interfaces. Current deployments fragment this plane across flat JSON-RPC catalogs (MCP), opaque peer task endpoints (A2A), and ad-hoc frontend streams, causing <em>O</em>(<em>N</em>) prompt schema inflation (<strong>203,421 tokens</strong> at <em>N</em>=1,000), client-orchestrated <em>N</em>+1 join round-trips, unpinned descriptions vulnerable to rug pulls, and hot-path latency from neural routing. We introduce <strong>Graph Agent Protocol (GAP)</strong>, a strongly typed GraphQL-profile gateway built across three separated planes: (1) a <em>Zero-ML deterministic execution plane</em> with Cedar policy checks, tenant-keyed planning, static GraphQL dataflow pipelines, batched DataLoader joins, unified L2 outbound networking (<code>gap-net</code> with in-handshake SPIFFE pinning), and wait-free immutable snapshots backed by a pure-Rust persistent AVL <code>OrdMap</code>; (2) a <em>three-level progressive discovery plane</em> unifying MCP <code>2026-07-28</code> (<strong>651 tokens</strong> constant), A2A v1.0, and AG-UI v1.0 (<code>/ag-ui</code> SSE + interrupts) alongside multi-provider System-1 routers (<code>@receptron/laya</code>, <code>Jev</code>, <code>gemini-decision-1</code>) and automatic deterministic fallback (<code>INV-17</code>); and (3) a <em>zero-trust control plane</em> enforcing propose-not-activate ingestion, SHA-256 description-hash drift freezes, DNS-pinned SSRF egress guards, bounded <code>SEC-041</code> redaction across every production sink, OS sandboxing, and BLAKE3 hash chains with opt-in W3C VC v2.0 (<code>eddsa-jcs-2022</code>) execution receipts over dual-stack <code>HTTP/2</code> + <code>HTTP/3</code> (<code>QUIC RFC 9114</code>, 0-RTT disabled). Implemented across <strong>35 layered Rust crates</strong> (8 Native Graph Connectors including <code>gap-ngc-vector</code> and <code>gap-ngc-peer</code>, 408 traced requirements / 115 <code>MUST</code> across 4,506 markers, 16 fuzz targets, 0 egress violations across 387 production files, 0 open <code>CRITICAL</code>/<code>HIGH</code> findings in bounded two-round hardening, and zero <code>RUSTSEC</code> advisories), GAP cuts cross-branch token usage at <em>N</em>=1,000 by <strong>99.0%</strong> uncached (<strong>93.5%</strong> cached) and code-graph context by <strong>119.3x–208.7x</strong>. On GAP <code>v1.1</code> (M8) release suites at <em>N</em>=200, batched execution compresses 200 upstream calls to 8 in 1 round-trip across vector pre-filtering (<strong>11,044&nbsp;ops/s</strong>), static pipelines (<strong>73,745&nbsp;ops/s</strong>), and peer federation (<strong>19,575&nbsp;ops/s</strong>), while <code>BATCHED_ASYNC</code> read receipts sustain <strong>26,675&nbsp;ops/s</strong> (<strong>0.035&nbsp;ms</strong> p50). Its {bin_mb:.1f}&nbsp;MB bit-identical binary boots in <strong>{rt['cold_start_ms']:.1f}&nbsp;ms</strong> at <strong>{rt['idle_rss_mib']:.2f}&nbsp;MiB</strong> idle RSS, sustains <strong>{rt['measured_rps']:,.1f}&nbsp;req/s</strong> over TCP (<strong>{rt['p95_ms']:.2f}&nbsp;ms</strong> p95) and <strong>{h3['measured_rps']:,.1f}&nbsp;req/s</strong> over persistent multiplexed QUIC (<strong>{h3['p95_ms']:.2f}&nbsp;ms</strong> p95) with zero errors, and recovers from OS <code>SIGKILL</code> in <strong>{rt['sigkill_recovery_ready_ms']:.2f}&nbsp;ms</strong>.
+  <strong>Abstract.</strong> AI agents increasingly invoke REST/OpenAPI APIs, SQL stores, GraphQL subgraphs (Apollo Federation v2, Relay, Hasura-style SQL dialects, Prisma PSL), gRPC endpoints, CLI utilities, codebases, external vector stores, federated peer supergraphs, Hasura NDC v0.2 connectors, analytical OLAP engines, SurrealDB 3.x stores, Model Context Protocol (MCP) tool servers, peer Agent2Agent (A2A) workers, and interactive AG-UI interfaces. Current deployments fragment this plane across flat JSON-RPC catalogs (MCP), opaque peer task endpoints (A2A), and ad-hoc frontend streams, causing <em>O</em>(<em>N</em>) prompt schema inflation (<strong>203,421 tokens</strong> at <em>N</em>=1,000), client-orchestrated <em>N</em>+1 join round-trips, unpinned descriptions vulnerable to rug pulls, and hot-path latency from neural routing. We introduce <strong>Graph Agent Protocol (GAP)</strong>, a strongly typed GraphQL-profile gateway built across three separated planes: (1) a <em>Zero-ML deterministic execution plane</em> with Cedar policy checks, tenant-keyed planning, static GraphQL dataflow pipelines, batched DataLoader joins, unified L2 outbound networking (<code>gap-net</code> with in-handshake SPIFFE pinning), and wait-free immutable snapshots backed by a pure-Rust persistent AVL <code>OrdMap</code>; (2) a <em>three-level progressive discovery plane</em> unifying MCP <code>2026-07-28</code> (<strong>651 tokens</strong> constant), A2A v1.0, and AG-UI v1.0 (<code>/ag-ui</code> SSE + interrupts) alongside multi-provider System-1 routers (<code>@receptron/laya</code>, <code>Jev</code>, <code>gemini-decision-1</code>) and automatic deterministic fallback (<code>INV-17</code>); and (3) a <em>zero-trust control plane</em> enforcing propose-not-activate ingestion, SHA-256 description-hash drift freezes, DNS-pinned SSRF egress guards, gateway-wide <code>SEC-041</code> redaction across all 12 protocols and response/SSE sinks, OS sandboxing, and BLAKE3 hash chains with opt-in W3C VC v2.0 (<code>eddsa-jcs-2022</code>) execution receipts over dual-stack <code>HTTP/2</code> + <code>HTTP/3</code> (<code>QUIC RFC 9114</code>, 0-RTT disabled). Implemented across <strong>38 layered Rust crates</strong> (<strong>0</strong> new third-party dependencies, 11 Native Graph Connectors covering all 12 <code>gap.toml</code> protocols, 441 traced requirements / 148 <code>MUST</code> across 4,805 markers, 20 fuzz targets, 0 egress violations across 415 production files, 0 open <code>CRITICAL</code>/<code>HIGH</code>/<code>MEDIUM</code> findings in bounded two-round hardening, and zero <code>RUSTSEC</code> advisories), GAP cuts cross-branch token usage at <em>N</em>=1,000 by <strong>99.0%</strong> uncached (<strong>93.5%</strong> cached) and code-graph context by <strong>119.3x–208.7x</strong>. On M8/M9 release suites at <em>N</em>=200, batched execution compresses upstream calls (200 &rarr; 1–8 in 1 round-trip) across vector pre-filtering (<strong>11,044&nbsp;ops/s</strong>), static pipelines (<strong>73,745&nbsp;ops/s</strong>), peer federation (<strong>19,575&nbsp;ops/s</strong>), Hasura <code>_in</code> (<strong>261,194&nbsp;ops/s</strong>), NDC <code>variables[]</code> (<strong>183,033&nbsp;ops/s</strong>), OLAP <code>IN</code> (<strong>2,133&nbsp;ops/s</strong>), and Surreal <code>INSIDE $ids</code> (<strong>161,033&nbsp;ops/s</strong>), while opt-in <code>@format(as: COLUMNAR)</code> saves <strong>51.5%–52.2%</strong> analytical JSON bytes (<strong>417.2k–450.0k&nbsp;ops/s</strong>), <code>BATCHED_ASYNC</code> receipts sustain <strong>26,675&nbsp;ops/s</strong>, and live SSE subscriptions sustain <strong>72,374&nbsp;ops/s</strong> (<strong>2.626&nbsp;ms</strong> p50). Its {bin_mb:.1f}&nbsp;MB bit-identical binary boots in <strong>{rt['cold_start_ms']:.1f}&nbsp;ms</strong> at <strong>{rt['idle_rss_mib']:.2f}&nbsp;MiB</strong> idle RSS, sustains <strong>{rt['measured_rps']:,.1f}&nbsp;req/s</strong> over TCP (<strong>{rt['p95_ms']:.2f}&nbsp;ms</strong> p95) and <strong>{h3['measured_rps']:,.1f}&nbsp;req/s</strong> over persistent multiplexed QUIC (<strong>{h3['p95_ms']:.2f}&nbsp;ms</strong> p95) with zero errors, and recovers from OS <code>SIGKILL</code> in <strong>{rt['sigkill_recovery_ready_ms']:.2f}&nbsp;ms</strong>.
 </div>
 
 <figure>
@@ -390,8 +410,8 @@ def build_html(
 
 <div class="twocol">
   <h2>5. Rust Implementation &amp; Formal Traceability</h2>
-  <p>GAP is built in Rust Edition 2024 (<code>rustc 1.100.1</code>) across <strong>35 crates</strong> (<code>L0</code>–<code>L6</code>, adding L2 <code>gap-net</code>, L4 <code>gap-ngc-vector</code>, L4 <code>gap-ngc-peer</code>, 8 Native Graph Connectors, and 16 <code>gap</code> CLI subcommands including <code>gap receipt verify</code>), forbidding <code>unsafe</code> everywhere outside optional <code>gap-s1</code> and denying <code>unwrap</code>, <code>expect</code>, and <code>panic</code> in non-test paths. BSL dependencies remain strictly behind optional <code>store-surreal</code>. Snapshot maps use an owned zero-unsafe AVL <code>OrdMap</code> and TLS uses <code>tokio-rustls</code> (<code>ring</code>) with <code>aws-lc-rs</code> and <code>webpki-roots</code> banned, achieving <strong>0 errors</strong> across <code>cargo deny check advisories bans licenses sources</code>.</p>
-  <p>Verification passes end-to-end across <strong>408 specification requirements</strong> (<strong>115 <code>MUST</code></strong>, 0 uncovered across <strong>4,506 markers</strong>), <strong>136/136</strong> CI conformance checks, <strong>12/12</strong> M8 adversarial security tests, <strong>365</strong> 1,024-case proptests, <strong>16 parser/state-machine fuzz targets</strong>, <strong>0/387</strong> egress violations, chaos, soak, and upgrade/backup drills.</p>
+  <p>GAP is built in Rust Edition 2024 (<code>rustc 1.100.1</code>) across <strong>38 crates</strong> (<code>L0</code>–<code>L6</code>, adding L2 <code>gap-net</code>, L4 <code>gap-ngc-vector</code>, L4 <code>gap-ngc-peer</code>, L4 <code>gap-ngc-ndc</code>, read-mostly L4 <code>gap-ngc-olap</code>, and BSL-free L4 <code>gap-ngc-surreal</code> with zero new third-party crates, 11 Native Graph Connectors across 12 protocols, and 16 <code>gap</code> CLI subcommands including <code>gap receipt verify</code>), forbidding <code>unsafe</code> everywhere outside optional <code>gap-s1</code> and denying <code>unwrap</code>, <code>expect</code>, and <code>panic</code> in non-test paths. BSL dependencies remain strictly behind optional <code>store-surreal</code>. Snapshot maps use an owned zero-unsafe AVL <code>OrdMap</code> and TLS uses <code>tokio-rustls</code> (<code>ring</code>) with <code>aws-lc-rs</code> and <code>webpki-roots</code> banned, achieving <strong>0 errors</strong> across <code>cargo deny check advisories bans licenses sources</code>.</p>
+  <p>Verification passes end-to-end across <strong>441 specification requirements</strong> (<strong>148 <code>MUST</code></strong>, 0 uncovered across <strong>4,805 markers</strong>), <strong>54/54</strong> Core conformance + <strong>144/144</strong> M8/M9 <code>gap-conformance</code> suites, <strong>12/12</strong> M8 adversarial security tests, <strong>365+</strong> proptests, <strong>20 parser/state-machine fuzz targets</strong> with <strong>60 checked-in seed files</strong> (adding 4 M9 targets: <code>fuzz_prisma_psl</code>, <code>fuzz_ndc_json</code>, <code>fuzz_olap_guard</code>, <code>fuzz_surreal_query</code>), <strong>0/415</strong> egress violations (<code>tools/check_egress.py</code>), bounded two-round hardening (<code>docs/gates/M9-hardening.md</code>: 0 open <code>CRITICAL</code>/<code>HIGH</code>/<code>MEDIUM</code>), chaos, soak, and upgrade/backup drills.</p>
 
   <h2>6. Experimental Evaluation &amp; Crossover Analysis</h2>
   <p>Across Table 1 and Figure 3, <code>GAP-Bench</code> demonstrates both massive wins and honest boundaries (<code>ADR-017</code>, <code>ADR-021</code>): at <em>N</em>=1,000, GAP cuts cross-branch join tokens by <strong>99.0%</strong> uncached (<strong>93.5%</strong> cached) and halves turns (4.0 &rarr; 2.0); on <code>code_graph</code> (24 symbols), typed graph walks reduce turns from 11.0 to 1.0 for <strong>119.32x</strong> uncached and <strong>208.68x</strong> cached savings. Conversely, on tiny flat catalogs (<em>N</em>=10 cached: 547.2 vs. 4,691.9 tokens), single-turn Direct-MCP stays smaller, and conditional <code>X-1</code> wire columnarization yielded &lt;20% suite reduction and remains deferred.</p>
@@ -441,6 +461,20 @@ def build_html(
   {fig5}
   <figcaption><strong>Figure 5:</strong> GAP <code>v1.1</code> (M8) measured release throughput and <code>INV-18</code> call compression at <em>N</em>=200 (<code>bench/results/m8/m8_suites.json</code>). Static dataflow pipelines hit 73,745&nbsp;ops/s (2.54&nbsp;ms p50), <code>BATCHED_ASYNC</code> receipts hit 26,675&nbsp;ops/s (0.035&nbsp;ms p50), peer federation hits 19,575&nbsp;ops/s, and Cedar-prefiltered vector search hits 11,044&nbsp;ops/s while cutting 200 upstream calls to 8.</figcaption>
 </figure>
+
+<div class="table-wrap">
+  <div class="table-caption"><strong>Table 4:</strong> GAP <code>v1.2a</code> (Milestone M9) deterministic capability measurements across all 18 release cells (<code>bench/results/m9/m9_suites.json</code>, release profile, commit <code>c7b26d2</code>, <code>passed = true</code>). Opt-in <code>@format(as: COLUMNAR)</code> cuts analytical JSON size by 51.5%–52.2%; batched <code>foreach</code> compresses 200 calls to 1–4 in 1 RT.</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Suite</th><th>Workload</th><th><em>N</em></th><th>p50 (ms)</th><th>p95 (ms)</th><th>Ops/s</th><th>Calls (B / U)</th><th>Savings / Gate</th>
+      </tr>
+    </thead>
+    <tbody>
+      {''.join(t4_rows)}
+    </tbody>
+  </table>
+</div>
 
 <div class="twocol">
   <h2>7. Related Work &amp; Limitations</h2>
@@ -551,9 +585,10 @@ def main() -> int:
     s1 = json.loads((ROOT / "bench/results/routebench/s1_comparison/s1_comparison.json").read_text(encoding="utf-8"))
     m3 = json.loads((ROOT / "bench/results/perf/m3-baseline.json").read_text(encoding="utf-8"))
     m8 = json.loads((ROOT / "bench/results/m8/m8_suites.json").read_text(encoding="utf-8"))
+    m9 = json.loads((ROOT / "bench/results/m9/m9_suites.json").read_text(encoding="utf-8"))
 
     author = read_author_meta()
-    html_path = build_html(author, ga_local, gapbench, s1, m3, m8)
+    html_path = build_html(author, ga_local, gapbench, s1, m3, m8, m9)
     pdf_out = PAPER_DIR / "gap-paper.pdf"
 
     chrome_bin = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")

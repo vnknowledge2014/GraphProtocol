@@ -12,9 +12,24 @@ use serde::{Deserialize, Serialize};
 
 use super::{ConfigError, SecretRef};
 use crate::ids::{BranchId, BranchUid, TenantId};
-use crate::snapshot::TrustTier;
+use crate::snapshot::{Protocol, TrustTier};
 
-/// Wire protocol of a configured branch.
+#[path = "branches_v12.rs"]
+mod branches_v12;
+pub use branches_v12::{
+    CliBranchSpec, CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec,
+    GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec,
+    GrpcBranchSpec, HasuraJwtAlgSpec, NdcBranchSpec, OlapAuthBranchKind, OlapAuthBranchSpec,
+    OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
+    OlapTableBranchSpec, SqlBranchSpec, SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind,
+    SqlOpKind, SqlOperationSpec, SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec,
+};
+use branches_v12::{
+    check_cli, check_code, check_graphql, check_grpc, check_ndc, check_olap, check_sql,
+    check_surreal,
+};
+
+/// Wire protocol of a configured branch (`DATA-012`: all 12 runtime protocols supported in v1.2a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchProtocol {
@@ -26,6 +41,63 @@ pub enum BranchProtocol {
     Vector,
     /// A federated peer GAP node (`gap-ngc-peer`, `FED-002`).
     Peer,
+    /// An upstream GraphQL API (`gap-ngc-graphql`, `GQLX-001`..`GQLX-010`).
+    Graphql,
+    /// A parameterized relational SQL database (`gap-ngc-sql`, `CMP-050`).
+    Sql,
+    /// A dynamic Protobuf/gRPC service (`gap-ngc-grpc`).
+    Grpc,
+    /// A sandboxed sha256-pinned local CLI executable (`gap-ngc-cli`, `CMP-060`).
+    Cli,
+    /// A repository source & documentation code graph (`gap-ngc-code`, `ING-060`).
+    Code,
+    /// A Hasura v3 OpenDD / Native Data Connector v0.2 (`gap-ngc-ndc`, `NDC-001`..`NDC-008`).
+    Ndc,
+    /// A guarded analytical OLAP engine (`gap-ngc-olap`, `DATA-001`..`DATA-006`).
+    Olap,
+    /// A BSL-free SurrealDB 3.x HTTP/SQL endpoint (`gap-ngc-surreal`, `DATA-007`..`DATA-011`).
+    Surreal,
+}
+
+impl BranchProtocol {
+    /// Canonical TOML sub-table key corresponding to this protocol (`[branches.<name>]`).
+    #[must_use]
+    pub const fn table_name(self) -> &'static str {
+        match self {
+            Self::Openapi => "openapi",
+            Self::Mcp => "mcp",
+            Self::Vector => "vector",
+            Self::Peer => "peer",
+            Self::Graphql => "graphql",
+            Self::Sql => "sql",
+            Self::Grpc => "grpc",
+            Self::Cli => "cli",
+            Self::Code => "code",
+            Self::Ndc => "ndc",
+            Self::Olap => "olap",
+            Self::Surreal => "surreal",
+        }
+    }
+
+    /// Maps a configured [`BranchProtocol`] to the snapshot [`Protocol`] and optional canonical
+    /// `custom_protocol_name` when serialized under `Protocol::Custom` (`DATA-012`).
+    #[must_use]
+    pub const fn snapshot_protocol(self) -> (Protocol, Option<&'static str>) {
+        match self {
+            Self::Openapi => (Protocol::Rest, None),
+            Self::Mcp => (Protocol::Mcp, None),
+            Self::Graphql => (Protocol::Graphql, None),
+            Self::Sql => (Protocol::Sql, None),
+            Self::Grpc => (Protocol::Grpc, None),
+            Self::Cli => (Protocol::Cli, None),
+            Self::Code => (Protocol::CodeGraph, None),
+            Self::Vector => (Protocol::Custom, Some("vector")),
+            Self::Peer => (Protocol::Custom, Some("peer")),
+            Self::Ndc => (Protocol::Custom, Some("ndc")),
+            Self::Olap => (Protocol::Custom, Some("olap")),
+            Self::Surreal => (Protocol::Custom, Some("surreal")),
+        }
+    }
 }
 
 /// How a branch authenticates to its upstream.
@@ -217,7 +289,7 @@ pub struct PeerBranchSpec {
 pub struct BranchSpec {
     /// Unique branch slug.
     pub id: BranchId,
-    /// Wire protocol; selects which of `openapi` / `mcp` / `vector` / `peer` must be present.
+    /// Wire protocol; selects which protocol sub-table (`[branches.<protocol>]`) must be present.
     pub protocol: BranchProtocol,
     /// Trust tier (`ADR-013`); `T2` for `peer` (`FED-005`) and `T1` otherwise when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -237,6 +309,30 @@ pub struct BranchSpec {
     /// Federated GAP peer settings (`protocol = "peer"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<PeerBranchSpec>,
+    /// Upstream GraphQL settings (`protocol = "graphql"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphql: Option<GraphqlBranchSpec>,
+    /// Parameterized SQL settings (`protocol = "sql"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sql: Option<SqlBranchSpec>,
+    /// Dynamic gRPC settings (`protocol = "grpc"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<GrpcBranchSpec>,
+    /// Sandboxed CLI binary settings (`protocol = "cli"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<CliBranchSpec>,
+    /// Repository code/doc graph settings (`protocol = "code"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeBranchSpec>,
+    /// Hasura v3 OpenDD / NDC v0.2 settings (`protocol = "ndc"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ndc: Option<NdcBranchSpec>,
+    /// Guarded analytical OLAP settings (`protocol = "olap"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub olap: Option<OlapBranchSpec>,
+    /// BSL-free SurrealDB 3.x HTTP/SQL settings (`protocol = "surreal"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surreal: Option<SurrealBranchSpec>,
 }
 
 impl BranchSpec {
@@ -245,8 +341,35 @@ impl BranchSpec {
     pub fn trust_tier(&self) -> TrustTier {
         self.trust.unwrap_or(match self.protocol {
             BranchProtocol::Peer => TrustTier::T2,
-            BranchProtocol::Openapi | BranchProtocol::Mcp | BranchProtocol::Vector => TrustTier::T1,
+            BranchProtocol::Openapi
+            | BranchProtocol::Mcp
+            | BranchProtocol::Vector
+            | BranchProtocol::Graphql
+            | BranchProtocol::Sql
+            | BranchProtocol::Grpc
+            | BranchProtocol::Cli
+            | BranchProtocol::Code
+            | BranchProtocol::Ndc
+            | BranchProtocol::Olap
+            | BranchProtocol::Surreal => TrustTier::T1,
         })
+    }
+
+    fn present_tables(&self) -> [(&'static str, bool); 12] {
+        [
+            ("openapi", self.openapi.is_some()),
+            ("mcp", self.mcp.is_some()),
+            ("vector", self.vector.is_some()),
+            ("peer", self.peer.is_some()),
+            ("graphql", self.graphql.is_some()),
+            ("sql", self.sql.is_some()),
+            ("grpc", self.grpc.is_some()),
+            ("cli", self.cli.is_some()),
+            ("code", self.code.is_some()),
+            ("ndc", self.ndc.is_some()),
+            ("olap", self.olap.is_some()),
+            ("surreal", self.surreal.is_some()),
+        ]
     }
 }
 
@@ -303,6 +426,57 @@ fn is_postgres_url(text: &str) -> bool {
     })
 }
 
+pub(super) fn check_http_header_name(field_path: &str, name: &str) -> Result<(), ConfigError> {
+    let trimmed = name.trim();
+    let is_token = !trimmed.is_empty()
+        && trimmed.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        });
+    if !is_token || trimmed != name {
+        return Err(invalid(
+            field_path,
+            "header name must be a non-empty RFC 9110 HTTP token without surrounding whitespace",
+        ));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "host"
+            | "content-length"
+            | "transfer-encoding"
+            | "connection"
+            | "keep-alive"
+            | "proxy-connection"
+            | "te"
+            | "trailer"
+            | "upgrade"
+            | "proxy-authorization"
+    ) {
+        return Err(invalid(
+            field_path,
+            format!("forbidden HTTP framing or hop-by-hop header name `{trimmed}`"),
+        ));
+    }
+    Ok(())
+}
+
 fn check_auth(path: &str, auth: &BranchAuthSpec) -> Result<(), ConfigError> {
     match (auth.kind, auth.secret.is_some()) {
         (BranchAuthKind::None, true) => Err(invalid(
@@ -318,6 +492,9 @@ fn check_auth(path: &str, auth: &BranchAuthSpec) -> Result<(), ConfigError> {
                 format!("{path}.auth.name"),
                 "auth.kind = \"api_key\" needs the header or query parameter name",
             )),
+            (BranchAuthKind::ApiKey, Some(name)) => {
+                check_http_header_name(&format!("{path}.auth.name"), name)
+            }
             (BranchAuthKind::None | BranchAuthKind::Bearer, Some(_)) => Err(invalid(
                 format!("{path}.auth.name"),
                 "auth.name only applies to auth.kind = \"api_key\"",
@@ -339,10 +516,10 @@ fn check_openapi(path: &str, spec: &OpenApiBranchSpec) -> Result<(), ConfigError
             "must be a non-empty relative path without `..` (relative to the directory of gap.toml)",
         ));
     }
-    if !is_http_url(&spec.base_url) {
+    if !is_http_url(&spec.base_url) || has_embedded_userinfo(&spec.base_url) {
         return Err(invalid(
             format!("{path}.base_url"),
-            "must be an http:// or https:// URL",
+            "must be an http:// or https:// URL without embedded credentials (INV-15)",
         ));
     }
     for (field, value) in [
@@ -359,10 +536,14 @@ fn check_openapi(path: &str, spec: &OpenApiBranchSpec) -> Result<(), ConfigError
 fn check_mcp(path: &str, spec: &McpBranchSpec) -> Result<(), ConfigError> {
     match spec.transport {
         McpTransportKind::Http => {
-            if !spec.url.as_deref().is_some_and(is_http_url) {
+            if !spec
+                .url
+                .as_deref()
+                .is_some_and(|u| is_http_url(u) && !has_embedded_userinfo(u))
+            {
                 return Err(invalid(
                     format!("{path}.url"),
-                    "transport = \"http\" needs an http:// or https:// url",
+                    "transport = \"http\" needs an http:// or https:// url without embedded credentials (INV-15)",
                 ));
             }
             for (field, present) in [
@@ -519,42 +700,9 @@ pub fn validate_branches_and_keys(
         {
             return Err(invalid(format!("{path}.uid"), "duplicate branch uid"));
         }
-        let (expected_table, check_forbidden) = match branch.protocol {
-            BranchProtocol::Openapi => (
-                "openapi",
-                [
-                    ("mcp", branch.mcp.is_some()),
-                    ("vector", branch.vector.is_some()),
-                    ("peer", branch.peer.is_some()),
-                ],
-            ),
-            BranchProtocol::Mcp => (
-                "mcp",
-                [
-                    ("openapi", branch.openapi.is_some()),
-                    ("vector", branch.vector.is_some()),
-                    ("peer", branch.peer.is_some()),
-                ],
-            ),
-            BranchProtocol::Vector => (
-                "vector",
-                [
-                    ("openapi", branch.openapi.is_some()),
-                    ("mcp", branch.mcp.is_some()),
-                    ("peer", branch.peer.is_some()),
-                ],
-            ),
-            BranchProtocol::Peer => (
-                "peer",
-                [
-                    ("openapi", branch.openapi.is_some()),
-                    ("mcp", branch.mcp.is_some()),
-                    ("vector", branch.vector.is_some()),
-                ],
-            ),
-        };
-        for (other, present) in check_forbidden {
-            if present {
+        let expected_table = branch.protocol.table_name();
+        for (other, present) in branch.present_tables() {
+            if other != expected_table && present {
                 return Err(invalid(
                     format!("{path}.{other}"),
                     format!(
@@ -563,42 +711,84 @@ pub fn validate_branches_and_keys(
                 ));
             }
         }
+        let missing = |table: &str| {
+            invalid(
+                format!("{path}.{table}"),
+                format!("protocol = \"{table}\" needs a [branches.{table}] table"),
+            )
+        };
         match branch.protocol {
             BranchProtocol::Openapi => {
-                let Some(spec) = branch.openapi.as_ref() else {
-                    return Err(invalid(
-                        format!("{path}.openapi"),
-                        "protocol = \"openapi\" needs a [branches.openapi] table",
-                    ));
-                };
-                check_openapi(&format!("{path}.openapi"), spec)?;
+                check_openapi(
+                    &format!("{path}.openapi"),
+                    branch.openapi.as_ref().ok_or_else(|| missing("openapi"))?,
+                )?;
             }
             BranchProtocol::Mcp => {
-                let Some(spec) = branch.mcp.as_ref() else {
-                    return Err(invalid(
-                        format!("{path}.mcp"),
-                        "protocol = \"mcp\" needs a [branches.mcp] table",
-                    ));
-                };
-                check_mcp(&format!("{path}.mcp"), spec)?;
+                check_mcp(
+                    &format!("{path}.mcp"),
+                    branch.mcp.as_ref().ok_or_else(|| missing("mcp"))?,
+                )?;
             }
             BranchProtocol::Vector => {
-                let Some(spec) = branch.vector.as_ref() else {
-                    return Err(invalid(
-                        format!("{path}.vector"),
-                        "protocol = \"vector\" needs a [branches.vector] table",
-                    ));
-                };
-                check_vector(&format!("{path}.vector"), spec)?;
+                check_vector(
+                    &format!("{path}.vector"),
+                    branch.vector.as_ref().ok_or_else(|| missing("vector"))?,
+                )?;
             }
             BranchProtocol::Peer => {
-                let Some(spec) = branch.peer.as_ref() else {
-                    return Err(invalid(
-                        format!("{path}.peer"),
-                        "protocol = \"peer\" needs a [branches.peer] table",
-                    ));
-                };
-                check_peer(&format!("{path}.peer"), spec)?;
+                check_peer(
+                    &format!("{path}.peer"),
+                    branch.peer.as_ref().ok_or_else(|| missing("peer"))?,
+                )?;
+            }
+            BranchProtocol::Graphql => {
+                check_graphql(
+                    &format!("{path}.graphql"),
+                    branch.graphql.as_ref().ok_or_else(|| missing("graphql"))?,
+                )?;
+            }
+            BranchProtocol::Sql => {
+                check_sql(
+                    &format!("{path}.sql"),
+                    branch.sql.as_ref().ok_or_else(|| missing("sql"))?,
+                )?;
+            }
+            BranchProtocol::Grpc => {
+                check_grpc(
+                    &format!("{path}.grpc"),
+                    branch.grpc.as_ref().ok_or_else(|| missing("grpc"))?,
+                )?;
+            }
+            BranchProtocol::Cli => {
+                check_cli(
+                    &format!("{path}.cli"),
+                    branch.cli.as_ref().ok_or_else(|| missing("cli"))?,
+                )?;
+            }
+            BranchProtocol::Code => {
+                check_code(
+                    &format!("{path}.code"),
+                    branch.code.as_ref().ok_or_else(|| missing("code"))?,
+                )?;
+            }
+            BranchProtocol::Ndc => {
+                check_ndc(
+                    &format!("{path}.ndc"),
+                    branch.ndc.as_ref().ok_or_else(|| missing("ndc"))?,
+                )?;
+            }
+            BranchProtocol::Olap => {
+                check_olap(
+                    &format!("{path}.olap"),
+                    branch.olap.as_ref().ok_or_else(|| missing("olap"))?,
+                )?;
+            }
+            BranchProtocol::Surreal => {
+                check_surreal(
+                    &format!("{path}.surreal"),
+                    branch.surreal.as_ref().ok_or_else(|| missing("surreal"))?,
+                )?;
             }
         }
     }
@@ -912,5 +1102,197 @@ pinned_spiffe_id = "spiffe://prod.gap/ns/eu"
         .expect_err("embedded userinfo in vector endpoint must fail")
         .to_string();
         assert!(!dsn_err.contains(canary), "{dsn_err}");
+    }
+
+    // spec: DATA-012, DATA-002, DATA-006, DATA-011, INV-15
+    #[test]
+    fn v12_all_twelve_branch_protocols_validate_and_map_snapshot_protocol() {
+        let toml_text = r#"
+profile = "dev"
+
+[[branches]]
+id = "rest-oa"
+protocol = "openapi"
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "https://shop.internal"
+
+[[branches]]
+id = "mcp-srv"
+protocol = "mcp"
+[branches.mcp]
+transport = "http"
+url = "https://mcp.internal/rpc"
+
+[[branches]]
+id = "vec-idx"
+protocol = "vector"
+[branches.vector]
+backend = "qdrant"
+endpoint = "https://qdrant.internal:6334"
+
+[[branches]]
+id = "peer-node"
+protocol = "peer"
+[branches.peer]
+endpoint = "https://peer.internal:8443"
+
+[[branches]]
+id = "gql-api"
+protocol = "graphql"
+[branches.graphql]
+endpoint = "https://hasura.internal/v1/graphql"
+federation_v2_discovery = true
+batch_strategy = "hasura_in_filter"
+hasura_query_field = "orders"
+hasura_filter_arg = "where"
+hasura_key_field = "id"
+[branches.graphql.auth]
+kind = "hasura_claims"
+secret = "env://HASURA_ED25519_KEY"
+default_role = "reader"
+ttl_secs = 30
+
+[[branches]]
+id = "pg-oltp"
+protocol = "sql"
+[branches.sql]
+dialect = "sqlite"
+dsn = ":memory:"
+[[branches.sql.operations]]
+name = "list_users"
+table = "users"
+key_columns = ["id"]
+[[branches.sql.operations.columns]]
+name = "id"
+sql_type = "integer"
+
+[[branches]]
+id = "grpc-svc"
+protocol = "grpc"
+[branches.grpc]
+endpoint = "https://grpc.internal:50051"
+use_server_reflection = true
+
+[[branches]]
+id = "cli-tool"
+protocol = "cli"
+[branches.cli]
+command = "/usr/local/bin/tool"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+[[branches.cli.operations]]
+name = "run_status"
+args = ["status"]
+
+[[branches]]
+id = "code-repo"
+protocol = "code"
+[branches.code]
+repo_id = "gap-core"
+root_dir = "."
+
+[[branches]]
+id = "ndc-pg"
+protocol = "ndc"
+[branches.ndc]
+endpoint = "https://ndc.internal:8080"
+[branches.ndc.auth]
+kind = "api_key"
+name = "x-hasura-ndc-key"
+secret = "env://NDC_API_KEY"
+
+[[branches]]
+id = "ch-olap"
+protocol = "olap"
+[branches.olap]
+endpoint = "https://clickhouse.internal:8443"
+[[branches.olap.tables]]
+name = "events"
+partition_keys = ["event_date"]
+[[branches.olap.tables.columns]]
+name = "event_date"
+scalar_type = "date"
+[[branches.olap.tables.columns]]
+name = "amount"
+scalar_type = "int64"
+
+[[branches]]
+id = "surreal-kb"
+protocol = "surreal"
+[branches.surreal]
+endpoint = "https://surreal.internal:8000"
+namespace = "prod"
+database = "gap"
+max_depth = 8
+"#;
+        let cfg = parse(toml_text).expect("all 12 branch protocols validate cleanly");
+        assert_eq!(cfg.branches.len(), 12);
+        assert!(cfg.branches[10].olap.as_ref().unwrap().read_only);
+        assert_eq!(
+            cfg.branches[9].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("ndc"))
+        );
+        assert_eq!(
+            cfg.branches[10].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("olap"))
+        );
+        assert_eq!(
+            cfg.branches[11].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("surreal"))
+        );
+        assert_eq!(
+            cfg.branches[4].protocol.snapshot_protocol(),
+            (Protocol::Graphql, None)
+        );
+        let serialized = toml::to_string(&cfg).expect("serializes");
+        assert_eq!(parse(&serialized).expect("re-parses"), cfg);
+
+        // Fail-closed OLAP write guard & Surreal depth cap in gap.toml config validation
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"ch\"\nprotocol = \"olap\"\n[branches.olap]\nendpoint = \"https://ch.internal\"\nallow_append_insert = true\nwritable_tables = [\"events\"]\n[[branches.olap.tables]]\nname = \"events\"\n[[branches.olap.tables.columns]]\nname = \"id\"\nscalar_type = \"int64\"\n"
+            )),
+            "branches[0].olap.allow_append_insert"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"sr\"\nprotocol = \"surreal\"\n[branches.surreal]\nendpoint = \"https://sr.internal\"\nnamespace = \"n\"\ndatabase = \"d\"\nmax_depth = 17\n"
+            )),
+            "branches[0].surreal.max_depth"
+        );
+
+        // INV-15 / DATA-012: reject embedded URL userinfo on openapi/mcp and forbidden framing headers on api_key/header auth.
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"oa\"\nprotocol = \"openapi\"\n[branches.openapi]\nspec = \"s.json\"\nbase_url = \"https://u:p@api.internal\"\n"
+            )),
+            "branches[0].openapi.base_url"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"mc\"\nprotocol = \"mcp\"\n[branches.mcp]\ntransport = \"http\"\nurl = \"https://u:p@mcp.internal\"\n"
+            )),
+            "branches[0].mcp.url"
+        );
+        for bad_hdr in ["Host", "Content-Length", "Transfer-Encoding", "bad header"] {
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"oa\"\nprotocol = \"openapi\"\n[branches.openapi]\nspec = \"s.json\"\nbase_url = \"https://api.internal\"\n[branches.openapi.auth]\nkind = \"api_key\"\nname = \"{bad_hdr}\"\nsecret = \"env://K\"\n"
+                ))),
+                "branches[0].openapi.auth.name"
+            );
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"gq\"\nprotocol = \"graphql\"\n[branches.graphql]\nendpoint = \"https://gql.internal/graphql\"\n[branches.graphql.auth]\nkind = \"api_key\"\nname = \"{bad_hdr}\"\nsecret = \"env://K\"\n"
+                ))),
+                "branches[0].graphql.auth.name"
+            );
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"ch\"\nprotocol = \"olap\"\n[branches.olap]\nendpoint = \"https://ch.internal:8443\"\n[branches.olap.auth]\nkind = \"header\"\nname = \"{bad_hdr}\"\nsecret = \"env://K\"\n[[branches.olap.tables]]\nname = \"events\"\n[[branches.olap.tables.columns]]\nname = \"tenant_id\"\nscalar_type = \"string\"\n"
+                ))),
+                "branches[0].olap.auth.name"
+            );
+        }
     }
 }

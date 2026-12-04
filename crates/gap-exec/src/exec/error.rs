@@ -3,7 +3,7 @@
 
 use gap_core::error::{
     ErrorCode, GapError, MAX_ERROR_MESSAGE_CHARS, NgcErrorCode, NgcErrorInfo, PathSegment,
-    RetryInfo, clamp_error_message,
+    RetryInfo, Suggestion, clamp_error_message, extract_partition_key_suggestion_from_details,
 };
 use gap_core::secret::REDACTED_MARKER;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,9 @@ pub struct GraphqlErrorExtensions {
     /// Optional structured retry hint (`retryable`, `afterMs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry: Option<RetryInfo>,
+    /// Optional LLM self-repair hint (`GQL-070`, `DATA-003`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Box<Suggestion>>,
 }
 
 /// GraphQL execution error entry serialized inside `ExecResponse.errors` (`GQL-051`, `Brief §3.2`, `§3.4`).
@@ -46,6 +49,7 @@ impl GraphqlError {
                     retryable: code.default_retryable(),
                     after_ms: None,
                 }),
+                suggestion: None,
             },
         }
     }
@@ -64,6 +68,13 @@ impl GraphqlError {
         self
     }
 
+    /// Attaches `extensions.suggestion`.
+    #[must_use]
+    pub fn with_suggestion(mut self, suggestion: Suggestion) -> Self {
+        self.extensions.suggestion = Some(Box::new(suggestion));
+        self
+    }
+
     /// Returns the GAP [`ErrorCode`].
     #[must_use]
     pub const fn code(&self) -> ErrorCode {
@@ -79,6 +90,7 @@ impl From<GapError> for GraphqlError {
             extensions: GraphqlErrorExtensions {
                 code: err.extensions.code,
                 retry: Some(err.extensions.retry),
+                suggestion: err.extensions.suggestion,
             },
         }
     }
@@ -89,6 +101,9 @@ impl From<GraphqlError> for GapError {
         let mut out = Self::new(err.extensions.code, err.message);
         if let Some(retry) = err.extensions.retry {
             out = out.with_retry(retry.retryable, retry.after_ms);
+        }
+        if let Some(suggestion) = err.extensions.suggestion {
+            out = out.with_suggestion(*suggestion);
         }
         if let Some(path) = err.path {
             out = out.with_path(path);
@@ -235,6 +250,11 @@ pub fn map_ngc_error_with_redactor(
     extra_secrets: &[&str],
     redactor: Option<&gap_sec::vault::Redactor>,
 ) -> GraphqlError {
+    let partition_suggestion = if ngc.code == NgcErrorCode::InvalidArgument {
+        extract_partition_key_suggestion_from_details(ngc.details.as_ref())
+    } else {
+        None
+    };
     let (code, retryable) = match ngc.code {
         NgcErrorCode::Unspecified
         | NgcErrorCode::NotFound
@@ -242,7 +262,13 @@ pub fn map_ngc_error_with_redactor(
         | NgcErrorCode::Unavailable
         | NgcErrorCode::Internal
         | NgcErrorCode::UpstreamError => (ErrorCode::BranchError, ngc.retryable),
-        NgcErrorCode::InvalidArgument => (ErrorCode::ValidationError, ngc.retryable),
+        NgcErrorCode::InvalidArgument => {
+            if partition_suggestion.is_some() {
+                (ErrorCode::PartitionKeyRequired, false)
+            } else {
+                (ErrorCode::ValidationError, ngc.retryable)
+            }
+        }
         NgcErrorCode::PermissionDenied => (ErrorCode::Forbidden, false),
         NgcErrorCode::Unauthenticated => (ErrorCode::Unauthenticated, ngc.retryable),
         NgcErrorCode::ResourceExhausted => (ErrorCode::RateLimited, true),
@@ -264,6 +290,9 @@ pub fn map_ngc_error_with_redactor(
         retryable,
         after_ms,
     });
+    if let Some(suggestion) = partition_suggestion {
+        err = err.with_suggestion(suggestion);
+    }
     if let Some(p) = path {
         err = err.with_path(p);
     }

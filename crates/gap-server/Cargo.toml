@@ -29,10 +29,13 @@ gap-ngc-cli.workspace = true
 gap-ngc-code.workspace = true
 gap-ngc-graphql.workspace = true
 gap-ngc-grpc.workspace = true
+gap-ngc-ndc.workspace = true
+gap-ngc-olap.workspace = true
 gap-ngc-openapi.workspace = true
 gap-ngc-peer.workspace = true
 gap-ngc-sdk.workspace = true
 gap-ngc-sql.workspace = true
+gap-ngc-surreal.workspace = true
 gap-ngc-vector.workspace = true
 gap-plan.workspace = true
 gap-proto.workspace = true
@@ -60,6 +63,7 @@ uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
 bytes.workspace = true
+gap-testkit.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "http2", "tokio"] }
 proptest.workspace = true
 tempfile.workspace = true

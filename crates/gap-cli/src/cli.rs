@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 use gap_core::config::{GapConfig, Profile};
 use gap_server::{EXIT_CONFIG_ERROR, EXIT_OK, ServerFile, run_server_from_path};
 
+use crate::commands::PrismaIngestArgs;
 use crate::doctor::run_doctor;
 use crate::init::run_init;
 
@@ -20,6 +21,10 @@ use crate::init::run_init;
     about = "Graph Agent Protocol (GAP) gateway and administrative CLI"
 )]
 pub struct Cli {
+    /// Emit machine-readable JSON output where supported (`OPS-044`).
+    #[arg(long, global = true)]
+    pub json: bool,
+
     /// Top-level `OPS-044` subcommand.
     #[command(subcommand)]
     pub command: Command,
@@ -235,7 +240,7 @@ pub enum AuditSubcommand {
     },
 }
 
-/// `gap ingest {run,once}` subcommands (`WP-M4-01`).
+/// `gap ingest {run,once,prisma}` subcommands (`WP-M4-01`, `WP-M9-04`).
 #[derive(Debug, Subcommand)]
 pub enum IngestSubcommand {
     /// Run continuous ingestion worker loop.
@@ -250,6 +255,8 @@ pub enum IngestSubcommand {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Extract a pure-Rust Prisma PSL schema into `SqlConfig` tables and FK `CandidateJoin`s (`GQLX-008`).
+    Prisma(PrismaIngestArgs),
 }
 
 /// `gap tasks {list,show,cancel}` subcommands (`WP-M6-02`).
@@ -359,6 +366,9 @@ where
         Command::Ingest { action } => match action {
             IngestSubcommand::Run { .. } | IngestSubcommand::Once { .. } => {
                 stub_not_available("WP-M4-01", stderr)
+            }
+            IngestSubcommand::Prisma(prisma_args) => {
+                crate::commands::run_ingest_prisma(prisma_args, cli.json, stdout, stderr)
             }
         },
         Command::Proposals { action } => match action {

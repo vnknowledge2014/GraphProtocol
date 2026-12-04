@@ -2046,3 +2046,230 @@ owns = [
 spec_refs = ["ADR-036", "SEC-041", "INV-15", "TM-18", "SEC-100"]
 deliverables = ["docs/gates/M8-hardening.md listing each finding with cited requirement, severity, outcome; no confirmed CRITICAL/HIGH open"]
 acceptance = ["test -f docs/gates/M8-hardening.md", "python3 tools/spec_trace.py --strict"]
+
+# ===========================================================================
+# Milestone M9 — GAP v1.2a: SOTA Offline Connectors, Federation v2 & 12-Protocol Wiring
+# ===========================================================================
+
+[[wp]]
+id = "WP-M9-00"
+title = "Close non-blocking M8 housekeeping items (KI-M8-03, KI-M8-04, KI-M8-06, KI-M8-07)"
+milestone = "M9"
+role = "coder"
+size = "S"
+depends_on = ["WP-M8-13"]
+owns = [
+  "crates/gap-transport/src/pipeline.rs",
+  "crates/gap-transport/src/http3.rs",
+  "crates/gap-transport/src/lib.rs",
+  "crates/gap-transport/tests/http3.rs",
+  "crates/gap-testkit/**",
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-server/examples/http3_live_drill.rs",
+  "crates/gap-server/tests/http3_dual_stack.rs",
+  "crates/gap-cli/src/commands/receipt.rs",
+  "crates/gap-cli/src/commands/tests.rs",
+  "fuzz/fuzz_targets/fuzz_redactor.rs",
+  "docs/known-issues.md",
+]
+spec_refs = ["ADR-033", "ADR-034", "ADR-035", "SEC-040", "REC-010", "GQL-051", "OPS-005"]
+deliverables = ["Http3Client moved to gap-testkit", "pipeline.rs routed through refresh_response_partial", "fuzz_redactor * guard", "gap-cli strict 0600 receipt key read + test"]
+acceptance = ["cargo nextest run -p gap-cli -p gap-transport -p gap-testkit -p gap-server --offline", "cargo clippy --workspace --all-targets --offline -- -D warnings"]
+
+[[wp]]
+id = "WP-M9-01"
+title = "M9 normative specs (GQL-073, spec/14..16), ADRs 037..040, tooling & 3 L4 crate stubs"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-00"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "spec/02-gap-ql.md",
+  "spec/14-graphql-ecosystem.md",
+  "spec/15-ndc-bridge.md",
+  "spec/16-data-adapters.md",
+  "Cargo.toml",
+  "Cargo.lock",
+  "tools/layers.toml",
+  "tools/test_check_layers.py",
+  "tools/wp.py",
+  "tools/test_wp.py",
+  "tools/check_refs.py",
+  "adapters/gap-ngc-ndc/**",
+  "adapters/gap-ngc-olap/**",
+  "adapters/gap-ngc-surreal/**",
+  "work/work-packages.toml",
+  "work/status.toml",
+]
+spec_refs = ["ADR-037", "ADR-038", "ADR-039", "ADR-040", "GQL-073", "GQLX-001", "NDC-001", "DATA-001", "ARC-001", "ARC-002"]
+deliverables = ["ADR-037..040", "spec/14..16 + GQL-073", "gap-ngc-{ndc,olap,surreal} L4 stubs locked offline", "M9 work packages registered"]
+acceptance = ["cargo check --workspace --offline", "python3 tools/wp.py validate", "python3 tools/check_refs.py", "python3 tools/check_layers.py", "python3 -m unittest discover -s tools -p 'test_*.py'"]
+
+[[wp]]
+id = "WP-M9-03"
+title = "GraphQL Ecosystem v2: Hasura/RFC 8693 auth, _service { sdl }, _in batching, graphql-sse subscribe"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-01"]
+owns = [
+  "adapters/gap-ngc-graphql/**",
+]
+spec_refs = ["GQLX-001", "GQLX-002", "GQLX-003", "GQLX-004", "GQLX-005", "SEC-011", "NGC-020", "NGC-027", "ADR-033", "ADR-035", "ADR-037"]
+deliverables = ["GraphqlAuthStrategy (Static, HasuraClaims EdDSA/HS256, RFC 8693 TokenExchange)", "_service { sdl } + Fed v2 directives", "BatchStrategy::HasuraInFilter via SlotRows", "outbound Connector::subscribe via gap-net SSE"]
+acceptance = ["cargo nextest run -p gap-ngc-graphql --offline"]
+
+[[wp]]
+id = "WP-M9-04"
+title = "Federation v2 SDL/Supergraph ingest & pure-Rust Prisma PSL extractor + gap ingest prisma CLI"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-01"]
+owns = [
+  "crates/gap-ingest/**",
+  "crates/gap-cli/**",
+]
+spec_refs = ["GQLX-006", "GQLX-007", "GQLX-008", "ING-010", "ING-012", "GQL-031", "GQL-062", "ADR-037"]
+deliverables = ["Fed v2 directives + import_apollo_supergraph_sdl", "pure-Rust PrismaSchemaExtractor -> SqlConfig + CandidateJoin", "gap ingest prisma --schema CLI command"]
+acceptance = ["cargo nextest run -p gap-ingest -p gap-cli --offline"]
+
+[[wp]]
+id = "WP-M9-05"
+title = "Hasura v3 OpenDD / NDC v0.2 L4 bridge adapter over gap-net"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-01"]
+owns = [
+  "adapters/gap-ngc-ndc/**",
+]
+spec_refs = ["NDC-001", "NDC-002", "NDC-003", "NDC-004", "NDC-005", "NDC-006", "NDC-007", "NDC-008", "INV-09", "INV-18", "ADR-033", "ADR-035", "ADR-038"]
+deliverables = ["GET /capabilities & /schema discovery", "mandatory tenant_id predicate pushdown", "native variables[] foreach via SlotRows", "POST /mutation ApprovalProof + BLAKE3 Sketch + POST /explain"]
+acceptance = ["cargo nextest run -p gap-ngc-ndc --offline"]
+
+[[wp]]
+id = "WP-M9-07"
+title = "BSL-free SurrealDB 3.x HTTP /sql L4 adapter over gap-net"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-01"]
+owns = [
+  "adapters/gap-ngc-surreal/**",
+]
+spec_refs = ["DATA-007", "DATA-008", "DATA-009", "DATA-010", "DATA-011", "INV-09", "INV-18", "GQL-040", "ADR-033", "ADR-035", "ADR-040"]
+deliverables = ["HTTP POST /sql adapter with zero surrealdb crate", "INFO FOR DB/TABLE introspection", "$p0.. parameterized tenant_id isolation", "WHERE id INSIDE $ids foreach + maxDepth <= 16 RELATE traversal"]
+acceptance = ["cargo nextest run -p gap-ngc-surreal --offline"]
+
+[[wp]]
+id = "WP-M9-06"
+title = "Guarded OLAP (ClickHouse HTTP) adapter + GAP_PARTITION_KEY_REQUIRED + @format(as: COLUMNAR)"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-01", "WP-M9-03", "WP-M9-04", "WP-M9-05", "WP-M9-07"]
+owns = [
+  "crates/gap-core/src/error.rs",
+  "crates/gap-proto/**",
+  "crates/gap-ql/**",
+  "crates/gap-exec/**",
+  "crates/gap-transport/src/operation/**",
+  "adapters/gap-ngc-olap/**",
+]
+spec_refs = ["DATA-001", "DATA-002", "DATA-003", "DATA-004", "DATA-005", "DATA-006", "GQL-073", "GQL-070", "INV-09", "INV-11", "ADR-033", "ADR-039"]
+deliverables = ["ErrorCode::PartitionKeyRequired", "activated @format(as: COLUMNAR) via ColumnarTable", "read_only=true default OLAP adapter + partition guard + opt-in batched JSONEachRow INSERT + DDL/mutation ban"]
+acceptance = ["cargo nextest run -p gap-core -p gap-ql -p gap-exec -p gap-ngc-olap --offline"]
+
+[[wp]]
+id = "WP-M9-08"
+title = "Hardened branch Subscription streaming (per-event Cedar, @pii, untrusted tag, bounded 64, INV-12 drop)"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-03", "WP-M9-06"]
+owns = [
+  "crates/gap-exec/src/**",
+  "crates/gap-exec/tests/**",
+  "crates/gap-transport/src/**",
+  "crates/gap-transport/tests/**",
+]
+spec_refs = ["GQLX-009", "GQLX-010", "RUN-051", "INV-12", "SEC-050", "ADR-037"]
+deliverables = ["crates/gap-exec/src/subscribe.rs", "OperationType::Subscription branch routing over graphql-sse", "per-event Cedar authz + @pii masking + untrusted marker + INV-12 cancel drop-guard"]
+acceptance = ["cargo nextest run -p gap-exec -p gap-transport --offline"]
+
+[[wp]]
+id = "WP-M9-09"
+title = "Expand BranchProtocol (4 -> 12), wire all adapters in gap-server with shared Redactor/Vault, sync schema"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-05", "WP-M9-06", "WP-M9-07", "WP-M9-08"]
+owns = [
+  "crates/gap-core/src/config/**",
+  "crates/gap-core/src/lib.rs",
+  "crates/gap-server/**",
+  "docs/config.schema.json",
+  "docs/known-issues.md",
+]
+spec_refs = ["DATA-012", "DATA-013", "DATA-014", "SEC-041", "ADR-034", "ADR-040"]
+deliverables = ["12 BranchProtocol variants + Protocol::CUSTOM names", "DefaultBranchFactory wiring + shared Arc<Redactor>/RedactingVault (KI-M8-08 closed)", "updated docs/config.schema.json"]
+acceptance = ["cargo nextest run -p gap-core -p gap-server --offline", "python3 tools/spec_trace.py --strict"]
+
+[[wp]]
+id = "WP-M9-10"
+title = "M9 conformance fixtures, docker-compose.m9.yaml & deterministic benchmark suite"
+milestone = "M9"
+role = "tester"
+size = "M"
+depends_on = ["WP-M9-09"]
+owns = [
+  "conformance/graphql_ecosystem/**",
+  "conformance/data_adapters/**",
+  "tests/docker-compose.m9.yaml",
+  "bench/results/m9/**",
+  "bench/gapbench/**",
+  "crates/gap-conformance/**",
+]
+spec_refs = ["GQL-073", "GQLX-001", "GQLX-004", "GQLX-009", "NDC-002", "NDC-003", "DATA-003", "DATA-006", "DATA-010", "ARC-004"]
+deliverables = ["conformance/graphql_ecosystem & data_adapters suites", "tests/docker-compose.m9.yaml", "bench/results/m9/m9_suites.json + reproduction harness"]
+acceptance = ["cargo nextest run -p gap-conformance --offline"]
+
+[[wp]]
+id = "WP-M9-11"
+title = "Bounded 2-round ADR-036 M9 security review & 4 new fuzz targets (16 -> 20)"
+milestone = "M9"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M9-10"]
+owns = [
+  "fuzz/**",
+  "docs/gates/M9-hardening.md",
+  "docs/known-issues.md",
+  "adapters/**",
+  "crates/**",
+]
+spec_refs = ["ADR-036", "SEC-041", "SEC-075", "SEC-100", "INV-09", "INV-15", "INV-12"]
+deliverables = ["4 new fuzz targets (prisma_psl, ndc_json, olap_guard, surreal_query)", "independent Round 1 + Round 2 security review with 0 open CRITICAL/HIGH", "docs/gates/M9-hardening.md"]
+acceptance = ["test -f docs/gates/M9-hardening.md", "python3 tools/check_egress.py", "python3 tools/spec_trace.py --strict"]
+
+[[wp]]
+id = "WP-M9-12"
+title = "M9 docs, mdBook, bilingual web EN/VI, paper, traceability, CHANGELOG & full gate M9.md"
+milestone = "M9"
+role = "coder"
+size = "M"
+depends_on = ["WP-M9-11", "WP-M3-09", "WP-M5-09", "WP-R1-01"]
+owns = [
+  "README.md",
+  "CHANGELOG.md",
+  "docs/**",
+  "book/**",
+  "web/**",
+  "paper/**",
+  "work/status.toml",
+]
+spec_refs = ["ARC-004", "ADR-037", "ADR-038", "ADR-039", "ADR-040", "GQL-073", "GQLX-001", "NDC-001", "DATA-001", "DATA-012"]
+deliverables = ["updated docs, book, web EN/VI, paper HTML/PDF, traceability.md, CHANGELOG.md", "docs/gates/M9.md", "full just verify suite + web/book/paper checks green"]
+acceptance = ["python3 tools/spec_trace.py --strict", "python3 tools/check_refs.py", "python3 tools/check_layers.py", "python3 tools/check_egress.py"]

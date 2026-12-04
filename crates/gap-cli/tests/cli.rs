@@ -542,3 +542,69 @@ async fn later_wp_commands_print_single_line_with_wp_id_and_exit_2() {
         );
     }
 }
+
+// spec: GQLX-008
+// spec: ING-012
+#[tokio::test]
+async fn cli_ingest_prisma_supports_json_human_and_error_exit_codes() {
+    let tmp = TempDir::new().unwrap();
+    let schema_path = tmp.path().join("app.prisma");
+    fs::write(
+        &schema_path,
+        r#"
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Org {
+  id   Int    @id
+  name String
+}
+
+model Member {
+  id       Int    @id
+  tenantId String @map("tenant_id")
+  orgId    Int    @map("org_id")
+  org      Org    @relation(fields: [orgId], references: [id])
+}
+"#,
+    )
+    .unwrap();
+
+    let (code, stdout, stderr) = run_gap(&[
+        "--json",
+        "ingest",
+        "prisma",
+        "--schema",
+        schema_path.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(code, 0, "stderr={stderr}");
+    let payload: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(payload["ok"], true);
+    assert_eq!(payload["sql_config"]["dialect"], "sqlite");
+    assert!(
+        payload["candidate_joins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| {
+                j["from_type"] == "Member"
+                    && j["from_field"] == "org_id"
+                    && j["to_type"] == "Org"
+                    && j["to_field"] == "id"
+            })
+    );
+
+    let missing = tmp.path().join("missing.prisma");
+    let (m_code, _, _) =
+        run_gap(&["ingest", "prisma", "--schema", missing.to_str().unwrap()]).await;
+    assert_eq!(m_code, 4);
+
+    let malformed = tmp.path().join("bad.prisma");
+    fs::write(&malformed, "model Bad { id UnknownType }").unwrap();
+    let (b_code, _, _) =
+        run_gap(&["ingest", "prisma", "--schema", malformed.to_str().unwrap()]).await;
+    assert_eq!(b_code, 2);
+}

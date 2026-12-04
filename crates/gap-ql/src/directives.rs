@@ -111,6 +111,8 @@ pub struct ExecutableDirectives {
     pub dry_run: bool,
     /// Field-level `@format(as: ...)` selections keyed by response key (`alias` or `name`).
     pub field_formats: BTreeMap<String, OutputFormat>,
+    /// Field-level `@format(as: ...)` selections keyed by response key path (`["events"]`, `["order", "items"]`, `GQL-073`).
+    pub field_format_paths: BTreeMap<Vec<String>, OutputFormat>,
     /// `true` if any field requested `@format(as: COLUMNAR)`.
     pub uses_columnar_format: bool,
 }
@@ -639,11 +641,14 @@ fn collect_field_formats(
     selections: &[apollo_compiler::executable::Selection],
     coerced_variables: &JsonMap,
     visited_fragments: &mut HashSet<Name>,
+    path: &mut Vec<String>,
     out: &mut ExecutableDirectives,
 ) {
     for sel in selections {
         match sel {
             apollo_compiler::executable::Selection::Field(field) => {
+                let key = field.response_key().as_str().to_owned();
+                path.push(key.clone());
                 if let Some(fmt_dir) = field.directives.get("format") {
                     let mut fmt = OutputFormat::Json;
                     if let Some(as_arg) = fmt_dir.arguments.iter().find(|a| a.name.as_str() == "as")
@@ -666,16 +671,18 @@ fn collect_field_formats(
                     if fmt == OutputFormat::Columnar {
                         out.uses_columnar_format = true;
                     }
-                    out.field_formats
-                        .insert(field.response_key().as_str().to_owned(), fmt);
+                    out.field_formats.insert(key, fmt);
+                    out.field_format_paths.insert(path.clone(), fmt);
                 }
                 collect_field_formats(
                     doc,
                     &field.selection_set.selections,
                     coerced_variables,
                     visited_fragments,
+                    path,
                     out,
                 );
+                path.pop();
             }
             apollo_compiler::executable::Selection::InlineFragment(inline) => {
                 collect_field_formats(
@@ -683,6 +690,7 @@ fn collect_field_formats(
                     &inline.selection_set.selections,
                     coerced_variables,
                     visited_fragments,
+                    path,
                     out,
                 );
             }
@@ -695,6 +703,7 @@ fn collect_field_formats(
                         &frag.selection_set.selections,
                         coerced_variables,
                         visited_fragments,
+                        path,
                         out,
                     );
                 }
@@ -741,11 +750,13 @@ pub fn extract_executable_directives(
     out.dry_run = op.directives.has("dryRun");
 
     let mut visited_fragments = HashSet::new();
+    let mut format_path = Vec::new();
     collect_field_formats(
         &validated.document,
         &op.selection_set.selections,
         &validated.coerced_variables,
         &mut visited_fragments,
+        &mut format_path,
         &mut out,
     );
 

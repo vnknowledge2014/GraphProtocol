@@ -1,0 +1,34 @@
+[package]
+name = "gap-ngc-olap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Guarded analytical OLAP (ClickHouse HTTP) Native Graph Connector adapter over gap-net (L4)."
+
+[dependencies]
+blake3.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+gap-core.workspace = true
+gap-net.workspace = true
+gap-ngc-sdk.workspace = true
+gap-proto.workspace = true
+gap-sec.workspace = true
+http.workspace = true
+percent-encoding.workspace = true
+prost-types.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+gap-testkit.workspace = true
+hyper-util = { workspace = true, features = ["http1", "http2", "server-auto", "service", "tokio"] }
+proptest.workspace = true
+rcgen.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }

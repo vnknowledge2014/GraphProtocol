@@ -1,0 +1,97 @@
+# Optional live M9 adapter integration stack (ClickHouse HTTP, SurrealDB 3.x HTTP,
+# Hasura/GraphQL upstream mock, and NDC v0.2 reference server).
+#
+# Standard CI and `cargo nextest` remain 100% offline using in-memory / loopback mocks;
+# operators can spin up this stack manually to test live wire compatibility:
+#   docker compose -f tests/docker-compose.m9.yaml up -d
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: gap-m9-clickhouse
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_DB: gap_analytics
+      CLICKHOUSE_USER: gap_ro
+      CLICKHOUSE_PASSWORD: "${GAP_M9_CH_PASS:-gap-dev-only}"
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  surrealdb:
+    image: surrealdb/surrealdb:v2.1.4
+    container_name: gap-m9-surrealdb
+    command: ["start", "--user", "root", "--pass", "${GAP_M9_SURREAL_PASS:-gap-dev-only}", "memory"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  graphql-upstream:
+    image: python:3.12-alpine
+    container_name: gap-m9-graphql
+    ports:
+      - "127.0.0.1:8091:8091"
+    command:
+      - python3
+      - -c
+      - |
+        import http.server, json
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get('content-length', '0'))
+                _ = self.rfile.read(n)
+                self.send_response(200)
+                self.send_header('content-type', 'application/graphql-response+json')
+                self.end_headers()
+                self.wfile.write(json.dumps({"data": {"ping": "ok"}}).encode())
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'ok')
+        http.server.HTTPServer(('0.0.0.0', 8091), H).serve_forever()
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8091/ | grep -q ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ndc-reference:
+    image: python:3.12-alpine
+    container_name: gap-m9-ndc
+    ports:
+      - "127.0.0.1:8092:8092"
+    command:
+      - python3
+      - -c
+      - |
+        import http.server, json
+        CAPS = {"version": "0.2.0", "capabilities": {"query": {"variables": {}}, "mutation": {}}}
+        SCHEMA = {"scalar_types": {}, "object_types": {}, "collections": [], "functions": [], "procedures": []}
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = CAPS if self.path == '/capabilities' else (SCHEMA if self.path == '/schema' else {"status": "ok"})
+                self.send_response(200)
+                self.send_header('content-type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+            def do_POST(self):
+                n = int(self.headers.get('content-length', '0'))
+                _ = self.rfile.read(n)
+                self.send_response(200)
+                self.send_header('content-type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps([{"rows": []}]).encode())
+        http.server.HTTPServer(('0.0.0.0', 8092), H).serve_forever()
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8092/capabilities | grep -q 0.2.0"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

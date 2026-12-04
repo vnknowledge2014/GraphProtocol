@@ -360,6 +360,7 @@ impl JoinFieldError {
             extensions: GraphqlErrorExtensions {
                 code: self.code,
                 retry: Some(self.retry),
+                suggestion: None,
             },
         }
     }

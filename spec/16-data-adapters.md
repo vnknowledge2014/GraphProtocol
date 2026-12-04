@@ -1,0 +1,23 @@
+# GAP Specification — 16 Data Adapters (OLAP, SurrealDB & 12-Protocol Wiring)
+
+Normative IDs `DATA-*`. Rationale: ADR-039, ADR-040, ADR-033, ADR-034, ADR-035, INV-09, INV-11.
+
+## 1. Guarded OLAP Adapter (`adapters/gap-ngc-olap`)
+- **DATA-001** `gap-ngc-olap` MUST communicate with analytical backends (ClickHouse HTTP interface) exclusively via `gap_net::HttpClient` enforcing `ADR-033` egress pinning (`SEC-075`) and `Redactor` scrubbing (`SEC-041`, `INV-15`).
+- **DATA-002** `gap-ngc-olap` MUST default `read_only = true`, MUST attach query settings `readonly=1`, `max_rows_to_read`, and `max_bytes_to_read` to every analytical query, and MUST reject non-read operations while `read_only = true` (`ADR-039`).
+- **DATA-003** Analytical tables declaring `partition_keys` in `gap-ngc-olap` MUST enforce at least one partition-key predicate (`=`, `IN`, `>=`/`<=`/`BETWEEN`) unless explicitly exempted for small bounded dimensions; queries omitting a partition-key filter MUST fail closed prior to upstream dispatch with `ErrorCode::PartitionKeyRequired` (`GAP_PARTITION_KEY_REQUIRED`) and `extensions.suggestion` naming valid partition keys (`GQL-070`, `GQL-072`).
+- **DATA-004** `gap-ngc-olap` MUST enforce mandatory `tenant_id` equality filtering (`INV-09`), bind values strictly via parameterized ClickHouse `param_<name>` HTTP parameters rather than string interpolation, and restrict table and column identifiers against allow-listed configured schema metadata.
+- **DATA-005** Query outputs returned by `gap-ngc-olap` MUST emit homogeneous typed JSON objects compatible with `ColumnarTable` so `@format(as: COLUMNAR)` (`GQL-073`) yields lossless columnar reduction without schema ambiguity.
+- **DATA-006** When explicitly opted in (`read_only = false` and `allow_append_insert = true`), `gap-ngc-olap` MAY execute ONLY batched `INSERT INTO <table> (...) FORMAT JSONEachRow` targeting tables listed in `writable_tables` with `1..=max_insert_batch_rows` (`<= 1_000`) rows, annotated `@sideEffect(IRREVERSIBLE)` and gated by Cedar authorization + `ApprovalProof` (`NGC-032`, `RUN-071`, `REC-001`); `gap-ngc-olap` MUST unconditionally reject `ALTER ... UPDATE`, `ALTER ... DELETE`, `UPDATE`, `DELETE`, `DROP`, `TRUNCATE`, `CREATE`, `RENAME`, `OPTIMIZE`, and `SYSTEM` statements regardless of config (`ADR-039`, `INV-11`).
+
+## 2. BSL-Free SurrealDB 3.x HTTP/SQL Adapter (`adapters/gap-ngc-surreal`)
+- **DATA-007** `gap-ngc-surreal` MUST communicate with SurrealDB 3.x strictly over HTTP `POST /sql` via `gap_net::HttpClient` (`ADR-033`, `ADR-040`) and MUST NOT introduce any dependency on the BSL-licensed `surrealdb` crate in workspace `Cargo.lock`.
+- **DATA-008** `gap-ngc-surreal` schema discovery (`Describe`) MUST issue read-only `INFO FOR DB` and `INFO FOR TABLE <name>` statements under configured `surreal-ns` and `surreal-db` headers, recognizing both document tables and `TYPE RELATION` edge tables.
+- **DATA-009** Every SurrealQL statement emitted by `gap-ngc-surreal` MUST bind filter, key, and cursor values strictly via `$p0`, `$p1`, ... query parameters (never string interpolation) and enforce `tenant_id = $tenant_id` isolation (`INV-09`, `TM-02`).
+- **DATA-010** Federated `foreach` joins in `gap-ngc-surreal` MUST batch keys via `WHERE tenant_id = $tenant_id AND <key> INSIDE $ids` and emit indexed results strictly through `SlotRows` and `ForeachRun::into_bounded_query_stream` (`NGC-020`, `NGC-027`, `ADR-035`, `INV-18`).
+- **DATA-011** Multi-hop `RELATE` edge traversals in `gap-ngc-surreal` MUST enforce `maxDepth <= 16` (`GQL-040`), allow-listed relation table names, explicit direction bounds (`->`, `<-`, `<->`), and row limits.
+
+## 3. 12-Protocol Branch Configuration & Shared Redaction
+- **DATA-012** `BranchProtocol` in `gap-core` MUST support all 12 runtime branch protocols (`Openapi`, `Mcp`, `Vector`, `Peer`, `Graphql`, `Sql`, `Grpc`, `Cli`, `Code`, `Ndc`, `Olap`, `Surreal`), validate protocol-specific sub-configurations cleanly, and map `Ndc`, `Olap`, and `Surreal` to `Protocol::CUSTOM` with canonical `custom_protocol_name` (`"ndc"`, `"olap"`, `"surreal"`) per `spec/02-gap-ql.md`.
+- **DATA-013** `gap-server` (`DefaultBranchFactory` / `wrap_connector_with_redactor`) MUST assemble all 12 branch protocols, wire the gateway's shared `Arc<Redactor>` and `RedactingVault` across branch secret resolution and startup `Describe` error redaction (`SEC-041`, `ADR-034`), and register resolved branch credentials with the shared redactor.
+- **DATA-014** `docs/config.schema.json` MUST reflect the full typed `gap-core` / `gap-server` configuration schema including all 12 `BranchProtocol` variants and their `v1.2a` configuration blocks.

@@ -1,0 +1,1 @@
+person:alice; REMOVE TABLE person; SELECT * FROM $auth;

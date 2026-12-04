@@ -47,12 +47,18 @@ uuid = { workspace = true, features = ["v7"] }
 [dev-dependencies]
 axum.workspace = true
 gap-agui.workspace = true
+gap-ingest.workspace = true
+gap-ngc-graphql.workspace = true
+gap-ngc-ndc.workspace = true
+gap-ngc-olap.workspace = true
 gap-ngc-openapi.workspace = true
 gap-ngc-peer.workspace = true
 gap-ngc-sql.workspace = true
+gap-ngc-surreal.workspace = true
 gap-ngc-vector.workspace = true
 gap-mcp.workspace = true
 gap-testkit.workspace = true
+http.workspace = true
 proptest.workspace = true
 rusqlite = { workspace = true, features = ["bundled"] }
 tempfile.workspace = true

@@ -323,25 +323,25 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Protocol Architect",
-      title: "Level 6 — Master: 35 Layered Crates (L0-L6), Traceability, M8 & ASD-STE100",
+      title: "Level 6 — Master: 38 Layered Crates (L0-L6), Traceability, M8/M9 & ASD-STE100",
       goal:
-        "Gain full command over the 35-crate Rust architecture, ADRs 001..036, GAP v1.1 (Receipts, Vector, Pipelines, Federation), post-M8 hardening, reproducible GAP-Bench/RouteBench pipelines, and ASD-STE100 specs.",
+        "Gain full command over the 38-crate Rust architecture, ADRs 001..040, GAP v1.1 (Receipts, Vector, Pipelines, Federation), GAP v1.2a (GraphQL v2, NDC, OLAP, SurrealDB, Two-Round Hardening), reproducible benchmarks, and ASD-STE100 specs.",
       concepts: [
-        "Every crate obeys strict DAG layering L0 -> L6 and ARC-002 (banning ML dependencies from gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, and gap-ngc-peer). Zero RUSTSEC advisories and 0/387 egress violations.",
-        "100% of MUST requirements across spec/00..13 (115 MUST out of 408 total requirements) map directly to verified tests enforced by `tools/spec_trace.py --strict` across 4,506 markers, alongside 16 parser/state-machine fuzz targets.",
-        "Per ADR-021, all empirical metrics ship with runnable reproduction scripts (`./bench/results/gapbench/reproduce.sh`, `bench/results/m8/`, `python3 dist/verify-ga-local.py`) alongside honest negative crossover results."
+        "Every crate obeys strict DAG layering L0 -> L6 and ARC-002 (banning ML dependencies from gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, gap-ngc-peer, gap-ngc-ndc, gap-ngc-olap, and gap-ngc-surreal). Zero RUSTSEC advisories and 0/415 egress violations.",
+        "100% of MUST requirements across spec/00..16 (148 MUST out of 441 total requirements) map directly to verified tests enforced by `tools/spec_trace.py --strict` across 4,805 markers, alongside 20 parser/state-machine fuzz targets.",
+        "Per ADR-021, all empirical metrics ship with runnable reproduction scripts (`./bench/results/gapbench/reproduce.sh`, `bench/results/m8/`, `bench/results/m9/`, `python3 dist/verify-ga-local.py`) alongside honest negative crossover results."
       ],
       commands: `# Run architecture layering, egress hygiene, strict requirement traceability, and STE-100 linters\npython3 tools/check_layers.py\npython3 tools/check_egress.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
       files: [
         "spec/01-architecture.md",
         "docs/01-DECISIONS.md",
-        "docs/gates/M8-hardening.md",
+        "docs/gates/M9-hardening.md",
         "docs/benchmarks/REPORT.md",
         "docs/paper/GAP-PAPER.md"
       ],
       checklist: [
-        "Pass check_layers.py (35 crates), check_egress.py (0/387), and spec_trace.py --strict (115 MUST / 4,506 markers)",
-        "Verify bench/results/m8/ deterministic M8 release benchmarks and docs/gates/M8-hardening.md",
+        "Pass check_layers.py (38 crates), check_egress.py (0/415), and spec_trace.py --strict (148 MUST / 4,805 markers)",
+        "Verify bench/results/m9/ deterministic M9 release benchmarks and docs/gates/M9-hardening.md",
         "Score 6 / 6 on the core architecture quiz at the bottom of the page"
       ]
     }
@@ -808,6 +808,9 @@ window.GAP_DATA = {
     { name: "gap-ngc-code", layer: "L4", role: "Multi-language tree-sitter AST & symbol graph connector" },
     { name: "gap-ngc-vector", layer: "L4", role: "Zero-ML Vector NGC adapter (Qdrant, pgvector, Chroma) with Cedar pre-filters pushed before ANN (ADR-030)" },
     { name: "gap-ngc-peer", layer: "L4", role: "Zero-ML NGC-042 supergraph federation adapter (mTLS SPIFFE, RFC 8693, Sketch, INV-20, ADR-032)" },
+    { name: "gap-ngc-ndc", layer: "L4", role: "Hasura NDC v0.2 bridge adapter with tenant-injected queries/procedures and 1-RT variables[] foreach (ADR-038)" },
+    { name: "gap-ngc-olap", layer: "L4", role: "Guarded OLAP adapter defaulting to read_only = true + opt-in partition-keyed append INSERT (ADR-039)" },
+    { name: "gap-ngc-surreal", layer: "L4", role: "BSL-free SurrealDB 3.x HTTP/REST adapter over gap-net with INSIDE $ids foreach and Ed25519 approval (ADR-040)" },
     { name: "gap-server", layer: "L5", role: "Gateway wiring (HTTP/2+3 QUIC, inbound NgcPeerService, RedactingVault, shared Arc<Redactor>)" },
     { name: "gap-conformance", layer: "L5", role: "Multi-protocol black-box conformance runner & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Discovery router quality & G-S1 calibration benchmark harness" },

@@ -30,7 +30,9 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+hyper-util = { workspace = true, features = ["http1", "http2", "server-auto", "service", "tokio"] }
 proptest.workspace = true
+rcgen.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
 
 [[test]]

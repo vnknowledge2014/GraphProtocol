@@ -45,7 +45,7 @@ pub mod wiring_s1;
 pub use assemble::{
     AssembleError, Assembled, BranchBuildError, BranchFactory, BranchKeepAlive, BranchRuntime,
     DefaultBranchFactory, ServerConfigError, ServerFile, assemble, assemble_default,
-    derive_branch_uid, wrap_connector,
+    derive_branch_uid, wrap_connector, wrap_connector_with_redactor,
 };
 pub use run::{
     EXIT_CONFIG_ERROR, EXIT_OK, EXIT_RUNTIME_ERROR, FORCE_SHUTDOWN_EXIT_CODE, RunError, Shutdown,

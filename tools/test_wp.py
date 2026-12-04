@@ -320,7 +320,7 @@ class WpValidateTests(unittest.TestCase):
     def test_validate_bad_id_format_fails(self) -> None:
         # spec: ADR-022
         cases = [
-            ("WP-M9-01", "M9"),
+            ("WP-X9-01", "X9"),
             ("WP-M0-1", "M0"),
             ("WP-M0-001", "M0"),
             ("M0-01", "M0"),

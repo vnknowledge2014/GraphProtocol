@@ -27,7 +27,8 @@ use gap_server::assemble::{
     assemble_default, wrap_connector,
 };
 use gap_server::{Shutdown, serve_dual_stack_with_shutdown};
-use gap_transport::{Http3Client, Http3TlsConfig};
+use gap_testkit::Http3Client;
+use gap_transport::Http3TlsConfig;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use serde_json::{Value, json};
@@ -149,13 +150,11 @@ impl BranchFactory for FakeBranchFactory {
                     runtime.handle = Box::new((runtime.handle, fake_mcp));
                     Ok(runtime)
                 }
-                BranchProtocol::Vector | BranchProtocol::Peer => {
-                    Err(BranchBuildError::ConnectorInit {
-                        branch_id: branch.id.clone(),
-                        reason: "vector and peer branches are not supported by FakeBranchFactory"
-                            .to_owned(),
-                    })
-                }
+                _ => Err(BranchBuildError::ConnectorInit {
+                    branch_id: branch.id.clone(),
+                    reason: "non-openapi/mcp branches are not supported by FakeBranchFactory"
+                        .to_owned(),
+                }),
             }
         })
     }
