@@ -245,7 +245,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
             },
             {
                 "id": "m8-receipts-hardening",
-                "h2": "Biên nhận Thực thi Di động & Cứng hóa Hậu-M8 (`ADR-029`, `ADR-033`..`036`)",
+                "h2": "Biên nhận Thực thi Di động & Cứng hóa M8/M9 (`ADR-029`, `ADR-033`..`036`)",
                 "subheadings": [],
                 "html": """<p>Bật biên nhận W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) theo từng yêu cầu qua <code>extensions.gap.features: ["executionReceipt"]</code>. Chế độ hàng đợi bất đồng bộ <code>BATCHED_ASYNC</code> đạt <strong>0,035 ms</strong> p50 (<strong>26.674,5 ops/s</strong> ở <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc <code>AuditLog</code>:</p>"""
                 + code_block(
@@ -257,8 +257,8 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                 )
                 + callout(
                     "important",
-                    "Cổng Cứng hóa Đối kháng 2 Vòng M8: PASS (ADR-036)",
-                    "<p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong> và <strong>0 lỗi HIGH</strong> còn mở sau khi khắc phục theo lớp lỗi (<code>F-01</code>..<code>F-09</code>), kiểm toán trọn vẹn <strong>16 fuzz targets</strong>, xác minh <strong>0 vi phạm egress trên 387 tệp Rust sản xuất</strong> và ghi nhận minh bạch các hạng mục nhỏ trong <code>docs/known-issues.md</code>.</p>",
+                    "Cổng Cứng hóa Đối kháng 2 Vòng M9: PASS (ADR-036)",
+                    "<p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong>, <strong>0 lỗi HIGH</strong> và <strong>0 lỗi MEDIUM</strong> xuyên suốt 12 giao thức và luồng che payload/SSE (<code>M9-F-01</code>..<code>M9-F-12</code>), kiểm toán trọn vẹn <strong>20 fuzz targets</strong> (<code>60</code> file seed), xác minh <strong>0 vi phạm egress trên 415 tệp Rust sản xuất</strong> và ghi nhận các mục phụ không chặn trong <code>docs/known-issues.md</code>.</p>",
                 ),
             },
         ],
@@ -395,12 +395,12 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Vận hành GAP bằng một file binary duy nhất gồm 16 lệnh con CLI (có `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 35 crate Rust phân tầng."
+            "Vận hành GAP bằng một file binary duy nhất gồm 16 lệnh con CLI (có `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 38 crate Rust phân tầng."
         ),
         "learn_bullets": [
             "Tra cứu trọn bộ 16 lệnh con `gap` (gồm `receipt`) và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
             "Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.",
-            "Lọc bản đồ 35 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
+            "Lọc bản đồ 38 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
         ],
         "sections": [
             {
@@ -427,14 +427,14 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "Bản đồ Kiến trúc 35 Crates Rust (Phân tầng L0-L6)",
+                "h2": "Bản đồ Kiến trúc 38 Crates Rust (Phân tầng L0-L6)",
                 "subheadings": [],
-                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 35 crates; cổng egress kiểm định 387 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 38 crates; cổng egress kiểm định 415 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
         ],
-        "markdown": """# Tra cứu CLI, Runbooks & 35 Crates
+        "markdown": """# Tra cứu CLI, Runbooks & 38 Crates
 
 ## Bảng Mã thoát Chuẩn (`OPS-044`)
 - `0`: thành công
@@ -443,7 +443,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
 - `3`: từ chối bảo mật hoặc sai lệch chuỗi audit
 - `4`: không tìm thấy tài nguyên
 
-Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbook và 35 crate trong `vi/reference/cli-and-ops.html`.
+Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbook và 38 crate trong `vi/reference/cli-and-ops.html`.
 """,
     }
 
@@ -507,7 +507,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.1 (Milestone M8 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2a (Milestone M9 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -516,7 +516,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
         ],
         "markdown": """# 20 Bất biến, ASD-STE100 & Bài báo Khoa học
 
-- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 408 yêu cầu (115 MUST / 4.506 test markers) bằng `tools/spec_trace.py --strict`, 16 fuzz targets và 0/387 vi phạm egress (`tools/check_egress.py`).
+- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 441 yêu cầu (148 MUST / 4.805 test markers) bằng `tools/spec_trace.py --strict`, 20 fuzz targets và 0/415 vi phạm egress (`tools/check_egress.py`).
 - **Từ điển Chuẩn ASD-STE100:** Kiểm tra tự động qua `python3 dist/check-ste100.py`.
 - **Tác giả:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Kho mã nguồn:** `https://github.com/vnknowledge2014/GraphProtocol`

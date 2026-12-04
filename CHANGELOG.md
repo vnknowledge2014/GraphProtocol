@@ -10,6 +10,24 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+### Added — GAP v1.2a (`Milestone M9`, `WP-M9-00`..`WP-M9-12`)
+
+- **GraphQL Ecosystem v2 (`ADR-037`, `spec/14-graphql-ecosystem.md`, `GQL-073`, `GQLX-001`..`GQLX-009`):**
+  - Live GraphQL subscriptions over SSE (`gap-exec/src/subscribe.rs`, `gap-ngc-graphql`) with bounded `SseFrameParser`, per-event Cedar authorization, canonical `@pii` masking (`M9-F-04`), escaped `<gap:untrusted>` taint envelopes, and microsecond `StreamDropSignal` upstream cancellation (`0.247–2.626 ms` p50).
+  - Relay Cursor Connections (`first/after/last/before`, PageInfo, `Connection<T>`) and Hasura-style SQL boolean/order dialect compilation (`where: { _eq, _in, ... }` with `261,193.6 ops/s` batched `foreach` at `N=200`).
+  - Apollo Federation v2 supergraph SDL import (`@key`, `@shareable`, `@inaccessible`, `@external`, `@requires`, `@provides`, `@override`, `@join__field` in `gap-ingest/src/extractors/graphql/federation.rs`) and zero-node Prisma `.prisma` schema extractor (`gap-ingest/src/extractors/prisma/`, DSN credential scrubbing).
+  - Opt-in response-path-scoped `@format(as: COLUMNAR)` codec (`GQL-073`, `gap-ql/src/directives.rs`, `gap-exec/src/columnar/`), measuring **`51.5%–52.2%` compact JSON payload savings** at `417.2k–450.0k ops/s` (`bench/results/m9/m9_suites.json`).
+- **Hasura NDC v0.2 Bridge (`ADR-038`, `spec/15-ndc-bridge.md`, `NDC-001`..`NDC-008`, `adapters/gap-ngc-ndc`):**
+  - New `Layer L4` adapter (`#![forbid(unsafe_code)]`, `no_ml`) implementing NDC v0.2 `/capabilities`, `/schema`, `/query`, and `/mutation` compilation with `variables[]` `1`-RT `foreach` batching (`183,033.2 ops/s` at `N=200`), strict projection alias-collision blocking, nested/array procedure tenant injection, and raw-row `verify_rows_tenant` (`M9-F-07`).
+- **Guarded OLAP Adapter (`ADR-039`, `spec/16-data-adapters.md`, `DATA-001`..`DATA-006`, `adapters/gap-ngc-olap`):**
+  - New `Layer L4` HTTP/gRPC analytical adapter (`#![forbid(unsafe_code)]`, `no_ml`, ClickHouse HTTP JSON / PostgreSQL analytical dialects) defaulting strictly to **`read_only = true`** to protect columnar merge-tree parts from OLTP write amplification and part fragmentation, with opt-in batched append-only `INSERT` (`JSONEachRow`) gated on mandatory `partition_keys`, strict `ISO Date`/`DateTime`/`Int64` validation, unbounded `SQL` keyword ban, and `BoundedReplayCache` (`M9-F-10`).
+- **BSL-Free SurrealDB 3.x Live Adapter (`ADR-040`, `spec/16-data-adapters.md`, `DATA-007`..`DATA-011`, `adapters/gap-ngc-surreal`):**
+  - New `Layer L4` HTTP/REST adapter (`#![forbid(unsafe_code)]`, `no_ml`, `0` BSL/Surreal crates in `Cargo.lock`) routed through `gap-net`, supporting parameterized `INSIDE $ids` `foreach` (`161,032.9 ops/s` at `N=200`), keyed BLAKE3 cursor verification (`M9-F-02`), mandatory `idempotency_key` + Ed25519 `ApprovalProof` (`M9-F-03`), and forced `tenant_field` row verification (`M9-F-09`).
+- **Unified 12-Protocol Config, Shared Redactor, Security Hardening & Docs (`DATA-012`..`DATA-013`, `WP-M9-00`, `WP-M9-09`..`WP-M9-12`):**
+  - Unified all `12` `BranchProtocol` variants in `gap.toml` (`docs/config.schema.json`), enforced fail-closed HTTPS TLS / CA config (`M9-F-05`), and wired shared `Arc<Redactor>` / `RedactingVault` across all `12` protocol builders, execution `data` envelopes, SSE streams, and peer errors (`KI-M8-08` resolved).
+  - Completed bounded 2-round `ADR-036` security hardening (`WP-M9-11`, [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md): `0` open `CRITICAL`/`HIGH`/`MEDIUM`, `4` non-blocking `LOW` items in [`docs/known-issues.md`](docs/known-issues.md), `+4` new fuzz targets `16 -> 20` with `60` checked-in corpus seeds, **`0` new third-party crates** in `Cargo.lock`) and closed `WP-M9-12` (`docs/gates/M9.md`, `441` specs / `148` MUST / `4,805` markers).
+  - Explicitly deferred to `GAP v1.2b`: Arrow Flight/IPC, GraphQL-over-WS, DuckDB embedded adapter, Neo4j/Bolt, and OTel OTLP exporter L0 transport seam (`KI-M8-01`).
+
 ### Added — GAP v1.1 (`Milestone M8` & Hardening `WP-M8-01`..`WP-M8-23`)
 
 - **Portable Verifiable Execution Receipts (`ADR-029`, `spec/10-receipts.md`, `REC-001`..`REC-010`, `WP-M8-03`, `WP-M8-04`):**

@@ -44,6 +44,9 @@
 - [11 — Vector Store NGC Adapter](../../spec/11-vector.md)
 - [12 — GraphQL Dataflow Pipelines](../../spec/12-pipeline.md)
 - [13 — Multi-Node Supergraph Federation](../../spec/13-federation.md)
+- [14 — GraphQL Ecosystem v2](../../spec/14-graphql-ecosystem.md)
+- [15 — Hasura NDC v0.2 Bridge](../../spec/15-ndc-bridge.md)
+- [16 — Guarded OLAP & SurrealDB Data Adapters](../../spec/16-data-adapters.md)
 
 # Architecture, Plan, and Verification
 
@@ -67,6 +70,9 @@
 - [GAP-Bench Benchmark Report](../../docs/benchmarks/REPORT.md)
 - [1.0-RC Readiness Gate](../../docs/gates/RC.md)
 - [M8 Hardening Gate Report](../../docs/gates/M8-hardening.md)
+- [M8 Release Gate Report](../../docs/gates/M8.md)
+- [M9 Hardening Gate Report](../../docs/gates/M9-hardening.md)
+- [M9 Release Gate Report](../../docs/gates/M9.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

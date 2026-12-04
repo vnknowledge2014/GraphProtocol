@@ -1105,6 +1105,39 @@
             "string",
             "null"
           ]
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -1697,6 +1730,39 @@
           ],
           "format": "uint64",
           "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "writable_tables": {
           "description": "Allow-listed target tables when `allow_append_insert = true`.",
@@ -2730,6 +2796,39 @@
           ],
           "format": "uint64",
           "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_cert_secret": {
+          "description": "Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client TLS private key secret reference (`INV-15`, `SEC-075`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,

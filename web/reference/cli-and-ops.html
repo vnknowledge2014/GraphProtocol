@@ -12,8 +12,8 @@
       }
     } catch (_e) {}
   </script>
-  <title>CLI, Runbooks &amp; 35 Crates — GAP Docs</title>
-  <meta name="description" content="Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map." />
+  <title>CLI, Runbooks &amp; 38 Crates — GAP Docs</title>
+  <meta name="description" content="Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html" />
   <link rel="alternate" hreflang="en" href="cli-and-ops.html" />
   <link rel="alternate" hreflang="vi" href="../vi/reference/cli-and-ops.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.1 (M8)</span>
+          <span class="badge-ver">v1.2a (M9)</span>
         </a>
       </div>
 
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link is-active" href="cli-and-ops.html" aria-current="page">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -194,7 +194,7 @@
   <ol>
     <li><a href="../index.html">Docs</a></li>
     <li><a href="cli-and-ops.html">Operations &amp; Reference</a></li>
-    <li><a href="cli-and-ops.html" aria-current="page">CLI, Runbooks &amp; 35 Crates</a></li>
+    <li><a href="cli-and-ops.html" aria-current="page">CLI, Runbooks &amp; 38 Crates</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
@@ -208,7 +208,7 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># CLI, Runbooks &amp; 35 Crates
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># CLI, Runbooks &amp; 38 Crates
 
 ## Exit Codes (`OPS-044`)
 - `0`: success
@@ -217,16 +217,16 @@
 - `3`: policy/integrity denial
 - `4`: resource not found
 
-Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 35 crates interactively in `reference/cli-and-ops.html`.</textarea>
+Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.</textarea>
 
-        <h1 id="article-title" tabindex="-1">CLI, Runbooks &amp; 35 Crates</h1>
-        <p class="article-lead">Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline <code>gap receipt verify</code>), standard exit codes (<code>OPS-044</code>), 9 Prometheus alert runbooks, and 35 strictly layered crates.</p>
+        <h1 id="article-title" tabindex="-1">CLI, Runbooks &amp; 38 Crates</h1>
+        <p class="article-lead">Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline <code>gap receipt verify</code>), standard exit codes (<code>OPS-044</code>), 9 Prometheus alert runbooks, and 38 strictly layered crates.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>Browse all 16 <code>gap</code> CLI subcommands (incl. <code>receipt</code>) and run live <code>--help</code> locally via <code>serve.py</code>.</li><li>Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.</li><li>Filter all 35 Rust crates (incl. <code>gap-net</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>) by dependency layer (<code>L0</code> through <code>L6</code> and <code>Dev</code>).</li></ul>
+  <ul><li>Browse all 16 <code>gap</code> CLI subcommands (incl. <code>receipt</code>) and run live <code>--help</code> locally via <code>serve.py</code>.</li><li>Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.</li><li>Filter all 38 Rust crates (incl. <code>gap-net</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) by dependency layer (<code>L0</code> through <code>L6</code> and <code>Dev</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#cli-and-runbooks">16 CLI Subcommands &amp; 9 Incident Runbooks</a><a class="toc-inline-link" href="#crate-layer-map">35-Crate Rust Architecture Map (Layers L0-L6)</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#cli-and-runbooks">16 CLI Subcommands &amp; 9 Incident Runbooks</a><a class="toc-inline-link" href="#crate-layer-map">38-Crate Rust Architecture Map (Layers L0-L6)</a></nav></details>
 
         <section id="cli-and-runbooks" tabindex="-1" class="doc-section">
   <h2>16 CLI Subcommands &amp; 9 Incident Runbooks</h2>
@@ -248,8 +248,8 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   </div>
 </div>
 </section><section id="crate-layer-map" tabindex="-1" class="doc-section">
-  <h2>35-Crate Rust Architecture Map (Layers L0-L6)</h2>
-  <p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 35 crates; outbound egress verified across 387 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
+  <h2>38-Crate Rust Architecture Map (Layers L0-L6)</h2>
+  <p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 415 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Filter crates by architectural layer"></div>
 <div id="crates-grid" class="crates-grid"></div>
 </section>
@@ -258,7 +258,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-13, ADR-021..036, and measured M8 benchmarks.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..040, and measured M8/M9 benchmarks.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -272,7 +272,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#cli-and-runbooks">16 CLI Subcommands &amp; 9 Incident Runbooks</a><a class="toc-link" href="#crate-layer-map">35-Crate Rust Architecture Map (Layers L0-L6)</a>
+          <a class="toc-link" href="#cli-and-runbooks">16 CLI Subcommands &amp; 9 Incident Runbooks</a><a class="toc-link" href="#crate-layer-map">38-Crate Rust Architecture Map (Layers L0-L6)</a>
         </nav>
       </div>
     </aside>
