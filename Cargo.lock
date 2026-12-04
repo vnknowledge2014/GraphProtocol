@@ -1201,8 +1201,10 @@ dependencies = [
  "gap-ql",
  "gap-sec",
  "http",
+ "hyper-util",
  "proptest",
  "prost-types",
+ "rcgen",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1282,9 +1284,11 @@ dependencies = [
  "gap-sec",
  "gap-testkit",
  "http",
+ "hyper-util",
  "percent-encoding",
  "proptest",
  "prost-types",
+ "rcgen",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1392,6 +1396,7 @@ dependencies = [
 name = "gap-ngc-surreal"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "blake3",
  "bytes",
  "futures-util",
@@ -1402,14 +1407,17 @@ dependencies = [
  "gap-sec",
  "gap-testkit",
  "http",
+ "hyper-util",
  "proptest",
  "prost-types",
+ "rcgen",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -1504,6 +1512,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "gap-core",
+ "serde_json",
  "tokio",
 ]
 

@@ -691,3 +691,30 @@ fn sec_040_read_secret_file_strict_enforces_0600_and_rejects_symlinks() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+// spec: SEC-041, INV-15
+#[test]
+fn sec_041_redact_json_registered_secrets_scrubs_secrets_without_distorting_benign_data() {
+    let redactor = Redactor::new();
+    redactor.register_secret(&SecretString::from_slice("vault_secret_alpha"));
+    redactor.register_secret(&SecretString::from_slice("vault_secret_alpha_extended"));
+
+    let mut payload = serde_json::json!({
+        "rows": [
+            {
+                "note": "upstream leaked vault_secret_alpha_extended and vault_secret_alpha",
+                "benign": "Bearer not-a-secret display token=friendly",
+                "count": 42,
+                "active": true
+            }
+        ]
+    });
+    redactor.redact_json_registered_secrets(&mut payload);
+    let note = payload["rows"][0]["note"].as_str().expect("string");
+    assert!(!note.contains("vault_secret_alpha"));
+    assert_eq!(note, "upstream leaked *** and ***");
+    assert_eq!(
+        payload["rows"][0]["benign"].as_str(),
+        Some("Bearer not-a-secret display token=friendly")
+    );
+}

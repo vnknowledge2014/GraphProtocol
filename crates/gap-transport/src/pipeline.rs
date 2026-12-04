@@ -907,14 +907,14 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
     .await;
 
     if req.directives.uses_columnar_format {
-        let columnar_keys: std::collections::BTreeSet<String> = req
+        let columnar_paths: std::collections::BTreeSet<Vec<String>> = req
             .directives
-            .field_formats
+            .field_format_paths
             .iter()
             .filter(|&(_, fmt)| *fmt == gap_ql::OutputFormat::Columnar)
-            .map(|(k, _)| k.clone())
+            .map(|(p, _)| p.clone())
             .collect();
-        gap_exec::columnar::apply_columnar_to_json(&mut exec_response.data, &columnar_keys);
+        gap_exec::columnar::apply_columnar_to_json_paths(&mut exec_response.data, &columnar_paths);
     }
 
     let assemble_span = tracing::info_span!(

@@ -755,3 +755,147 @@ fn fed_006_rejects_unknown_cardinality_and_validates_all_multi_key_g4_pairs() {
     assert_ne!(outcome.g4.status, JoinVerificationStatus::Verified);
     assert!(!outcome.lifecycle.visible_to_planner());
 }
+
+// spec: GQLX-004, GQLX-005, SEC-082, INV-15
+#[test]
+fn offline_fuzz_prisma_psl_corpus_replay_has_no_panics_and_rejects_adversarial() {
+    let corpus_dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/fuzz_prisma_psl");
+    let entries: Vec<_> = fs::read_dir(&corpus_dir)
+        .expect("fuzz_prisma_psl corpus exists")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("read corpus entries");
+    assert!(entries.len() >= 3);
+    let limits = ExtractLimits::default();
+    let opts = gap_ingest::PrismaExtractOptions::default();
+    for entry in entries {
+        let raw = fs::read_to_string(entry.path()).expect("utf8 seed");
+        let _ = gap_ingest::extract_prisma_from_str("replay.prisma", &raw, &limits, &opts);
+        let _ = gap_ingest::import_apollo_supergraph_sdl(&raw, &limits);
+        let _ = gap_ingest::inspect_federation_v2_sdl(&raw, &limits);
+    }
+    let bad =
+        fs::read_to_string(corpus_dir.join("adversarial_malformed.prisma")).expect("bad seed");
+    assert!(
+        gap_ingest::extract_prisma_from_str("bad.prisma", &bad, &limits, &opts).is_err(),
+        "adversarial malformed Prisma seed must fail closed"
+    );
+}
+
+// spec: GQLX-006, GQLX-007, ING-010, ING-012, SEC-111
+#[test]
+fn supergraph_join_field_type_rejects_sdl_injection_and_preserves_pii_hides_inaccessible() {
+    let limits = ExtractLimits::default();
+
+    // 1. Raw SDL injection via `@join__field(type: ...)` must fail closed.
+    let injected_sdl = r#"
+        enum join__Graph {
+          ACCOUNTS @join__graph(name: "accounts", url: "https://accounts.example.com/graphql")
+        }
+        type User @join__type(graph: ACCOUNTS, key: "id") {
+          id: ID!
+          name: String @join__field(graph: ACCOUNTS, type: "String @pii\n  injected: Secret @external\n  dummy: String")
+        }
+        type Query {
+          user: User @join__field(graph: ACCOUNTS)
+        }
+    "#;
+    assert!(
+        matches!(
+            gap_ingest::import_apollo_supergraph_sdl(injected_sdl, &limits),
+            Err(ExtractError::Malformed { .. })
+        ),
+        "@join__field(type:) must reject injected directives/fields/newlines"
+    );
+
+    // 2. Trailing tokens / commas inside `@join__field(type: ...)` must also be rejected.
+    let comma_sdl = r#"
+        enum join__Graph {
+          ACCOUNTS @join__graph(name: "accounts", url: "https://accounts.example.com/graphql")
+        }
+        type User @join__type(graph: ACCOUNTS, key: "id") {
+          id: ID!
+          tags: String @join__field(graph: ACCOUNTS, type: "[String!]!, Int")
+        }
+        type Query {
+          user: User @join__field(graph: ACCOUNTS)
+        }
+    "#;
+    assert!(matches!(
+        gap_ingest::import_apollo_supergraph_sdl(comma_sdl, &limits),
+        Err(ExtractError::Malformed { .. })
+    ));
+
+    // 3. Valid TypeRef AST override works, @pii is preserved onto extracted CISG, and
+    //    @inaccessible types referenced via @join__field(type: ...) remain hidden fail-closed.
+    let valid_sdl = r#"
+        schema
+          @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@inaccessible", "@tag"])
+        {
+          query: Query
+        }
+        directive @pii on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT
+        enum join__Graph {
+          ACCOUNTS @join__graph(name: "accounts", url: "https://accounts.example.com/graphql")
+        }
+        scalar HiddenSecret @inaccessible
+        input UserFilter @join__type(graph: ACCOUNTS) {
+          emailFilter: String @pii
+          secretFilter: String @inaccessible
+        }
+        type User @join__type(graph: ACCOUNTS, key: "id") {
+          id: ID!
+          email: String! @pii
+          roles: String @join__field(graph: ACCOUNTS, type: "[String!]!")
+          leakedOverride: String @join__field(graph: ACCOUNTS, type: "HiddenSecret")
+        }
+        type Query {
+          user(filter: UserFilter): User @join__field(graph: ACCOUNTS)
+        }
+    "#;
+    let res = gap_ingest::import_apollo_supergraph_sdl(valid_sdl, &limits)
+        .expect("valid supergraph decomposes cleanly");
+    assert_eq!(res.subgraphs.len(), 1);
+    let sg = &res.subgraphs[0];
+    assert!(!sg.subgraph_sdl.contains("HiddenSecret"));
+    assert!(!sg.subgraph_sdl.contains("leakedOverride"));
+    assert!(!sg.subgraph_sdl.contains("secretFilter"));
+    assert!(sg.subgraph_sdl.contains("roles: [String!]!"));
+
+    let user_ty = sg
+        .cisg
+        .types
+        .iter()
+        .find(|t| t.name == "User")
+        .expect("User type extracted");
+    let email_field = user_ty
+        .fields
+        .iter()
+        .find(|f| f.name == "email")
+        .expect("email field extracted");
+    assert!(
+        email_field.is_pii,
+        "@pii must survive supergraph decomposition"
+    );
+    assert!(
+        user_ty.fields.iter().all(|f| f.name != "leakedOverride"),
+        "field whose @join__field(type:) points to @inaccessible scalar must stay hidden"
+    );
+
+    let filter_ty = sg
+        .cisg
+        .types
+        .iter()
+        .find(|t| t.name == "UserFilter")
+        .expect("UserFilter input extracted");
+    let email_filter = filter_ty
+        .fields
+        .iter()
+        .find(|f| f.name == "emailFilter")
+        .expect("emailFilter input field extracted");
+    assert!(
+        email_filter.is_pii,
+        "@pii on input fields must survive supergraph decomposition"
+    );
+    assert!(filter_ty.fields.iter().all(|f| f.name != "secretFilter"));
+}

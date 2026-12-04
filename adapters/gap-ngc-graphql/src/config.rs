@@ -6,6 +6,7 @@ use std::fmt;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::is_allowed_graphql_identifier;
 use gap_core::secret::{REDACTED_MARKER, Secret};
+use gap_net::TlsClientConfig;
 use http::{HeaderName, HeaderValue};
 use serde_json::Value;
 use url::{Host, Url};
@@ -238,6 +239,8 @@ pub struct GraphqlConfig {
     pub max_sse_frame_bytes: usize,
     /// Allow `MutateRequest.dry_run = true` simulation without issuing upstream GraphQL mutations.
     pub supports_dry_run: bool,
+    /// Optional rustls client TLS/mTLS configuration for `https://` upstream endpoints (`ADR-033`, `SEC-075`).
+    pub tls: Option<TlsClientConfig>,
 }
 
 impl Default for GraphqlConfig {
@@ -267,6 +270,7 @@ impl Default for GraphqlConfig {
             max_upstream_body_bytes: DEFAULT_MAX_UPSTREAM_BODY_BYTES,
             max_sse_frame_bytes: DEFAULT_MAX_SSE_FRAME_BYTES,
             supports_dry_run: true,
+            tls: None,
         }
     }
 }

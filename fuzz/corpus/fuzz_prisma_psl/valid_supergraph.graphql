@@ -1,0 +1,12 @@
+schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@join__field", "@join__type"]) {
+  query: Query
+}
+enum join__Graph {
+  ACCOUNTS @join__graph(name: "accounts", url: "https://accounts.example.com/graphql")
+  ORDERS @join__graph(name: "orders", url: "https://orders.example.com/graphql")
+}
+type User @join__type(graph: ACCOUNTS, key: "id") @join__type(graph: ORDERS, key: "id") {
+  id: ID!
+  email: String! @join__field(graph: ACCOUNTS)
+}
+type Query { user(id: ID!): User @join__field(graph: ACCOUNTS) }

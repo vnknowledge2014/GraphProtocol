@@ -423,6 +423,7 @@ pub fn init_m8_runtime_bundle(
         decision_logger.clone(),
         branch_inputs.to_vec(),
         peer_parts,
+        Arc::clone(&secret_redactor),
     );
     let env_map = server_file.env_overrides_clone();
     let drift_handle = spawn_drift_monitor_with_config(

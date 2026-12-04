@@ -351,6 +351,8 @@ pub struct CompiledNdcQuery {
     pub offset: u32,
     /// Whether the target is a scalar/non-object function (`__value` unwrapping).
     pub is_scalar_function: bool,
+    /// Whether post-response rows must strictly contain and match `tenant_column` (`NDC-002`, `INV-09`).
+    pub enforce_row_tenant: bool,
     /// Fields retained in GAP output (`requested + mandatory keys + tenant_column`).
     pub retained_fields: BTreeSet<String>,
 }
@@ -366,6 +368,8 @@ pub struct CompiledNdcForeachBatch {
     pub slot_plan: Vec<Result<usize, NgcErrorInfo>>,
     /// Whether the target is a scalar/non-object function.
     pub is_scalar_function: bool,
+    /// Whether post-response rows must strictly contain and match `tenant_column` (`NDC-002`, `INV-09`).
+    pub enforce_row_tenant: bool,
     /// Fields retained in GAP output.
     pub retained_fields: BTreeSet<String>,
 }
@@ -526,25 +530,37 @@ pub fn compile_single_query(
     let target = resolve_read_target(schema, &config.branch_id, &request.operation)?;
     let tenant_expr = enforce_read_tenant_isolation(target, config, &tenant_id, static_args)?;
 
-    let (ndc_name, object_fields, declared_args, key_columns, inject_tenant_arg, is_scalar_fn) =
-        match target {
-            ResolvedReadTarget::Collection(col) => (
-                col.ndc_name.clone(),
-                &col.fields,
-                &col.arguments,
-                col.key_columns.as_slice(),
-                false,
-                false,
-            ),
-            ResolvedReadTarget::Function(func) => (
+    let (
+        ndc_name,
+        object_fields,
+        declared_args,
+        key_columns,
+        inject_tenant_arg,
+        is_scalar_fn,
+        enforce_row_tenant,
+    ) = match target {
+        ResolvedReadTarget::Collection(col) => (
+            col.ndc_name.clone(),
+            &col.fields,
+            &col.arguments,
+            col.key_columns.as_slice(),
+            false,
+            false,
+            col.has_tenant_column && !col.global_read_only,
+        ),
+        ResolvedReadTarget::Function(func) => {
+            let scalar_fn = func.result_fields.is_empty();
+            (
                 func.ndc_name.clone(),
                 &func.result_fields,
                 &func.arguments,
                 &[][..],
                 func.has_tenant_arg,
-                func.result_fields.is_empty(),
-            ),
-        };
+                scalar_fn,
+                !scalar_fn && func.result_has_tenant_column && !func.global_read_only,
+            )
+        }
+    };
 
     let (effective_limit, offset) =
         resolve_limit_and_offset(request.page.as_ref(), static_args, config.max_rows)?;
@@ -602,6 +618,7 @@ pub fn compile_single_query(
         effective_limit,
         offset,
         is_scalar_function: is_scalar_fn,
+        enforce_row_tenant,
         retained_fields,
     })
 }
@@ -632,25 +649,37 @@ pub fn compile_foreach_batch(
     let target = resolve_read_target(schema, &config.branch_id, raw_op)?;
     let tenant_expr = enforce_read_tenant_isolation(target, config, &tenant_id, static_args)?;
 
-    let (ndc_name, object_fields, declared_args, key_columns, inject_tenant_arg, is_scalar_fn) =
-        match target {
-            ResolvedReadTarget::Collection(col) => (
-                col.ndc_name.clone(),
-                &col.fields,
-                &col.arguments,
-                col.key_columns.as_slice(),
-                false,
-                false,
-            ),
-            ResolvedReadTarget::Function(func) => (
+    let (
+        ndc_name,
+        object_fields,
+        declared_args,
+        key_columns,
+        inject_tenant_arg,
+        is_scalar_fn,
+        enforce_row_tenant,
+    ) = match target {
+        ResolvedReadTarget::Collection(col) => (
+            col.ndc_name.clone(),
+            &col.fields,
+            &col.arguments,
+            col.key_columns.as_slice(),
+            false,
+            false,
+            col.has_tenant_column && !col.global_read_only,
+        ),
+        ResolvedReadTarget::Function(func) => {
+            let scalar_fn = func.result_fields.is_empty();
+            (
                 func.ndc_name.clone(),
                 &func.result_fields,
                 &func.arguments,
                 &[][..],
                 func.has_tenant_arg,
-                func.result_fields.is_empty(),
-            ),
-        };
+                scalar_fn,
+                !scalar_fn && func.result_has_tenant_column && !func.global_read_only,
+            )
+        }
+    };
 
     let (effective_limit, offset) = resolve_limit_and_offset(page, static_args, config.max_rows)?;
     let (fields, retained_fields) = build_bounded_projection(
@@ -776,6 +805,7 @@ pub fn compile_foreach_batch(
         effective_limit,
         slot_plan,
         is_scalar_function: is_scalar_fn,
+        enforce_row_tenant,
         retained_fields,
     })
 }
@@ -956,6 +986,26 @@ pub fn build_bounded_projection(
             let out_name = if sf.alias.is_empty() {
                 sf.name.clone()
             } else {
+                if sf.alias != sf.name {
+                    if sf.alias == tenant_column {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::InvalidArgument,
+                            format!(
+                                "field alias `{}` cannot shadow tenant column `{tenant_column}` (NDC-005, INV-09)",
+                                sf.alias
+                            ),
+                        ));
+                    }
+                    if key_columns.iter().any(|k| k == &sf.alias) {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::InvalidArgument,
+                            format!(
+                                "field alias `{}` cannot shadow mandatory key column (NDC-005)",
+                                sf.alias
+                            ),
+                        ));
+                    }
+                }
                 sf.alias.clone()
             };
             fields.insert(
@@ -1401,8 +1451,32 @@ pub fn compile_procedure_mutation(
 ) -> NgcResult<NdcMutationRequest> {
     reject_conflicting_tenant_in_map(raw_args, &config.tenant_column, tenant_id)?;
     for obj_arg in &proc_desc.object_args_with_tenant {
-        if let Some(Value::Object(inner)) = raw_args.get(obj_arg) {
-            reject_conflicting_tenant_in_map(inner, &config.tenant_column, tenant_id)?;
+        match raw_args.get(obj_arg) {
+            Some(Value::Object(inner)) => {
+                reject_conflicting_tenant_in_map(inner, &config.tenant_column, tenant_id)?;
+            }
+            Some(Value::Array(items)) => {
+                for item in items {
+                    let Value::Object(inner) = item else {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::InvalidArgument,
+                            format!(
+                                "procedure array argument `{obj_arg}` elements must be JSON objects"
+                            ),
+                        ));
+                    };
+                    reject_conflicting_tenant_in_map(inner, &config.tenant_column, tenant_id)?;
+                }
+            }
+            Some(_) => {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    format!(
+                        "procedure argument `{obj_arg}` must be a JSON object or array of JSON objects"
+                    ),
+                ));
+            }
+            None => {}
         }
     }
 
@@ -1451,11 +1525,13 @@ pub fn compile_procedure_mutation(
         arguments.insert(k.clone(), v.clone());
     }
 
+    let mut injected_tenant = false;
     if proc_desc.has_top_level_tenant_arg {
         arguments.insert(
             config.tenant_column.clone(),
             Value::String(tenant_id.to_owned()),
         );
+        injected_tenant = true;
     }
 
     for obj_arg in &proc_desc.object_args_with_tenant {
@@ -1465,15 +1541,47 @@ pub fn compile_procedure_mutation(
                     config.tenant_column.clone(),
                     Value::String(tenant_id.to_owned()),
                 );
+                injected_tenant = true;
+            }
+            Some(Value::Array(items)) => {
+                for item in items.iter_mut() {
+                    let Value::Object(inner) = item else {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::InvalidArgument,
+                            format!(
+                                "procedure array argument `{obj_arg}` elements must be JSON objects"
+                            ),
+                        ));
+                    };
+                    inner.insert(
+                        config.tenant_column.clone(),
+                        Value::String(tenant_id.to_owned()),
+                    );
+                }
+                if !items.is_empty() {
+                    injected_tenant = true;
+                }
             }
             Some(_) => {
                 return Err(NgcErrorInfo::new(
                     NgcErrorCode::InvalidArgument,
-                    format!("procedure argument `{obj_arg}` must be a JSON object"),
+                    format!(
+                        "procedure argument `{obj_arg}` must be a JSON object or array of JSON objects"
+                    ),
                 ));
             }
             None => {}
         }
+    }
+
+    if !injected_tenant && !config.allow_unscoped_procedures {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            format!(
+                "mutation procedure `{}` requires a non-empty tenant-scoped argument for `{}` (NDC-002, INV-09)",
+                proc_desc.ndc_name, config.tenant_column
+            ),
+        ));
     }
 
     for (arg_name, arg_info) in &proc_desc.arguments {

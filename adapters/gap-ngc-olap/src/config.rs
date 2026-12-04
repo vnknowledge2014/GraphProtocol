@@ -5,6 +5,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use gap_net::TlsClientConfig;
 use gap_sec::crypto::Ed25519VerifyingKey;
 use gap_sec::egress::EgressPolicy;
 use gap_sec::vault::{Redactor, SecretString};
@@ -235,6 +236,8 @@ pub struct OlapConfig {
     pub auth: OlapAuthConfig,
     /// Ed25519 key used to verify `ApprovalProof` on opt-in append-only writes (`NGC-032`).
     pub approval_verifying_key: Option<Ed25519VerifyingKey>,
+    /// Optional rustls client TLS/mTLS configuration for `https://` endpoints (`ADR-033`, `SEC-075`).
+    pub tls: Option<TlsClientConfig>,
     /// Configured analytical tables.
     pub tables: Vec<OlapTableSpec>,
 }
@@ -285,8 +288,16 @@ impl OlapConfig {
             timeout: Duration::from_secs(30),
             auth: OlapAuthConfig::None,
             approval_verifying_key: None,
+            tls: None,
             tables,
         }
+    }
+
+    /// Attaches a [`TlsClientConfig`] for `https://` ClickHouse endpoints (`ADR-033`, `SEC-075`).
+    #[must_use]
+    pub fn with_tls(mut self, tls: TlsClientConfig) -> Self {
+        self.tls = Some(tls);
+        self
     }
 
     /// Registers static secrets from config into `redactor` (`SEC-041`).

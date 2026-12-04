@@ -1205,6 +1205,7 @@ async fn server_peer_backend_execute_query_batch_propagates_truncated_and_chunk_
         profile: Profile::Dev,
         branch_inputs: Vec::new(),
         peer_parts: BTreeMap::new(),
+        secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
     };
 
     let ctx = InboundPeerContext {
@@ -1262,7 +1263,7 @@ async fn fetch_remote_sketch_blocks_ssrf_metadata_ip_via_egress_guard() {
         field_path: "id".to_owned(),
         ..SketchRequest::default()
     };
-    let err = fetch_remote_sketch(&bid, &ep, req, Profile::Dev, None)
+    let err = fetch_remote_sketch(&bid, &ep, req, Profile::Dev, None, None)
         .await
         .expect_err("EgressGuard must block link-local metadata IP 169.254.169.254");
     assert!(
@@ -1282,7 +1283,7 @@ async fn fetch_remote_describe_grpc_blocks_ssrf_and_disallowed_insecure_loopback
         uri: "http://169.254.169.254:8080".to_owned(),
         transport: "grpc".to_owned(),
     };
-    let err_meta = fetch_remote_describe(&bid, &meta_ep, String::new(), Profile::Dev, None)
+    let err_meta = fetch_remote_describe(&bid, &meta_ep, String::new(), Profile::Dev, None, None)
         .await
         .expect_err("EgressGuard must block link-local metadata IP 169.254.169.254");
     assert!(
@@ -1309,10 +1310,16 @@ async fn fetch_remote_describe_grpc_blocks_ssrf_and_disallowed_insecure_loopback
     let mut pcfg = PeerConnectorConfig::new("ext", "gap-server", loop_ep.uri.clone());
     pcfg.allow_insecure = false;
     let parts: PeerConnectorParts = (pcfg, Arc::new(gap_sec::vault::Redactor::new()), None, None);
-    let err_prod =
-        fetch_remote_describe(&bid, &loop_ep, String::new(), Profile::Prod, Some(&parts))
-            .await
-            .expect_err("EgressGuard must block cleartext loopback when allow_insecure = false");
+    let err_prod = fetch_remote_describe(
+        &bid,
+        &loop_ep,
+        String::new(),
+        Profile::Prod,
+        Some(&parts),
+        None,
+    )
+    .await
+    .expect_err("EgressGuard must block cleartext loopback when allow_insecure = false");
     assert!(
         matches!(err_prod, DriftError::PollTransport(_)),
         "expected PollTransport error for disallowed loopback, got: {err_prod:?}"
@@ -1622,6 +1629,7 @@ async fn server_foreach_and_sketch_consumers_enforce_foreach_collector() {
                 profile: Profile::Dev,
                 branch_inputs: Vec::new(),
                 peer_parts: BTreeMap::new(),
+                secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
             };
             (backend, registry, rt.handle)
         }

@@ -23,8 +23,12 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+axum.workspace = true
 gap-testkit.workspace = true
+hyper-util = { workspace = true, features = ["http1", "http2", "server-auto", "service", "tokio"] }
 proptest.workspace = true
+rcgen.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }

@@ -9,6 +9,7 @@ use std::time::Duration;
 use gap_core::config::{BranchAuthKind, BranchAuthSpec, SecretRef};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::snapshot::TrustTier;
+use gap_net::TlsClientConfig;
 use gap_sec::crypto::{Ed25519VerifyingKey, base64_encode};
 use gap_sec::vault::{Redactor, SecretString, Vault};
 use thiserror::Error;
@@ -497,6 +498,11 @@ pub struct SurrealConfig {
     pub tls_key_secret: Option<String>,
     /// Optional Ed25519 gateway verifying key for verifying `ApprovalProof` signatures (`NGC-032`).
     pub approval_verifying_key: Option<Ed25519VerifyingKey>,
+    /// Optional 32-byte keyed-BLAKE3 key used to authenticate pagination cursors (`NGC-022`).
+    /// When `None`, `SurrealConnector` generates a fresh random 32-byte per-instance key.
+    pub cursor_key: Option<[u8; 32]>,
+    /// Optional pre-resolved rustls client TLS/mTLS configuration (`ADR-033`, `SEC-075`).
+    pub tls: Option<TlsClientConfig>,
 }
 
 impl PartialEq for SurrealConfig {
@@ -526,6 +532,8 @@ impl PartialEq for SurrealConfig {
             && self.tls_cert_secret == other.tls_cert_secret
             && self.tls_key_secret == other.tls_key_secret
             && self.approval_verifying_key == other.approval_verifying_key
+            && self.cursor_key == other.cursor_key
+            && self.tls.is_some() == other.tls.is_some()
     }
 }
 
@@ -567,6 +575,8 @@ impl SurrealConfig {
             tls_cert_secret: None,
             tls_key_secret: None,
             approval_verifying_key: None,
+            cursor_key: None,
+            tls: None,
         }
     }
 
@@ -687,6 +697,20 @@ impl SurrealConfig {
     #[must_use]
     pub fn with_approval_verifying_key(mut self, key: Ed25519VerifyingKey) -> Self {
         self.approval_verifying_key = Some(key);
+        self
+    }
+
+    /// Sets an explicit 32-byte key for authenticating pagination cursors (`NGC-022`).
+    #[must_use]
+    pub const fn with_cursor_key(mut self, key: [u8; 32]) -> Self {
+        self.cursor_key = Some(key);
+        self
+    }
+
+    /// Attaches a pre-built [`TlsClientConfig`] for `https://` SurrealDB `/sql` endpoints (`ADR-033`).
+    #[must_use]
+    pub fn with_tls(mut self, tls: TlsClientConfig) -> Self {
+        self.tls = Some(tls);
         self
     }
 

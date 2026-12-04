@@ -188,10 +188,12 @@ fn build_proto_selection_tree(
 
 async fn emit_error_and_complete(
     tx: &mpsc::Sender<Bytes>,
-    err: GraphqlError,
+    mut err: GraphqlError,
     request_id: &str,
+    redactor: &gap_sec::vault::Redactor,
     cancel: &tokio_util::sync::CancellationToken,
 ) {
+    err.message = redactor.redact_error_message(&err.message);
     let envelope = branch_subscription_error_envelope(err, request_id);
     if let Ok(bytes) = serde_json::to_vec(&envelope) {
         let frame = format_sse_next(&bytes);
@@ -231,6 +233,7 @@ pub(crate) fn spawn_branch_subscription_sse(
                         &tx,
                         GraphqlError::new(gap_err.code(), gap_err.message()),
                         &req.request_id,
+                        state.secret_redactor.as_ref(),
                         &producer_cancel,
                     )
                     .await;
@@ -278,6 +281,7 @@ pub(crate) fn spawn_branch_subscription_sse(
                         GraphqlError::new(gap_err.code(), gap_err.message())
                             .with_path(vec![PathSegment::Field(spec.response_key.clone())]),
                         &req.request_id,
+                        state.secret_redactor.as_ref(),
                         &producer_cancel,
                     )
                     .await;
@@ -308,7 +312,14 @@ pub(crate) fn spawn_branch_subscription_sse(
                         }
                     }
                     Some(BranchSubscriptionItem::Error(err)) => {
-                        emit_error_and_complete(&tx, err, &req.request_id, &producer_cancel).await;
+                        emit_error_and_complete(
+                            &tx,
+                            err,
+                            &req.request_id,
+                            state.secret_redactor.as_ref(),
+                            &producer_cancel,
+                        )
+                        .await;
                         upstream_cancel.cancel();
                         return;
                     }

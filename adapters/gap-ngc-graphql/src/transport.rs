@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::future::{Future, ready};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -102,6 +103,7 @@ pub struct ReqwestGraphqlTransport {
     endpoint: String,
     max_body_bytes: usize,
     max_sse_frame_bytes: usize,
+    redactor: Arc<Redactor>,
 }
 
 impl ReqwestGraphqlTransport {
@@ -151,7 +153,15 @@ impl ReqwestGraphqlTransport {
             endpoint,
             max_body_bytes,
             max_sse_frame_bytes: DEFAULT_MAX_SSE_FRAME_BYTES,
+            redactor: Arc::new(Redactor::new()),
         })
+    }
+
+    /// Attaches the shared [`Redactor`] used to scrub SSE/HTTP GraphQL error frames (`SEC-041`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<Redactor>) -> Self {
+        self.redactor = redactor;
+        self
     }
 
     /// Sets the maximum byte budget per SSE event frame before failing closed (`GQLX-005`).
@@ -214,9 +224,22 @@ pub fn content_type_is_graphql(headers: &HeaderMap) -> (bool, bool) {
 ///
 /// Returns appropriate [`NgcErrorInfo`] when upstream rejects the request or returns transport/auth failure.
 pub fn interpret_wire_response(resp: GraphqlWireResponse) -> NgcResult<GraphqlWireResponse> {
+    interpret_wire_response_with_redactor(resp, None)
+}
+
+/// Variant of [`interpret_wire_response`] scrubbing GraphQL `errors[]` via a shared [`Redactor`]
+/// (`ADR-023`, `SEC-041`).
+pub fn interpret_wire_response_with_redactor(
+    resp: GraphqlWireResponse,
+    redactor: Option<&Redactor>,
+) -> NgcResult<GraphqlWireResponse> {
     if resp.status.is_success() {
         if resp.data.is_none() && !resp.errors.is_empty() {
-            return Err(map_graphql_errors(resp.status, &resp.errors));
+            return Err(map_graphql_errors_with_redactor(
+                resp.status,
+                &resp.errors,
+                redactor,
+            ));
         }
         return Ok(resp);
     }
@@ -230,7 +253,11 @@ pub fn interpret_wire_response(resp: GraphqlWireResponse) -> NgcResult<GraphqlWi
         {
             return Ok(resp);
         }
-        return Err(map_graphql_errors(resp.status, &resp.errors));
+        return Err(map_graphql_errors_with_redactor(
+            resp.status,
+            &resp.errors,
+            redactor,
+        ));
     }
 
     Err(map_http_status_error(resp.status))
@@ -274,10 +301,6 @@ fn map_http_status_error(status: StatusCode) -> NgcErrorInfo {
             format!("upstream GraphQL returned HTTP {}", other.as_u16()),
         ),
     }
-}
-
-pub(crate) fn map_graphql_errors(status: StatusCode, errors: &[Value]) -> NgcErrorInfo {
-    map_graphql_errors_with_redactor(status, errors, None)
 }
 
 /// Maps GraphQL `errors[]` into a clamped, redacted [`NgcErrorInfo`] (`ADR-023`, `SEC-011`, `INV-15`).
@@ -457,12 +480,15 @@ impl GraphqlTransport for ReqwestGraphqlTransport {
                 .unwrap_or_default();
             let has_graphql_body = is_graphql_response_ct || !errors.is_empty() || data.is_some();
 
-            return interpret_wire_response(GraphqlWireResponse {
-                status,
-                is_graphql_body: has_graphql_body,
-                data,
-                errors,
-            });
+            return interpret_wire_response_with_redactor(
+                GraphqlWireResponse {
+                    status,
+                    is_graphql_body: has_graphql_body,
+                    data,
+                    errors,
+                },
+                Some(&self.redactor),
+            );
         }
 
         Err(map_http_status_error(status))
@@ -508,7 +534,11 @@ impl GraphqlTransport for ReqwestGraphqlTransport {
                     .cloned()
                     .unwrap_or_default();
                 if !errors.is_empty() {
-                    return Err(map_graphql_errors(status, &errors));
+                    return Err(map_graphql_errors_with_redactor(
+                        status,
+                        &errors,
+                        Some(&self.redactor),
+                    ));
                 }
                 if status.is_success() && data.is_some() {
                     return Err(NgcErrorInfo::new(
@@ -528,7 +558,8 @@ impl GraphqlTransport for ReqwestGraphqlTransport {
             return Err(map_http_status_error(status));
         }
 
-        let parser = SseFrameParser::new(self.max_sse_frame_bytes);
+        let parser =
+            SseFrameParser::new_with_redactor(self.max_sse_frame_bytes, Arc::clone(&self.redactor));
         let sse_stream = stream::unfold(
             SseStreamState {
                 streaming,
@@ -599,10 +630,16 @@ pub(crate) struct SseFrameParser {
     seen_field_in_block: bool,
     stripped_bom: bool,
     saw_complete: bool,
+    redactor: Arc<Redactor>,
 }
 
 impl SseFrameParser {
+    #[cfg(test)]
     pub(crate) fn new(max_frame_bytes: usize) -> Self {
+        Self::new_with_redactor(max_frame_bytes, Arc::new(Redactor::new()))
+    }
+
+    pub(crate) fn new_with_redactor(max_frame_bytes: usize, redactor: Arc<Redactor>) -> Self {
         Self {
             max_frame_bytes: max_frame_bytes.max(1),
             raw_buf: Vec::new(),
@@ -614,6 +651,7 @@ impl SseFrameParser {
             seen_field_in_block: false,
             stripped_bom: false,
             saw_complete: false,
+            redactor,
         }
     }
 
@@ -625,8 +663,39 @@ impl SseFrameParser {
         if chunk.is_empty() {
             return Ok(());
         }
-        self.raw_buf.extend_from_slice(chunk);
+        // Bounded incremental ingestion (`M9-F-11`): never extend `raw_buf` beyond `max_frame_bytes + 1`
+        // so oversized lines/chunks without EOL fail before triggering large allocations.
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            let max_buf = self.max_frame_bytes.saturating_add(2);
+            let avail = max_buf.saturating_sub(self.raw_buf.len());
+            if avail == 0 {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::UpstreamError,
+                    format!(
+                        "GraphQL SSE frame exceeded {} bytes buffer limit",
+                        self.max_frame_bytes
+                    ),
+                ));
+            }
+            let take = avail.min(rest.len());
+            self.raw_buf.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            self.drain_complete_lines(out)?;
+            if !rest.is_empty() && self.raw_buf.len() >= max_buf {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::UpstreamError,
+                    format!(
+                        "GraphQL SSE line exceeded {} bytes frame limit",
+                        self.max_frame_bytes
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
 
+    fn drain_complete_lines(&mut self, out: &mut VecDeque<GraphqlSseFrame>) -> NgcResult<()> {
         if !self.stripped_bom && self.raw_buf.len() >= 3 {
             if self.raw_buf.starts_with(&[0xEF, 0xBB, 0xBF]) {
                 self.raw_buf.drain(..3);
@@ -797,7 +866,7 @@ impl SseFrameParser {
         match ev_name.as_str() {
             "complete" => Ok(Some(GraphqlSseFrame::Complete)),
             "error" => {
-                let err_info = parse_sse_error_event(&data_buf);
+                let err_info = parse_sse_error_event(&data_buf, &self.redactor);
                 Ok(Some(GraphqlSseFrame::Error(err_info)))
             }
             "next" | "message" => {
@@ -840,7 +909,7 @@ impl SseFrameParser {
     }
 }
 
-fn parse_sse_error_event(raw: &str) -> NgcErrorInfo {
+fn parse_sse_error_event(raw: &str, redactor: &Redactor) -> NgcErrorInfo {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return NgcErrorInfo::new(
@@ -850,30 +919,32 @@ fn parse_sse_error_event(raw: &str) -> NgcErrorInfo {
     }
     if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
         if let Some(arr) = val.as_array() {
-            return map_graphql_errors(StatusCode::OK, arr);
+            return map_graphql_errors_with_redactor(StatusCode::OK, arr, Some(redactor));
         }
         if let Some(errs) = val.get("errors").and_then(Value::as_array) {
-            return map_graphql_errors(StatusCode::OK, errs);
+            return map_graphql_errors_with_redactor(StatusCode::OK, errs, Some(redactor));
         }
         if val.get("message").is_some() {
-            return map_graphql_errors(StatusCode::OK, &[val]);
+            return map_graphql_errors_with_redactor(StatusCode::OK, &[val], Some(redactor));
         }
     }
-    let scrubbed = Redactor::new().redact_error_message(trimmed);
+    let scrubbed = redactor.redact_error_message(trimmed);
     NgcErrorInfo::new(NgcErrorCode::UpstreamError, clamp_error_message(&scrubbed))
 }
 
 /// Validates endpoint & credentials for [`GraphqlConfig`] before constructing a [`ReqwestGraphqlTransport`].
 pub(crate) fn build_default_transport(
     config: &GraphqlConfig,
+    redactor: Arc<Redactor>,
 ) -> NgcResult<ReqwestGraphqlTransport> {
     Ok(ReqwestGraphqlTransport::new_with_egress(
         config.endpoint.clone(),
         config.max_upstream_body_bytes,
         config.allow_insecure,
         &config.egress_allow,
-        None,
+        config.tls.clone(),
     )?
+    .with_redactor(redactor)
     .with_max_sse_frame_bytes(config.max_sse_frame_bytes))
 }
 

@@ -18,7 +18,7 @@ use super::super::mcp::check_deadline;
 use super::{
     GqlTypeKind, GraphqlExtractor, ParsedDirective, ParsedGqlArg, ParsedGqlEnumValue,
     ParsedGqlField, ParsedGqlSchema, ParsedGqlType, format_type_ref, innermost_type_name,
-    parse_graphql_sdl,
+    parse_graphql_sdl, parse_graphql_type_ref_str,
 };
 
 /// Canonical Federation v2 directive names normalized across `@link` imports (`GQLX-006`).
@@ -630,7 +630,7 @@ pub fn inspect_federation_v2_sdl(
         }
     }
 
-    normalize_and_filter_inaccessible(&mut parsed, &resolver, limits.max_depth)?;
+    let _ = normalize_and_filter_inaccessible(&mut parsed, &resolver, limits.max_depth)?;
     summary.key_candidate_joins = derive_key_candidate_joins(&parsed);
     Ok(summary)
 }
@@ -656,7 +656,7 @@ pub(super) fn normalize_and_filter_inaccessible(
     schema: &mut ParsedGqlSchema,
     resolver: &FederationLinkResolver,
     max_depth: usize,
-) -> Result<(), ExtractError> {
+) -> Result<BTreeSet<String>, ExtractError> {
     let mut inaccessible_types = BTreeSet::new();
     for (type_name, ty) in &mut schema.types {
         if ty
@@ -756,7 +756,7 @@ pub(super) fn normalize_and_filter_inaccessible(
         });
     }
 
-    Ok(())
+    Ok(inaccessible_types)
 }
 
 /// Derives `JoinEvidence::Declared` `CandidateJoin` proposals from `@key(fields: ...)`
@@ -973,7 +973,7 @@ struct JoinTypeDecl {
 #[derive(Debug, Clone)]
 struct JoinFieldDecl {
     graph: Option<String>,
-    type_override: Option<String>,
+    type_override: Option<TypeRef>,
     external: bool,
     provides: Option<String>,
     requires: Option<String>,
@@ -1020,7 +1020,8 @@ pub fn import_apollo_supergraph_sdl(
     validate_supergraph_directives(&parsed, &resolver, &declared_graphs, limits.max_depth)?;
 
     // 2. Enforce fail-closed `@inaccessible` hiding before subgraph slicing.
-    normalize_and_filter_inaccessible(&mut parsed, &resolver, limits.max_depth)?;
+    let inaccessible_types =
+        normalize_and_filter_inaccessible(&mut parsed, &resolver, limits.max_depth)?;
 
     // 3. Collect per-type `@join__type` metadata across declared subgraphs.
     let mut join_types_by_type: BTreeMap<String, Vec<JoinTypeDecl>> = BTreeMap::new();
@@ -1048,6 +1049,7 @@ pub fn import_apollo_supergraph_sdl(
             &decl.enum_name,
             &subgraphs_map,
             &join_types_by_type,
+            &inaccessible_types,
             &resolver,
             limits.max_depth,
         )?;
@@ -1298,7 +1300,11 @@ fn validate_supergraph_directives(
             for dir in &f.directives {
                 if resolver.is_join_directive(dir, "field") {
                     saw_any_join_directive = true;
-                    let jf = parse_join_field_directive(dir, &format!("{type_name}.{}", f.name))?;
+                    let jf = parse_join_field_directive(
+                        dir,
+                        &format!("{type_name}.{}", f.name),
+                        max_depth,
+                    )?;
                     if let Some(ref g) = jf.graph
                         && !declared_graphs.contains(g.as_str())
                     {
@@ -1378,6 +1384,7 @@ fn parse_join_type_directive(
 fn parse_join_field_directive(
     dir: &ParsedDirective,
     ctx: &str,
+    max_depth: usize,
 ) -> Result<JoinFieldDecl, ExtractError> {
     let graph = match dir.args.get("graph") {
         None => None,
@@ -1389,8 +1396,17 @@ fn parse_join_field_directive(
         }
     };
     let type_override = match dir.args.get("type") {
-        Some(CisgValue::String(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
-        _ => None,
+        None => None,
+        Some(CisgValue::String(s)) => Some(parse_graphql_type_ref_str(s, max_depth).map_err(
+            |e| ExtractError::Malformed {
+                reason: format!("@join__field(type:) on `{ctx}` is invalid: {e}"),
+            },
+        )?),
+        Some(_) => {
+            return Err(ExtractError::Malformed {
+                reason: format!("@join__field(type:) on `{ctx}` must be a GraphQL type string"),
+            });
+        }
     };
     let external = matches!(dir.args.get("external"), Some(CisgValue::Bool(true)));
     let provides = match dir.args.get("provides") {
@@ -1417,11 +1433,28 @@ fn parse_join_field_directive(
 
 type KeyTypesMap = BTreeMap<String, Vec<Vec<String>>>;
 
+fn is_inaccessible_type_ref(
+    ty: &TypeRef,
+    schema: &ParsedGqlSchema,
+    inaccessible_types: &BTreeSet<String>,
+    resolver: &FederationLinkResolver,
+) -> bool {
+    innermost_type_name(ty).is_some_and(|rt| {
+        inaccessible_types.contains(rt)
+            || schema.types.get(rt).is_some_and(|t| {
+                t.directives
+                    .iter()
+                    .any(|d| resolver.is_canonical(d, "inaccessible"))
+            })
+    })
+}
+
 fn render_subgraph_sdl(
     schema: &ParsedGqlSchema,
     graph_enum: &str,
     subgraphs_map: &BTreeMap<String, SubgraphDecl>,
     join_types_by_type: &BTreeMap<String, Vec<JoinTypeDecl>>,
+    inaccessible_types: &BTreeSet<String>,
     resolver: &FederationLinkResolver,
     max_depth: usize,
 ) -> Result<(String, KeyTypesMap), ExtractError> {
@@ -1429,6 +1462,9 @@ fn render_subgraph_sdl(
     let mut key_types: KeyTypesMap = BTreeMap::new();
 
     for (type_name, decls) in join_types_by_type {
+        if inaccessible_types.contains(type_name) {
+            continue;
+        }
         let mut graph_keys = Vec::new();
         let mut in_graph = false;
         for d in decls {
@@ -1451,7 +1487,13 @@ fn render_subgraph_sdl(
     let mut referenced_types: BTreeSet<String> = BTreeSet::new();
 
     for (type_name, ty) in &schema.types {
-        if is_supergraph_internal(type_name) {
+        if is_supergraph_internal(type_name)
+            || inaccessible_types.contains(type_name)
+            || ty
+                .directives
+                .iter()
+                .any(|d| resolver.is_canonical(d, "inaccessible"))
+        {
             continue;
         }
         let type_in_graph = owned_types.contains(type_name);
@@ -1470,12 +1512,19 @@ fn render_subgraph_sdl(
 
         let mut selected = Vec::new();
         for f in &ty.fields {
+            if f.directives
+                .iter()
+                .any(|d| resolver.is_canonical(d, "inaccessible"))
+            {
+                continue;
+            }
             let mut jf_decls = Vec::new();
             for dir in &f.directives {
                 if resolver.is_join_directive(dir, "field") {
                     jf_decls.push(parse_join_field_directive(
                         dir,
                         &format!("{type_name}.{}", f.name),
+                        max_depth,
                     )?);
                 }
             }
@@ -1506,11 +1555,23 @@ fn render_subgraph_sdl(
             };
 
             if let Some(jf_opt) = matched {
-                if let Some(rt) = innermost_type_name(&f.ty) {
+                let effective_ty = jf_opt
+                    .as_ref()
+                    .and_then(|j| j.type_override.as_ref())
+                    .unwrap_or(&f.ty);
+                if is_inaccessible_type_ref(effective_ty, schema, inaccessible_types, resolver) {
+                    continue;
+                }
+                if let Some(rt) = innermost_type_name(effective_ty) {
                     referenced_types.insert(rt.to_owned());
                 }
                 for arg in &f.args {
-                    if let Some(at) = innermost_type_name(&arg.ty) {
+                    let arg_hidden = arg
+                        .directives
+                        .iter()
+                        .any(|d| resolver.is_canonical(d, "inaccessible"))
+                        || is_inaccessible_type_ref(&arg.ty, schema, inaccessible_types, resolver);
+                    if !arg_hidden && let Some(at) = innermost_type_name(&arg.ty) {
                         referenced_types.insert(at.to_owned());
                     }
                 }
@@ -1529,19 +1590,36 @@ fn render_subgraph_sdl(
     while let Some(tname) = queue.pop() {
         if is_builtin_graphql_scalar(&tname)
             || is_supergraph_internal(&tname)
+            || inaccessible_types.contains(&tname)
             || owned_types.contains(&tname)
             || !extra_types.insert(tname.clone())
         {
             continue;
         }
         if let Some(ty) = schema.types.get(&tname) {
+            if ty
+                .directives
+                .iter()
+                .any(|d| resolver.is_canonical(d, "inaccessible"))
+            {
+                extra_types.remove(&tname);
+                continue;
+            }
             for f in &ty.fields {
-                if let Some(rt) = innermost_type_name(&f.ty) {
+                if !f
+                    .directives
+                    .iter()
+                    .any(|d| resolver.is_canonical(d, "inaccessible"))
+                    && !is_inaccessible_type_ref(&f.ty, schema, inaccessible_types, resolver)
+                    && let Some(rt) = innermost_type_name(&f.ty)
+                {
                     queue.push(rt.to_owned());
                 }
             }
             for m in &ty.union_members {
-                queue.push(m.clone());
+                if !inaccessible_types.contains(m) {
+                    queue.push(m.clone());
+                }
             }
         }
     }
@@ -1567,7 +1645,14 @@ fn render_subgraph_sdl(
     }
 
     for (type_name, ty) in &schema.types {
-        if is_supergraph_internal(type_name) || !owned_types.contains(type_name) {
+        if is_supergraph_internal(type_name)
+            || inaccessible_types.contains(type_name)
+            || ty
+                .directives
+                .iter()
+                .any(|d| resolver.is_canonical(d, "inaccessible"))
+            || !owned_types.contains(type_name)
+        {
             continue;
         }
         if is_root_type_name(type_name, schema) && !fields_per_type.contains_key(type_name) {
@@ -1611,11 +1696,17 @@ fn render_subgraph_sdl(
                     })
                     .collect();
                 let members: Vec<&str> = if explicit_members.is_empty() {
-                    ty.union_members.iter().map(String::as_str).collect()
+                    ty.union_members
+                        .iter()
+                        .filter(|m| !inaccessible_types.contains(*m))
+                        .map(String::as_str)
+                        .collect()
                 } else {
                     ty.union_members
                         .iter()
-                        .filter(|m| explicit_members.contains(*m))
+                        .filter(|m| {
+                            !inaccessible_types.contains(*m) && explicit_members.contains(*m)
+                        })
                         .map(String::as_str)
                         .collect()
                 };
@@ -1624,18 +1715,40 @@ fn render_subgraph_sdl(
                 }
             }
             GqlTypeKind::Input => {
-                let fields = fields_per_type
-                    .get(type_name)
-                    .cloned()
-                    .unwrap_or_else(|| ty.fields.iter().cloned().map(|f| (f, None)).collect());
+                let fields = fields_per_type.get(type_name).cloned().unwrap_or_else(|| {
+                    ty.fields
+                        .iter()
+                        .filter(|f| {
+                            !f.directives
+                                .iter()
+                                .any(|d| resolver.is_canonical(d, "inaccessible"))
+                                && !is_inaccessible_type_ref(
+                                    &f.ty,
+                                    schema,
+                                    inaccessible_types,
+                                    resolver,
+                                )
+                        })
+                        .cloned()
+                        .map(|f| (f, None))
+                        .collect()
+                });
                 if !fields.is_empty() {
                     let _ = writeln!(sdl, "input {type_name} {{");
                     for (f, jf) in fields {
                         let ty_str = jf
                             .as_ref()
-                            .and_then(|j| j.type_override.clone())
+                            .and_then(|j| j.type_override.as_ref())
+                            .map(format_type_ref)
                             .unwrap_or_else(|| format_type_ref(&f.ty));
-                        let _ = writeln!(sdl, "  {}: {ty_str}", f.name);
+                        let mut fdirs = String::new();
+                        for dir in &f.directives {
+                            let cname = resolver.canonical_name(&dir.name);
+                            if matches!(cname, "pii" | "tag" | "deprecated") {
+                                render_passthrough_directive(&mut fdirs, cname, dir);
+                            }
+                        }
+                        let _ = writeln!(sdl, "  {}: {ty_str}{fdirs}", f.name);
                     }
                     let _ = writeln!(sdl, "}}\n");
                 }
@@ -1704,7 +1817,7 @@ fn render_subgraph_sdl(
                     }
                     for dir in &ty.directives {
                         let cname = resolver.canonical_name(&dir.name);
-                        if matches!(cname, "shareable" | "tag") {
+                        if matches!(cname, "shareable" | "tag" | "pii") {
                             render_passthrough_directive(&mut type_dirs, cname, dir);
                         }
                     }
@@ -1712,10 +1825,11 @@ fn render_subgraph_sdl(
 
                 let _ = writeln!(sdl, "{kw} {type_name}{impl_clause}{type_dirs} {{");
                 for (f, jf) in fields {
-                    let args_str = format_args_sdl(&f.args);
+                    let args_str = format_args_sdl(&f.args, schema, inaccessible_types, resolver);
                     let ty_str = jf
                         .as_ref()
-                        .and_then(|j| j.type_override.clone())
+                        .and_then(|j| j.type_override.as_ref())
+                        .map(format_type_ref)
                         .unwrap_or_else(|| format_type_ref(&f.ty));
                     let mut fdirs = String::new();
                     if let Some(ref j) = jf {
@@ -1743,7 +1857,7 @@ fn render_subgraph_sdl(
                     }
                     for dir in &f.directives {
                         let cname = resolver.canonical_name(&dir.name);
-                        if matches!(cname, "shareable" | "tag" | "deprecated") {
+                        if matches!(cname, "shareable" | "tag" | "deprecated" | "pii") {
                             render_passthrough_directive(&mut fdirs, cname, dir);
                         }
                     }
@@ -1767,6 +1881,13 @@ fn enum_value_in_graph(
     graph_enum: &str,
     resolver: &FederationLinkResolver,
 ) -> bool {
+    if ev
+        .directives
+        .iter()
+        .any(|d| resolver.is_canonical(d, "inaccessible"))
+    {
+        return false;
+    }
     let mut has_any = false;
     for dir in &ev.directives {
         if resolver.is_join_directive(dir, "enumValue") {
@@ -1801,19 +1922,33 @@ fn render_passthrough_directive(out: &mut String, cname: &str, dir: &ParsedDirec
     }
 }
 
-fn format_args_sdl(args: &[ParsedGqlArg]) -> String {
-    if args.is_empty() {
-        return String::new();
-    }
+fn format_args_sdl(
+    args: &[ParsedGqlArg],
+    schema: &ParsedGqlSchema,
+    inaccessible_types: &BTreeSet<String>,
+    resolver: &FederationLinkResolver,
+) -> String {
     let parts: Vec<String> = args
         .iter()
+        .filter(|a| {
+            !a.directives
+                .iter()
+                .any(|d| resolver.is_canonical(d, "inaccessible"))
+                && !is_inaccessible_type_ref(&a.ty, schema, inaccessible_types, resolver)
+        })
         .map(|a| format!("{}: {}", a.name, format_type_ref(&a.ty)))
         .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
     format!("({})", parts.join(", "))
 }
 
 fn escape_gql_str(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
 }
 
 fn is_builtin_graphql_scalar(name: &str) -> bool {

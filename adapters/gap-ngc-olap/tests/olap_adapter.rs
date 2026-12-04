@@ -526,3 +526,219 @@ async fn olap_http_transport_sends_readonly_caps_blocks_ssrf_and_batches_foreach
 
     handle.abort();
 }
+
+// spec: DATA-001, DATA-002, DATA-003, DATA-006, INV-15
+#[test]
+fn offline_fuzz_olap_guard_corpus_replay_blocks_ddl_dml_and_injection() {
+    let corpus_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/fuzz_olap_guard");
+    let entries: Vec<_> = std::fs::read_dir(&corpus_dir)
+        .expect("fuzz_olap_guard corpus exists")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("read corpus entries");
+    assert!(entries.len() >= 3);
+
+    let cfg = OlapConfig::new(
+        "olap-replay",
+        "https://clickhouse.internal:8443",
+        vec![sample_events_table()],
+    );
+    let scope = scope_for("tenant-replay");
+
+    for entry in entries {
+        let raw = std::fs::read_to_string(entry.path()).expect("utf8 seed");
+        let _ = enforce_unconditional_sql_ban(&raw, false);
+        let _ = enforce_unconditional_sql_ban(&raw, true);
+        let _ = gap_ngc_olap::validate_olap_ident(&raw, "table");
+        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+            let _ = compile_read_query(&cfg, "events", Some(&val), None, Some(10), &scope);
+            let _ = compile_append_insert(&cfg, "events", std::slice::from_ref(&val), &scope);
+        }
+    }
+
+    for adv in ["ddl_injection.sql", "comment_smuggle.sql"] {
+        let sql = std::fs::read_to_string(corpus_dir.join(adv)).expect("adv sql seed");
+        assert!(
+            enforce_unconditional_sql_ban(&sql, true).is_err(),
+            "{adv} must be rejected unconditionally"
+        );
+    }
+}
+
+// spec: DATA-003, DATA-006, INV-09
+#[test]
+fn olap_append_insert_enforces_partition_keys_and_scalar_types() {
+    let mut cfg = OlapConfig::new(
+        "olap-write",
+        "https://clickhouse.internal:8443",
+        vec![sample_events_table()],
+    );
+    cfg.read_only = false;
+    cfg.allow_append_insert = true;
+    cfg.writable_tables = BTreeSet::from(["events".to_owned()]);
+    let scope = scope_for("tenant-part");
+
+    // 1. Missing required non-null partition key `event_date` must fail closed.
+    let err_missing_pk = compile_append_insert(
+        &cfg,
+        "events",
+        &[json!({ "event_id": "e1", "latency_ms": 12 })],
+        &scope,
+    )
+    .expect_err("missing partition key must fail");
+    assert_eq!(err_missing_pk.code, NgcErrorCode::InvalidArgument);
+
+    // 2. Null partition key `event_date` must fail closed even if present.
+    let err_null_pk = compile_append_insert(
+        &cfg,
+        "events",
+        &[json!({ "event_date": null, "event_id": "e1", "latency_ms": 12 })],
+        &scope,
+    )
+    .expect_err("null partition key must fail");
+    assert_eq!(err_null_pk.code, NgcErrorCode::InvalidArgument);
+
+    // 3. Mismatched column scalar types (string passed for Int64 / bad date format) must fail.
+    let err_bad_int = compile_append_insert(
+        &cfg,
+        "events",
+        &[json!({ "event_date": "2026-12-01", "event_id": "e1", "latency_ms": "not-an-int" })],
+        &scope,
+    )
+    .expect_err("string passed for Int64 column must fail");
+    assert_eq!(err_bad_int.code, NgcErrorCode::InvalidArgument);
+
+    let err_bad_date = compile_append_insert(
+        &cfg,
+        "events",
+        &[json!({ "event_date": "not-a-date", "event_id": "e1", "latency_ms": 10 })],
+        &scope,
+    )
+    .expect_err("invalid Date value must fail");
+    assert_eq!(err_bad_date.code, NgcErrorCode::InvalidArgument);
+
+    // 4. Valid row with non-null partition key & matching scalar types succeeds cleanly.
+    let ok = compile_append_insert(
+        &cfg,
+        "events",
+        &[json!({ "event_date": "2026-12-01", "event_id": "e1", "latency_ms": 10 })],
+        &scope,
+    )
+    .expect("valid append insert compiles");
+    assert_eq!(ok.row_count, 1);
+    assert!(ok.body.contains("\"event_date\":\"2026-12-01\""));
+}
+
+// spec: SEC-075, DATA-001
+#[tokio::test]
+async fn olap_https_loopback_tls_enforces_tls_config_and_succeeds_with_ca() {
+    use gap_net::{TlsClientConfig, TlsServerAcceptor};
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::server::conn::auto::Builder;
+    use hyper_util::service::TowerToHyperService;
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_key = KeyPair::generate().unwrap();
+    let ca = CertifiedIssuer::self_signed(ca_params, ca_key).unwrap();
+    let ca_pem = ca.pem();
+
+    let srv_params =
+        CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
+    let srv_key = KeyPair::generate().unwrap();
+    let srv_cert = srv_params.signed_by(&srv_key, &ca).unwrap();
+    let acceptor = TlsServerAcceptor::from_pem(
+        srv_cert.pem().as_bytes(),
+        srv_key.serialize_pem().as_bytes(),
+        None,
+        false,
+        vec![b"http/1.1".to_vec()],
+    )
+    .unwrap();
+
+    let app = Router::new().route(
+        "/",
+        post(|| async {
+            axum::Json(json!({
+                "data": [{ "tenant_id": "t1", "event_date": "2026-12-01", "event_id": "tls-1", "latency_ms": 7 }]
+            }))
+        }),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        let builder = Builder::new(TokioExecutor::new());
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { break; };
+                    let acc = acceptor.clone();
+                    let app_clone = app.clone();
+                    let b = builder.clone();
+                    tokio::spawn(async move {
+                        if let Ok(tls_stream) = acc.accept(stream).await {
+                            let _ = b
+                                .serve_connection(TokioIo::new(tls_stream), TowerToHyperService::new(app_clone))
+                                .await;
+                        }
+                    });
+                }
+            }
+        }
+    });
+
+    let vault = EnvVault::from_map("", BTreeMap::new());
+    let redactor = Arc::new(Redactor::new());
+    let endpoint = format!("https://127.0.0.1:{}/", addr.port());
+
+    let mut cfg_no_tls = OlapConfig::new("olap-tls", &endpoint, vec![sample_events_table()]);
+    cfg_no_tls.egress_policy =
+        EgressPolicy::for_branch(&endpoint, true, Vec::<&str>::new()).unwrap();
+    let transport_no_tls =
+        GapNetOlapTransport::from_config(&cfg_no_tls, &vault, Arc::clone(&redactor)).unwrap();
+    let conn_no_tls = OlapConnector::new(cfg_no_tls.clone(), transport_no_tls).unwrap();
+    let no_tls_err = match conn_no_tls
+        .query(
+            QueryRequest {
+                operation: "olap-tls.query_events".to_owned(),
+                arguments: Some(json_obj_struct(&json!({
+                    "where": { "event_date": "2026-12-01" }
+                }))),
+                ..QueryRequest::default()
+            },
+            scope_for("t1"),
+        )
+        .await
+    {
+        Ok(_) => panic!("https without TLS config must fail closed"),
+        Err(e) => e,
+    };
+    assert_eq!(no_tls_err.code, NgcErrorCode::FailedPrecondition);
+
+    let tls = TlsClientConfig::from_pem(ca_pem.as_bytes(), None, None).unwrap();
+    let cfg_tls = cfg_no_tls.with_tls(tls);
+    let transport_tls = GapNetOlapTransport::from_config(&cfg_tls, &vault, redactor).unwrap();
+    let conn_tls = OlapConnector::new(cfg_tls, transport_tls).unwrap();
+    let stream = conn_tls
+        .query(
+            QueryRequest {
+                operation: "olap-tls.query_events".to_owned(),
+                arguments: Some(json_obj_struct(&json!({
+                    "where": { "event_date": "2026-12-01" }
+                }))),
+                ..QueryRequest::default()
+            },
+            scope_for("t1"),
+        )
+        .await
+        .expect("https query with configured CA succeeds");
+    let (rows, _) = collect_query_stream(stream).await.unwrap();
+    assert_eq!(rows.len(), 1);
+
+    let _ = stop_tx.send(());
+    srv.abort();
+}

@@ -108,6 +108,23 @@ fn build_optional_tls_from_refs(
     Ok(Some(tls))
 }
 
+fn require_tls_for_https(
+    endpoint: &str,
+    tls: &Option<TlsClientConfig>,
+    field_prefix: &str,
+    branch_id: &BranchId,
+    redactor: &Redactor,
+) -> Result<(), BranchBuildError> {
+    if endpoint.starts_with("https://") && tls.is_none() {
+        return Err(init_err(
+            branch_id,
+            redactor,
+            format!("{field_prefix} https:// endpoint requires `tls_ca_secret` (SEC-075, ADR-033)"),
+        ));
+    }
+    Ok(())
+}
+
 /// Builds an upstream GraphQL branch (`protocol = "graphql"`) with shared [`Redactor`] and
 /// [`RedactingVault`] (`DATA-012`, `DATA-013`, `GQLX-001`..`GQLX-004`).
 pub async fn build_default_graphql_branch(
@@ -254,6 +271,27 @@ pub async fn build_default_graphql_branch(
         },
     };
 
+    let field_prefix = format!("branches[{branch_index}].graphql");
+    let tls = build_optional_tls_from_refs(
+        server_file,
+        &field_prefix,
+        spec.tls_ca_secret.as_ref(),
+        spec.tls_cert_secret.as_ref(),
+        spec.tls_key_secret.as_ref(),
+        branch_id,
+        &redactor,
+    )?;
+    require_tls_for_https(&spec.endpoint, &tls, &field_prefix, branch_id, &redactor)?;
+    if let GraphqlAuthStrategy::TokenExchange { ref endpoint, .. } = auth_strategy {
+        require_tls_for_https(
+            endpoint,
+            &tls,
+            &format!("{field_prefix}.auth.token_endpoint"),
+            branch_id,
+            &redactor,
+        )?;
+    }
+
     let gcfg = GraphqlConfig {
         connector_id: branch_id.to_string(),
         branch_namespace: branch_id.to_string(),
@@ -272,6 +310,7 @@ pub async fn build_default_graphql_branch(
         max_in_flight: spec.max_in_flight.unwrap_or(8),
         max_page_size: spec.max_page_size.unwrap_or(100),
         max_response_bytes: server_file.config().limits.max_response_body_bytes,
+        tls,
         ..GraphqlConfig::default()
     };
 
@@ -735,6 +774,13 @@ pub async fn build_default_ndc_branch(
         branch_id,
         &redactor,
     )?;
+    require_tls_for_https(
+        &spec.endpoint,
+        &tls,
+        &format!("branches[{branch_index}].ndc"),
+        branch_id,
+        &redactor,
+    )?;
     let mut ncfg = NdcConfig::new(branch_id.as_str(), &spec.endpoint)
         .with_auth(auth)
         .with_tenant_column(&spec.tenant_column)
@@ -882,6 +928,24 @@ pub async fn build_default_olap_branch(
         ocfg.timeout = Duration::from_millis(ms);
     }
     ocfg.auth = auth;
+    let olap_prefix = format!("branches[{branch_index}].olap");
+    let olap_tls = build_optional_tls_from_refs(
+        server_file,
+        &olap_prefix,
+        spec.tls_ca_secret.as_ref(),
+        spec.tls_cert_secret.as_ref(),
+        spec.tls_key_secret.as_ref(),
+        branch_id,
+        &redactor,
+    )?;
+    require_tls_for_https(
+        &spec.endpoint,
+        &olap_tls,
+        &olap_prefix,
+        branch_id,
+        &redactor,
+    )?;
+    ocfg.tls = olap_tls;
 
     let transport = GapNetOlapTransport::from_config(&ocfg, &*vault, Arc::clone(&redactor))
         .map_err(|e| init_err(branch_id, &redactor, e.message()))?;
@@ -991,6 +1055,24 @@ pub async fn build_default_surreal_branch(
     scfg.allow_insecure_http = spec.allow_insecure;
     scfg.egress_allow = spec.egress_allow.clone();
     scfg.trust_tier = trust_tier;
+    let surreal_prefix = format!("branches[{branch_index}].surreal");
+    let surreal_tls = build_optional_tls_from_refs(
+        server_file,
+        &surreal_prefix,
+        spec.tls_ca_secret.as_ref(),
+        spec.tls_cert_secret.as_ref(),
+        spec.tls_key_secret.as_ref(),
+        branch_id,
+        &redactor,
+    )?;
+    require_tls_for_https(
+        &spec.endpoint,
+        &surreal_tls,
+        &surreal_prefix,
+        branch_id,
+        &redactor,
+    )?;
+    scfg.tls = surreal_tls;
 
     let connector = SurrealConnector::connect(scfg, &*vault, Arc::clone(&redactor))
         .map_err(|e| init_err(branch_id, &redactor, e.message()))?;

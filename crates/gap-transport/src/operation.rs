@@ -1476,11 +1476,13 @@ pub fn serialize_exec_response_envelope_with_extra_and_redactor(
         }
     }
 
+    let mut data_val = exec_response.data.clone().unwrap_or(Value::Null);
+    if let Some(r) = redactor {
+        r.redact_json_registered_secrets(&mut data_val);
+    }
+
     let mut root = Map::with_capacity(3);
-    root.insert(
-        "data".to_owned(),
-        exec_response.data.clone().unwrap_or(Value::Null),
-    );
+    root.insert("data".to_owned(), data_val);
     if !exec_response.errors.is_empty() {
         let fallback;
         let effective = match redactor {

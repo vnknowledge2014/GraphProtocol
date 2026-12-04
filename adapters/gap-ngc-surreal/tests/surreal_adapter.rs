@@ -561,8 +561,10 @@ async fn surreal_parameterized_queries_tenant_isolation_and_spoof_rejection() {
         }])
     });
 
+    let test_cursor_key = [0x4B_u8; 32];
     let cfg = SurrealConfig::new("surreal-q", "https://db.internal:8000", "ns", "db")
         .with_max_rows(25)
+        .with_cursor_key(test_cursor_key)
         .with_allowed_tables(["person"]);
     let connector = SurrealConnector::new(cfg, mock.clone())
         .expect("connector")
@@ -705,16 +707,38 @@ async fn surreal_parameterized_queries_tenant_isolation_and_spoof_rejection() {
     };
     assert_eq!(cross_tenant_cursor_err.code, NgcErrorCode::PermissionDenied);
 
-    // 5. Expired cursor fails cleanly via connector.query (NGC-022).
+    // 5. Expired cursor and tampered/unsigned/wrong-key cursors fail cleanly (NGC-022).
+    let tampered = format!(
+        "v1.{}.{}",
+        "00".repeat(32),
+        gap_sec::crypto::hex_encode(
+            br#"{"v":1,"op":"list_person","args_hash":"any","tenant":"t-acme","offset":9999,"expires_at_unix_ms":9999999999999}"#
+        )
+    );
+    let tampered_req = QueryRequest {
+        page: Some(Page {
+            limit: 2,
+            cursor: tampered,
+            offset: 0,
+        }),
+        ..list_req.clone()
+    };
+    let tampered_err = match connector.query(tampered_req, scope_for("t-acme")).await {
+        Ok(_) => panic!("tampered cursor MAC must fail"),
+        Err(e) => e,
+    };
+    assert_eq!(tampered_err.code, NgcErrorCode::InvalidArgument);
+
     let expired = encode_cursor_with_ttl(
         "list_person",
         &query_hash(&list_req),
         "t-acme",
         2,
+        &test_cursor_key,
         Duration::ZERO,
     )
     .expect("cursor");
-    let mut expired_req = list_req;
+    let mut expired_req = list_req.clone();
     expired_req.page = Some(Page {
         limit: 2,
         cursor: expired,
@@ -726,7 +750,51 @@ async fn surreal_parameterized_queries_tenant_isolation_and_spoof_rejection() {
     };
     assert_eq!(expired_err.code, NgcErrorCode::InvalidArgument);
 
-    // 6. Response-side defense blocks leaked cross-tenant records from upstream.
+    // 5b. Unkeyed legacy hex-only JSON cursor or wrong key must fail closed.
+    let unsigned_legacy = gap_sec::crypto::hex_encode(
+        br#"{"v":1,"op":"list_person","args_hash":"x","tenant":"t-acme","offset":5,"expires_at_unix_ms":9999999999999}"#,
+    );
+    assert_eq!(
+        gap_ngc_surreal::decode_cursor(
+            "list_person",
+            &query_hash(&list_req),
+            "t-acme",
+            &unsigned_legacy,
+            &test_cursor_key,
+        )
+        .expect_err("unsigned legacy cursor must be rejected")
+        .code,
+        NgcErrorCode::InvalidArgument
+    );
+
+    // 6. Response-side defense blocks both leaked cross-tenant AND missing tenant records from upstream (INV-09).
+    let missing_tenant_mock = MockSurrealTransport::new();
+    missing_tenant_mock.push_result(json!([
+        { "id": "person:8", "name": "MissingTenantField" }
+    ]));
+    let missing_tenant_conn = SurrealConnector::new(
+        SurrealConfig::new("surreal-missing-t", "https://db.internal:8000", "ns", "db")
+            .with_allowed_tables(["person"]),
+        missing_tenant_mock,
+    )
+    .expect("conn")
+    .with_schema(test_schema());
+    let missing_t_err = match missing_tenant_conn
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                arguments: make_args(json!({ "id": "person:8" })),
+                ..QueryRequest::default()
+            },
+            scope_for("t-acme"),
+        )
+        .await
+    {
+        Ok(_) => panic!("missing tenant_field row leak must fail closed"),
+        Err(e) => e,
+    };
+    assert_eq!(missing_t_err.code, NgcErrorCode::PermissionDenied);
+
     let leak_mock = MockSurrealTransport::new();
     leak_mock.push_result(json!([
         { "id": "person:9", "tenant_id": "t-evil", "name": "Leaked" }
@@ -1177,10 +1245,64 @@ async fn surreal_mutations_enforce_read_only_approval_proof_replay_and_idempoten
     assert_eq!(dry.outcome, MutationOutcome::OutcomeDryRun as i32);
     assert!(rw_mock.recorded_calls().is_empty());
 
+    // Empty idempotency_key fails closed before signature check (M9-F-03).
+    let empty_idem_err = rw_conn
+        .mutate(
+            MutateRequest {
+                operation: "create_person".to_owned(),
+                arguments: make_args(json!({ "data": { "name": "Eve" } })),
+                dry_run: false,
+                approval: None,
+                ..MutateRequest::default()
+            },
+            scope_for("t-mut"),
+        )
+        .await
+        .expect_err("empty idempotency_key must fail closed");
+    assert_eq!(empty_idem_err.code, NgcErrorCode::InvalidArgument);
+
+    // Missing approval_verifying_key fails closed (M9-F-03 / NGC-032).
+    let nokey_cfg = SurrealConfig::new("nokey", "https://db.internal:8000", "ns", "db")
+        .with_read_only(false)
+        .with_allowed_tables(["person"]);
+    let nokey_conn = SurrealConnector::new(nokey_cfg, rw_mock.clone())
+        .expect("nokey conn")
+        .with_schema(test_schema());
+    let nokey_args = json!({ "data": { "name": "Eve" } });
+    let nokey_proof = sign_test_approval(
+        &sk,
+        "appr-nokey",
+        "alice",
+        "create_person",
+        &nokey_args,
+        "idem-nokey",
+    );
+    let nokey_err = nokey_conn
+        .mutate(
+            MutateRequest {
+                ctx: Some(CallContext {
+                    idempotency_key: "idem-nokey".to_owned(),
+                    ..CallContext::default()
+                }),
+                operation: "create_person".to_owned(),
+                arguments: make_args(nokey_args),
+                approval: Some(nokey_proof),
+                ..MutateRequest::default()
+            },
+            scope_for("t-mut"),
+        )
+        .await
+        .expect_err("missing approval_verifying_key must fail closed");
+    assert_eq!(nokey_err.code, NgcErrorCode::FailedPrecondition);
+
     // Missing ApprovalProof fails closed with GAP_APPROVAL_REQUIRED.
     let missing_appr = rw_conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    idempotency_key: "idem-missing-proof".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "create_person".to_owned(),
                 arguments: make_args(json!({ "data": { "name": "Eve" } })),
                 dry_run: false,
@@ -1440,6 +1562,23 @@ proptest! {
         let schema = test_schema();
         let scope = scope_for("tenant-prop");
 
+        let mut base_args = Map::new();
+        base_args.insert("name".to_owned(), Value::String("alice".to_owned()));
+        let baseline = SurrealQuery::compile_list(
+            &cfg,
+            &schema,
+            "list_person",
+            "person",
+            Some(&base_args),
+            None,
+            &[],
+            &[],
+            Some(10),
+            0,
+            &scope,
+        )
+        .expect("baseline compile must succeed");
+
         let mut args = Map::new();
         args.insert("name".to_owned(), Value::String(user_val.clone()));
         let bound = SurrealQuery::compile_list(
@@ -1456,7 +1595,8 @@ proptest! {
             &scope,
         )
         .expect("parameterized compile must succeed");
-        prop_assert!(!bound.sql.contains(&user_val));
+        // Parameterization invariance: adversarial input never changes generated SQL text.
+        prop_assert_eq!(&bound.sql, &baseline.sql);
         prop_assert!(bound.sql.contains("tenant_id = $tenant_id"));
         prop_assert_eq!(bound.params.get("p0"), Some(&Value::String(user_val)));
     }
@@ -1687,4 +1827,280 @@ async fn surreal_custom_tenant_field_update_delete_saturation_and_config_guards(
         .await
         .expect("permit released after stream drop");
     assert!(recovered.next().await.is_some());
+}
+
+// spec: DATA-007, DATA-009, INV-09, INV-15
+#[test]
+fn offline_fuzz_surreal_query_corpus_replay_parameterizes_and_rejects_injection() {
+    let corpus_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/fuzz_surreal_query");
+    let entries: Vec<_> = std::fs::read_dir(&corpus_dir)
+        .expect("fuzz_surreal_query corpus exists")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("read corpus entries");
+    assert!(entries.len() >= 3);
+
+    let schema = test_schema();
+    let mut cfg = SurrealConfig::new(
+        "surreal-replay",
+        "https://surreal.internal:8000",
+        "ns",
+        "db",
+    );
+    cfg.read_only = false;
+    cfg.allowed_tables.insert("person".to_owned());
+    let scope = scope_for("tenant-replay");
+
+    for entry in entries {
+        let raw = std::fs::read_to_string(entry.path()).expect("utf8 seed");
+        let _ = validate_surreal_ident(&raw, "table");
+        let _ = gap_ngc_surreal::decode_cursor(
+            "list_person",
+            "args_hash",
+            "tenant-replay",
+            &raw,
+            &[0x5A_u8; 32],
+        );
+        let _ = SurrealQuery::compile_get_by_id(
+            &cfg,
+            &schema,
+            "person",
+            Value::String(raw.clone()),
+            &[],
+            &scope,
+        );
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
+            let _ = SurrealQuery::compile_mutation(&cfg, &schema, "create_person", &map, &scope);
+        }
+    }
+
+    let inj = std::fs::read_to_string(corpus_dir.join("injection_attempt.txt")).expect("inj seed");
+    assert!(
+        validate_surreal_ident(&inj, "table").is_err(),
+        "injection seed must fail identifier validation"
+    );
+    let adv_payload =
+        std::fs::read_to_string(corpus_dir.join("adversarial_payload.json")).expect("adv payload");
+    let adv_map: Map<String, Value> =
+        serde_json::from_str(&adv_payload).expect("adversarial payload JSON");
+    assert!(
+        SurrealQuery::compile_mutation(&cfg, &schema, "create_person", &adv_map, &scope).is_err(),
+        "raw SQL keys in payload must fail closed"
+    );
+}
+
+// spec: DATA-009, DATA-010, INV-09, INV-18
+#[tokio::test]
+async fn surreal_selection_projects_tenant_internally_and_foreach_rejects_multikey_sets() {
+    let mock = MockSurrealTransport::new().with_handler(|sql, _params, _scope| {
+        assert!(
+            sql.contains("tenant_id"),
+            "SurrealQL SELECT must internally fetch tenant_id for verify_rows_tenant: {sql}"
+        );
+        Ok(vec![SurrealStatementResult {
+            status: "OK".to_owned(),
+            result: json!([
+                { "id": "person:1", "name": "Alice", "tenant_id": "t-proj" }
+            ]),
+            time: Some("5µs".to_owned()),
+            detail: None,
+        }])
+    });
+
+    let cfg = SurrealConfig::new("surreal-proj", "https://db.internal:8000", "ns", "db")
+        .with_allowed_tables(["person"]);
+    let conn = SurrealConnector::new(cfg, mock.clone())
+        .expect("conn")
+        .with_schema(test_schema());
+
+    // Selection requests ONLY `name` (omits `tenant_id`). Query projects `tenant_id` internally,
+    // verifies it via `verify_rows_tenant`, and strips `tenant_id` from output.
+    let mut stream = conn
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                arguments: make_args(json!({ "id": "person:1" })),
+                selection: Some(Selection {
+                    fields: vec![SelectionField {
+                        name: "name".to_owned(),
+                        ..SelectionField::default()
+                    }],
+                }),
+                ..QueryRequest::default()
+            },
+            scope_for("t-proj"),
+        )
+        .await
+        .expect("get_person succeeds when upstream returns verified tenant_id");
+    let mut rows = Vec::new();
+    while let Some(item) = stream.next().await {
+        if let Some(query_response::Chunk::Rows(r)) = item.expect("chunk").chunk {
+            rows.extend(r.rows);
+        }
+    }
+    assert_eq!(rows.len(), 1);
+    let projected = prost_struct_to_json_map(&rows[0]);
+    assert_eq!(projected.get("name"), Some(&json!("Alice")));
+    assert!(!projected.contains_key("tenant_id"));
+
+    // Multi-key VariableSet containing `"id"` plus an extra key must fail in foreach slot (M9-F-09).
+    let fe_stream = conn
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                foreach: vec![
+                    VariableSet {
+                        index: 0,
+                        values: make_args(json!({ "id": "person:1" })),
+                    },
+                    VariableSet {
+                        index: 1,
+                        values: make_args(json!({ "id": "person:2", "name": "ExtraIgnored" })),
+                    },
+                ],
+                ..QueryRequest::default()
+            },
+            scope_for("t-proj"),
+        )
+        .await
+        .expect("foreach stream opens");
+    let collected = ForeachCollector::new(2)
+        .collect_stream(fe_stream)
+        .await
+        .expect("collect");
+    assert_eq!(collected.slots[0].as_ref().map(Vec::len), Ok(1));
+    let slot1_err = collected.slots[1]
+        .as_ref()
+        .expect_err("multi-key VariableSet must error");
+    assert_eq!(slot1_err.code, NgcErrorCode::InvalidArgument);
+}
+
+// spec: SEC-075, DATA-007
+#[tokio::test]
+async fn surreal_https_loopback_tls_enforces_tls_config_and_succeeds_with_ca() {
+    use axum::Router;
+    use axum::routing::post;
+    use gap_net::{TlsClientConfig, TlsServerAcceptor};
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::server::conn::auto::Builder;
+    use hyper_util::service::TowerToHyperService;
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_key = KeyPair::generate().unwrap();
+    let ca = CertifiedIssuer::self_signed(ca_params, ca_key).unwrap();
+    let ca_pem = ca.pem();
+
+    let srv_params =
+        CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
+    let srv_key = KeyPair::generate().unwrap();
+    let srv_cert = srv_params.signed_by(&srv_key, &ca).unwrap();
+    let acceptor = TlsServerAcceptor::from_pem(
+        srv_cert.pem().as_bytes(),
+        srv_key.serialize_pem().as_bytes(),
+        None,
+        false,
+        vec![b"http/1.1".to_vec()],
+    )
+    .unwrap();
+
+    let app = Router::new().route(
+        "/sql",
+        post(|| async {
+            axum::Json(json!([{
+                "status": "OK",
+                "result": [{ "id": "person:1", "tenant_id": "t-tls", "name": "Ada" }]
+            }]))
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        let builder = Builder::new(TokioExecutor::new());
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { break; };
+                    let acc = acceptor.clone();
+                    let app_clone = app.clone();
+                    let b = builder.clone();
+                    tokio::spawn(async move {
+                        if let Ok(tls_stream) = acc.accept(stream).await {
+                            let _ = b
+                                .serve_connection(TokioIo::new(tls_stream), TowerToHyperService::new(app_clone))
+                                .await;
+                        }
+                    });
+                }
+            }
+        }
+    });
+
+    let vault = InMemoryVault::default();
+    let redactor = Arc::new(Redactor::new());
+    let host_port = format!("127.0.0.1:{}", addr.port());
+    let endpoint = format!("https://{host_port}");
+
+    let cfg_no_tls = SurrealConfig::new("sr-tls", &endpoint, "ns", "db")
+        .with_allowed_tables(["person"])
+        .with_egress_allow(vec!["127.0.0.1/32".to_owned()]);
+    let transport_no_tls =
+        GapNetSurrealTransport::from_config(&cfg_no_tls, &vault, Arc::clone(&redactor))
+            .expect("transport without tls builds");
+    let conn_no_tls = SurrealConnector::with_redactor(
+        cfg_no_tls.clone(),
+        transport_no_tls,
+        Arc::clone(&redactor),
+    )
+    .expect("connector")
+    .with_schema(test_schema());
+    let no_tls_err = match conn_no_tls
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                arguments: make_args(json!({ "id": "person:1" })),
+                ..QueryRequest::default()
+            },
+            scope_for("t-tls"),
+        )
+        .await
+    {
+        Ok(_) => panic!("https without TLS config must fail closed"),
+        Err(e) => e,
+    };
+    assert_eq!(no_tls_err.code, NgcErrorCode::FailedPrecondition);
+
+    let tls = TlsClientConfig::from_pem(ca_pem.as_bytes(), None, None).unwrap();
+    let cfg_tls = cfg_no_tls.with_tls(tls);
+    let transport_tls =
+        GapNetSurrealTransport::from_config(&cfg_tls, &vault, Arc::clone(&redactor))
+            .expect("transport with tls builds");
+    let conn_tls = SurrealConnector::with_redactor(cfg_tls, transport_tls, redactor)
+        .expect("connector")
+        .with_schema(test_schema());
+    let mut stream = conn_tls
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                arguments: make_args(json!({ "id": "person:1" })),
+                ..QueryRequest::default()
+            },
+            scope_for("t-tls"),
+        )
+        .await
+        .expect("https surreal query succeeds with CA");
+    let mut rows = Vec::new();
+    while let Some(item) = stream.next().await {
+        if let Some(query_response::Chunk::Rows(rc)) = item.expect("chunk").chunk {
+            rows.extend(rc.rows);
+        }
+    }
+    assert_eq!(rows.len(), 1);
+
+    let _ = stop_tx.send(());
+    srv.abort();
 }

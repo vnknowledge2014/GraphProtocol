@@ -1,9 +1,9 @@
 //! `Connector` trait implementation for `gap-ngc-olap` (`DATA-001`..`DATA-006`, `ADR-039`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::stream;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
@@ -37,11 +37,85 @@ use crate::schema::{
 use crate::transport::OlapTransport;
 
 const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
+const MAX_REPLAY_CACHE_ENTRIES: usize = 4_096;
+const REPLAY_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone)]
 struct CachedMutateEntry {
     args_hash: [u8; 32],
     response: MutateResponse,
+    recorded_at: SystemTime,
+}
+
+#[derive(Debug, Default)]
+struct BoundedReplayCache {
+    entries: BTreeMap<String, CachedMutateEntry>,
+    order: VecDeque<String>,
+}
+
+impl BoundedReplayCache {
+    fn evict_expired(&mut self, now: SystemTime) {
+        while let Some(front) = self.order.front() {
+            let expired = self.entries.get(front).is_some_and(|entry| {
+                now.duration_since(entry.recorded_at).unwrap_or_default() >= REPLAY_CACHE_TTL
+            });
+            if expired {
+                if let Some(k) = self.order.pop_front() {
+                    self.entries.remove(&k);
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn get_for_replay(
+        &mut self,
+        key: &str,
+        args_hash: [u8; 32],
+        now: SystemTime,
+    ) -> NgcResult<Option<MutateResponse>> {
+        self.evict_expired(now);
+        let Some(cached) = self.entries.get(key) else {
+            return Ok(None);
+        };
+        if cached.args_hash != args_hash {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::Conflict,
+                "idempotency_key reused with different mutation arguments (NGC-030)",
+            ));
+        }
+        let mut replayed = cached.response.clone();
+        replayed.was_replayed = true;
+        Ok(Some(replayed))
+    }
+
+    fn insert(
+        &mut self,
+        key: String,
+        args_hash: [u8; 32],
+        response: MutateResponse,
+        now: SystemTime,
+    ) {
+        self.evict_expired(now);
+        while self.entries.len() >= MAX_REPLAY_CACHE_ENTRIES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        if !self.entries.contains_key(&key) {
+            self.order.push_back(key.clone());
+        }
+        self.entries.insert(
+            key,
+            CachedMutateEntry {
+                args_hash,
+                response,
+                recorded_at: now,
+            },
+        );
+    }
 }
 
 /// Hardened OLAP `NativeGraphConnector` (`DATA-001`..`DATA-006`, `ADR-039`).
@@ -49,7 +123,7 @@ struct CachedMutateEntry {
 pub struct OlapConnector<T: OlapTransport> {
     config: OlapConfig,
     transport: Arc<T>,
-    replay_cache: Mutex<BTreeMap<String, CachedMutateEntry>>,
+    replay_cache: Mutex<BoundedReplayCache>,
 }
 
 impl<T: OlapTransport> OlapConnector<T> {
@@ -69,7 +143,7 @@ impl<T: OlapTransport> OlapConnector<T> {
         Ok(Self {
             config,
             transport: Arc::new(transport),
-            replay_cache: Mutex::new(BTreeMap::new()),
+            replay_cache: Mutex::new(BoundedReplayCache::default()),
         })
     }
 
@@ -399,17 +473,10 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
         let args_canon = serde_json::to_vec(&args_val).unwrap_or_default();
         let args_hash = blake3_hash(&args_canon);
         let replay_scope_key = format!("{}:{}:{}", scope.tenant_id, request.operation, idem_key);
-        if let Ok(cache) = self.replay_cache.lock()
-            && let Some(cached) = cache.get(&replay_scope_key)
+        if let Ok(mut cache) = self.replay_cache.lock()
+            && let Some(replayed) =
+                cache.get_for_replay(&replay_scope_key, args_hash, SystemTime::now())?
         {
-            if cached.args_hash != args_hash {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::Conflict,
-                    "idempotency_key reused with different mutation arguments (NGC-030)",
-                ));
-            }
-            let mut replayed = cached.response.clone();
-            replayed.was_replayed = true;
             return Ok(replayed);
         }
 
@@ -468,10 +535,9 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
         if let Ok(mut cache) = self.replay_cache.lock() {
             cache.insert(
                 replay_scope_key,
-                CachedMutateEntry {
-                    args_hash,
-                    response: response.clone(),
-                },
+                args_hash,
+                response.clone(),
+                SystemTime::now(),
             );
         }
         Ok(response)
@@ -731,4 +797,39 @@ fn verify_approval_proof(
         NgcErrorCode::PermissionDenied,
         "invalid ApprovalProof signature or argument binding (DATA-006, NGC-032)",
     ))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use std::time::SystemTime;
+
+    use gap_proto::ngc::v1::{MutateResponse, MutationOutcome};
+
+    use super::{BoundedReplayCache, MAX_REPLAY_CACHE_ENTRIES};
+
+    // spec: DATA-006, INV-12
+    #[test]
+    fn olap_replay_cache_is_bounded_and_evicts_expired_entries() {
+        let mut cache = BoundedReplayCache::default();
+        let now = SystemTime::now();
+        let template = MutateResponse {
+            result: None,
+            outcome: MutationOutcome::OutcomeApplied as i32,
+            was_replayed: false,
+            compensation_token: "olap:k".to_owned(),
+            error: None,
+            dry_run_report: None,
+        };
+        for i in 0..(MAX_REPLAY_CACHE_ENTRIES + 64) {
+            cache.insert(format!("t1:op:k-{i}"), [1_u8; 32], template.clone(), now);
+        }
+        assert!(cache.entries.len() <= MAX_REPLAY_CACHE_ENTRIES);
+        assert!(!cache.entries.contains_key("t1:op:k-0"));
+        assert!(
+            cache
+                .entries
+                .contains_key(&format!("t1:op:k-{}", MAX_REPLAY_CACHE_ENTRIES + 63))
+        );
+    }
 }

@@ -2549,17 +2549,58 @@ fn parse_datasources(blocks: &[PslKeyValueBlock]) -> Result<Vec<PrismaDatasource
 
 fn redact_dsn_credentials(raw: &str) -> String {
     let trimmed = raw.trim();
-    if let Some(scheme_pos) = trimmed.find("://") {
-        let after_scheme = &trimmed[scheme_pos + 3..];
-        if let Some(at_pos) = after_scheme.find('@') {
-            return format!(
-                "{}://***@{}",
-                &trimmed[..scheme_pos],
-                &after_scheme[at_pos + 1..]
-            );
+    let Some(scheme_pos) = trimmed.find("://") else {
+        return trimmed.to_owned();
+    };
+    let scheme = &trimmed[..scheme_pos];
+    let after_scheme = &trimmed[scheme_pos + 3..];
+    let authority_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..authority_end];
+    let rest = &after_scheme[authority_end..];
+
+    let scrubbed_authority = if let Some(at_pos) = authority.rfind('@') {
+        format!("***@{}", &authority[at_pos + 1..])
+    } else {
+        authority.to_owned()
+    };
+
+    let (path_and_query, fragment) = match rest.find('#') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let scrubbed_path_query = match path_and_query.find('?') {
+        Some(q_idx) => {
+            let path = &path_and_query[..q_idx];
+            let query = &path_and_query[q_idx + 1..];
+            let redacted_pairs: Vec<String> = query
+                .split('&')
+                .map(|pair| {
+                    if let Some((k, _)) = pair.split_once('=')
+                        && matches!(
+                            k.to_ascii_lowercase().as_str(),
+                            "password"
+                                | "pass"
+                                | "pwd"
+                                | "secret"
+                                | "token"
+                                | "api_key"
+                                | "apikey"
+                                | "key"
+                        )
+                    {
+                        return format!("{k}=***");
+                    }
+                    pair.to_owned()
+                })
+                .collect();
+            format!("{path}?{}", redacted_pairs.join("&"))
         }
-    }
-    trimmed.to_owned()
+        None => path_and_query.to_owned(),
+    };
+
+    format!("{scheme}://{scrubbed_authority}{scrubbed_path_query}{fragment}")
 }
 
 fn extract_map_attr(attrs: &[PslAttr], line: usize) -> Result<Option<String>, ExtractError> {

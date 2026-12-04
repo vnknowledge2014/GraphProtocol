@@ -136,7 +136,7 @@ impl GraphqlConnector<ReqwestGraphqlTransport> {
         vault: Arc<dyn Vault>,
         redactor: Arc<Redactor>,
     ) -> NgcResult<Self> {
-        let transport = build_default_transport(&config)?;
+        let transport = build_default_transport(&config, Arc::clone(&redactor))?;
         Self::with_transport_and_security(config, transport, vault, redactor).await
     }
 }

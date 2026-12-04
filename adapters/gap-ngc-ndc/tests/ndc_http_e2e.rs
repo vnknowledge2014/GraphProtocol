@@ -696,3 +696,346 @@ proptest! {
         prop_assert!(scrubbed.chars().count() <= 300);
     }
 }
+
+// spec: NDC-001, NDC-002, SEC-041, INV-09, INV-15
+#[test]
+fn offline_fuzz_ndc_json_corpus_replay_scrubs_secrets_and_rejects_adversarial() {
+    let corpus_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/fuzz_ndc_json");
+    let entries: Vec<_> = std::fs::read_dir(&corpus_dir)
+        .expect("fuzz_ndc_json corpus exists")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("read corpus entries");
+    assert!(entries.len() >= 3);
+
+    let redactor = Redactor::new();
+    let cfg = NdcConfig::new("ndc-replay", "https://ndc.internal");
+    let caps_json =
+        std::fs::read_to_string(corpus_dir.join("valid_caps.json")).expect("valid_caps seed");
+    let caps: gap_ngc_ndc::NdcCapabilitiesResponse =
+        serde_json::from_str(&caps_json).expect("valid_caps parses");
+    assert!(gap_ngc_ndc::validate_ndc_capabilities(&caps).is_ok());
+
+    for entry in entries {
+        let raw = std::fs::read_to_string(entry.path()).expect("utf8 seed");
+        let scrubbed = sanitize_message(&raw, &redactor, Some("https://ndc.internal"));
+        assert!(!scrubbed.contains("ghp_0123456789abcdefghijklmnopqrstuvwxyz"));
+        if let Ok(c) = serde_json::from_str::<gap_ngc_ndc::NdcCapabilitiesResponse>(&raw) {
+            let _ = gap_ngc_ndc::validate_ndc_capabilities(&c);
+        }
+        if let Ok(s) = serde_json::from_str::<gap_ngc_ndc::NdcSchemaResponse>(&raw)
+            && let Ok(schema) = gap_ngc_ndc::build_ndc_schema(&cfg, caps.clone(), s)
+        {
+            let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+            scope.tenant_id = "tenant-replay".to_owned();
+            let req = QueryRequest {
+                operation: "ndc-replay.orders".to_owned(),
+                ..QueryRequest::default()
+            };
+            let _ = gap_ngc_ndc::compile_single_query(
+                &schema,
+                &cfg,
+                &req,
+                &serde_json::Map::new(),
+                &scope,
+            );
+        }
+    }
+
+    let adv = std::fs::read_to_string(corpus_dir.join("adversarial_schema.json")).expect("adv");
+    let parsed_adv: gap_ngc_ndc::NdcSchemaResponse =
+        serde_json::from_str(&adv).expect("adv JSON shape parses");
+    assert!(
+        gap_ngc_ndc::build_ndc_schema(&cfg, caps.clone(), parsed_adv).is_err(),
+        "adversarial schema with SQL injection identifier must be rejected"
+    );
+    let valid_s =
+        std::fs::read_to_string(corpus_dir.join("valid_schema.json")).expect("valid schema");
+    let parsed_valid: gap_ngc_ndc::NdcSchemaResponse =
+        serde_json::from_str(&valid_s).expect("valid_schema.json parses cleanly");
+    assert!(gap_ngc_ndc::build_ndc_schema(&cfg, caps, parsed_valid).is_ok());
+}
+
+// spec: NDC-002, NDC-003, NDC-005, INV-09
+#[tokio::test]
+async fn ndc_blocks_omitted_array_procedure_tenant_alias_shadowing_and_row_tenant_bypass()
+-> TestResult<()> {
+    let srv = LoopbackNdcServer::start().await?;
+    let mut env_vars = BTreeMap::new();
+    env_vars.insert(
+        "GAP_SECRET_NDC_KEY".to_owned(),
+        "ndc_vault_secret_abc123".to_owned(),
+    );
+    let vault = EnvVault::from_map("GAP_SECRET_", env_vars);
+    let redactor = Arc::new(Redactor::new());
+
+    let cfg = NdcConfig::new("ndc_e2e", srv.base_url())
+        .with_allow_insecure_http(true)
+        .with_pinned_addr(srv.addr)
+        .with_auth(NdcAuthConfig::HeaderSecretRef {
+            header_name: "x-hasura-ndc-key".to_owned(),
+            secret_ref: "env://NDC_KEY".to_owned(),
+        });
+
+    let caps: gap_ngc_ndc::NdcCapabilitiesResponse = serde_json::from_value(json!({
+        "version": "0.2.0",
+        "capabilities": {
+            "query": { "variables": {} },
+            "mutation": {}
+        }
+    }))?;
+    let raw_schema: gap_ngc_ndc::NdcSchemaResponse = serde_json::from_value(json!({
+        "scalar_types": {
+            "String": {
+                "representation": { "type": "string" },
+                "comparison_operators": { "_eq": { "type": "equal" } }
+            },
+            "Int": {
+                "representation": { "type": "int64" },
+                "comparison_operators": { "_eq": { "type": "equal" } }
+            }
+        },
+        "object_types": {
+            "Item": {
+                "fields": {
+                    "id": { "type": { "type": "named", "name": "Int" } },
+                    "tenant_id": { "type": { "type": "named", "name": "String" } },
+                    "sku": { "type": { "type": "named", "name": "String" } }
+                }
+            },
+            "ItemInput": {
+                "fields": {
+                    "tenant_id": { "type": { "type": "named", "name": "String" } },
+                    "sku": { "type": { "type": "named", "name": "String" } }
+                }
+            }
+        },
+        "collections": [{
+            "name": "items",
+            "type": "Item",
+            "uniqueness_constraints": { "items_pkey": { "unique_columns": ["id"] } }
+        }],
+        "functions": [],
+        "procedures": [
+            {
+                "name": "upsert_nullable_item",
+                "arguments": {
+                    "input": { "type": { "type": "nullable", "underlying_type": { "type": "named", "name": "ItemInput" } } }
+                },
+                "result_type": { "type": "named", "name": "Item" }
+            },
+            {
+                "name": "bulk_upsert_items",
+                "arguments": {
+                    "entries": { "type": { "type": "array", "element_type": { "type": "named", "name": "ItemInput" } } }
+                },
+                "result_type": { "type": "named", "name": "Item" }
+            }
+        ]
+    }))?;
+    let schema =
+        gap_ngc_ndc::build_ndc_schema(&cfg, caps, raw_schema).map_err(|e| format!("{e:?}"))?;
+
+    // 1. Procedure omitting nullable tenant-carrying object arg must fail closed.
+    let proc_nullable = schema
+        .procedures
+        .get("upsert_nullable_item")
+        .expect("nullable proc");
+    let empty_args = serde_json::Map::new();
+    let err_omitted =
+        gap_ngc_ndc::compile_procedure_mutation(&cfg, proc_nullable, &empty_args, None, "tenant-a")
+            .expect_err("omitted nullable tenant-carrying object arg must fail closed");
+    assert_eq!(err_omitted.code, NgcErrorCode::PermissionDenied);
+
+    // 2. Procedure with array-of-objects arg injects tenant into every element & rejects empty/conflicting.
+    let proc_bulk = schema
+        .procedures
+        .get("bulk_upsert_items")
+        .expect("bulk proc");
+    let mut bulk_args = serde_json::Map::new();
+    bulk_args.insert(
+        "entries".to_owned(),
+        json!([{ "sku": "A" }, { "sku": "B", "tenant_id": "tenant-a" }]),
+    );
+    let compiled_bulk =
+        gap_ngc_ndc::compile_procedure_mutation(&cfg, proc_bulk, &bulk_args, None, "tenant-a")
+            .map_err(|e| format!("{e:?}"))?;
+    let gap_ngc_ndc::NdcMutationOperation::Procedure { arguments, .. } =
+        &compiled_bulk.operations[0];
+    let injected_items = arguments
+        .get("entries")
+        .and_then(Value::as_array)
+        .expect("entries array");
+    assert_eq!(injected_items.len(), 2);
+    assert_eq!(injected_items[0].get("tenant_id"), Some(&json!("tenant-a")));
+    assert_eq!(injected_items[1].get("tenant_id"), Some(&json!("tenant-a")));
+
+    let mut bad_bulk = serde_json::Map::new();
+    bad_bulk.insert(
+        "entries".to_owned(),
+        json!([{ "sku": "A" }, { "sku": "B", "tenant_id": "tenant-evil" }]),
+    );
+    let err_bulk_conflict =
+        gap_ngc_ndc::compile_procedure_mutation(&cfg, proc_bulk, &bad_bulk, None, "tenant-a")
+            .expect_err("conflicting tenant inside array element must fail");
+    assert_eq!(err_bulk_conflict.code, NgcErrorCode::PermissionDenied);
+
+    let mut empty_bulk = serde_json::Map::new();
+    empty_bulk.insert("entries".to_owned(), json!([]));
+    let err_empty_bulk =
+        gap_ngc_ndc::compile_procedure_mutation(&cfg, proc_bulk, &empty_bulk, None, "tenant-a")
+            .expect_err("empty array without top-level tenant arg must fail closed");
+    assert_eq!(err_empty_bulk.code, NgcErrorCode::PermissionDenied);
+
+    // 3. Projection alias shadowing `tenant_column` or mandatory `key_columns` must fail.
+    let mut scope_e2e = scope_with_caller_bearer("tenant-e2e");
+    let shadow_req = QueryRequest {
+        operation: "items".to_owned(),
+        selection: Some(Selection {
+            fields: vec![SelectionField {
+                name: "sku".to_owned(),
+                alias: "tenant_id".to_owned(),
+                ..SelectionField::default()
+            }],
+        }),
+        ..QueryRequest::default()
+    };
+    let err_shadow = gap_ngc_ndc::compile_single_query(
+        &schema,
+        &cfg,
+        &shadow_req,
+        &serde_json::Map::new(),
+        &scope_e2e,
+    )
+    .expect_err("aliasing another column onto tenant_id must fail");
+    assert_eq!(err_shadow.code, NgcErrorCode::InvalidArgument);
+
+    let key_shadow_req = QueryRequest {
+        operation: "items".to_owned(),
+        selection: Some(Selection {
+            fields: vec![SelectionField {
+                name: "sku".to_owned(),
+                alias: "id".to_owned(),
+                ..SelectionField::default()
+            }],
+        }),
+        ..QueryRequest::default()
+    };
+    let err_key_shadow = gap_ngc_ndc::compile_single_query(
+        &schema,
+        &cfg,
+        &key_shadow_req,
+        &serde_json::Map::new(),
+        &scope_e2e,
+    )
+    .expect_err("aliasing another column onto mandatory key column must fail");
+    assert_eq!(err_key_shadow.code, NgcErrorCode::InvalidArgument);
+
+    // 4. End-to-end query & foreach must fail closed if upstream returns mismatched tenant_id.
+    let connector = NdcConnector::from_config(cfg.clone(), &vault, Arc::clone(&redactor))
+        .map_err(|e| format!("{e:?}"))?;
+    scope_e2e.tenant_id = "different-tenant".to_owned();
+    let first_err = match connector
+        .query(
+            QueryRequest {
+                operation: "items".to_owned(),
+                ..QueryRequest::default()
+            },
+            scope_e2e.clone(),
+        )
+        .await
+    {
+        Err(err) => err,
+        Ok(_) => panic!("mismatched upstream row tenant must fail closed"),
+    };
+    assert_eq!(first_err.code, NgcErrorCode::PermissionDenied);
+
+    let var = json_map_to_prost_struct(&serde_json::Map::from_iter([("id".to_owned(), json!(1))]));
+    let fe_stream = connector
+        .query(
+            QueryRequest {
+                operation: "items".to_owned(),
+                foreach: vec![VariableSet {
+                    index: 0,
+                    values: Some(var),
+                }],
+                ..QueryRequest::default()
+            },
+            scope_e2e,
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let collected = ForeachCollector::new(1)
+        .collect_stream(fe_stream)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let slot_err = collected.slots[0]
+        .as_ref()
+        .expect_err("foreach slot must fail closed on mismatched upstream row tenant");
+    assert_eq!(slot_err.code, NgcErrorCode::PermissionDenied);
+
+    // 5. Upstream query returning rows with missing `tenant_id` field must fail closed.
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let missing_addr = listener.local_addr()?;
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                let req_txt = String::from_utf8_lossy(&buf);
+                let body = if req_txt.starts_with("GET /ndc/capabilities") {
+                    json!({ "version": "0.2.0", "capabilities": { "query": { "variables": {} }, "mutation": {} } }).to_string()
+                } else if req_txt.starts_with("GET /ndc/schema") {
+                    json!({
+                        "scalar_types": {
+                            "String": { "representation": { "type": "string" }, "comparison_operators": { "_eq": { "type": "equal" } } },
+                            "Int": { "representation": { "type": "int64" }, "comparison_operators": { "_eq": { "type": "equal" } } }
+                        },
+                        "object_types": {
+                            "Item": { "fields": { "id": { "type": { "type": "named", "name": "Int" } }, "tenant_id": { "type": { "type": "named", "name": "String" } }, "sku": { "type": { "type": "named", "name": "String" } } } }
+                        },
+                        "collections": [{ "name": "items", "type": "Item", "uniqueness_constraints": { "items_pkey": { "unique_columns": ["id"] } } }],
+                        "functions": [],
+                        "procedures": []
+                    }).to_string()
+                } else {
+                    json!([{ "rows": [{ "id": 1, "sku": "MISSING-TENANT" }] }]).to_string()
+                };
+                let wire = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(wire.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+
+    let missing_cfg = NdcConfig::new(
+        "ndc_missing",
+        format!("http://127.0.0.1:{}/ndc", missing_addr.port()),
+    )
+    .with_allow_insecure_http(true)
+    .with_pinned_addr(missing_addr);
+    let missing_conn =
+        NdcConnector::from_config(missing_cfg, &vault, redactor).map_err(|e| format!("{e:?}"))?;
+    let err_missing = match missing_conn
+        .query(
+            QueryRequest {
+                operation: "items".to_owned(),
+                ..QueryRequest::default()
+            },
+            scope_with_caller_bearer("tenant-e2e"),
+        )
+        .await
+    {
+        Err(err) => err,
+        Ok(_) => panic!("row omitting tenant_id must fail closed"),
+    };
+    assert_eq!(err_missing.code, NgcErrorCode::PermissionDenied);
+
+    Ok(())
+}

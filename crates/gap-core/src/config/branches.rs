@@ -426,6 +426,57 @@ fn is_postgres_url(text: &str) -> bool {
     })
 }
 
+pub(super) fn check_http_header_name(field_path: &str, name: &str) -> Result<(), ConfigError> {
+    let trimmed = name.trim();
+    let is_token = !trimmed.is_empty()
+        && trimmed.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        });
+    if !is_token || trimmed != name {
+        return Err(invalid(
+            field_path,
+            "header name must be a non-empty RFC 9110 HTTP token without surrounding whitespace",
+        ));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "host"
+            | "content-length"
+            | "transfer-encoding"
+            | "connection"
+            | "keep-alive"
+            | "proxy-connection"
+            | "te"
+            | "trailer"
+            | "upgrade"
+            | "proxy-authorization"
+    ) {
+        return Err(invalid(
+            field_path,
+            format!("forbidden HTTP framing or hop-by-hop header name `{trimmed}`"),
+        ));
+    }
+    Ok(())
+}
+
 fn check_auth(path: &str, auth: &BranchAuthSpec) -> Result<(), ConfigError> {
     match (auth.kind, auth.secret.is_some()) {
         (BranchAuthKind::None, true) => Err(invalid(
@@ -441,6 +492,9 @@ fn check_auth(path: &str, auth: &BranchAuthSpec) -> Result<(), ConfigError> {
                 format!("{path}.auth.name"),
                 "auth.kind = \"api_key\" needs the header or query parameter name",
             )),
+            (BranchAuthKind::ApiKey, Some(name)) => {
+                check_http_header_name(&format!("{path}.auth.name"), name)
+            }
             (BranchAuthKind::None | BranchAuthKind::Bearer, Some(_)) => Err(invalid(
                 format!("{path}.auth.name"),
                 "auth.name only applies to auth.kind = \"api_key\"",
@@ -462,10 +516,10 @@ fn check_openapi(path: &str, spec: &OpenApiBranchSpec) -> Result<(), ConfigError
             "must be a non-empty relative path without `..` (relative to the directory of gap.toml)",
         ));
     }
-    if !is_http_url(&spec.base_url) {
+    if !is_http_url(&spec.base_url) || has_embedded_userinfo(&spec.base_url) {
         return Err(invalid(
             format!("{path}.base_url"),
-            "must be an http:// or https:// URL",
+            "must be an http:// or https:// URL without embedded credentials (INV-15)",
         ));
     }
     for (field, value) in [
@@ -482,10 +536,14 @@ fn check_openapi(path: &str, spec: &OpenApiBranchSpec) -> Result<(), ConfigError
 fn check_mcp(path: &str, spec: &McpBranchSpec) -> Result<(), ConfigError> {
     match spec.transport {
         McpTransportKind::Http => {
-            if !spec.url.as_deref().is_some_and(is_http_url) {
+            if !spec
+                .url
+                .as_deref()
+                .is_some_and(|u| is_http_url(u) && !has_embedded_userinfo(u))
+            {
                 return Err(invalid(
                     format!("{path}.url"),
-                    "transport = \"http\" needs an http:// or https:// url",
+                    "transport = \"http\" needs an http:// or https:// url without embedded credentials (INV-15)",
                 ));
             }
             for (field, present) in [
@@ -1202,5 +1260,39 @@ max_depth = 8
             )),
             "branches[0].surreal.max_depth"
         );
+
+        // INV-15 / DATA-012: reject embedded URL userinfo on openapi/mcp and forbidden framing headers on api_key/header auth.
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"oa\"\nprotocol = \"openapi\"\n[branches.openapi]\nspec = \"s.json\"\nbase_url = \"https://u:p@api.internal\"\n"
+            )),
+            "branches[0].openapi.base_url"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"mc\"\nprotocol = \"mcp\"\n[branches.mcp]\ntransport = \"http\"\nurl = \"https://u:p@mcp.internal\"\n"
+            )),
+            "branches[0].mcp.url"
+        );
+        for bad_hdr in ["Host", "Content-Length", "Transfer-Encoding", "bad header"] {
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"oa\"\nprotocol = \"openapi\"\n[branches.openapi]\nspec = \"s.json\"\nbase_url = \"https://api.internal\"\n[branches.openapi.auth]\nkind = \"api_key\"\nname = \"{bad_hdr}\"\nsecret = \"env://K\"\n"
+                ))),
+                "branches[0].openapi.auth.name"
+            );
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"gq\"\nprotocol = \"graphql\"\n[branches.graphql]\nendpoint = \"https://gql.internal/graphql\"\n[branches.graphql.auth]\nkind = \"api_key\"\nname = \"{bad_hdr}\"\nsecret = \"env://K\"\n"
+                ))),
+                "branches[0].graphql.auth.name"
+            );
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"ch\"\nprotocol = \"olap\"\n[branches.olap]\nendpoint = \"https://ch.internal:8443\"\n[branches.olap.auth]\nkind = \"header\"\nname = \"{bad_hdr}\"\nsecret = \"env://K\"\n[[branches.olap.tables]]\nname = \"events\"\n[[branches.olap.tables.columns]]\nname = \"tenant_id\"\nscalar_type = \"string\"\n"
+                ))),
+                "branches[0].olap.auth.name"
+            );
+        }
     }
 }

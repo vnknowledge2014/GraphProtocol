@@ -214,6 +214,7 @@ pub async fn start_branch_subscription(
                         payload_val,
                         &snapshot.schema,
                         spec.return_type.as_deref(),
+                        spec.selection.as_ref(),
                         spec.has_pii_scope,
                         &redactor,
                         0,
@@ -235,17 +236,26 @@ pub async fn start_branch_subscription(
                         }),
                     );
                     if !event.id.is_empty() {
-                        gap_ext.insert("eventId".to_owned(), Value::String(event.id));
+                        gap_ext.insert(
+                            "eventId".to_owned(),
+                            Value::String(redactor.redact_error_message(&event.id)),
+                        );
                     }
                     if !event.resume_token.is_empty() {
-                        gap_ext.insert("resumeToken".to_owned(), Value::String(event.resume_token));
+                        gap_ext.insert(
+                            "resumeToken".to_owned(),
+                            Value::String(redactor.redact_error_message(&event.resume_token)),
+                        );
                     }
 
                     let mut extensions = Map::new();
                     extensions.insert("gap".to_owned(), Value::Object(gap_ext));
 
+                    let mut data_val = Value::Object(data);
+                    redactor.redact_json_registered_secrets(&mut data_val);
+
                     let envelope = json!({
-                        "data": Value::Object(data),
+                        "data": data_val,
                         "extensions": Value::Object(extensions),
                     });
 
@@ -315,6 +325,7 @@ fn scrub_event_json(
     value: Value,
     schema: &Schema,
     type_name: Option<&str>,
+    selection: Option<&Selection>,
     has_pii_scope: bool,
     redactor: &Redactor,
     depth: usize,
@@ -329,12 +340,73 @@ fn scrub_event_json(
             items
                 .into_iter()
                 .map(|item| {
-                    scrub_event_json(item, schema, type_name, has_pii_scope, redactor, depth + 1)
+                    scrub_event_json(
+                        item,
+                        schema,
+                        type_name,
+                        selection,
+                        has_pii_scope,
+                        redactor,
+                        depth + 1,
+                    )
                 })
                 .collect(),
         ),
         Value::Object(mut map) => {
             let effective_type = resolve_runtime_object_type(schema, type_name, &map);
+            if let Some(sel) = selection.filter(|s| !s.fields.is_empty()) {
+                let mut out = Map::with_capacity(sel.fields.len() + 1);
+                if let Some(tn) = map.remove("__typename") {
+                    let scrubbed_tn = match tn {
+                        Value::String(s) => Value::String(redactor.redact_text(&s)),
+                        other => other,
+                    };
+                    out.insert("__typename".to_owned(), scrubbed_tn);
+                }
+                for sf in &sel.fields {
+                    if sf.name == "__typename" {
+                        continue;
+                    }
+                    let response_key = if sf.alias.is_empty() {
+                        sf.name.as_str()
+                    } else {
+                        sf.alias.as_str()
+                    };
+                    let child_val_opt = map.get(response_key).cloned().or_else(|| {
+                        if !sf.alias.is_empty() {
+                            map.get(sf.name.as_str()).cloned()
+                        } else {
+                            None
+                        }
+                    });
+                    let Some(child_val) = child_val_opt else {
+                        continue;
+                    };
+                    // Check `@pii` and nested return types against the canonical schema field name
+                    // (`sf.name`), NEVER the caller's response alias (`GQLX-009`, `SEC-111`, `INV-04`).
+                    if !has_pii_scope
+                        && schema_field_has_pii(schema, effective_type.as_deref(), &sf.name)
+                    {
+                        out.insert(response_key.to_owned(), Value::String("***".to_owned()));
+                        continue;
+                    }
+                    let child_ty = effective_type
+                        .as_deref()
+                        .and_then(|ty| lookup_child_named_type(schema, ty, &sf.name));
+                    let scrubbed_child = scrub_event_json(
+                        child_val,
+                        schema,
+                        child_ty.as_deref(),
+                        sf.children.as_ref(),
+                        has_pii_scope,
+                        redactor,
+                        depth + 1,
+                    );
+                    out.insert(response_key.to_owned(), scrubbed_child);
+                }
+                return Value::Object(out);
+            }
+
             let keys: Vec<String> = map.keys().cloned().collect();
             for k in keys {
                 if k == "__typename" {
@@ -352,6 +424,7 @@ fn scrub_event_json(
                         child_val,
                         schema,
                         child_ty.as_deref(),
+                        None,
                         has_pii_scope,
                         redactor,
                         depth + 1,
@@ -449,4 +522,130 @@ pub fn branch_subscription_error_envelope(err: GraphqlError, request_id: &str) -
 #[must_use]
 pub fn subscription_validation_error(msg: impl Into<String>) -> GapError {
     GapError::new(ErrorCode::ValidationError, msg)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use gap_proto::ngc::v1::{Selection, SelectionField};
+    use gap_sec::vault::{Redactor, SecretString};
+    use serde_json::json;
+
+    use super::scrub_event_json;
+
+    // spec: GQLX-009, GQLX-010, INV-04, SEC-111
+    #[test]
+    fn scrub_event_json_masks_aliased_pii_fields_and_strips_undeclared_keys() {
+        let sdl = r#"
+            directive @pii on FIELD_DEFINITION
+            type Profile {
+                ssn: String @pii
+                city: String
+            }
+            type UserEvent {
+                email: String @pii
+                profile: Profile
+                note: String
+            }
+            type Query { ping: Boolean }
+        "#;
+        let schema = apollo_compiler::Schema::parse(sdl, "test.graphql")
+            .unwrap()
+            .validate()
+            .unwrap();
+        let redactor = Redactor::new();
+        redactor.register_secret(&SecretString::new("CANARY_SUB_SECRET".to_owned()));
+
+        let selection = Selection {
+            fields: vec![
+                SelectionField {
+                    name: "email".to_owned(),
+                    alias: "x".to_owned(),
+                    args: None,
+                    children: None,
+                },
+                SelectionField {
+                    name: "profile".to_owned(),
+                    alias: "p".to_owned(),
+                    args: None,
+                    children: Some(Selection {
+                        fields: vec![
+                            SelectionField {
+                                name: "ssn".to_owned(),
+                                alias: "s".to_owned(),
+                                args: None,
+                                children: None,
+                            },
+                            SelectionField {
+                                name: "city".to_owned(),
+                                alias: String::new(),
+                                args: None,
+                                children: None,
+                            },
+                        ],
+                    }),
+                },
+                SelectionField {
+                    name: "note".to_owned(),
+                    alias: String::new(),
+                    args: None,
+                    children: None,
+                },
+            ],
+        };
+
+        let raw_payload = json!({
+            "x": "alice@secret.test",
+            "p": {
+                "s": "123-45-6789",
+                "city": "Hanoi",
+                "undeclaredNested": "leaked-extra"
+            },
+            "note": "hello CANARY_SUB_SECRET",
+            "undeclaredTop": "should-not-escape"
+        });
+
+        let masked = scrub_event_json(
+            raw_payload.clone(),
+            &schema,
+            Some("UserEvent"),
+            Some(&selection),
+            false,
+            &redactor,
+            0,
+        );
+        assert_eq!(
+            masked,
+            json!({
+                "x": "***",
+                "p": {
+                    "s": "***",
+                    "city": "Hanoi"
+                },
+                "note": "hello ***"
+            })
+        );
+
+        // When caller holds validated pii:read scope, values pass through (still secret-scrubbed and selection-projected).
+        let unmasked = scrub_event_json(
+            raw_payload,
+            &schema,
+            Some("UserEvent"),
+            Some(&selection),
+            true,
+            &redactor,
+            0,
+        );
+        assert_eq!(
+            unmasked,
+            json!({
+                "x": "alice@secret.test",
+                "p": {
+                    "s": "123-45-6789",
+                    "city": "Hanoi"
+                },
+                "note": "hello ***"
+            })
+        );
+    }
 }

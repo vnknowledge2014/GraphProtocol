@@ -139,6 +139,7 @@ impl GapNetOlapTransport<OlapDnsResolver> {
         };
         let policy: EgressPolicy = config.egress_policy.clone();
         let http_client = HttpClient::with_resolver(policy, resolver)
+            .with_optional_tls(config.tls.clone())
             .with_timeout(config.timeout)
             .with_max_response_bytes(config.max_response_bytes)
             .with_max_redirects(0);

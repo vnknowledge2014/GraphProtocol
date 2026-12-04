@@ -194,10 +194,20 @@ impl ApprovalReplayCache {
     }
 }
 
+fn generate_ephemeral_cursor_key() -> [u8; 32] {
+    let a = *uuid::Uuid::new_v4().as_bytes();
+    let b = *uuid::Uuid::new_v4().as_bytes();
+    let mut key = [0_u8; 32];
+    key[..16].copy_from_slice(&a);
+    key[16..].copy_from_slice(&b);
+    key
+}
+
 struct SurrealShared<T> {
     config: SurrealConfig,
     transport: T,
     redactor: Arc<Redactor>,
+    cursor_key: [u8; 32],
     schema: Mutex<SurrealSchema>,
     description: Mutex<ConnectorDescription>,
     in_flight_gate: Arc<Semaphore>,
@@ -309,11 +319,15 @@ impl<T: SurrealTransport + 'static> SurrealConnector<T> {
         let schema = SurrealSchema::from_config(&config);
         let description = build_description(&config, &schema);
         let permits = usize::try_from(config.max_in_flight.max(1)).unwrap_or(usize::MAX);
+        let cursor_key = config
+            .cursor_key
+            .unwrap_or_else(generate_ephemeral_cursor_key);
         Ok(Self {
             shared: Arc::new(SurrealShared {
                 config,
                 transport,
                 redactor,
+                cursor_key,
                 schema: Mutex::new(schema),
                 description: Mutex::new(description),
                 in_flight_gate: Arc::new(Semaphore::new(permits)),
@@ -721,12 +735,24 @@ impl<T: SurrealTransport + 'static> SurrealConnector<T> {
             if let Some(cursor_val) = args.get("cursor").and_then(Value::as_str)
                 && !cursor_val.is_empty()
             {
-                offset = decode_cursor(&request.operation, &q_hash, &tenant_id, cursor_val)?;
+                offset = decode_cursor(
+                    &request.operation,
+                    &q_hash,
+                    &tenant_id,
+                    cursor_val,
+                    &self.shared.cursor_key,
+                )?;
             }
 
             if let Some(ref page) = request.page {
                 if !page.cursor.is_empty() {
-                    offset = decode_cursor(&request.operation, &q_hash, &tenant_id, &page.cursor)?;
+                    offset = decode_cursor(
+                        &request.operation,
+                        &q_hash,
+                        &tenant_id,
+                        &page.cursor,
+                        &self.shared.cursor_key,
+                    )?;
                 } else if page.offset > 0 {
                     offset = usize::try_from(page.offset).unwrap_or(usize::MAX);
                 }
@@ -909,6 +935,7 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
                 &q_hash,
                 &tenant_id,
                 start_offset.saturating_add(emitted),
+                &shared.cursor_key,
             )?
         } else {
             String::new()
@@ -1015,23 +1042,33 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
             .as_ref()
             .map(|c| c.idempotency_key.trim().to_owned())
             .unwrap_or_default();
+        if idempotency_key.is_empty() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "SurrealDB mutation requires a non-empty idempotency_key (NGC-030, DATA-011)",
+            ));
+        }
         let args_hash = canonical_args_hash(&request.operation, &Value::Object(args));
 
-        let cache_key = if !idempotency_key.is_empty() {
-            let key = (
-                tenant_id.clone(),
-                request.operation.clone(),
-                idempotency_key.clone(),
-            );
+        let cache_key = (
+            tenant_id.clone(),
+            request.operation.clone(),
+            idempotency_key.clone(),
+        );
+        {
             let mut guard = self.shared.idempotency.lock().map_err(|_| {
                 NgcErrorInfo::new(NgcErrorCode::Internal, "idempotency mutex poisoned")
             })?;
-            if let Some(replayed) = guard.lookup(&key, args_hash, SystemTime::now())? {
+            if let Some(replayed) = guard.lookup(&cache_key, args_hash, SystemTime::now())? {
                 return Ok(replayed);
             }
-            Some(key)
-        } else {
-            None
+        }
+
+        let Some(ref verifying_key) = self.shared.config.approval_verifying_key else {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::FailedPrecondition,
+                "approval_verifying_key must be configured to verify SurrealDB ApprovalProof (NGC-032, DATA-011)",
+            ));
         };
 
         let proof = request.approval.as_ref().ok_or_else(|| {
@@ -1041,7 +1078,7 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
             ))
         })?;
         validate_approval_proof(
-            self.shared.config.approval_verifying_key.as_ref(),
+            verifying_key,
             proof,
             &request.operation,
             args_hash,
@@ -1068,11 +1105,11 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
             dry_run_report: None,
         };
 
-        if let Some(key) = cache_key {
+        {
             let mut guard = self.shared.idempotency.lock().map_err(|_| {
                 NgcErrorInfo::new(NgcErrorCode::Internal, "idempotency mutex poisoned")
             })?;
-            guard.insert(key, args_hash, resp.clone(), SystemTime::now());
+            guard.insert(cache_key, args_hash, resp.clone(), SystemTime::now());
         }
 
         Ok(resp)
@@ -1237,23 +1274,6 @@ fn extract_foreach_key(
         ));
     }
     if merged.len() > 1 {
-        if let Some(id_val) = merged.get("id") {
-            for k in merged.keys() {
-                if !tbl.is_field_allowed(k, tenant_field) {
-                    return Err(NgcErrorInfo::new(
-                        NgcErrorCode::InvalidArgument,
-                        format!("unknown or disallowed foreach argument `{k}`"),
-                    ));
-                }
-            }
-            if id_val.is_null() {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::InvalidArgument,
-                    "foreach `id` key must not be null",
-                ));
-            }
-            return Ok(("id".to_owned(), id_val.clone()));
-        }
         return Err(NgcErrorInfo::new(
             NgcErrorCode::InvalidArgument,
             "foreach VariableSet must specify a single join key",
@@ -1286,14 +1306,18 @@ fn verify_rows_tenant(
     expected_tenant: &str,
 ) -> NgcResult<()> {
     for row in rows {
-        if let Some(t_val) = row.get(tenant_field) {
-            let matches = t_val.as_str().is_some_and(|s| s == expected_tenant);
-            if !matches {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::PermissionDenied,
-                    "cross-tenant SurrealDB record blocked by tenant guard (INV-09)",
-                ));
-            }
+        let Some(t_val) = row.get(tenant_field) else {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "SurrealDB record missing mandatory tenant field (INV-09)",
+            ));
+        };
+        let matches = t_val.as_str().is_some_and(|s| s == expected_tenant);
+        if !matches {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "cross-tenant SurrealDB record blocked by tenant guard (INV-09)",
+            ));
         }
     }
     Ok(())
@@ -1313,7 +1337,7 @@ fn project_row_to_struct(row: Map<String, Value>, selected: &[String]) -> prost_
 }
 
 fn validate_approval_proof(
-    verifying_key: Option<&Ed25519VerifyingKey>,
+    verifying_key: &Ed25519VerifyingKey,
     proof: &ApprovalProof,
     expected_operation: &str,
     expected_args_hash: [u8; 32],
@@ -1330,24 +1354,22 @@ fn validate_approval_proof(
         ));
     }
 
-    if let Some(vk) = verifying_key {
-        let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
-            approval_required_error("malformed ApprovalProof Ed25519 signature (NGC-032)")
-        })?;
-        let msg = approval_proof_signing_bytes(
-            &proof.approval_id,
-            &proof.decided_by,
-            proof.decided_at.as_ref(),
-            expected_operation,
-            expected_args_hash,
-            expected_idempotency_key,
-        );
-        vk.verify(&msg, &raw_sig).map_err(|_| {
-            approval_required_error(
-                "invalid ApprovalProof signature or operation/arguments binding (NGC-032)",
-            )
-        })?;
-    }
+    let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+        approval_required_error("malformed ApprovalProof Ed25519 signature (NGC-032)")
+    })?;
+    let msg = approval_proof_signing_bytes(
+        &proof.approval_id,
+        &proof.decided_by,
+        proof.decided_at.as_ref(),
+        expected_operation,
+        expected_args_hash,
+        expected_idempotency_key,
+    );
+    verifying_key.verify(&msg, &raw_sig).map_err(|_| {
+        approval_required_error(
+            "invalid ApprovalProof signature or operation/arguments binding (NGC-032)",
+        )
+    })?;
 
     let mut guard = replay_cache
         .lock()

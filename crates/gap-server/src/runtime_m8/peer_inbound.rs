@@ -676,6 +676,7 @@ pub(super) struct ServerPeerBackend {
     pub(super) profile: Profile,
     pub(super) branch_inputs: Vec<BranchInput>,
     pub(super) peer_parts: BTreeMap<BranchId, PeerConnectorParts>,
+    pub(super) secret_redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 pub(super) fn find_operation_compensate(
@@ -1289,6 +1290,7 @@ impl NgcPeerBackend for ServerPeerBackend {
         let profile = self.profile;
         let branch_inputs = self.branch_inputs.clone();
         let peer_parts = self.peer_parts.clone();
+        let secret_redactor = Arc::clone(&self.secret_redactor);
         let tenant_id = ctx.tenant_id.clone();
         let request_id = ctx.request_id.clone();
         let deadline_unix_ms = SystemClock.now_timestamp().unix_millis() + 10_000;
@@ -1340,9 +1342,15 @@ impl NgcPeerBackend for ServerPeerBackend {
                     forwarded,
                     profile,
                     peer_parts.get(&bd.id),
+                    Some(&secret_redactor),
                 )
                 .await
-                .map_err(|e| NgcErrorInfo::new(NgcErrorCode::Unavailable, e.to_string()));
+                .map_err(|e| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::Unavailable,
+                        secret_redactor.redact_error_message(&e.to_string()),
+                    )
+                });
             }
 
             let field_path = if req.field_path.trim().is_empty() {
@@ -1362,7 +1370,12 @@ impl NgcPeerBackend for ServerPeerBackend {
             };
             compute_local_branch_sketch(&registry, uid, op_name, field_path, &sketch_ctx)
                 .await
-                .map_err(|e| NgcErrorInfo::new(NgcErrorCode::Unavailable, e.to_string()))
+                .map_err(|e| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::Unavailable,
+                        secret_redactor.redact_error_message(&e.to_string()),
+                    )
+                })
         })
     }
 
@@ -1827,6 +1840,7 @@ pub fn build_peer_inbound_handler(
         decision_logger,
         branch_inputs,
         BTreeMap::new(),
+        Arc::new(gap_sec::vault::Redactor::new()),
     )
 }
 
@@ -1843,6 +1857,7 @@ pub(super) fn build_peer_inbound_handler_with_parts(
     decision_logger: Option<Arc<dyn DecisionLogger>>,
     branch_inputs: Vec<BranchInput>,
     peer_parts: BTreeMap<BranchId, PeerConnectorParts>,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
 ) -> Arc<dyn PeerInboundHandler> {
     let mut peer_cfg = NgcPeerConfig::from_core(&cfg.federation, &cfg.limits);
     peer_cfg.allow_insecure_no_auth = cfg.profile == Profile::Dev
@@ -1858,6 +1873,7 @@ pub(super) fn build_peer_inbound_handler_with_parts(
         profile: cfg.profile,
         branch_inputs,
         peer_parts,
+        secret_redactor,
     });
     let verifier = Arc::new(ServerPeerIdentityVerifier { cfg: cfg.clone() });
     let authorizer = Arc::new(ServerPeerPolicyAuthorizer {

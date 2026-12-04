@@ -198,6 +198,59 @@ impl Redactor {
         redacted[..end].to_owned()
     }
 
+    /// Scrubs ONLY exact registered secret values while preserving benign data strings
+    /// (`SEC-041`, `INV-15`, `KI-M8-08`).
+    #[must_use]
+    pub fn redact_registered_secrets(&self, input: &str) -> String {
+        let Ok(guard) = self.registered_secrets.read() else {
+            return input.to_owned();
+        };
+        if guard.is_empty() || input.is_empty() {
+            return input.to_owned();
+        }
+        let mut needles: Vec<&str> = guard
+            .iter()
+            .map(SecretString::expose_secret)
+            .filter(|n| !n.is_empty())
+            .collect();
+        if needles.is_empty() {
+            return input.to_owned();
+        }
+        needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
+        let mut out = input.to_owned();
+        for needle in needles {
+            if out.contains(needle) {
+                out = out.replace(needle, REDACTED_TOKEN);
+            }
+        }
+        out
+    }
+
+    /// Recursively scrubs exact registered secret values inside JSON string leaves without
+    /// altering non-secret user payloads (`SEC-041`, `INV-15`, `KI-M8-08`).
+    pub fn redact_json_registered_secrets(&self, value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::String(s) => {
+                let scrubbed = self.redact_registered_secrets(s);
+                if scrubbed != *s {
+                    *s = scrubbed;
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    self.redact_json_registered_secrets(item);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for val in map.values_mut() {
+                    self.redact_json_registered_secrets(val);
+                }
+            }
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            }
+        }
+    }
+
     fn redact_map(&self, input: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         input
             .iter()

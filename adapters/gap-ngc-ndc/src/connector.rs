@@ -491,9 +491,17 @@ impl<T: NdcTransport> NdcConnector<T> {
                 }
 
                 let limit_cap = compiled.effective_limit as usize;
+                let expected_tenant = validate_tenant_scope(&scope_owned)?;
                 let mut slot_rows_vec = Vec::with_capacity(row_sets.len());
                 for row_set in row_sets {
                     let mut raw_rows = row_set.rows.unwrap_or_default();
+                    if compiled.enforce_row_tenant {
+                        verify_rows_tenant(
+                            &raw_rows,
+                            &shared.config.tenant_column,
+                            &expected_tenant,
+                        )?;
+                    }
                     let mut truncated = false;
                     if raw_rows.len() > limit_cap {
                         raw_rows.truncate(limit_cap);
@@ -616,6 +624,9 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
             .next()
             .and_then(|rs| rs.rows)
             .unwrap_or_default();
+        if compiled.enforce_row_tenant {
+            verify_rows_tenant(&raw_rows, &self.shared.config.tenant_column, &_tenant_id)?;
+        }
         let limit_cap = compiled.effective_limit as usize;
         let mut row_truncated = false;
         if raw_rows.len() > limit_cap {
@@ -1161,6 +1172,35 @@ fn approval_proof_signing_bytes(
     msg.push(0);
     msg.extend_from_slice(idempotency_key.as_bytes());
     msg
+}
+
+fn verify_rows_tenant(
+    rows: &[serde_json::Map<String, serde_json::Value>],
+    tenant_column: &str,
+    expected_tenant: &str,
+) -> NgcResult<()> {
+    for row in rows {
+        match row.get(tenant_column) {
+            Some(serde_json::Value::String(actual)) if actual == expected_tenant => {}
+            Some(_) => {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    format!(
+                        "upstream NDC row `{tenant_column}` does not match CallScope.tenant_id (NDC-002, INV-09)"
+                    ),
+                ));
+            }
+            None => {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    format!(
+                        "upstream NDC row missing required `{tenant_column}` field for tenant verification (NDC-002, INV-09)"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn verify_ndc_approval_proof(

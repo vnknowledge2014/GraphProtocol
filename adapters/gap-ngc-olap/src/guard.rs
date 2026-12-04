@@ -229,18 +229,98 @@ fn require_tenant_id(scope: &CallScope, table: &OlapTableSpec) -> NgcResult<Opti
     Ok(Some(tenant.to_owned()))
 }
 
+fn is_valid_iso_date(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    if !(b[0..4].iter().all(u8::is_ascii_digit)
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[8..10].iter().all(u8::is_ascii_digit))
+    {
+        return false;
+    }
+    let Ok(month) = raw[5..7].parse::<u8>() else {
+        return false;
+    };
+    let Ok(day) = raw[8..10].parse::<u8>() else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=31).contains(&day)
+}
+
+fn is_valid_iso_datetime(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    if b.len() < 19 || !is_valid_iso_date(&raw[..10]) {
+        return false;
+    }
+    if !matches!(b[10], b'T' | b't' | b' ') || b[13] != b':' || b[16] != b':' {
+        return false;
+    }
+    if !(b[11..13].iter().all(u8::is_ascii_digit)
+        && b[14..16].iter().all(u8::is_ascii_digit)
+        && b[17..19].iter().all(u8::is_ascii_digit))
+    {
+        return false;
+    }
+    let (Ok(hh), Ok(mm), Ok(ss)) = (
+        raw[11..13].parse::<u8>(),
+        raw[14..16].parse::<u8>(),
+        raw[17..19].parse::<u8>(),
+    ) else {
+        return false;
+    };
+    if hh > 23 || mm > 59 || ss > 60 {
+        return false;
+    }
+    raw[19..]
+        .bytes()
+        .all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'Z' | b'z' | b'+' | b'-' | b':'))
+}
+
+fn parse_exact_json_i64(val: &Value) -> Option<i64> {
+    let Value::Number(n) = val else {
+        return None;
+    };
+    if let Some(i) = n.as_i64() {
+        return Some(i);
+    }
+    // `prost_struct_to_json_map` decodes protobuf Struct numbers as IEEE-754 f64 (e.g., `12.0`).
+    n.as_f64()
+        .filter(|f| {
+            f.is_finite()
+                && f.fract() == 0.0
+                && (-9_007_199_254_740_992.0..=9_007_199_254_740_992.0).contains(f)
+        })
+        .and_then(|f| format!("{f:.0}").parse::<i64>().ok())
+}
+
 fn encode_param_scalar(val: &Value, scalar_type: OlapScalarType) -> NgcResult<String> {
     match scalar_type {
-        OlapScalarType::String | OlapScalarType::Date | OlapScalarType::DateTime => match val {
+        OlapScalarType::String => match val {
             Value::String(s) => Ok(s.clone()),
             _ => Err(NgcErrorInfo::new(
                 NgcErrorCode::InvalidArgument,
                 "expected string scalar filter value",
             )),
         },
-        OlapScalarType::Int64 => match val {
-            Value::Number(n) if n.as_i64().is_some() => Ok(n.to_string()),
+        OlapScalarType::Date => match val {
+            Value::String(s) if is_valid_iso_date(s) => Ok(s.clone()),
             _ => Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "expected ISO-8601 YYYY-MM-DD Date scalar value",
+            )),
+        },
+        OlapScalarType::DateTime => match val {
+            Value::String(s) if is_valid_iso_datetime(s) => Ok(s.clone()),
+            _ => Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "expected ISO-8601 DateTime scalar value",
+            )),
+        },
+        OlapScalarType::Int64 => match parse_exact_json_i64(val) {
+            Some(i) => Ok(i.to_string()),
+            None => Err(NgcErrorInfo::new(
                 NgcErrorCode::InvalidArgument,
                 "expected integer scalar filter value",
             )),
@@ -757,7 +837,6 @@ pub fn compile_append_insert(
         ));
     }
 
-    let allowed_cols: BTreeSet<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
     let mut ndjson_lines = Vec::with_capacity(rows.len());
     let mut used_cols = BTreeSet::new();
     used_cols.insert(table.tenant_column.clone());
@@ -771,14 +850,34 @@ pub fn compile_append_insert(
         };
         let mut sanitized_obj = Map::new();
         for (k, v) in obj {
-            if !allowed_cols.contains(k.as_str()) {
-                return Err(NgcErrorInfo::new(
-                    NgcErrorCode::InvalidArgument,
-                    format!("column `{k}` is not allow-listed on `{table_name}`"),
-                ));
+            let col = find_col(table, k)?;
+            if v.is_null() {
+                if !col.nullable {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        format!(
+                            "OLAP INSERT row {idx} non-nullable column `{k}` cannot be null (DATA-006)"
+                        ),
+                    ));
+                }
+                used_cols.insert(k.clone());
+                sanitized_obj.insert(k.clone(), Value::Null);
+                continue;
             }
+            let normalized_val = if col.scalar_type == OlapScalarType::Int64 {
+                let i = parse_exact_json_i64(v).ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        format!("OLAP INSERT row {idx} column `{k}` expected integer value"),
+                    )
+                })?;
+                Value::Number(serde_json::Number::from(i))
+            } else {
+                let _ = encode_param_scalar(v, col.scalar_type)?;
+                v.clone()
+            };
             if k == &table.tenant_column {
-                if let Some(provided) = v.as_str()
+                if let Some(provided) = normalized_val.as_str()
                     && provided != tenant
                 {
                     return Err(NgcErrorInfo::new(
@@ -787,7 +886,7 @@ pub fn compile_append_insert(
                             "OLAP INSERT row {idx} tenant `{provided}` does not match CallScope.tenant_id (INV-09)"
                         ),
                     ));
-                } else if !v.is_string() {
+                } else if !normalized_val.is_string() {
                     return Err(NgcErrorInfo::new(
                         NgcErrorCode::InvalidArgument,
                         format!("OLAP INSERT row {idx} tenant column must be a string"),
@@ -795,7 +894,17 @@ pub fn compile_append_insert(
                 }
             }
             used_cols.insert(k.clone());
-            sanitized_obj.insert(k.clone(), v.clone());
+            sanitized_obj.insert(k.clone(), normalized_val);
+        }
+        for pk in &table.partition_keys {
+            if pk != &table.tenant_column && obj.get(pk).is_none_or(Value::is_null) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    format!(
+                        "OLAP INSERT row {idx} missing non-null partition key `{pk}` on `{table_name}` (DATA-003, DATA-006)"
+                    ),
+                ));
+            }
         }
         sanitized_obj.insert(
             table.tenant_column.clone(),

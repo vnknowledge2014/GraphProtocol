@@ -9,7 +9,7 @@ use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{CallScope, NgcResult};
 use gap_ngc_sdk::error::{prost_struct_to_json_map_strict, prost_value_to_json_strict};
 use gap_proto::ngc::v1::{Expr, PredicateOp, QueryRequest, expr};
-use gap_sec::crypto::{blake3_hash, hex_decode, hex_encode};
+use gap_sec::crypto::{blake3_hash, ct_eq, hex_decode, hex_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -19,6 +19,7 @@ use crate::schema::{SurrealSchema, SurrealTable, SurrealTableKind};
 
 const MAX_EXPR_DEPTH: usize = 64;
 const CURSOR_VERSION: u8 = 1;
+const CURSOR_MAC_DOMAIN: &[u8] = b"gap-surreal-cursor-v1";
 
 /// Default cursor lifetime (`15 min >= 10 min`, `NGC-022`).
 pub const CURSOR_TTL: Duration = Duration::from_secs(15 * 60);
@@ -436,7 +437,8 @@ impl SurrealQuery {
         params.insert("p_limit".to_owned(), json!(effective_limit));
 
         let sql = format!(
-            "SELECT id, {} FROM {start_table} WHERE {} = $tenant_id AND id = $p0 LIMIT $p_limit;",
+            "SELECT id, {}, {} FROM {start_table} WHERE {} = $tenant_id AND id = $p0 LIMIT $p_limit;",
+            config.tenant_field,
             hop_projections.join(", "),
             config.tenant_field
         );
@@ -503,8 +505,13 @@ impl SurrealQuery {
 
         let limit_param = alloc_param_name(&mut param_idx);
         params.insert(limit_param.clone(), json!(sample_limit));
+        let proj = if field_path == config.tenant_field {
+            field_path.to_owned()
+        } else {
+            format!("{field_path}, {}", config.tenant_field)
+        };
         let sql = format!(
-            "SELECT {field_path} FROM {} WHERE {} ORDER BY id ASC LIMIT ${limit_param};",
+            "SELECT {proj} FROM {} WHERE {} ORDER BY id ASC LIMIT ${limit_param};",
             tbl.name,
             where_parts.join(" AND ")
         );
@@ -1186,7 +1193,7 @@ fn compile_projection(
         return Ok("*".to_owned());
     }
     let mut seen = BTreeSet::new();
-    let mut cols = Vec::with_capacity(selected_cols.len());
+    let mut cols = Vec::with_capacity(selected_cols.len() + 1);
     for col in selected_cols {
         if !tbl.is_field_allowed(col, tenant_field) {
             return Err(NgcErrorInfo::new(
@@ -1197,6 +1204,10 @@ fn compile_projection(
         if seen.insert(col.as_str()) {
             cols.push(col.as_str());
         }
+    }
+    // Always fetch `tenant_field` so `verify_rows_tenant` fails closed even when caller selection omits it (`INV-09`).
+    if seen.insert(tenant_field) {
+        cols.push(tenant_field);
     }
     Ok(cols.join(", "))
 }
@@ -1619,17 +1630,32 @@ fn now_unix_ms() -> u64 {
     .unwrap_or(u64::MAX)
 }
 
-/// Encodes an expiring, tenant- and query-bound pagination cursor (`NGC-022`).
-pub fn encode_cursor(op: &str, args_hash: &str, tenant: &str, offset: usize) -> NgcResult<String> {
-    encode_cursor_with_ttl(op, args_hash, tenant, offset, CURSOR_TTL)
+fn compute_cursor_mac(key: &[u8; 32], payload: &[u8]) -> [u8; 32] {
+    let mut mac_input = Vec::with_capacity(CURSOR_MAC_DOMAIN.len() + 1 + payload.len());
+    mac_input.extend_from_slice(CURSOR_MAC_DOMAIN);
+    mac_input.push(0);
+    mac_input.extend_from_slice(payload);
+    *blake3::keyed_hash(key, &mac_input).as_bytes()
 }
 
-/// Encodes a pagination cursor with an explicit TTL (for expiry tests).
+/// Encodes an authenticated, expiring, tenant- and query-bound pagination cursor (`NGC-022`).
+pub fn encode_cursor(
+    op: &str,
+    args_hash: &str,
+    tenant: &str,
+    offset: usize,
+    key: &[u8; 32],
+) -> NgcResult<String> {
+    encode_cursor_with_ttl(op, args_hash, tenant, offset, key, CURSOR_TTL)
+}
+
+/// Encodes a keyed-BLAKE3 authenticated pagination cursor with an explicit TTL (`NGC-022`).
 pub fn encode_cursor_with_ttl(
     op: &str,
     args_hash: &str,
     tenant: &str,
     offset: usize,
+    key: &[u8; 32],
     ttl: Duration,
 ) -> NgcResult<String> {
     let ttl_ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX);
@@ -1641,22 +1667,75 @@ pub fn encode_cursor_with_ttl(
         offset,
         expires_at_unix_ms: now_unix_ms().saturating_add(ttl_ms),
     };
-    let bytes = serde_json::to_vec(&tok)
+    let payload_bytes = serde_json::to_vec(&tok)
         .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "failed to encode cursor"))?;
-    Ok(hex_encode(&bytes))
+    let mac = compute_cursor_mac(key, &payload_bytes);
+    Ok(format!(
+        "v{CURSOR_VERSION}.{}.{}",
+        hex_encode(&mac),
+        hex_encode(&payload_bytes)
+    ))
 }
 
-/// Decodes and verifies a pagination cursor against operation, query hash, tenant, and expiry (`NGC-022`).
+/// Verifies keyed-BLAKE3 authentication BEFORE JSON parsing and validates cursor operation, query
+/// hash, tenant isolation, and expiration (`NGC-022`, `INV-09`).
 pub fn decode_cursor(
     expected_op: &str,
     expected_args_hash: &str,
     expected_tenant: &str,
     token: &str,
+    key: &[u8; 32],
 ) -> NgcResult<usize> {
-    let bytes = hex_decode(token).map_err(|_| {
+    let mut parts = token.split('.');
+    let Some(version_tag) = parts.next() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "malformed pagination cursor",
+        ));
+    };
+    let Some(mac_hex) = parts.next() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "malformed pagination cursor",
+        ));
+    };
+    let Some(payload_hex) = parts.next() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "malformed pagination cursor",
+        ));
+    };
+    if parts.next().is_some() || version_tag != format!("v{CURSOR_VERSION}") {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "unsupported pagination cursor format",
+        ));
+    }
+
+    let mac_bytes = hex_decode(mac_hex).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "malformed pagination cursor MAC",
+        )
+    })?;
+    if mac_bytes.len() != 32 {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "invalid pagination cursor MAC length",
+        ));
+    }
+    let payload_bytes = hex_decode(payload_hex).map_err(|_| {
         NgcErrorInfo::new(NgcErrorCode::InvalidArgument, "malformed pagination cursor")
     })?;
-    let tok: CursorToken = serde_json::from_slice(&bytes).map_err(|_| {
+    let expected_mac = compute_cursor_mac(key, &payload_bytes);
+    if !ct_eq(&expected_mac, &mac_bytes) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "invalid or tampered pagination cursor (NGC-022)",
+        ));
+    }
+
+    let tok: CursorToken = serde_json::from_slice(&payload_bytes).map_err(|_| {
         NgcErrorInfo::new(NgcErrorCode::InvalidArgument, "invalid pagination cursor")
     })?;
     if tok.v != CURSOR_VERSION {

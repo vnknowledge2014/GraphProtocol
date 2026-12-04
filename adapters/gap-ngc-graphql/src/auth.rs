@@ -14,7 +14,7 @@ use gap_core::context::{Principal, PrincipalKind};
 use gap_core::error::{ErrorCode, GapError, GapResult, NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::TenantId;
 use gap_core::secret::{Secret, SecretBytes};
-use gap_net::{HttpClient, HttpRequest as NetHttpRequest};
+use gap_net::{HttpClient, HttpRequest as NetHttpRequest, TlsClientConfig};
 use gap_ngc_sdk::connector::{CallScope, NgcResult};
 use gap_proto::ngc::v1::CallContext;
 use gap_sec::authn::exchange::{
@@ -258,8 +258,8 @@ impl HasuraClaimsSigner {
         ctx: Option<&CallContext>,
         now_unix_secs: i64,
     ) -> NgcResult<Secret<String>> {
-        let user_id = derive_safe_user_id(scope, ctx, &self.user_id_claim_key);
-        let tenant_id = derive_safe_tenant_id(scope, ctx, &self.tenant_id_claim_key);
+        let user_id = derive_safe_user_id(ctx)?;
+        let tenant_id = derive_safe_tenant_id(scope, ctx)?;
 
         let alg_str = match &self.material {
             HasuraSigningMaterial::EdDsa(_) => "EdDSA",
@@ -442,56 +442,46 @@ fn parse_pkcs8_ed25519_pem(pem: &str) -> Option<[u8; 32]> {
     None
 }
 
-fn derive_safe_user_id(scope: &CallScope, ctx: Option<&CallContext>, claim_key: &str) -> String {
-    let candidates = [
-        "x-gap-user-id",
-        "x-gap-principal-id",
-        "x-gap-principal",
-        "x-user-id",
-        "user-id",
-        "user_id",
-        "principal_id",
-        "sub",
-        claim_key,
-    ];
-    for key in candidates {
-        if let Some(val) = scope
-            .metadata
-            .get(key)
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-        {
-            return val.to_owned();
-        }
-    }
-    if let Some(principal) = ctx.and_then(|c| c.principal.as_ref())
-        && !principal.id.trim().is_empty()
-    {
-        return principal.id.trim().to_owned();
-    }
-    "anonymous".to_owned()
+/// Derives the verified caller subject identifier exclusively from [`CallContext::principal`].
+/// Never reads untrusted `CallScope::metadata` headers and never falls back to `"anonymous"`
+/// (`GQLX-001`, `GQLX-002`, `INV-04`, `SEC-011`).
+fn derive_safe_user_id(ctx: Option<&CallContext>) -> NgcResult<String> {
+    ctx.and_then(|c| c.principal.as_ref())
+        .map(|p| p.id.trim())
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| {
+            NgcErrorInfo::new(
+                NgcErrorCode::Unauthenticated,
+                "verified CallContext.principal.id is required for upstream GraphQL auth (INV-04, SEC-011)",
+            )
+        })
 }
 
-fn derive_safe_tenant_id(scope: &CallScope, ctx: Option<&CallContext>, claim_key: &str) -> String {
-    if !scope.tenant_id.trim().is_empty() {
-        return scope.tenant_id.trim().to_owned();
+/// Derives the verified tenant identifier exclusively from [`CallScope::tenant_id`] and
+/// [`CallContext::tenant_id`]. Never reads untrusted `CallScope::metadata` headers and never falls
+/// back to `"default"` (`GQLX-001`, `GQLX-002`, `INV-04`, `INV-09`).
+fn derive_safe_tenant_id(scope: &CallScope, ctx: Option<&CallContext>) -> NgcResult<String> {
+    let scope_tenant = scope.tenant_id.trim();
+    let ctx_tenant = ctx.map(|c| c.tenant_id.trim()).unwrap_or("");
+    if !scope_tenant.is_empty() && !ctx_tenant.is_empty() && scope_tenant != ctx_tenant {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "CallScope.tenant_id does not match verified CallContext.tenant_id (INV-09)",
+        ));
     }
-    if let Some(c) = ctx
-        && !c.tenant_id.trim().is_empty()
-    {
-        return c.tenant_id.trim().to_owned();
+    let resolved = if !scope_tenant.is_empty() {
+        scope_tenant
+    } else {
+        ctx_tenant
+    };
+    if resolved.is_empty() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "verified non-empty tenant_id is required on CallScope or CallContext (INV-09)",
+        ));
     }
-    for key in ["x-gap-tenant", "x-tenant-id", "tenant_id", claim_key] {
-        if let Some(val) = scope
-            .metadata
-            .get(key)
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-        {
-            return val.to_owned();
-        }
-    }
-    "default".to_owned()
+    Ok(resolved.to_owned())
 }
 
 /// `gap-net`-backed RFC 8693 OAuth 2.0 Token Exchange transport (`GQLX-001`, `ADR-033`, `SEC-011`).
@@ -584,6 +574,20 @@ impl<R: DnsResolver> HttpTokenExchangeTransport<R> {
             client_secret,
             redactor,
         })
+    }
+
+    /// Attaches a custom [`TlsClientConfig`] for `https://` STS endpoints (`ADR-033`, `SEC-075`).
+    #[must_use]
+    pub fn with_tls(mut self, tls: TlsClientConfig) -> Self {
+        self.client = self.client.with_tls(tls);
+        self
+    }
+
+    /// Attaches an optional [`TlsClientConfig`] for `https://` STS endpoints (`ADR-033`, `SEC-075`).
+    #[must_use]
+    pub fn with_optional_tls(mut self, tls: Option<TlsClientConfig>) -> Self {
+        self.client = self.client.with_optional_tls(tls);
+        self
     }
 }
 
@@ -772,18 +776,34 @@ impl GraphqlTokenExchanger {
             ));
         }
 
-        let tenant_raw = derive_safe_tenant_id(scope, ctx, DEFAULT_TENANT_ID_CLAIM_KEY);
-        let subject_id = derive_safe_user_id(scope, ctx, DEFAULT_USER_ID_CLAIM_KEY);
-        let tenant_id = TenantId::new(tenant_raw.to_ascii_lowercase())
-            .unwrap_or_else(|_| TenantId::default_tenant());
-        let principal = Principal::new(subject_id.clone(), PrincipalKind::Service, tenant_id);
-
+        let tenant_raw = derive_safe_tenant_id(scope, ctx)?;
+        let subject_id = derive_safe_user_id(ctx)?;
+        let tenant_id = TenantId::new(tenant_raw.to_ascii_lowercase()).map_err(|_| {
+            NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "tenant_id violates GAP TenantId format (INV-09)",
+            )
+        })?;
+        let mut principal = Principal::new(subject_id.clone(), PrincipalKind::Service, tenant_id);
         let mut del_buf = String::new();
-        for actor in &principal.delegation {
-            del_buf.push_str(&actor.id);
-            del_buf.push(':');
-            del_buf.push_str(actor.kind.as_str());
+        if let Some(proto_principal) = ctx.and_then(|c| c.principal.as_ref()) {
+            let pkind = gap_proto::ngc::v1::PrincipalKind::try_from(proto_principal.kind)
+                .unwrap_or(gap_proto::ngc::v1::PrincipalKind::Service);
+            del_buf.push_str(match pkind {
+                gap_proto::ngc::v1::PrincipalKind::Human => "human",
+                gap_proto::ngc::v1::PrincipalKind::Agent => "agent",
+                gap_proto::ngc::v1::PrincipalKind::Service
+                | gap_proto::ngc::v1::PrincipalKind::Unspecified => "service",
+            });
             del_buf.push(';');
+            for hop in &proto_principal.delegation_chain {
+                del_buf.push_str(hop);
+                del_buf.push(';');
+                principal.delegation.push(gap_core::context::ActorRef {
+                    id: hop.clone(),
+                    kind: PrincipalKind::Agent,
+                });
+            }
         }
         let delegation_digest = hex_encode(&blake3_hash(del_buf.as_bytes()));
         let scope_key = self
@@ -876,9 +896,14 @@ impl GraphqlTokenExchanger {
                         .saturating_sub(TOKEN_EXPIRY_MARGIN_SECS)
                         > now_secs
                 });
-                if guard.len() >= MAX_TOKEN_CACHE_ENTRIES
-                    && let Some(evict) = guard.keys().next().cloned()
-                {
+                while guard.len() >= MAX_TOKEN_CACHE_ENTRIES {
+                    let Some(evict) = guard
+                        .iter()
+                        .min_by_key(|(_, v)| v.expires_at_unix_secs)
+                        .map(|(k, _)| k.clone())
+                    else {
+                        break;
+                    };
                     guard.remove(&evict);
                 }
             }
@@ -1002,7 +1027,8 @@ impl GraphqlAuthRuntime {
                     Secret::new(client_secret.expose_secret().to_owned()),
                     timeout,
                     Arc::clone(&redactor),
-                )?;
+                )?
+                .with_optional_tls(config.tls.clone());
                 let exchanger = GraphqlTokenExchanger::new(
                     Arc::new(transport),
                     Secret::new(client_secret.expose_secret().to_owned()),
@@ -1066,7 +1092,16 @@ impl GraphqlAuthRuntime {
     ) -> NgcResult<Vec<(HeaderName, HeaderValue)>> {
         let mut scope = CallScope::for_test(Instant::now() + timeout);
         scope.tenant_id = "default".to_owned();
-        self.resolve_headers(&scope, None).await
+        let startup_ctx = CallContext {
+            tenant_id: "default".to_owned(),
+            principal: Some(gap_proto::ngc::v1::Principal {
+                id: "gap-gateway-startup".to_owned(),
+                kind: gap_proto::ngc::v1::PrincipalKind::Service as i32,
+                ..gap_proto::ngc::v1::Principal::default()
+            }),
+            ..CallContext::default()
+        };
+        self.resolve_headers(&scope, Some(&startup_ctx)).await
     }
 }
 
@@ -1263,17 +1298,30 @@ mod tests {
 
         let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(10));
         scope.tenant_id = "acme-corp".to_owned();
+        // Inject spoofed metadata headers alongside verified CallContext to prove metadata is ignored.
         scope
             .metadata
-            .insert("x-gap-user-id".to_owned(), "user-77".to_owned());
+            .insert("x-gap-user-id".to_owned(), "spoofed-admin".to_owned());
+        scope
+            .metadata
+            .insert("x-gap-tenant".to_owned(), "spoofed-tenant".to_owned());
         scope.metadata.insert(
             "authorization".to_owned(),
             "Bearer caller-raw-token-must-never-leak".to_owned(),
         );
+        let verified_ctx = CallContext {
+            tenant_id: "acme-corp".to_owned(),
+            principal: Some(gap_proto::ngc::v1::Principal {
+                id: "user-77".to_owned(),
+                kind: gap_proto::ngc::v1::PrincipalKind::Human as i32,
+                ..gap_proto::ngc::v1::Principal::default()
+            }),
+            ..CallContext::default()
+        };
 
         let now = 1_760_000_000_i64;
         let ed_jwt = ed_signer
-            .mint_token(&scope, None, now)
+            .mint_token(&scope, Some(&verified_ctx), now)
             .expect("mint EdDSA JWT");
         let jwt_str = ed_jwt.expose_secret();
         assert!(!jwt_str.contains("caller-raw-token-must-never-leak"));
@@ -1336,7 +1384,7 @@ mod tests {
         )
         .expect("build HS256 signer");
         let hs_jwt = hs_signer
-            .mint_token(&scope, None, now)
+            .mint_token(&scope, Some(&verified_ctx), now)
             .expect("mint HS256 JWT");
         let hs_parts: Vec<&str> = hs_jwt.expose_secret().split('.').collect();
         assert_eq!(hs_parts.len(), 3);
@@ -1413,10 +1461,142 @@ mod tests {
             Arc::clone(&redactor),
         )
         .expect("PKCS#8 PEM Ed25519 signing key");
-        let scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        scope.tenant_id = "acme-corp".to_owned();
+        let pem_ctx = CallContext {
+            tenant_id: "acme-corp".to_owned(),
+            principal: Some(gap_proto::ngc::v1::Principal {
+                id: "pem-user".to_owned(),
+                kind: gap_proto::ngc::v1::PrincipalKind::Human as i32,
+                ..gap_proto::ngc::v1::Principal::default()
+            }),
+            ..CallContext::default()
+        };
         let token = pem_signer
-            .mint_token(&scope, None, 1_760_000_000)
+            .mint_token(&scope, Some(&pem_ctx), 1_760_000_000)
             .expect("mint from PEM");
         assert_eq!(token.expose_secret().split('.').count(), 3);
+    }
+
+    // spec: GQLX-001, GQLX-002, INV-04, INV-09, SEC-011
+    #[test]
+    fn hasura_claims_fails_closed_without_verified_principal_or_tenant_and_rejects_mismatch() {
+        let mut vars = BTreeMap::new();
+        vars.insert(
+            "HASURA_HS_KEY".to_owned(),
+            "hs256-test-signing-key-32-bytes!!".to_owned(),
+        );
+        let vault = EnvVault::from_map("", vars);
+        let redactor = Arc::new(Redactor::new());
+        let signer = HasuraClaimsSigner::from_vault(
+            HasuraJwtAlgorithm::Hs256,
+            "HASURA_HS_KEY",
+            "gap".to_owned(),
+            "user".to_owned(),
+            vec!["user".to_owned()],
+            "x-hasura-user-id".to_owned(),
+            "x-hasura-tenant-id".to_owned(),
+            30,
+            &vault,
+            redactor,
+        )
+        .expect("signer");
+
+        let mut spoof_only_scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        spoof_only_scope.tenant_id = "acme".to_owned();
+        spoof_only_scope
+            .metadata
+            .insert("x-gap-user-id".to_owned(), "spoofed-admin".to_owned());
+        spoof_only_scope
+            .metadata
+            .insert("x-hasura-user-id".to_owned(), "spoofed-hasura".to_owned());
+
+        let err_missing_ctx = signer
+            .mint_token(&spoof_only_scope, None, 1_760_000_000)
+            .expect_err("missing verified CallContext.principal must fail closed");
+        assert_eq!(err_missing_ctx.code, NgcErrorCode::Unauthenticated);
+
+        let mut empty_tenant_scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        empty_tenant_scope
+            .metadata
+            .insert("x-gap-tenant".to_owned(), "spoofed-tenant".to_owned());
+        let ctx_no_tenant = CallContext {
+            principal: Some(gap_proto::ngc::v1::Principal {
+                id: "alice".to_owned(),
+                kind: gap_proto::ngc::v1::PrincipalKind::Human as i32,
+                ..gap_proto::ngc::v1::Principal::default()
+            }),
+            ..CallContext::default()
+        };
+        let err_missing_tenant = signer
+            .mint_token(&empty_tenant_scope, Some(&ctx_no_tenant), 1_760_000_000)
+            .expect_err("empty tenant_id must fail closed instead of falling back to default");
+        assert_eq!(err_missing_tenant.code, NgcErrorCode::InvalidArgument);
+
+        let mut mismatched_scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        mismatched_scope.tenant_id = "tenant-a".to_owned();
+        let ctx_other_tenant = CallContext {
+            tenant_id: "tenant-b".to_owned(),
+            principal: Some(gap_proto::ngc::v1::Principal {
+                id: "alice".to_owned(),
+                kind: gap_proto::ngc::v1::PrincipalKind::Human as i32,
+                ..gap_proto::ngc::v1::Principal::default()
+            }),
+            ..CallContext::default()
+        };
+        let err_mismatch = signer
+            .mint_token(&mismatched_scope, Some(&ctx_other_tenant), 1_760_000_000)
+            .expect_err("mismatched scope/ctx tenant must fail closed");
+        assert_eq!(err_mismatch.code, NgcErrorCode::PermissionDenied);
+    }
+
+    // spec: GQLX-001, INV-12
+    #[tokio::test]
+    async fn token_exchanger_cache_is_bounded_by_max_entries() {
+        struct CountingStsTransport;
+
+        impl TokenExchangeTransport for CountingStsTransport {
+            fn exchange(&self, req: &TokenExchangeRequest) -> GapResult<ExchangedToken> {
+                Ok(ExchangedToken {
+                    access_token: Secret::new(format!("tok-{}", req.resource)),
+                    issued_token_type: RFC8693_ACCESS_TOKEN_TYPE.to_owned(),
+                    token_type: "Bearer".to_owned(),
+                    scopes: BTreeSet::new(),
+                    expires_at_unix_secs: current_unix_secs().saturating_add(600),
+                })
+            }
+        }
+
+        let exchanger = GraphqlTokenExchanger::new(
+            Arc::new(CountingStsTransport),
+            Secret::new("client-secret".to_owned()),
+            "https://graphql.internal/api".to_owned(),
+            None,
+            Arc::new(Redactor::new()),
+        );
+
+        let total = MAX_TOKEN_CACHE_ENTRIES + 32;
+        for idx in 0..total {
+            let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(10));
+            scope.tenant_id = format!("tenant-{idx}");
+            let ctx = CallContext {
+                tenant_id: format!("tenant-{idx}"),
+                principal: Some(gap_proto::ngc::v1::Principal {
+                    id: format!("user-{idx}"),
+                    kind: gap_proto::ngc::v1::PrincipalKind::Service as i32,
+                    ..gap_proto::ngc::v1::Principal::default()
+                }),
+                ..CallContext::default()
+            };
+            exchanger
+                .exchange_for_scope(&scope, Some(&ctx))
+                .await
+                .expect("exchange");
+        }
+        let len = exchanger.cache.lock().expect("lock").len();
+        assert!(
+            len <= MAX_TOKEN_CACHE_ENTRIES,
+            "cache grew past cap: {len} > {MAX_TOKEN_CACHE_ENTRIES}"
+        );
     }
 }

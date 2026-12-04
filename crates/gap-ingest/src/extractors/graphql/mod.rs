@@ -1433,7 +1433,8 @@ fn build_cisg(
 ) -> Result<Cisg, ExtractError> {
     let resolver =
         federation::FederationLinkResolver::from_schema_directives(&schema.schema_directives);
-    federation::normalize_and_filter_inaccessible(&mut schema, &resolver, limits.max_depth)?;
+    let _ =
+        federation::normalize_and_filter_inaccessible(&mut schema, &resolver, limits.max_depth)?;
 
     let mut types = Vec::new();
     let mut keys = Vec::new();
@@ -1562,7 +1563,7 @@ fn build_cisg(
                     name: f.name.clone(),
                     field_type: f.ty.clone(),
                     description: UntrustedText::from_raw(desc),
-                    is_pii: f.directives.iter().any(|d| d.name == "pii"),
+                    is_pii: f.directives.iter().any(|d| resolver.is_canonical(d, "pii")),
                 }
             })
             .collect();
@@ -1653,6 +1654,40 @@ pub(super) fn format_type_ref(ty: &TypeRef) -> String {
         TypeRef::List(inner) => format!("[{}]", format_type_ref(inner)),
         TypeRef::NonNull(inner) => format!("{}!", format_type_ref(inner)),
     }
+}
+
+/// Strictly parse a standalone GraphQL type reference (`T`, `[T!]!`, etc.),
+/// rejecting trailing tokens, directives, newlines, comments, or commas (`GQLX-007`).
+pub(super) fn parse_graphql_type_ref_str(
+    raw: &str,
+    max_depth: usize,
+) -> Result<TypeRef, ExtractError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| matches!(c, ',' | '#' | '\n' | '\r' | '@' | '{' | '}' | '(' | ')'))
+    {
+        return Err(ExtractError::Malformed {
+            reason: format!("invalid GraphQL type reference `{trimmed}`"),
+        });
+    }
+    let limits = ExtractLimits {
+        max_depth: max_depth.max(1),
+        ..ExtractLimits::default()
+    };
+    let started = Instant::now();
+    let tokens = tokenize_graphql(trimmed, &limits, started)?;
+    let mut parser = GqlParser::new(tokens, &limits, started);
+    let ty = parser.parse_type_ref()?;
+    if let Some(extra) = parser.peek() {
+        return Err(ExtractError::Malformed {
+            reason: format!(
+                "unexpected trailing token {extra:?} in GraphQL type reference `{trimmed}`"
+            ),
+        });
+    }
+    Ok(ty)
 }
 
 fn detect_graphql_pagination(
@@ -1847,7 +1882,8 @@ pub fn extract_sdl_join_directives(
     let mut schema = parse_graphql_sdl(schema_sdl, limits, started)?;
     let resolver =
         federation::FederationLinkResolver::from_schema_directives(&schema.schema_directives);
-    federation::normalize_and_filter_inaccessible(&mut schema, &resolver, limits.max_depth)?;
+    let _ =
+        federation::normalize_and_filter_inaccessible(&mut schema, &resolver, limits.max_depth)?;
 
     let mut out = Vec::new();
     for (type_name, ty) in &schema.types {

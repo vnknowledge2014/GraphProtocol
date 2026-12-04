@@ -350,3 +350,29 @@ model Post {
         Err(ExtractError::DepthExceeded { .. })
     ));
 }
+
+// spec: GQLX-004, INV-15
+#[test]
+fn prisma_redact_dsn_credentials_handles_authority_at_and_query_secrets() {
+    // `@` inside authority password must scrub up to the LAST `@` in authority.
+    assert_eq!(
+        super::redact_dsn_credentials(
+            "postgresql://svc:p@ss@word@db.example.com:5432/app?sslmode=require"
+        ),
+        "postgresql://***@db.example.com:5432/app?sslmode=require"
+    );
+    // `@` inside path or non-secret query value must not corrupt an unauthenticated host.
+    assert_eq!(
+        super::redact_dsn_credentials(
+            "postgresql://db.example.com:5432/org/@team?owner=alice@example.com&sslmode=require"
+        ),
+        "postgresql://db.example.com:5432/org/@team?owner=alice@example.com&sslmode=require"
+    );
+    // Sensitive query parameters must be scrubbed while preserving benign query params and fragments.
+    assert_eq!(
+        super::redact_dsn_credentials(
+            "postgresql://db.example.com:5432/app?password=topsecret&token=tok123&sslmode=verify-full#main"
+        ),
+        "postgresql://db.example.com:5432/app?password=***&token=***&sslmode=verify-full#main"
+    );
+}

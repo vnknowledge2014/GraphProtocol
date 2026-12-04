@@ -257,6 +257,15 @@ pub struct GraphqlBranchSpec {
     /// Outbound upstream authentication (`SecretRef` only).
     #[serde(default)]
     pub auth: GraphqlAuthBranchSpec,
+    /// Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional client TLS private key secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
 }
 
 // ---------- SQL ----------
@@ -717,6 +726,15 @@ pub struct OlapBranchSpec {
     /// Outbound ClickHouse authentication (`SecretRef` only).
     #[serde(default)]
     pub auth: OlapAuthBranchSpec,
+    /// Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional client TLS private key secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
     /// Allow-listed analytical tables.
     pub tables: Vec<OlapTableBranchSpec>,
 }
@@ -795,6 +813,15 @@ pub struct SurrealBranchSpec {
     /// Outbound upstream authentication (`SecretRef` only).
     #[serde(default)]
     pub auth: SurrealAuthBranchSpec,
+    /// Optional TLS CA certificate secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Optional client TLS certificate secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional client TLS private key secret reference (`INV-15`, `SEC-075`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
 }
 
 // ---------- Validation ----------
@@ -834,6 +861,11 @@ pub(super) fn check_graphql(path: &str, spec: &GraphqlBranchSpec) -> Result<(), 
         1,
         None,
     )?;
+    check_tls_pair(
+        path,
+        spec.tls_cert_secret.as_ref(),
+        spec.tls_key_secret.as_ref(),
+    )?;
     match spec.auth.kind {
         GraphqlAuthBranchKind::None => {
             if spec.auth.secret.is_some() {
@@ -858,11 +890,16 @@ pub(super) fn check_graphql(path: &str, spec: &GraphqlBranchSpec) -> Result<(), 
                     "auth.kind = \"api_key\" needs a secret reference",
                 ));
             }
-            if spec.auth.name.as_deref().is_none_or(str::is_empty) {
-                return Err(invalid(
-                    format!("{path}.auth.name"),
-                    "auth.kind = \"api_key\" needs the HTTP header name",
-                ));
+            match spec.auth.name.as_deref() {
+                None | Some("") => {
+                    return Err(invalid(
+                        format!("{path}.auth.name"),
+                        "auth.kind = \"api_key\" needs the HTTP header name",
+                    ));
+                }
+                Some(name) => {
+                    super::check_http_header_name(&format!("{path}.auth.name"), name)?;
+                }
             }
         }
         GraphqlAuthBranchKind::HasuraClaims => {
@@ -1200,6 +1237,11 @@ pub(super) fn check_olap(path: &str, spec: &OlapBranchSpec) -> Result<(), Config
         None,
     )?;
     check_opt_u64_min(&format!("{path}.timeout_ms"), spec.timeout_ms, 1)?;
+    check_tls_pair(
+        path,
+        spec.tls_cert_secret.as_ref(),
+        spec.tls_key_secret.as_ref(),
+    )?;
     match spec.auth.kind {
         OlapAuthBranchKind::None => {
             if spec.auth.secret.is_some() {
@@ -1224,11 +1266,16 @@ pub(super) fn check_olap(path: &str, spec: &OlapBranchSpec) -> Result<(), Config
             }
         }
         OlapAuthBranchKind::Header => {
-            if spec.auth.name.as_deref().is_none_or(str::is_empty) {
-                return Err(invalid(
-                    format!("{path}.auth.name"),
-                    "auth.kind = \"header\" needs header name",
-                ));
+            match spec.auth.name.as_deref() {
+                None | Some("") => {
+                    return Err(invalid(
+                        format!("{path}.auth.name"),
+                        "auth.kind = \"header\" needs header name",
+                    ));
+                }
+                Some(name) => {
+                    super::check_http_header_name(&format!("{path}.auth.name"), name)?;
+                }
             }
             if spec.auth.secret.is_none() {
                 return Err(invalid(
@@ -1365,6 +1412,11 @@ pub(super) fn check_surreal(path: &str, spec: &SurrealBranchSpec) -> Result<(), 
         None,
     )?;
     check_opt_u64_min(&format!("{path}.timeout_ms"), spec.timeout_ms, 1)?;
+    check_tls_pair(
+        path,
+        spec.tls_cert_secret.as_ref(),
+        spec.tls_key_secret.as_ref(),
+    )?;
     match spec.auth.kind {
         SurrealAuthBranchKind::None => {
             if spec.auth.secret.is_some() || spec.auth.username_secret.is_some() {

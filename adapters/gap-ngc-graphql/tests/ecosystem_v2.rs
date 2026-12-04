@@ -28,8 +28,8 @@ use gap_ngc_sdk::connector::{CallScope, Connector as _};
 use gap_ngc_sdk::error::{json_map_to_prost_struct, prost_struct_to_json_map};
 use gap_ngc_sdk::foreach::ForeachCollector;
 use gap_proto::ngc::v1::{
-    DescribeRequest, OpKind, QueryRequest, Selection, SelectionField, SubscribeRequest,
-    VariableSet, query_response,
+    CallContext, DescribeRequest, OpKind, Principal, PrincipalKind, QueryRequest, Selection,
+    SelectionField, SubscribeRequest, VariableSet, query_response,
 };
 use gap_sec::crypto::{
     Ed25519SigningKey, Ed25519VerifyingKey, base64url_decode, ct_eq, hex_encode, hmac_sha256,
@@ -161,18 +161,48 @@ async fn hasura_claims_mints_short_lived_eddsa_and_hs256_jwts_blocks_caller_bear
 
     let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(10));
     scope.tenant_id = "acme-tenant".to_owned();
+    // Spoofed identity metadata headers must be ignored when verified CallContext is used (INV-04).
     scope
         .metadata
-        .insert("x-gap-user-id".to_owned(), "usr-alice".to_owned());
+        .insert("x-gap-user-id".to_owned(), "spoofed-evil-user".to_owned());
+    scope
+        .metadata
+        .insert("x-gap-tenant".to_owned(), "spoofed-evil-tenant".to_owned());
     scope.metadata.insert(
         "authorization".to_owned(),
         "Bearer caller-inbound-token-must-never-pass".to_owned(),
     );
+    let alice_ctx = CallContext {
+        tenant_id: "acme-tenant".to_owned(),
+        principal: Some(Principal {
+            id: "usr-alice".to_owned(),
+            kind: PrincipalKind::Human as i32,
+            ..Principal::default()
+        }),
+        ..CallContext::default()
+    };
+
+    // Unauthenticated call with only metadata headers must fail closed (SEC-011 / INV-04).
+    let unauth_err = match conn
+        .query(
+            QueryRequest {
+                operation: "whoami".to_owned(),
+                ..QueryRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+    {
+        Ok(_) => panic!("query without verified CallContext.principal must fail closed"),
+        Err(e) => e,
+    };
+    assert_eq!(unauth_err.code, NgcErrorCode::Unauthenticated);
 
     let mut stream = conn
         .query(
             QueryRequest {
                 operation: "whoami".to_owned(),
+                ctx: Some(alice_ctx.clone()),
                 ..QueryRequest::default()
             },
             scope.clone(),
@@ -237,6 +267,7 @@ async fn hasura_claims_mints_short_lived_eddsa_and_hs256_jwts_blocks_caller_bear
         .query(
             QueryRequest {
                 operation: "failSecret".to_owned(),
+                ctx: Some(alice_ctx.clone()),
                 ..QueryRequest::default()
             },
             scope.clone(),
@@ -272,6 +303,7 @@ async fn hasura_claims_mints_short_lived_eddsa_and_hs256_jwts_blocks_caller_bear
         .query(
             QueryRequest {
                 operation: "whoami".to_owned(),
+                ctx: Some(alice_ctx),
                 ..QueryRequest::default()
             },
             scope,
@@ -442,20 +474,30 @@ async fn rfc8693_token_exchange_over_live_sts_enforces_tenant_isolation_and_reda
         .await
         .expect("connect TokenExchange");
 
-    // Tenant A call 1 -> hits STS
+    // Tenant A call 1 -> hits STS (metadata spoof headers must not override verified ctx)
     let mut scope_a = CallScope::for_test(Instant::now() + Duration::from_secs(10));
     scope_a.tenant_id = "tenant-alpha".to_owned();
     scope_a
         .metadata
-        .insert("x-gap-user-id".to_owned(), "alice".to_owned());
+        .insert("x-gap-user-id".to_owned(), "spoofed-mallory".to_owned());
     scope_a.metadata.insert(
         "authorization".to_owned(),
         "Bearer caller-raw-bearer-token".to_owned(),
     );
+    let ctx_a = CallContext {
+        tenant_id: "tenant-alpha".to_owned(),
+        principal: Some(Principal {
+            id: "alice".to_owned(),
+            kind: PrincipalKind::Human as i32,
+            ..Principal::default()
+        }),
+        ..CallContext::default()
+    };
     let mut s1 = conn
         .query(
             QueryRequest {
                 operation: "ping".to_owned(),
+                ctx: Some(ctx_a.clone()),
                 ..QueryRequest::default()
             },
             scope_a.clone(),
@@ -470,6 +512,7 @@ async fn rfc8693_token_exchange_over_live_sts_enforces_tenant_isolation_and_reda
         .query(
             QueryRequest {
                 operation: "ping".to_owned(),
+                ctx: Some(ctx_a),
                 ..QueryRequest::default()
             },
             scope_a,
@@ -486,13 +529,20 @@ async fn rfc8693_token_exchange_over_live_sts_enforces_tenant_isolation_and_reda
     // Tenant B call -> MUST NOT reuse Tenant A's token (INV-09)
     let mut scope_b = CallScope::for_test(Instant::now() + Duration::from_secs(10));
     scope_b.tenant_id = "tenant-beta".to_owned();
-    scope_b
-        .metadata
-        .insert("x-gap-user-id".to_owned(), "alice".to_owned());
+    let ctx_b = CallContext {
+        tenant_id: "tenant-beta".to_owned(),
+        principal: Some(Principal {
+            id: "alice".to_owned(),
+            kind: PrincipalKind::Human as i32,
+            ..Principal::default()
+        }),
+        ..CallContext::default()
+    };
     let mut s3 = conn
         .query(
             QueryRequest {
                 operation: "ping".to_owned(),
+                ctx: Some(ctx_b),
                 ..QueryRequest::default()
             },
             scope_b,
@@ -1251,5 +1301,185 @@ async fn subscribe_and_token_exchange_block_private_metadata_endpoints_before_di
 
     tokio::task::yield_now().await;
     assert_eq!(hits.load(Ordering::SeqCst), 0);
+    srv.abort();
+}
+
+// spec: SEC-075, GQLX-001
+#[tokio::test]
+async fn graphql_and_token_exchange_https_loopback_require_and_honor_tls_config() {
+    use gap_net::{TlsClientConfig, TlsServerAcceptor};
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::server::conn::auto::Builder;
+    use hyper_util::service::TowerToHyperService;
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_key = KeyPair::generate().unwrap();
+    let ca = CertifiedIssuer::self_signed(ca_params, ca_key).unwrap();
+    let ca_pem = ca.pem();
+
+    let srv_params =
+        CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
+    let srv_key = KeyPair::generate().unwrap();
+    let srv_cert = srv_params.signed_by(&srv_key, &ca).unwrap();
+    let acceptor = TlsServerAcceptor::from_pem(
+        srv_cert.pem().as_bytes(),
+        srv_key.serialize_pem().as_bytes(),
+        None,
+        false,
+        vec![b"http/1.1".to_vec()],
+    )
+    .expect("TLS acceptor");
+
+    let app = Router::new()
+        .route(
+            "/oauth/token",
+            post(|| async {
+                axum::Json(json!({
+                    "access_token": "sts_https_token_xyz",
+                    "token_type": "Bearer",
+                    "expires_in": 300
+                }))
+            }),
+        )
+        .route(
+            "/graphql",
+            post(|headers: HeaderMap| async move {
+                assert_eq!(
+                    headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()),
+                    Some("Bearer sts_https_token_xyz")
+                );
+                axum::Json(json!({ "data": { "ping": { "msg": "pong-tls" } } }))
+            }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        let builder = Builder::new(TokioExecutor::new());
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { break; };
+                    let acc = acceptor.clone();
+                    let app_clone = app.clone();
+                    let b = builder.clone();
+                    tokio::spawn(async move {
+                        if let Ok(tls_stream) = acc.accept(stream).await {
+                            let _ = b
+                                .serve_connection(TokioIo::new(tls_stream), TowerToHyperService::new(app_clone))
+                                .await;
+                        }
+                    });
+                }
+            }
+        }
+    });
+
+    let sdl = "type Pong { msg: String! }\ntype Query { ping: Pong! }";
+    let mut vars = BTreeMap::new();
+    vars.insert("STS_SEC".to_owned(), "sts-client-secret".to_owned());
+    let vault = Arc::new(EnvVault::from_map("", vars));
+    let redactor = Arc::new(Redactor::new());
+    let host_port = format!("127.0.0.1:{}", addr.port());
+
+    let mut cfg = GraphqlConfig {
+        endpoint: format!("https://{host_port}/graphql"),
+        schema_source: UpstreamSchemaSource::Sdl(sdl.to_owned()),
+        egress_allow: vec!["127.0.0.1/32".to_owned()],
+        auth_strategy: GraphqlAuthStrategy::TokenExchange {
+            endpoint: format!("https://{host_port}/oauth/token"),
+            client_id: "c".to_owned(),
+            client_secret_ref: "secret://vault/STS_SEC".to_owned(),
+            audience: "https://api.example/graphql".to_owned(),
+            target_scope: None,
+            allow_insecure: false,
+        },
+        ..GraphqlConfig::default()
+    };
+
+    // 1. Without TlsClientConfig, https:// query fails closed.
+    let conn_no_tls = GraphqlConnector::connect_with_security(
+        cfg.clone(),
+        Arc::clone(&vault) as Arc<dyn gap_sec::vault::Vault>,
+        Arc::clone(&redactor),
+    )
+    .await
+    .expect("static SDL connect builds connector");
+    let ctx = CallContext {
+        tenant_id: "t1".to_owned(),
+        principal: Some(Principal {
+            id: "alice".to_owned(),
+            kind: PrincipalKind::Human as i32,
+            ..Principal::default()
+        }),
+        ..CallContext::default()
+    };
+    let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+    scope.tenant_id = "t1".to_owned();
+    let stream_err = match conn_no_tls
+        .query(
+            QueryRequest {
+                operation: "ping".to_owned(),
+                ctx: Some(ctx.clone()),
+                ..QueryRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+    {
+        Ok(mut st) => st
+            .next()
+            .await
+            .expect("item")
+            .expect_err("https without tls must fail closed"),
+        Err(e) => e,
+    };
+    assert!(
+        matches!(
+            stream_err.code,
+            NgcErrorCode::InvalidArgument
+                | NgcErrorCode::FailedPrecondition
+                | NgcErrorCode::Unavailable
+                | NgcErrorCode::Unauthenticated
+                | NgcErrorCode::Internal
+        ),
+        "unexpected error without TLS: {stream_err:?}"
+    );
+
+    // 2. With TlsClientConfig configured, both TokenExchange STS & GraphQL query succeed over HTTPS.
+    let tls = TlsClientConfig::from_pem(ca_pem.as_bytes(), None, None).expect("client tls");
+    cfg.tls = Some(tls);
+    let conn_tls = GraphqlConnector::connect_with_security(
+        cfg,
+        Arc::clone(&vault) as Arc<dyn gap_sec::vault::Vault>,
+        Arc::clone(&redactor),
+    )
+    .await
+    .expect("connect with TLS");
+    let mut st = conn_tls
+        .query(
+            QueryRequest {
+                operation: "ping".to_owned(),
+                ctx: Some(ctx),
+                ..QueryRequest::default()
+            },
+            scope,
+        )
+        .await
+        .expect("HTTPS query opens");
+    let first = st.next().await.expect("row chunk").expect("ok chunk");
+    match first.chunk.expect("chunk") {
+        query_response::Chunk::Rows(rc) => {
+            let map = prost_struct_to_json_map(&rc.rows[0]);
+            assert_eq!(map.get("msg"), Some(&json!("pong-tls")));
+        }
+        other => panic!("unexpected chunk: {other:?}"),
+    }
+
+    let _ = stop_tx.send(());
     srv.abort();
 }
