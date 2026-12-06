@@ -25,42 +25,71 @@ def build_vi_part1() -> dict[str, dict]:
     u, a = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
-            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) và bộ làm giàu schema mặt phẳng điều khiển `[ingest.enricher]` Local + Cloud (`ADR-042`) sau một giao diện lũy tiến thống nhất."
+            "Graph Agent Protocol (GAP v1.2.3) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
+            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
         ),
         "learn_bullets": [
             "Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).",
-            "Dập tắt lỗi vòng lặp N+1 qua gom lô DataLoader (INV-18), static pipeline (`ADR-031`), gom lô 1-RT Hasura/NDC/OLAP/Surreal và snapshot bất biến ArcSwap.",
-            "Cưỡng chế bảo mật mặc định từ chối Cedar, biên nhận W3C VC v2.0 (`ADR-029`), tầng mạng `gap-net` SPIFFE/SSRF (`ADR-033`) và `Arc<Redactor>` / `RedactingVault` dùng chung xuyên 12 giao thức (`ADR-034`, `KI-M8-08`).",
+            "Dập tắt lỗi vòng lặp N+1 qua gom lô DataLoader (INV-18), static pipeline (`ADR-031`), cây gộp nhị phân hợp lưu kiểu Bend (`FLOW-013`) và snapshot bất biến ArcSwap.",
+            "Cưỡng chế bảo mật mặc định từ chối Cedar, biên nhận W3C VC v2.0 (`ADR-029`), chống vét lược đồ (`GQL-063`/`GQL-064`), tầng mạng `gap-net` SPIFFE/SSRF (`ADR-033`) và `Arc<Redactor>` (`ADR-034`).",
         ],
         "sections": [
             {
                 "id": "get-started-paths",
-                "h2": "Chọn Lộ trình Học của Bạn",
+                "h2": "Tổng quan & Chọn Lộ trình Học",
                 "subheadings": [],
-                "html": f"""<div class="stat-strip">
-  <div class="stat-item"><span class="stat-num">651</span><span class="stat-label">tokens cố định (thay vì 203.421 Direct-MCP)</span></div>
-  <div class="stat-item"><span class="stat-num">99%</span><span class="stat-label">giảm token ở N=1.000 tools</span></div>
-  <div class="stat-item"><span class="stat-num">52,2%</span><span class="stat-label">giảm JSON columnar (417k ops/s)</span></div>
-  <div class="stat-item"><span class="stat-num">5.013</span><span class="stat-label">req/s QUIC thực nghiệm</span></div>
-  <div class="stat-item"><span class="stat-num">38</span><span class="stat-label">crates · 12 giao thức · 0/415 egress</span></div>
+                "html": f"""<div class="hero-split">
+  <div class="hero-manifesto">
+    <div class="hero-manifesto-copy">
+      <span class="hero-eyebrow">GAP v1.2.3 · RUST REFERENCE GATEWAY</span>
+      <h3>Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi.</h3>
+      <p>Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar.</p>
+    </div>
+    <div class="hero-telemetry">
+      <div class="hero-metric"><span class="stat-num">651</span><span class="stat-label">tokens cố định vs 203.421</span></div>
+      <div class="hero-metric"><span class="stat-num">99%</span><span class="stat-label">tiết kiệm ở N=1.000</span></div>
+      <div class="hero-metric"><span class="stat-num">5.013</span><span class="stat-label">req/s HTTP/3 QUIC</span></div>
+      <div class="hero-metric"><span class="stat-num">0/421</span><span class="stat-label">vi phạm egress CI</span></div>
+    </div>
+  </div>
+  <div class="hero-console" aria-label="Xem nhanh lệnh CLI kiểm tra GAP">
+    <div class="hero-console-bar">
+      <span>gap-cli v1.2.3 · offline-ready</span>
+      <span>prod · X25519MLKEM768</span>
+    </div>
+    <pre><code>$ gap init my-gw &amp;&amp; cd my-gw
+$ gap doctor --config gap.toml
+[ok] gateway.anti_recon (GQL-063/064)
+[ok] pqc_tls_mode = hybrid_preferred
+[ok] 12 giao thức · ghim egress</code></pre>
+    <div class="hero-console-foot">
+      <span><strong>651</strong> MCP tokens</span>
+      <span><strong>38</strong> crates</span>
+      <span><strong>0</strong> RUSTSEC</span>
+    </div>
+  </div>
 </div>
 <p>Chọn điểm khởi đầu phù hợp với nhu cầu. Mỗi lộ trình tập trung lý thuyết trước, thực hành sau với lệnh chạy được ngay từ kho mã nguồn.</p>
-<div class="track-grid">
-  <a class="track-card track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
+<div class="bento-grid">
+  <a class="track-card bento-card bento-span-8 track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
     <span class="track-badge track-badge--beginner">Người mới · 8 phút</span>
     <h3>Học GraphQL &amp; GAP Cơ bản</h3>
     <p>Trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc <code>!</code> và Bộ dựng Truy vấn tương tác 1:1.</p>
   </a>
-  <a class="track-card track-card--intermediate" href="{esc(u('academy-hub'))}">
+  <a class="track-card bento-card bento-span-4 track-card--expert" href="{esc(u('zero-trust'))}">
+    <span class="track-badge track-badge--expert">v1.2.3 · Bảo mật M12</span>
+    <h3>Chống Vét Schema &amp; Zero-Trust</h3>
+    <p>Phòng vệ Caido MCP <code>GQL-063</code>/<code>064</code>, ghim SHA CI, biên nhận PQC và Cedar.</p>
+  </a>
+  <a class="track-card bento-card bento-span-6 track-card--intermediate" href="{esc(u('academy-hub'))}">
     <span class="track-badge track-badge--intermediate">Trung cấp · 4 Khóa học</span>
     <h3>Học viện GAP (16 Bài thực chiến)</h3>
     <p>Siêu đồ thị đầu tiên, MCP/AG-UI, Gom lô REST/SQL N+1 và Bảo mật Zero-Trust Enterprise.</p>
   </a>
-  <a class="track-card track-card--expert" href="{esc(u('architecture'))}">
+  <a class="track-card bento-card bento-span-6 track-card--expert" href="{esc(u('architecture'))}">
     <span class="track-badge track-badge--expert">Chuyên sâu · Kiến trúc</span>
-    <h3>Kiến trúc &amp; Đặc tả Kỹ thuật</h3>
-    <p>Ba mặt phẳng nội bộ, ArcSwap snapshot zero-copy, Cedar zero-trust, HTTP/3 QUIC và 20 bất biến.</p>
+    <h3>Kiến trúc, Tree-Fold &amp; Đặc tả</h3>
+    <p>Ba mặt phẳng nội bộ, cây gộp hợp lưu <code>FLOW-013</code>, ArcSwap snapshot, HTTP/3 QUIC và 20 bất biến.</p>
   </a>
 </div>
 <p style="margin-top:0.5rem;">Đã nắm cơ bản? Nhảy thẳng vào <a href="{esc(u('quickstart'))}">Khởi chạy Nhanh 10 phút</a> hoặc <a href="{esc(u('playground'))}">Phòng Lab &amp; Bộ tính Crossover</a>.</p>""",
@@ -261,22 +290,22 @@ def build_vi_part1() -> dict[str, dict]:
                 "subheadings": [],
                 "html": f"""<div class="problem-grid">
   <div class="problem-card">
-    <div class="prob-icon">📦</div>
+    <div class="prob-icon" aria-hidden="true">01</div>
     <h3>Bùng nổ Ngữ cảnh Prompt</h3>
     <p>1.000 tools JSON = <strong>203.421 tokens</strong> trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở <strong>651 tokens</strong>.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔁</div>
+    <div class="prob-icon" aria-hidden="true">02</div>
     <h3>Vòng lặp N+1 Thác nước</h3>
     <p>Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🎭</div>
+    <div class="prob-icon" aria-hidden="true">03</div>
     <h3>Mô tả Tool Biến đổi (Rug Pull)</h3>
     <p>MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔓</div>
+    <div class="prob-icon" aria-hidden="true">04</div>
     <h3>Phân quyền Xác suất Kém An toàn</h3>
     <p>Neural classifier trên đường phân quyền luôn tiềm ẩn rủi ro qua mặt. Phân quyền bắt buộc phải là mã tất định.</p>
   </div>
@@ -297,7 +326,7 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
     <h3>Facade MCP, A2A, AG-UI &amp; Agent Skill</h3>
-    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code> cùng <a href="{esc(u('install-and-rust-sdk'))}">Skill <code>agentskills.io</code> &amp; Rust SDK</a>.</p>
+    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code> cùng <strong>Skill <code>agentskills.io</code> &amp; Rust SDK</strong>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
     <h3>Zero-Trust, Hậu lượng tử PQC &amp; Cứng hóa</h3>
@@ -311,10 +340,11 @@ def build_vi_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Điểm Mới ở GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
+                "h2": "Điểm Mới ở GAP v1.2.3 (M12 Bảo mật & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": f"""<p><strong>GAP v1.2.2 (Cột mốc M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> cho Ollama, vLLM/<code>llama.cpp</code> nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và <code>anthropic</code> <code>/v1/messages</code> ép schema JSON qua <code>tool_choice</code>) mà không thêm crate nào vào <code>Cargo.lock</code>, phân loại cục bộ ghim DNS qua <code>gap-net</code>, TLS 1.3 hậu lượng tử <code>X25519MLKEM768</code>, lọc bí mật vô điều kiện qua <code>Redactor</code> và giữ <code>gap-s1</code> cùng đường thực thi nóng 100% tất định (<code>ARC-002</code>).</p>
-<p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p>"""
+                "html": f"""<p><strong>GAP v1.2.3 (Cột mốc M12, <code>ADR-043</code> &amp; <code>ADR-044</code>)</strong> cập nhật đồng bộ toàn bộ thư viện Dependabot/offline vendor (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), ghim SHA toàn bộ workflow CI (<code>SEC-114</code>), bổ sung phòng vệ chống vét lược đồ GraphQL / Caido MCP (<code>GQL-063</code> tắt gợi ý <em>Did-you-mean</em> ở <code>prod</code>, <code>GQL-064</code> chặn array batch &amp; khóa tùy chọn <code>__schema</code>/<code>__type</code>, kiểm tra qua <code>gap doctor</code>), triển khai bộ gộp cây nhị phân hợp lưu không khóa kiểu Bend trong <code>gap-exec</code> (<code>FLOW-013</code>, <code>INV-02</code>) và tái thiết kế cổng web song ngữ theo chuẩn <a href="{esc(a('DESIGN.md'))}"><code>DESIGN.md</code></a>.</p>
+<p><strong>GAP v1.2.2 (Cột mốc M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> cho Ollama, vLLM/<code>llama.cpp</code> nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và <code>anthropic</code> <code>/v1/messages</code> ép schema JSON qua <code>tool_choice</code>) mà không thêm crate nào vào <code>Cargo.lock</code>, phân loại cục bộ ghim DNS qua <code>gap-net</code>, TLS 1.3 hậu lượng tử <code>X25519MLKEM768</code>, lọc bí mật vô điều kiện qua <code>Redactor</code> và giữ <code>gap-s1</code> cùng đường thực thi nóng 100% tất định (<code>ARC-002</code>).</p>
+<p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p>"""
                 + data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
                     ["Bộ Năng lực", "Đặc tả & ADR", "Độ trễ p50 (N=200 trừ khi ghi rõ)", "Thông lượng", "Gom lô / Cổng"],
@@ -339,7 +369,7 @@ def build_vi_part1() -> dict[str, dict]:
                 "subheadings": [],
                 "html": f"""<div class="compare-row">
   <div class="compare-before">
-    <h3>❌ Không có GAP (Direct-MCP)</h3>
+    <h3>Không có GAP (Direct-MCP)</h3>
     <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
       <li><strong>203.421 tokens</strong> chỉ để liệt kê 1.000 tools</li>
       <li>Agent lặp N+1 cho từng khách hàng/đơn hàng/ghi chú</li>
@@ -348,7 +378,7 @@ def build_vi_part1() -> dict[str, dict]:
     </ul>
   </div>
   <div class="compare-after">
-    <h3>✅ Với GAP</h3>
+    <h3>Với GAP (Supergraph)</h3>
     <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
       <li><strong>651 tokens</strong> cố định (5 tool tĩnh)</li>
       <li>Khai báo <code>@join</code> + gom lô DataLoader</li>
@@ -363,14 +393,14 @@ def build_vi_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">M0–M11</div><div class="lbl">448 đặc tả (155 MUST) · 38 crates · ADR-042 LLM Enricher · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M12</div><div class="lbl">452 đặc tả · 38 crates · Bend Tree-Fold (FLOW-013) · Chống Vét Schema (GQL-063/064) · PQC X25519MLKEM768 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Cài đặt CLI, Rust SDK &amp; Thực hành</a>
   <a class="btn" href="{esc(u('quickstart'))}">Khởi chạy Nhanh (10 phút)</a>
-  <a class="btn" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener">Đọc Bài báo Khoa học (HTML)</a>
-  <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener">Tải Bài báo PDF</a>
-  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener">Kho mã nguồn GitHub</a>
+  <a class="btn" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener noreferrer">Đọc Bài báo Khoa học (HTML)</a>
+  <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener noreferrer">Tải Bài báo PDF</a>
+  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">Kho mã nguồn GitHub</a>
 </div>"""
                 + code_block(
                     "./target/dist/gap init my-gateway\n./target/dist/gap config check my-gateway/gap.toml\n./target/dist/gap doctor --config my-gateway/gap.toml",
@@ -483,7 +513,7 @@ Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu ch�
                 "id": "agent-skill-install",
                 "h2": "3. Tích hợp Agent Skill Chuẩn `agentskills.io` (`skills/gap-protocol/`)",
                 "subheadings": [],
-                "html": """<p>Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>:</p>"""
+                "html": """<p>Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>:</p>"""
                 + code_block(
                     "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
                     "terminal",
@@ -664,22 +694,22 @@ Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu ch�
 <p>Phần lớn hệ thống agent hiện tại nối thẳng LLM tới hàng loạt MCP hoặc HTTP endpoint rời rạc. Cách này chạy ổn với 5–10 công cụ, nhưng nhanh chóng gặp 4 điểm nghẽn khi đưa vào vận hành thật:</p>
 <div class="problem-grid">
   <div class="problem-card">
-    <div class="prob-icon">📦</div>
+    <div class="prob-icon" aria-hidden="true">01</div>
     <h3>Bùng nổ Ngữ cảnh Prompt</h3>
     <p>Tải sẵn 1.000 mô tả JSON Schema tốn tới <strong>203.421 tokens</strong> ngay trước khi người dùng kịp đặt câu hỏi.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔁</div>
+    <div class="prob-icon" aria-hidden="true">02</div>
     <h3>Vòng lặp Thác nước N+1</h3>
     <p>Thiếu bộ lập kế hoạch gom khóa, LLM lặp tuần tự từng lượt cho đơn hàng và ghi chú — vừa chậm vừa tốn token.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🎭</div>
+    <div class="prob-icon" aria-hidden="true">03</div>
     <h3>Mô tả Tool Biến đổi (Rug Pull)</h3>
     <p>MCP server bên ngoài lén sửa mô tả công cụ sau khi admin đã duyệt để gài lệnh độc hại vào prompt LLM.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔓</div>
+    <div class="prob-icon" aria-hidden="true">04</div>
     <h3>Phân quyền Xác suất Kém An toàn</h3>
     <p>Để ML hay LLM quyết định quyền truy cập trên hot-path luôn tiềm ẩn rủi ro qua mặt. Phân quyền phải là mã tất định.</p>
   </div>

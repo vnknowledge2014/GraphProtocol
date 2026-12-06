@@ -1,6 +1,6 @@
 # Graph Agent Protocol (GAP) Documentation
 
-> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines, W3C VC v2.0 receipts, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.1 / 35 crates).
+> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.2.3 / 38 crates).
 
 ## English Documentation
 

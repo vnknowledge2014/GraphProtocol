@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html",
     "snippet": "Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent.",
-    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) và bộ làm giàu schema mặt phẳng điều khiển `[ingest.enricher]` Local + Cloud (`ADR-042`) sau một giao diện lũy tiến thống nhất."
+    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.3) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
   },
   {
-    "title": "Chọn Lộ trình Học của Bạn — Trang chủ Tài liệu GAP",
+    "title": "Tổng quan & Chọn Lộ trình Học — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
-    "snippet": "651 tokens cố định (thay vì 203.421 Direct-MCP) 99% giảm token ở N=1.000 tools 52,2% giảm JSON columnar (417k ops/s) 5.013 req/s QUIC thực nghiệm 38 crates · 12 giao thức · 0/415 egress Chọn",
-    "keywords": "Chọn Lộ trình Học của Bạn Trang chủ Tài liệu GAP 651 tokens cố định (thay vì 203.421 Direct-MCP) 99% giảm token ở N=1.000 tools 52,2% giảm JSON columnar (417k ops/s) 5.013 req/s QUIC thực nghiệm 38 crates · 12 giao thức · 0/415 egress Chọn điểm khởi đầu phù hợp với nhu cầu. Mỗi lộ trình tập trung lý thuyết trước, thực hành sau với lệnh chạy được ngay từ kho mã nguồn. Người mới · 8 phút Học GraphQL &amp; GAP Cơ bản Trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc ! và Bộ dựng Truy "
+    "snippet": "GAP v1.2.3 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, gộp lô cây nhị phân hợp l",
+    "keywords": "Tổng quan & Chọn Lộ trình Học Trang chủ Tài liệu GAP GAP v1.2.3 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar. 651 tokens cố định vs 203.421 99% tiết kiệm ở N=1.000 5.013 req/s HTTP/3 QUIC 0/421 vi phạm egress CI gap-cli v1.2.3 · offline-ready prod · X25519MLKEM768 651 MCP tokens 38 crates 0 RUSTSEC Chọn điểm k"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -39,22 +39,22 @@ window.GAP_SEARCH_INDEX = [
     "title": "4 Vấn đề GAP Giải quyết — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#core-capabilities",
-    "snippet": "📦 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 🔁 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa, a",
-    "keywords": "4 Vấn đề GAP Giải quyết Trang chủ Tài liệu GAP 📦 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 🔁 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens. 🎭 Mô tả Tool Biến đổi (Rug Pull) MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM. 🔓 Phân quyền Xác suất Kém An toà"
+    "snippet": "01 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 02 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa,",
+    "keywords": "4 Vấn đề GAP Giải quyết Trang chủ Tài liệu GAP 01 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 02 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens. 03 Mô tả Tool Biến đổi (Rug Pull) MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM. 04 Phân quyền Xác suất Kém An"
   },
   {
-    "title": "Điểm Mới ở GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
+    "title": "Điểm Mới ở GAP v1.2.3 (M12 Bảo mật & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.2 (Cột mốc M11, ADR-042 , ING-036 .. ING-038 ) bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua [ingest.enricher] ( openai_compatible cho Ollama, vLLM/ llama.cpp nộ",
-    "keywords": "Điểm Mới ở GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.2 (Cột mốc M11, ADR-042 , ING-036 .. ING-038 ) bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua [ingest.enricher] ( openai_compatible cho Ollama, vLLM/ llama.cpp nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và anthropic /v1/messages ép schema JSON qua tool_choice ) mà không thêm crate nào vào Cargo.lock , phân loại cục bộ ghim DNS qua gap-net , TLS 1.3 hậu lượng tử X25519MLKEM768 , lọc bí mật vô điều"
+    "snippet": "GAP v1.2.3 (Cột mốc M12, ADR-043 &amp; ADR-044 ) cập nhật đồng bộ toàn bộ thư viện Dependabot/offline vendor ( rusqlite 0.41.1 , tonic 0.14.9 , prost 0.14.6 , uuid 1.29.3 , 0 RUSTSEC), ghim ",
+    "keywords": "Điểm Mới ở GAP v1.2.3 (M12 Bảo mật & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.3 (Cột mốc M12, ADR-043 &amp; ADR-044 ) cập nhật đồng bộ toàn bộ thư viện Dependabot/offline vendor ( rusqlite 0.41.1 , tonic 0.14.9 , prost 0.14.6 , uuid 1.29.3 , 0 RUSTSEC), ghim SHA toàn bộ workflow CI ( SEC-114 ), bổ sung phòng vệ chống vét lược đồ GraphQL / Caido MCP ( GQL-063 tắt gợi ý Did-you-mean ở prod , GQL-064 chặn array batch &amp; khóa tùy chọn __schema / __type , kiểm tra qua gap doctor ), triển khai bộ gộp cây nhị phân hợp"
   },
   {
     "title": "Số liệu Thực nghiệm Đã Kiểm chứng (ADR-021) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#measured-highlights",
-    "snippet": "❌ Không có GAP (Direct-MCP) 203.421 tokens chỉ để liệt kê 1.000 tools Agent lặp N+1 cho từng khách hàng/đơn hàng/ghi chú Mô tả tool có thể bị sửa đổi sau khi duyệt Neural classifier trên đườ",
-    "keywords": "Số liệu Thực nghiệm Đã Kiểm chứng (ADR-021) Trang chủ Tài liệu GAP ❌ Không có GAP (Direct-MCP) 203.421 tokens chỉ để liệt kê 1.000 tools Agent lặp N+1 cho từng khách hàng/đơn hàng/ghi chú Mô tả tool có thể bị sửa đổi sau khi duyệt Neural classifier trên đường phân quyền hot-path ✅ Với GAP 651 tokens cố định (5 tool tĩnh) Khai báo @join + gom lô DataLoader BLAKE3 desc_hash pinning đóng băng drift Cedar default-deny tất định, không xác suất Toàn bộ thông số dưới đây trích trực tiếp từ các bộ test trong kho mã nguồ"
+    "snippet": "Không có GAP (Direct-MCP) 203.421 tokens chỉ để liệt kê 1.000 tools Agent lặp N+1 cho từng khách hàng/đơn hàng/ghi chú Mô tả tool có thể bị sửa đổi sau khi duyệt Neural classifier trên đường",
+    "keywords": "Số liệu Thực nghiệm Đã Kiểm chứng (ADR-021) Trang chủ Tài liệu GAP Không có GAP (Direct-MCP) 203.421 tokens chỉ để liệt kê 1.000 tools Agent lặp N+1 cho từng khách hàng/đơn hàng/ghi chú Mô tả tool có thể bị sửa đổi sau khi duyệt Neural classifier trên đường phân quyền hot-path Với GAP (Supergraph) 651 tokens cố định (5 tool tĩnh) Khai báo @join + gom lô DataLoader BLAKE3 desc_hash pinning đóng băng drift Cedar default-deny tất định, không xác suất Toàn bộ thông số dưới đây trích trực tiếp từ các bộ test trong kh"
   },
   {
     "title": "Video Giới thiệu Dự án (1080p) — Trang chủ Tài liệu GAP",
@@ -558,7 +558,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bảo mật Zero-Trust",
     "href": "vi/security/zero-trust.html#m8-receipts-hardening",
     "snippet": "Bật biên nhận W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) theo từng yêu cầu qua extensions.gap.features: [\"executionReceipt\"] . Chế độ hàng đợi bất đồng bộ BATCHED_ASYNC đạt 0,035 ms ",
-    "keywords": "Biên nhận Thực thi Di động & Cứng hóa M8/M9 (ADR-029, ADR-033..036) Zero-Trust, Biên nhận & Cứng hóa Bật biên nhận W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) theo từng yêu cầu qua extensions.gap.features: [\"executionReceipt\"] . Chế độ hàng đợi bất đồng bộ BATCHED_ASYNC đạt 0,035 ms p50 ( 26.674,5 ops/s ở N=200 , bench/results/m8/m8_suites.json ), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc AuditLog : terminal Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress Cổng Cứng hóa Đối kháng 2 Vòng M9: PAS"
+    "keywords": "Biên nhận Thực thi Di động & Cứng hóa M8/M9 (ADR-029, ADR-033..036) Zero-Trust, Biên nhận & Cứng hóa Bật biên nhận W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) theo từng yêu cầu qua extensions.gap.features: [\"executionReceipt\"] . Chế độ hàng đợi bất đồng bộ BATCHED_ASYNC đạt 0,035 ms p50 ( 26.674,5 ops/s ở N=200 , bench/results/m8/m8_suites.json ), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc AuditLog : terminal Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress Cổng Cứng hóa M9 &amp; Bảo mật M12: PA"
   },
   {
     "title": "Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (ING-033..ING-038, ADR-042) — Zero-Trust, Biên nhận & Cứng hóa",

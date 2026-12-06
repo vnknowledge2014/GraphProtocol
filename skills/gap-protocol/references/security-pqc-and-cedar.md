@@ -20,3 +20,9 @@ GAP `v1.2.1` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero 
 - **Rule of Two & Four-Eyes:** `IRREVERSIBLE` or `UNKNOWN` mutations require `context.approved && context.approverIsDifferent` unless `context.isCompensation`.
 - **Tenant Isolation (`INV-09`):** `TenantId` enters PlanCache keys, Discovery index keys, `AuditLog`, `Sketch`, and downstream connector filters.
 - **Secret Handling (`INV-15`, `SEC-040`, `SEC-041`):** Resolve upstream secrets only via `SecretRef` / `Vault` (`0600` non-symlink files, env vars, etc.), register secrets in gateway `Arc<Redactor>`, and never forward client bearer tokens upstream.
+
+## 3. GraphQL Anti-Harvesting & Supply-Chain Hardening (`ADR-043`, `GQL-063`, `GQL-064`, `SEC-114`)
+
+- **Suggestion-Oracle Defense (`GQL-063`):** In `profile = "prod"` (`[gateway].graphql_field_suggestions` unset or `false`), the gateway strips `"Did you mean ...?"` suffixes and clears `didYouMean` / `template` / `alternative` from `extensions.suggestion`, stopping automated Caido/proxy schema reconstruction from typo probes.
+- **Batch & Introspection Defense (`GQL-064`):** `POST /graphql` rejects top-level JSON arrays (`[...]`) with `422 GAP_VALIDATION_ERROR`; setting `[gateway].graphql_disable_introspection = true` restricts `__schema` and `__type` to callers with `admin:schema` while keeping `__typename` intact.
+- **CI & Host Hygiene (`SEC-114`):** All workflow actions are pinned to 40-char commit SHAs with `persist-credentials: false`, job-scoped write permissions, `--ignore-scripts`, `spec_trace.py --strict`, and strict static CSP + `rel="noopener noreferrer"` on portal links.

@@ -257,7 +257,7 @@ TOP_LINKS = {
 CHROME = {
     "en": {
         "site_name": "GAP Docs",
-        "version_badge": "v1.2.2 (M11)",
+        "version_badge": "v1.2.3 (M12)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -281,7 +281,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-16, ADR-021..042, and measured M8/M9 benchmarks & M8-M11 gates."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-16, ADR-021..044, and measured M8/M9 benchmarks & M8-M12 gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -294,7 +294,7 @@ CHROME = {
     },
     "vi": {
         "site_name": "Tài liệu GAP",
-        "version_badge": "v1.2.2 (M11)",
+        "version_badge": "v1.2.3 (M12)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -318,7 +318,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..042 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M11."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..044 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M12."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

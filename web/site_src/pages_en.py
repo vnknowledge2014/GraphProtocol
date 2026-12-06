@@ -26,43 +26,72 @@ def build_en_part1() -> dict[str, dict]:
     u, a, _ = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2.2) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
+            "Graph Agent Protocol (GAP v1.2.3) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
             "built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, "
-            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`) behind one progressive interface."
+            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
         ),
         "learn_bullets": [
             "Connect heterogeneous tools without dumping 200k+ schema tokens into every LLM prompt.",
-            "Eliminate agent N+1 round-trips using DataLoader join batching, static pipelines (`ADR-031`), 1-RT Hasura/NDC/OLAP/Surreal `foreach`, and wait-free ArcSwap snapshots.",
-            "Enforce default-deny Cedar authz, W3C VC v2.0 receipts (`ADR-029`), unified `gap-net` SPIFFE/SSRF (`ADR-033`), and shared `Arc<Redactor>` / `RedactingVault` across all 12 protocols (`ADR-034`, `KI-M8-08`).",
+            "Eliminate agent N+1 round-trips using DataLoader join batching, static pipelines (`ADR-031`), Bend-inspired confluent tree-fold batches (`FLOW-013`), and wait-free ArcSwap snapshots.",
+            "Enforce default-deny Cedar authz, W3C VC v2.0 receipts (`ADR-029`), production anti-harvesting (`GQL-063`/`GQL-064`), unified `gap-net` SPIFFE/SSRF (`ADR-033`), and shared `Arc<Redactor>` (`ADR-034`).",
         ],
         "sections": [
             {
                 "id": "get-started-paths",
-                "h2": "Choose Your Learning Track",
+                "h2": "Overview & Learning Tracks",
                 "subheadings": [],
-                "html": f"""<div class="stat-strip">
-  <div class="stat-item"><span class="stat-num">651</span><span class="stat-label">tokens constant (vs 203,421 Direct-MCP)</span></div>
-  <div class="stat-item"><span class="stat-num">99%</span><span class="stat-label">token reduction at N=1,000 tools</span></div>
-  <div class="stat-item"><span class="stat-num">52.2%</span><span class="stat-label">columnar JSON savings (417k ops/s)</span></div>
-  <div class="stat-item"><span class="stat-num">5,013</span><span class="stat-label">req/s QUIC throughput</span></div>
-  <div class="stat-item"><span class="stat-num">38</span><span class="stat-label">layered crates · 12 protocols · 0/415 egress</span></div>
+                "html": f"""<div class="hero-split">
+  <div class="hero-manifesto">
+    <div class="hero-manifesto-copy">
+      <span class="hero-eyebrow">GAP v1.2.3 · RUST REFERENCE GATEWAY</span>
+      <h3>One deterministic typed supergraph. Zero ML on the execution path.</h3>
+      <p>Replace 200k-token tool dumps with 651-token progressive discovery, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement.</p>
+    </div>
+    <div class="hero-telemetry">
+      <div class="hero-metric"><span class="stat-num">651</span><span class="stat-label">tokens constant vs 203,421</span></div>
+      <div class="hero-metric"><span class="stat-num">99%</span><span class="stat-label">token savings at N=1,000</span></div>
+      <div class="hero-metric"><span class="stat-num">5,013</span><span class="stat-label">req/s QUIC throughput</span></div>
+      <div class="hero-metric"><span class="stat-num">0/421</span><span class="stat-label">egress guard violations</span></div>
+    </div>
+  </div>
+  <div class="hero-console" aria-label="Quick CLI verification preview">
+    <div class="hero-console-bar">
+      <span>gap-cli v1.2.3 · offline-ready</span>
+      <span>prod · X25519MLKEM768</span>
+    </div>
+    <pre><code>$ gap init my-gw &amp;&amp; cd my-gw
+$ gap doctor --config gap.toml
+[ok] gateway.anti_recon (GQL-063/064)
+[ok] pqc_tls_mode = hybrid_preferred
+[ok] 12 protocols · egress pinned</code></pre>
+    <div class="hero-console-foot">
+      <span><strong>651</strong> MCP tokens</span>
+      <span><strong>38</strong> crates</span>
+      <span><strong>0</strong> RUSTSEC</span>
+    </div>
+  </div>
 </div>
 <p>Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands.</p>
-<div class="track-grid">
-  <a class="track-card track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
+<div class="bento-grid">
+  <a class="track-card bento-card bento-span-8 track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
     <span class="track-badge track-badge--beginner">Beginner · 8 min</span>
     <h3>Learn GraphQL &amp; GAP Basics</h3>
     <p>Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, <code>!</code> guarantees, and an interactive Query-to-JSON Builder.</p>
   </a>
-  <a class="track-card track-card--intermediate" href="{esc(u('academy-hub'))}">
+  <a class="track-card bento-card bento-span-4 track-card--expert" href="{esc(u('zero-trust'))}">
+    <span class="track-badge track-badge--expert">v1.2.3 · M12 Security</span>
+    <h3>Anti-Harvesting &amp; Zero-Trust</h3>
+    <p><code>GQL-063</code>/<code>064</code> Caido MCP defenses, SHA-pinned CI, PQC receipts, and Cedar rules.</p>
+  </a>
+  <a class="track-card bento-card bento-span-6 track-card--intermediate" href="{esc(u('academy-hub'))}">
     <span class="track-badge track-badge--intermediate">Intermediate · 4 Courses</span>
     <h3>GAP Academy (16 Lessons)</h3>
     <p>Hands-on Odyssey-style courses: Lift-Off Supergraph, MCP/AG-UI Assistants, REST/SQL Batching, and Enterprise Zero-Trust.</p>
   </a>
-  <a class="track-card track-card--expert" href="{esc(u('architecture'))}">
+  <a class="track-card bento-card bento-span-6 track-card--expert" href="{esc(u('architecture'))}">
     <span class="track-badge track-badge--expert">Expert · Deep Dive</span>
-    <h3>Architecture &amp; Specification</h3>
-    <p>Three-plane internals, ArcSwap zero-copy snapshots, Cedar zero-trust, HTTP/3 QUIC, and all 20 invariants.</p>
+    <h3>Architecture, Tree-Fold &amp; Spec</h3>
+    <p>Three-plane internals, <code>FLOW-013</code> Bend confluent tree-fold, ArcSwap snapshots, HTTP/3 QUIC, and all 20 invariants.</p>
   </a>
 </div>
 <p style="margin-top:0.5rem;">Already know the basics? Jump straight to the <a href="{esc(u('quickstart'))}">10-minute Quickstart</a> or the <a href="{esc(u('playground'))}">Interactive Lab &amp; Calculator</a>.</p>""",
@@ -263,22 +292,22 @@ def build_en_part1() -> dict[str, dict]:
                 "subheadings": [],
                 "html": f"""<div class="problem-grid">
   <div class="problem-card">
-    <div class="prob-icon">📦</div>
+    <div class="prob-icon" aria-hidden="true">01</div>
     <h3>Context Explosion</h3>
     <p>1,000 flat JSON tools = <strong>203,421 tokens</strong> before the user asks anything. GAP holds constant at <strong>651 tokens</strong>.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔁</div>
+    <div class="prob-icon" aria-hidden="true">02</div>
     <h3>N+1 Agent Waterfalls</h3>
     <p>Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🎭</div>
+    <div class="prob-icon" aria-hidden="true">03</div>
     <h3>Mutable Descriptions (Rug Pulls)</h3>
     <p>Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔓</div>
+    <div class="prob-icon" aria-hidden="true">04</div>
     <h3>Probabilistic Auth Leaks</h3>
     <p>Neural classifiers on the access-control path introduce bypass risk. Authorization must be deterministic code, not ML.</p>
   </div>
@@ -299,7 +328,7 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
     <h3>MCP, A2A, AG-UI &amp; Agent Skill</h3>
-    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code>, static pipelines (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code>, plus our <a href="{esc(u('install-and-rust-sdk'))}"><code>agentskills.io</code> skill &amp; Rust SDK</a>.</p>
+    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code>, static pipelines (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code>, plus our <strong><code>agentskills.io</code> skill &amp; Rust SDK</strong>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
     <h3>Zero-Trust, PQC &amp; Hardening</h3>
@@ -313,10 +342,11 @@ def build_en_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "What's New in GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
+                "h2": "What's New in GAP v1.2.3 (M12 Security & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": f"""<p><strong>GAP v1.2.2 (Milestone M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> adds built-in Local + Cloud control-plane schema enrichment under <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> for Ollama, LAN vLLM/<code>llama.cpp</code>, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock via LiteLLM, and <code>anthropic</code> <code>/v1/messages</code> with forced JSON-schema <code>tool_choice</code>) with zero new crates in <code>Cargo.lock</code>, DNS-pinned locality classification via <code>gap-net</code>, <code>X25519MLKEM768</code> PQC TLS 1.3, unconditional <code>Redactor</code> secret scrubbing, and strict <code>ARC-002</code> isolation keeping <code>gap-s1</code> and the hot execution plane 100% deterministic.</p>
-<p><strong>GAP v1.2.1 (Milestone M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, eliminating <code>RSA-2048</code> unconditionally with zero <code>aws-lc-rs</code>), adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> &amp; read-only freshness bounds), ships an <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> skill (<code>skills/gap-protocol/</code>), and expands this hub to <strong>42 bilingual pages</strong> with Cargo CLI/SDK install tutorials—building on Milestones M8 (<code>ADR-029..032</code>), hardening (<code>ADR-033..036</code>), and M9 (<code>ADR-037..040</code>):</p>"""
+                "html": f"""<p><strong>GAP v1.2.3 (Milestone M12, <code>ADR-043</code> &amp; <code>ADR-044</code>)</strong> reconciles all Dependabot/offline vendor updates (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), SHA-pins GitHub Actions workflows (<code>SEC-114</code>), hardens production against GraphQL schema harvesting / Caido MCP probes (<code>GQL-063</code> suggestion suppression, <code>GQL-064</code> batch array rejection &amp; optional <code>__schema</code>/<code>__type</code> lock, <code>gap doctor</code> check), implements a lock-free Bend-inspired confluent binary tree-fold combinator in <code>gap-exec</code> (<code>FLOW-013</code>, <code>INV-02</code>), and redesigns the bilingual portal around a canonical <a href="{esc(a('DESIGN.md'))}"><code>DESIGN.md</code></a> system.</p>
+<p><strong>GAP v1.2.2 (Milestone M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> adds built-in Local + Cloud control-plane schema enrichment under <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> for Ollama, LAN vLLM/<code>llama.cpp</code>, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock via LiteLLM, and <code>anthropic</code> <code>/v1/messages</code> with forced JSON-schema <code>tool_choice</code>) with zero new crates in <code>Cargo.lock</code>, DNS-pinned locality classification via <code>gap-net</code>, <code>X25519MLKEM768</code> PQC TLS 1.3, unconditional <code>Redactor</code> secret scrubbing, and strict <code>ARC-002</code> isolation keeping <code>gap-s1</code> and the hot execution plane 100% deterministic.</p>
+<p><strong>GAP v1.2.1 (Milestone M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, eliminating <code>RSA-2048</code> unconditionally with zero <code>aws-lc-rs</code>), adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> &amp; read-only freshness bounds), ships an <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> skill (<code>skills/gap-protocol/</code>), and expands this hub to <strong>42 bilingual pages</strong> with Cargo CLI/SDK install tutorials—building on Milestones M8 (<code>ADR-029..032</code>), hardening (<code>ADR-033..036</code>), and M9 (<code>ADR-037..040</code>):</p>"""
                 + data_table(
                     "GAP v1.1 (M8) & v1.2a (M9) Measured Release Benchmarks (bench/results/m8/ & m9/)",
                     ["Capability Suite", "Specs & ADRs", "Measured p50 (N=200 unless noted)", "Throughput", "Batching / Gate"],
@@ -341,7 +371,7 @@ def build_en_part1() -> dict[str, dict]:
                 "subheadings": [],
                 "html": f"""<div class="compare-row">
   <div class="compare-before">
-    <h3>❌ Without GAP (Direct-MCP)</h3>
+    <h3>Without GAP (Direct-MCP)</h3>
     <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
       <li><strong>203,421 tokens</strong> just to list 1,000 tools</li>
       <li>Agent loops N+1 per customer/order/note</li>
@@ -350,7 +380,7 @@ def build_en_part1() -> dict[str, dict]:
     </ul>
   </div>
   <div class="compare-after">
-    <h3>✅ With GAP</h3>
+    <h3>With GAP (Supergraph)</h3>
     <ul style="margin:0;padding-left:1.25rem;font-size:0.9rem;">
       <li><strong>651 tokens</strong> constant (5 static tools)</li>
       <li>Declarative <code>@join</code> + DataLoader batching</li>
@@ -365,14 +395,14 @@ def build_en_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch join token savings at N=1,000 uncached &amp; 24-symbol code-graph efficiency</div></div>
   <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">HTTP/3 QUIC throughput (2.36 ms p95, 0 errors, 0-RTT off) alongside 1,064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">M0–M11</div><div class="lbl">448 specs (155 MUST) · 38 crates · ADR-042 LLM Enricher · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M12</div><div class="lbl">452 specs · 38 crates · Bend Tree-Fold (FLOW-013) · Anti-Harvesting (GQL-063/064) · PQC X25519MLKEM768 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI, Rust SDK &amp; Tutorials</a>
   <a class="btn" href="{esc(u('quickstart'))}">10-Min Quickstart</a>
-  <a class="btn" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener">Read Academic Paper (HTML)</a>
-  <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener">Download Camera-Ready PDF</a>
-  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener">GitHub Repository</a>
+  <a class="btn" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener noreferrer">Read Academic Paper (HTML)</a>
+  <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener noreferrer">Download Camera-Ready PDF</a>
+  <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
 </div>"""
                 + code_block(
                     "./target/dist/gap init my-gateway\n./target/dist/gap config check my-gateway/gap.toml\n./target/dist/gap doctor --config my-gateway/gap.toml",
@@ -487,7 +517,7 @@ Graph Agent Protocol (GAP v1.2.2) is an open-source (Apache-2.0), typed GraphQL-
                 "id": "agent-skill-install",
                 "h2": "3. Installing the `agentskills.io` Agent Skill (`skills/gap-protocol/`)",
                 "subheadings": [],
-                "html": """<p>Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from <code>skills/gap-protocol/</code> following the open <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> specification:</p>"""
+                "html": """<p>Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from <code>skills/gap-protocol/</code> following the open <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> specification:</p>"""
                 + code_block(
                     "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
                     "terminal",
@@ -668,22 +698,22 @@ Graph Agent Protocol (GAP v1.2.2) is an open-source (Apache-2.0), typed GraphQL-
 <p>Most agent integrations connect an LLM directly to individual MCP or HTTP endpoints. That works cleanly for 5–10 small tools, then fails in four predictable ways in production:</p>
 <div class="problem-grid">
   <div class="problem-card">
-    <div class="prob-icon">📦</div>
+    <div class="prob-icon" aria-hidden="true">01</div>
     <h3>Context Explosion</h3>
     <p>Serializing 1,000 flat JSON Schema tools up front consumes <strong>203,421 tokens</strong> before the user even asks a question.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔁</div>
+    <div class="prob-icon" aria-hidden="true">02</div>
     <h3>N+1 Agent Waterfalls</h3>
     <p>Without a shared join planner, the model fetches customer → loops orders turn-by-turn → queries notes separately, wasting latency.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🎭</div>
+    <div class="prob-icon" aria-hidden="true">03</div>
     <h3>Mutable Descriptions (Rug Pulls)</h3>
     <p>If an untrusted upstream edits a tool description after approval to inject hidden instructions, flat clients forward poisoned text straight to the LLM.</p>
   </div>
   <div class="problem-card">
-    <div class="prob-icon">🔓</div>
+    <div class="prob-icon" aria-hidden="true">04</div>
     <h3>Probabilistic Auth Leaks</h3>
     <p>Letting an LLM or neural classifier enforce access control introduces bypass risk. Access decisions must be deterministic code.</p>
   </div>
