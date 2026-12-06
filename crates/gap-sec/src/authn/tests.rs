@@ -101,8 +101,10 @@ fn authn_crypto_official_vectors_blake3_ed25519_argon2id() {
 
 // spec: SEC-001
 // spec: SEC-004
+// spec: SEC-113
+// ADR-041
 #[test]
-fn authn_jwt_eddsa_and_rs256_validation_and_claims() {
+fn authn_jwt_eddsa_and_rsa2048_prohibition_validation_and_claims() {
     let clock = ManualClock::new(1_700_000_000_000);
     let now = clock.unix_millis() / 1000;
 
@@ -110,7 +112,7 @@ fn authn_jwt_eddsa_and_rs256_validation_and_claims() {
     let sk = Ed25519SigningKey::from_seed(seed).unwrap();
     let vk = sk.verifying_key().unwrap();
 
-    // Verified 2048-bit RSA public key & RS256 signed JWT fixture.
+    // Legacy 2048-bit RSA public key & RS256 signed JWT fixture (forbidden per ADR-041 / SEC-113).
     let rsa_jwks = r#"{
         "keys": [
             {
@@ -158,22 +160,31 @@ fn authn_jwt_eddsa_and_rs256_validation_and_claims() {
     assert!(out.principal.scopes.contains("gap:read"));
     assert!(out.principal.scopes.contains("gap:discover"));
 
-    // Valid 2048-bit RS256 JWT (expecting only aud check without distinct /mcp resource).
-    let cfg_rs256 = JwtValidationConfig::new(
-        vec!["https://idp.example.com".to_owned()],
-        "https://gap.example.com",
-    );
-    let validator_rs256 = JwtValidator::new(cfg_rs256, &cache);
     let rs256_jwt = "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.\
         eyJhdWQiOiJodHRwczovL2dhcC5leGFtcGxlLmNvbSIsImV4cCI6MTcwMDAwMTAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20iLCJraW5kIjoiU0VSVklDRSIsInNjb3BlIjoiZ2FwOnJlYWQiLCJz\
         dWIiOiJzdmMtcnMyNTYiLCJ0ZW5hbnQiOiJhY21lIn0.\
         ZqyqgvBcL995nCpcYv4GpIJG2hqKa4DKrNrWn5G1xWy6pWJOHJDCLryxE4eILHgyU7RnB8MOL2w0ZSfzyvwsb9nzFlJn-ZOMvRT6P3fZ-YyDOMwvk1df3UwFNd2Yvd8GpxB2HrrtHviNJ_blbRgpPNd1qT7mIkwLHI4GrmfatVGnkpPNTCGFmPs6eAkbljlcnpMol-nitgcZ1vF54n4Bc0Y-bHhFJABe31EA7TQ3pUXHgcN8FyIqrrdTVkCmnUlr79U99Ik_1V-ymtqyDu9X6AZtQmahk-4NOpOl_XhwscKoR1rsarDg4zBhkrl6ksn4lqM74yjRdfPltueTxG-qBg";
-    let rs_out = validator_rs256
+
+    // 1) Default policy MUST exclude RS256 completely (SEC-113 / ADR-041).
+    let cfg_default = JwtValidationConfig::new(
+        vec!["https://idp.example.com".to_owned()],
+        "https://gap.example.com",
+    );
+    let default_err = JwtValidator::new(cfg_default, &cache)
         .validate(rs256_jwt, None, None, now)
-        .unwrap();
-    assert_eq!(rs_out.principal.id, "svc-rs256");
-    assert_eq!(rs_out.principal.kind, PrincipalKind::Service);
-    assert_eq!(rs_out.principal.tenant, tenant("acme"));
+        .unwrap_err();
+    assert_eq!(default_err.code(), ErrorCode::Unauthenticated);
+
+    // 2) Even with explicit legacy RSA-4096 RS256 opt-in, 2048-bit RSA MUST fail closed.
+    let cfg_rs4096 = JwtValidationConfig::new(
+        vec!["https://idp.example.com".to_owned()],
+        "https://gap.example.com",
+    )
+    .with_legacy_rsa4096_rs256();
+    let rsa2048_err = JwtValidator::new(cfg_rs4096, &cache)
+        .validate(rs256_jwt, None, None, now)
+        .unwrap_err();
+    assert_eq!(rsa2048_err.code(), ErrorCode::ValidationError);
 }
 
 // spec: SEC-001

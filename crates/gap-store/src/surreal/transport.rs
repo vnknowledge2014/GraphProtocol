@@ -191,6 +191,10 @@ impl HttpSurrealTransport {
         let mut req = OutboundHttpRequest::post(&self.sql_url, surrealql.as_bytes().to_vec())
             .with_header("Accept", "application/json")
             .with_header("Content-Type", "text/plain; charset=utf-8")
+            // SurrealDB 3.x reads `surreal-ns` / `surreal-db`; 1.x/2.x read `NS` / `DB`.
+            // Sending both keeps the adapter working across server generations.
+            .with_header("surreal-ns", &self.namespace)
+            .with_header("surreal-db", &self.database)
             .with_header("NS", &self.namespace)
             .with_header("DB", &self.database)
             .with_timeout(self.timeout)
@@ -216,10 +220,21 @@ impl SurrealTransport for HttpSurrealTransport {
         let text = std::str::from_utf8(&resp.body).map_err(|_| StoreError::Corrupt)?;
         let parsed: JsonValue =
             serde_json::from_str(text.trim()).map_err(|_| StoreError::Corrupt)?;
-        match parsed {
-            JsonValue::Array(arr) => Ok(arr),
-            other => Ok(vec![other]),
+        let statements = match parsed {
+            JsonValue::Array(arr) => arr,
+            other => vec![other],
+        };
+        // SurrealDB reports per-statement failures inside an HTTP 200 body.
+        if let Some(failed) = statements.iter().find(|statement| {
+            statement
+                .get("status")
+                .and_then(JsonValue::as_str)
+                .is_some_and(|status| status == "ERR")
+        }) {
+            let _ = failed;
+            return Err(StoreError::Backend);
         }
+        Ok(statements)
     }
 }
 

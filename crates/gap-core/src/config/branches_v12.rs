@@ -773,11 +773,22 @@ pub struct SurrealAuthBranchSpec {
     pub secret: Option<SecretRef>,
 }
 
-/// `[branches.surreal]`: BSL-free SurrealDB 3.x HTTP `/sql` branch (`DATA-007`..`DATA-011`, `ADR-040`).
+/// `[branches.surreal]` HTTP SQL endpoint routing mode (`DATA-015`, `ADR-040`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SurrealSqlEndpointModeConfig {
+    /// Header-scoped `POST /sql` with `surreal-ns` and `surreal-db` headers (v3.x and v4.x).
+    #[default]
+    HeaderScoped,
+    /// SurrealDB v4.x path-scoped `POST /ns/{ns}/db/{db}/sql` with validated ASCII identifiers.
+    PathScopedV4,
+}
+
+/// `[branches.surreal]`: BSL-free SurrealDB 3.x / 4.x HTTP `/sql` branch (`DATA-007`..`DATA-011`, `DATA-015`, `ADR-040`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurrealBranchSpec {
-    /// SurrealDB 3.x HTTP(S) base URL without embedded credentials (`INV-15`).
+    /// SurrealDB 3.x / 4.x HTTP(S) base URL without embedded credentials (`INV-15`).
     pub endpoint: String,
     /// Target `surreal-ns` namespace (`DATA-008`).
     pub namespace: String,
@@ -822,6 +833,18 @@ pub struct SurrealBranchSpec {
     /// Optional client TLS private key secret reference (`INV-15`, `SEC-075`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_key_secret: Option<SecretRef>,
+    /// SurrealDB HTTP `/sql` routing mode (`header_scoped` or `path_scoped_v4`, `DATA-015`).
+    #[serde(default)]
+    pub sql_endpoint_mode: SurrealSqlEndpointModeConfig,
+    /// Optional explicit SurrealDB wire compatibility target (`"v2"`, `"v3"`, or `"v4"`, `DATA-015`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compatibility_version: Option<String>,
+    /// Enforce strict read-only session header on SurrealDB v4+ replicas (`DATA-015`).
+    #[serde(default)]
+    pub read_only_strict: bool,
+    /// Optional maximum stale-read window in milliseconds (`1..=60_000`, `DATA-015`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only_max_staleness_ms: Option<u64>,
 }
 
 // ---------- Validation ----------
@@ -1412,6 +1435,62 @@ pub(super) fn check_surreal(path: &str, spec: &SurrealBranchSpec) -> Result<(), 
         None,
     )?;
     check_opt_u64_min(&format!("{path}.timeout_ms"), spec.timeout_ms, 1)?;
+    if spec.sql_endpoint_mode == SurrealSqlEndpointModeConfig::PathScopedV4 {
+        let valid_path_seg = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 128
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        };
+        if !valid_path_seg(&spec.namespace) {
+            return Err(invalid(
+                format!("{path}.namespace"),
+                "path_scoped_v4 requires 1..=128 ASCII [A-Za-z0-9_-] characters in namespace (DATA-015)",
+            ));
+        }
+        if !valid_path_seg(&spec.database) {
+            return Err(invalid(
+                format!("{path}.database"),
+                "path_scoped_v4 requires 1..=128 ASCII [A-Za-z0-9_-] characters in database (DATA-015)",
+            ));
+        }
+    }
+    if let Some(ref compat) = spec.compatibility_version {
+        if !matches!(compat.as_str(), "v2" | "v3" | "v4") {
+            return Err(invalid(
+                format!("{path}.compatibility_version"),
+                "must be \"v2\", \"v3\", or \"v4\" (DATA-015)",
+            ));
+        }
+        if spec.sql_endpoint_mode == SurrealSqlEndpointModeConfig::PathScopedV4
+            && matches!(compat.as_str(), "v2" | "v3")
+        {
+            return Err(invalid(
+                format!("{path}.sql_endpoint_mode"),
+                "path_scoped_v4 requires SurrealDB v4+ (cannot combine with compatibility_version v2/v3)",
+            ));
+        }
+    }
+    if spec.read_only_strict && !spec.read_only {
+        return Err(invalid(
+            format!("{path}.read_only_strict"),
+            "read_only_strict requires read_only = true (DATA-015)",
+        ));
+    }
+    if let Some(max_stale) = spec.read_only_max_staleness_ms {
+        if max_stale == 0 || max_stale > 60_000 {
+            return Err(invalid(
+                format!("{path}.read_only_max_staleness_ms"),
+                "must be in 1..=60_000 ms (DATA-015)",
+            ));
+        }
+        if !spec.read_only {
+            return Err(invalid(
+                format!("{path}.read_only_max_staleness_ms"),
+                "read_only_max_staleness_ms requires read_only = true (DATA-015)",
+            ));
+        }
+    }
     check_tls_pair(
         path,
         spec.tls_cert_secret.as_ref(),

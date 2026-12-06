@@ -2,9 +2,51 @@
 
 > **Languages:** **English** · [Tiếng Việt (README.vi.md)](README.vi.md)
 
-**Graph Agent Protocol (GAP)** is an Apache-2.0 (`Copyright 2026 Duy Đức Nguyễn (Infinite Agent Labs)`), strongly typed GraphQL-profile gateway and zero-trust governance runtime unifying heterogeneous AI agent backends (**`12` unified protocols in `gap.toml`**: OpenAPI REST, GraphQL subgraphs/Federation v2/Prisma/Hasura-style, gRPC, SQL, CLI tools, AST code/doc graphs, external vector stores, federated GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP engines, BSL-free SurrealDB 3.x, external MCP servers, A2A peer tasks, and AG-UI v1.0 frontends) behind **progressive disclosure**, **batched federation**, **static dataflow pipelines**, **portable W3C VC v2.0 execution receipts**, **dual-stack HTTP/2 + HTTP/3 (QUIC) transport**, **multi-provider System-1 decision models (`Laya`, `Jev`, `gemini-decision-1`)**, **deterministic Cedar authorization**, and **wait-free immutable snapshots**.
+**Graph Agent Protocol (GAP v1.2.1)** is an Apache-2.0 (`Copyright 2026 Duy Đức Nguyễn (Infinite Agent Labs)`), strongly typed GraphQL-profile gateway and zero-trust governance runtime unifying heterogeneous AI agent backends (**`12` unified protocols in `gap.toml`**: OpenAPI REST, GraphQL subgraphs/Federation v2/Prisma/Hasura-style, gRPC, SQL, CLI tools, AST code/doc graphs, external vector stores, federated GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP engines, BSL-free SurrealDB 3.x & 4.x, external MCP servers, A2A peer tasks, and AG-UI v1.0 frontends) with **pure-Rust post-quantum cryptography (`X25519MLKEM768` + `ML-DSA-65`/`87`, zero `< 4096`-bit RSA)**, **progressive disclosure (`651` tokens)**, **batched federation (`INV-18`)**, **static dataflow pipelines**, **hybrid classical + PQC W3C VC v2.0 execution receipts**, **dual-stack HTTP/2 + HTTP/3 (QUIC) transport**, **0-output-token System-1 decision models (`Laya`, `Jev`, `gemini-decision-1` — not an LLM chat gateway per `spec/01-architecture.md`)**, **deterministic Cedar authorization**, and **wait-free `ArcSwap` immutable snapshots**.
 
-**Status (`v1.2a` / Milestone M9 + Hardening · `2026-12-04`):** **`122 / 122` work packages complete** (`M0`–`M9`, `R1`), verified end-to-end (`441` spec requirements / `148` MUST / `4,805` test markers across `spec/00`–`spec/16`, `38` layered Rust workspace crates with **`0` new third-party crates** in `Cargo.lock`, `11` Native Graph Connectors, `16` CLI subcommands, `20` parser/state-machine fuzz targets, `415` production Rust files with `0` egress violations, `0` confirmed `CRITICAL`/`HIGH`/`MEDIUM` findings in [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md), and `0` `RUSTSEC` advisories via owned AVL `OrdMap`). Canonical repo: [`github.com/vnknowledge2014/GraphProtocol`](https://github.com/vnknowledge2014/GraphProtocol) · Live Docs & Lab (EN / VI), Promo Videos & Paper: [English Docs](https://vnknowledge2014.github.io/GraphProtocol/) · [Vietnamese Docs](https://vnknowledge2014.github.io/GraphProtocol/vi/) ([`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html)) · [`/llms.txt`](https://vnknowledge2014.github.io/GraphProtocol/llms.txt) · [Paper HTML](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.html) · [English Video](web/media/gap-promo-en.mp4) · [Vietnamese Video](web/media/gap-promo-vi.mp4).
+**Status (`v1.2.1` / Milestone M10 · `2026-12-06`):** Completed `M0`–`M10` (`WP-M10-01`..`WP-M10-05`), pure-Rust FIPS 203/204 PQC & RSA-2048 elimination (`ADR-041`), BSL-free SurrealDB `v4.0` support (`ADR-040` / `DATA-015`), [`agentskills.io`](https://agentskills.io)-compliant skill at [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md), and CLI / Rust SDK install + 3 step-by-step tutorials in [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md). Canonical repo: [`github.com/vnknowledge2014/GraphProtocol`](https://github.com/vnknowledge2014/GraphProtocol) · Live Docs & Lab (EN / VI, 42 pages): [English Docs](https://vnknowledge2014.github.io/GraphProtocol/) · [Vietnamese Docs](https://vnknowledge2014.github.io/GraphProtocol/vi/) ([`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html)) · [`/llms.txt`](https://vnknowledge2014.github.io/GraphProtocol/llms.txt) · [Paper HTML](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.html) · [English Video](web/media/gap-promo-en.mp4) · [Vietnamese Video](web/media/gap-promo-vi.mp4).
+
+---
+
+## Quick Installation (CLI, Rust Crates & Agent Skill)
+
+GAP requires **Rust `1.98.1+`** (`edition = "2024"`). Crates are currently installed directly from Git (not yet published to `crates.io`):
+
+```bash
+# 1. Install the unified `gap` CLI binary into $CARGO_HOME/bin
+cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+gap --version
+
+# 2. Or install the GAP Agent Skill (agentskills.io specification)
+mkdir -p .agent/skills && cp -R skills/gap-protocol .agent/skills/gap-protocol
+python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py
+```
+
+Add GAP crates to an external Rust project in `Cargo.toml`:
+
+```toml
+[dependencies]
+gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+```
+
+See all 3 step-by-step tutorials (PQC Gateway + VC Receipts, Rust SDK PQC Client, BSL-Free SurrealDB v4) in [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md) and [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md).
+
+---
+
+## What Is New in GAP `v1.2.1` (`M10`, `ADR-040`, `ADR-041`)
+
+1. **Pure-Rust Post-Quantum Cryptography & RSA-2048 Elimination (`SEC-112`, `SEC-113`, `REC-011`, `ADR-041`):**
+   - Vendored pure-Rust `#![forbid(unsafe_code)]` NIST **FIPS 203 (`ML-KEM-768`/`1024`)** and **FIPS 204 (`ML-DSA-65`/`87`)** crates (`fips203`, `fips204`) with **zero `aws-lc-rs`** and **zero `webpki-roots`**, plus hybrid **`Ed25519 + ML-DSA-65`** signatures across JWT/JWKS (`kty: "AKP"` / `"GAP-HYBRID"`), W3C VC v2.0 receipts (`mldsa65-jcs-2026` + `[eddsa-jcs-2022, mldsa65-jcs-2026]`), `HybridAuditAnchorV2`, `HybridBranchManifest`, A2A `AgentCard`, and `gap receipt pubkey export --pqc` / `gap receipt verify --require-pqc`.
+   - Raised `MIN_RSA_MODULUS_BITS = 4096` unconditionally (forbidding RSA-2048 and smaller everywhere) and removed `RS256` from default `JwtValidationConfig`.
+   - Implemented pure-Rust **`X25519MLKEM768` (`0x11EC`)** + 256-bit AEADs across TLS 1.3 (`gap-net`) and HTTP/3 QUIC (`gap-transport`) configurable via `[server] pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`.
+2. **BSL-Free SurrealDB v4 Support (`DATA-015`, `ADR-040`):** Supports both SurrealDB 3.x (`POST /sql`) and SurrealDB `v4.0+` (`path_scoped_v4` `/ns/{ns}/db/{db}/sql` with validated ASCII identifiers, `compatibility_version`, `read_only_strict`, and `read_only_max_staleness_ms <= 60_000`) while maintaining **`0` BSL `surrealdb` crates** in `Cargo.lock`.
+3. **`agentskills.io` Skill, Install/SDK Tutorials & Bilingual Portal (`42` Pages):** Added [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md) with validation script, CLI/Cargo SDK tutorials, and expanded the EN/VI documentation hub from `40` to **`42` pages**.
+4. **Why `gap-s1` Has No OpenAI/Anthropic/Ollama Chat Adapters (`spec/01-architecture.md` §1):** GAP is intentionally **"not an LLM gateway or agent loop"** (`ARC-002`); `gap-s1` hosts only 0-output-token System-1 routing classifiers (`Laya`, `Jev`, `gemini-decision-1`, `ADR-028`) with automatic `INV-17` deterministic fallback, leaving agent reasoning and API keys (`INV-15`) outside the execution core.
 
 ---
 
@@ -93,14 +135,15 @@ python3 tools/wp.py validate && python3 tools/check_layers.py && python3 tools/c
 
 | Resource | Location |
 |---|---|
-| **Bilingual Documentation, Learn & Academy Hub (40 EN/VI Pages)** | [`web/README.md`](web/README.md) · [`web/index.html`](web/index.html) (EN) · [`web/learn/graphql-and-gap-basics.html`](web/learn/graphql-and-gap-basics.html) · [`web/academy/index.html`](web/academy/index.html) · [`web/vi/index.html`](web/vi/index.html) (VI) · [`web/llms.txt`](web/llms.txt) · `python3 web/build_site.py` · `python3 web/serve.py --port 8787` |
+| **Bilingual Documentation, Learn & Academy Hub (42 EN/VI Pages)** | [`web/README.md`](web/README.md) · [`web/index.html`](web/index.html) (EN) · [`web/getting-started/install-and-rust-sdk.html`](web/getting-started/install-and-rust-sdk.html) · [`web/learn/graphql-and-gap-basics.html`](web/learn/graphql-and-gap-basics.html) · [`web/academy/index.html`](web/academy/index.html) · [`web/vi/index.html`](web/vi/index.html) (VI) · [`web/llms.txt`](web/llms.txt) · `python3 web/build_site.py` · `python3 web/serve.py --port 8787` |
+| **Agent Skill (`agentskills.io`)** | [`skills/gap-protocol/SKILL.md`](skills/gap-protocol/SKILL.md) · `python3 skills/gap-protocol/scripts/validate-gap-skill.py` |
 | **Academic Paper (LaTeX / HTML / PDF / Markdown)** | [`paper/main.tex`](paper/main.tex) · [`paper/gap-paper.pdf`](paper/gap-paper.pdf) · [`paper/gap-paper.html`](paper/gap-paper.html) · [`docs/paper/GAP-PAPER.md`](docs/paper/GAP-PAPER.md) |
 | **ASD-STE100 Aircraft Manual (Karpathy Style + Linter)** | [`docs/ste100/README.md`](docs/ste100/README.md) · `python3 dist/check-ste100.py` |
 | **arXiv / Zenodo DOI Publication & Linux GA Playbook** | [`docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md`](docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md) · [`dist/set-author.py`](dist/set-author.py) |
-| **Release & Hardening Gates (`1.0-RC` + `M8` + `M9`)** | [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
-| **Quickstart, Concepts, Connector, Security & Migration Guides** | [`docs/guides/quickstart.md`](docs/guides/quickstart.md) · [`docs/guides/concepts.md`](docs/guides/concepts.md) · [`docs/guides/connector-authoring.md`](docs/guides/connector-authoring.md) · [`docs/guides/security-hardening.md`](docs/guides/security-hardening.md) · [`docs/guides/operations.md`](docs/guides/operations.md) · [`docs/guides/migration.md`](docs/guides/migration.md) |
-| **Normative Specification (`00`–`16`), ADRs (`001`–`040`) & Design Review** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
-| **Wire Contracts & Work Packages (`122` WPs)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
+| **Release & Hardening Gates (`1.0-RC` + `M8` + `M9` + `M10`)** | [`docs/gates/M10.md`](docs/gates/M10.md) · [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
+| **Install, SDK, Quickstart, Concepts, Connector, Security & Migration Guides** | [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md) · [`docs/guides/quickstart.md`](docs/guides/quickstart.md) · [`docs/guides/concepts.md`](docs/guides/concepts.md) · [`docs/guides/connector-authoring.md`](docs/guides/connector-authoring.md) · [`docs/guides/security-hardening.md`](docs/guides/security-hardening.md) · [`docs/guides/operations.md`](docs/guides/operations.md) · [`docs/guides/migration.md`](docs/guides/migration.md) |
+| **Normative Specification (`00`–`16`), ADRs (`001`–`041`) & Design Review** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
+| **Wire Contracts & Work Packages (`127` WPs)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
 
 ---
 

@@ -15,11 +15,12 @@ use rustls_pki_types::CertificateDer;
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] if PEM parsing fails, no roots exist, or verifier
 /// construction fails.
-pub(crate) fn build_client_cert_verifier(
+pub(crate) fn build_client_cert_verifier_with_pqc(
     client_ca_pem: &[u8],
     require_client_cert: bool,
+    pqc_mode: gap_net::PqcTlsMode,
 ) -> io::Result<Arc<dyn ClientCertVerifier>> {
-    gap_net::build_client_cert_verifier(client_ca_pem, require_client_cert)
+    gap_net::build_client_cert_verifier_with_pqc(client_ca_pem, require_client_cert, pqc_mode)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err.to_string()))
 }
 

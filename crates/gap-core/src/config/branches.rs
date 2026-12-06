@@ -23,6 +23,7 @@ pub use branches_v12::{
     OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
     OlapTableBranchSpec, SqlBranchSpec, SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind,
     SqlOpKind, SqlOperationSpec, SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec,
+    SurrealSqlEndpointModeConfig,
 };
 use branches_v12::{
     check_cli, check_code, check_graphql, check_grpc, check_ndc, check_olap, check_sql,

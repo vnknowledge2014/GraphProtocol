@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2a (M9)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -288,7 +288,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
 <tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Nút GAP từ xa (<code>NGC-042</code>)</td><td>Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693 + Cedar kép + <code>INV-20</code> (<strong>19.575 ops/s</strong>).</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-ndc</code></strong></th><td>Hasura NDC v0.2 / OpenDD</td><td>Gom lô 1-RT <code>variables[]</code> <code>foreach</code> (<strong>183,0k ops/s</strong>), chống trùng alias, ép tenant procedure mảng &amp; kiểm tra <code>verify_rows_tenant</code>.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-olap</code></strong></th><td>ClickHouse HTTP / SQL phân tích</td><td>Mặc định tuyệt đối <code>read_only = true</code> + tùy chọn <code>INSERT</code> nối đuôi bắt buộc <code>partition_keys</code> (cấm ghi/sửa OLTP) để bảo vệ merge-tree parts.</td></tr>
-<tr><th scope="row"><strong><code>gap-ngc-surreal</code></strong></th><td>SurrealDB 3.x HTTP/REST</td><td>Không nhiễm BSL; gom lô <code>INSIDE $ids</code> <code>foreach</code> (<strong>161,0k ops/s</strong>), cursor BLAKE3 MAC, chữ ký Ed25519 &amp; kiểm tra tenant từng hàng.</td></tr></tbody>
+<tr><th scope="row"><strong><code>gap-ngc-surreal</code></strong></th><td>SurrealDB 3.x &amp; 4.x HTTP/SQL</td><td>Không nhiễm BSL; hỗ trợ v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness <code>&lt;= 60s</code>, gom lô <code>INSIDE $ids</code> (<strong>161,0k ops/s</strong>), cursor BLAKE3 &amp; kiểm tra tenant từng hàng.</td></tr></tbody>
   </table>
 </div><p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>).</p>
 </section><section id="propose-not-activate" tabindex="-1" class="doc-section">
@@ -318,7 +318,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..040 và số liệu đo thật M8/M9.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

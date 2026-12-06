@@ -16,7 +16,7 @@ pub mod wire;
 pub use card::{
     AgentCapabilities, AgentCard, AgentCardConfig, AgentCardSignature, AgentExtension,
     AgentInterface, AgentProtocolBinding, AgentSkill, build_agent_card, sign_agent_card,
-    verify_agent_card_signatures,
+    sign_agent_card_mldsa65, verify_agent_card_mldsa65_signatures, verify_agent_card_signatures,
 };
 pub use inbound::{
     A2aFacade, A2aFacadeConfig, A2aTaskBackend, InMemoryA2aBackend, InboundSendRequest,

@@ -4,7 +4,7 @@ Normative specification: [03 — Native Graph Connector (NGC)](../../spec/03-ngc
 
 ## 1. Connector Contract (`gap.ngc.v1.NativeConnector`)
 
-A Native Graph Connector (NGC) bridges an external data source, API, vector database, peer GAP node, or internal service into GAP over gRPC (`tonic`) or in-process Rust trait wiring (`gap-ngc-sdk`). GAP ships **8 reference adapters** under `adapters/`: `gap-ngc-openapi`, `gap-ngc-graphql`, `gap-ngc-grpc`, `gap-ngc-sql`, `gap-ngc-cli`, `gap-ngc-code`, **`gap-ngc-vector`** (Qdrant, `pgvector`, Chroma — `ADR-030`), and **`gap-ngc-peer`** (hierarchical GAP-to-GAP supergraph federation over `NGC-042` — `ADR-032`).
+A Native Graph Connector (NGC) bridges an external data source, API, vector database, peer GAP node, or internal service into GAP over gRPC (`tonic`) or in-process Rust trait wiring (`gap-ngc-sdk`). GAP ships **11 reference adapters** under `adapters/`: `gap-ngc-openapi`, `gap-ngc-graphql`, `gap-ngc-grpc`, `gap-ngc-sql`, `gap-ngc-cli`, `gap-ngc-code`, **`gap-ngc-vector`** (Qdrant, `pgvector`, Chroma — `ADR-030`), **`gap-ngc-peer`** (hierarchical GAP-to-GAP supergraph federation over `NGC-042` — `ADR-032`), **`gap-ngc-ndc`** (`ADR-038`), **`gap-ngc-olap`** (`ADR-039`, default `read_only = true`), and **`gap-ngc-surreal`** (`ADR-040`, supporting BSL-free SurrealDB 3.x `/sql` and 4.x `/ns/{ns}/db/{db}/sql` with `read_only_strict` & `read_only_max_staleness_ms <= 60_000`, `DATA-015`). See also [Installation & Rust SDK Guide](install-and-rust-sdk.md).
 
 Every connector implements the core RPCs (`spec/03-ngc.md`, `NGC-020`):
 

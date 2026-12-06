@@ -25,8 +25,8 @@ def build_vi_part1() -> dict[str, dict]:
     u, a = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
-            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x sạch BSL, MCP và A2A — sau một giao diện lũy tiến thống nhất."
+            "Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
+            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) sau một giao diện lũy tiến thống nhất."
         ),
         "learn_bullets": [
             "Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).",
@@ -293,15 +293,15 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
     <h3>11 Native Graph Connectors (12 Giao thức)</h3>
-    <p>OpenAPI, SQL, GraphQL (Relay/Fed v2/Prisma/Hasura), gRPC, CLI sandbox, Code AST, Vector, Peer, <strong>NDC v0.2</strong>, <strong>OLAP</strong> (chủ yếu chỉ đọc) và <strong>SurrealDB 3.x</strong> qua <code>gap-net</code>.</p>
+    <p>OpenAPI, SQL, GraphQL (Relay/Fed v2/Prisma/Hasura), gRPC, CLI sandbox, Code AST, Vector, Peer, <strong>NDC v0.2</strong>, <strong>OLAP</strong> (chủ yếu chỉ đọc) và <strong>SurrealDB 3.x &amp; 4.x</strong> qua <code>gap-net</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
-    <h3>Facade MCP, A2A &amp; AG-UI</h3>
-    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>), live SSE subscription và luồng duyệt AG-UI <code>v1.0</code>.</p>
+    <h3>Facade MCP, A2A, AG-UI &amp; Agent Skill</h3>
+    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code> cùng <a href="{esc(u('install-and-rust-sdk'))}">Skill <code>agentskills.io</code> &amp; Rust SDK</a>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
-    <h3>Zero-Trust, Biên nhận &amp; Cứng hóa M8/M9</h3>
-    <p>Luật Cedar, biên nhận W3C VC v2.0 <code>eddsa-jcs-2022</code>, tầng mạng <code>gap-net</code> SPIFFE/SSRF (<code>0/415</code>), <code>Arc&lt;Redactor&gt;</code> dùng chung và <code>0</code> lỗi CRITICAL/HIGH.</p>
+    <h3>Zero-Trust, Hậu lượng tử PQC &amp; Cứng hóa</h3>
+    <p><code>X25519MLKEM768</code> TLS/QUIC + chữ ký lai <code>ML-DSA-65/87</code> thuần Rust, cấm RSA-2048, luật Cedar, tầng mạng <code>gap-net</code> SPIFFE/SSRF và <code>Arc&lt;Redactor&gt;</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('routers-and-http3'))}">
     <h3>HTTP/3 QUIC &amp; Định tuyến System-1</h3>
@@ -311,9 +311,9 @@ def build_vi_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Điểm Mới ở GAP v1.1 (M8) & v1.2a (M9 & Cứng hóa Kiến trúc)",
+                "h2": "Điểm Mới ở GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": """<p>Cột mốc M8 (<code>ADR-029</code>..<code>ADR-032</code>), làn cứng hóa (<code>ADR-033</code>..<code>ADR-036</code>) và M9 <code>GAP v1.2a</code> (<code>ADR-037</code>..<code>ADR-040</code>) mở rộng lên 12 giao thức thống nhất mà không thêm bất kỳ third-party crate mới nào, kiểm chứng trong <code>bench/results/m8/m8_suites.json</code>, <code>bench/results/m9/m9_suites.json</code> và <code>docs/gates/M9-hardening.md</code>:</p>"""
+                "html": """<p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p>"""
                 + data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
                     ["Bộ Năng lực", "Đặc tả & ADR", "Độ trễ p50 (N=200 trừ khi ghi rõ)", "Thông lượng", "Gom lô / Cổng"],
@@ -362,10 +362,11 @@ def build_vi_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">122 / 122 WP</div><div class="lbl">441 đặc tả (148 MUST · 4.805 markers) · 38 crates · 20 fuzz targets · 0/415 egress · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">127 / 127 WP</div><div class="lbl">445 đặc tả (152 MUST · 4.817 markers) · 38 crates · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
-  <a class="btn btn-primary" href="{esc(u('quickstart'))}">Bắt đầu Khởi chạy Nhanh (10 phút)</a>
+  <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Cài đặt CLI, Rust SDK &amp; Thực hành</a>
+  <a class="btn" href="{esc(u('quickstart'))}">Khởi chạy Nhanh (10 phút)</a>
   <a class="btn" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener">Đọc Bài báo Khoa học (HTML)</a>
   <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener">Tải Bài báo PDF</a>
   <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener">Kho mã nguồn GitHub</a>
@@ -402,7 +403,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, 16 lệnh CLI, 441 yêu cầu spec / 148 MUST / 4.805 markers, 20 fuzz targets, 0 vi phạm egress trên 415 tệp, 0 third-party crate mới, Apache-2.0).
+Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `< 4096`-bit, SurrealDB 3.x & 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, 16 lệnh CLI, 445 yêu cầu spec / 152 MUST / 4.817 markers).
 
 ## Số liệu Thực nghiệm (ADR-021, M8 & M9 Release)
 - Chi phí schema MCP tĩnh: cố định **651 tokens** cho N=10..1.000 tools (Direct-MCP: 203.421 tokens)
@@ -412,6 +413,131 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
 - GAP v1.2a (M9 release): `@format(as: COLUMNAR)` tiết kiệm **51,5%–52,2%** JSON (**417,2k–450,0k ops/s**); Live SSE subscriptions **72.374 ops/s** (N=200); Hasura `_in` **261.194 ops/s**, NDC `variables[]` **183.033 ops/s**, OLAP `IN` **2.133 ops/s**, Surreal `INSIDE $ids` **161.033 ops/s** (`1`–`4` vs `200` calls)
 - HTTP/3 QUIC (RFC 9114, tắt 0-RTT): **5.013 req/s** (2,36 ms p95) kèm **1.064 req/s** TCP HTTP/2
 - Cứng hóa & phục hồi: **0 lỗi CRITICAL/HIGH/MEDIUM** (`docs/gates/M9-hardening.md`), **28,86 ms** sau SIGKILL, **9,32 MiB** idle RSS, **0** lỗ hổng RUSTSEC
+
+## Bắt đầu tại đây
+- [Cài đặt CLI, Rust SDK &amp; Hướng dẫn](getting-started/install-and-rust-sdk.html)
+- [GAP là gì?](getting-started/what-is-gap.html)
+- [Khởi chạy Nhanh (10 phút)](getting-started/quickstart.html)
+""",
+    }
+
+    # 1B. INSTALL, RUST SDK & TUTORIALS (VI)
+    u, a = _ctx("install-and-rust-sdk")
+    pages["install-and-rust-sdk"] = {
+        "lead": (
+            "Cài đặt công cụ CLI `gap` trực tiếp từ Git, kéo các crate GAP vào `Cargo.toml` của dự án Rust ngoài, tích hợp Agent Skill chuẩn `agentskills.io` (`skills/gap-protocol/`) và thực hành trọn vẹn 3 bài hướng dẫn GAP v1.2.1 (PQC TLS 1.3 + Biên nhận ML-DSA, Rust SDK PQC client, và SurrealDB v4 sạch BSL)."
+        ),
+        "learn_bullets": [
+            "Cài `gap` trực tiếp bằng `cargo install --git ... gap-cli --locked` trên Rust 1.98.1+ (Edition 2024).",
+            "Chọn đúng các crate tầng `L0`–`L5` (`gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, `gap-server`) cho dự án Rust.",
+            "Cài `skills/gap-protocol/` (`agentskills.io`) và triển khai PQC + SurrealDB v4 từng bước.",
+        ],
+        "sections": [
+            {
+                "id": "install-cli",
+                "h2": "1. Cài đặt Binary CLI `gap` (Từ Kho Git)",
+                "subheadings": [],
+                "html": """<p>GAP yêu cầu <strong>Rust <code>1.98.1+</code></strong> (<code>edition = "2024"</code>) và hiện phân phối trực tiếp từ GitHub (chưa đẩy lên <code>crates.io</code>):</p>"""
+                + code_block(
+                    "cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked\ngap --version\ngap --help",
+                    "terminal",
+                    "sdk-install-cli",
+                    "vi",
+                    title="Terminal — Cài đặt Công cụ CLI gap Thống nhất",
+                )
+                + """<p>Hoặc clone và biên dịch offline bằng thư mục <code>.local/vendor/</code> có sẵn:</p>"""
+                + code_block(
+                    "git clone https://github.com/vnknowledge2014/GraphProtocol.git && cd GraphProtocol\ncargo build --release --offline --locked -p gap-cli\n./target/release/gap config check examples/walking-skeleton/gap.toml",
+                    "terminal",
+                    "sdk-build-offline",
+                    "vi",
+                    title="Terminal — Biên dịch Offline Tái lập",
+                ),
+            },
+            {
+                "id": "cargo-toml-crates",
+                "h2": "2. Kéo Các Crate GAP vào `Cargo.toml` Dự án Rust Ngoài",
+                "subheadings": [],
+                "html": """<p>Mọi crate không phải test của GAP đều bật <code>#![forbid(unsafe_code)]</code> (trừ <code>gap-s1</code> tùy chọn), hoàn toàn không dùng <code>aws-lc-rs</code> hay <code>webpki-roots</code> và sạch bóng crate BSL <code>surrealdb</code> trong <code>Cargo.lock</code>:</p>"""
+                + code_block(
+                    '[package]\nname = "my-agent-gateway"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.98.1"\n\n[dependencies]\n# L0: Schema cấu hình (PqcTlsMode, SurrealBranchSpec), ID, AVL Snapshot\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, JWK/JWT lai, Cedar authz, VC receipts\ngap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: EgressGuard HTTP/2 + client TLS 1.3 hậu lượng tử X25519MLKEM768 thuần Rust\ngap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L4-L5 (tùy chọn): Dual-stack HTTP/2 + HTTP/3 QUIC & lắp ráp server 12 giao thức\ngap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }',
+                    "toml",
+                    "sdk-cargo-toml",
+                    "vi",
+                    title="Cargo.toml — Khai báo Phụ thuộc cho Dự án Rust Ngoài",
+                )
+                + data_table(
+                    "Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust",
+                    ["Crate", "Tầng", "Chức năng Cốt lõi"],
+                    [
+                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, cấu hình 12 giao thức <code>gap.toml</code>, <code>TenantScope</code>, cây AVL <code>OrdMap</code>"],
+                        ["<code>gap-sec</code>", "<code>L1</code>", "Thuần Rust <code>fips203</code>/<code>fips204</code> PQC, biên nhận &amp; JWK lai <code>Ed25519+ML-DSA-65</code>, <code>MIN_RSA_MODULUS_BITS = 4096</code>, Cedar, <code>EgressPolicy</code>, <code>Redactor</code>"],
+                        ["<code>gap-net</code>", "<code>L2</code>", "<code>gap_pqc_crypto_provider</code> (<code>X25519MLKEM768</code> + AEAD 256-bit), <code>HttpClient</code>, ghim SPIFFE SAN trong handshake"],
+                        ["<code>gap-ngc-sdk</code>", "<code>L2</code>", "Trait <code>Connector</code>, <code>SlotRows</code>, hợp đồng <code>ForeachCollector</code> dùng chung (<code>INV-18</code>, <code>ADR-035</code>)"],
+                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Truyền tải HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, tắt <code>0-RTT</code>) &amp; runtime gateway 12 giao thức"],
+                    ],
+                ),
+            },
+            {
+                "id": "agent-skill-install",
+                "h2": "3. Tích hợp Agent Skill Chuẩn `agentskills.io` (`skills/gap-protocol/`)",
+                "subheadings": [],
+                "html": """<p>Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>:</p>"""
+                + code_block(
+                    "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
+                    "terminal",
+                    "sdk-skill-install",
+                    "vi",
+                    title="Terminal — Cài & Kiểm tra Skill skills/gap-protocol/",
+                ),
+            },
+            {
+                "id": "tutorials-pqc-surreal",
+                "h2": "4. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)",
+                "subheadings": [],
+                "html": steps_list([
+                    (
+                        "Bài 1 — Khởi tạo PQC Gateway & Kiểm chứng Biên nhận Lai Hậu lượng tử",
+                        """<p>Khởi tạo dự án mẫu, bật <code>pqc_tls_mode = "hybrid_preferred"</code> (hoặc <code>"strict_pqc_only"</code>) trong <code>gap.toml</code>, xuất khóa JWK <code>ML-DSA-65</code> và kiểm chứng biên nhận W3C VC v2.0 hai chữ ký (<code>eddsa-jcs-2022</code> + <code>mldsa65-jcs-2026</code>) hoàn toàn offline:</p>"""
+                        + code_block(
+                            "gap init my-pqc-gw && cd my-pqc-gw\ngap config check gap.toml\ngap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\ngap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc",
+                            "terminal",
+                            "tut-pqc-cli",
+                            "vi",
+                            title="Bài 1 — Gateway PQC & Kiểm chứng Biên nhận Offline",
+                        ),
+                    ),
+                    (
+                        "Bài 2 — Dùng Pure-Rust `X25519MLKEM768` Trong Rust SDK",
+                        """<p>Tạo HTTP client không dùng <code>unsafe</code>, không dùng <code>aws-lc-rs</code> và bắt buộc trao đổi khóa hậu lượng tử <code>X25519MLKEM768</code> + AEAD 256-bit qua <code>gap_net</code>:</p>"""
+                        + code_block(
+                            'use gap_net::{GapNetError, HttpClient, PqcTlsMode, TlsClientConfig};\nuse gap_sec::egress::EgressPolicy;\n\nfn build_strict_pqc_client(ca_pem: &[u8]) -> Result<HttpClient, GapNetError> {\n    let policy = EgressPolicy::default();\n    let tls = TlsClientConfig::from_pem(ca_pem, None, None)?\n        .with_pqc_mode(PqcTlsMode::StrictPqcOnly)?;\n    Ok(HttpClient::new(policy).with_tls(tls))\n}',
+                            "rust",
+                            "tut-pqc-rust",
+                            "vi",
+                            title="src/lib.rs — Client PQC Nghiêm ngặt với gap-net",
+                        ),
+                    ),
+                    (
+                        "Bài 3 — Kết nối SurrealDB v4 (`path_scoped_v4`) Sạch BSL",
+                        """<p>Gắn nhánh SurrealDB <code>v4.0+</code> qua <code>gap-ngc-surreal</code> với URL có phạm vi đường dẫn <code>/ns/{ns}/db/{db}/sql</code> kiểm định an toàn, ép đọc <code>read_only_strict = true</code> và giới hạn độ trễ replica (<code>&lt;= 60_000 ms</code> theo <code>DATA-015</code>):</p>"""
+                        + code_block(
+                            '[[branches]]\nid = "graph"\nprotocol = "surreal"\ntrust = "T1"\n\n[branches.surreal]\nendpoint = "https://surreal.internal:8000"\nnamespace = "prod"\ndatabase = "agent_graph"\nsql_endpoint_mode = "path_scoped_v4"\ncompatibility_version = "v4"\ntenant_field = "tenant_id"\nread_only = true\nread_only_strict = true\nread_only_max_staleness_ms = 5000\ntls_ca_secret = "file:///etc/gap/secrets/surreal-ca.pem"',
+                            "toml",
+                            "tut-surreal-v4",
+                            "vi",
+                            title="gap.toml — Nhánh SurrealDB v4 path_scoped_v4",
+                        ),
+                    ),
+                ]),
+            },
+        ],
+        "markdown": """# Cài đặt, Rust SDK & Hướng dẫn (GAP v1.2.1)
+
+1. **Cài CLI:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
+2. **Kéo Crate Rust:** Khai báo `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk` (kèm `gap-transport`/`gap-server` nếu cần) trong `Cargo.toml` — không `aws-lc-rs`, không BSL `surrealdb`.
+3. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
+4. **3 Bài Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, và SurrealDB v4 `path_scoped_v4` (`DATA-015`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.
 """,
     }
 
@@ -928,7 +1054,7 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
                         ["<strong><code>gap-ngc-peer</code></strong>", "Nút GAP từ xa (<code>NGC-042</code>)", "Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693 + Cedar kép + <code>INV-20</code> (<strong>19.575 ops/s</strong>)."],
                         ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "Gom lô 1-RT <code>variables[]</code> <code>foreach</code> (<strong>183,0k ops/s</strong>), chống trùng alias, ép tenant procedure mảng &amp; kiểm tra <code>verify_rows_tenant</code>."],
                         ["<strong><code>gap-ngc-olap</code></strong>", "ClickHouse HTTP / SQL phân tích", "Mặc định tuyệt đối <code>read_only = true</code> + tùy chọn <code>INSERT</code> nối đuôi bắt buộc <code>partition_keys</code> (cấm ghi/sửa OLTP) để bảo vệ merge-tree parts."],
-                        ["<strong><code>gap-ngc-surreal</code></strong>", "SurrealDB 3.x HTTP/REST", "Không nhiễm BSL; gom lô <code>INSIDE $ids</code> <code>foreach</code> (<strong>161,0k ops/s</strong>), cursor BLAKE3 MAC, chữ ký Ed25519 &amp; kiểm tra tenant từng hàng."],
+                        ["<strong><code>gap-ngc-surreal</code></strong>", "SurrealDB 3.x &amp; 4.x HTTP/SQL", "Không nhiễm BSL; hỗ trợ v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness <code>&lt;= 60s</code>, gom lô <code>INSIDE $ids</code> (<strong>161,0k ops/s</strong>), cursor BLAKE3 &amp; kiểm tra tenant từng hàng."],
                     ],
                 )
                 + """<p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>).</p>""",

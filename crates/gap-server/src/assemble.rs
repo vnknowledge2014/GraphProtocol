@@ -1498,11 +1498,12 @@ pub async fn assemble_with_persisted_store(
     {
         let cert_sec = server_file.resolve_secret(cert_ref, "server.tls_cert_secret")?;
         let key_sec = server_file.resolve_secret(key_ref, "server.tls_key_secret")?;
-        let tls = Http3TlsConfig::from_pem_with_client_ca(
+        let tls = Http3TlsConfig::from_pem_with_options(
             cert_sec.expose_secret().as_bytes(),
             key_sec.expose_secret().as_bytes(),
             fed_client_ca_pem.as_deref(),
             cfg.federation.mtls.require_client_cert,
+            cfg.server.pqc_tls_mode,
         )
         .map_err(|err| AssembleError::Http3Tls(err.to_string()))?;
         (Some(tls), None)
@@ -1511,10 +1512,11 @@ pub async fn assemble_with_persisted_store(
             tracing::warn!(
                 "`server.http3_listen` configured without TLS secrets in `dev` profile; generating ephemeral self-signed TLS 1.3 certificate"
             );
-            let (tls, cert_der) = Http3TlsConfig::self_signed_for_dev_with_client_ca(
+            let (tls, cert_der) = Http3TlsConfig::self_signed_for_dev_with_options(
                 &["localhost".to_owned(), "127.0.0.1".to_owned()],
                 fed_client_ca_pem.as_deref(),
                 cfg.federation.mtls.require_client_cert,
+                cfg.server.pqc_tls_mode,
             )
             .map_err(|err| AssembleError::Http3Tls(err.to_string()))?;
             (Some(tls), Some(cert_der))
@@ -1556,11 +1558,12 @@ pub async fn assemble_with_persisted_store(
         let cert_sec = server_file.resolve_secret(cert_ref, cert_field)?;
         let key_sec = server_file.resolve_secret(key_ref, key_field)?;
         Some(
-            TcpTlsConfig::from_pem(
+            TcpTlsConfig::from_pem_with_pqc(
                 cert_sec.expose_secret().as_bytes(),
                 key_sec.expose_secret().as_bytes(),
                 fed_client_ca_pem.as_deref(),
                 cfg.federation.mtls.require_client_cert,
+                cfg.server.pqc_tls_mode,
             )
             .map_err(|err| AssembleError::Http3Tls(err.to_string()))?,
         )

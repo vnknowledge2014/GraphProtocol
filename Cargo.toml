@@ -186,3 +186,7 @@ rustls-pki-types = { version = "1.16.0", features = ["std"] }
 # Added for ADR-033 / WP-M8-20 (2026-12-03): unified outbound TLS (`ring`, no `aws-lc`/`webpki-roots`) and SPIFFE X.509 SAN verification.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 x509-parser = "0.18.1"
+
+# Added for ADR-041 / WP-M10-01 (2026-12-06): pure-Rust FIPS 203 (ML-KEM) & FIPS 204 (ML-DSA) Post-Quantum Cryptography.
+fips203 = { version = "0.5.0", default-features = false, features = ["default-rng", "ml-kem-768", "ml-kem-1024"] }
+fips204 = { version = "0.5.0", default-features = false, features = ["default-rng", "ml-dsa-65", "ml-dsa-87"] }

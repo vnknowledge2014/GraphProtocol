@@ -17,10 +17,12 @@ use gap_ngc_sdk::error::{json_map_to_prost_struct, json_to_prost_value, prost_st
 use gap_ngc_sdk::foreach::ForeachCollector;
 use gap_ngc_surreal::query::{canonical_args_hash, encode_cursor_with_ttl, query_hash};
 use gap_ngc_surreal::{
-    GapNetSurrealTransport, HARD_MAX_DEPTH, MAX_ROWS_CAP, MockSurrealTransport,
-    ResolvedSurrealAuth, SurrealAuthConfig, SurrealConfig, SurrealConnector, SurrealFieldType,
-    SurrealQuery, SurrealSchema, SurrealStatementResult, SurrealTable, SurrealTransport,
-    SurrealWireEncoding, TraverseDirection, surreal_adapter_protocol_name, validate_surreal_ident,
+    GapNetSurrealTransport, HARD_MAX_DEPTH, MAX_READ_ONLY_STALENESS_MS, MAX_ROWS_CAP,
+    MockSurrealTransport, ResolvedSurrealAuth, SurrealAuthConfig, SurrealConfig, SurrealConnector,
+    SurrealFieldType, SurrealQuery, SurrealSchema, SurrealSqlEndpointMode, SurrealStatementResult,
+    SurrealTable, SurrealTransport, SurrealWireEncoding, TraverseDirection,
+    resolve_endpoint_sql_url, surreal_adapter_protocol_name, validate_surreal_ident,
+    validate_surreal_path_ident,
 };
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
@@ -2103,4 +2105,261 @@ async fn surreal_https_loopback_tls_enforces_tls_config_and_succeeds_with_ca() {
 
     let _ = stop_tx.send(());
     srv.abort();
+}
+
+// spec: DATA-015
+// ADR-040
+#[tokio::test]
+async fn surreal_v4_path_scoped_and_v3_header_scoped_endpoints_work_end_to_end() {
+    use axum::Router;
+    use axum::http::HeaderMap;
+    use axum::routing::post;
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::server::conn::auto::Builder;
+    use hyper_util::service::TowerToHyperService;
+
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct V4Headers {
+        ns: Option<String>,
+        db: Option<String>,
+        read_only: Option<String>,
+        max_staleness_ms: Option<String>,
+    }
+
+    #[derive(Default)]
+    struct Seen {
+        v4_calls: Vec<V4Headers>,
+        v3_calls: usize,
+    }
+
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let seen_v4 = Arc::clone(&seen);
+    let seen_v3 = Arc::clone(&seen);
+
+    let app = Router::new()
+        .route(
+            "/ns/app_ns/db/main_db/sql",
+            post(move |headers: HeaderMap| {
+                let state = Arc::clone(&seen_v4);
+                async move {
+                    let hdr = |k: &str| {
+                        headers
+                            .get(k)
+                            .and_then(|v| v.to_str().ok())
+                            .map(ToOwned::to_owned)
+                    };
+                    if let Ok(mut guard) = state.lock() {
+                        guard.v4_calls.push(V4Headers {
+                            ns: hdr("surreal-ns"),
+                            db: hdr("surreal-db"),
+                            read_only: hdr("x-surreal-read-only"),
+                            max_staleness_ms: hdr("x-surreal-max-staleness-ms"),
+                        });
+                    }
+                    axum::Json(json!([{
+                        "status": "OK",
+                        "result": [{ "id": "person:v4", "tenant_id": "t-v4", "name": "V4" }]
+                    }]))
+                }
+            }),
+        )
+        .route(
+            "/sql",
+            post(move || {
+                let state = Arc::clone(&seen_v3);
+                async move {
+                    if let Ok(mut guard) = state.lock() {
+                        guard.v3_calls += 1;
+                    }
+                    axum::Json(json!([{
+                        "status": "OK",
+                        "result": [{ "id": "person:v3", "tenant_id": "t-v3", "name": "V3" }]
+                    }]))
+                }
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let srv = tokio::spawn(async move {
+        let builder = Builder::new(TokioExecutor::new());
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { break; };
+                    let app_clone = app.clone();
+                    let b = builder.clone();
+                    tokio::spawn(async move {
+                        let _ = b
+                            .serve_connection(TokioIo::new(stream), TowerToHyperService::new(app_clone))
+                            .await;
+                    });
+                }
+            }
+        }
+    });
+
+    let vault = InMemoryVault::default();
+    let redactor = Arc::new(Redactor::new());
+    let base_url = format!("http://127.0.0.1:{}", addr.port());
+
+    let cfg_v4 = SurrealConfig::new("sr-v4", &base_url, "app_ns", "main_db")
+        .with_allow_insecure_http(true)
+        .with_allowed_tables(["person"])
+        .with_egress_allow(vec!["127.0.0.1/32".to_owned()])
+        .with_sql_endpoint_mode(SurrealSqlEndpointMode::PathScopedV4)
+        .with_compatibility_version("v4")
+        .with_read_only_strict(true)
+        .with_read_only_max_staleness_ms(5_000);
+    let tr_v4 = GapNetSurrealTransport::from_config(&cfg_v4, &vault, Arc::clone(&redactor))
+        .expect("v4 transport builds");
+    assert_eq!(
+        tr_v4.sql_url(),
+        format!("{base_url}/ns/app_ns/db/main_db/sql")
+    );
+    let conn_v4 = SurrealConnector::with_redactor(cfg_v4, tr_v4, Arc::clone(&redactor))
+        .expect("v4 connector")
+        .with_schema(test_schema());
+    let mut s4 = conn_v4
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                arguments: make_args(json!({ "id": "person:v4" })),
+                ..QueryRequest::default()
+            },
+            scope_for("t-v4"),
+        )
+        .await
+        .expect("v4 query succeeds");
+    let mut v4_rows = 0usize;
+    while let Some(item) = s4.next().await {
+        if let Some(query_response::Chunk::Rows(rc)) = item.expect("v4 chunk").chunk {
+            v4_rows += rc.rows.len();
+        }
+    }
+    assert_eq!(v4_rows, 1);
+
+    let cfg_v3 = SurrealConfig::new("sr-v3", &base_url, "app_ns", "main_db")
+        .with_allow_insecure_http(true)
+        .with_allowed_tables(["person"])
+        .with_egress_allow(vec!["127.0.0.1/32".to_owned()])
+        .with_sql_endpoint_mode(SurrealSqlEndpointMode::HeaderScoped)
+        .with_compatibility_version("v3");
+    let tr_v3 = GapNetSurrealTransport::from_config(&cfg_v3, &vault, Arc::clone(&redactor))
+        .expect("v3 transport builds");
+    assert_eq!(tr_v3.sql_url(), format!("{base_url}/sql"));
+    let conn_v3 = SurrealConnector::with_redactor(cfg_v3, tr_v3, redactor)
+        .expect("v3 connector")
+        .with_schema(test_schema());
+    let mut s3 = conn_v3
+        .query(
+            QueryRequest {
+                operation: "get_person".to_owned(),
+                arguments: make_args(json!({ "id": "person:v3" })),
+                ..QueryRequest::default()
+            },
+            scope_for("t-v3"),
+        )
+        .await
+        .expect("v3 query succeeds");
+    let mut v3_rows = 0usize;
+    while let Some(item) = s3.next().await {
+        if let Some(query_response::Chunk::Rows(rc)) = item.expect("v3 chunk").chunk {
+            v3_rows += rc.rows.len();
+        }
+    }
+    assert_eq!(v3_rows, 1);
+
+    {
+        let guard = seen.lock().unwrap();
+        assert_eq!(guard.v4_calls.len(), 1);
+        assert_eq!(
+            guard.v4_calls[0],
+            V4Headers {
+                ns: Some("app_ns".to_owned()),
+                db: Some("main_db".to_owned()),
+                read_only: Some("true".to_owned()),
+                max_staleness_ms: Some("5000".to_owned()),
+            }
+        );
+        assert_eq!(guard.v3_calls, 1);
+    }
+
+    let _ = stop_tx.send(());
+    srv.abort();
+}
+
+// spec: DATA-015
+// ADR-040
+#[test]
+fn surreal_v4_config_rejects_unsafe_path_idents_and_invalid_staleness() {
+    assert_eq!(MAX_READ_ONLY_STALENESS_MS, 60_000);
+    for bad in ["", "../admin", "ns/sub", "db?x=1", "db#frag", "a b", "café"] {
+        assert!(
+            validate_surreal_path_ident(bad, "namespace").is_err(),
+            "unsafe ident `{bad}` must fail"
+        );
+        assert!(
+            SurrealConfig::new("sr", "https://db.example.com", bad, "main")
+                .with_sql_endpoint_mode(SurrealSqlEndpointMode::PathScopedV4)
+                .validate()
+                .is_err()
+        );
+    }
+    let long = "a".repeat(129);
+    assert!(validate_surreal_path_ident(&long, "database").is_err());
+
+    let (_, resolved_trimmed) = resolve_endpoint_sql_url(
+        "https://db.example.com/surreal/sql",
+        SurrealSqlEndpointMode::PathScopedV4,
+        "org_1",
+        "prod-db",
+    )
+    .expect("valid v4 path url");
+    assert_eq!(
+        resolved_trimmed,
+        "https://db.example.com/surreal/ns/org_1/db/prod-db/sql"
+    );
+
+    assert!(
+        SurrealConfig::new("sr", "https://db.example.com", "ns", "db")
+            .with_compatibility_version("v5")
+            .validate()
+            .is_err()
+    );
+    assert!(
+        SurrealConfig::new("sr", "https://db.example.com", "ns", "db")
+            .with_sql_endpoint_mode(SurrealSqlEndpointMode::PathScopedV4)
+            .with_compatibility_version("v3")
+            .validate()
+            .is_err()
+    );
+    assert!(
+        SurrealConfig::new("sr", "https://db.example.com", "ns", "db")
+            .with_read_only_max_staleness_ms(0)
+            .validate()
+            .is_err()
+    );
+    assert!(
+        SurrealConfig::new("sr", "https://db.example.com", "ns", "db")
+            .with_read_only_max_staleness_ms(MAX_READ_ONLY_STALENESS_MS + 1)
+            .validate()
+            .is_err()
+    );
+    assert!(
+        SurrealConfig::new("sr", "https://db.example.com", "ns", "db")
+            .with_read_only(false)
+            .with_read_only_strict(true)
+            .validate()
+            .is_err()
+    );
+    assert!(
+        SurrealConfig::new("sr", "https://db.example.com", "ns", "db")
+            .with_read_only(false)
+            .with_read_only_max_staleness_ms(100)
+            .validate()
+            .is_err()
+    );
 }

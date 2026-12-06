@@ -12,7 +12,10 @@ bench = false                       # otherwise `cargo bench -- --quick` reaches
 [dependencies]
 gap-core.workspace = true
 serde_json.workspace = true
+fips203.workspace = true
+fips204.workspace = true
 tokio = { workspace = true, features = ["net", "time"] }
+zeroize.workspace = true
 
 [dev-dependencies]
 criterion = { workspace = true, features = ["cargo_bench_support"] }

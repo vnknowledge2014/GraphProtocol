@@ -691,7 +691,11 @@ fn sanitize_required_base_str(field: &str, raw: &str, redactor: &Redactor) -> Ga
     Ok(cleaned)
 }
 
-fn sanitize_required_str(field: &str, raw: &str, redactor: &Redactor) -> GapResult<String> {
+pub(crate) fn sanitize_required_str(
+    field: &str,
+    raw: &str,
+    redactor: &Redactor,
+) -> GapResult<String> {
     let base = sanitize_required_base_str(field, raw, redactor)?;
     let scrubbed = redactor.redact_text(&scrub_emails_in_metadata(&base));
     if scrubbed.contains(FORBIDDEN_ORACLE_KEY) {
@@ -797,9 +801,17 @@ fn validate_anchor_proof(
 }
 
 impl ReceiptCredentialSubject {
-    fn sanitize_and_validate(
+    pub(crate) fn sanitize_and_validate(
         &mut self,
         verifying_key: &Ed25519VerifyingKey,
+        redactor: &Redactor,
+    ) -> GapResult<()> {
+        self.sanitize_and_validate_with_optional_anchor(Some(verifying_key), redactor)
+    }
+
+    pub(crate) fn sanitize_and_validate_with_optional_anchor(
+        &mut self,
+        verifying_key: Option<&Ed25519VerifyingKey>,
         redactor: &Redactor,
     ) -> GapResult<()> {
         if self.id.trim().is_empty() || self.request_id.trim().is_empty() {
@@ -882,12 +894,18 @@ impl ReceiptCredentialSubject {
             .sort_by(|a, b| (&a.branch_id, &a.operation_id).cmp(&(&b.branch_id, &b.operation_id)));
 
         if let Some(ref ap) = self.anchor_proof {
+            let vk = verifying_key.ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "embedded anchorProof requires Ed25519 verifying key in PQC-only mode",
+                )
+            })?;
             validate_anchor_proof(
                 ap,
                 &self.audit_chain_commitment,
                 self.audit_seq,
                 &self.audit_record_hash,
-                verifying_key,
+                vk,
                 redactor,
             )?;
         }
@@ -904,7 +922,7 @@ impl ReceiptCredentialSubject {
         Ok(())
     }
 
-    fn to_json_value(&self) -> GapResult<JsonValue> {
+    pub(crate) fn to_json_value(&self) -> GapResult<JsonValue> {
         let mut map = BTreeMap::new();
         map.insert("id".to_owned(), JsonValue::String(self.id.clone()));
         map.insert(
@@ -1075,7 +1093,7 @@ impl ReceiptCredentialSubject {
 }
 
 impl DataIntegrityProof {
-    fn to_json_value(&self) -> JsonValue {
+    pub(crate) fn to_json_value(&self) -> JsonValue {
         let mut map = BTreeMap::new();
         map.insert("type".to_owned(), JsonValue::String(self.type_.clone()));
         map.insert(
@@ -1103,7 +1121,7 @@ impl DataIntegrityProof {
 }
 
 impl ExecutionReceipt {
-    fn unsecured_json_value(&self) -> GapResult<JsonValue> {
+    pub(crate) fn unsecured_json_value(&self) -> GapResult<JsonValue> {
         let mut map = BTreeMap::new();
         map.insert("@context".to_owned(), self.context.clone());
         map.insert("id".to_owned(), JsonValue::String(self.id.clone()));
@@ -1146,7 +1164,7 @@ impl ExecutionReceipt {
     }
 }
 
-fn has_non_empty_urn_uuid_suffix(id: &str) -> bool {
+pub(crate) fn has_non_empty_urn_uuid_suffix(id: &str) -> bool {
     id.strip_prefix("urn:uuid:")
         .is_some_and(|suffix| !suffix.trim().is_empty())
 }
@@ -1285,14 +1303,17 @@ pub fn sign_execution_receipt(
     })
 }
 
-fn verify_err(kind: ReceiptVerifyErrorKind, msg: impl Into<String>) -> ReceiptVerifyError {
+pub(crate) fn verify_err(
+    kind: ReceiptVerifyErrorKind,
+    msg: impl Into<String>,
+) -> ReceiptVerifyError {
     ReceiptVerifyError {
         kind,
         message: msg.into(),
     }
 }
 
-fn contains_forbidden_security_oracle(val: &JsonValue) -> bool {
+pub(crate) fn contains_forbidden_security_oracle(val: &JsonValue) -> bool {
     match val {
         JsonValue::String(s) => s.contains(FORBIDDEN_ORACLE_KEY),
         JsonValue::Array(items) => items.iter().any(contains_forbidden_security_oracle),
@@ -1305,7 +1326,7 @@ fn contains_forbidden_security_oracle(val: &JsonValue) -> bool {
 
 /// Fixed-point verification walk (`REC-005`, `ADR-034 §4`): rejects any JSON key or string
 /// value that is not a fixed point of [`scrub_receipt_text`].
-fn contains_unredacted_receipt_content(val: &JsonValue, redactor: &Redactor) -> bool {
+pub(crate) fn contains_unredacted_receipt_content(val: &JsonValue, redactor: &Redactor) -> bool {
     match val {
         JsonValue::String(s) => !is_receipt_text_clean(s, redactor),
         JsonValue::Array(items) => items
@@ -1313,14 +1334,16 @@ fn contains_unredacted_receipt_content(val: &JsonValue, redactor: &Redactor) -> 
             .any(|item| contains_unredacted_receipt_content(item, redactor)),
         JsonValue::Object(map) => map.iter().any(|(k, v)| {
             !is_receipt_text_clean(k, redactor)
-                || (!matches!(k.as_str(), "proofValue" | "anchorSignatureB64")
-                    && contains_unredacted_receipt_content(v, redactor))
+                || (!matches!(
+                    k.as_str(),
+                    "proofValue" | "anchorSignatureB64" | "anchorSignaturePqcB64"
+                ) && contains_unredacted_receipt_content(v, redactor))
         }),
         _ => false,
     }
 }
 
-fn parse_req_str<'a>(
+pub(crate) fn parse_req_str<'a>(
     obj: &'a BTreeMap<String, JsonValue>,
     field: &str,
 ) -> Result<&'a str, ReceiptVerifyError> {
@@ -1498,17 +1521,35 @@ pub fn verify_execution_receipt_json(
         )
     })?;
 
-    // Validate `proof` block and verify `eddsa-jcs-2022` signature over raw parsed JSON-LD
-    let proof_val = root_obj.get("proof").ok_or_else(|| {
+    // Validate `proof` block (single object or W3C VC v2.0 proof array) and verify `eddsa-jcs-2022`.
+    let raw_proof = root_obj.get("proof").ok_or_else(|| {
         verify_err(
             ReceiptVerifyErrorKind::VerificationFailed,
             "receipt missing `proof`",
         )
     })?;
+    let proof_val = match raw_proof {
+        JsonValue::Object(_) => raw_proof,
+        JsonValue::Array(arr) => arr
+            .iter()
+            .find(|item| item.get_str("cryptosuite") == Some(EDDSA_JCS_2022_CRYPTOSUITE))
+            .ok_or_else(|| {
+                verify_err(
+                    ReceiptVerifyErrorKind::VerificationFailed,
+                    "receipt proof array missing `eddsa-jcs-2022` proof",
+                )
+            })?,
+        _ => {
+            return Err(verify_err(
+                ReceiptVerifyErrorKind::VerificationFailed,
+                "receipt `proof` must be an object or array",
+            ));
+        }
+    };
     let proof_obj = proof_val.as_object().ok_or_else(|| {
         verify_err(
             ReceiptVerifyErrorKind::VerificationFailed,
-            "receipt `proof` must be an object",
+            "receipt `proof` entry must be an object",
         )
     })?;
 

@@ -12,6 +12,7 @@
 pub mod error;
 pub mod grpc;
 pub mod http_client;
+pub mod pqc;
 pub mod spiffe;
 pub mod stream;
 pub mod tls;
@@ -26,6 +27,10 @@ pub use http_client::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_REDIRECTS, DEFAULT_REQUEST_TIMEOUT, HttpClient,
     HttpRequest, HttpResponse, HttpStreamingResponse,
 };
+pub use pqc::{
+    PqcTlsMode, X25519MLKEM768_HYBRID, X25519MLKEM768_STRICT, X25519MlKem768KxGroup,
+    gap_pqc_crypto_provider,
+};
 pub use spiffe::{
     ParsedCertIdentity, SpiffePinningServerVerifier, extract_cert_identity_from_der,
     extract_san_uris_from_der, extract_spiffe_ids_from_der, is_valid_spiffe_uri,
@@ -33,6 +38,6 @@ pub use spiffe::{
 pub use stream::{PinnedStream, connect_pinned_hyper_io, connect_pinned_stream};
 pub use tls::{
     ServerTlsStream, TlsClientConfig, TlsServerAcceptor, build_client_cert_verifier,
-    default_alpn_protocols,
+    build_client_cert_verifier_with_pqc, default_alpn_protocols,
 };
 pub use transport::GapNetHttpTransport;

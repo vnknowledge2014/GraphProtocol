@@ -106,12 +106,35 @@ impl TcpTlsConfig {
         client_ca_pem: Option<&[u8]>,
         require_client_cert: bool,
     ) -> io::Result<Self> {
-        let acceptor = TlsServerAcceptor::from_pem(
+        Self::from_pem_with_pqc(
+            cert_pem,
+            key_pem,
+            client_ca_pem,
+            require_client_cert,
+            gap_net::PqcTlsMode::HybridPreferred,
+        )
+    }
+
+    /// Builds a [`TcpTlsConfig`] from PEM-encoded server cert/key, optional client CA PEM,
+    /// and explicit post-quantum TLS key-exchange policy [`gap_net::PqcTlsMode`] (`SEC-112`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] if PEM decoding or `rustls::ServerConfig` setup fails.
+    pub fn from_pem_with_pqc(
+        cert_pem: &[u8],
+        key_pem: &[u8],
+        client_ca_pem: Option<&[u8]>,
+        require_client_cert: bool,
+        pqc_mode: gap_net::PqcTlsMode,
+    ) -> io::Result<Self> {
+        let acceptor = TlsServerAcceptor::from_pem_with_pqc(
             cert_pem,
             key_pem,
             client_ca_pem,
             require_client_cert,
             vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+            pqc_mode,
         )
         .map_err(|err| invalid(&err.to_string()))?;
         Ok(Self { acceptor })

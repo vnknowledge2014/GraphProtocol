@@ -1,11 +1,14 @@
-//! Pure-Rust RS256 (`RSASSA-PKCS1-v1_5` with SHA-256) public signature verification (`WP-M6-01`).
+//! Legacy pure-Rust RS256 (`RSASSA-PKCS1-v1_5` with SHA-256) public signature verification
+//! (`WP-M6-01`, `ADR-041`, `SEC-113`).
+//!
+//! RSA-2048 and weaker keys are unconditionally forbidden (`MIN_RSA_MODULUS_BITS = 4096`).
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 
 use super::hash::{ct_eq, sha256};
 
-/// Minimum allowed RSA modulus size in bits (`NIST SP 800-131A` / `SEC-001`).
-pub const MIN_RSA_MODULUS_BITS: usize = 2048;
+/// Minimum allowed RSA modulus size in bits (`SEC-113`, `ADR-041`: RSA-2048/3072 forbidden).
+pub const MIN_RSA_MODULUS_BITS: usize = 4096;
 
 /// DER `DigestInfo` prefix for SHA-256 (`RFC 8017` §9.2 Notes 1).
 const SHA256_DIGEST_INFO_PREFIX: [u8; 19] = [
@@ -161,19 +164,22 @@ impl BigUint {
 
 /// Verifies an `RS256` (`RSASSA-PKCS1-v1_5` with `SHA-256`) signature using public `(n, e)`.
 ///
-/// Rejects RSA moduli smaller than [`MIN_RSA_MODULUS_BITS`] (`2048` bits) or degenerate
-/// exponents (`e < 3` or even).
+/// Rejects RSA moduli smaller than [`MIN_RSA_MODULUS_BITS`] (`4096` bits — RSA-2048 and weaker
+/// are forbidden per `ADR-041` / `SEC-113`) or degenerate exponents (`e < 3` or even).
 ///
 /// # Errors
 ///
 /// Returns [`ErrorCode::ValidationError`] on weak/malformed RSA parameters or
 /// [`ErrorCode::Unauthenticated`] if signature verification fails.
+#[deprecated(
+    note = "Legacy interop only (>=4096-bit RSA); use ML-DSA-65, ML-DSA-87, or HybridEd25519MlDsa65 per ADR-041"
+)]
 pub fn rsa_rs256_verify(n_be: &[u8], e_be: &[u8], message: &[u8], sig: &[u8]) -> GapResult<()> {
     let n = BigUint::from_be_bytes(n_be);
     if n.bit_len() < MIN_RSA_MODULUS_BITS {
         return Err(GapError::new(
             ErrorCode::ValidationError,
-            "RSA modulus below minimum 2048 bits",
+            "RSA modulus below minimum 4096 bits (RSA-2048 is forbidden per ADR-041 / SEC-113)",
         ));
     }
     let e = BigUint::from_be_bytes(e_be);

@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::snapshot::{BranchStatus, Snapshot, TrustTier};
-use gap_sec::crypto::{Ed25519SigningKey, Ed25519VerifyingKey, base64url_decode, base64url_encode};
+use gap_sec::crypto::{
+    Ed25519SigningKey, Ed25519VerifyingKey, MlDsa65SigningKey, MlDsa65VerifyingKey,
+    base64url_decode, base64url_encode,
+};
 use gap_sec::json::JsonValue;
 
 use crate::wire::{A2A_PROTOCOL_VERSION, GAP_TRACE_EXT_URI};
@@ -891,6 +894,75 @@ pub fn verify_agent_card_signatures(
         let sig_bytes = base64url_decode(&entry.signature)?;
         let signing_input = format!("{}.{payload_b64}", entry.protected);
         verifying_key.verify(signing_input.as_bytes(), &sig_bytes)?;
+    }
+    Ok(true)
+}
+
+/// Produces an inline detached FIPS 204 `ML-DSA-65` JWS signature over the card's canonical
+/// JCS unsigned payload (`SEC-113`, `ADR-041`, `Q-12`).
+///
+/// # Errors
+///
+/// Returns [`gap_core::error::GapError`] if signing fails.
+pub fn sign_agent_card_mldsa65(
+    card: &AgentCard,
+    kid: &str,
+    signing_key: &MlDsa65SigningKey,
+) -> GapResult<AgentCardSignature> {
+    let mut hdr = BTreeMap::new();
+    hdr.insert("alg".to_owned(), JsonValue::String("ML-DSA-65".to_owned()));
+    hdr.insert("kid".to_owned(), JsonValue::String(kid.to_owned()));
+    let protected = base64url_encode(JsonValue::Object(hdr).to_jcs_string().as_bytes());
+    let payload_b64 = base64url_encode(card.canonical_unsigned_json().as_bytes());
+    let signing_input = format!("{protected}.{payload_b64}");
+    let raw_sig = signing_key.sign(signing_input.as_bytes())?;
+    Ok(AgentCardSignature {
+        protected,
+        signature: base64url_encode(&raw_sig),
+    })
+}
+
+/// Verifies inline `ML-DSA-65` JWS signature entries on `card` against `verifying_key`
+/// (`SEC-113`, `ADR-041`, `Q-12`).
+///
+/// Requires at least one `"ML-DSA-65"` signature entry and validates every `"ML-DSA-65"` entry.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::Unauthenticated`] when no `ML-DSA-65` signature is present or verification fails.
+pub fn verify_agent_card_mldsa65_signatures(
+    card: &AgentCard,
+    verifying_key: &MlDsa65VerifyingKey,
+) -> GapResult<bool> {
+    if card.signatures.is_empty() {
+        return Err(GapError::new(
+            ErrorCode::Unauthenticated,
+            "AgentCard carries no inline signatures",
+        ));
+    }
+    let payload_b64 = base64url_encode(card.canonical_unsigned_json().as_bytes());
+    let mut verified_pqc = false;
+    for entry in &card.signatures {
+        let protected_bytes = base64url_decode(&entry.protected)?;
+        let protected_str = std::str::from_utf8(&protected_bytes).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "JWS protected header is not UTF-8",
+            )
+        })?;
+        let protected_json = JsonValue::parse(protected_str)?;
+        if protected_json.get_str("alg") == Some("ML-DSA-65") {
+            let sig_bytes = base64url_decode(&entry.signature)?;
+            let signing_input = format!("{}.{payload_b64}", entry.protected);
+            verifying_key.verify(signing_input.as_bytes(), &sig_bytes)?;
+            verified_pqc = true;
+        }
+    }
+    if !verified_pqc {
+        return Err(GapError::new(
+            ErrorCode::Unauthenticated,
+            "AgentCard missing ML-DSA-65 JWS signature",
+        ));
     }
     Ok(true)
 }

@@ -92,6 +92,31 @@ impl Http3Client {
         client_cert_pem: &[u8],
         client_key_pem: &[u8],
     ) -> io::Result<Self> {
+        Self::connect_mtls_pem_with_pqc(
+            server_addr,
+            server_name,
+            ca_pem,
+            client_cert_pem,
+            client_key_pem,
+            gap_net::PqcTlsMode::HybridPreferred,
+        )
+        .await
+    }
+
+    /// Connects to an mTLS HTTP/3 server honoring `pqc_mode` (`SEC-112`, `FED-008`, `SEC-001`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if PEM parsing, TLS verification, UDP socket binding, or QUIC/HTTP/3
+    /// handshake fails.
+    pub async fn connect_mtls_pem_with_pqc(
+        server_addr: SocketAddr,
+        server_name: &str,
+        ca_pem: &[u8],
+        client_cert_pem: &[u8],
+        client_key_pem: &[u8],
+        pqc_mode: gap_net::PqcTlsMode,
+    ) -> io::Result<Self> {
         let ca_certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(ca_pem)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|err| invalid(&format!("invalid CA PEM: {err}")))?;
@@ -108,7 +133,7 @@ impl Http3Client {
         let client_key = PrivateKeyDer::from_pem_slice(client_key_pem)
             .map_err(|err| invalid(&format!("invalid client key PEM: {err}")))?;
 
-        let provider = Arc::new(quinn::rustls::crypto::ring::default_provider());
+        let provider = Arc::new(gap_net::gap_pqc_crypto_provider(pqc_mode));
         let mut tls_client = quinn::rustls::ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&quinn::rustls::version::TLS13])
             .map_err(|err| invalid(&format!("TLS 1.3 client setup failed: {err}")))?
@@ -131,12 +156,61 @@ impl Http3Client {
         server_name: &str,
         trusted_cert_der: &[u8],
     ) -> io::Result<Self> {
+        Self::connect_pinned_der_with_pqc(
+            server_addr,
+            server_name,
+            trusted_cert_der,
+            gap_net::PqcTlsMode::HybridPreferred,
+        )
+        .await
+    }
+
+    /// Connects to a development HTTP/3 server at `server_addr` trusting `trusted_cert_der`
+    /// with explicit [`gap_net::PqcTlsMode`] (`SEC-112`, `OPS-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if TLS verification, UDP socket binding, or QUIC/HTTP/3 handshake fails.
+    pub async fn connect_pinned_der_with_pqc(
+        server_addr: SocketAddr,
+        server_name: &str,
+        trusted_cert_der: &[u8],
+        pqc_mode: gap_net::PqcTlsMode,
+    ) -> io::Result<Self> {
         let mut roots = quinn::rustls::RootCertStore::empty();
         roots
             .add(CertificateDer::from(trusted_cert_der.to_vec()))
             .map_err(|err| invalid(&format!("invalid pinned DER certificate: {err}")))?;
 
-        let provider = Arc::new(quinn::rustls::crypto::ring::default_provider());
+        let provider = Arc::new(gap_net::gap_pqc_crypto_provider(pqc_mode));
+        let mut tls_client = quinn::rustls::ClientConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&quinn::rustls::version::TLS13])
+            .map_err(|err| invalid(&format!("TLS 1.3 client setup failed: {err}")))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        tls_client.alpn_protocols = vec![b"h3".to_vec()];
+        tls_client.enable_early_data = false;
+
+        Self::connect_with_tls(server_addr, server_name, tls_client).await
+    }
+
+    /// Connects to an HTTP/3 server using an explicit caller-supplied `quinn::rustls::CryptoProvider`
+    /// (intended for negative tests verifying classical-only peers are rejected by `StrictPqcOnly`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if TLS verification, UDP socket binding, or QUIC/HTTP/3 handshake fails.
+    pub async fn connect_pinned_der_with_provider(
+        server_addr: SocketAddr,
+        server_name: &str,
+        trusted_cert_der: &[u8],
+        provider: Arc<quinn::rustls::crypto::CryptoProvider>,
+    ) -> io::Result<Self> {
+        let mut roots = quinn::rustls::RootCertStore::empty();
+        roots
+            .add(CertificateDer::from(trusted_cert_der.to_vec()))
+            .map_err(|err| invalid(&format!("invalid pinned DER certificate: {err}")))?;
+
         let mut tls_client = quinn::rustls::ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&quinn::rustls::version::TLS13])
             .map_err(|err| invalid(&format!("TLS 1.3 client setup failed: {err}")))?
@@ -153,7 +227,13 @@ impl Http3Client {
         server_name: &str,
         tls_client: quinn::rustls::ClientConfig,
     ) -> io::Result<Self> {
-        let quic_client = QuicClientConfig::try_from(tls_client)
+        let initial_suite = quinn::rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256
+            .tls13()
+            .and_then(|suite| suite.quic_suite())
+            .ok_or_else(|| {
+                invalid("missing RFC 9001 QUIC initial cipher suite TLS13_AES_128_GCM_SHA256")
+            })?;
+        let quic_client = QuicClientConfig::with_initial(Arc::new(tls_client), initial_suite)
             .map_err(|err| invalid(&format!("QUIC client TLS config failed: {err}")))?;
 
         let bind_addr: SocketAddr = if server_addr.is_ipv4() {
