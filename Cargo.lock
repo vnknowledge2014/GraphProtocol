@@ -1148,6 +1148,7 @@ dependencies = [
  "gap-ql",
  "gap-sec",
  "gap-store",
+ "serde_json",
 ]
 
 [[package]]

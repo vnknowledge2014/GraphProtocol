@@ -13,7 +13,7 @@
     } catch (_e) {}
   </script>
   <title>Cài đặt, Rust SDK &amp; Hướng dẫn — Tài liệu GAP</title>
-  <meta name="description" content="Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml dự án Rust, cài Agent Skill agentskills.io và làm 3 bài thực hành PQC &amp; SurrealDB v4." />
+  <meta name="description" content="Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml, tích hợp Agent Skill agentskills.io và cấu hình [ingest.enricher] cùng PQC &amp; SurrealDB v4." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="en" href="../../getting-started/install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="vi" href="install-and-rust-sdk.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.1 (M10)</span>
+          <span class="badge-ver">v1.2.2 (M11)</span>
         </a>
       </div>
 
@@ -198,7 +198,7 @@
   </ol>
 </nav>
         <div class="article-meta-bar">
-          <span class="read-time">12 phút</span>
+          <span class="read-time">14 phút</span>
           <span class="copy copy-md-wrap">
             <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
               <span class="icon" aria-hidden="true"></span>
@@ -208,21 +208,21 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Cài đặt, Rust SDK &amp; Hướng dẫn (GAP v1.2.1)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Cài đặt, Rust SDK &amp; Hướng dẫn (GAP v1.2.2)
 
 1. **Cài CLI:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
 2. **Kéo Crate Rust:** Khai báo `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk` (kèm `gap-transport`/`gap-server` nếu cần) trong `Cargo.toml` — không `aws-lc-rs`, không BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **3 Bài Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, và SurrealDB v4 `path_scoped_v4` (`DATA-015`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.</textarea>
+4. **Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, SurrealDB v4 `path_scoped_v4` (`DATA-015`), và `[ingest.enricher]` mặt phẳng điều khiển (`ADR-042`, `ING-036`..`ING-038`) cho Ollama, vLLM/`llama.cpp` LAN, OpenAI/OpenRouter, Anthropic Claude, Azure OpenAI và AWS Bedrock qua LiteLLM — đồng thời giữ `gap-s1` và đường thực thi nóng 100% tất định (`ARC-002`, `ADR-028`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.</textarea>
 
         <h1 id="article-title" tabindex="-1">Cài đặt, Rust SDK &amp; Hướng dẫn</h1>
-        <p class="article-lead">Cài đặt công cụ CLI <code>gap</code> trực tiếp từ Git, kéo các crate GAP vào <code>Cargo.toml</code> của dự án Rust ngoài, tích hợp Agent Skill chuẩn <code>agentskills.io</code> (<code>skills/gap-protocol/</code>) và thực hành trọn vẹn 3 bài hướng dẫn GAP v1.2.1 (PQC TLS 1.3 + Biên nhận ML-DSA, Rust SDK PQC client, và SurrealDB v4 sạch BSL).</p>
+        <p class="article-lead">Cài đặt công cụ CLI <code>gap</code> trực tiếp từ Git, kéo các crate GAP vào <code>Cargo.toml</code> của dự án Rust ngoài, tích hợp Agent Skill chuẩn <code>agentskills.io</code> (<code>skills/gap-protocol/</code>), cấu hình bộ làm giàu LLM mặt phẳng điều khiển (<code>[ingest.enricher]</code>) và thực hành PQC TLS 1.3 + Biên nhận ML-DSA cũng như SurrealDB v4 sạch BSL.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Cài <code>gap</code> trực tiếp bằng <code>cargo install --git ... gap-cli --locked</code> trên Rust 1.98.1+ (Edition 2024).</li><li>Chọn đúng các crate tầng <code>L0</code>–<code>L5</code> (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) cho dự án Rust.</li><li>Cài <code>skills/gap-protocol/</code> (<code>agentskills.io</code>) và triển khai PQC + SurrealDB v4 từng bước.</li></ul>
+  <ul><li>Cài <code>gap</code> trực tiếp bằng <code>cargo install --git ... gap-cli --locked</code> trên Rust 1.98.1+ (Edition 2024).</li><li>Chọn đúng các crate tầng <code>L0</code>–<code>L5</code> (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) cho dự án Rust.</li><li>Cấu hình <code>[ingest.enricher]</code> cho Local (Ollama, vLLM/<code>llama.cpp</code> LAN) và Cloud (OpenAI/OpenRouter, Anthropic, Azure OpenAI, Bedrock qua LiteLLM) mà vẫn giữ <code>gap-s1</code> và đường thực thi 100% tất định.</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-inline-link" href="#agent-skill-install">3. Tích hợp Agent Skill Chuẩn <code>agentskills.io</code> (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-inline-link" href="#agent-skill-install">3. Tích hợp Agent Skill Chuẩn <code>agentskills.io</code> (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">5. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a></nav></details>
 
         <section id="install-cli" tabindex="-1" class="doc-section">
   <h2>1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</h2>
@@ -416,13 +416,231 @@ tls_ca_secret = &quot;file:///etc/gap/secrets/surreal-ca.pem&quot;</code></pre>
   </div>
 </li>
 </ol>
+</section><section id="control-plane-llm-enricher" tabindex="-1" class="doc-section">
+  <h2>5. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</h2>
+  <aside class="callout callout-important">
+  <p class="callout-title">Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-028, ADR-042)</p>
+  <div class="callout-body"><p><code>gap-s1</code> (<code>Layer L3</code>) chỉ chạy các bộ phân loại định tuyến System-1 không sinh token (<code>Laya</code>, <code>Jev</code>, <code>Gemini Decision 1</code>) có cơ chế fallback tất định <code>INV-17</code>. Các codec <code>LlmEnricher</code> (<code>openai_compatible</code>, <code>anthropic</code>) và <code>GapNetEnricherTransport</code> nằm hoàn toàn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>), bị cấm tuyệt đối không được import bởi <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code> hay <code>gap-exec</code> (<code>ING-038</code>, kiểm định qua <code>tools/check_layers.py</code>), và không thêm bất kỳ crate mới nào vào <code>Cargo.lock</code>.</p></div>
+</aside><div tabindex="0" role="region" aria-labelledby="cap-0168d519" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Mặc định&quot;; --col-3: &quot;Chức năng / Ràng buộc Kiểm định&quot;;">
+    <caption id="cap-0168d519">Bảng Cấu hình [ingest.enricher] (hỗ trợ biến môi trường GAP_INGEST__ENRICHER__*)</caption>
+    <thead><tr><th scope="col">Trường</th><th scope="col">Mặc định</th><th scope="col">Chức năng / Ràng buộc Kiểm định</th></tr></thead>
+    <tbody><tr><th scope="row"><code>provider</code></th><td><code>"null"</code></td><td><code>"null"</code> | <code>"heuristic"</code> | <code>"openai_compatible"</code> | <code>"anthropic"</code>.</td></tr>
+<tr><th scope="row"><code>endpoint</code> / <code>model</code></th><td>trống</td><td>Bắt buộc khi chọn provider LLM; URL <code>http(s)://</code> hợp lệ, cấm <code>user:pass@</code>.</td></tr>
+<tr><th scope="row"><code>api_key_secret</code></th><td>trống</td><td><code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); bắt buộc cho cloud <code>anthropic</code> (<code>ING-036</code>).</td></tr>
+<tr><th scope="row"><code>auth_header</code> / <code>azure_api_version</code></th><td><code>"bearer"</code> / trống</td><td><code>"bearer"</code> hoặc <code>"api_key"</code> (header <code>api-key</code> của Azure) + <code>?api-version=...</code>.</td></tr>
+<tr><th scope="row"><code>anthropic_version</code></th><td><code>"2023-06-01"</code></td><td>Giá trị header <code>anthropic-version</code> gửi tới <code>/v1/messages</code>.</td></tr>
+<tr><th scope="row"><code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code></th><td><code>false</code> / <code>true</code></td><td>Mặc định riêng tư (<code>ING-033</code>); bí mật vault luôn bị che vô điều kiện (<code>SEC-041</code>/<code>SEC-042</code>).</td></tr>
+<tr><th scope="row"><code>allow_insecure_http</code> / <code>local_cidrs</code></th><td><code>false</code> / <code>[]</code></td><td>Cho phép <code>http://</code> CHỈ cho endpoint <code>Local</code> ghim DNS; chỉ nhận CIDR loopback/RFC1918/RFC4193/RFC6598.</td></tr>
+<tr><th scope="row"><code>use_response_format</code></th><td><code>true</code></td><td>Bật chế độ xuất JSON object cho <code>openai_compatible</code>.</td></tr>
+<tr><th scope="row"><code>pqc_tls_mode</code> / <code>tls_ca_secret</code></th><td><code>"hybrid_preferred"</code> / trống</td><td><code>"hybrid_preferred"</code> | <code>"hybrid_strict"</code> | <code>"classical_only"</code> + CA PEM / mTLS <code>SecretRef</code> tùy chọn.</td></tr></tbody>
+  </table>
+</div><ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Local Ollama (HTTP Loopback, Không Ra Mạng Ngoài)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Local Ollama Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-ollama" aria-label="Sao chép đoạn mã toml (gap.toml — Local Ollama Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Local Ollama Enricher" tabindex="0"><code id="enrich-ollama" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;http://127.0.0.1:11434/v1&quot;
+model = &quot;qwen2.5-coder:7b&quot;
+allow_cloud_enrichment = false
+allow_insecure_http = true
+use_response_format = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>vLLM hoặc <code>llama.cpp</code> Mạng LAN Nội bộ (Dải <code>local_cidrs</code> Riêng tư)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — vLLM / llama.cpp Mạng Nội bộ</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-lan-vllm" aria-label="Sao chép đoạn mã toml (gap.toml — vLLM / llama.cpp Mạng Nội bộ)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — vLLM / llama.cpp Mạng Nội bộ" tabindex="0"><code id="enrich-lan-vllm" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;http://vllm.internal.lan:8000/v1&quot;
+model = &quot;Qwen/Qwen2.5-Coder-7B-Instruct&quot;
+local_cidrs = [&quot;10.20.0.0/16&quot;]
+allow_cloud_enrichment = false
+allow_insecure_http = true
+redact_before_cloud = true
+use_response_format = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Cloud OpenAI / OpenRouter (<code>https://</code> + PQC TLS 1.3)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud OpenAI / OpenRouter Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-openai" aria-label="Sao chép đoạn mã toml (gap.toml — Cloud OpenAI / OpenRouter Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud OpenAI / OpenRouter Enricher" tabindex="0"><code id="enrich-openai" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://api.openai.com/v1&quot; # hoặc &quot;https://openrouter.ai/api/v1&quot;
+model = &quot;gpt-4o-mini&quot;
+api_key_secret = &quot;env://OPENAI_API_KEY&quot;
+auth_header = &quot;bearer&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">4</div>
+  <div class="step-content">
+    <h3>Cloud Anthropic Claude (<code>/v1/messages</code> + Ép Schema <code>tool_choice</code>)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Anthropic Claude Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-anthropic" aria-label="Sao chép đoạn mã toml (gap.toml — Cloud Anthropic Claude Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Anthropic Claude Enricher" tabindex="0"><code id="enrich-anthropic" class="language-toml">[ingest.enricher]
+provider = &quot;anthropic&quot;
+endpoint = &quot;https://api.anthropic.com&quot;
+model = &quot;claude-sonnet-4-5&quot;
+api_key_secret = &quot;env://ANTHROPIC_API_KEY&quot;
+anthropic_version = &quot;2023-06-01&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">5</div>
+  <div class="step-content">
+    <h3>Cloud Azure OpenAI (Header <code>api_key</code> + <code>?api-version=</code>)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Azure OpenAI Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-azure" aria-label="Sao chép đoạn mã toml (gap.toml — Cloud Azure OpenAI Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Azure OpenAI Enricher" tabindex="0"><code id="enrich-azure" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini&quot;
+model = &quot;gpt-4o-mini&quot;
+api_key_secret = &quot;env://AZURE_OPENAI_API_KEY&quot;
+auth_header = &quot;api_key&quot;
+azure_api_version = &quot;2024-10-21&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">6</div>
+  <div class="step-content">
+    <h3>AWS Bedrock qua LiteLLM Proxy (Bắt buộc <code>https://</code> cho Cloud)</h3>
+    <p>Các proxy đám mây bắt buộc dùng <code>https://</code> (<code>http(s)://...</code> &rarr; <code>https://</code> theo <code>ING-037</code>) và có thể ghim chứng chỉ CA nội bộ qua <code>tls_ca_secret</code>:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — AWS Bedrock qua LiteLLM Proxy</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-bedrock-litellm" aria-label="Sao chép đoạn mã toml (gap.toml — AWS Bedrock qua LiteLLM Proxy)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — AWS Bedrock qua LiteLLM Proxy" tabindex="0"><code id="enrich-bedrock-litellm" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://litellm.example.com/v1&quot;
+model = &quot;bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0&quot;
+api_key_secret = &quot;env://LITELLM_API_KEY&quot;
+auth_header = &quot;bearer&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = false
+pqc_tls_mode = &quot;hybrid_preferred&quot;
+tls_ca_secret = &quot;file:///etc/gap/secrets/litellm-ca.pem&quot;</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Kiểm tra [ingest.enricher] &amp; Chạy Ingest</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-verify-cli" aria-label="Sao chép đoạn mã terminal (Terminal — Kiểm tra [ingest.enricher] &amp; Chạy Ingest)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Kiểm tra [ingest.enricher] &amp; Chạy Ingest" tabindex="0"><code id="enrich-verify-cli" class="language-terminal">gap config check gap.toml
+gap doctor --json --config gap.toml
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
 </section>
 
         <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Khởi chạy Nhanh (10 phút)</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Nhập môn GraphQL &amp; GAP</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..042 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M11.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -436,7 +654,7 @@ tls_ca_secret = &quot;file:///etc/gap/secrets/surreal-ca.pem&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-link" href="#agent-skill-install">3. Tích hợp Agent Skill Chuẩn <code>agentskills.io</code> (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a>
+          <a class="toc-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-link" href="#agent-skill-install">3. Tích hợp Agent Skill Chuẩn <code>agentskills.io</code> (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">5. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a>
         </nav>
       </div>
     </aside>

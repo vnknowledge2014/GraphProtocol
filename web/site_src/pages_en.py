@@ -26,9 +26,9 @@ def build_en_part1() -> dict[str, dict]:
     u, a, _ = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
+            "Graph Agent Protocol (GAP v1.2.2) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
             "built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, "
-            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) behind one progressive interface."
+            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`) behind one progressive interface."
         ),
         "learn_bullets": [
             "Connect heterogeneous tools without dumping 200k+ schema tokens into every LLM prompt.",
@@ -313,9 +313,10 @@ def build_en_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "What's New in GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
+                "h2": "What's New in GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": """<p><strong>GAP v1.2.1 (Milestone M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, eliminating <code>RSA-2048</code> unconditionally with zero <code>aws-lc-rs</code>), adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> &amp; read-only freshness bounds), ships an <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> skill (<code>skills/gap-protocol/</code>), and expands this hub to <strong>42 bilingual pages</strong> with Cargo CLI/SDK install tutorials—building on Milestones M8 (<code>ADR-029..032</code>), hardening (<code>ADR-033..036</code>), and M9 (<code>ADR-037..040</code>):</p>"""
+                "html": f"""<p><strong>GAP v1.2.2 (Milestone M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> adds built-in Local + Cloud control-plane schema enrichment under <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> for Ollama, LAN vLLM/<code>llama.cpp</code>, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock via LiteLLM, and <code>anthropic</code> <code>/v1/messages</code> with forced JSON-schema <code>tool_choice</code>) with zero new crates in <code>Cargo.lock</code>, DNS-pinned locality classification via <code>gap-net</code>, <code>X25519MLKEM768</code> PQC TLS 1.3, unconditional <code>Redactor</code> secret scrubbing, and strict <code>ARC-002</code> isolation keeping <code>gap-s1</code> and the hot execution plane 100% deterministic.</p>
+<p><strong>GAP v1.2.1 (Milestone M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, eliminating <code>RSA-2048</code> unconditionally with zero <code>aws-lc-rs</code>), adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> &amp; read-only freshness bounds), ships an <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> skill (<code>skills/gap-protocol/</code>), and expands this hub to <strong>42 bilingual pages</strong> with Cargo CLI/SDK install tutorials—building on Milestones M8 (<code>ADR-029..032</code>), hardening (<code>ADR-033..036</code>), and M9 (<code>ADR-037..040</code>):</p>"""
                 + data_table(
                     "GAP v1.1 (M8) & v1.2a (M9) Measured Release Benchmarks (bench/results/m8/ & m9/)",
                     ["Capability Suite", "Specs & ADRs", "Measured p50 (N=200 unless noted)", "Throughput", "Batching / Gate"],
@@ -364,7 +365,7 @@ def build_en_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch join token savings at N=1,000 uncached &amp; 24-symbol code-graph efficiency</div></div>
   <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">HTTP/3 QUIC throughput (2.36 ms p95, 0 errors, 0-RTT off) alongside 1,064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">127 / 127 WP</div><div class="lbl">445 specs (152 MUST · 4,817 markers) · 38 crates · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M11</div><div class="lbl">448 specs (155 MUST) · 38 crates · ADR-042 LLM Enricher · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI, Rust SDK &amp; Tutorials</a>
@@ -405,7 +406,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.2.1) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 38 layered Rust crates (11 NGC adapters, 12 unified `gap.toml` protocols, pure-Rust `X25519MLKEM768` + `ML-DSA-65/87` PQC, zero `< 4096`-bit RSA, SurrealDB 3.x & 4.x without BSL, `skills/gap-protocol/` Agent Skill, 16 CLI commands, 445 traced requirements / 152 MUST / 4,817 markers).
+Graph Agent Protocol (GAP v1.2.2) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 38 layered Rust crates (11 NGC adapters, 12 unified `gap.toml` protocols, `[ingest.enricher]` Local + Cloud LLM enrichment per `ADR-042`, pure-Rust `X25519MLKEM768` + `ML-DSA-65/87` PQC, zero `< 4096`-bit RSA, SurrealDB 3.x & 4.x without BSL, `skills/gap-protocol/` Agent Skill, 16 CLI commands, 448 traced requirements / 155 MUST).
 
 ## Measured Highlights (ADR-021, M8 & M9 Release)
 - Constant MCP `tools/list` schema: **651 tokens** from N=10 to 1,000 tools (vs. 203,421 in Direct-MCP)
@@ -429,12 +430,12 @@ Graph Agent Protocol (GAP v1.2.1) is an open-source (Apache-2.0), typed GraphQL-
     u, a, _ = _ctx("install-and-rust-sdk")
     pages["install-and-rust-sdk"] = {
         "lead": (
-            "Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), and work through three end-to-end GAP v1.2.1 tutorials (PQC TLS 1.3 + ML-DSA Receipts, Rust SDK PQC client, and BSL-free SurrealDB v4)."
+            "Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), configure the Local & Cloud control-plane LLM enricher (`[ingest.enricher]`), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials."
         ),
         "learn_bullets": [
             "Install `gap` directly via `cargo install --git ... gap-cli --locked` on Rust 1.98.1+ (Edition 2024).",
             "Choose the right `L0`–`L5` GAP crates (`gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, `gap-server`) for your Rust workspace.",
-            "Install `skills/gap-protocol/` (`agentskills.io`) and build PQC + SurrealDB v4 integrations step by step.",
+            "Configure `[ingest.enricher]` for Local (Ollama, LAN vLLM/`llama.cpp`) and Cloud (OpenAI/OpenRouter, Anthropic, Azure OpenAI, Bedrock via LiteLLM) while keeping `gap-s1` and execution 100% deterministic.",
         ],
         "sections": [
             {
@@ -535,13 +536,108 @@ Graph Agent Protocol (GAP v1.2.1) is an open-source (Apache-2.0), typed GraphQL-
                     ),
                 ]),
             },
+            {
+                "id": "control-plane-llm-enricher",
+                "h2": "5. Control-Plane LLM Enricher (`[ingest.enricher]`, `ADR-042`)",
+                "subheadings": [],
+                "html": callout(
+                    "important",
+                    "Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042)",
+                    "<p><code>gap-s1</code> (<code>Layer L3</code>) hosts only non-generative, zero-output-token System-1 routing classifiers (<code>Laya</code>, <code>Jev</code>, <code>Gemini Decision 1</code>) with automatic <code>INV-17</code> deterministic fallback. Generative <code>LlmEnricher</code> wire codecs (<code>openai_compatible</code>, <code>anthropic</code>) and <code>GapNetEnricherTransport</code> live strictly in the ingestion control plane (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) and MUST NOT be imported by <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code>, or <code>gap-exec</code> (<code>ING-038</code>, enforced by <code>tools/check_layers.py</code>), with zero new crates in <code>Cargo.lock</code>.</p>",
+                )
+                + data_table(
+                    "[ingest.enricher] Configuration Schema (GAP_INGEST__ENRICHER__* env overrides)",
+                    ["Field", "Default", "Purpose / Validation Rules"],
+                    [
+                        ["<code>provider</code>", "<code>\"null\"</code>", "<code>\"null\"</code> | <code>\"heuristic\"</code> | <code>\"openai_compatible\"</code> | <code>\"anthropic\"</code>."],
+                        ["<code>endpoint</code> / <code>model</code>", "unset", "Required for LLM providers; valid <code>http(s)://</code> URL without embedded <code>user:pass@</code>."],
+                        ["<code>api_key_secret</code>", "unset", "<code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); required for cloud <code>anthropic</code> (<code>ING-036</code>)."],
+                        ["<code>auth_header</code> / <code>azure_api_version</code>", "<code>\"bearer\"</code> / unset", "<code>\"bearer\"</code> or <code>\"api_key\"</code> (Azure <code>api-key</code> header) + optional <code>?api-version=...</code>."],
+                        ["<code>anthropic_version</code>", "<code>\"2023-06-01\"</code>", "Sent in <code>anthropic-version</code> header to <code>/v1/messages</code>."],
+                        ["<code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code>", "<code>false</code> / <code>true</code>", "Privacy default (<code>ING-033</code>); vault secrets scrub unconditionally (<code>SEC-041</code>/<code>SEC-042</code>)."],
+                        ["<code>allow_insecure_http</code> / <code>local_cidrs</code>", "<code>false</code> / <code>[]</code>", "Cleartext <code>http://</code> ONLY for <code>Local</code> DNS-pinned endpoints; private loopback/RFC1918/RFC4193/RFC6598 CIDRs only."],
+                        ["<code>use_response_format</code>", "<code>true</code>", "Requests JSON object mode on <code>openai_compatible</code> endpoints."],
+                        ["<code>pqc_tls_mode</code> / <code>tls_ca_secret</code>", "<code>\"hybrid_preferred\"</code> / unset", "<code>\"hybrid_preferred\"</code> | <code>\"hybrid_strict\"</code> | <code>\"classical_only\"</code> + optional PEM CA / mTLS <code>SecretRef</code>s."],
+                    ],
+                )
+                + steps_list([
+                    (
+                        "Local Ollama (Loopback HTTP, Zero Cloud Egress)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://127.0.0.1:11434/v1"\nmodel = "qwen2.5-coder:7b"\nallow_cloud_enrichment = false\nallow_insecure_http = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-ollama",
+                            "en",
+                            title="gap.toml — Local Ollama Enricher",
+                        ),
+                    ),
+                    (
+                        "Local LAN vLLM or `llama.cpp` (`local_cidrs` Private Allow-List)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://vllm.internal.lan:8000/v1"\nmodel = "Qwen/Qwen2.5-Coder-7B-Instruct"\nlocal_cidrs = ["10.20.0.0/16"]\nallow_cloud_enrichment = false\nallow_insecure_http = true\nredact_before_cloud = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-lan-vllm",
+                            "en",
+                            title="gap.toml — Private LAN vLLM / llama.cpp Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud OpenAI / OpenRouter (`https://` + PQC TLS 1.3)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://api.openai.com/v1" # or "https://openrouter.ai/api/v1"\nmodel = "gpt-4o-mini"\napi_key_secret = "env://OPENAI_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-openai",
+                            "en",
+                            title="gap.toml — Cloud OpenAI / OpenRouter Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Anthropic Claude (`/v1/messages` + Forced `tool_choice`)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "anthropic"\nendpoint = "https://api.anthropic.com"\nmodel = "claude-sonnet-4-5"\napi_key_secret = "env://ANTHROPIC_API_KEY"\nanthropic_version = "2023-06-01"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-anthropic",
+                            "en",
+                            title="gap.toml — Cloud Anthropic Claude Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Azure OpenAI (`api_key` Header + `?api-version=`)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini"\nmodel = "gpt-4o-mini"\napi_key_secret = "env://AZURE_OPENAI_API_KEY"\nauth_header = "api_key"\nazure_api_version = "2024-10-21"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-azure",
+                            "en",
+                            title="gap.toml — Cloud Azure OpenAI Enricher",
+                        ),
+                    ),
+                    (
+                        "AWS Bedrock via LiteLLM Proxy (`https://` Mandatory for Cloud)",
+                        """<p>Cloud proxies MUST use <code>https://</code> (<code>http(s)://...</code> &rarr; <code>https://</code> per <code>ING-037</code>) and optionally pin an enterprise CA via <code>tls_ca_secret</code>:</p>"""
+                        + code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://litellm.example.com/v1"\nmodel = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"\napi_key_secret = "env://LITELLM_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = false\npqc_tls_mode = "hybrid_preferred"\ntls_ca_secret = "file:///etc/gap/secrets/litellm-ca.pem"',
+                            "toml",
+                            "enrich-bedrock-litellm",
+                            "en",
+                            title="gap.toml — AWS Bedrock via LiteLLM Proxy",
+                        )
+                        + code_block(
+                            "gap config check gap.toml\ngap doctor --json --config gap.toml\ngap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json",
+                            "terminal",
+                            "enrich-verify-cli",
+                            "en",
+                            title="Terminal — Validate [ingest.enricher] & Run Ingestion",
+                        ),
+                    ),
+                ]),
+            },
         ],
-        "markdown": """# Install, Rust SDK & Tutorials (GAP v1.2.1)
+        "markdown": """# Install, Rust SDK & Tutorials (GAP v1.2.2)
 
 1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
 2. **Rust Crates:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, and SurrealDB v4 `path_scoped_v4` (`DATA-015`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.
+4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), and Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`) covering Local Ollama, LAN vLLM/`llama.cpp`, OpenAI/OpenRouter, Anthropic Claude, Azure OpenAI, and AWS Bedrock via LiteLLM while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`, `ADR-028`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.
 """,
     }
 

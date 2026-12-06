@@ -13,7 +13,7 @@
     } catch (_e) {}
   </script>
   <title>Install, Rust SDK &amp; Tutorials — GAP Docs</title>
-  <meta name="description" content="Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC &amp; SurrealDB v4 tutorials." />
+  <meta name="description" content="Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC &amp; SurrealDB v4." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="en" href="install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="vi" href="../vi/getting-started/install-and-rust-sdk.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2.1 (M10)</span>
+          <span class="badge-ver">v1.2.2 (M11)</span>
         </a>
       </div>
 
@@ -198,7 +198,7 @@
   </ol>
 </nav>
         <div class="article-meta-bar">
-          <span class="read-time">12 min</span>
+          <span class="read-time">14 min</span>
           <span class="copy copy-md-wrap">
             <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
               <span class="icon" aria-hidden="true"></span>
@@ -208,21 +208,21 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.1)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.2)
 
 1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
 2. **Rust Crates:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, and SurrealDB v4 `path_scoped_v4` (`DATA-015`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
+4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), and Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`) covering Local Ollama, LAN vLLM/`llama.cpp`, OpenAI/OpenRouter, Anthropic Claude, Azure OpenAI, and AWS Bedrock via LiteLLM while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`, `ADR-028`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
 
         <h1 id="article-title" tabindex="-1">Install, Rust SDK &amp; Tutorials</h1>
-        <p class="article-lead">Install the <code>gap</code> CLI binary from Git, pull GAP workspace crates cleanly into your own Rust <code>Cargo.toml</code>, attach the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>), and work through three end-to-end GAP v1.2.1 tutorials (PQC TLS 1.3 + ML-DSA Receipts, Rust SDK PQC client, and BSL-free SurrealDB v4).</p>
+        <p class="article-lead">Install the <code>gap</code> CLI binary from Git, pull GAP workspace crates cleanly into your own Rust <code>Cargo.toml</code>, attach the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>), configure the Local &amp; Cloud control-plane LLM enricher (<code>[ingest.enricher]</code>), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>Install <code>gap</code> directly via <code>cargo install --git ... gap-cli --locked</code> on Rust 1.98.1+ (Edition 2024).</li><li>Choose the right <code>L0</code>–<code>L5</code> GAP crates (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) for your Rust workspace.</li><li>Install <code>skills/gap-protocol/</code> (<code>agentskills.io</code>) and build PQC + SurrealDB v4 integrations step by step.</li></ul>
+  <ul><li>Install <code>gap</code> directly via <code>cargo install --git ... gap-cli --locked</code> on Rust 1.98.1+ (Edition 2024).</li><li>Choose the right <code>L0</code>–<code>L5</code> GAP crates (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) for your Rust workspace.</li><li>Configure <code>[ingest.enricher]</code> for Local (Ollama, LAN vLLM/<code>llama.cpp</code>) and Cloud (OpenAI/OpenRouter, Anthropic, Azure OpenAI, Bedrock via LiteLLM) while keeping <code>gap-s1</code> and execution 100% deterministic.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a></nav></details>
 
         <section id="install-cli" tabindex="-1" class="doc-section">
   <h2>1. Installing the <code>gap</code> CLI Binary (Git Distribution)</h2>
@@ -416,13 +416,231 @@ tls_ca_secret = &quot;file:///etc/gap/secrets/surreal-ca.pem&quot;</code></pre>
   </div>
 </li>
 </ol>
+</section><section id="control-plane-llm-enricher" tabindex="-1" class="doc-section">
+  <h2>5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</h2>
+  <aside class="callout callout-important">
+  <p class="callout-title">Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042)</p>
+  <div class="callout-body"><p><code>gap-s1</code> (<code>Layer L3</code>) hosts only non-generative, zero-output-token System-1 routing classifiers (<code>Laya</code>, <code>Jev</code>, <code>Gemini Decision 1</code>) with automatic <code>INV-17</code> deterministic fallback. Generative <code>LlmEnricher</code> wire codecs (<code>openai_compatible</code>, <code>anthropic</code>) and <code>GapNetEnricherTransport</code> live strictly in the ingestion control plane (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) and MUST NOT be imported by <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code>, or <code>gap-exec</code> (<code>ING-038</code>, enforced by <code>tools/check_layers.py</code>), with zero new crates in <code>Cargo.lock</code>.</p></div>
+</aside><div tabindex="0" role="region" aria-labelledby="cap-fe164324" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Default&quot;; --col-3: &quot;Purpose / Validation Rules&quot;;">
+    <caption id="cap-fe164324">[ingest.enricher] Configuration Schema (GAP_INGEST__ENRICHER__* env overrides)</caption>
+    <thead><tr><th scope="col">Field</th><th scope="col">Default</th><th scope="col">Purpose / Validation Rules</th></tr></thead>
+    <tbody><tr><th scope="row"><code>provider</code></th><td><code>"null"</code></td><td><code>"null"</code> | <code>"heuristic"</code> | <code>"openai_compatible"</code> | <code>"anthropic"</code>.</td></tr>
+<tr><th scope="row"><code>endpoint</code> / <code>model</code></th><td>unset</td><td>Required for LLM providers; valid <code>http(s)://</code> URL without embedded <code>user:pass@</code>.</td></tr>
+<tr><th scope="row"><code>api_key_secret</code></th><td>unset</td><td><code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); required for cloud <code>anthropic</code> (<code>ING-036</code>).</td></tr>
+<tr><th scope="row"><code>auth_header</code> / <code>azure_api_version</code></th><td><code>"bearer"</code> / unset</td><td><code>"bearer"</code> or <code>"api_key"</code> (Azure <code>api-key</code> header) + optional <code>?api-version=...</code>.</td></tr>
+<tr><th scope="row"><code>anthropic_version</code></th><td><code>"2023-06-01"</code></td><td>Sent in <code>anthropic-version</code> header to <code>/v1/messages</code>.</td></tr>
+<tr><th scope="row"><code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code></th><td><code>false</code> / <code>true</code></td><td>Privacy default (<code>ING-033</code>); vault secrets scrub unconditionally (<code>SEC-041</code>/<code>SEC-042</code>).</td></tr>
+<tr><th scope="row"><code>allow_insecure_http</code> / <code>local_cidrs</code></th><td><code>false</code> / <code>[]</code></td><td>Cleartext <code>http://</code> ONLY for <code>Local</code> DNS-pinned endpoints; private loopback/RFC1918/RFC4193/RFC6598 CIDRs only.</td></tr>
+<tr><th scope="row"><code>use_response_format</code></th><td><code>true</code></td><td>Requests JSON object mode on <code>openai_compatible</code> endpoints.</td></tr>
+<tr><th scope="row"><code>pqc_tls_mode</code> / <code>tls_ca_secret</code></th><td><code>"hybrid_preferred"</code> / unset</td><td><code>"hybrid_preferred"</code> | <code>"hybrid_strict"</code> | <code>"classical_only"</code> + optional PEM CA / mTLS <code>SecretRef</code>s.</td></tr></tbody>
+  </table>
+</div><ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Local Ollama (Loopback HTTP, Zero Cloud Egress)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Local Ollama Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-ollama" aria-label="Copy toml code snippet (gap.toml — Local Ollama Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Local Ollama Enricher" tabindex="0"><code id="enrich-ollama" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;http://127.0.0.1:11434/v1&quot;
+model = &quot;qwen2.5-coder:7b&quot;
+allow_cloud_enrichment = false
+allow_insecure_http = true
+use_response_format = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Local LAN vLLM or <code>llama.cpp</code> (<code>local_cidrs</code> Private Allow-List)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Private LAN vLLM / llama.cpp Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-lan-vllm" aria-label="Copy toml code snippet (gap.toml — Private LAN vLLM / llama.cpp Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Private LAN vLLM / llama.cpp Enricher" tabindex="0"><code id="enrich-lan-vllm" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;http://vllm.internal.lan:8000/v1&quot;
+model = &quot;Qwen/Qwen2.5-Coder-7B-Instruct&quot;
+local_cidrs = [&quot;10.20.0.0/16&quot;]
+allow_cloud_enrichment = false
+allow_insecure_http = true
+redact_before_cloud = true
+use_response_format = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Cloud OpenAI / OpenRouter (<code>https://</code> + PQC TLS 1.3)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud OpenAI / OpenRouter Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-openai" aria-label="Copy toml code snippet (gap.toml — Cloud OpenAI / OpenRouter Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud OpenAI / OpenRouter Enricher" tabindex="0"><code id="enrich-openai" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://api.openai.com/v1&quot; # or &quot;https://openrouter.ai/api/v1&quot;
+model = &quot;gpt-4o-mini&quot;
+api_key_secret = &quot;env://OPENAI_API_KEY&quot;
+auth_header = &quot;bearer&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">4</div>
+  <div class="step-content">
+    <h3>Cloud Anthropic Claude (<code>/v1/messages</code> + Forced <code>tool_choice</code>)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Anthropic Claude Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-anthropic" aria-label="Copy toml code snippet (gap.toml — Cloud Anthropic Claude Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Anthropic Claude Enricher" tabindex="0"><code id="enrich-anthropic" class="language-toml">[ingest.enricher]
+provider = &quot;anthropic&quot;
+endpoint = &quot;https://api.anthropic.com&quot;
+model = &quot;claude-sonnet-4-5&quot;
+api_key_secret = &quot;env://ANTHROPIC_API_KEY&quot;
+anthropic_version = &quot;2023-06-01&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">5</div>
+  <div class="step-content">
+    <h3>Cloud Azure OpenAI (<code>api_key</code> Header + <code>?api-version=</code>)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Azure OpenAI Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-azure" aria-label="Copy toml code snippet (gap.toml — Cloud Azure OpenAI Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Azure OpenAI Enricher" tabindex="0"><code id="enrich-azure" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini&quot;
+model = &quot;gpt-4o-mini&quot;
+api_key_secret = &quot;env://AZURE_OPENAI_API_KEY&quot;
+auth_header = &quot;api_key&quot;
+azure_api_version = &quot;2024-10-21&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">6</div>
+  <div class="step-content">
+    <h3>AWS Bedrock via LiteLLM Proxy (<code>https://</code> Mandatory for Cloud)</h3>
+    <p>Cloud proxies MUST use <code>https://</code> (<code>http(s)://...</code> &rarr; <code>https://</code> per <code>ING-037</code>) and optionally pin an enterprise CA via <code>tls_ca_secret</code>:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — AWS Bedrock via LiteLLM Proxy</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-bedrock-litellm" aria-label="Copy toml code snippet (gap.toml — AWS Bedrock via LiteLLM Proxy)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — AWS Bedrock via LiteLLM Proxy" tabindex="0"><code id="enrich-bedrock-litellm" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://litellm.example.com/v1&quot;
+model = &quot;bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0&quot;
+api_key_secret = &quot;env://LITELLM_API_KEY&quot;
+auth_header = &quot;bearer&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = false
+pqc_tls_mode = &quot;hybrid_preferred&quot;
+tls_ca_secret = &quot;file:///etc/gap/secrets/litellm-ca.pem&quot;</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Validate [ingest.enricher] &amp; Run Ingestion</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-verify-cli" aria-label="Copy terminal code snippet (Terminal — Validate [ingest.enricher] &amp; Run Ingestion)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Validate [ingest.enricher] &amp; Run Ingestion" tabindex="0"><code id="enrich-verify-cli" class="language-terminal">gap config check gap.toml
+gap doctor --json --config gap.toml
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
 </section>
 
         <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">10-Minute Quickstart</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GraphQL &amp; GAP Basics</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..041, and measured M8/M9/M10 benchmarks &amp; gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..042, and measured M8/M9 benchmarks &amp; M8-M11 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -436,7 +654,7 @@ tls_ca_secret = &quot;file:///etc/gap/secrets/surreal-ca.pem&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a>
+          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a>
         </nav>
       </div>
     </aside>

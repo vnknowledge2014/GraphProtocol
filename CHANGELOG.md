@@ -10,6 +10,19 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-06
+
+### Added & Changed — GAP `v1.2.2` (`Milestone M11`, `WP-M11-01`..`WP-M11-04`, `ADR-042`, `ING-036`..`ING-038`)
+
+- **Control-Plane Enricher Config, Validation & PQC TLS Helpers (`WP-M11-01`, `ADR-042`, `ING-036`, `ING-037`, `SEC-112`):**
+  - Added `IngestConfig` / `EnricherSectionConfig` (`[ingest.enricher]`) in `gap-core` supporting `provider` (`null`, `heuristic`, `openai_compatible`, `anthropic`), `SecretRef`-only credentials (`api_key_secret`, `tls_ca_secret`, `tls_client_cert_secret`, `tls_client_key_secret`), `GAP_INGEST__ENRICHER__*` env overrides, strict private-range `local_cidrs` validation (loopback/RFC 1918/RFC 4193/RFC 6598 only; rejects cloud metadata, link-local, unspecified, multicast, and public overlaps), `extra_headers` framing/auth header checks, and `pqc_tls_mode` (`hybrid_preferred`, `hybrid_strict`, `classical_only`), regenerating `docs/config.schema.json`.
+  - Added `TlsClientConfig::from_pem_with_pqc` and `from_pem_bundle_with_pqc` in `gap-net` with **zero new crates** in `Cargo.lock`.
+- **Pure L2 OpenAI-Compatible & Anthropic Enricher Codecs (`WP-M11-02`, `ING-036`..`ING-038`):**
+  - Added `EnricherHttpTransport`, `endpoint_is_statically_cloud`, `OpenAiCompatLlmBackend` (`/chat/completions`, `temperature = 0`, Bearer or Azure `api-key` + `?api-version=`, optional `response_format`), and `AnthropicLlmBackend` (`/v1/messages`, `x-api-key`, `anthropic-version`, forced `emit_cisg_enrichment` `tool_choice` schema + text fallback) inside `gap-ingest` with zero sockets and zero `gap-s1`/hot-path LLM coupling (`ARC-002`, `ADR-028`).
+  - Updated `LlmEnricher::enrich` so policy denials (`EnrichError::CloudEnrichmentDisabled`) fail closed immediately while transient provider/schema errors redact secrets and fall back to `NullEnricher` (`Degraded`, `auto_activate_allowed = false`, `ING-035`).
+- **L5 `GapNetEnricherTransport`, CLI/Doctor Wiring & Bilingual Docs (`WP-M11-03`, `WP-M11-04`):**
+  - Routed outbound enricher HTTP through `GapNetEnricherTransport` in `gap-server` (`gap-net` `EgressGuard` DNS-pinned IP locality classification, `max_redirects = 0`, mandatory cloud `https://` + PQC TLS 1.3, `Local`-only `allow_insecure_http`, `RedactingVault` + shared `Redactor` scrubbing per `SEC-041`/`SEC-042`), wired `gap doctor` (`ingest.enricher` check) and `gap ingest`, and updated `docs/guides/`, `skills/gap-protocol/references/config-12-protocols.md`, `README.md`, `README.vi.md`, and the bilingual `web/` portal.
+
 ## [1.2.1] - 2026-12-06
 
 ### Added & Changed — GAP `v1.2.1` (`Milestone M10`, `WP-M10-01`..`WP-M10-05`, `ADR-040`, `ADR-041`)

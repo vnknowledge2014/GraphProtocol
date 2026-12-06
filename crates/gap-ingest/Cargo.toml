@@ -13,3 +13,4 @@ gap-proto.workspace = true
 gap-ql.workspace = true
 gap-sec.workspace = true
 gap-store.workspace = true
+serde_json.workspace = true
