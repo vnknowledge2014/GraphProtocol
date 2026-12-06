@@ -61,6 +61,28 @@
         "max_hops": 4
       }
     },
+    "ingest": {
+      "description": "Ingestion control-plane and optional LLM enricher configuration (`ING-030`..`ING-038`).",
+      "$ref": "#/$defs/IngestConfig",
+      "default": {
+        "enricher": {
+          "allow_cloud_enrichment": false,
+          "allow_insecure_http": false,
+          "anthropic_version": "2023-06-01",
+          "auth_header": "bearer",
+          "max_prompt_bytes": 16384,
+          "max_response_bytes": 524288,
+          "max_retries": 2,
+          "max_tokens": 2048,
+          "pqc_tls_mode": "hybrid_preferred",
+          "provider": "null",
+          "redact_before_cloud": true,
+          "timeout_ms": 30000,
+          "use_response_format": true,
+          "use_system_ca_bundle": true
+        }
+      }
+    },
     "limits": {
       "description": "Complexity, depth, payload, and deadline limits.",
       "$ref": "#/$defs/LimitsConfig",
@@ -772,6 +794,212 @@
         "root_dir"
       ]
     },
+    "EnricherAuthHeaderKind": {
+      "description": "HTTP authentication header format for `openai_compatible` enricher endpoints (`ING-036`).",
+      "oneOf": [
+        {
+          "description": "Standard `Authorization: Bearer <secret>` header (default).",
+          "type": "string",
+          "const": "bearer"
+        },
+        {
+          "description": "Azure OpenAI `api-key: <secret>` header.",
+          "type": "string",
+          "const": "api_key"
+        }
+      ]
+    },
+    "EnricherProviderKind": {
+      "description": "Optional constrained LLM enricher provider configured under `[ingest.enricher]` (`ING-030`, `ING-036`).",
+      "oneOf": [
+        {
+          "description": "Deterministic no-op `NullEnricher` (default; zero outbound LLM calls).",
+          "type": "string",
+          "const": "null"
+        },
+        {
+          "description": "Built-in deterministic heuristic enricher (`HeuristicConstrainedBackend`).",
+          "type": "string",
+          "const": "heuristic"
+        },
+        {
+          "description": "OpenAI-compatible `/chat/completions` endpoint (Ollama, `llama.cpp`, `vLLM`, OpenAI, Azure OpenAI).",
+          "type": "string",
+          "const": "openai_compatible"
+        },
+        {
+          "description": "Anthropic `/v1/messages` endpoint with forced JSON-schema `tool_choice`.",
+          "type": "string",
+          "const": "anthropic"
+        }
+      ]
+    },
+    "EnricherSectionConfig": {
+      "description": "Optional control-plane LLM enricher settings (`[ingest.enricher]`, `ING-030`..`ING-038`).",
+      "type": "object",
+      "properties": {
+        "allow_cloud_enrichment": {
+          "description": "Explicit opt-in required before dispatching prompts to `Cloud`-classified endpoints (`false` default, `ING-033`, `ING-037`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_insecure_http": {
+          "description": "Permit cleartext `http://` ONLY for `Local` endpoints (`false` default, `ING-037`).",
+          "type": "boolean",
+          "default": false
+        },
+        "anthropic_version": {
+          "description": "`anthropic-version` HTTP header sent to Anthropic `/v1/messages` (default `\"2023-06-01\"`, `ING-036`).",
+          "type": "string",
+          "default": "2023-06-01"
+        },
+        "api_key_secret": {
+          "description": "External credential reference for provider authentication (`INV-15`, `SEC-041`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auth_header": {
+          "description": "Authentication header format for `openai_compatible` endpoints (`bearer` or `api_key`, `ING-036`).",
+          "$ref": "#/$defs/EnricherAuthHeaderKind",
+          "default": "bearer"
+        },
+        "azure_api_version": {
+          "description": "Optional Azure OpenAI `api-version` query parameter for `openai_compatible` endpoints (`ING-036`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "description": "Base or full HTTP(S) endpoint URL (required for `openai_compatible` and `anthropic`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extra_headers": {
+          "description": "Extra custom HTTP headers appended to outbound enricher requests (framing and auth headers forbidden).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "local_cidrs": {
+          "description": "Additional loopback/private IPv4 or IPv6 CIDR prefixes treated as `Local` endpoints (`ING-037`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_prompt_bytes": {
+          "description": "Maximum untrusted payload bytes per enricher prompt (`512..=131_072`, default `16_384`, `ING-032`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 16384,
+          "minimum": 0
+        },
+        "max_response_bytes": {
+          "description": "Maximum outbound enricher HTTP response body in bytes (`4_096..=4_194_304`, default `524_288`, `ING-037`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 524288,
+          "minimum": 0
+        },
+        "max_retries": {
+          "description": "Maximum retries on malformed/invalid LLM output before falling back to `NullEnricher` (`0..=5`, default `2`, `ING-035`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 2,
+          "minimum": 0
+        },
+        "max_tokens": {
+          "description": "Maximum generation token limit requested from the provider (`128..=16_384`, default `2_048`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 2048,
+          "minimum": 0
+        },
+        "model": {
+          "description": "Provider model identifier (required for `openai_compatible` and `anthropic`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pqc_tls_mode": {
+          "description": "Post-quantum TLS 1.3 mode for outbound enricher HTTPS (`hybrid_preferred`, `hybrid_strict`, or `classical_only`, `SEC-112`, `ING-037`).",
+          "type": "string",
+          "default": "hybrid_preferred"
+        },
+        "provider": {
+          "description": "Selected enricher backend (`null` by default; `ING-030`, `ING-036`).",
+          "$ref": "#/$defs/EnricherProviderKind",
+          "default": "null"
+        },
+        "redact_before_cloud": {
+          "description": "Scrub secrets, internal hosts/IPs, and sensitive examples prior to cloud prompt dispatch (`true` default, `ING-033`, `SEC-042`).",
+          "type": "boolean",
+          "default": true
+        },
+        "timeout_ms": {
+          "description": "Per-call outbound enricher HTTP timeout in milliseconds (`500..=300_000`, default `30_000`, `ING-037`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 30000,
+          "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional custom PEM CA certificate bundle secret reference (`INV-15`, `ING-037`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_client_cert_secret": {
+          "description": "Optional mTLS client certificate secret reference (`INV-15`, `ING-037`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_client_key_secret": {
+          "description": "Optional mTLS client private key secret reference (`INV-15`, `ING-037`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "use_response_format": {
+          "description": "Request JSON object output via `response_format` on `openai_compatible` endpoints (`true` default).",
+          "type": "boolean",
+          "default": true
+        },
+        "use_system_ca_bundle": {
+          "description": "Load host system root CA certificates when `tls_ca_secret` is omitted (`true` default, `ING-037`).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
     "FederationConfig": {
       "description": "`[federation]` multi-node `NGC-042` supergraph federation settings (`FED-001`..`FED-012`).",
       "type": "object",
@@ -1274,6 +1502,33 @@
           "const": "hs256"
         }
       ]
+    },
+    "IngestConfig": {
+      "description": "`[ingest]` control-plane schema extraction and enrichment settings (`spec/05-ingestion.md`).",
+      "type": "object",
+      "properties": {
+        "enricher": {
+          "description": "Optional constrained LLM enricher settings (`[ingest.enricher]`, `ING-030`..`ING-038`).",
+          "$ref": "#/$defs/EnricherSectionConfig",
+          "default": {
+            "allow_cloud_enrichment": false,
+            "allow_insecure_http": false,
+            "anthropic_version": "2023-06-01",
+            "auth_header": "bearer",
+            "max_prompt_bytes": 16384,
+            "max_response_bytes": 524288,
+            "max_retries": 2,
+            "max_tokens": 2048,
+            "pqc_tls_mode": "hybrid_preferred",
+            "provider": "null",
+            "redact_before_cloud": true,
+            "timeout_ms": 30000,
+            "use_response_format": true,
+            "use_system_ca_bundle": true
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "LimitsConfig": {
       "description": "`[limits]` query complexity, depth, size, and deadline caps (`spec/02-gap-ql.md` §8, `OPS-020`).",

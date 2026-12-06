@@ -6,10 +6,10 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 
 | Metric | Value |
 |---|---:|
-| Total normative requirements | 445 |
-| `MUST` / `MUST NOT` requirements | 152 |
+| Total normative requirements | 448 |
+| `MUST` / `MUST NOT` requirements | 155 |
 | Non-`MUST` requirements (`SHOULD`/`MAY`) | 293 |
-| Total test/conformance `spec:` markers | 4817 |
+| Total test/conformance `spec:` markers | 4872 |
 | Uncovered `MUST` requirements | 0 |
 | Unknown `spec:` test markers | 0 |
 
@@ -17,14 +17,14 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 
 | Specification File | Requirements | `MUST` | Tested | Uncovered `MUST` | Markers |
 |---|---:|---:|---:|---:|---:|
-| `spec/01-architecture.md` | 30 | 4 | 29 | 0 | 664 |
+| `spec/01-architecture.md` | 30 | 4 | 29 | 0 | 665 |
 | `spec/02-gap-ql.md` | 28 | 16 | 28 | 0 | 486 |
 | `spec/03-ngc.md` | 46 | 30 | 43 | 0 | 560 |
 | `spec/04-routing.md` | 64 | 11 | 56 | 0 | 205 |
-| `spec/05-ingestion.md` | 41 | 15 | 41 | 0 | 357 |
+| `spec/05-ingestion.md` | 44 | 18 | 44 | 0 | 399 |
 | `spec/06-runtime.md` | 47 | 2 | 46 | 0 | 320 |
-| `spec/07-security.md` | 64 | 5 | 49 | 0 | 605 |
-| `spec/08-operations.md` | 14 | 2 | 11 | 0 | 112 |
+| `spec/07-security.md` | 64 | 5 | 49 | 0 | 615 |
+| `spec/08-operations.md` | 14 | 2 | 11 | 0 | 114 |
 | `spec/09-compat.md` | 31 | 7 | 29 | 0 | 418 |
 | `spec/10-receipts.md` | 11 | 7 | 11 | 0 | 210 |
 | `spec/11-vector.md` | 12 | 5 | 12 | 0 | 147 |
@@ -61,7 +61,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `INV-12` | 120 | non-MUST | 43 | `adapters/gap-mcp/tests/outbound/connector.rs:272`, `adapters/gap-mcp/tests/outbound/connector.rs:337`, `adapters/gap-ngc-graphql/src/auth.rs:1553`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:902` (+39 more) |
 | `INV-13` | 121 | non-MUST | 4 | `crates/gap-exec/src/tasks/tests.rs:336`, `crates/gap-exec/tests/task_crash_recovery.rs:93`, `crates/gap-store/src/tasks/tests.rs:24`, `crates/gap-store/src/tasks/tests.rs:266` |
 | `INV-14` | 122 | non-MUST | 7 | `crates/gap-ingest/src/proposals/tests.rs:102`, `crates/gap-sec/src/audit/tests.rs:33`, `crates/gap-server/tests/m8_runtime/tasks_and_direct_mutations.rs:494`, `crates/gap-store/src/audit/sequencer.rs:1396` (+3 more) |
-| `INV-15` | 123 | non-MUST | 174 | `adapters/gap-a2a/src/tests.rs:548`, `adapters/gap-mcp/src/outbound/config.rs:127`, `adapters/gap-mcp/src/outbound/error.rs:165`, `adapters/gap-mcp/src/outbound/error.rs:215` (+170 more) |
+| `INV-15` | 123 | non-MUST | 175 | `adapters/gap-a2a/src/tests.rs:548`, `adapters/gap-mcp/src/outbound/config.rs:127`, `adapters/gap-mcp/src/outbound/error.rs:165`, `adapters/gap-mcp/src/outbound/error.rs:215` (+171 more) |
 | `INV-16` | 124 | non-MUST | 7 | `crates/gap-snapshot/src/publisher/mod.rs:1221`, `crates/gap-snapshot/src/publisher/mod.rs:1324`, `crates/gap-snapshot/src/rollback/mod.rs:511`, `crates/gap-snapshot/src/rollback/mod.rs:632` (+3 more) |
 | `INV-17` | 125 | non-MUST | 8 | `crates/gap-core/src/traits.rs:460`, `crates/gap-route/src/calibration_job/tests.rs:168`, `crates/gap-route/src/s1_adapter/tests.rs:622`, `crates/gap-route/tests/discovery_and_conformal.rs:890` (+4 more) |
 | `INV-18` | 126 | non-MUST | 39 | `adapters/gap-mcp/tests/outbound/connector.rs:373`, `adapters/gap-ngc-graphql/src/rewrite.rs:1279`, `adapters/gap-ngc-graphql/src/rewrite.rs:1360`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:728` (+35 more) |
@@ -92,7 +92,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `GQL-032` | 254 | non-MUST | 3 | `crates/gap-exec/tests/pipeline_execution.rs:4632`, `crates/gap-ql/src/directives.rs:974`, `crates/gap-snapshot/tests/compose.rs:1041` |
 | `GQL-050` | 271 | `MUST` | 23 | `conformance/a2a/001_agent_card_metagraph.json:8`, `conformance/a2a/005_trace_context_surface.json:8`, `conformance/gql/043_cost_scalar_root.json:8`, `conformance/gql/044_cost_object_field.json:8` (+19 more) |
 | `GQL-051` | 272 | non-MUST | 15 | `crates/gap-exec/src/response.rs:731`, `crates/gap-exec/src/response.rs:780`, `crates/gap-exec/src/response.rs:906`, `crates/gap-exec/src/response.rs:1003` (+11 more) |
-| `GQL-060` | 276 | non-MUST | 5 | `crates/gap-core/src/config.rs:1272`, `crates/gap-ql/src/lib.rs:341`, `crates/gap-ql/src/persisted.rs:513`, `crates/gap-ql/tests/pipeline_validation.rs:545` (+1 more) |
+| `GQL-060` | 276 | non-MUST | 5 | `crates/gap-core/src/config.rs:1800`, `crates/gap-ql/src/lib.rs:341`, `crates/gap-ql/src/persisted.rs:513`, `crates/gap-ql/tests/pipeline_validation.rs:545` (+1 more) |
 | `GQL-061` | 277 | non-MUST | 10 | `adapters/gap-mcp/tests/inbound/discovery.rs:147`, `conformance/gql/051_persisted_hash_matches.json:7`, `conformance/gql/052_persisted_hash_mismatch.json:7`, `conformance/gql/053_persisted_hash_malformed.json:7` (+6 more) |
 | `GQL-062` | 278 | `MUST` | 27 | `adapters/gap-mcp/tests/inbound/discovery.rs:84`, `adapters/gap-mcp/tests/inbound/discovery.rs:147`, `adapters/gap-mcp/tests/inbound/discovery.rs:199`, `adapters/gap-mcp/tests/inbound/discovery.rs:392` (+23 more) |
 | `GQL-040` | 294 | `MUST` | 26 | `adapters/gap-ngc-ndc/src/tests.rs:959`, `adapters/gap-ngc-ndc/tests/ndc_http_e2e.rs:671`, `adapters/gap-ngc-surreal/tests/surreal_adapter.rs:974`, `conformance/gql/037_limits_depth_at_maximum.json:7` (+22 more) |
@@ -184,7 +184,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `RTE-046` | 64 | non-MUST | 1 | `crates/gap-route/src/s1_adapter/tests.rs:501` |
 | `RTE-047` | 65 | non-MUST | 2 | `crates/gap-s1/tests/decision_providers.rs:109`, `crates/gap-s1/tests/decision_providers.rs:197` |
 | `RTE-048` | 66 | `MUST` | 1 | `crates/gap-s1/tests/decision_providers.rs:241` |
-| `RTE-049` | 67 | `MUST` | 5 | `crates/gap-core/src/config.rs:1444`, `crates/gap-s1/src/sidecar/tests.rs:308`, `crates/gap-s1/src/sidecar/tests.rs:418`, `crates/gap-s1/tests/decision_providers.rs:241` (+1 more) |
+| `RTE-049` | 67 | `MUST` | 5 | `crates/gap-core/src/config.rs:1972`, `crates/gap-s1/src/sidecar/tests.rs:308`, `crates/gap-s1/src/sidecar/tests.rs:418`, `crates/gap-s1/tests/decision_providers.rs:241` (+1 more) |
 | `RTE-060` | 71 | non-MUST | 0 | _none_ |
 | `RTE-061` | 72 | non-MUST | 0 | _none_ |
 | `RTE-062` | 75 | non-MUST | 4 | `crates/gap-cli/src/calibrate/mod.rs:431`, `crates/gap-cli/src/calibrate/mod.rs:490`, `crates/gap-route/src/calibration_job/tests.rs:89`, `crates/gap-route/tests/discovery_and_conformal.rs:890` |
@@ -236,39 +236,42 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `ING-012` | 44 | `MUST` | 20 | `adapters/gap-ngc-openapi/src/document.rs:616`, `adapters/gap-ngc-openapi/src/document.rs:670`, `adapters/gap-ngc-openapi/src/document.rs:846`, `adapters/gap-ngc-peer/tests/peer_connector.rs:6027` (+16 more) |
 | `ING-020` | 67 | non-MUST | 11 | `crates/gap-ingest/src/cisg/mod.rs:1329`, `crates/gap-ingest/src/extractors/graphql/mod.rs:1979`, `crates/gap-ingest/src/extractors/graphql/mod.rs:2064`, `crates/gap-ingest/src/extractors/grpc/mod.rs:2263` (+7 more) |
 | `ING-021` | 68 | non-MUST | 4 | `crates/gap-ingest/src/cisg/mod.rs:1290`, `crates/gap-ingest/src/extractors/openapi/mod.rs:905`, `crates/gap-ingest/src/extractors/sql/mod.rs:1519`, `crates/gap-ingest/src/extractors/sql/mod.rs:1601` |
-| `ING-030` | 71 | non-MUST | 2 | `crates/gap-ingest/src/enrich/mod.rs:1549`, `crates/gap-ingest/src/enrich/mod.rs:1746` |
-| `ING-031` | 72 | non-MUST | 1 | `crates/gap-ingest/src/enrich/mod.rs:1565` |
-| `ING-032` | 73 | non-MUST | 1 | `crates/gap-ingest/src/enrich/mod.rs:1609` |
-| `ING-033` | 74 | non-MUST | 1 | `crates/gap-ingest/src/enrich/mod.rs:1638` |
-| `ING-034` | 75 | non-MUST | 1 | `crates/gap-ingest/src/enrich/mod.rs:1674` |
-| `ING-035` | 76 | `MUST` | 2 | `crates/gap-ingest/src/enrich/mod.rs:1699`, `crates/gap-ingest/src/proposals/tests.rs:411` |
-| `ING-040` | 94 | non-MUST | 11 | `crates/gap-exec/src/shadow/mod.rs:376`, `crates/gap-ingest/src/gates/join_verify/mod.rs:1377`, `crates/gap-ingest/src/gates/join_verify/mod.rs:1413`, `crates/gap-ingest/src/gates/mod.rs:2066` (+7 more) |
-| `ING-041` | 95 | non-MUST | 6 | `crates/gap-exec/src/shadow/mod.rs:376`, `crates/gap-exec/src/shadow/mod.rs:431`, `crates/gap-ingest/src/gates/join_verify/mod.rs:1413`, `crates/gap-ingest/src/gates/replay/mod.rs:539` (+2 more) |
-| `ING-050` | 98 | non-MUST | 2 | `crates/gap-ingest/src/proposals/tests.rs:411`, `crates/gap-snapshot/src/publisher/mod.rs:1324` |
-| `ING-051` | 99 | non-MUST | 4 | `crates/gap-cli/src/proposals/mod.rs:431`, `crates/gap-cli/src/proposals/mod.rs:561`, `crates/gap-ingest/src/proposals/tests.rs:529`, `crates/gap-server/tests/m8_runtime/quarantine_and_peer_sub_receipts.rs:439` |
-| `ING-052` | 100 | non-MUST | 27 | `adapters/gap-ngc-peer/tests/peer_connector.rs:4341`, `crates/gap-cli/src/commands/tests.rs:250`, `crates/gap-ingest/src/drift/tests.rs:180`, `crates/gap-ingest/src/drift/tests.rs:215` (+23 more) |
-| `ING-053` | 101 | non-MUST | 6 | `crates/gap-ingest/src/drift/tests.rs:380`, `crates/gap-ingest/src/drift/tests.rs:462`, `crates/gap-ingest/src/drift/tests.rs:541`, `crates/gap-ingest/tests/federation_ingest.rs:128` (+2 more) |
-| `ING-054` | 102 | non-MUST | 2 | `tests/security/rugpull/rug_pull.rs:2`, `tests/security/rugpull/rug_pull.rs:138` |
-| `ING-055` | 103 | non-MUST | 1 | `crates/gap-snapshot/src/incremental/tests.rs:269` |
-| `ING-060` | 109 | non-MUST | 2 | `adapters/gap-ngc-code/tests/code_indexer.rs:90`, `crates/gap-store/src/types.rs:1222` |
-| `ING-061` | 110 | non-MUST | 1 | `adapters/gap-ngc-code/tests/code_indexer.rs:187` |
-| `ING-062` | 111 | non-MUST | 10 | `adapters/gap-ngc-code/tests/code_indexer.rs:256`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:550`, `crates/gap-store/tests/conformance_sqlite.rs:14` (+6 more) |
-| `ING-063` | 112 | non-MUST | 3 | `adapters/gap-ngc-code/tests/code_indexer.rs:378`, `crates/gap-exec/src/traverse/mod.rs:962`, `crates/gap-store/tests/search.rs:30` |
-| `ING-064` | 113 | non-MUST | 42 | `adapters/gap-ngc-code/tests/code_indexer.rs:534`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:510`, `crates/gap-store/src/sqlite/mod.rs:550` (+38 more) |
-| `ING-065` | 114 | `MUST` | 28 | `crates/gap-exec/src/traverse/mod.rs:1171`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/surreal/tests.rs:23`, `crates/gap-store/src/types.rs:1174` (+24 more) |
-| `ING-066` | 115 | `MUST` | 18 | `crates/gap-cli/src/commands/tests.rs:390`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/surreal/tests.rs:23`, `crates/gap-store/src/types.rs:1256` (+14 more) |
-| `ING-067` | 116 | `MUST` | 16 | `crates/gap-exec/src/traverse/mod.rs:1312`, `crates/gap-plan/src/traverse/mod.rs:1303`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/surreal/tests.rs:23` (+12 more) |
-| `ING-070` | 119 | non-MUST | 2 | `crates/gap-ingest/src/worker/mod.rs:636`, `crates/gap-ingest/src/worker/mod.rs:684` |
-| `ING-071` | 120 | non-MUST | 1 | `crates/gap-ingest/src/worker/mod.rs:712` |
-| `ING-080` | 127 | non-MUST | 5 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/crud_temporal_batch.rs:229`, `crates/gap-store/tests/crud_temporal_batch.rs:1008` (+1 more) |
-| `ING-081` | 128 | `MUST` | 5 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/crud_temporal_batch.rs:1008`, `crates/gap-store/tests/crud_temporal_batch.rs:1083` (+1 more) |
-| `ING-082` | 129 | `MUST` | 12 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/crud_temporal_batch.rs:42`, `crates/gap-store/tests/crud_temporal_batch.rs:477` (+8 more) |
-| `ING-083` | 130 | `MUST` | 10 | `crates/gap-exec/src/traverse/mod.rs:1171`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/maintenance.rs:255` (+6 more) |
-| `ING-084` | 131 | `MUST` | 15 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/tenant_same_ids.rs:595`, `crates/gap-store/tests/traversal.rs:73` (+11 more) |
-| `ING-085` | 132 | `MUST` | 11 | `crates/gap-core/src/cursor/mod.rs:613`, `crates/gap-exec/src/traverse/mod.rs:1060`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14` (+7 more) |
-| `ING-086` | 133 | `MUST` | 10 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:680`, `crates/gap-store/tests/backup_restore.rs:637`, `crates/gap-store/tests/conformance_sqlite.rs:14` (+6 more) |
-| `ING-087` | 134 | `MUST` | 18 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:510`, `crates/gap-store/src/sqlite/mod.rs:680`, `crates/gap-store/src/sqlite/mod.rs:836` (+14 more) |
-| `ING-088` | 135 | `MUST` | 9 | `crates/gap-store/src/sqlite/mod.rs:1216`, `crates/gap-store/src/sqlite/plan_tests.rs:799`, `crates/gap-store/src/sqlite/plan_tests.rs:817`, `crates/gap-store/src/sqlite/plan_tests.rs:1085` (+5 more) |
+| `ING-030` | 71 | non-MUST | 6 | `crates/gap-cli/src/commands/tests.rs:1250`, `crates/gap-ingest/src/enrich/mod.rs:1584`, `crates/gap-ingest/src/enrich/mod.rs:1781`, `crates/gap-ingest/src/enrich/providers.rs:1105` (+2 more) |
+| `ING-031` | 72 | non-MUST | 3 | `crates/gap-ingest/src/enrich/mod.rs:1600`, `crates/gap-ingest/src/enrich/providers.rs:1105`, `crates/gap-ingest/src/enrich/providers.rs:1182` |
+| `ING-032` | 73 | non-MUST | 4 | `crates/gap-ingest/src/enrich/mod.rs:1644`, `crates/gap-ingest/src/enrich/mod.rs:1859`, `crates/gap-ingest/src/enrich/providers.rs:1029`, `crates/gap-server/tests/enrich_providers.rs:242` |
+| `ING-033` | 74 | non-MUST | 6 | `crates/gap-core/src/config.rs:2109`, `crates/gap-core/src/config.rs:2206`, `crates/gap-ingest/src/enrich/mod.rs:1673`, `crates/gap-ingest/src/enrich/providers.rs:1003` (+2 more) |
+| `ING-034` | 75 | non-MUST | 1 | `crates/gap-ingest/src/enrich/mod.rs:1709` |
+| `ING-035` | 76 | `MUST` | 4 | `crates/gap-ingest/src/enrich/mod.rs:1734`, `crates/gap-ingest/src/enrich/providers.rs:1301`, `crates/gap-ingest/src/proposals/tests.rs:411`, `crates/gap-server/tests/enrich_providers.rs:806` |
+| `ING-036` | 77 | `MUST` | 10 | `crates/gap-cli/src/commands/tests.rs:1041`, `crates/gap-cli/src/commands/tests.rs:1250`, `crates/gap-core/src/config.rs:2109`, `crates/gap-core/src/config.rs:2206` (+6 more) |
+| `ING-037` | 78 | `MUST` | 11 | `crates/gap-cli/src/commands/tests.rs:1041`, `crates/gap-core/src/config.rs:2206`, `crates/gap-ingest/src/enrich/providers.rs:1003`, `crates/gap-ingest/src/enrich/providers.rs:1258` (+7 more) |
+| `ING-038` | 79 | `MUST` | 5 | `crates/gap-ingest/src/enrich/providers.rs:1258`, `crates/gap-ingest/src/enrich/providers.rs:1301`, `crates/gap-ingest/src/enrich/providers.rs:1354`, `crates/gap-server/tests/enrich_providers.rs:628` (+1 more) |
+| `ING-040` | 97 | non-MUST | 11 | `crates/gap-exec/src/shadow/mod.rs:376`, `crates/gap-ingest/src/gates/join_verify/mod.rs:1377`, `crates/gap-ingest/src/gates/join_verify/mod.rs:1413`, `crates/gap-ingest/src/gates/mod.rs:2066` (+7 more) |
+| `ING-041` | 98 | non-MUST | 6 | `crates/gap-exec/src/shadow/mod.rs:376`, `crates/gap-exec/src/shadow/mod.rs:431`, `crates/gap-ingest/src/gates/join_verify/mod.rs:1413`, `crates/gap-ingest/src/gates/replay/mod.rs:539` (+2 more) |
+| `ING-050` | 101 | non-MUST | 2 | `crates/gap-ingest/src/proposals/tests.rs:411`, `crates/gap-snapshot/src/publisher/mod.rs:1324` |
+| `ING-051` | 102 | non-MUST | 4 | `crates/gap-cli/src/proposals/mod.rs:431`, `crates/gap-cli/src/proposals/mod.rs:561`, `crates/gap-ingest/src/proposals/tests.rs:529`, `crates/gap-server/tests/m8_runtime/quarantine_and_peer_sub_receipts.rs:439` |
+| `ING-052` | 103 | non-MUST | 27 | `adapters/gap-ngc-peer/tests/peer_connector.rs:4341`, `crates/gap-cli/src/commands/tests.rs:250`, `crates/gap-ingest/src/drift/tests.rs:180`, `crates/gap-ingest/src/drift/tests.rs:215` (+23 more) |
+| `ING-053` | 104 | non-MUST | 6 | `crates/gap-ingest/src/drift/tests.rs:380`, `crates/gap-ingest/src/drift/tests.rs:462`, `crates/gap-ingest/src/drift/tests.rs:541`, `crates/gap-ingest/tests/federation_ingest.rs:128` (+2 more) |
+| `ING-054` | 105 | non-MUST | 2 | `tests/security/rugpull/rug_pull.rs:2`, `tests/security/rugpull/rug_pull.rs:138` |
+| `ING-055` | 106 | non-MUST | 1 | `crates/gap-snapshot/src/incremental/tests.rs:269` |
+| `ING-060` | 112 | non-MUST | 2 | `adapters/gap-ngc-code/tests/code_indexer.rs:90`, `crates/gap-store/src/types.rs:1222` |
+| `ING-061` | 113 | non-MUST | 1 | `adapters/gap-ngc-code/tests/code_indexer.rs:187` |
+| `ING-062` | 114 | non-MUST | 10 | `adapters/gap-ngc-code/tests/code_indexer.rs:256`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:550`, `crates/gap-store/tests/conformance_sqlite.rs:14` (+6 more) |
+| `ING-063` | 115 | non-MUST | 3 | `adapters/gap-ngc-code/tests/code_indexer.rs:378`, `crates/gap-exec/src/traverse/mod.rs:962`, `crates/gap-store/tests/search.rs:30` |
+| `ING-064` | 116 | non-MUST | 42 | `adapters/gap-ngc-code/tests/code_indexer.rs:534`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:510`, `crates/gap-store/src/sqlite/mod.rs:550` (+38 more) |
+| `ING-065` | 117 | `MUST` | 28 | `crates/gap-exec/src/traverse/mod.rs:1171`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/surreal/tests.rs:23`, `crates/gap-store/src/types.rs:1174` (+24 more) |
+| `ING-066` | 118 | `MUST` | 18 | `crates/gap-cli/src/commands/tests.rs:390`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/surreal/tests.rs:23`, `crates/gap-store/src/types.rs:1256` (+14 more) |
+| `ING-067` | 119 | `MUST` | 16 | `crates/gap-exec/src/traverse/mod.rs:1312`, `crates/gap-plan/src/traverse/mod.rs:1303`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/surreal/tests.rs:23` (+12 more) |
+| `ING-070` | 122 | non-MUST | 2 | `crates/gap-ingest/src/worker/mod.rs:636`, `crates/gap-ingest/src/worker/mod.rs:684` |
+| `ING-071` | 123 | non-MUST | 1 | `crates/gap-ingest/src/worker/mod.rs:712` |
+| `ING-080` | 130 | non-MUST | 5 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/crud_temporal_batch.rs:229`, `crates/gap-store/tests/crud_temporal_batch.rs:1008` (+1 more) |
+| `ING-081` | 131 | `MUST` | 5 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/crud_temporal_batch.rs:1008`, `crates/gap-store/tests/crud_temporal_batch.rs:1083` (+1 more) |
+| `ING-082` | 132 | `MUST` | 12 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/crud_temporal_batch.rs:42`, `crates/gap-store/tests/crud_temporal_batch.rs:477` (+8 more) |
+| `ING-083` | 133 | `MUST` | 10 | `crates/gap-exec/src/traverse/mod.rs:1171`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/maintenance.rs:255` (+6 more) |
+| `ING-084` | 134 | `MUST` | 15 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14`, `crates/gap-store/tests/tenant_same_ids.rs:595`, `crates/gap-store/tests/traversal.rs:73` (+11 more) |
+| `ING-085` | 135 | `MUST` | 11 | `crates/gap-core/src/cursor/mod.rs:613`, `crates/gap-exec/src/traverse/mod.rs:1060`, `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/tests/conformance_sqlite.rs:14` (+7 more) |
+| `ING-086` | 136 | `MUST` | 10 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:680`, `crates/gap-store/tests/backup_restore.rs:637`, `crates/gap-store/tests/conformance_sqlite.rs:14` (+6 more) |
+| `ING-087` | 137 | `MUST` | 18 | `crates/gap-store/src/conformance.rs:900`, `crates/gap-store/src/sqlite/mod.rs:510`, `crates/gap-store/src/sqlite/mod.rs:680`, `crates/gap-store/src/sqlite/mod.rs:836` (+14 more) |
+| `ING-088` | 138 | `MUST` | 9 | `crates/gap-store/src/sqlite/mod.rs:1216`, `crates/gap-store/src/sqlite/plan_tests.rs:799`, `crates/gap-store/src/sqlite/plan_tests.rs:817`, `crates/gap-store/src/sqlite/plan_tests.rs:1085` (+5 more) |
 
 ### `spec/06-runtime.md`
 
@@ -348,8 +351,8 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `TM-20` | 32 | non-MUST | 0 | _none_ |
 | `TM-21` | 33 | non-MUST | 1 | `crates/gap-server/tests/m8_adversarial/tier5_r18_p2_regressions/r22_r23.rs:1600` |
 | `TM-22` | 34 | non-MUST | 0 | _none_ |
-| `SEC-001` | 37 | non-MUST | 21 | `adapters/gap-ngc-peer/tests/peer_connector.rs:2529`, `crates/gap-core/src/config.rs:1272`, `crates/gap-ngc-sdk/tests/peer_service.rs:1680`, `crates/gap-ngc-sdk/tests/peer_service.rs:1701` (+17 more) |
-| `SEC-002` | 38 | non-MUST | 7 | `crates/gap-cli/tests/cli.rs:407`, `crates/gap-core/src/config.rs:1272`, `crates/gap-sec/src/authn/tests.rs:442`, `crates/gap-server/tests/e2e.rs:708` (+3 more) |
+| `SEC-001` | 37 | non-MUST | 21 | `adapters/gap-ngc-peer/tests/peer_connector.rs:2529`, `crates/gap-core/src/config.rs:1800`, `crates/gap-ngc-sdk/tests/peer_service.rs:1680`, `crates/gap-ngc-sdk/tests/peer_service.rs:1701` (+17 more) |
+| `SEC-002` | 38 | non-MUST | 7 | `crates/gap-cli/tests/cli.rs:407`, `crates/gap-core/src/config.rs:1800`, `crates/gap-sec/src/authn/tests.rs:442`, `crates/gap-server/tests/e2e.rs:708` (+3 more) |
 | `SEC-003` | 39 | `MUST` | 1 | `crates/gap-sec/src/authn/tests.rs:443` |
 | `SEC-004` | 40 | non-MUST | 6 | `crates/gap-sec/src/authn/tests.rs:103`, `crates/gap-sec/src/authn/tests.rs:444`, `crates/gap-server/src/run.rs:729`, `crates/gap-server/tests/e2e.rs:473` (+2 more) |
 | `SEC-010` | 48 | `MUST` | 20 | `adapters/gap-a2a/src/tests.rs:290`, `crates/gap-conformance/src/offline.rs:1699`, `crates/gap-conformance/tests/spawn.rs:123`, `crates/gap-core/src/context.rs:432` (+16 more) |
@@ -361,8 +364,8 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `SEC-023` | 56 | non-MUST | 39 | `adapters/gap-ngc-peer/tests/peer_connector.rs:2487`, `conformance/pipeline/02_readonly_mutation_pipeline_forbidden.json:4`, `crates/gap-exec/src/exec/assembly.rs:1894`, `crates/gap-exec/tests/pipeline_execution.rs:507` (+35 more) |
 | `SEC-024` | 57 | non-MUST | 1 | `crates/gap-sec/src/authz/tests.rs:542` |
 | `SEC-040` | 72 | non-MUST | 32 | `adapters/gap-mcp/tests/inbound/spotlight.rs:3695`, `adapters/gap-ngc-peer/tests/peer_connector.rs:6229`, `crates/gap-cli/src/commands/tests.rs:91`, `crates/gap-cli/src/commands/tests.rs:731` (+28 more) |
-| `SEC-041` | 73 | non-MUST | 56 | `adapters/gap-mcp/src/outbound/error.rs:282`, `adapters/gap-ngc-graphql/src/auth.rs:1407`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:61`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:340` (+52 more) |
-| `SEC-042` | 74 | non-MUST | 8 | `crates/gap-ingest/src/enrich/mod.rs:1609`, `crates/gap-ingest/src/enrich/mod.rs:1638`, `crates/gap-ingest/src/enrich/mod.rs:1775`, `crates/gap-sec/src/audit/tests.rs:1839` (+4 more) |
+| `SEC-041` | 73 | non-MUST | 57 | `adapters/gap-mcp/src/outbound/error.rs:282`, `adapters/gap-ngc-graphql/src/auth.rs:1407`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:61`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:340` (+53 more) |
+| `SEC-042` | 74 | non-MUST | 10 | `crates/gap-ingest/src/enrich/mod.rs:1644`, `crates/gap-ingest/src/enrich/mod.rs:1673`, `crates/gap-ingest/src/enrich/mod.rs:1810`, `crates/gap-ingest/src/enrich/mod.rs:1859` (+6 more) |
 | `SEC-050` | 77 | non-MUST | 5 | `crates/gap-exec/tests/branch_subscription.rs:140`, `crates/gap-sec/src/quota/tests.rs:89`, `crates/gap-transport/src/ratelimit/mod.rs:416`, `crates/gap-transport/tests/admission.rs:88` (+1 more) |
 | `SEC-060` | 80 | non-MUST | 1 | `crates/gap-sec/src/manifest/tests.rs:48` |
 | `SEC-061` | 81 | non-MUST | 6 | `adapters/gap-ngc-cli/src/tests.rs:51`, `crates/gap-sec/src/manifest/tests.rs:48`, `crates/gap-sec/src/manifest/tests.rs:185`, `tests/security/rugpull/rug_pull.rs:2` (+2 more) |
@@ -370,7 +373,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `SEC-070` | 85 | non-MUST | 9 | `adapters/gap-ngc-cli/src/tests.rs:51`, `crates/gap-cli/tests/cli.rs:210`, `crates/gap-sec/src/sandbox/tests.rs:46`, `crates/gap-sec/src/sandbox/tests.rs:88` (+5 more) |
 | `SEC-071` | 86 | non-MUST | 4 | `crates/gap-sec/src/sandbox/tests.rs:88`, `tests/security/rugpull/rug_pull.rs:2`, `tests/security/rugpull/rug_pull.rs:205`, `tests/security/sandbox/sandbox_smoke.rs:85` |
 | `SEC-072` | 87 | non-MUST | 7 | `crates/gap-cli/src/commands/tests.rs:91`, `crates/gap-cli/tests/cli.rs:262`, `crates/gap-sec/src/egress/tests.rs:328`, `crates/gap-sec/src/sandbox/tests.rs:46` (+3 more) |
-| `SEC-075` | 90 | non-MUST | 50 | `adapters/gap-mcp/src/outbound/transport/http.rs:904`, `adapters/gap-mcp/tests/outbound/real_http.rs:10`, `adapters/gap-mcp/tests/outbound_connector.rs:5`, `adapters/gap-mcp/tests/outbound_connector.rs:67` (+46 more) |
+| `SEC-075` | 90 | non-MUST | 54 | `adapters/gap-mcp/src/outbound/transport/http.rs:904`, `adapters/gap-mcp/tests/outbound/real_http.rs:10`, `adapters/gap-mcp/tests/outbound_connector.rs:5`, `adapters/gap-mcp/tests/outbound_connector.rs:67` (+50 more) |
 | `SEC-076` | 91 | non-MUST | 22 | `adapters/gap-mcp/tests/outbound_connector.rs:67`, `adapters/gap-ngc-graphql/tests/ecosystem_v2.rs:1227`, `adapters/gap-ngc-graphql/tests/graphql_connector.rs:1100`, `adapters/gap-ngc-grpc/tests/grpc_connector.rs:1157` (+18 more) |
 | `SEC-080` | 94 | non-MUST | 4 | `adapters/gap-mcp/tests/inbound/tools.rs:15`, `adapters/gap-mcp/tests/inbound/tools.rs:541`, `crates/gap-ingest/src/lint/tests.rs:70`, `tests/security/injection/injection_corpus.rs:223` |
 | `SEC-081` | 95 | non-MUST | 3 | `crates/gap-ingest/src/lint/tests.rs:70`, `crates/gap-ingest/src/lint/tests.rs:132`, `tests/security/injection/injection_corpus.rs:223` |
@@ -388,7 +391,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `SEC-103` | 113 | non-MUST | 0 | _none_ |
 | `SEC-110` | 116 | non-MUST | 2 | `crates/gap-route/src/feedback/tests.rs:115`, `crates/gap-store/src/feedback/tests.rs:204` |
 | `SEC-111` | 117 | non-MUST | 21 | `crates/gap-exec/src/exec/assembly.rs:1894`, `crates/gap-exec/src/exec/assembly.rs:1960`, `crates/gap-exec/src/pipeline/executor/tests.rs:5`, `crates/gap-exec/src/pipeline/executor/tests.rs:67` (+17 more) |
-| `SEC-112` | 118 | `MUST` | 3 | `crates/gap-net/tests/pqc_tls.rs:97`, `crates/gap-net/tests/pqc_tls.rs:221`, `crates/gap-transport/tests/http3.rs:513` |
+| `SEC-112` | 118 | `MUST` | 6 | `crates/gap-net/src/tls.rs:577`, `crates/gap-net/tests/pqc_tls.rs:97`, `crates/gap-net/tests/pqc_tls.rs:230`, `crates/gap-server/tests/enrich_providers.rs:384` (+2 more) |
 | `SEC-113` | 119 | `MUST` | 4 | `adapters/gap-a2a/src/tests.rs:688`, `crates/gap-sec/src/authn/tests.rs:104`, `crates/gap-sec/tests/pqc_crypto.rs:75`, `crates/gap-sec/tests/pqc_crypto.rs:142` |
 
 ### `spec/08-operations.md`
@@ -397,10 +400,10 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 |---|---:|---|---:|---|
 | `OPS-001` | 6 | non-MUST | 35 | `crates/gap-cli/tests/cli.rs:81`, `crates/gap-cli/tests/cli.rs:99`, `crates/gap-cli/tests/cli.rs:159`, `crates/gap-cli/tests/cli.rs:262` (+31 more) |
 | `OPS-002` | 7 | non-MUST | 19 | `crates/gap-cli/tests/cli.rs:345`, `crates/gap-cli/tests/cli.rs:369`, `crates/gap-server/tests/e2e.rs:237`, `crates/gap-server/tests/e2e.rs:285` (+15 more) |
-| `OPS-005` | 8 | `MUST` | 7 | `crates/gap-core/src/config.rs:1382`, `crates/gap-server/tests/http3_dual_stack.rs:211`, `crates/gap-server/tests/http3_dual_stack.rs:384`, `crates/gap-transport/tests/http3.rs:26` (+3 more) |
+| `OPS-005` | 8 | `MUST` | 7 | `crates/gap-core/src/config.rs:1910`, `crates/gap-server/tests/http3_dual_stack.rs:211`, `crates/gap-server/tests/http3_dual_stack.rs:384`, `crates/gap-transport/tests/http3.rs:26` (+3 more) |
 | `OPS-003` | 9 | non-MUST | 0 | _none_ |
 | `OPS-004` | 10 | non-MUST | 0 | _none_ |
-| `OPS-010` | 30 | non-MUST | 9 | `crates/gap-core/src/config.rs:1299`, `crates/gap-core/src/context.rs:471`, `crates/gap-core/src/telemetry.rs:954`, `crates/gap-core/src/telemetry.rs:990` (+5 more) |
+| `OPS-010` | 30 | non-MUST | 9 | `crates/gap-core/src/config.rs:1827`, `crates/gap-core/src/context.rs:471`, `crates/gap-core/src/telemetry.rs:954`, `crates/gap-core/src/telemetry.rs:990` (+5 more) |
 | `OPS-011` | 31 | `MUST` | 4 | `crates/gap-core/src/telemetry.rs:825`, `crates/gap-core/src/telemetry.rs:990`, `crates/gap-server/tests/shutdown_and_stdio.rs:355`, `crates/gap-transport/tests/health_metrics_and_spans.rs:275` |
 | `OPS-020` | 54 | non-MUST | 7 | `crates/gap-balance/src/breaker.rs:1326`, `crates/gap-balance/src/breaker.rs:2978`, `crates/gap-balance/src/registry.rs:388`, `crates/gap-core/src/telemetry.rs:825` (+3 more) |
 | `OPS-030` | 85 | non-MUST | 5 | `tests/chaos/chaos.rs:386`, `tests/soak/soak.rs:295`, `tests/soak/soak.rs:371`, `tests/soak/soak.rs:489` (+1 more) |
@@ -408,7 +411,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `OPS-041` | 89 | non-MUST | 2 | `tests/upgrade/upgrade.rs:181`, `tests/upgrade/upgrade.rs:263` |
 | `OPS-042` | 90 | non-MUST | 3 | `crates/gap-store/src/surreal/mod.rs:49`, `crates/gap-store/src/surreal/tests.rs:179`, `crates/gap-store/src/surreal/tests.rs:296` |
 | `OPS-043` | 91 | non-MUST | 1 | `tests/upgrade/upgrade.rs:305` |
-| `OPS-044` | 92 | non-MUST | 20 | `crates/gap-cli/src/commands/tests.rs:43`, `crates/gap-cli/src/commands/tests.rs:91`, `crates/gap-cli/src/commands/tests.rs:174`, `crates/gap-cli/src/commands/tests.rs:250` (+16 more) |
+| `OPS-044` | 92 | non-MUST | 22 | `crates/gap-cli/src/commands/tests.rs:43`, `crates/gap-cli/src/commands/tests.rs:91`, `crates/gap-cli/src/commands/tests.rs:174`, `crates/gap-cli/src/commands/tests.rs:250` (+18 more) |
 
 ### `spec/09-compat.md`
 
@@ -456,7 +459,7 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `REC-004` | 25 | non-MUST | 15 | `crates/gap-cli/src/commands/tests.rs:517`, `crates/gap-sec/benches/receipts_bench.rs:91`, `crates/gap-sec/src/audit/merkle.rs:221`, `crates/gap-sec/src/audit/tests.rs:262` (+11 more) |
 | `REC-005` | 32 | `MUST` | 20 | `adapters/gap-agui/tests/agui_wire.rs:2957`, `adapters/gap-mcp/tests/inbound/spotlight.rs:1877`, `conformance/receipts/02_mutation_anchor_proof.json:4`, `crates/gap-sec/src/audit/tests.rs:431` (+16 more) |
 | `REC-006` | 37 | non-MUST | 37 | `adapters/gap-agui/tests/agui_wire.rs:1849`, `adapters/gap-agui/tests/agui_wire.rs:2015`, `adapters/gap-agui/tests/agui_wire.rs:2256`, `adapters/gap-agui/tests/agui_wire.rs:2424` (+33 more) |
-| `REC-007` | 41 | `MUST` | 26 | `conformance/receipts/01_sync_receipt_on_read.json:4`, `conformance/receipts/02_mutation_anchor_proof.json:4`, `crates/gap-core/src/config.rs:1476`, `crates/gap-sec/benches/receipts_bench.rs:91` (+22 more) |
+| `REC-007` | 41 | `MUST` | 26 | `conformance/receipts/01_sync_receipt_on_read.json:4`, `conformance/receipts/02_mutation_anchor_proof.json:4`, `crates/gap-core/src/config.rs:2004`, `crates/gap-sec/benches/receipts_bench.rs:91` (+22 more) |
 | `REC-008` | 49 | `MUST` | 8 | `crates/gap-sec/src/audit/merkle.rs:257`, `crates/gap-sec/src/audit/tests.rs:262`, `crates/gap-server/tests/m8_runtime/core_and_drift.rs:1328`, `crates/gap-server/tests/m8_runtime/core_and_drift.rs:1578` (+4 more) |
 | `REC-009` | 50 | non-MUST | 42 | `adapters/gap-agui/tests/agui_wire.rs:2957`, `adapters/gap-mcp/tests/inbound/spotlight.rs:1877`, `crates/gap-exec/benches/pipeline_bench.rs:267`, `crates/gap-exec/src/response.rs:780` (+38 more) |
 | `REC-010` | 51 | non-MUST | 16 | `crates/gap-cli/src/commands/tests.rs:517`, `crates/gap-cli/src/commands/tests.rs:731`, `crates/gap-sec/src/audit/jcs.rs:416`, `crates/gap-sec/src/audit/tests.rs:309` (+12 more) |
@@ -559,4 +562,4 @@ Generated mechanically by [`dist/generate-traceability.py`](../dist/generate-tra
 | `DATA-015` | 19 | `MUST` | 2 | `adapters/gap-ngc-surreal/tests/surreal_adapter.rs:2110`, `adapters/gap-ngc-surreal/tests/surreal_adapter.rs:2294` |
 | `DATA-012` | 22 | `MUST` | 2 | `crates/gap-core/src/config/branches.rs:1108`, `crates/gap-server/tests/v12_protocols_and_redactor.rs:180` |
 | `DATA-013` | 23 | `MUST` | 2 | `crates/gap-server/tests/v12_protocols_and_redactor.rs:130`, `crates/gap-server/tests/v12_protocols_and_redactor.rs:180` |
-| `DATA-014` | 24 | `MUST` | 2 | `crates/gap-core/src/config.rs:1349`, `crates/gap-server/tests/v12_protocols_and_redactor.rs:180` |
+| `DATA-014` | 24 | `MUST` | 2 | `crates/gap-core/src/config.rs:1877`, `crates/gap-server/tests/v12_protocols_and_redactor.rs:180` |

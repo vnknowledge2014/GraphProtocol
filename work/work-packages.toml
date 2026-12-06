@@ -2401,3 +2401,111 @@ acceptance = [
   "python3 tools/check_egress.py",
   "python3 dist/check-ste100.py",
 ]
+
+[[wp]]
+id = "WP-M11-01"
+title = "ADR-042, ING-036..038, [ingest.enricher] config + JSON Schema, and gap-net PQC TLS bundle helpers"
+milestone = "M11"
+role = "coder"
+size = "M"
+depends_on = ["WP-M10-05"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "spec/05-ingestion.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/src/config.rs",
+  "docs/config.schema.json",
+  "crates/gap-net/src/tls.rs",
+]
+spec_refs = ["ADR-042", "ING-033", "ING-036", "ING-037", "ING-038", "SEC-041", "SEC-112", "INV-15", "OPS-001", "ARC-002"]
+deliverables = [
+  "ADR-042 in docs/01-DECISIONS.md and normative ING-036..ING-038 in spec/05-ingestion.md",
+  "M11 work packages WP-M11-01..WP-M11-04 registered in work/work-packages.toml and work/status.toml",
+  "IngestConfig / EnricherSectionConfig in gap-core with validation, GAP_INGEST__ENRICHER__* env overrides, and regenerated docs/config.schema.json",
+  "TlsClientConfig::from_pem_with_pqc and from_pem_bundle_with_pqc in crates/gap-net/src/tls.rs",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "cargo test -p gap-core -p gap-net --offline --locked",
+  "cargo clippy -p gap-core -p gap-net --all-targets --offline --locked -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M11-02"
+title = "Pure L2 OpenAI-compatible and Anthropic LLM enricher wire codecs and transport trait in gap-ingest"
+milestone = "M11"
+role = "coder"
+size = "M"
+depends_on = ["WP-M10-05"]
+owns = [
+  "crates/gap-ingest/Cargo.toml",
+  "crates/gap-ingest/src/enrich/mod.rs",
+  "crates/gap-ingest/src/enrich/providers.rs",
+]
+spec_refs = ["ADR-042", "ING-030", "ING-031", "ING-032", "ING-033", "ING-035", "ING-036", "ING-037", "ING-038", "ARC-002"]
+deliverables = [
+  "EnricherHttpTransport trait and endpoint_is_statically_cloud helper with zero sockets in gap-ingest",
+  "OpenAiCompatLlmBackend (/chat/completions, Bearer or Azure api-key, response_format) and AnthropicLlmBackend (/v1/messages, forced tool_choice + text fallback)",
+  "CloudEnrichmentDisabled fail-closed path vs NullEnricher degraded fallback on transient errors",
+]
+acceptance = [
+  "cargo test -p gap-ingest --offline --locked",
+  "cargo clippy -p gap-ingest --all-targets --offline --locked -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M11-03"
+title = "L5 GapNetEnricherTransport (DNS-pinned locality, PQC TLS, RedactingVault) and server enricher wiring"
+milestone = "M11"
+role = "coder"
+size = "M"
+depends_on = ["WP-M11-01", "WP-M11-02"]
+owns = [
+  "crates/gap-server/**",
+]
+spec_refs = ["ADR-042", "ADR-033", "ADR-034", "ING-033", "ING-035", "ING-036", "ING-037", "ING-038", "SEC-041", "SEC-075", "SEC-112", "INV-15"]
+deliverables = [
+  "GapNetEnricherTransport in gap-server routing outbound enricher HTTP through gap-net with EgressGuard DNS-pinned IP locality classification",
+  "Cloud https:// + PqcTlsMode + allow_cloud_enrichment enforcement and Local-only allow_insecure_http gating",
+  "RedactingVault SecretRef resolution and shared Redactor credential registration + error scrubbing",
+]
+acceptance = [
+  "cargo test -p gap-server --offline --locked",
+  "cargo clippy -p gap-server --all-targets --offline --locked -- -D warnings",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M11-04"
+title = "CLI/doctor integration, ingestion enricher docs, traceability, and M11 verification gate"
+milestone = "M11"
+role = "coder"
+size = "M"
+depends_on = ["WP-M11-01", "WP-M11-02", "WP-M11-03"]
+owns = [
+  "crates/gap-cli/**",
+  "docs/guides/**",
+  "docs/gates/M11.md",
+  "docs/traceability.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "book/**",
+  "web/**",
+  "work/status.toml",
+]
+spec_refs = ["ADR-042", "ING-036", "ING-037", "ING-038", "SEC-041", "OPS-044", "ARC-002", "ARC-004"]
+deliverables = [
+  "gap-cli doctor and enricher wiring checks for [ingest.enricher]",
+  "Updated guides, traceability matrix, CHANGELOG.md, and docs/gates/M11.md",
+]
+acceptance = [
+  "cargo test -p gap-cli --offline --locked",
+  "cargo clippy -p gap-cli --all-targets --offline --locked -- -D warnings",
+  "python3 tools/spec_trace.py --strict",
+  "python3 tools/check_refs.py",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/wp.py validate",
+]

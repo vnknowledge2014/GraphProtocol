@@ -95,24 +95,58 @@ impl TlsClientConfig {
         alpn_protocols: Vec<Vec<u8>>,
     ) -> Result<Self, GapNetError> {
         let roots = parse_root_store_pem(ca_pem)?;
-        let client_identity = match (client_cert_pem, client_key_pem) {
-            (Some(cert_pem), Some(key_pem)) => {
-                let certs = parse_cert_chain_pem(cert_pem, "mTLS client certificate")?;
-                let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|err| {
-                    GapNetError::InvalidConfig(format!(
-                        "invalid mTLS client private key PEM: {err}"
-                    ))
-                })?;
-                Some((certs, key))
-            }
-            (None, None) => None,
-            _ => {
-                return Err(GapNetError::InvalidConfig(
-                    "mTLS client certificate and private key must both be provided".to_owned(),
-                ));
-            }
-        };
+        let client_identity = parse_client_identity_pem(client_cert_pem, client_key_pem)?;
         Self::from_root_store(Arc::new(roots), client_identity, alpn_protocols, None)
+    }
+
+    /// Builds a [`TlsClientConfig`] from PEM-encoded root CA certificates, optional mTLS client
+    /// identity, and explicit [`PqcTlsMode`] (`SEC-112`, `ADR-041`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError::InvalidConfig`] if CA PEM/DER decoding fails, no roots exist, client
+    /// cert/key are unpaired or malformed, or `rustls::ClientConfig` setup fails.
+    pub fn from_pem_with_pqc(
+        ca_pem: &[u8],
+        client_cert_pem: Option<&[u8]>,
+        client_key_pem: Option<&[u8]>,
+        pqc_mode: PqcTlsMode,
+    ) -> Result<Self, GapNetError> {
+        let roots = parse_root_store_pem(ca_pem)?;
+        let client_identity = parse_client_identity_pem(client_cert_pem, client_key_pem)?;
+        Self::from_root_store_with_pqc(
+            Arc::new(roots),
+            client_identity,
+            default_alpn_protocols(),
+            None,
+            pqc_mode,
+        )
+    }
+
+    /// Builds a [`TlsClientConfig`] from a PEM root CA bundle (such as a system trust bundle),
+    /// ignoring individual non-WebPKI certificates via [`RootCertStore::add_parsable_certificates`]
+    /// while failing closed if zero valid roots are added, plus optional mTLS identity and explicit
+    /// [`PqcTlsMode`] (`SEC-112`, `ADR-041`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError::InvalidConfig`] if PEM decoding yields zero valid WebPKI root CAs,
+    /// client cert/key are unpaired or malformed, or `rustls::ClientConfig` construction fails.
+    pub fn from_pem_bundle_with_pqc(
+        ca_pem: &[u8],
+        client_cert_pem: Option<&[u8]>,
+        client_key_pem: Option<&[u8]>,
+        pqc_mode: PqcTlsMode,
+    ) -> Result<Self, GapNetError> {
+        let roots = parse_root_store_pem_bundle(ca_pem)?;
+        let client_identity = parse_client_identity_pem(client_cert_pem, client_key_pem)?;
+        Self::from_root_store_with_pqc(
+            Arc::new(roots),
+            client_identity,
+            default_alpn_protocols(),
+            None,
+            pqc_mode,
+        )
     }
 
     /// Builds a [`TlsClientConfig`] from a pre-constructed [`RootCertStore`], optional client
@@ -475,6 +509,27 @@ impl TlsServerAcceptor {
     }
 }
 
+type ClientKeyPair = (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>);
+
+fn parse_client_identity_pem(
+    client_cert_pem: Option<&[u8]>,
+    client_key_pem: Option<&[u8]>,
+) -> Result<Option<ClientKeyPair>, GapNetError> {
+    match (client_cert_pem, client_key_pem) {
+        (Some(cert_pem), Some(key_pem)) => {
+            let certs = parse_cert_chain_pem(cert_pem, "mTLS client certificate")?;
+            let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|err| {
+                GapNetError::InvalidConfig(format!("invalid mTLS client private key PEM: {err}"))
+            })?;
+            Ok(Some((certs, key)))
+        }
+        (None, None) => Ok(None),
+        _ => Err(GapNetError::InvalidConfig(
+            "mTLS client certificate and private key must both be provided".to_owned(),
+        )),
+    }
+}
+
 fn parse_cert_chain_pem(
     pem_bytes: &[u8],
     label: &str,
@@ -499,4 +554,107 @@ fn parse_root_store_pem(ca_pem: &[u8]) -> Result<RootCertStore, GapNetError> {
         })?;
     }
     Ok(roots)
+}
+
+fn parse_root_store_pem_bundle(ca_pem: &[u8]) -> Result<RootCertStore, GapNetError> {
+    let ca_certs = parse_cert_chain_pem(ca_pem, "TLS CA bundle")?;
+    let mut roots = RootCertStore::empty();
+    let (added, _ignored) = roots.add_parsable_certificates(ca_certs);
+    if added == 0 {
+        return Err(GapNetError::InvalidConfig(
+            "TLS CA bundle contained no valid WebPKI root certificates".to_owned(),
+        ));
+    }
+    Ok(roots)
+}
+
+#[cfg(test)]
+mod tests {
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+
+    use super::*;
+
+    // spec: SEC-112
+    #[test]
+    fn from_pem_with_pqc_and_bundle_ignore_non_webpki_and_fail_closed_on_empty()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate()?;
+        let ca = CertifiedIssuer::self_signed(ca_params, ca_key)?;
+        let ca_pem = ca.pem();
+
+        let client_params = CertificateParams::new(vec!["enricher.local".to_owned()])?;
+        let client_key = KeyPair::generate()?;
+        let client_cert = client_params.signed_by(&client_key, &ca)?;
+        let client_cert_pem = client_cert.pem();
+        let client_key_pem = client_key.serialize_pem();
+
+        let strict_cfg = TlsClientConfig::from_pem_with_pqc(
+            ca_pem.as_bytes(),
+            Some(client_cert_pem.as_bytes()),
+            Some(client_key_pem.as_bytes()),
+            PqcTlsMode::StrictPqcOnly,
+        )?;
+        assert_eq!(strict_cfg.pqc_mode(), PqcTlsMode::StrictPqcOnly);
+        assert!(strict_cfg.client_identity.is_some());
+
+        let hybrid_cfg = TlsClientConfig::from_pem_with_pqc(
+            ca_pem.as_bytes(),
+            None,
+            None,
+            PqcTlsMode::HybridPreferred,
+        )?;
+        assert_eq!(hybrid_cfg.pqc_mode(), PqcTlsMode::HybridPreferred);
+        assert!(hybrid_cfg.client_identity.is_none());
+
+        let non_webpki_pem = "-----BEGIN CERTIFICATE-----\nbm90LWEtdmFsaWQtZGVyLWNlcnQ=\n-----END CERTIFICATE-----\n";
+        let mixed_bundle = format!("{non_webpki_pem}{ca_pem}");
+        assert!(
+            TlsClientConfig::from_pem_with_pqc(
+                mixed_bundle.as_bytes(),
+                None,
+                None,
+                PqcTlsMode::HybridPreferred,
+            )
+            .is_err()
+        );
+        let bundle_cfg = TlsClientConfig::from_pem_bundle_with_pqc(
+            mixed_bundle.as_bytes(),
+            Some(client_cert_pem.as_bytes()),
+            Some(client_key_pem.as_bytes()),
+            PqcTlsMode::StrictPqcOnly,
+        )?;
+        assert_eq!(bundle_cfg.pqc_mode(), PqcTlsMode::StrictPqcOnly);
+        assert!(bundle_cfg.client_identity.is_some());
+
+        assert!(
+            TlsClientConfig::from_pem_bundle_with_pqc(
+                non_webpki_pem.as_bytes(),
+                None,
+                None,
+                PqcTlsMode::HybridPreferred,
+            )
+            .is_err()
+        );
+        assert!(
+            TlsClientConfig::from_pem_bundle_with_pqc(
+                b"",
+                None,
+                None,
+                PqcTlsMode::HybridPreferred,
+            )
+            .is_err()
+        );
+        assert!(
+            TlsClientConfig::from_pem_with_pqc(
+                ca_pem.as_bytes(),
+                Some(client_cert_pem.as_bytes()),
+                None,
+                PqcTlsMode::HybridPreferred,
+            )
+            .is_err()
+        );
+        Ok(())
+    }
 }

@@ -5,7 +5,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html",
     "snippet": "Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent.",
-    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) sau một giao diện lũy tiến thống nhất."
+    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) và bộ làm giàu schema mặt phẳng điều khiển `[ingest.enricher]` Local + Cloud (`ADR-042`) sau một giao diện lũy tiến thống nhất."
   },
   {
     "title": "Chọn Lộ trình Học của Bạn — Trang chủ Tài liệu GAP",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4 Vấn đề GAP Giải quyết Trang chủ Tài liệu GAP 📦 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 🔁 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens. 🎭 Mô tả Tool Biến đổi (Rug Pull) MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM. 🔓 Phân quyền Xác suất Kém An toà"
   },
   {
-    "title": "Điểm Mới ở GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
+    "title": "Điểm Mới ở GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.1 (Cột mốc M10, ADR-040 &amp; ADR-041 ) nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 X25519MLKEM768 + FIPS 204 ML-DSA-65/87 , cấm tuyệt đối RSA-2048 với ",
-    "keywords": "Điểm Mới ở GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.1 (Cột mốc M10, ADR-040 &amp; ADR-041 ) nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 X25519MLKEM768 + FIPS 204 ML-DSA-65/87 , cấm tuyệt đối RSA-2048 với 0 aws-lc-rs ), bổ sung SurrealDB v4.0+ ( path_scoped_v4 &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn agentskills.io ( skills/gap-protocol/ ), và mở rộng cổng tài liệu lên 42 trang song ngữ kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn"
+    "snippet": "GAP v1.2.2 (Cột mốc M11, ADR-042 , ING-036 .. ING-038 ) bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua [ingest.enricher] ( openai_compatible cho Ollama, vLLM/ llama.cpp nộ",
+    "keywords": "Điểm Mới ở GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.2 (Cột mốc M11, ADR-042 , ING-036 .. ING-038 ) bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua [ingest.enricher] ( openai_compatible cho Ollama, vLLM/ llama.cpp nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và anthropic /v1/messages ép schema JSON qua tool_choice ) mà không thêm crate nào vào Cargo.lock , phân loại cục bộ ghim DNS qua gap-net , TLS 1.3 hậu lượng tử X25519MLKEM768 , lọc bí mật vô điều"
   },
   {
     "title": "Số liệu Thực nghiệm Đã Kiểm chứng (ADR-021) — Trang chủ Tài liệu GAP",
@@ -123,8 +123,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Cài đặt, Rust SDK & Hướng dẫn",
     "section": "Bắt đầu",
     "href": "vi/getting-started/install-and-rust-sdk.html",
-    "snippet": "Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml dự án Rust, cài Agent Skill agentskills.io và làm 3 bài thực hành PQC & SurrealDB v4.",
-    "keywords": "Cài đặt, Rust SDK & Hướng dẫn Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml dự án Rust, cài Agent Skill agentskills.io và làm 3 bài thực hành PQC & SurrealDB v4. Cài đặt công cụ CLI `gap` trực tiếp từ Git, kéo các crate GAP vào `Cargo.toml` của dự án Rust ngoài, tích hợp Agent Skill chuẩn `agentskills.io` (`skills/gap-protocol/`) và thực hành trọn vẹn 3 bài hướng dẫn GAP v1.2.1 (PQC TLS 1.3 + Biên nhận ML-DSA, Rust SDK PQC client, và SurrealDB v4 sạch BSL)."
+    "snippet": "Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml, tích hợp Agent Skill agentskills.io và cấu hình [ingest.enricher] cùng PQC & SurrealDB v4.",
+    "keywords": "Cài đặt, Rust SDK & Hướng dẫn Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml, tích hợp Agent Skill agentskills.io và cấu hình [ingest.enricher] cùng PQC & SurrealDB v4. Cài đặt công cụ CLI `gap` trực tiếp từ Git, kéo các crate GAP vào `Cargo.toml` của dự án Rust ngoài, tích hợp Agent Skill chuẩn `agentskills.io` (`skills/gap-protocol/`), cấu hình bộ làm giàu LLM mặt phẳng điều khiển (`[ingest.enricher]`) và thực hành PQC TLS 1.3 + Biên nhận ML-DSA cũng như SurrealDB v4 sạch BSL."
   },
   {
     "title": "1. Cài đặt Binary CLI gap (Từ Kho Git) — Cài đặt, Rust SDK & Hướng dẫn",
@@ -153,6 +153,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "vi/getting-started/install-and-rust-sdk.html#tutorials-pqc-surreal",
     "snippet": "1 Bài 1 — Khởi tạo PQC Gateway &amp; Kiểm chứng Biên nhận Lai Hậu lượng tử Khởi tạo dự án mẫu, bật pqc_tls_mode = \"hybrid_preferred\" (hoặc \"strict_pqc_only\" ) trong gap.toml , xuất khóa JWK ",
     "keywords": "4. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4) Cài đặt, Rust SDK & Hướng dẫn 1 Bài 1 — Khởi tạo PQC Gateway &amp; Kiểm chứng Biên nhận Lai Hậu lượng tử Khởi tạo dự án mẫu, bật pqc_tls_mode = \"hybrid_preferred\" (hoặc \"strict_pqc_only\" ) trong gap.toml , xuất khóa JWK ML-DSA-65 và kiểm chứng biên nhận W3C VC v2.0 hai chữ ký ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) hoàn toàn offline: terminal Bài 1 — Gateway PQC &amp; Kiểm chứng Biên nhận Offline 2 Bài 2 — Dùng Pure-Rust X25519MLKEM768 Trong Rust SDK Tạo HTTP client không dùng "
+  },
+  {
+    "title": "5. Bộ Làm giàu LLM Mặt phẳng Điều khiển ([ingest.enricher], ADR-042) — Cài đặt, Rust SDK & Hướng dẫn",
+    "section": "Bắt đầu",
+    "href": "vi/getting-started/install-and-rust-sdk.html#control-plane-llm-enricher",
+    "snippet": "Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) chỉ chạy các bộ phân loại định tuyến System-1 không sinh token ( Laya , Jev , Gemini De",
+    "keywords": "5. Bộ Làm giàu LLM Mặt phẳng Điều khiển ([ingest.enricher], ADR-042) Cài đặt, Rust SDK & Hướng dẫn Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) chỉ chạy các bộ phân loại định tuyến System-1 không sinh token ( Laya , Jev , Gemini Decision 1 ) có cơ chế fallback tất định INV-17 . Các codec LlmEnricher ( openai_compatible , anthropic ) và GapNetEnricherTransport nằm hoàn toàn trong mặt phẳng điều khiển ingestion ( gap-ingest , gap-server , gap-cli ), bị cấm tuyệt đối không được import bởi "
   },
   {
     "title": "Nhập môn GraphQL & GAP",
@@ -529,8 +536,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Zero-Trust, Biên nhận & Cứng hóa",
     "section": "Bảo mật Zero-Trust",
     "href": "vi/security/zero-trust.html",
-    "snippet": "Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8.",
-    "keywords": "Zero-Trust, Biên nhận & Cứng hóa Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8. GAP coi mọi mô tả công cụ bên ngoài, dữ liệu upstream trả về và địa chỉ mạng đi ra là chưa đáng tin — áp dụng phân quyền Cedar default-deny, ghim desc_hash chống rug-pull, chặn SSRF, OS sandbox và nhật ký băm BLAKE3."
+    "snippet": "Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, bảo mật [ingest.enricher] ghim DNS và che bí mật SEC-041.",
+    "keywords": "Zero-Trust, Biên nhận & Cứng hóa Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, bảo mật [ingest.enricher] ghim DNS và che bí mật SEC-041. GAP coi mọi mô tả công cụ bên ngoài, dữ liệu upstream trả về và địa chỉ mạng đi ra là chưa đáng tin — áp dụng phân quyền Cedar default-deny, ghim desc_hash chống rug-pull, chặn SSRF, OS sandbox và nhật ký băm BLAKE3."
   },
   {
     "title": "Phân bậc Tin cậy & Luật Cedar (INV-04, INV-11) — Zero-Trust, Biên nhận & Cứng hóa",
@@ -552,6 +559,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "vi/security/zero-trust.html#m8-receipts-hardening",
     "snippet": "Bật biên nhận W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) theo từng yêu cầu qua extensions.gap.features: [\"executionReceipt\"] . Chế độ hàng đợi bất đồng bộ BATCHED_ASYNC đạt 0,035 ms ",
     "keywords": "Biên nhận Thực thi Di động & Cứng hóa M8/M9 (ADR-029, ADR-033..036) Zero-Trust, Biên nhận & Cứng hóa Bật biên nhận W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) theo từng yêu cầu qua extensions.gap.features: [\"executionReceipt\"] . Chế độ hàng đợi bất đồng bộ BATCHED_ASYNC đạt 0,035 ms p50 ( 26.674,5 ops/s ở N=200 , bench/results/m8/m8_suites.json ), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc AuditLog : terminal Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress Cổng Cứng hóa Đối kháng 2 Vòng M9: PAS"
+  },
+  {
+    "title": "Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (ING-033..ING-038, ADR-042) — Zero-Trust, Biên nhận & Cứng hóa",
+    "section": "Bảo mật Zero-Trust",
+    "href": "vi/security/zero-trust.html#enricher-security-posture",
+    "snippet": "Bộ làm giàu schema LLM tùy chọn ( [ingest.enricher] ) chạy hoàn toàn trên mặt phẳng điều khiển ingestion ( gap-ingest , gap-server , gap-cli ) và không có bất kỳ phụ thuộc nào từ gap-s1 , ga",
+    "keywords": "Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (ING-033..ING-038, ADR-042) Zero-Trust, Biên nhận & Cứng hóa Bộ làm giàu schema LLM tùy chọn ( [ingest.enricher] ) chạy hoàn toàn trên mặt phẳng điều khiển ingestion ( gap-ingest , gap-server , gap-cli ) và không có bất kỳ phụ thuộc nào từ gap-s1 , gap-route , gap-plan hay gap-exec ( ARC-002 , ING-038 ): Riêng tư Mặc định ( ING-033 ): Mặc định provider = \"null\" và allow_cloud_enrichment = false . Prompt cô lập dữ liệu nhánh trong &lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt; , loại bỏ giá "
   },
   {
     "title": "Phòng Lab & Bộ tính Token",

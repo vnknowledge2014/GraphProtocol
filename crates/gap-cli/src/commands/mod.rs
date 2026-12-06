@@ -29,13 +29,14 @@ use std::time::{Duration, Instant};
 
 use clap::{Args, Command, CommandFactory, Parser, Subcommand, ValueEnum};
 use gap_core::clock::{Clock, SystemClock, Timestamp};
-use gap_core::config::{BranchProtocol, GapConfig};
+use gap_core::config::{BranchProtocol, EnricherProviderKind, GapConfig};
 use gap_core::ids::{BranchId, GroupId, OperationId, TenantId};
 use gap_core::snapshot::{
     BranchDescriptor, BranchLimits, BranchStatus, Capabilities, CostHint, Endpoint, OpKind,
     OperationDescriptor, Protocol, SideEffect, SideEffectLevel, Snapshot, TrustTier,
 };
 use gap_ingest::cisg::{ExtractLimits, Extractor, SourceHandle};
+use gap_ingest::enrich::{EnrichError, EnrichmentCache, EnrichmentConfig, EnrichmentStatus};
 use gap_ingest::extractors::openapi::OpenApiExtractor;
 use gap_ingest::extractors::prisma::{
     PrismaExtractOptions, PrismaSqlDialect, extract_prisma_schema,
@@ -44,6 +45,8 @@ use gap_ingest::worker::{WorkerOutcome, WorkerPool, WorkerPoolConfig};
 use gap_models::{ModelManager, ModelManifest};
 use gap_sec::audit::{ProvAuditRecord, export_prov_jsonld};
 use gap_sec::authz::{CompiledPolicySet, PolicyStore};
+use gap_sec::vault::Redactor;
+use gap_server::enrich_wiring::{ConfiguredEnricher, build_configured_enricher};
 use gap_server::{
     EXIT_CONFIG_ERROR as SERVER_EXIT_CONFIG, EXIT_OK as SERVER_EXIT_OK,
     EXIT_RUNTIME_ERROR as SERVER_EXIT_RUNTIME, ServerFile, derive_branch_uid, run_server_from_path,
@@ -617,7 +620,7 @@ where
             code
         }
         FullCommand::Bench(cmd) => handle_bench(cmd, json_mode, stdout, stderr),
-        FullCommand::Ingest(cmd) => handle_ingest(cmd, json_mode, stdout, stderr),
+        FullCommand::Ingest(cmd) => handle_ingest(cmd, json_mode, stdout, stderr).await,
         FullCommand::Tasks(cmd) => handle_tasks(cmd, json_mode, stdout, stderr),
         FullCommand::Purge(cmd) => handle_purge(cmd, json_mode, stdout, stderr),
         FullCommand::Completions(cmd) => handle_completions(cmd, json_mode, stdout, stderr),
@@ -1933,7 +1936,24 @@ fn handle_bench(
     }
 }
 
-fn handle_ingest(
+const fn enricher_provider_label(provider: EnricherProviderKind) -> &'static str {
+    match provider {
+        EnricherProviderKind::Null => "null",
+        EnricherProviderKind::Heuristic => "heuristic",
+        EnricherProviderKind::OpenaiCompatible => "openai_compatible",
+        EnricherProviderKind::Anthropic => "anthropic",
+    }
+}
+
+const fn enrichment_status_label(status: EnrichmentStatus) -> &'static str {
+    match status {
+        EnrichmentStatus::NullPassthrough => "null_passthrough",
+        EnrichmentStatus::Complete => "complete",
+        EnrichmentStatus::Degraded => "degraded",
+    }
+}
+
+async fn handle_ingest(
     cmd: IngestCmdArgs,
     json_mode: bool,
     stdout: &mut dyn Write,
@@ -1956,11 +1976,9 @@ fn handle_ingest(
         Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
     };
 
-    let pool = WorkerPool::new(WorkerPoolConfig::default());
-    let limits = ExtractLimits::default();
-
+    let cache = Arc::new(EnrichmentCache::new());
     let mut items: Vec<(String, Vec<u8>)> = Vec::new();
-    if let Some(spec_path) = spec_override {
+    let (enricher, redactor) = if let Some(spec_path) = spec_override {
         if !spec_path.is_file() {
             return emit_err(
                 stderr,
@@ -1974,6 +1992,35 @@ fn handle_ingest(
             Err(err) => return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string()),
         };
         items.push((spec_path.display().to_string(), bytes));
+        if config_path.is_file() {
+            let sf = match ServerFile::load(&config_path) {
+                Ok(s) => s,
+                Err(err) => {
+                    return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string());
+                }
+            };
+            let built = match build_configured_enricher(&sf, Some(cache)) {
+                Ok(e) => Arc::new(e),
+                Err(err) => {
+                    return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string());
+                }
+            };
+            (built, Arc::clone(sf.secret_redactor()))
+        } else if config_path == Path::new("gap.toml") {
+            (
+                Arc::new(ConfiguredEnricher::Null {
+                    config: EnrichmentConfig::default(),
+                }),
+                Arc::new(Redactor::new()),
+            )
+        } else {
+            return emit_err(
+                stderr,
+                json_mode,
+                EXIT_CONFIG_ERROR,
+                &format!("config file `{}` not found", config_path.display()),
+            );
+        }
     } else {
         let sf = match ServerFile::load(&config_path) {
             Ok(s) => s,
@@ -1984,48 +2031,90 @@ fn handle_ingest(
                 items.push((br.id.as_str().to_owned(), bytes.to_vec()));
             }
         }
-    }
+        let built = match build_configured_enricher(&sf, Some(cache)) {
+            Ok(e) => Arc::new(e),
+            Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+        };
+        (built, Arc::clone(sf.secret_redactor()))
+    };
 
-    let mut extracted = Vec::with_capacity(items.len());
-    for (name, bytes) in items {
-        let label = name.clone();
-        let outcome = pool.run_isolated(&tenant_id, None, move || {
-            let extractor = OpenApiExtractor::new();
-            let handle = SourceHandle::new(Protocol::Rest, &label, bytes, &limits)
-                .map_err(|e| e.to_string())?;
-            let cisg = extractor
-                .extract(&handle, &limits)
-                .map_err(|e| e.to_string())?;
-            let hash = cisg.cisg_hash().map_err(|e| e.to_string())?;
-            Ok::<(usize, usize, usize, String), String>((
-                cisg.types.len(),
-                cisg.operations.len(),
-                cisg.candidate_joins.len(),
-                hash,
-            ))
-        });
+    let provider_label = enricher_provider_label(enricher.provider());
+    let tenant_for_worker = tenant_id.clone();
+    let enricher_for_worker = Arc::clone(&enricher);
+    let redactor_for_worker = Arc::clone(&redactor);
 
-        match outcome {
-            WorkerOutcome::Succeeded {
-                value: (types, ops, joins, cisg_hash),
-                ..
-            } => extracted.push(json!({
+    let extracted = match tokio::task::spawn_blocking(move || {
+        let pool = WorkerPool::new(WorkerPoolConfig::default());
+        let limits = ExtractLimits::default();
+        let mut rows = Vec::with_capacity(items.len());
+        for (name, bytes) in items {
+            let label = name.clone();
+            let outcome = pool.run_isolated(&tenant_for_worker, None, move || {
+                let extractor = OpenApiExtractor::new();
+                let handle = SourceHandle::new(Protocol::Rest, &label, bytes, &limits)
+                    .map_err(|e| e.to_string())?;
+                extractor
+                    .extract(&handle, &limits)
+                    .map_err(|e| e.to_string())
+            });
+            let cisg = match outcome {
+                WorkerOutcome::Succeeded { value, .. } => value,
+                WorkerOutcome::Failed { report } => {
+                    return Err((
+                        EXIT_RUNTIME_ERROR,
+                        format!("worker failed on `{name}`: {:?}", report.failure),
+                    ));
+                }
+            };
+            let enriched = match enricher_for_worker.enrich(&cisg) {
+                Ok(out) => out,
+                Err(EnrichError::CloudEnrichmentDisabled) => {
+                    return Err((
+                        EXIT_CONFIG_ERROR,
+                        EnrichError::CloudEnrichmentDisabled.to_string(),
+                    ));
+                }
+                Err(err) => {
+                    return Err((
+                        EXIT_RUNTIME_ERROR,
+                        redactor_for_worker.redact_error_message(&err.to_string()),
+                    ));
+                }
+            };
+            let hash = enriched
+                .cisg
+                .cisg_hash()
+                .map_err(|e| (EXIT_RUNTIME_ERROR, e.to_string()))?;
+            rows.push(json!({
                 "source": name,
-                "types": types,
-                "operations": ops,
-                "candidate_joins": joins,
-                "cisg_sha256": cisg_hash,
-            })),
-            WorkerOutcome::Failed { report } => {
-                return emit_err(
-                    stderr,
-                    json_mode,
-                    EXIT_RUNTIME_ERROR,
-                    &format!("worker failed on `{name}`: {:?}", report.failure),
-                );
-            }
+                "types": enriched.cisg.types.len(),
+                "operations": enriched.cisg.operations.len(),
+                "candidate_joins": enriched.cisg.candidate_joins.len(),
+                "cisg_sha256": hash,
+                "enrichment_provider": provider_label,
+                "enrichment_status": enrichment_status_label(enriched.status),
+                "enrichment_label": enriched.enrichment_label,
+                "synopses_count": enriched.operation_synopses.len(),
+                "semantic_joins_count": enriched.semantic_joins.len(),
+                "auto_activate_allowed": enriched.auto_activate_allowed,
+                "enrichment_warnings": enriched.warnings,
+            }));
         }
-    }
+        Ok::<Vec<Value>, (i32, String)>(rows)
+    })
+    .await
+    {
+        Ok(Ok(rows)) => rows,
+        Ok(Err((code, msg))) => return emit_err(stderr, json_mode, code, &msg),
+        Err(err) => {
+            return emit_err(
+                stderr,
+                json_mode,
+                EXIT_RUNTIME_ERROR,
+                &format!("ingest worker join failure: {err}"),
+            );
+        }
+    };
 
     if json_mode {
         emit_json(
@@ -2034,6 +2123,7 @@ fn handle_ingest(
             &json!({
                 "ok": true,
                 "tenant": tenant_id.as_str(),
+                "enrichment_provider": provider_label,
                 "extracted": extracted,
             }),
         )
@@ -2046,11 +2136,41 @@ fn handle_ingest(
                 .get("cisg_sha256")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            let prov = item
+                .get("enrichment_provider")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let st = item
+                .get("enrichment_status")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let lbl = item
+                .get("enrichment_label")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let syn = item
+                .get("synopses_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let sjoins = item
+                .get("semantic_joins_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let auto_act = item
+                .get("auto_activate_allowed")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             let _ = writeln!(
                 stdout,
-                "ingested `{src}`: types={types} operations={ops} cisg_sha256={}...",
+                "ingested `{src}`: types={types} operations={ops} cisg_sha256={}... enrichment_provider={prov} enrichment_status={st} enrichment_label={lbl} synopses_count={syn} semantic_joins_count={sjoins} auto_activate_allowed={auto_act}",
                 &hash[..12.min(hash.len())]
             );
+            if let Some(warnings) = item.get("enrichment_warnings").and_then(Value::as_array)
+                && !warnings.is_empty()
+            {
+                let rendered: Vec<&str> = warnings.iter().filter_map(Value::as_str).collect();
+                let _ = writeln!(stdout, "  enrichment_warnings: {}", rendered.join("; "));
+            }
         }
         EXIT_OK
     }

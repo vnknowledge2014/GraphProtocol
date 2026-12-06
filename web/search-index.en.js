@@ -5,7 +5,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) behind one progressive interface."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.2) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`) behind one progressive interface."
   },
   {
     "title": "Choose Your Learning Track — GAP Documentation Hub",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 🎭 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 🔓 Probabilistic"
   },
   {
-    "title": "What's New in GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.1 (Milestone M10, ADR-040 &amp; ADR-041 ) upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 X25519MLKEM768 + FIPS 204 ML-DSA-65/87 , eliminating RSA-",
-    "keywords": "What's New in GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.1 (Milestone M10, ADR-040 &amp; ADR-041 ) upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 X25519MLKEM768 + FIPS 204 ML-DSA-65/87 , eliminating RSA-2048 unconditionally with zero aws-lc-rs ), adds SurrealDB v4.0+ support ( path_scoped_v4 &amp; read-only freshness bounds), ships an agentskills.io skill ( skills/gap-protocol/ ), and expands this hub to 42 bilingual pages with Cargo CLI/SDK install tutorials"
+    "snippet": "GAP v1.2.2 (Milestone M11, ADR-042 , ING-036 .. ING-038 ) adds built-in Local + Cloud control-plane schema enrichment under [ingest.enricher] ( openai_compatible for Ollama, LAN vLLM/ llama.",
+    "keywords": "What's New in GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.2 (Milestone M11, ADR-042 , ING-036 .. ING-038 ) adds built-in Local + Cloud control-plane schema enrichment under [ingest.enricher] ( openai_compatible for Ollama, LAN vLLM/ llama.cpp , OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock via LiteLLM, and anthropic /v1/messages with forced JSON-schema tool_choice ) with zero new crates in Cargo.lock , DNS-pinned locality classification via gap-net , X25519MLKEM768 PQC TLS 1.3, unconditional Red"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -123,8 +123,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Install, Rust SDK & Tutorials",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html",
-    "snippet": "Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC & SurrealDB v4 tutorials.",
-    "keywords": "Install, Rust SDK & Tutorials Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC & SurrealDB v4 tutorials. Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), and work through three end-to-end GAP v1.2.1 tutorials (PQC TLS 1.3 + ML-DSA Receipts, Rust SDK PQC client, and BSL-free SurrealDB v4)."
+    "snippet": "Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC & SurrealDB v4.",
+    "keywords": "Install, Rust SDK & Tutorials Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC & SurrealDB v4. Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), configure the Local & Cloud control-plane LLM enricher (`[ingest.enricher]`), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials."
   },
   {
     "title": "1. Installing the gap CLI Binary (Git Distribution) — Install, Rust SDK & Tutorials",
@@ -153,6 +153,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "getting-started/install-and-rust-sdk.html#tutorials-pqc-surreal",
     "snippet": "1 Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification Scaffold a gateway, enforce pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export a post-quan",
     "keywords": "4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4) Install, Rust SDK & Tutorials 1 Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification Scaffold a gateway, enforce pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export a post-quantum ML-DSA-65 JWK key, and verify W3C VC v2.0 dual-proof receipts ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) offline: terminal Tutorial 1 — PQC Gateway &amp; Offline Receipt Verification 2 Tutorial 2 — Configure Strict Pure-Rust X25519MLKEM768 in Rust SDK Build a z"
+  },
+  {
+    "title": "5. Control-Plane LLM Enricher ([ingest.enricher], ADR-042) — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#control-plane-llm-enricher",
+    "snippet": "Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) hosts only non-generative, zero-output-token System-1 routing classifiers ( Lay",
+    "keywords": "5. Control-Plane LLM Enricher ([ingest.enricher], ADR-042) Install, Rust SDK & Tutorials Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) hosts only non-generative, zero-output-token System-1 routing classifiers ( Laya , Jev , Gemini Decision 1 ) with automatic INV-17 deterministic fallback. Generative LlmEnricher wire codecs ( openai_compatible , anthropic ) and GapNetEnricherTransport live strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) and "
   },
   {
     "title": "GraphQL & GAP Basics",
@@ -529,8 +536,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html",
-    "snippet": "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening.",
-    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
+    "snippet": "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, DNS-pinned [ingest.enricher] security, and SEC-041 redaction.",
+    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, DNS-pinned [ingest.enricher] security, and SEC-041 redaction. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
   },
   {
     "title": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) — Zero-Trust, Receipts & Hardening",
@@ -552,6 +559,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "security/zero-trust.html#m8-receipts-hardening",
     "snippet": "Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.03",
     "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M9 Hard"
+  },
+  {
+    "title": "Control-Plane LLM Enricher Security (ING-033..ING-038, ADR-042) — Zero-Trust, Receipts & Hardening",
+    "section": "Zero-Trust Governance",
+    "href": "security/zero-trust.html#enricher-security-posture",
+    "snippet": "Optional LLM schema enrichment ( [ingest.enricher] ) runs strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) with zero coupling to gap-s1 , gap-route , gap-plan , ",
+    "keywords": "Control-Plane LLM Enricher Security (ING-033..ING-038, ADR-042) Zero-Trust, Receipts & Hardening Optional LLM schema enrichment ( [ingest.enricher] ) runs strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) with zero coupling to gap-s1 , gap-route , gap-plan , or gap-exec ( ARC-002 , ING-038 ): Privacy-by-Default ( ING-033 ): provider = \"null\" and allow_cloud_enrichment = false ship by default. Prompts isolate untrusted branch data inside &lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt; , omit raw defa"
   },
   {
     "title": "Interactive Lab & Calculator",

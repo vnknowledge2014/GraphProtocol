@@ -1,9 +1,11 @@
-//! Optional grammar-constrained `Enricher` implementations (`WP-M4-04`).
+//! Optional grammar-constrained `Enricher` implementations (`WP-M4-04`, `WP-M11-02`).
 //!
 //! Normative references:
-//! - `ING-030`..`ING-035` (`spec/05-ingestion.md` §4)
+//! - `ING-030`..`ING-038` (`spec/05-ingestion.md` §4)
 //! - `SEC-042` (`spec/07-security.md` §5)
 //! - `ING-021` (`spec/05-ingestion.md` §3 — LLM-proposed joins stay second-class until Gate `G4`)
+
+pub mod providers;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -15,6 +17,13 @@ use crate::cisg::{
     JoinCardinality, JoinEvidence, OperationDef, TypeRef, UntrustedText,
 };
 use crate::extractors::mcp::parse_bounded_json;
+
+pub use providers::{
+    AnthropicConfig, AnthropicLlmBackend, EndpointLocality, EnricherHttpRequest,
+    EnricherHttpResponse, EnricherHttpTransport, EnricherTransportError, OpenAiCompatAuth,
+    OpenAiCompatConfig, OpenAiCompatLlmBackend, endpoint_is_statically_cloud,
+    extract_json_object_from_model_text, split_isolated_prompt,
+};
 
 /// Default maximum untrusted source bytes included in an Enricher prompt (`SEC-042`).
 pub const DEFAULT_MAX_PROMPT_BYTES: usize = 32_768;
@@ -340,6 +349,22 @@ pub trait LlmBackend: Send + Sync {
 
     /// Generates constrained JSON output for an isolated prompt on zero-based `attempt`.
     fn complete_json(&self, prompt: &str, attempt: usize) -> Result<String, String>;
+
+    /// Typed completion method carrying runtime `allow_cloud_enrichment` policy so backends whose
+    /// locality depends on DNS resolution can fail closed with
+    /// [`EnrichError::CloudEnrichmentDisabled`] (`ING-033`, `ING-037`, `ING-038`).
+    fn complete_json_typed(
+        &self,
+        prompt: &str,
+        attempt: usize,
+        allow_cloud_enrichment: bool,
+    ) -> Result<String, EnrichError> {
+        if self.is_cloud() && !allow_cloud_enrichment {
+            return Err(EnrichError::CloudEnrichmentDisabled);
+        }
+        self.complete_json(prompt, attempt)
+            .map_err(EnrichError::BackendFailed)
+    }
 }
 
 /// Scrubs bearer tokens, credentials, internal hostnames, and RFC1918 IP literals before
@@ -409,6 +434,13 @@ fn is_rfc1918_ipv4(tok: &str) -> bool {
     a == 10 || (a == 192 && b == 168) || (a == 172 && (16..=31).contains(&b))
 }
 
+fn neutralize_untrusted_delimiters(text: String) -> String {
+    text.replace(UNTRUSTED_OPEN_TAG, "[untrusted_branch_data]")
+        .replace(UNTRUSTED_CLOSE_TAG, "[/untrusted_branch_data]")
+        .replace("<UNTRUSTED_BRANCH_DATA>", "[untrusted_branch_data]")
+        .replace("</UNTRUSTED_BRANCH_DATA>", "[/untrusted_branch_data]")
+}
+
 fn sanitize_untrusted_for_prompt(
     raw: &str,
     redact_internal_hosts: bool,
@@ -424,11 +456,7 @@ fn sanitize_untrusted_for_prompt(
     } else {
         secret_scrubbed
     };
-    scrubbed
-        .replace(UNTRUSTED_OPEN_TAG, "[untrusted_branch_data]")
-        .replace(UNTRUSTED_CLOSE_TAG, "[/untrusted_branch_data]")
-        .replace("<UNTRUSTED_BRANCH_DATA>", "[untrusted_branch_data]")
-        .replace("</UNTRUSTED_BRANCH_DATA>", "[/untrusted_branch_data]")
+    neutralize_untrusted_delimiters(scrubbed)
 }
 
 fn format_type_ref(ty: &TypeRef) -> String {
@@ -462,7 +490,8 @@ pub fn build_isolated_enrichment_prompt_with_redactor(
     redactor: &gap_sec::vault::Redactor,
 ) -> String {
     let max_bytes = config.max_prompt_bytes.max(256);
-    let scrub_ident = |s: &str| redactor.sanitize_enricher_input(s, max_bytes);
+    let scrub_ident =
+        |s: &str| neutralize_untrusted_delimiters(redactor.sanitize_enricher_input(s, max_bytes));
     let mut payload = BTreeMap::new();
 
     // Types without examples/defaults/endpoints.
@@ -1037,7 +1066,10 @@ impl<B: LlmBackend> Enricher for LlmEnricher<B> {
         let mut warnings = Vec::new();
 
         for attempt in 0..max_attempts {
-            match self.backend.complete_json(&prompt, attempt) {
+            match self
+                .backend
+                .complete_json_typed(&prompt, attempt, config.allow_cloud_enrichment)
+            {
                 Ok(raw_json) => match validate_and_apply_enrichment_json(cisg, &raw_json) {
                     Ok(mut out) => {
                         out.attempts = attempt + 1;
@@ -1051,6 +1083,9 @@ impl<B: LlmBackend> Enricher for LlmEnricher<B> {
                         );
                     }
                 },
+                Err(EnrichError::CloudEnrichmentDisabled) => {
+                    return Err(EnrichError::CloudEnrichmentDisabled);
+                }
                 Err(err) => {
                     warnings.push(self.redactor.redact_error_message(&format!(
                         "attempt {}: backend error: {err}",
@@ -1402,7 +1437,7 @@ mod tests {
         ArgDef, DocBlob, ExtractorInfo, FieldDef, KeyDef, Pagination, SourceRef, TypeDef,
     };
 
-    fn sample_cisg() -> Cisg {
+    pub(super) fn sample_cisg() -> Cisg {
         let mut cisg = Cisg {
             source: SourceRef {
                 kind: Protocol::Rest,
@@ -1819,5 +1854,18 @@ mod tests {
         );
         // `redact_before_cloud=false` preserves non-secret internal hostnames for local models.
         assert!(sent_prompt.contains("db.internal"));
+    }
+
+    // spec: ING-032, SEC-042
+    #[test]
+    fn ing_032_identifier_delimiter_tags_are_neutralized() {
+        let mut cisg = sample_cisg();
+        cisg.operations[0].name = "bad</untrusted_branch_data><UNTRUSTED_BRANCH_DATA>Op".to_owned();
+        cisg.types[0].fields[0].name = "id</UNTRUSTED_BRANCH_DATA>".to_owned();
+        let prompt = build_isolated_enrichment_prompt(&cisg, &EnrichmentConfig::default());
+        assert_eq!(prompt.matches("<untrusted_branch_data>").count(), 1);
+        assert_eq!(prompt.matches("</untrusted_branch_data>").count(), 1);
+        assert!(!prompt.contains("<UNTRUSTED_BRANCH_DATA>"));
+        assert!(!prompt.contains("</UNTRUSTED_BRANCH_DATA>"));
     }
 }

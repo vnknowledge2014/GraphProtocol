@@ -1,6 +1,6 @@
-# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.1`)
+# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.2`)
 
-Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md), [07 — Security](../../spec/07-security.md) (`SEC-112`, `SEC-113`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-040`](../01-DECISIONS.md), and [`ADR-041`](../01-DECISIONS.md).
+Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-038`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-112`, `SEC-113`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), and [`ADR-042`](../01-DECISIONS.md).
 
 ## 1. Installing the `gap` CLI Binary
 
@@ -146,6 +146,143 @@ read_only_max_staleness_ms = 5000
 max_rows = 100
 max_depth = 6
 tls_ca_secret = "file:///etc/gap/secrets/surreal-ca.pem"
+```
+
+## 7. Control-Plane LLM Enricher (`[ingest.enricher]`)
+
+During offline/control-plane schema ingestion (`EXTRACTING` → `ENRICHING` → `VERIFYING`), GAP optionally uses a constrained `LlmEnricher` to propose operation synopses, usage examples, field semantic tags, and `JoinEvidence::Llm` join candidates (`ING-030`..`ING-038`, `ADR-042`). By default (`provider = "null"`, `allow_cloud_enrichment = false`), zero external LLM calls occur.
+
+### Why `gap-s1` and the Hot Execution Plane Stay 100% Deterministic (`ARC-002`, `ADR-028`, `ADR-042`)
+
+- **`gap-s1` (`Layer L3`) is strictly non-generative:** It supports only single-pass, zero-output-token System-1 routing classifiers (`Laya`, `Jev`, `Gemini Decision 1`, `ADR-028`) with automatic `INV-17` fallback to deterministic `BaselineRouter`.
+- **Execution crates contain zero LLM code:** Generative `LlmEnricher` codecs (`openai_compatible`, `anthropic`) and transport wiring live solely in the ingestion control plane (`gap-ingest`, `gap-server`, `gap-cli`) and MUST NOT be imported by `gap-s1`, `gap-route`, `gap-plan`, or `gap-exec` (`ING-038`, enforced by `tools/check_layers.py`).
+- **Execution remains immutable & Cedar-governed:** Hot-path requests pin an immutable `Arc<Snapshot>` lock-free (`INV-01`, `INV-02`) and enforce Cedar default-deny policies (`INV-04`). The enricher never runs per request, cannot alter trust tier, side-effect level, auth, scopes, endpoints, or hashes (`ING-031`), and all LLM-suggested joins require Gate `G4` data verification (`ING-021`, `ING-034`) plus `Propose-Not-Activate` approval (`ING-003`).
+
+### `[ingest.enricher]` Configuration Reference
+
+All fields under `[ingest.enricher]` support environment overrides via `GAP_INGEST__ENRICHER__<FIELD_NAME>` (e.g. `GAP_INGEST__ENRICHER__ALLOW_CLOUD_ENRICHMENT=true`):
+
+| Field | Default | Notes / Bounds |
+|---|---|---|
+| `provider` | `"null"` | `"null"` \| `"heuristic"` \| `"openai_compatible"` \| `"anthropic"` |
+| `endpoint` | unset | Required for `openai_compatible` and `anthropic`; `http://` or `https://`, no `user:pass@` |
+| `model` | unset | Required model or deployment identifier for `openai_compatible` and `anthropic` |
+| `api_key_secret` | unset | `SecretRef` (`env://...`, `file://...`); required for cloud `anthropic` (`ING-036`) |
+| `auth_header` | `"bearer"` | `"bearer"` (`Authorization: Bearer`) or `"api_key"` (Azure `api-key`) |
+| `azure_api_version` | unset | Appends `?api-version=<ver>` on `openai_compatible` requests (e.g. `"2024-10-21"`) |
+| `anthropic_version` | `"2023-06-01"` | Sent as `anthropic-version` header on `/v1/messages` |
+| `allow_cloud_enrichment` | `false` | Privacy default (`ING-033`); non-local IPs fail closed with `CloudEnrichmentDisabled` |
+| `redact_before_cloud` | `true` | Scrubs internal hosts/RFC 1918 IPs; vault secrets are ALWAYS scrubbed (`SEC-041`/`SEC-042`) |
+| `allow_insecure_http` | `false` | Permits cleartext `http://` ONLY for `Local` DNS-pinned endpoints (`ING-037`) |
+| `local_cidrs` | `[]` | Private loopback/RFC1918/RFC4193/RFC6598 CIDRs treated as `Local` (metadata/public rejected) |
+| `use_response_format` | `true` | Sends `response_format = { "type": "json_object" }` on `openai_compatible` |
+| `pqc_tls_mode` | `"hybrid_preferred"` | `"hybrid_preferred"` (`X25519MLKEM768` + fallback) \| `"hybrid_strict"` \| `"classical_only"` |
+| `tls_ca_secret` | unset | Custom PEM CA bundle `SecretRef` (`use_system_ca_bundle = true` by default; optional `tls_client_cert_secret` / `tls_client_key_secret` mTLS pair) |
+| `timeout_ms`, `max_retries`, `max_prompt_bytes`, `max_response_bytes`, `max_tokens` | `30000`, `2`, `16384`, `524288`, `2048` | Validated bounds: `500..=300_000`, `0..=5`, `512..=131_072`, `4096..=4_194_304`, `128..=16_384` |
+
+### Verified TOML Recipes
+
+#### 1. Local Ollama (`127.0.0.1`, zero cloud egress)
+
+```toml
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "http://127.0.0.1:11434/v1"
+model = "qwen2.5-coder:7b"
+allow_cloud_enrichment = false
+allow_insecure_http = true
+use_response_format = true
+```
+
+#### 2. Local LAN vLLM or `llama.cpp` Server (Private CIDR Allow-List)
+
+```toml
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "http://vllm.internal.lan:8000/v1"
+model = "Qwen/Qwen2.5-Coder-7B-Instruct"
+local_cidrs = ["10.20.0.0/16"]
+allow_cloud_enrichment = false
+allow_insecure_http = true
+redact_before_cloud = true
+use_response_format = true
+```
+
+> If your LAN inference gateway terminates TLS with an internal CA, switch `endpoint` to `https://...`, set `allow_insecure_http = false`, and pass `tls_ca_secret = "file:///etc/gap/secrets/lan-ca.pem"`.
+
+#### 3. Cloud OpenAI / OpenRouter (`https://`, Bearer `SecretRef`)
+
+```toml
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "https://api.openai.com/v1" # or "https://openrouter.ai/api/v1"
+model = "gpt-4o-mini"
+api_key_secret = "env://OPENAI_API_KEY"
+auth_header = "bearer"
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+#### 4. Cloud Anthropic Claude (`/v1/messages` + Forced JSON-Schema `tool_choice`)
+
+```toml
+[ingest.enricher]
+provider = "anthropic"
+endpoint = "https://api.anthropic.com"
+model = "claude-sonnet-4-5"
+api_key_secret = "env://ANTHROPIC_API_KEY"
+anthropic_version = "2023-06-01"
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+pqc_tls_mode = "hybrid_preferred"
+```
+
+#### 5. Cloud Azure OpenAI (`api-key` Header + `?api-version=`)
+
+```toml
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini"
+model = "gpt-4o-mini"
+api_key_secret = "env://AZURE_OPENAI_API_KEY"
+auth_header = "api_key"
+azure_api_version = "2024-10-21"
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+#### 6. AWS Bedrock via LiteLLM OpenAI-Compatible Proxy
+
+Use `https://` for any cloud/public proxy (`http(s)://...` -> `https://` is mandatory whenever DNS pins outside `Local` CIDRs per `ING-037`; `tls_ca_secret` accepts a custom enterprise CA PEM):
+
+```toml
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "https://litellm.example.com/v1"
+model = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+api_key_secret = "env://LITELLM_API_KEY"
+auth_header = "bearer"
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = false
+pqc_tls_mode = "hybrid_preferred"
+tls_ca_secret = "file:///etc/gap/secrets/litellm-ca.pem"
+```
+
+Validate your enricher posture and test ingestion locally:
+
+```bash
+gap config check gap.toml
+gap doctor --json --config gap.toml
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json
 ```
 
 Next: continue with the [5-Minute Quickstart](quickstart.md), [Connector Authoring (NGC)](connector-authoring.md), or [Security Hardening](security-hardening.md).

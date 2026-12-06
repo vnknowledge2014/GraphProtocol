@@ -13,7 +13,7 @@
     } catch (_e) {}
   </script>
   <title>Zero-Trust, Biên nhận &amp; Cứng hóa — Tài liệu GAP</title>
-  <meta name="description" content="Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8." />
+  <meta name="description" content="Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, bảo mật [ingest.enricher] ghim DNS và che bí mật SEC-041." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html" />
   <link rel="alternate" hreflang="en" href="../../security/zero-trust.html" />
   <link rel="alternate" hreflang="vi" href="zero-trust.html" />
@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.1 (M10)</span>
+          <span class="badge-ver">v1.2.2 (M11)</span>
         </a>
       </div>
 
@@ -198,7 +198,7 @@
   </ol>
 </nav>
         <div class="article-meta-bar">
-          <span class="read-time">9 phút</span>
+          <span class="read-time">10 phút</span>
           <span class="copy copy-md-wrap">
             <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
               <span class="icon" aria-hidden="true"></span>
@@ -213,6 +213,7 @@
 - **Cedar Default-Deny (`INV-04`, `INV-11`):** Luật `forbid` luôn thắng; thao tác `IRREVERSIBLE` bắt buộc `approverIsDifferent == true`.
 - **Chống Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` đóng băng nhánh về `BranchStatus::Drift` khi mô tả bị sửa lén.
 - **EgressGuard (`SEC-075`):** Ghim IP sau 1 lần phân giải DNS, chặn `169.254.169.254` và HTTP redirect.
+- **Bảo mật LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** Mặc định `allow_cloud_enrichment = false`, ghim DNS phân loại cục bộ, siết dải riêng tư `local_cidrs`, bắt buộc `https://` + PQC TLS 1.3 cho cloud, che bí mật vô điều kiện qua `Redactor` (`SEC-041`/`SEC-042`), hạ cấp `NullEnricher` `Degraded` khi lỗi tạm thời và fail-closed cho `CloudEnrichmentDisabled`.
 - **Audit Ledger (`INV-14`):** Chuỗi băm BLAKE3 xuất chuẩn W3C PROV-O JSON-LD.</textarea>
 
         <h1 id="article-title" tabindex="-1">Zero-Trust, Biên nhận &amp; Cứng hóa</h1>
@@ -220,9 +221,9 @@
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Phân tầng tin cậy <code>T0</code>, <code>T1</code>, <code>T2</code> và viết luật Cedar yêu cầu phê duyệt 2 người.</li><li>Chống MCP Rug-Pull với <code>DriftMonitor</code> và nhốt dữ liệu lạ trong <code>&lt;gap:untrusted&gt;</code>.</li><li>Chặn triệt để kỹ thuật SSRF DNS-rebinding &amp; metadata đám mây (<code>169.254.169.254</code>).</li></ul>
+  <ul><li>Phân tầng tin cậy <code>T0</code>, <code>T1</code>, <code>T2</code> và viết luật Cedar yêu cầu phê duyệt 2 người.</li><li>Chống MCP Rug-Pull với <code>DriftMonitor</code> và nhốt dữ liệu lạ trong <code>&lt;gap:untrusted&gt;</code>.</li><li>Chặn triệt để kỹ thuật SSRF DNS-rebinding &amp; metadata đám mây (<code>169.254.169.254</code>) bằng <code>EgressGuard</code> và kiểm định cục bộ ghim DNS cho <code>[ingest.enricher]</code> (<code>ING-037</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-inline-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-inline-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-inline-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-inline-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a><a class="toc-inline-link" href="#enricher-security-posture">Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>ING-033</code>..<code>ING-038</code>, <code>ADR-042</code>)</a></nav></details>
 
         <section id="trust-tiers-cedar" tabindex="-1" class="doc-section">
   <h2>Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</h2>
@@ -309,13 +310,23 @@ python3 tools/check_egress.py</code></pre>
   <p class="callout-title">Cổng Cứng hóa Đối kháng 2 Vòng M9: PASS (ADR-036)</p>
   <div class="callout-body"><p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong>, <strong>0 lỗi HIGH</strong> và <strong>0 lỗi MEDIUM</strong> xuyên suốt 12 giao thức và luồng che payload/SSE (<code>M9-F-01</code>..<code>M9-F-12</code>), kiểm toán trọn vẹn <strong>20 fuzz targets</strong> (<code>60</code> file seed), xác minh <strong>0 vi phạm egress trên 415 tệp Rust sản xuất</strong> và ghi nhận các mục phụ không chặn trong <code>docs/known-issues.md</code>.</p></div>
 </aside>
+</section><section id="enricher-security-posture" tabindex="-1" class="doc-section">
+  <h2>Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>ING-033</code>..<code>ING-038</code>, <code>ADR-042</code>)</h2>
+  <p>Bộ làm giàu schema LLM tùy chọn (<code>[ingest.enricher]</code>) chạy hoàn toàn trên mặt phẳng điều khiển ingestion (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) và không có bất kỳ phụ thuộc nào từ <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code> hay <code>gap-exec</code> (<code>ARC-002</code>, <code>ING-038</code>):</p>
+<ul>
+  <li><strong>Riêng tư Mặc định (<code>ING-033</code>):</strong> Mặc định <code>provider = "null"</code> và <code>allow_cloud_enrichment = false</code>. Prompt cô lập dữ liệu nhánh trong <code>&lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt;</code>, loại bỏ giá trị mặc định/ví dụ/URI/auth thô (<code>ING-032</code>), và che tên miền nội bộ/IP RFC1918 khi <code>redact_before_cloud = true</code>.</li>
+  <li><strong>Phân loại Cục bộ Ghim DNS &amp; Siết <code>local_cidrs</code> (<code>ING-037</code>):</strong> <code>GapNetEnricherTransport</code> ghim DNS một lần qua <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>, chặn dung lượng và timeout) và kiểm tra <em>toàn bộ</em> IP phân giải được trước khi nối socket. <code>GapConfig::validate()</code> chỉ nhận <code>local_cidrs</code> thuộc loopback/RFC1918/RFC4193/RFC6598 và bác bỏ mọi chồng lấn metadata đám mây (<code>169.254.169.254/32</code>, <code>169.254.170.2/32</code>, <code>100.100.100.200/32</code>, <code>fd00:ec2::254/128</code>), link-local, unspecified, multicast hay dải công cộng.</li>
+  <li><strong>Bắt buộc Cloud <code>https://</code> + TLS 1.3 PQC (<code>ING-037</code>, <code>SEC-112</code>):</strong> Endpoint cloud BẮT BUỘC dùng <code>https://</code> qua <code>gap-net</code> TLS 1.3 (<code>pqc_tls_mode = "hybrid_preferred" | "hybrid_strict" | "classical_only"</code>); <code>http://</code> chỉ được phép cho endpoint <code>Local</code> khi bật <code>allow_insecure_http = true</code>.</li>
+  <li><strong><code>SecretRef</code> + <code>Redactor</code> Vô điều kiện (<code>INV-15</code>, <code>SEC-041</code>, <code>SEC-042</code>):</strong> Bí mật được nạp qua <code>RedactingVault</code>, đăng ký vào <code>Arc&lt;Redactor&gt;</code> dùng chung và bị lọc sạch khỏi mọi prompt (kể cả khi <code>redact_before_cloud = false</code>) lẫn cảnh báo; <code>extra_headers</code> chặn các header auth/framing nhạy cảm.</li>
+  <li><strong>Hạ cấp <code>NullEnricher</code> vs Chặn Cứng Chính sách (<code>ING-035</code>, <code>ING-038</code>):</strong> Lỗi tạm thời thử lại tối đa <code>max_retries</code> lần rồi hạ cấp về <code>NullEnricher</code> (<code>Degraded</code>, <code>auto_activate_allowed = false</code>), còn từ chối chính sách <code>CloudEnrichmentDisabled</code> sẽ dừng ngay lập tức không fallback (<code>gap ingest</code> trả mã <code>EXIT_CONFIG_ERROR</code>).</li>
+</ul>
 </section>
 
         <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="../agents/routers-and-http3.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Định tuyến System-1 &amp; HTTP/3 QUIC</span></a><a class="pager-card pager-next" href="../lab/playground.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Phòng Lab &amp; Bộ tính Token</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..042 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M11.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -329,7 +340,7 @@ python3 tools/check_egress.py</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a>
+          <a class="toc-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a><a class="toc-link" href="#enricher-security-posture">Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>ING-033</code>..<code>ING-038</code>, <code>ADR-042</code>)</a>
         </nav>
       </div>
     </aside>

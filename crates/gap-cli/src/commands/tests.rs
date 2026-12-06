@@ -1037,3 +1037,451 @@ async fn receipt_pqc_pubkey_export_and_verify_hybrid_roundtrip() {
     assert_eq!(v_val["valid"], true);
     assert_eq!(v_val["pqc_verified"], true);
 }
+
+// spec: OPS-044, ING-036, ING-037
+#[tokio::test]
+async fn doctor_json_validates_ingest_enricher_and_vault_posture() {
+    let tmp = TempDir::new().unwrap();
+    let heur_cfg = tmp.path().join("heuristic.toml");
+    fs::write(
+        &heur_cfg,
+        r#"
+profile = "dev"
+
+[ingest.enricher]
+provider = "heuristic"
+"#,
+    )
+    .unwrap();
+
+    let (h_code, h_out, h_err) =
+        run_cmd(&["--json", "doctor", "--config", heur_cfg.to_str().unwrap()]).await;
+    assert_eq!(h_code, EXIT_OK, "out={h_out}\nerr={h_err}");
+    let h_val: Value = serde_json::from_str(&h_out).unwrap();
+    assert_eq!(h_val["fail_count"], 0);
+    let h_checks = h_val["checks"].as_array().unwrap();
+    assert!(
+        h_checks
+            .iter()
+            .any(|c| c["id"] == "ingest.enricher" && c["status"] == "ok"),
+        "expected ok ingest.enricher check: {h_out}"
+    );
+
+    let key_file = tmp.path().join("enricher.key");
+    fs::write(&key_file, "local-enricher-secret-123\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    let local_oai_cfg = tmp.path().join("local_oai.toml");
+    fs::write(
+        &local_oai_cfg,
+        format!(
+            r#"
+profile = "dev"
+
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "http://127.0.0.1:11434/v1"
+model = "qwen2.5-coder:14b"
+api_key_secret = "file://{}"
+allow_insecure_http = true
+"#,
+            key_file.display()
+        ),
+    )
+    .unwrap();
+
+    let (l_code, l_out, l_err) = run_cmd(&[
+        "--json",
+        "doctor",
+        "--config",
+        local_oai_cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(l_code, EXIT_OK, "out={l_out}\nerr={l_err}");
+    let l_val: Value = serde_json::from_str(&l_out).unwrap();
+    assert_eq!(l_val["fail_count"], 0);
+    let l_checks = l_val["checks"].as_array().unwrap();
+    let enr_chk = l_checks
+        .iter()
+        .find(|c| c["id"] == "ingest.enricher")
+        .expect("ingest.enricher check present");
+    assert_eq!(enr_chk["status"], "warn");
+    assert!(
+        enr_chk["message"]
+            .as_str()
+            .unwrap()
+            .contains("allow_insecure_http=true"),
+        "expected allow_insecure_http notice: {enr_chk}"
+    );
+    assert!(l_checks.iter().any(|c| {
+        c["id"] == "security.vault.ingest.enricher.api_key_secret" && c["status"] == "ok"
+    }));
+
+    // Unresolvable/insecure file secret must fail closed on `ingest.enricher`.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o644)).unwrap();
+        let (bad_sec_code, bad_sec_out, _) = run_cmd(&[
+            "--json",
+            "doctor",
+            "--config",
+            local_oai_cfg.to_str().unwrap(),
+        ])
+        .await;
+        assert_eq!(bad_sec_code, EXIT_CONFIG_ERROR);
+        let bad_sec_val: Value = serde_json::from_str(&bad_sec_out).unwrap();
+        assert!(
+            bad_sec_val["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == "ingest.enricher" && c["status"] == "fail")
+        );
+    }
+
+    // Cloud cleartext `http://` must fail closed even with allow_cloud_enrichment + allow_insecure_http.
+    let cloud_http_cfg = tmp.path().join("cloud_http.toml");
+    fs::write(
+        &cloud_http_cfg,
+        r#"
+profile = "dev"
+
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "http://api.openai.com/v1"
+model = "gpt-4o-mini"
+allow_cloud_enrichment = true
+allow_insecure_http = true
+"#,
+    )
+    .unwrap();
+    let (ch_code, ch_out, _) = run_cmd(&[
+        "--json",
+        "doctor",
+        "--config",
+        cloud_http_cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(ch_code, EXIT_CONFIG_ERROR);
+    let ch_val: Value = serde_json::from_str(&ch_out).unwrap();
+    assert!(
+        ch_val["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "ingest.enricher" && c["status"] == "fail"),
+        "cloud http:// must fail closed: {ch_out}"
+    );
+}
+
+fn spawn_sync_loopback_openai_server(
+    response_body: String,
+    expected_calls: usize,
+) -> (
+    std::net::SocketAddr,
+    Arc<std::sync::Mutex<Vec<String>>>,
+    std::thread::JoinHandle<()>,
+) {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_clone = Arc::clone(&seen);
+
+    let handle = std::thread::spawn(move || {
+        for _ in 0..expected_calls {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut raw = Vec::new();
+            let mut buf = [0_u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0_usize;
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if header_end.is_none()
+                    && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    let hdr_str = String::from_utf8_lossy(&raw[..pos + 4]);
+                    for line in hdr_str.lines() {
+                        if let Some((k, v)) = line.split_once(':')
+                            && k.trim().eq_ignore_ascii_case("content-length")
+                        {
+                            content_len = v.trim().parse::<usize>().unwrap_or(0);
+                        }
+                    }
+                }
+                if let Some(h_end) = header_end
+                    && raw.len() >= h_end + content_len
+                {
+                    break;
+                }
+            }
+            seen_clone
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&raw).into_owned());
+
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response_body.len(),
+                response_body
+            );
+            let _ = stream.write_all(reply.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    (addr, seen, handle)
+}
+
+// spec: ING-030, ING-036, OPS-044
+#[tokio::test]
+async fn ingest_once_json_supports_heuristic_and_live_loopback_openai_compatible() {
+    let tmp = TempDir::new().unwrap();
+    let spec_src = repo_root().join("examples/walking-skeleton/shop.openapi.json");
+    let spec_dst = tmp.path().join("shop.openapi.json");
+    fs::copy(&spec_src, &spec_dst).unwrap();
+
+    // 1. Heuristic enricher via gap.toml (JSON + human summary).
+    let heur_toml = tmp.path().join("heuristic.toml");
+    fs::write(
+        &heur_toml,
+        r#"
+profile = "dev"
+
+[ingest.enricher]
+provider = "heuristic"
+
+[[branches]]
+id = "shop"
+protocol = "openapi"
+trust = "T1"
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "http://127.0.0.1:9101"
+"#,
+    )
+    .unwrap();
+
+    let (h_code, h_out, h_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "once",
+        "--config",
+        heur_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(h_code, EXIT_OK, "out={h_out}\nerr={h_err}");
+    let h_val: Value = serde_json::from_str(&h_out).unwrap();
+    assert_eq!(h_val["ok"], true);
+    assert_eq!(h_val["enrichment_provider"], "heuristic");
+    let h_item = &h_val["extracted"][0];
+    assert_eq!(h_item["enrichment_provider"], "heuristic");
+    assert_eq!(h_item["enrichment_status"], "complete");
+    assert_eq!(h_item["enrichment_label"], "complete");
+    assert!(h_item["synopses_count"].as_u64().unwrap() >= 4);
+    assert!(h_item["semantic_joins_count"].as_u64().unwrap() >= 1);
+    assert_eq!(h_item["auto_activate_allowed"], true);
+    assert_eq!(h_item["enrichment_warnings"].as_array().unwrap().len(), 0);
+
+    let (hs_code, hs_out, hs_err) =
+        run_cmd(&["ingest", "once", "--config", heur_toml.to_str().unwrap()]).await;
+    assert_eq!(hs_code, EXIT_OK, "err={hs_err}");
+    assert!(hs_out.contains("enrichment_provider=heuristic"));
+    assert!(hs_out.contains("enrichment_status=complete"));
+    assert!(hs_out.contains("enrichment_label=complete"));
+    assert!(hs_out.contains("synopses_count="));
+    assert!(hs_out.contains("semantic_joins_count="));
+    assert!(hs_out.contains("auto_activate_allowed=true"));
+
+    // 2. Live loopback `openai_compatible` endpoint with 0600 file:// secret (plus --spec override).
+    let api_key_path = tmp.path().join("cli_oai.key");
+    let cli_canary = "cli-loopback-bearer-canary-2468";
+    fs::write(&api_key_path, format!("{cli_canary}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&api_key_path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    let payload = serde_json::json!({
+        "choices": [{
+            "message": {
+                "content": serde_json::json!({
+                    "synopses": { "orders": "Lists shop orders for customers." },
+                    "candidate_joins": [{
+                        "from_type": "Order",
+                        "from_field": "customer_id",
+                        "to_type": "Customer",
+                        "to_field": "id",
+                        "cardinality": "MANY_TO_ONE",
+                        "confidence": 0.95,
+                        "rationale": "Order.customer_id references Customer.id."
+                    }]
+                }).to_string()
+            }
+        }]
+    })
+    .to_string();
+    let (addr, seen_reqs, srv_handle) = spawn_sync_loopback_openai_server(payload, 2);
+
+    let oai_toml = tmp.path().join("oai.toml");
+    fs::write(
+        &oai_toml,
+        format!(
+            r#"
+profile = "dev"
+
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "http://127.0.0.1:{}/v1"
+model = "qwen2.5-coder:14b"
+api_key_secret = "file://{}"
+allow_insecure_http = true
+
+[[branches]]
+id = "shop"
+protocol = "openapi"
+trust = "T1"
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "http://127.0.0.1:9101"
+"#,
+            addr.port(),
+            api_key_path.display()
+        ),
+    )
+    .unwrap();
+
+    let (o_code, o_out, o_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "once",
+        "--config",
+        oai_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(o_code, EXIT_OK, "out={o_out}\nerr={o_err}");
+    let o_val: Value = serde_json::from_str(&o_out).unwrap();
+    let o_item = &o_val["extracted"][0];
+    assert_eq!(o_item["enrichment_provider"], "openai_compatible");
+    assert_eq!(o_item["enrichment_status"], "complete");
+    assert_eq!(o_item["enrichment_label"], "complete");
+    assert_eq!(o_item["synopses_count"], 1);
+    assert_eq!(o_item["semantic_joins_count"], 1);
+    assert_eq!(o_item["auto_activate_allowed"], true);
+
+    // Passing --spec alongside an existing --config file also runs configured enrichment.
+    let (sp_code, sp_out, sp_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "once",
+        "--config",
+        oai_toml.to_str().unwrap(),
+        "--spec",
+        spec_dst.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(sp_code, EXIT_OK, "out={sp_out}\nerr={sp_err}");
+    let sp_val: Value = serde_json::from_str(&sp_out).unwrap();
+    assert_eq!(
+        sp_val["extracted"][0]["enrichment_provider"],
+        "openai_compatible"
+    );
+    assert_eq!(sp_val["extracted"][0]["enrichment_status"], "complete");
+
+    srv_handle.join().unwrap();
+    {
+        let reqs = seen_reqs.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].contains(&format!("Bearer {cli_canary}")));
+        assert!(reqs[0].contains("<untrusted_branch_data>"));
+    }
+
+    // 3. Standalone `gap ingest once --spec <path>` (without existing gap.toml) uses NullEnricher.
+    let (st_code, st_out, st_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "once",
+        "--spec",
+        spec_dst.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(st_code, EXIT_OK, "out={st_out}\nerr={st_err}");
+    let st_val: Value = serde_json::from_str(&st_out).unwrap();
+    assert_eq!(st_val["extracted"][0]["enrichment_provider"], "null");
+    assert_eq!(
+        st_val["extracted"][0]["enrichment_status"],
+        "null_passthrough"
+    );
+    assert_eq!(st_val["extracted"][0]["enrichment_label"], "null");
+
+    // 4. Static cloud endpoint with `allow_cloud_enrichment = false` returns EXIT_CONFIG_ERROR.
+    const TEST_DUMMY_CA_PEM: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBbDCCARKgAwIBAgIUfO4MmJSZdGGYRN3a41JHAAPEQAEwCgYIKoZIzj0EAwIw\n\
+HDEaMBgGA1UEAwwRZ2FwLXRlc3QtZHVtbXktY2EwHhcNMjYxMjA2MDYyNjU5WhcN\n\
+MzYxMjAzMDYyNjU5WjAcMRowGAYDVQQDDBFnYXAtdGVzdC1kdW1teS1jYTBZMBMG\n\
+ByqGSM49AgEGCCqGSM49AwEHA0IABH8/Uf0AnWemgQNbbl6kn1uV2rME63o6pclG\n\
+YhJMq3Z5M/lQyHvuDFzmnozVUwQwNT6HO4hABWGy9klsHnqL7Q6jMjAwMB0GA1Ud\n\
+DgQWBBQA8ifzbFot/Jx0CNnJqDWrgegogjAPBgNVHRMBAf8EBTADAQH/MAoGCCqG\n\
+SM49BAMCA0gAMEUCIErCmyyh3OSJMyoPNkhTSD3mUQjqC1WUXZpn4Sm6z6g4AiEA\n\
++gMpDDfDrjWUTfC0iyN8ILv8pFe2VWUR74jX1NM0RZw=\n\
+-----END CERTIFICATE-----\n";
+    let ca_path = tmp.path().join("cloud_ca.pem");
+    fs::write(&ca_path, TEST_DUMMY_CA_PEM).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&ca_path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let blocked_cloud_toml = tmp.path().join("blocked_cloud.toml");
+    fs::write(
+        &blocked_cloud_toml,
+        format!(
+            r#"
+profile = "dev"
+
+[ingest.enricher]
+provider = "openai_compatible"
+endpoint = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+allow_cloud_enrichment = false
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+
+[[branches]]
+id = "shop"
+protocol = "openapi"
+trust = "T1"
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "http://127.0.0.1:9101"
+"#,
+            ca_path.display()
+        ),
+    )
+    .unwrap();
+    let (bc_code, _, bc_err) = run_cmd(&[
+        "--json",
+        "ingest",
+        "once",
+        "--config",
+        blocked_cloud_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(bc_code, EXIT_CONFIG_ERROR, "stderr={bc_err}");
+}

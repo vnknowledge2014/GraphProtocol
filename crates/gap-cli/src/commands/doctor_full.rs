@@ -9,12 +9,22 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use gap_core::config::{GapConfig, McpTransportKind, Profile, SecretRef};
+use gap_core::config::{EnricherProviderKind, GapConfig, McpTransportKind, Profile, SecretRef};
+use gap_core::secret::SecretString;
+use gap_ingest::enrich::endpoint_is_statically_cloud;
 use gap_models::{ModelManager, ModelManifest};
 use gap_sec::authz::CompiledPolicySet;
-use gap_sec::egress::EgressGuard;
+use gap_sec::egress::{
+    BlockedIpReason, EgressGuard, Scheme, classify_blocked_ip, parse_target_url,
+};
 use gap_sec::manifest::ExecAllowList;
 use gap_sec::sandbox::{SandboxBackendKind, doctor_check as sandbox_doctor_check};
+use gap_sec::vault::{VaultError, read_secret_file_strict};
+use gap_server::ServerFile;
+use gap_server::enrich_wiring::{
+    parse_local_cidrs, parse_pqc_tls_mode, resolve_system_ca_bundle_pem,
+    validate_enricher_tls_pem_mode,
+};
 use gap_server::{EXIT_CONFIG_ERROR, EXIT_OK};
 use serde_json::{Value, json};
 
@@ -242,6 +252,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
     // 4. SEC-062: ExecAllowList live canonical + SHA-256 verification for stdio MCP branches.
     if let Some(cfg) = loaded_cfg.as_ref() {
         check_exec_allowlist(&mut report, cfg);
+        check_ingest_enricher(&mut report, &opts.config_path, cfg);
         check_vault_posture(&mut report, cfg);
         check_policy_dir(&mut report, &opts.config_path, cfg);
     }
@@ -442,6 +453,404 @@ fn check_exec_allowlist(report: &mut DoctorReport, cfg: &GapConfig) {
     }
 }
 
+fn resolve_enricher_doctor_secret(
+    config_path: &Path,
+    secret_ref: &SecretRef,
+    field_path: &str,
+) -> Result<SecretString, String> {
+    match secret_ref {
+        SecretRef::Env { var } => match std::env::var(var) {
+            Ok(val) if !val.trim().is_empty() => Ok(SecretString::new(val)),
+            Ok(_) => Err(format!(
+                "`{field_path}` (`env://{var}`) is set but empty or whitespace-only"
+            )),
+            Err(_) => Err(format!(
+                "`{field_path}` (`env://{var}`) is unset in environment"
+            )),
+        },
+        SecretRef::File { path } => read_secret_file_strict(Path::new(path))
+            .map_err(|err| match err {
+                VaultError::InsecurePermissions { mode, .. } => format!(
+                    "`{field_path}` (`{path}`) permissions {mode:#05o}; require 0600 or stricter (SEC-040)"
+                ),
+                VaultError::InvalidKey { .. } => format!(
+                    "`{field_path}` (`{path}`) is a symlink or non-regular file (SEC-040)"
+                ),
+                VaultError::NotFound { .. } => {
+                    format!("`{field_path}` (`{path}`) does not exist")
+                }
+                other => format!("`{field_path}` (`{path}`) unreadable: {other}"),
+            })
+            .and_then(|s| {
+                let raw = s.expose_secret();
+                if raw.trim().is_empty() {
+                    Err(format!("`{field_path}` (`{path}`) is empty"))
+                } else {
+                    Ok(SecretString::new(raw.to_owned()))
+                }
+            }),
+        SecretRef::Vault { .. } => {
+            let sf = ServerFile::load(config_path)
+                .map_err(|err| format!("failed loading config for `{field_path}`: {err}"))?;
+            sf.resolve_secret(secret_ref, field_path)
+                .map_err(|err| err.to_string())
+        }
+    }
+}
+
+fn push_enricher_fail(report: &mut DoctorReport, message: String, fix: &str) {
+    report.push(DoctorCheckEntry {
+        id: "ingest.enricher".to_owned(),
+        status: DoctorStatus::Fail,
+        message,
+        fix: Some(fix.to_owned()),
+    });
+}
+
+fn check_ingest_enricher(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfig) {
+    let enricher = &cfg.ingest.enricher;
+    let provider_label = match enricher.provider {
+        EnricherProviderKind::Null => {
+            report.push(DoctorCheckEntry {
+                id: "ingest.enricher".to_owned(),
+                status: DoctorStatus::Ok,
+                message:
+                    "provider=null (deterministic passthrough; zero outbound LLM calls, ING-030)"
+                        .to_owned(),
+                fix: None,
+            });
+            return;
+        }
+        EnricherProviderKind::Heuristic => {
+            report.push(DoctorCheckEntry {
+                id: "ingest.enricher".to_owned(),
+                status: DoctorStatus::Ok,
+                message: "provider=heuristic (deterministic offline constrained enricher; zero outbound LLM calls, ING-030)"
+                    .to_owned(),
+                fix: None,
+            });
+            return;
+        }
+        EnricherProviderKind::OpenaiCompatible => "openai_compatible",
+        EnricherProviderKind::Anthropic => "anthropic",
+    };
+
+    let Some(endpoint) = enricher
+        .endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        push_enricher_fail(
+            report,
+            format!("provider={provider_label} missing `ingest.enricher.endpoint` (ING-036)"),
+            "set `ingest.enricher.endpoint` to an http:// (local) or https:// URL",
+        );
+        return;
+    };
+
+    if enricher
+        .model
+        .as_deref()
+        .is_none_or(|m| m.trim().is_empty())
+    {
+        push_enricher_fail(
+            report,
+            format!("provider={provider_label} missing `ingest.enricher.model` (ING-036)"),
+            "set `ingest.enricher.model`",
+        );
+        return;
+    }
+
+    let parsed = match parse_target_url(endpoint) {
+        Ok(p) => p,
+        Err(err) => {
+            push_enricher_fail(
+                report,
+                format!("invalid `ingest.enricher.endpoint` `{endpoint}`: {err}"),
+                "use a valid http:// or https:// URL without userinfo or odd IP encodings",
+            );
+            return;
+        }
+    };
+
+    let local_cidrs = match parse_local_cidrs(&enricher.local_cidrs) {
+        Ok(c) => c,
+        Err(err) => {
+            push_enricher_fail(
+                report,
+                err.to_string(),
+                "restrict `ingest.enricher.local_cidrs` to loopback/RFC1918/RFC4193/RFC6598 prefixes",
+            );
+            return;
+        }
+    };
+
+    if let Err(err) = parse_pqc_tls_mode(&enricher.pqc_tls_mode) {
+        push_enricher_fail(
+            report,
+            err.to_string(),
+            "set `ingest.enricher.pqc_tls_mode` to `hybrid_preferred`, `hybrid_strict`, or `classical_only`",
+        );
+        return;
+    }
+
+    let locality_label = if let Some(ip) = parsed.literal_ip {
+        if let Some(reason) = classify_blocked_ip(ip)
+            && matches!(
+                reason,
+                BlockedIpReason::CloudMetadata
+                    | BlockedIpReason::LinkLocal
+                    | BlockedIpReason::Unspecified
+                    | BlockedIpReason::Multicast
+                    | BlockedIpReason::EmbeddedTunnelAddress
+            )
+        {
+            push_enricher_fail(
+                report,
+                format!(
+                    "provider={provider_label} endpoint `{endpoint}` targets blocked SSRF range ({reason}, ING-037, SEC-075)"
+                ),
+                "target a trusted local or https:// provider endpoint",
+            );
+            return;
+        }
+        let is_local = ip.is_loopback() || local_cidrs.iter().any(|c| c.contains(ip));
+        if !is_local {
+            if parsed.scheme == Scheme::Http {
+                push_enricher_fail(
+                    report,
+                    format!(
+                        "cloud enricher endpoint `{endpoint}` uses cleartext http://; require https:// (ING-037)"
+                    ),
+                    "switch `ingest.enricher.endpoint` to https://",
+                );
+                return;
+            }
+            if !enricher.allow_cloud_enrichment {
+                push_enricher_fail(
+                    report,
+                    format!(
+                        "cloud enricher endpoint `{endpoint}` blocked while `allow_cloud_enrichment = false` (ING-033)"
+                    ),
+                    "set `ingest.enricher.allow_cloud_enrichment = true` or use a local endpoint",
+                );
+                return;
+            }
+            "cloud"
+        } else {
+            "local"
+        }
+    } else if parsed.normalized_host == "localhost" {
+        "local(localhost)"
+    } else if parsed.blocked_internal_hostname {
+        push_enricher_fail(
+            report,
+            format!(
+                "provider={provider_label} endpoint `{endpoint}` targets blocked internal/metadata hostname (ING-037, SEC-075)"
+            ),
+            "use an explicit IP/hostname covered by `local_cidrs` or a public https:// endpoint",
+        );
+        return;
+    } else if endpoint_is_statically_cloud(endpoint, !local_cidrs.is_empty()) {
+        if parsed.scheme == Scheme::Http {
+            push_enricher_fail(
+                report,
+                format!(
+                    "cloud enricher endpoint `{endpoint}` uses cleartext http://; require https:// (ING-037)"
+                ),
+                "switch `ingest.enricher.endpoint` to https://",
+            );
+            return;
+        }
+        if !enricher.allow_cloud_enrichment {
+            push_enricher_fail(
+                report,
+                format!(
+                    "cloud enricher endpoint `{endpoint}` blocked while `allow_cloud_enrichment = false` (ING-033)"
+                ),
+                "set `ingest.enricher.allow_cloud_enrichment = true` or use a local endpoint",
+            );
+            return;
+        }
+        "cloud"
+    } else {
+        "dns-pinned(local_cidrs)"
+    };
+
+    if parsed.scheme == Scheme::Http && !enricher.allow_insecure_http {
+        push_enricher_fail(
+            report,
+            format!(
+                "cleartext http:// endpoint `{endpoint}` requires `ingest.enricher.allow_insecure_http = true` (ING-037)"
+            ),
+            "use https:// or set `allow_insecure_http = true` for loopback/local_cidrs only",
+        );
+        return;
+    }
+
+    if enricher.provider == EnricherProviderKind::Anthropic
+        && enricher.allow_cloud_enrichment
+        && enricher.api_key_secret.is_none()
+    {
+        push_enricher_fail(
+            report,
+            "provider=anthropic with `allow_cloud_enrichment = true` requires `ingest.enricher.api_key_secret` (ING-036, INV-15)".to_owned(),
+            "set `ingest.enricher.api_key_secret` to an `env://`, `file://`, or `secret://` reference",
+        );
+        return;
+    }
+
+    let secret_status = if let Some(ref sec_ref) = enricher.api_key_secret {
+        if let Err(reason) =
+            resolve_enricher_doctor_secret(config_path, sec_ref, "ingest.enricher.api_key_secret")
+        {
+            push_enricher_fail(
+                report,
+                reason,
+                "configure the referenced environment variable, 0600 secret file, or vault entry",
+            );
+            return;
+        }
+        "configured(verified)"
+    } else {
+        "none"
+    };
+
+    if enricher.tls_client_cert_secret.is_some() != enricher.tls_client_key_secret.is_some() {
+        push_enricher_fail(
+            report,
+            "`ingest.enricher.tls_client_cert_secret` and `tls_client_key_secret` must both be set or both omitted (INV-15)".to_owned(),
+            "provide both mTLS client certificate and private key secret references",
+        );
+        return;
+    }
+
+    let client_cert = match enricher.tls_client_cert_secret.as_ref() {
+        Some(c_ref) => match resolve_enricher_doctor_secret(
+            config_path,
+            c_ref,
+            "ingest.enricher.tls_client_cert_secret",
+        ) {
+            Ok(sec) => Some(sec),
+            Err(reason) => {
+                push_enricher_fail(
+                    report,
+                    reason,
+                    "fix `ingest.enricher.tls_client_cert_secret`",
+                );
+                return;
+            }
+        },
+        None => None,
+    };
+
+    let client_key = match enricher.tls_client_key_secret.as_ref() {
+        Some(k_ref) => match resolve_enricher_doctor_secret(
+            config_path,
+            k_ref,
+            "ingest.enricher.tls_client_key_secret",
+        ) {
+            Ok(sec) => Some(sec),
+            Err(reason) => {
+                push_enricher_fail(
+                    report,
+                    reason,
+                    "fix `ingest.enricher.tls_client_key_secret`",
+                );
+                return;
+            }
+        },
+        None => None,
+    };
+
+    let tls_note = if parsed.scheme == Scheme::Https {
+        let cert_bytes = client_cert.as_ref().map(|s| s.expose_secret().as_bytes());
+        let key_bytes = client_key.as_ref().map(|s| s.expose_secret().as_bytes());
+        if let Some(ref ca_ref) = enricher.tls_ca_secret {
+            let ca_sec = match resolve_enricher_doctor_secret(
+                config_path,
+                ca_ref,
+                "ingest.enricher.tls_ca_secret",
+            ) {
+                Ok(sec) => sec,
+                Err(reason) => {
+                    push_enricher_fail(report, reason, "fix `ingest.enricher.tls_ca_secret`");
+                    return;
+                }
+            };
+            if let Err(err) = validate_enricher_tls_pem_mode(
+                ca_sec.expose_secret().as_bytes(),
+                false,
+                cert_bytes,
+                key_bytes,
+                &enricher.pqc_tls_mode,
+            ) {
+                push_enricher_fail(
+                    report,
+                    format!("invalid `ingest.enricher.tls_ca_secret` PEM: {err}"),
+                    "supply valid PEM-encoded CA certificate(s) and matching mTLS keypair",
+                );
+                return;
+            }
+            "custom(tls_ca_secret)"
+        } else if enricher.use_system_ca_bundle {
+            let Some(bundle) = resolve_system_ca_bundle_pem() else {
+                push_enricher_fail(
+                    report,
+                    "https:// enricher endpoint could not locate a readable system CA bundle and `tls_ca_secret` is unset (ING-037)".to_owned(),
+                    "set `ingest.enricher.tls_ca_secret` or `SSL_CERT_FILE`",
+                );
+                return;
+            };
+            if let Err(err) = validate_enricher_tls_pem_mode(
+                &bundle,
+                true,
+                cert_bytes,
+                key_bytes,
+                &enricher.pqc_tls_mode,
+            ) {
+                push_enricher_fail(
+                    report,
+                    format!("system CA bundle contains no valid WebPKI roots: {err}"),
+                    "set `ingest.enricher.tls_ca_secret` to a valid PEM CA bundle",
+                );
+                return;
+            }
+            "system_ca_bundle"
+        } else {
+            push_enricher_fail(
+                report,
+                "https:// enricher endpoint requires `tls_ca_secret` when `use_system_ca_bundle = false` (ING-037)".to_owned(),
+                "set `ingest.enricher.tls_ca_secret` or enable `use_system_ca_bundle = true`",
+            );
+            return;
+        }
+    } else {
+        "none(cleartext)"
+    };
+
+    let (status, insecure_notice, fix) = if enricher.allow_insecure_http {
+        (
+            DoctorStatus::Warn,
+            "allow_insecure_http=true (notice: cleartext http:// allowed only for Local endpoints)",
+            Some("prefer https:// or keep endpoint strictly on loopback/local_cidrs".to_owned()),
+        )
+    } else {
+        (DoctorStatus::Ok, "allow_insecure_http=false", None)
+    };
+
+    report.push(DoctorCheckEntry {
+        id: "ingest.enricher".to_owned(),
+        status,
+        message: format!(
+            "provider={provider_label} endpoint={endpoint} locality={locality_label} allow_cloud_enrichment={} {insecure_notice} tls={tls_note} pqc_tls_mode={} secret={secret_status}",
+            enricher.allow_cloud_enrichment, enricher.pqc_tls_mode
+        ),
+        fix,
+    });
+}
+
 fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
     let mut refs: Vec<(&str, &SecretRef)> = Vec::new();
     if let Some(ref sec) = cfg.auth.introspection_client_secret {
@@ -452,6 +861,18 @@ fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
     }
     if let Some(ref sec) = cfg.telemetry.otlp_auth_header_secret {
         refs.push(("telemetry.otlp_auth_header_secret", sec));
+    }
+    if let Some(ref sec) = cfg.ingest.enricher.api_key_secret {
+        refs.push(("ingest.enricher.api_key_secret", sec));
+    }
+    if let Some(ref sec) = cfg.ingest.enricher.tls_ca_secret {
+        refs.push(("ingest.enricher.tls_ca_secret", sec));
+    }
+    if let Some(ref sec) = cfg.ingest.enricher.tls_client_cert_secret {
+        refs.push(("ingest.enricher.tls_client_cert_secret", sec));
+    }
+    if let Some(ref sec) = cfg.ingest.enricher.tls_client_key_secret {
+        refs.push(("ingest.enricher.tls_client_key_secret", sec));
     }
     for branch in &cfg.branches {
         if let Some(ref openapi) = branch.openapi
