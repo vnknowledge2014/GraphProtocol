@@ -4,9 +4,15 @@ Normative specification: `OPS-001`, `OPS-005`, `OPS-044`, `CMP-001`, `CMP-009`, 
 
 Run a complete local GAP supergraph combining two downstream branches (`shop` over OpenAPI REST and `notes` over MCP HTTP) behind one GraphQL endpoint (`POST /graphql`), one static 5-tool MCP `2026-07-28` facade (`POST /mcp`), and one AG-UI `v1.0` SSE stream (`POST /ag-ui`).
 
-## 1. Build and Preflight Check
+## 1. Install, Build and Preflight Check
 
-From the repository root:
+Install `gap` directly via Cargo Git (Rust `1.98.1+`, `edition = "2024"`) or build from a cloned repository (for embedding GAP crates into your Rust project or connecting SurrealDB v4 / PQC receipts, see [Installation, Rust SDK Crates & Integration Tutorials](install-and-rust-sdk.md) and [`skills/gap-protocol/SKILL.md`](../../skills/gap-protocol/SKILL.md)):
+
+```bash
+cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+```
+
+Or from the repository root:
 
 ```bash
 cargo build -p gap-cli --offline

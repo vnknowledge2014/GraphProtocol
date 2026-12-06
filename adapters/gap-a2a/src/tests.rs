@@ -684,3 +684,23 @@ fn outbound_connector_exposes_tasks_strips_bearer_echoes_tenant_and_backs_off() 
         metadata: BTreeMap::new(),
     };
 }
+
+// spec: SEC-113
+// ADR-041
+#[test]
+fn a2a_agent_card_mldsa65_jws_roundtrip_and_tamper_reject() {
+    use crate::card::{sign_agent_card_mldsa65, verify_agent_card_mldsa65_signatures};
+    use gap_sec::crypto::MlDsa65SigningKey;
+
+    let snap = build_snapshot(false);
+    let cfg = AgentCardConfig::default();
+    let mut card = build_agent_card(&snap, &cfg, None).expect("agent card");
+    let sk = MlDsa65SigningKey::from_seed(&[0xab_u8; 32]);
+    let vk = sk.verifying_key();
+    let sig = sign_agent_card_mldsa65(&card, "pq-a2a-1", &sk).unwrap();
+    card.signatures.push(sig);
+    assert!(verify_agent_card_mldsa65_signatures(&card, &vk).unwrap());
+
+    card.name = "Tampered Name".to_owned();
+    assert!(verify_agent_card_mldsa65_signatures(&card, &vk).is_err());
+}

@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2a (M9)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Start Here</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Start Here</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -290,7 +290,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
 <tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Remote GAP nodes (<code>NGC-042</code>)</td><td>Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>).</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-ndc</code></strong></th><td>Hasura NDC v0.2 / OpenDD</td><td>1-RT <code>variables[]</code> <code>foreach</code> (<strong>183.0k ops/s</strong>), alias-collision guard, nested/array tenant injection &amp; raw-row <code>verify_rows_tenant</code>.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-olap</code></strong></th><td>ClickHouse HTTP / Analytical SQL</td><td>Defaults strictly to <code>read_only = true</code> + opt-in partition-keyed append-only <code>INSERT</code> (no OLTP mutations/updates/deletes) to protect merge-tree parts.</td></tr>
-<tr><th scope="row"><strong><code>gap-ngc-surreal</code></strong></th><td>SurrealDB 3.x HTTP/REST</td><td>Zero BSL crates; parameterized <code>INSIDE $ids</code> <code>foreach</code> (<strong>161.0k ops/s</strong>), keyed BLAKE3 cursors, Ed25519 approval proof &amp; row tenant verify.</td></tr></tbody>
+<tr><th scope="row"><strong><code>gap-ngc-surreal</code></strong></th><td>SurrealDB 3.x &amp; 4.x HTTP/SQL</td><td>Zero BSL crates; v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness cap <code>&lt;= 60s</code>, <code>INSIDE $ids</code> <code>foreach</code> (<strong>161.0k ops/s</strong>), BLAKE3 cursors &amp; row tenant verify.</td></tr></tbody>
   </table>
 </div><p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>
 </section><section id="propose-not-activate" tabindex="-1" class="doc-section">
@@ -320,7 +320,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..040, and measured M8/M9 benchmarks.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..041, and measured M8/M9/M10 benchmarks &amp; gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>

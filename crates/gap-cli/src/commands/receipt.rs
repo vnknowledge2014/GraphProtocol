@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use gap_core::config::SecretRef;
 use gap_sec::audit::{
-    AuditAnchorV2, ReceiptVerifyErrorKind, ReceiptVerifyOptions, decode_ed25519_pubkey_auto,
-    encode_ed25519_jwk, encode_ed25519_spki_pem, verify_execution_receipt_json,
+    AuditAnchorV2, PqcReceiptVerifyOptions, ReceiptVerifyErrorKind, ReceiptVerifyOptions,
+    decode_ed25519_pubkey_auto, decode_mldsa65_jwk, encode_ed25519_jwk, encode_ed25519_spki_pem,
+    encode_mldsa65_jwk, verify_execution_receipt_pqc_json,
 };
 use gap_sec::crypto::{
-    Ed25519SigningKey, Ed25519VerifyingKey, base64_decode, base64url_decode, hex_decode, hex_encode,
+    Ed25519SigningKey, Ed25519VerifyingKey, MlDsa65SigningKey, MlDsa65VerifyingKey, base64_decode,
+    base64url_decode, hex_decode, hex_encode,
 };
 use gap_sec::vault::{VaultError, read_secret_file_strict};
 use gap_server::ServerFile;
@@ -59,7 +61,13 @@ pub struct ReceiptVerifyCmdArgs {
     pub file: PathBuf,
     /// Path to the gateway's Ed25519 public key file (SPKI PEM or OKP JWK).
     #[arg(long)]
-    pub pubkey: PathBuf,
+    pub pubkey: Option<PathBuf>,
+    /// Path to the gateway's FIPS 204 `ML-DSA-65` public key file (AKP JWK JSON, `REC-011`).
+    #[arg(long)]
+    pub pqc_pubkey: Option<PathBuf>,
+    /// Require a verified FIPS 204 `mldsa65-jcs-2026` post-quantum proof (`REC-011`).
+    #[arg(long)]
+    pub require_pqc: bool,
     /// Optional external trusted `AuditAnchor` v2 checkpoint JSON file.
     #[arg(long)]
     pub anchor: Option<PathBuf>,
@@ -88,7 +96,7 @@ pub struct ReceiptPubkeyCmdArgs {
 /// Subcommands of `gap receipt pubkey`.
 #[derive(Debug, Subcommand)]
 pub enum ReceiptPubkeySubCmd {
-    /// Export the gateway's Ed25519 receipt verification public key (`REC-010`).
+    /// Export the gateway's Ed25519 (or FIPS 204 `ML-DSA-65` with `--pqc`) receipt verification public key (`REC-010`, `REC-011`).
     Export(ReceiptPubkeyExportArgs),
 }
 
@@ -98,10 +106,13 @@ pub struct ReceiptPubkeyExportArgs {
     /// Path to `gap.toml` (defaults to `GAP_CONFIG` env var if set, otherwise `gap.toml`).
     #[arg(long)]
     pub config: Option<PathBuf>,
-    /// Direct path to an Ed25519 public or private key file (PEM, JWK, 64-hex seed, or base64/base64url seed).
+    /// Direct path to an Ed25519 (or `ML-DSA-65` with `--pqc`) public or private key file.
     #[arg(long)]
     pub key: Option<PathBuf>,
-    /// Output key format (`pem` or `jwk`).
+    /// Export the FIPS 204 `ML-DSA-65` post-quantum JWK (`kty: "AKP"`, `alg: "ML-DSA-65"`, `REC-011`).
+    #[arg(long)]
+    pub pqc: bool,
+    /// Output key format (`pem` or `jwk`; PQC keys always emit JWK).
     #[arg(long, default_value = "pem")]
     pub format: PubkeyExportFormat,
     /// Optional key identifier (`kid`) embedded when `--format jwk` is selected.
@@ -171,30 +182,67 @@ fn handle_verify(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> i32 {
+    if args.pubkey.is_none() && args.pqc_pubkey.is_none() {
+        return emit_err(
+            stderr,
+            json_mode,
+            EXIT_CONFIG_ERROR,
+            "at least one of `--pubkey` (Ed25519) or `--pqc-pubkey` (ML-DSA-65) is required",
+        );
+    }
+
     let receipt_raw = match read_text_input(&args.file, "receipt file") {
         Ok(raw) => raw,
         Err((code, msg)) => return emit_err(stderr, json_mode, code, &msg),
     };
 
-    let pub_raw = match read_text_input(&args.pubkey, "public key file") {
-        Ok(raw) => raw,
-        Err((code, msg)) => return emit_err(stderr, json_mode, code, &msg),
+    let verifying_key = match args.pubkey {
+        Some(ref pubkey_path) => {
+            let pub_raw = match read_text_input(pubkey_path, "public key file") {
+                Ok(raw) => raw,
+                Err((code, msg)) => return emit_err(stderr, json_mode, code, &msg),
+            };
+            match decode_ed25519_pubkey_auto(&pub_raw) {
+                Ok(vk) => Some(vk),
+                Err(err) => {
+                    return emit_err(
+                        stderr,
+                        json_mode,
+                        EXIT_CONFIG_ERROR,
+                        &format!(
+                            "invalid Ed25519 public key in `{}`: {}",
+                            pubkey_path.display(),
+                            err.message()
+                        ),
+                    );
+                }
+            }
+        }
+        None => None,
     };
 
-    let verifying_key = match decode_ed25519_pubkey_auto(&pub_raw) {
-        Ok(vk) => vk,
-        Err(err) => {
-            return emit_err(
-                stderr,
-                json_mode,
-                EXIT_CONFIG_ERROR,
-                &format!(
-                    "invalid Ed25519 public key in `{}`: {}",
-                    args.pubkey.display(),
-                    err.message()
-                ),
-            );
+    let pqc_verifying_key = match args.pqc_pubkey {
+        Some(ref pqc_path) => {
+            let pqc_raw = match read_text_input(pqc_path, "PQC public key file") {
+                Ok(raw) => raw,
+                Err((code, msg)) => return emit_err(stderr, json_mode, code, &msg),
+            };
+            match parse_pqc_pubkey_text(&pqc_raw) {
+                Ok(vk) => Some(vk),
+                Err(msg) => {
+                    return emit_err(
+                        stderr,
+                        json_mode,
+                        EXIT_CONFIG_ERROR,
+                        &format!(
+                            "invalid ML-DSA-65 public key in `{}`: {msg}",
+                            pqc_path.display()
+                        ),
+                    );
+                }
+            }
         }
+        None => None,
     };
 
     let anchor = match args.anchor {
@@ -222,17 +270,57 @@ fn handle_verify(
         None => None,
     };
 
-    let opts = ReceiptVerifyOptions {
-        anchor,
-        require_anchor: args.require_anchor,
-        expected_spec_hash: args.expected_spec_hash,
-        expected_policy_version: args.expected_policy_version,
-        allow_base64url_multibase: args.allow_base64url_multibase,
+    let opts = PqcReceiptVerifyOptions {
+        base: ReceiptVerifyOptions {
+            anchor,
+            require_anchor: args.require_anchor,
+            expected_spec_hash: args.expected_spec_hash,
+            expected_policy_version: args.expected_policy_version,
+            allow_base64url_multibase: args.allow_base64url_multibase,
+        },
+        pqc_pubkey: pqc_verifying_key,
+        require_pqc: args.require_pqc,
     };
 
-    match verify_execution_receipt_json(&receipt_raw, &verifying_key, &opts) {
-        Ok(info) => {
-            let cs = &info.receipt.credential_subject;
+    match verify_execution_receipt_pqc_json(&receipt_raw, verifying_key.as_ref(), &opts) {
+        Ok((ed_info, pqc_proof)) => {
+            let pqc_verified = pqc_proof.is_some();
+            let (
+                id,
+                request_id,
+                decision,
+                snapshot_gen,
+                pol_hex,
+                pol_u64,
+                audit_seq,
+                branches_cnt,
+                anchor_verified,
+            ) = if let Some(ref info) = ed_info {
+                let cs = &info.receipt.credential_subject;
+                (
+                    info.receipt.id.as_str(),
+                    cs.request_id.as_str(),
+                    cs.decision.as_str(),
+                    cs.snapshot_generation.to_string(),
+                    cs.policy_version_hex.as_str(),
+                    cs.policy_version_u64.to_string(),
+                    cs.audit_seq.to_string(),
+                    cs.branches.len(),
+                    info.anchor_verified,
+                )
+            } else {
+                (
+                    "pqc-verified",
+                    "pqc-verified",
+                    "ALLOW",
+                    "0".to_owned(),
+                    "",
+                    "0".to_owned(),
+                    "0".to_owned(),
+                    0,
+                    false,
+                )
+            };
             if json_mode {
                 emit_json(
                     stdout,
@@ -240,27 +328,23 @@ fn handle_verify(
                     &json!({
                         "ok": true,
                         "valid": true,
-                        "anchor_verified": info.anchor_verified,
-                        "id": info.receipt.id,
-                        "receipt_id": info.receipt.id,
-                        "request_id": cs.request_id,
-                        "decision": cs.decision.as_str(),
-                        "snapshot_generation": cs.snapshot_generation.to_string(),
-                        "policy_version_hex": cs.policy_version_hex,
-                        "policy_version_u64": cs.policy_version_u64.to_string(),
-                        "audit_seq": cs.audit_seq.to_string(),
-                        "branches_count": cs.branches.len(),
+                        "pqc_verified": pqc_verified,
+                        "anchor_verified": anchor_verified,
+                        "id": id,
+                        "receipt_id": id,
+                        "request_id": request_id,
+                        "decision": decision,
+                        "snapshot_generation": snapshot_gen,
+                        "policy_version_hex": pol_hex,
+                        "policy_version_u64": pol_u64,
+                        "audit_seq": audit_seq,
+                        "branches_count": branches_cnt,
                     }),
                 )
             } else {
                 let _ = writeln!(
                     stdout,
-                    "ok: receipt `{}` valid (decision={}, snapshot_generation={}, audit_seq={}, anchor_verified={})",
-                    info.receipt.id,
-                    cs.decision.as_str(),
-                    cs.snapshot_generation,
-                    cs.audit_seq,
-                    info.anchor_verified
+                    "ok: receipt `{id}` valid (decision={decision}, snapshot_generation={snapshot_gen}, audit_seq={audit_seq}, anchor_verified={anchor_verified}, pqc_verified={pqc_verified})"
                 );
                 EXIT_OK
             }
@@ -290,12 +374,113 @@ fn handle_verify(
     }
 }
 
+fn parse_pqc_pubkey_text(raw: &str) -> Result<MlDsa65VerifyingKey, String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{') {
+        return decode_mldsa65_jwk(trimmed).map_err(|e| e.message().to_owned());
+    }
+    if let Ok(bytes) = base64_decode(trimmed).or_else(|_| base64url_decode(trimmed)) {
+        if let Ok(vk) = MlDsa65VerifyingKey::from_bytes(&bytes) {
+            return Ok(vk);
+        }
+        if let Ok(sk) = MlDsa65SigningKey::from_sk_bytes(&bytes) {
+            return Ok(sk.verifying_key());
+        }
+    }
+    Err("expected AKP ML-DSA-65 JWK or raw ML-DSA-65 public/private key bytes".to_owned())
+}
+
 fn handle_pubkey_export(
     args: ReceiptPubkeyExportArgs,
     json_mode: bool,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> i32 {
+    if args.pqc {
+        let pqc_vk = if let Some(ref key_path) = args.key {
+            let raw = match read_text_input(key_path, "key file") {
+                Ok(text) => text,
+                Err((code, msg)) => return emit_err(stderr, json_mode, code, &msg),
+            };
+            if let Ok(vk) = parse_pqc_pubkey_text(&raw) {
+                vk
+            } else if raw.trim().len() == 64 && raw.trim().bytes().all(|b| b.is_ascii_hexdigit()) {
+                let bytes = match hex_decode(&raw.trim().to_ascii_lowercase()) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, e.message());
+                    }
+                };
+                let seed: [u8; 32] = match bytes.try_into() {
+                    Ok(s) => s,
+                    Err(_) => {
+                        return emit_err(
+                            stderr,
+                            json_mode,
+                            EXIT_CONFIG_ERROR,
+                            "invalid 32-byte seed",
+                        );
+                    }
+                };
+                MlDsa65SigningKey::from_seed(&seed).verifying_key()
+            } else {
+                return emit_err(
+                    stderr,
+                    json_mode,
+                    EXIT_CONFIG_ERROR,
+                    &format!("invalid ML-DSA-65 key material in `{}`", key_path.display()),
+                );
+            }
+        } else {
+            return emit_err(
+                stderr,
+                json_mode,
+                EXIT_CONFIG_ERROR,
+                "`--pqc` requires `--key <mldsa65-key-or-seed>`",
+            );
+        };
+        let formatted = encode_mldsa65_jwk(&pqc_vk, args.kid.as_deref());
+        if let Some(ref out_path) = args.out {
+            if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty())
+                && let Err(err) = fs::create_dir_all(parent)
+            {
+                return emit_err(
+                    stderr,
+                    json_mode,
+                    EXIT_RUNTIME_ERROR,
+                    &format!("failed creating `{}`: {err}", parent.display()),
+                );
+            }
+            let to_write = format!("{formatted}\n");
+            if let Err(err) = fs::write(out_path, to_write.as_bytes()) {
+                return emit_err(
+                    stderr,
+                    json_mode,
+                    EXIT_RUNTIME_ERROR,
+                    &format!("failed writing `{}`: {err}", out_path.display()),
+                );
+            }
+        } else if !json_mode {
+            let _ = writeln!(stdout, "{formatted}");
+            return EXIT_OK;
+        }
+        return if json_mode {
+            emit_json(
+                stdout,
+                stderr,
+                &json!({
+                    "ok": true,
+                    "format": "akp-jwk",
+                    "alg": "ML-DSA-65",
+                    "key_id": args.kid,
+                    "public_key": formatted,
+                }),
+            )
+        } else {
+            EXIT_OK
+        };
+    }
+
     let (verifying_key, resolved_kid) = if let Some(ref key_path) = args.key {
         let raw = match read_text_input(key_path, "key file") {
             Ok(text) => text,

@@ -5,7 +5,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2a) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x, MCP, and A2A—behind one progressive interface."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) behind one progressive interface."
   },
   {
     "title": "Choose Your Learning Track — GAP Documentation Hub",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 🎭 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 🔓 Probabilistic"
   },
   {
-    "title": "What's New in GAP v1.1 (M8) & v1.2a (M9 Capabilities & Hardening) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "Milestones M8 ( ADR-029 .. ADR-032 ), hardening wave ( ADR-033 .. ADR-036 ), and M9 GAP v1.2a ( ADR-037 .. ADR-040 ) expand GAP to 12 unified protocols with zero new third-party crates, veri",
-    "keywords": "What's New in GAP v1.1 (M8) & v1.2a (M9 Capabilities & Hardening) GAP Documentation Hub Milestones M8 ( ADR-029 .. ADR-032 ), hardening wave ( ADR-033 .. ADR-036 ), and M9 GAP v1.2a ( ADR-037 .. ADR-040 ) expand GAP to 12 unified protocols with zero new third-party crates, verified in bench/results/m8/m8_suites.json , bench/results/m9/m9_suites.json , and docs/gates/M9-hardening.md : GAP v1.1 (M8) &amp; v1.2a (M9) Measured Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Specs &amp; ADRs Measured p50 (N=200 unless n"
+    "snippet": "GAP v1.2.1 (Milestone M10, ADR-040 &amp; ADR-041 ) upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 X25519MLKEM768 + FIPS 204 ML-DSA-65/87 , eliminating RSA-",
+    "keywords": "What's New in GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.1 (Milestone M10, ADR-040 &amp; ADR-041 ) upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 X25519MLKEM768 + FIPS 204 ML-DSA-65/87 , eliminating RSA-2048 unconditionally with zero aws-lc-rs ), adds SurrealDB v4.0+ support ( path_scoped_v4 &amp; read-only freshness bounds), ships an agentskills.io skill ( skills/gap-protocol/ ), and expands this hub to 42 bilingual pages with Cargo CLI/SDK install tutorials"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -118,6 +118,41 @@ window.GAP_SEARCH_INDEX = [
     "href": "getting-started/quickstart.html#connect-ai-host",
     "snippet": "Rather than exposing every REST endpoint individually, attach your AI client to GAP's fixed 5-tool MCP 2026-07-28 server over stdio or HTTP, or stream AG-UI v1.0 events over SSE. Read full h",
     "keywords": "Step 5: Connect MCP Hosts or Stream AG-UI Events 10-Minute Quickstart Rather than exposing every REST endpoint individually, attach your AI client to GAP's fixed 5-tool MCP 2026-07-28 server over stdio or HTTP, or stream AG-UI v1.0 events over SSE. Read full host details on MCP, A2A &amp; AG-UI Facades . json mcp_servers.json — Stdio Client Config terminal Terminal — Live AG-UI v1.0 SSE Stream"
+  },
+  {
+    "title": "Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html",
+    "snippet": "Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC & SurrealDB v4 tutorials.",
+    "keywords": "Install, Rust SDK & Tutorials Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC & SurrealDB v4 tutorials. Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), and work through three end-to-end GAP v1.2.1 tutorials (PQC TLS 1.3 + ML-DSA Receipts, Rust SDK PQC client, and BSL-free SurrealDB v4)."
+  },
+  {
+    "title": "1. Installing the gap CLI Binary (Git Distribution) — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#install-cli",
+    "snippet": "GAP targets Rust 1.98.1+ ( edition = \"2024\" ) and distributes directly from the Git repository while crates are pre- crates.io : terminal Terminal — Install Unified gap CLI Or clone and buil",
+    "keywords": "1. Installing the gap CLI Binary (Git Distribution) Install, Rust SDK & Tutorials GAP targets Rust 1.98.1+ ( edition = \"2024\" ) and distributes directly from the Git repository while crates are pre- crates.io : terminal Terminal — Install Unified gap CLI Or clone and build offline using checked-in .local/vendor/ sources: terminal Terminal — Reproducible Offline Build"
+  },
+  {
+    "title": "2. Pulling GAP Crates into Your Rust Cargo.toml — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#cargo-toml-crates",
+    "snippet": "Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock",
+    "keywords": "2. Pulling GAP Crates into Your Rust Cargo.toml Install, Rust SDK & Tutorials Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock : toml Cargo.toml — External Rust Project Dependencies Recommended GAP Workspace Crates for External Consumers Crate Layer Primary Responsibility gap-core L0 ServerConfig , PqcTlsMode , 12-protocol gap.toml AST, TenantScope , persistent AVL OrdMap gap-sec L1 "
+  },
+  {
+    "title": "3. Installing the agentskills.io Agent Skill (skills/gap-protocol/) — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#agent-skill-install",
+    "snippet": "Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from skills/gap-protocol/ following the open agentski",
+    "keywords": "3. Installing the agentskills.io Agent Skill (skills/gap-protocol/) Install, Rust SDK & Tutorials Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from skills/gap-protocol/ following the open agentskills.io specification: terminal Terminal — Install &amp; Validate skills/gap-protocol/"
+  },
+  {
+    "title": "4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4) — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#tutorials-pqc-surreal",
+    "snippet": "1 Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification Scaffold a gateway, enforce pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export a post-quan",
+    "keywords": "4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4) Install, Rust SDK & Tutorials 1 Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification Scaffold a gateway, enforce pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export a post-quantum ML-DSA-65 JWK key, and verify W3C VC v2.0 dual-proof receipts ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) offline: terminal Tutorial 1 — PQC Gateway &amp; Offline Receipt Verification 2 Tutorial 2 — Configure Strict Pure-Rust X25519MLKEM768 in Rust SDK Build a z"
   },
   {
     "title": "GraphQL & GAP Basics",
@@ -474,7 +509,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/routers-and-http3.html",
     "snippet": "Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.",
-    "keywords": "System-1 Routers & HTTP/3 QUIC Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport. GAP decouples optional System-1 neural decision models (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1`) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with `0-RTT` disabled against replay attacks."
+    "keywords": "System-1 Routers & HTTP/3 QUIC Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport. GAP decouples optional System-1 neural decision models (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1` — 0-output-token routing classifiers, NOT generative LLM chat gateways) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with pure-Rust `X25519MLKEM768` post-quantum TLS 1.3 and `0-RTT` disabled."
   },
   {
     "title": "System-1 Decision Routing & Gate G-S1 — System-1 Routers & HTTP/3 QUIC",
@@ -488,7 +523,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/routers-and-http3.html#http3-dual-stack",
     "snippet": "Configured cleanly in gap.toml , gap-transport serves HTTPS/TCP ( HTTP/1.1 + HTTP/2 with Alt-Svc: h3=\":8443\"; ma=86400 ) and UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ) on the same runtime: to",
-    "keywords": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (OPS-005, ADR-026) System-1 Routers & HTTP/3 QUIC Configured cleanly in gap.toml , gap-transport serves HTTPS/TCP ( HTTP/1.1 + HTTP/2 with Alt-Svc: h3=\":8443\"; ma=86400 ) and UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ) on the same runtime: toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 Replay Immunity: max_early_data_size = 0 disables QUIC TLS 1.3 0-RTT early data everywhere so replayed packets can never trigger mutations twice. Fail-Closed prod Guard: Booting with profile = \"prod\" and http3_listen wi"
+    "keywords": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (OPS-005, ADR-026) System-1 Routers & HTTP/3 QUIC Configured cleanly in gap.toml , gap-transport serves HTTPS/TCP ( HTTP/1.1 + HTTP/2 with Alt-Svc: h3=\":8443\"; ma=86400 ) and UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ) on the same runtime: toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768 Replay Immunity: max_early_data_size = 0 disables QUIC TLS 1.3 0-RTT early data everywhere so replayed packets can never trigger mutations twice. Fail-Closed prod Guard: Booting with profile = \"p"
   },
   {
     "title": "Zero-Trust, Receipts & Hardening",
@@ -516,7 +551,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#m8-receipts-hardening",
     "snippet": "Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.03",
-    "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M9 Hardening Gate:"
+    "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M9 Hard"
   },
   {
     "title": "Interactive Lab & Calculator",

@@ -15,6 +15,7 @@ use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use crate::error::GapNetError;
+use crate::pqc::{PqcTlsMode, gap_pqc_crypto_provider};
 use crate::spiffe::SpiffePinningServerVerifier;
 
 /// Default ALPN protocol list negotiated by [`TlsClientConfig::from_pem`] (`h2` preferred, `http/1.1` fallback).
@@ -45,6 +46,7 @@ pub struct TlsClientConfig {
     client_identity: Option<ClientIdentity>,
     alpn_protocols: Vec<Vec<u8>>,
     pinned_spiffe_id: Option<String>,
+    pqc_mode: PqcTlsMode,
     client_config: Arc<rustls::ClientConfig>,
 }
 
@@ -54,6 +56,7 @@ impl fmt::Debug for TlsClientConfig {
             .field("has_client_auth", &self.client_identity.is_some())
             .field("alpn_protocols", &self.alpn_protocols)
             .field("pinned_spiffe_id", &self.pinned_spiffe_id)
+            .field("pqc_mode", &self.pqc_mode)
             .finish()
     }
 }
@@ -125,6 +128,29 @@ impl TlsClientConfig {
         alpn_protocols: Vec<Vec<u8>>,
         pinned_spiffe_id: Option<String>,
     ) -> Result<Self, GapNetError> {
+        Self::from_root_store_with_pqc(
+            roots,
+            client_identity,
+            alpn_protocols,
+            pinned_spiffe_id,
+            PqcTlsMode::HybridPreferred,
+        )
+    }
+
+    /// Builds a [`TlsClientConfig`] from a pre-constructed [`RootCertStore`], optional client
+    /// identity, ALPN list, optional SPIFFE pin, and explicit [`PqcTlsMode`] (`SEC-112`, `ADR-041`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError::InvalidConfig`] if `roots` is empty, `pinned_spiffe_id` is invalid,
+    /// or `rustls::ClientConfig` construction fails.
+    pub fn from_root_store_with_pqc(
+        roots: Arc<RootCertStore>,
+        client_identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
+        alpn_protocols: Vec<Vec<u8>>,
+        pinned_spiffe_id: Option<String>,
+        pqc_mode: PqcTlsMode,
+    ) -> Result<Self, GapNetError> {
         if roots.is_empty() {
             return Err(GapNetError::InvalidConfig(
                 "TLS root certificate store must contain at least one CA certificate".to_owned(),
@@ -136,12 +162,14 @@ impl TlsClientConfig {
             identity.as_ref(),
             &alpn_protocols,
             pinned_spiffe_id.as_deref(),
+            pqc_mode,
         )?;
         Ok(Self {
             roots,
             client_identity: identity,
             alpn_protocols,
             pinned_spiffe_id,
+            pqc_mode,
             client_config,
         })
     }
@@ -156,6 +184,7 @@ impl TlsClientConfig {
             client_identity: self.client_identity.clone(),
             alpn_protocols,
             pinned_spiffe_id: self.pinned_spiffe_id.clone(),
+            pqc_mode: self.pqc_mode,
             client_config: Arc::new(cfg),
         }
     }
@@ -177,14 +206,45 @@ impl TlsClientConfig {
             self.client_identity.as_ref(),
             &self.alpn_protocols,
             pinned_spiffe_id.as_deref(),
+            self.pqc_mode,
         )?;
         Ok(Self {
             roots: Arc::clone(&self.roots),
             client_identity: self.client_identity.clone(),
             alpn_protocols: self.alpn_protocols.clone(),
             pinned_spiffe_id,
+            pqc_mode: self.pqc_mode,
             client_config,
         })
+    }
+
+    /// Returns a cloned [`TlsClientConfig`] applying `pqc_mode` (`SEC-112`, `ADR-041`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError::InvalidConfig`] if `rustls::ClientConfig` construction fails.
+    pub fn with_pqc_mode(&self, pqc_mode: PqcTlsMode) -> Result<Self, GapNetError> {
+        let client_config = build_rustls_client_config(
+            Arc::clone(&self.roots),
+            self.client_identity.as_ref(),
+            &self.alpn_protocols,
+            self.pinned_spiffe_id.as_deref(),
+            pqc_mode,
+        )?;
+        Ok(Self {
+            roots: Arc::clone(&self.roots),
+            client_identity: self.client_identity.clone(),
+            alpn_protocols: self.alpn_protocols.clone(),
+            pinned_spiffe_id: self.pinned_spiffe_id.clone(),
+            pqc_mode,
+            client_config,
+        })
+    }
+
+    /// Returns the configured [`PqcTlsMode`].
+    #[must_use]
+    pub const fn pqc_mode(&self) -> PqcTlsMode {
+        self.pqc_mode
     }
 
     /// Returns the configured in-handshake pinned SPIFFE URI, if any.
@@ -217,13 +277,19 @@ fn build_rustls_client_config(
     client_identity: Option<&ClientIdentity>,
     alpn_protocols: &[Vec<u8>],
     pinned_spiffe_id: Option<&str>,
+    pqc_mode: PqcTlsMode,
 ) -> Result<Arc<rustls::ClientConfig>, GapNetError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let base_builder = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions()
-        .map_err(|err| {
-            GapNetError::InvalidConfig(format!("failed to configure TLS protocol versions: {err}"))
-        })?;
+    let provider = Arc::new(gap_pqc_crypto_provider(pqc_mode));
+    let builder_with_provider = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider));
+    let base_builder = match pqc_mode {
+        PqcTlsMode::StrictPqcOnly => {
+            builder_with_provider.with_protocol_versions(&[&rustls::version::TLS13])
+        }
+        PqcTlsMode::HybridPreferred => builder_with_provider.with_safe_default_protocol_versions(),
+    }
+    .map_err(|err| {
+        GapNetError::InvalidConfig(format!("failed to configure TLS protocol versions: {err}"))
+    })?;
 
     let wants_client_cert = if let Some(spiffe_id) = pinned_spiffe_id {
         let webpki = WebPkiServerVerifier::builder_with_provider(roots, provider)
@@ -263,8 +329,27 @@ pub fn build_client_cert_verifier(
     client_ca_pem: &[u8],
     require_client_cert: bool,
 ) -> Result<Arc<dyn ClientCertVerifier>, GapNetError> {
+    build_client_cert_verifier_with_pqc(
+        client_ca_pem,
+        require_client_cert,
+        PqcTlsMode::HybridPreferred,
+    )
+}
+
+/// Builds a `rustls` [`ClientCertVerifier`] using the pure-Rust PQC crypto provider for `pqc_mode`
+/// (`SEC-112`, `FED-008`, `SEC-001`, `ADR-033`, `ADR-041`).
+///
+/// # Errors
+///
+/// Returns [`GapNetError::InvalidConfig`] if CA PEM decoding fails, no roots exist, or verifier
+/// construction fails.
+pub fn build_client_cert_verifier_with_pqc(
+    client_ca_pem: &[u8],
+    require_client_cert: bool,
+    pqc_mode: PqcTlsMode,
+) -> Result<Arc<dyn ClientCertVerifier>, GapNetError> {
     let roots = parse_root_store_pem(client_ca_pem)?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(gap_pqc_crypto_provider(pqc_mode));
     let builder = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
     let builder = if require_client_cert {
         builder
@@ -318,21 +403,50 @@ impl TlsServerAcceptor {
         require_client_cert: bool,
         alpn_protocols: Vec<Vec<u8>>,
     ) -> Result<Self, GapNetError> {
+        Self::from_pem_with_pqc(
+            cert_pem,
+            key_pem,
+            client_ca_pem,
+            require_client_cert,
+            alpn_protocols,
+            PqcTlsMode::HybridPreferred,
+        )
+    }
+
+    /// Builds a [`TlsServerAcceptor`] honoring `pqc_mode` (`SEC-112`, `FED-008`, `SEC-001`, `ADR-041`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapNetError::InvalidConfig`] if PEM decoding or `rustls::ServerConfig` setup fails.
+    pub fn from_pem_with_pqc(
+        cert_pem: &[u8],
+        key_pem: &[u8],
+        client_ca_pem: Option<&[u8]>,
+        require_client_cert: bool,
+        alpn_protocols: Vec<Vec<u8>>,
+        pqc_mode: PqcTlsMode,
+    ) -> Result<Self, GapNetError> {
         let certs = parse_cert_chain_pem(cert_pem, "TLS server certificate")?;
         let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|err| {
             GapNetError::InvalidConfig(format!("invalid TLS server private key PEM: {err}"))
         })?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let builder = rustls::ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|err| {
-                GapNetError::InvalidConfig(format!(
-                    "failed to configure server TLS versions: {err}"
-                ))
-            })?;
+        let provider = Arc::new(gap_pqc_crypto_provider(pqc_mode));
+        let builder_with_provider = rustls::ServerConfig::builder_with_provider(provider);
+        let builder = match pqc_mode {
+            PqcTlsMode::StrictPqcOnly => {
+                builder_with_provider.with_protocol_versions(&[&rustls::version::TLS13])
+            }
+            PqcTlsMode::HybridPreferred => {
+                builder_with_provider.with_safe_default_protocol_versions()
+            }
+        }
+        .map_err(|err| {
+            GapNetError::InvalidConfig(format!("failed to configure server TLS versions: {err}"))
+        })?;
 
         let mut server_config = if let Some(ca_pem) = client_ca_pem {
-            let verifier = build_client_cert_verifier(ca_pem, require_client_cert)?;
+            let verifier =
+                build_client_cert_verifier_with_pqc(ca_pem, require_client_cert, pqc_mode)?;
             builder
                 .with_client_cert_verifier(verifier)
                 .with_single_cert(certs, key)

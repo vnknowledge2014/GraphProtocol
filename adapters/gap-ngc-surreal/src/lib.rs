@@ -18,9 +18,10 @@ pub mod transport;
 pub use config::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_MAX_DEPTH, DEFAULT_MAX_IN_FLIGHT, DEFAULT_MAX_RESPONSE_BYTES,
     DEFAULT_MAX_ROWS, DEFAULT_MAX_UPSTREAM_BODY_BYTES, DEFAULT_REQUEST_TIMEOUT,
-    DEFAULT_TENANT_FIELD, HARD_MAX_DEPTH, MAX_ROWS_CAP, ResolvedSurrealAuth, SurrealAuthConfig,
-    SurrealConfig, SurrealConfigError, is_valid_surreal_ident, resolve_vault_secret,
-    validate_surreal_ident,
+    DEFAULT_TENANT_FIELD, HARD_MAX_DEPTH, MAX_READ_ONLY_STALENESS_MS, MAX_ROWS_CAP,
+    ResolvedSurrealAuth, SurrealAuthConfig, SurrealConfig, SurrealConfigError,
+    SurrealSqlEndpointMode, is_valid_surreal_ident, resolve_endpoint_sql_url, resolve_vault_secret,
+    validate_surreal_ident, validate_surreal_path_ident,
 };
 pub use connector::SurrealConnector;
 pub use query::{

@@ -10,6 +10,23 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-06
+
+### Added & Changed — GAP `v1.2.1` (`Milestone M10`, `WP-M10-01`..`WP-M10-05`, `ADR-040`, `ADR-041`)
+
+- **Pure-Rust Post-Quantum Cryptography & RSA-2048 Prohibition (`ADR-041`, `SEC-112`, `SEC-113`, `REC-011`):**
+  - Vendored offline pure-Rust FIPS 203 (`fips203 0.5.0`: `ML-KEM-768`/`1024`) and FIPS 204 (`fips204 0.5.0`: `ML-DSA-65`/`87`) with `#![forbid(unsafe_code)]`, zero `aws-lc-rs`, and zero `webpki-roots` in `Cargo.lock`.
+  - Banned RSA `< 4096` bits (`MIN_RSA_MODULUS_BITS = 4096`), marked classical `rsa_rs256_verify` deprecated, and disabled `RS256` JWT validation by default (`JwtValidationConfig::new()` accepts `EdDsa`, `MlDsa65`, `MlDsa87`, and `HybridEd25519MlDsa65`; explicit `with_legacy_rsa4096_rs256` opt-in requires `>= 4096`-bit RSA modulus; `strict_pqc` restricts to PQC/hybrid algorithms only).
+  - Implemented pure-Rust hybrid **`X25519MLKEM768` (`0x11EC`)** + 256-bit AEAD suites (`gap-net::pqc`) removing `TLS13_AES_128_GCM_SHA256`, wired across `gap-net` TLS 1.3 and `gap-transport` HTTP/3 QUIC with `[server] pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`.
+  - Added W3C VC v2.0 `mldsa65-jcs-2026` and hybrid dual-proof (`[eddsa-jcs-2022, mldsa65-jcs-2026]`) execution receipts, `HybridAuditAnchorV2`, `HybridBranchManifest`, offline CLI `gap receipt pubkey export --pqc` / `gap receipt verify --pqc-pubkey --require-pqc`, and `ML-DSA-65` JWS `AgentCard` signing in `gap-a2a`.
+- **SurrealDB v4 (`v4.0+`) BSL-Free Support (`ADR-040`, `DATA-015`):**
+  - Extended `adapters/gap-ngc-surreal`, `SurrealBranchSpec` (`gap-core`), and `gap-server` with `sql_endpoint_mode = "header_scoped" | "path_scoped_v4"` (`/ns/{ns}/db/{db}/sql` with path-safe ASCII identifier validation), `compatibility_version` (`"v2"|"v3"|"v4"`), `read_only_strict`, and bounded `read_only_max_staleness_ms` (`1..=60_000`), while keeping `0` BSL `surrealdb` crates in `Cargo.lock` and upgrading `tests/docker-compose.m9.yaml` to `surrealdb/surrealdb:v4.0`.
+- **Developer Experience, Installation, Agent Skill & Bilingual Docs (`WP-M10-04`, `WP-M10-05`):**
+  - Added [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md) conforming to [`agentskills.io`](https://agentskills.io/specification) with offline validator (`skills/gap-protocol/scripts/validate-gap-skill.py`).
+  - Added [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md), updated `README.md` / `README.vi.md` with CLI (`cargo install --git ...`) and external Rust `Cargo.toml` crate installation + Tutorials 1–3, expanded the bilingual web portal (`web/`, `21 EN + 21 VI = 42` pages), and updated `paper/main.tex` & `docs/gates/M10.md`.
+
+## [1.2a] - 2026-12-04
+
 ### Added — GAP v1.2a (`Milestone M9`, `WP-M9-00`..`WP-M9-12`)
 
 - **GraphQL Ecosystem v2 (`ADR-037`, `spec/14-graphql-ecosystem.md`, `GQL-073`, `GQLX-001`..`GQLX-009`):**

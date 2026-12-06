@@ -924,3 +924,116 @@ model Item {
     let b_val: Value = serde_json::from_str(&b_err).unwrap();
     assert_eq!(b_val["exit_code"], EXIT_CONFIG_ERROR);
 }
+
+// spec: REC-011
+// ADR-041
+#[tokio::test]
+async fn receipt_pqc_pubkey_export_and_verify_hybrid_roundtrip() {
+    use gap_sec::audit::{
+        ActorPrincipalKind, ReceiptBranchBinding, ReceiptCredentialSubject, ReceiptDecision,
+        UnsignedExecutionReceipt, pseudonymize_actor_id, sign_execution_receipt_hybrid,
+    };
+    use gap_sec::crypto::{Ed25519SigningKey, MlDsa65SigningKey, blake3_hash, hex_encode};
+
+    let tmp = TempDir::new().unwrap();
+    let pqc_seed = [0x42_u8; 32];
+    let pqc_seed_path = tmp.path().join("pqc.seed");
+    fs::write(&pqc_seed_path, format!("{}\n", hex_encode(&pqc_seed))).unwrap();
+    let pqc_jwk_path = tmp.path().join("pqc.jwk");
+
+    let (e_code, _e_out, e_err) = run_cmd(&[
+        "receipt",
+        "pubkey",
+        "export",
+        "--pqc",
+        "--key",
+        pqc_seed_path.to_str().unwrap(),
+        "--kid",
+        "gw-pqc-cli",
+        "--out",
+        pqc_jwk_path.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(e_code, EXIT_OK, "stderr={e_err}");
+    let exported_jwk = fs::read_to_string(&pqc_jwk_path).unwrap();
+    assert!(exported_jwk.contains("ML-DSA-65"));
+
+    let ed_sk = Ed25519SigningKey::from_seed([0x24_u8; 32]).unwrap();
+    let ed_vk = ed_sk.verifying_key().unwrap();
+    let ed_pem = gap_sec::audit::encode_ed25519_spki_pem(&ed_vk);
+    let ed_pem_path = tmp.path().join("ed.pem");
+    fs::write(&ed_pem_path, ed_pem).unwrap();
+
+    let pqc_sk = MlDsa65SigningKey::from_seed(&pqc_seed);
+    let ts: Timestamp = "2026-12-06T09:05:00Z".parse().unwrap();
+    let pol_hex = hex_encode(&blake3_hash(b"pol"));
+    let unsigned = UnsignedExecutionReceipt {
+        id: Some("urn:uuid:01934f1a-7c80-7a10-9c22-44118822aaee".to_owned()),
+        issuer: "did:web:gateway.example.com".to_owned(),
+        valid_from: ts,
+        credential_subject: ReceiptCredentialSubject {
+            id: "urn:gap:exec:req-cli-pqc".to_owned(),
+            audit_chain_commitment: hex_encode(&blake3_hash(b"chain")),
+            request_id: "req-cli-pqc".to_owned(),
+            snapshot_generation: 7,
+            branch_set_hash: hex_encode(&blake3_hash(b"bset")),
+            plan_hash: hex_encode(&blake3_hash(b"plan")),
+            policy_version_u64: 7,
+            policy_version_hex: pol_hex,
+            decision: ReceiptDecision::Allow,
+            actor_chain: vec![pseudonymize_actor_id(
+                ActorPrincipalKind::Agent,
+                "agent-1",
+                b"salt",
+            )],
+            approval_proof_ref: None,
+            branches: vec![ReceiptBranchBinding {
+                branch_uid: "01930000-0000-7000-8000-000000000001".to_owned(),
+                branch_id: "kb".to_owned(),
+                trust_tier: "T0".to_owned(),
+                spec_hash: hex_encode(&blake3_hash(b"spec")),
+                pinned_desc_hash: hex_encode(&blake3_hash(b"desc")),
+                operation_id: "kb.search".to_owned(),
+                operation_desc_hash: hex_encode(&blake3_hash(b"op")),
+            }],
+            args_hash: hex_encode(&blake3_hash(b"args")),
+            result_hash: hex_encode(&blake3_hash(b"res")),
+            taint_summary: None,
+            audit_seq: 1,
+            audit_prev_hash: "0".repeat(64),
+            audit_record_hash: hex_encode(&blake3_hash(b"rec")),
+            anchor_proof: None,
+            sub_receipts: None,
+        },
+    };
+    let hybrid = sign_execution_receipt_hybrid(
+        unsigned,
+        &ed_sk,
+        &pqc_sk,
+        "did:web:gateway.example.com#ed",
+        "did:web:gateway.example.com#pq",
+        ts,
+        None,
+    )
+    .unwrap();
+    let rcp_path = tmp.path().join("hybrid_receipt.json");
+    fs::write(&rcp_path, hybrid.to_json_string().unwrap()).unwrap();
+
+    let (v_code, v_out, v_err) = run_cmd(&[
+        "--json",
+        "receipt",
+        "verify",
+        rcp_path.to_str().unwrap(),
+        "--pubkey",
+        ed_pem_path.to_str().unwrap(),
+        "--pqc-pubkey",
+        pqc_jwk_path.to_str().unwrap(),
+        "--require-pqc",
+    ])
+    .await;
+    assert_eq!(v_code, EXIT_OK, "out={v_out}\nerr={v_err}");
+    let v_val: Value = serde_json::from_str(&v_out).unwrap();
+    assert_eq!(v_val["ok"], true);
+    assert_eq!(v_val["valid"], true);
+    assert_eq!(v_val["pqc_verified"], true);
+}

@@ -25,8 +25,8 @@ pub use branches::{
     OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
     OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, SqlBranchSpec,
     SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
-    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, VectorBackendKind,
-    VectorBranchSpec, validate_branches_and_keys,
+    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
+    VectorBackendKind, VectorBranchSpec, validate_branches_and_keys,
 };
 use branches::{has_embedded_userinfo, is_http_url};
 
@@ -267,6 +267,19 @@ pub enum OperationMode {
 }
 
 /// `[server]` listener and graceful-shutdown settings (`OPS-002`, `OPS-005`, `RUN-090`).
+/// Post-quantum TLS 1.3 and HTTP/3 QUIC key-exchange policy (`SEC-112`, `ADR-041`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PqcTlsMode {
+    /// Prefer `X25519MLKEM768` (`0x11EC`) hybrid post-quantum key exchange and 256-bit AEADs
+    /// while permitting `X25519` fallback for classical-only peers.
+    #[default]
+    HybridPreferred,
+    /// Require `X25519MLKEM768` (`0x11EC`) hybrid post-quantum key exchange and TLS 1.3
+    /// 256-bit AEADs only; classical-only peers fail closed.
+    StrictPqcOnly,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfig {
@@ -290,6 +303,9 @@ pub struct ServerConfig {
     /// Permits ephemeral self-signed TLS 1.3 cert generation strictly in `profile = "dev"` (`OPS-005`).
     #[serde(default)]
     pub tls_self_signed_dev: bool,
+    /// Post-quantum hybrid TLS 1.3 / HTTP/3 QUIC key-exchange mode (`SEC-112`, `ADR-041`).
+    #[serde(default)]
+    pub pqc_tls_mode: PqcTlsMode,
 }
 
 impl Default for ServerConfig {
@@ -303,6 +319,7 @@ impl Default for ServerConfig {
             tls_cert_secret: None,
             tls_key_secret: None,
             tls_self_signed_dev: false,
+            pqc_tls_mode: PqcTlsMode::HybridPreferred,
         }
     }
 }

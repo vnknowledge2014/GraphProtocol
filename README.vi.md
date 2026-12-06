@@ -2,9 +2,50 @@
 
 > **Ngôn ngữ:** [English (README.md)](README.md) · **Tiếng Việt**
 
-**Graph Agent Protocol (GAP)** là cổng gateway định kiểu chặt chẽ theo profile GraphQL kèm tầng quản trị an toàn zero-trust (giấy phép Apache-2.0, `Copyright 2026 Nguyễn Duy Đức (Infinite Agent Labs)`), hợp nhất **`12` giao thức đầu cuối trong một cấu hình `gap.toml`** (OpenAPI REST, GraphQL subgraph / Federation v2 / Prisma PSL / Hasura-style, gRPC, SQL, CLI sandbox, đồ thị mã nguồn AST, kho Vector, siêu đồ thị nút GAP liên kết, Hasura NDC v0.2, kho phân tích OLAP, SurrealDB 3.x không nhiễm BSL, MCP server, tác vụ ngang hàng A2A và giao diện AG-UI v1.0) phía sau **khám phá lũy tiến (progressive disclosure)**, **liên kết gom lô (batched federation)**, **static dataflow pipelines**, **biên nhận thực thi di động W3C VC v2.0**, **tầng truyền tải dual-stack HTTP/2 + HTTP/3 (QUIC)**, **mô hình quyết định System-1 đa nhà cung cấp (`Laya`, `Jev`, `gemini-decision-1`)**, **phân quyền tất định Cedar**, và **bản chụp snapshot bất biến không khóa**.
+**Graph Agent Protocol (GAP v1.2.1)** là cổng gateway định kiểu chặt chẽ theo profile GraphQL kèm tầng quản trị an toàn zero-trust viết bằng Rust (giấy phép Apache-2.0, `Copyright 2026 Nguyễn Duy Đức (Infinite Agent Labs)`), hợp nhất **`12` giao thức đầu cuối trong một cấu hình `gap.toml`** (OpenAPI REST, GraphQL subgraph / Federation v2 / Prisma PSL / Hasura-style, gRPC, SQL, CLI sandbox, đồ thị mã nguồn AST, kho Vector, siêu đồ thị nút GAP liên kết, Hasura NDC v0.2, kho phân tích OLAP, SurrealDB 3.x & 4.x sạch BSL, MCP server, tác vụ ngang hàng A2A và giao diện AG-UI v1.0) cùng **mật mã hậu lượng tử thuần Rust (`X25519MLKEM768` + `ML-DSA-65`/`87`, cấm RSA `< 4096`-bit)**, **khám phá lũy tiến (`651` tokens)**, **liên kết gom lô (`INV-18`)**, **static dataflow pipelines**, **biên nhận W3C VC v2.0 lai cổ điển + hậu lượng tử**, **tầng truyền tải HTTP/2 + HTTP/3 QUIC**, **mô hình quyết định System-1 không sinh token (`Laya`, `Jev`, `gemini-decision-1`)**, **phân quyền tất định Cedar**, và **bản chụp snapshot `ArcSwap` không khóa**.
 
-**Trạng thái (`v1.2a` / Cột mốc M9 + Cứng hóa · `2026-12-04`):** **`122 / 122` work packages hoàn tất (`M0`–`M9`, `R1`)**, kiểm chứng đầu-cuối (`441` yêu cầu đặc tả / `148` MUST / `4.805` test markers trên `spec/00`–`spec/16`, `38` crates Rust phân tầng với **`0` third-party crate mới** trong `Cargo.lock`, `11` Native Graph Connectors, `16` lệnh CLI, `20` fuzz targets, `415` tệp Rust sản xuất với `0` vi phạm egress, `0` lỗ hổng `CRITICAL`/`HIGH`/`MEDIUM` còn mở tại [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md), và `0` lỗ hổng `RUSTSEC`). Kho mã nguồn: [`github.com/vnknowledge2014/GraphProtocol`](https://github.com/vnknowledge2014/GraphProtocol) · Tài liệu & Lab (VI / EN), video & bài báo: [Tài liệu Tiếng Việt](https://vnknowledge2014.github.io/GraphProtocol/vi/) ([`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html)) · [English Docs](https://vnknowledge2014.github.io/GraphProtocol/) · [`/llms.txt`](https://vnknowledge2014.github.io/GraphProtocol/llms.txt) · [Bài báo HTML](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.html) · [Video Tiếng Việt](web/media/gap-promo-vi.mp4) · [Video Tiếng Anh](web/media/gap-promo-en.mp4).
+**Trạng thái (`v1.2.1` / Cột mốc M10 · `2026-12-06`):** Hoàn thiện toàn bộ `M0`–`M10` (`WP-M10-01`..`WP-M10-05`), kiểm định bảo mật hậu lượng tử `ADR-041`, hỗ trợ SurrealDB `v4.0` (`ADR-040` / `DATA-015`), skill chuẩn [`agentskills.io`](https://agentskills.io) tại [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md), và hướng dẫn cài đặt CLI / Rust crate / 3 bài hướng dẫn thực hành tại [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md). Kho mã nguồn: [`github.com/vnknowledge2014/GraphProtocol`](https://github.com/vnknowledge2014/GraphProtocol) · Cổng tài liệu & Lab (VI / EN, 42 trang): [Tài liệu Tiếng Việt](https://vnknowledge2014.github.io/GraphProtocol/vi/) ([`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html)) · [English Docs](https://vnknowledge2014.github.io/GraphProtocol/) · [`/llms.txt`](https://vnknowledge2014.github.io/GraphProtocol/llms.txt) · [Bài báo HTML](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.html) · [Video Tiếng Việt](web/media/gap-promo-vi.mp4) · [Video Tiếng Anh](web/media/gap-promo-en.mp4).
+
+---
+
+## Cài đặt Nhanh (CLI, Rust Crate `Cargo.toml` & Agent Skill)
+
+GAP yêu cầu **Rust `1.98.1+`** (`edition = "2024"`). Hiện các crate được kéo trực tiếp từ Git (chưa phát hành lên `crates.io`):
+
+```bash
+# 1. Cài đặt công cụ CLI `gap` trực tiếp từ GitHub
+cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+gap --version
+
+# 2. Hoặc cài đặt Skill cho AI Agent (chuẩn agentskills.io)
+mkdir -p .agent/skills && cp -R skills/gap-protocol .agent/skills/gap-protocol
+python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py
+```
+
+Nhúng trực tiếp vào dự án Rust khác trong `Cargo.toml`:
+
+```toml
+[dependencies]
+gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+```
+
+Xem đầy đủ 3 bài hướng dẫn từng bước (Gateway PQC + Biên nhận VC, nhúng Rust SDK, kết nối SurrealDB v4 không BSL) tại [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md).
+
+---
+
+## Điểm Mới trong GAP `v1.2.1` (`M10`, `ADR-040`, `ADR-041`)
+
+1. **Mật mã Hậu lượng tử Thuần Rust & Cấm RSA-2048 (`SEC-112`, `SEC-113`, `REC-011`, `ADR-041`):**
+   - Bổ sung NIST FIPS 203 (`ML-KEM-768`/`1024`) và FIPS 204 (`ML-DSA-65`/`87`) thuần Rust (`#![forbid(unsafe_code)]`, 0 `aws-lc-rs`, 0 `webpki-roots`), hỗ trợ khóa lai **`Ed25519 + ML-DSA-65`** cho JWT/JWKS (`kty: "AKP"` / `"GAP-HYBRID"`), W3C VC v2.0 execution receipts (`mldsa65-jcs-2026` + `[eddsa-jcs-2022, mldsa65-jcs-2026]`), `HybridAuditAnchorV2`, `HybridBranchManifest`, A2A `AgentCard`, và CLI `gap receipt pubkey export --pqc` / `gap receipt verify --require-pqc`.
+   - Cấm hoàn toàn khóa RSA dưới **`4096` bit** (`MIN_RSA_MODULUS_BITS = 4096`) và **tắt mặc định `RS256`**.
+   - Tích hợp thuần Rust **`X25519MLKEM768` (`0x11EC`)** + mã hóa 256-bit (gỡ `TLS13_AES_128_GCM_SHA256`) cho TLS 1.3 (`gap-net`) và HTTP/3 QUIC (`gap-transport`) qua cấu hình `[server] pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`.
+2. **Hỗ trợ SurrealDB v4 Sạch BSL (`DATA-015`, `ADR-040`):** Hỗ trợ đồng thời SurrealDB 3.x (`/sql`) và SurrealDB 4.x (`path_scoped_v4` `/ns/{ns}/db/{db}/sql` kiểm định an toàn đường dẫn, `compatibility_version`, `read_only_strict`, `read_only_max_staleness_ms <= 60_000`) mà vẫn giữ **`0` crate BSL** trong `Cargo.lock`.
+3. **Agent Skill (`skills/gap-protocol/`), Cổng Hướng dẫn Cài đặt & Rust SDK:** Chuẩn hóa bộ skill [`agentskills.io`](https://agentskills.io) và mở rộng tài liệu/cổng web lên **`42` trang song ngữ** kèm tutorial từng bước.
 
 ---
 
@@ -67,7 +108,8 @@ python3 tools/wp.py validate && python3 tools/check_layers.py && python3 tools/c
 
 | Hạng mục | Đường dẫn |
 |---|---|
-| **Cổng Tài liệu, Kiến thức Nền & Học viện Song ngữ (40 trang VI/EN)** | [`web/README.vi.md`](web/README.vi.md) · [`web/vi/index.html`](web/vi/index.html) (VI) · [`web/vi/learn/graphql-and-gap-basics.html`](web/vi/learn/graphql-and-gap-basics.html) · [`web/vi/academy/index.html`](web/vi/academy/index.html) · [`web/index.html`](web/index.html) (EN) · [`web/llms.txt`](web/llms.txt) · `python3 web/build_site.py` · `python3 web/serve.py --port 8787` |
+| **Cổng Tài liệu, Kiến thức Nền & Học viện Song ngữ (42 trang VI/EN)** | [`web/README.vi.md`](web/README.vi.md) · [`web/vi/index.html`](web/vi/index.html) (VI) · [`web/vi/learn/graphql-and-gap-basics.html`](web/vi/learn/graphql-and-gap-basics.html) · [`web/vi/academy/index.html`](web/vi/academy/index.html) · [`web/index.html`](web/index.html) (EN) · [`web/llms.txt`](web/llms.txt) · `python3 web/build_site.py` · `python3 web/serve.py --port 8787` |
+| **Hướng dẫn Cài đặt CLI, Rust SDK & `agentskills.io` Skill** | [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md) · [`skills/gap-protocol/SKILL.md`](skills/gap-protocol/SKILL.md) · `python3 skills/gap-protocol/scripts/validate-gap-skill.py` |
 | **Bài báo Khoa học (LaTeX / HTML / PDF / Markdown)** | [`paper/main.tex`](paper/main.tex) · [`paper/gap-paper.pdf`](paper/gap-paper.pdf) · [`paper/gap-paper.html`](paper/gap-paper.html) · [`docs/paper/GAP-PAPER.md`](docs/paper/GAP-PAPER.md) |
 | **Sổ tay Kỹ thuật Chuẩn ASD-STE100 (Kèm Linter)** | [`docs/ste100/README.md`](docs/ste100/README.md) · `python3 dist/check-ste100.py` |
 | **Hướng dẫn Nộp arXiv / Zenodo DOI & Chạy GA Linux** | [`docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md`](docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md) · [`dist/set-author.py`](dist/set-author.py) |

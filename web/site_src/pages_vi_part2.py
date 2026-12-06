@@ -49,7 +49,7 @@ def build_vi_part2() -> dict[str, dict]:
                         ["<code>gap_task</code>", "Khởi tạo, theo dõi hoặc hủy tác vụ A2A dài hạn.", "Lưu chuyển trạng thái FSM vào SQLite trước khi phát sự kiện (<code>INV-13</code>)."],
                     ],
                 )
-                + """<p>Cấu hình Claude Desktop, Cursor hoặc Antigravity dùng chế độ stdio (<code>gap serve --stdio</code>) hoặc gọi trực tiếp qua HTTP (<code>POST /mcp</code>):</p>"""
+                + """<p>Cấu hình Claude Desktop, Cursor, Codex hoặc Antigravity dùng chế độ stdio (<code>gap serve --stdio</code>), gọi trực tiếp qua HTTP (<code>POST /mcp</code>), hoặc nạp skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> tại <code>skills/gap-protocol/</code>:</p>"""
                 + code_block(
                     '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/usr/local/bin/gap",\n      "args": ["serve", "--config", "/etc/gap/gap.toml", "--stdio"]\n    }\n  }\n}',
                     "json",
@@ -102,7 +102,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
     u, _ = _ctx("routers-and-http3")
     pages["routers-and-http3"] = {
         "lead": (
-            "GAP tách biệt hoàn toàn các mô hình quyết định System-1 tùy chọn (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1`) khỏi đường thực thi nóng, đồng thời hỗ trợ HTTP/2 + HTTP/3 QUIC tắt `0-RTT`."
+            "GAP tách biệt hoàn toàn các mô hình phân loại quyết định System-1 tùy chọn (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1` — không sinh token, KHÔNG phải LLM chat gateway) khỏi đường thực thi nóng, đồng thời hỗ trợ HTTP/2 + HTTP/3 QUIC dùng trao đổi khóa hậu lượng tử thuần Rust `X25519MLKEM768` và tắt `0-RTT`."
         ),
         "learn_bullets": [
             "Vì sao GAP vận hành mặc định với `BASELINE_FALLBACK` thay vì mô hình neural chưa tinh chỉnh (`G-S1`).",
@@ -125,8 +125,8 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                 )
                 + callout(
                     "important",
-                    "An toàn Dự phòng Mở INV-17",
-                    "<p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) bị tắt, quá hạn hay trả định dạng lỗi, hệ thống tự động rơi về bộ định tuyến nền tất định mà không bao giờ làm sập request hay ảnh hưởng Cedar.</p>",
+                    "An toàn Dự phòng INV-17 & Vì sao gap-s1 Không có Adapter Chat OpenAI/Anthropic/Ollama",
+                    "<p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) bị tắt, quá hạn hay trả định dạng lỗi, hệ thống tự động rơi về bộ định tuyến nền tất định mà không làm sập request hay ảnh hưởng Cedar. Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>) và <code>ADR-028</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/completion/streaming tới OpenAI, Anthropic, Ollama, Bedrock, vLLM hay giữ API key LLM; vòng lặp suy luận agent chạy ở bên ngoài và gọi vào GAP an toàn qua MCP/A2A/GraphQL.</p>",
                 )
                 + code_block(
                     '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
@@ -142,11 +142,11 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                 "subheadings": [],
                 "html": """<p>Khi khai báo trong <code>gap.toml</code>, crate <code>gap-transport</code> mở song song TCP HTTPS (<code>HTTP/1.1</code> + <code>HTTP/2</code> kèm header <code>Alt-Svc: h3=":8443"; ma=86400</code>) và UDP QUIC (<code>quinn</code> + <code>h3</code>, TLS 1.3 ALPN <code>h3</code>):</p>"""
                 + code_block(
-                    'profile = "prod"\n\n[server]\nlisten = "0.0.0.0:8443"\nhttp3_listen = "0.0.0.0:8443"\ntls_cert_secret = "file:///etc/gap/cert.pem"\ntls_key_secret = "file:///etc/gap/key.pem"',
+                    'profile = "prod"\n\n[server]\nlisten = "0.0.0.0:8443"\nhttp3_listen = "0.0.0.0:8443"\npqc_tls_mode = "hybrid_preferred" # hoặc "strict_pqc_only"\ntls_cert_secret = "file:///etc/gap/cert.pem"\ntls_key_secret = "file:///etc/gap/key.pem"',
                     "toml",
                     "rt-h3-toml",
                     "vi",
-                    title="gap.toml — Dual-Stack HTTP/2 + HTTP/3",
+                    title="gap.toml — Dual-Stack HTTP/2 + HTTP/3 Kèm PQC X25519MLKEM768",
                 )
                 + """<ul>
   <li><strong>Chống Replay Attack:</strong> Thiết lập <code>max_early_data_size = 0</code> để tắt hoàn toàn TLS 1.3 <code>0-RTT</code> trên QUIC, ngăn chặn phát lại các thao tác thay đổi dữ liệu.</li>
@@ -239,7 +239,8 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                         ["<strong>Prompt Injection Gián tiếp</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload."],
                         ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI."],
                         ["<strong>Rò rỉ Token / Bí mật</strong>", "Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)", "Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>."],
-                        ["<strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong>", "Chuỗi BLAKE3 + Biên nhận W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>)", "Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify</code>."],
+                        ["<strong>Mối đe dọa Phá mã Lượng tử / Thu gom Trước</strong>", "<code>FIPS 203</code> / <code>204</code> &amp; Cấm RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)", "Thuần Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + AEAD 256-bit cho TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + lai <code>Ed25519+ML-DSA-65</code> cho JWK/biên nhận/anchor, tắt mặc định <code>RS256</code> và ép <code>MIN_RSA_MODULUS_BITS = 4096</code>."],
+                        ["<strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong>", "Chuỗi BLAKE3 + Biên nhận Lai W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)", "Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify --require-pqc</code>."],
                     ],
                 ),
             },
@@ -249,11 +250,11 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                 "subheadings": [],
                 "html": """<p>Bật biên nhận W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) theo từng yêu cầu qua <code>extensions.gap.features: ["executionReceipt"]</code>. Chế độ hàng đợi bất đồng bộ <code>BATCHED_ASYNC</code> đạt <strong>0,035 ms</strong> p50 (<strong>26.674,5 ops/s</strong> ở <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc <code>AuditLog</code>:</p>"""
                 + code_block(
-                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json\npython3 tools/check_egress.py",
+                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json\npython3 tools/check_egress.py",
                     "terminal",
                     "sec-m8-receipt-cli",
                     "vi",
-                    title="Terminal — Kiểm chứng Biên nhận VC v2.0 Offline & Cổng CI Egress",
+                    title="Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử & Cổng CI Egress",
                 )
                 + callout(
                     "important",
@@ -507,7 +508,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2a (Milestone M9 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.1 (Milestone M10: PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -516,7 +517,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
         ],
         "markdown": """# 20 Bất biến, ASD-STE100 & Bài báo Khoa học
 
-- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 441 yêu cầu (148 MUST / 4.805 test markers) bằng `tools/spec_trace.py --strict`, 20 fuzz targets và 0/415 vi phạm egress (`tools/check_egress.py`).
+- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 445 yêu cầu (152 MUST / 4.817 test markers) bằng `tools/spec_trace.py --strict`, 20 fuzz targets và `tools/check_egress.py`.
 - **Từ điển Chuẩn ASD-STE100:** Kiểm tra tự động qua `python3 dist/check-ste100.py`.
 - **Tác giả:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Kho mã nguồn:** `https://github.com/vnknowledge2014/GraphProtocol`

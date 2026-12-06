@@ -1,0 +1,49 @@
+# GAP v1.2.1 Starter Configuration (PQC Hybrid TLS + SurrealDB v4 Ready)
+# Development key example (replace with Vault/env SecretRef before staging/prod).
+profile = "dev"
+
+[server]
+listen = "127.0.0.1:8080"
+admin_listen = "127.0.0.1:9090"
+grpc_listen = "127.0.0.1:8081"
+pqc_tls_mode = "hybrid_preferred"
+shutdown_grace_ms = 5000
+
+[gateway]
+default_tenant = "default"
+facade_spotlight = true
+
+[auth]
+allow_anonymous = false
+
+[telemetry]
+log_level = "info"
+log_json = false
+service_name = "gap-starter"
+
+[[branches]]
+id = "graph"
+protocol = "surreal"
+trust = "T1"
+
+[branches.surreal]
+endpoint = "http://127.0.0.1:8000"
+namespace = "app"
+database = "main"
+sql_endpoint_mode = "path_scoped_v4"
+compatibility_version = "v4"
+tenant_field = "tenant_id"
+read_only = true
+read_only_strict = true
+read_only_max_staleness_ms = 5000
+allow_insecure = true
+egress_allow = ["127.0.0.1/32"]
+max_rows = 100
+max_depth = 6
+
+[[api_keys]]
+id = "dev-agent"
+# blake3("gap_dev_skeleton_key_01")
+key_hash = "8a7d1134387be2f4aeb799122161c9868d94bdbec857230c917947a746ac8ba3"
+tenant = "default"
+scopes = ["read"]

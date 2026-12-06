@@ -7,7 +7,8 @@ use gap_core::error::{ErrorCode, GapError};
 use gap_core::snapshot::TrustTier;
 
 use crate::authn::crypto::{
-    Ed25519SigningKey, Ed25519VerifyingKey, base64_decode, base64_encode, ct_eq,
+    Ed25519SigningKey, Ed25519VerifyingKey, MlDsa65SigningKey, MlDsa65VerifyingKey, base64_decode,
+    base64_encode, ct_eq,
 };
 use crate::authn::json::JsonValue;
 
@@ -357,6 +358,132 @@ fn verify_ed25519_sig(
     let msg = manifest.canonical_signing_bytes();
     key.verify(&msg, &sig_bytes)
         .map_err(|err| ManifestError::InvalidSignature(err.to_string()))
+}
+
+/// Hybrid classical + Post-Quantum (`Ed25519 + ML-DSA-65`) envelope wrapping a [`BranchManifest`]
+/// (`SEC-060`, `SEC-113`, `ADR-041`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HybridBranchManifest {
+    /// Underlying branch manifest (carries classical Ed25519 signature when hybrid-signed).
+    pub manifest: BranchManifest,
+    /// Optional standard base64-encoded FIPS 204 `ML-DSA-65` signature over [`BranchManifest::canonical_signing_bytes`].
+    pub pqc_signature_b64: Option<String>,
+}
+
+impl HybridBranchManifest {
+    /// Signs `manifest` with BOTH `Ed25519` and FIPS 204 `ML-DSA-65` (`SEC-060`, `SEC-113`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ManifestError::Crypto`] if signing fails.
+    pub fn sign_hybrid(
+        manifest: BranchManifest,
+        key_id: impl Into<String>,
+        ed_key: &Ed25519SigningKey,
+        pqc_key: &MlDsa65SigningKey,
+    ) -> Result<Self, ManifestError> {
+        let signed = manifest.sign_with(key_id, ed_key)?;
+        let msg = signed.canonical_signing_bytes();
+        let pq_sig = pqc_key
+            .sign(&msg)
+            .map_err(|err| ManifestError::Crypto(err.to_string()))?;
+        Ok(Self {
+            manifest: signed,
+            pqc_signature_b64: Some(base64_encode(&pq_sig)),
+        })
+    }
+
+    /// Signs `manifest` purely with FIPS 204 `ML-DSA-65` (`SEC-113`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ManifestError::Crypto`] if `ML-DSA-65` signing fails.
+    pub fn sign_mldsa65(
+        mut manifest: BranchManifest,
+        key_id: impl Into<String>,
+        pqc_key: &MlDsa65SigningKey,
+    ) -> Result<Self, ManifestError> {
+        manifest.key_id = key_id.into();
+        let msg = manifest.canonical_signing_bytes();
+        let pq_sig = pqc_key
+            .sign(&msg)
+            .map_err(|err| ManifestError::Crypto(err.to_string()))?;
+        Ok(Self {
+            manifest,
+            pqc_signature_b64: Some(base64_encode(&pq_sig)),
+        })
+    }
+}
+
+/// Verifies a [`HybridBranchManifest`] requiring BOTH classical [`TrustedKeyRing`] checks and a valid
+/// FIPS 204 `ML-DSA-65` signature (`SEC-060`, `SEC-113`, `ADR-041`).
+///
+/// # Errors
+///
+/// Returns [`ManifestError`] when revocation, digest, Ed25519, or `ML-DSA-65` checks fail.
+pub fn verify_hybrid_branch_manifest(
+    envelope: &HybridBranchManifest,
+    keyring: &TrustedKeyRing,
+    pqc_keys: &BTreeMap<String, MlDsa65VerifyingKey>,
+    policy: &ManifestVerificationPolicy,
+) -> Result<VerifiedManifestOutcome, ManifestError> {
+    if keyring.is_key_revoked(&envelope.manifest.key_id) {
+        return Err(ManifestError::KeyRevoked(envelope.manifest.key_id.clone()));
+    }
+    let Some(ref pqc_b64) = envelope.pqc_signature_b64 else {
+        return Err(ManifestError::InvalidSignature(
+            "missing required FIPS 204 ML-DSA-65 manifest signature".to_owned(),
+        ));
+    };
+    let pq_vk = pqc_keys.get(&envelope.manifest.key_id).ok_or_else(|| {
+        ManifestError::InvalidSignature(format!(
+            "unknown PQC manifest key_id `{}`",
+            envelope.manifest.key_id
+        ))
+    })?;
+    let pq_sig = base64_decode(pqc_b64.trim()).map_err(|err| {
+        ManifestError::InvalidSignature(format!("invalid base64 ML-DSA-65 signature: {err}"))
+    })?;
+    let msg = envelope.manifest.canonical_signing_bytes();
+    pq_vk
+        .verify(&msg, &pq_sig)
+        .map_err(|err| ManifestError::InvalidSignature(err.to_string()))?;
+
+    if !envelope.manifest.signature_b64.trim().is_empty() {
+        return verify_branch_manifest(&envelope.manifest, keyring, policy);
+    }
+
+    // Pure ML-DSA-65 signed manifest: validate digest/revocation rules cleanly without requiring Ed25519.
+    let manifest_digest = envelope
+        .manifest
+        .artifact_sha256
+        .trim()
+        .to_ascii_lowercase();
+    let actual_digest = policy.actual_artifact_sha256.trim().to_ascii_lowercase();
+    if keyring.is_digest_revoked(&manifest_digest) {
+        return Err(ManifestError::DigestRevoked(manifest_digest));
+    }
+    if keyring.is_digest_revoked(&actual_digest) {
+        return Err(ManifestError::DigestRevoked(actual_digest));
+    }
+    if !is_valid_sha256_hex(&manifest_digest)
+        || !is_valid_sha256_hex(&actual_digest)
+        || !ct_eq(manifest_digest.as_bytes(), actual_digest.as_bytes())
+    {
+        return Err(ManifestError::DigestMismatch {
+            expected: manifest_digest,
+            actual: actual_digest,
+        });
+    }
+    Ok(VerifiedManifestOutcome {
+        trust_tier: envelope.manifest.trust_tier,
+        signature_verified: true,
+        requires_sandbox: !matches!(envelope.manifest.trust_tier, TrustTier::T0),
+        auto_activate_allowed: matches!(
+            envelope.manifest.trust_tier,
+            TrustTier::T0 | TrustTier::T1
+        ),
+    })
 }
 
 fn is_valid_sha256_hex(s: &str) -> bool {

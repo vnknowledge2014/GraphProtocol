@@ -122,3 +122,11 @@ Verified offline against the 218 vendored upstream files in `third_party/specs/`
   - `tokio-rustls 0.26.6` (`MIT OR Apache-2.0`, `default-features = false`, `features = ["ring", "tls12"]`) — async `rustls` TLS client/server streams over `ring` (human-approved licence gate per `ADR-033`; zero `aws-lc-rs`/`webpki-roots`).
   - `x509-parser 0.18.1` (`MIT OR Apache-2.0`) — RFC 5280 X.509 DER/SAN/Subject parser for in-handshake SPIFFE ID pinning and `PeerTlsEvidence` extraction (human-approved licence gate per `ADR-033`; replaces hand-written ASN.1/DER TLV parser).
 - **Supply-chain bans (`deny.toml`, `ADR-033 §4`):** Explicitly banned `aws-lc-rs`, `aws-lc-sys`, and `webpki-roots` under `[bans] deny` so no dependency can re-enable non-`ring` TLS providers or ambient root stores.
+
+
+## ADR-041 / WP-M10-01 Addendum: Pure-Rust Post-Quantum Cryptography (`fips203` & `fips204`) (2026-12-06)
+
+- **Added & verified pure-Rust PQC pins (`ADR-041`, `SEC-112`, `SEC-113`, `REC-011`):**
+  - `fips203 0.5.0` (`MIT OR Apache-2.0`, `#![deny(..., unsafe_code)]`, features `["default-rng", "ml-kem-768", "ml-kem-1024"]`) — NIST FIPS 203 ML-KEM-768 / ML-KEM-1024 key encapsulation mechanism used in pure-Rust `X25519MLKEM768` (`0x11EC`) TLS 1.3 and HTTP/3 QUIC key exchange alongside `ring::kx_group::X25519`.
+  - `fips204 0.5.0` (`MIT OR Apache-2.0`, `#![deny(..., unsafe_code)]`, features `["default-rng", "ml-dsa-65", "ml-dsa-87"]`) — NIST FIPS 204 ML-DSA-65 / ML-DSA-87 digital signature standard used across JWT/JWKS (`kty: "AKP"`), W3C VC v2.0 Execution Receipts (`mldsa65-jcs-2026` and multi-proof `[eddsa-jcs-2022, mldsa65-jcs-2026]`), `AuditAnchor`/`AuditAnchorV2`, `T0` `BranchManifest`, and A2A `AgentCard`.
+  - Transitive pure-Rust crates locked & vendored: `sha3 0.10.9`, `keccak 0.1.6`, `digest 0.10.7`, `crypto-common 0.1.7`, `block-buffer 0.10.4`, `generic-array 0.14.7`, `cpufeatures 0.2.17` (all `MIT OR Apache-2.0`). Zero `aws-lc-rs`, `aws-lc-sys`, or `BSL` crates added; `cargo deny --offline check advisories bans licenses sources` passes cleanly.

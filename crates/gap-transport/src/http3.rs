@@ -70,6 +70,29 @@ impl Http3TlsConfig {
         client_ca_pem: Option<&[u8]>,
         require_client_cert: bool,
     ) -> io::Result<Self> {
+        Self::from_pem_with_options(
+            cert_pem,
+            key_pem,
+            client_ca_pem,
+            require_client_cert,
+            gap_net::PqcTlsMode::HybridPreferred,
+        )
+    }
+
+    /// Parses PEM-encoded certificate chain, private key, optional client-CA PEM, and explicit
+    /// post-quantum TLS key-exchange policy [`gap_net::PqcTlsMode`] (`SEC-112`, `OPS-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] if PEM decoding fails, no certificates are present,
+    /// or the CA / keypair cannot configure TLS 1.3.
+    pub fn from_pem_with_options(
+        cert_pem: &[u8],
+        key_pem: &[u8],
+        client_ca_pem: Option<&[u8]>,
+        require_client_cert: bool,
+        pqc_mode: gap_net::PqcTlsMode,
+    ) -> io::Result<Self> {
         let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|err| invalid(&format!("invalid HTTP/3 TLS certificate PEM: {err}")))?;
@@ -82,14 +105,17 @@ impl Http3TlsConfig {
         let key = PrivateKeyDer::from_pem_slice(key_pem)
             .map_err(|err| invalid(&format!("invalid HTTP/3 TLS private key PEM: {err}")))?;
 
-        let provider = Arc::new(quinn::rustls::crypto::ring::default_provider());
+        let provider = Arc::new(gap_net::gap_pqc_crypto_provider(pqc_mode));
         let builder = quinn::rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&quinn::rustls::version::TLS13])
             .map_err(|err| invalid(&format!("failed to configure TLS 1.3 for HTTP/3: {err}")))?;
 
         let mut tls_config = if let Some(ca_pem) = client_ca_pem {
-            let verifier =
-                crate::tls_evidence::build_client_cert_verifier(ca_pem, require_client_cert)?;
+            let verifier = crate::tls_evidence::build_client_cert_verifier_with_pqc(
+                ca_pem,
+                require_client_cert,
+                pqc_mode,
+            )?;
             builder
                 .with_client_cert_verifier(verifier)
                 .with_single_cert(certs, key)
@@ -105,11 +131,20 @@ impl Http3TlsConfig {
         tls_config.max_early_data_size = 0;
         tls_config.alpn_protocols = vec![b"h3".to_vec()];
 
-        let quic = QuicServerConfig::try_from(tls_config).map_err(|err| {
-            invalid(&format!(
-                "failed to construct QUIC server TLS config: {err}"
-            ))
-        })?;
+        let initial_suite = quinn::rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256
+            .tls13()
+            .and_then(|suite| suite.quic_suite())
+            .ok_or_else(|| {
+                invalid("missing RFC 9001 QUIC initial cipher suite TLS13_AES_128_GCM_SHA256")
+            })?;
+        // RFC 9001 mandates `TLS_AES_128_GCM_SHA256` strictly for Initial packet protection while
+        // `gap_pqc_crypto_provider` keeps handshake/1-RTT traffic restricted to 256-bit AEADs (`SEC-112`).
+        let quic =
+            QuicServerConfig::with_initial(Arc::new(tls_config), initial_suite).map_err(|err| {
+                invalid(&format!(
+                    "failed to construct QUIC server TLS config: {err}"
+                ))
+            })?;
         Ok(Self {
             quic: Arc::new(quic),
         })
@@ -184,6 +219,26 @@ impl Http3TlsConfig {
         client_ca_pem: Option<&[u8]>,
         require_client_cert: bool,
     ) -> io::Result<(Self, Vec<u8>)> {
+        Self::self_signed_for_dev_with_options(
+            alt_names,
+            client_ca_pem,
+            require_client_cert,
+            gap_net::PqcTlsMode::HybridPreferred,
+        )
+    }
+
+    /// Generates an ephemeral self-signed dev certificate with optional mTLS client-CA verification
+    /// and explicit [`gap_net::PqcTlsMode`] (`SEC-112`, `OPS-005`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] if `alt_names` is empty or certificate generation fails.
+    pub fn self_signed_for_dev_with_options(
+        alt_names: &[String],
+        client_ca_pem: Option<&[u8]>,
+        require_client_cert: bool,
+        pqc_mode: gap_net::PqcTlsMode,
+    ) -> io::Result<(Self, Vec<u8>)> {
         if alt_names.is_empty() {
             return Err(invalid(
                 "self_signed_for_dev requires at least one SAN entry",
@@ -194,11 +249,12 @@ impl Http3TlsConfig {
         let cert_der = certified.cert.der().as_ref().to_vec();
         let cert_pem = certified.cert.pem();
         let key_pem = certified.signing_key.serialize_pem();
-        let tls = Self::from_pem_with_client_ca(
+        let tls = Self::from_pem_with_options(
             cert_pem.as_bytes(),
             key_pem.as_bytes(),
             client_ca_pem,
             require_client_cert,
+            pqc_mode,
         )?;
         Ok((tls, cert_der))
     }

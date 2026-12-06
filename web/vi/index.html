@@ -34,7 +34,7 @@
         <a class="brand-link" href="index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2a (M9)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link is-active" href="index.html" aria-current="page">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link is-active" href="index.html" aria-current="page">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link is-active" href="index.html" aria-current="page">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link is-active" href="index.html" aria-current="page">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -210,7 +210,7 @@
 
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Trang chủ Tài liệu GAP
 
-Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, 16 lệnh CLI, 441 yêu cầu spec / 148 MUST / 4.805 markers, 20 fuzz targets, 0 vi phạm egress trên 415 tệp, 0 third-party crate mới, Apache-2.0).
+Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `&lt; 4096`-bit, SurrealDB 3.x &amp; 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, 16 lệnh CLI, 445 yêu cầu spec / 152 MUST / 4.817 markers).
 
 ## Số liệu Thực nghiệm (ADR-021, M8 &amp; M9 Release)
 - Chi phí schema MCP tĩnh: cố định **651 tokens** cho N=10..1.000 tools (Direct-MCP: 203.421 tokens)
@@ -219,16 +219,21 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
 - GAP v1.1 (M8, N=200 release): Static Pipelines **73.745 ops/s** (2,54 ms p50), Biên nhận `BATCHED_ASYNC` **26.675 ops/s** (0,035 ms p50), Liên kết Peer **19.575 ops/s**, Vector tiền lọc Cedar **11.044 ops/s** (200 -&gt; 8 calls, 1 RT)
 - GAP v1.2a (M9 release): `@format(as: COLUMNAR)` tiết kiệm **51,5%–52,2%** JSON (**417,2k–450,0k ops/s**); Live SSE subscriptions **72.374 ops/s** (N=200); Hasura `_in` **261.194 ops/s**, NDC `variables[]` **183.033 ops/s**, OLAP `IN` **2.133 ops/s**, Surreal `INSIDE $ids` **161.033 ops/s** (`1`–`4` vs `200` calls)
 - HTTP/3 QUIC (RFC 9114, tắt 0-RTT): **5.013 req/s** (2,36 ms p95) kèm **1.064 req/s** TCP HTTP/2
-- Cứng hóa &amp; phục hồi: **0 lỗi CRITICAL/HIGH/MEDIUM** (`docs/gates/M9-hardening.md`), **28,86 ms** sau SIGKILL, **9,32 MiB** idle RSS, **0** lỗ hổng RUSTSEC</textarea>
+- Cứng hóa &amp; phục hồi: **0 lỗi CRITICAL/HIGH/MEDIUM** (`docs/gates/M9-hardening.md`), **28,86 ms** sau SIGKILL, **9,32 MiB** idle RSS, **0** lỗ hổng RUSTSEC
+
+## Bắt đầu tại đây
+- [Cài đặt CLI, Rust SDK &amp;amp; Hướng dẫn](getting-started/install-and-rust-sdk.html)
+- [GAP là gì?](getting-started/what-is-gap.html)
+- [Khởi chạy Nhanh (10 phút)](getting-started/quickstart.html)</textarea>
 
         <h1 id="article-title" tabindex="-1">Trang chủ Tài liệu GAP</h1>
-        <p class="article-lead">Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x sạch BSL, MCP và A2A — sau một giao diện lũy tiến thống nhất.</p>
+        <p class="article-lead">Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x &amp; 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA &lt; 4096-bit) sau một giao diện lũy tiến thống nhất.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).</li><li>Dập tắt lỗi vòng lặp N+1 qua gom lô DataLoader (INV-18), static pipeline (<code>ADR-031</code>), gom lô 1-RT Hasura/NDC/OLAP/Surreal và snapshot bất biến ArcSwap.</li><li>Cưỡng chế bảo mật mặc định từ chối Cedar, biên nhận W3C VC v2.0 (<code>ADR-029</code>), tầng mạng <code>gap-net</code> SPIFFE/SSRF (<code>ADR-033</code>) và <code>Arc&lt;Redactor&gt;</code> / <code>RedactingVault</code> dùng chung xuyên 12 giao thức (<code>ADR-034</code>, <code>KI-M8-08</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#get-started-paths">Chọn Lộ trình Học của Bạn</a><a class="toc-inline-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-inline-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-inline-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-inline-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-inline-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.1 (M8) &amp; v1.2a (M9 &amp; Cứng hóa Kiến trúc)</a><a class="toc-inline-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-inline-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#get-started-paths">Chọn Lộ trình Học của Bạn</a><a class="toc-inline-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-inline-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-inline-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-inline-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-inline-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.2.1 (M10 PQC &amp; SurrealDB v4), v1.2a (M9) &amp; v1.1 (M8)</a><a class="toc-inline-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-inline-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a></nav></details>
 
         <section id="get-started-paths" tabindex="-1" class="doc-section">
   <h2>Chọn Lộ trình Học của Bạn</h2>
@@ -538,15 +543,15 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
   </a>
   <a class="pillar-card" href="connectors/overview.html">
     <h3>11 Native Graph Connectors (12 Giao thức)</h3>
-    <p>OpenAPI, SQL, GraphQL (Relay/Fed v2/Prisma/Hasura), gRPC, CLI sandbox, Code AST, Vector, Peer, <strong>NDC v0.2</strong>, <strong>OLAP</strong> (chủ yếu chỉ đọc) và <strong>SurrealDB 3.x</strong> qua <code>gap-net</code>.</p>
+    <p>OpenAPI, SQL, GraphQL (Relay/Fed v2/Prisma/Hasura), gRPC, CLI sandbox, Code AST, Vector, Peer, <strong>NDC v0.2</strong>, <strong>OLAP</strong> (chủ yếu chỉ đọc) và <strong>SurrealDB 3.x &amp; 4.x</strong> qua <code>gap-net</code>.</p>
   </a>
   <a class="pillar-card" href="agents/facades-and-hosts.html">
-    <h3>Facade MCP, A2A &amp; AG-UI</h3>
-    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>), live SSE subscription và luồng duyệt AG-UI <code>v1.0</code>.</p>
+    <h3>Facade MCP, A2A, AG-UI &amp; Agent Skill</h3>
+    <p>Phục vụ đồng thời MCP <code>2026-07-28</code>, tác vụ A2A <code>v1.0</code>, static pipeline (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code> cùng <a href="getting-started/install-and-rust-sdk.html">Skill <code>agentskills.io</code> &amp; Rust SDK</a>.</p>
   </a>
   <a class="pillar-card" href="security/zero-trust.html">
-    <h3>Zero-Trust, Biên nhận &amp; Cứng hóa M8/M9</h3>
-    <p>Luật Cedar, biên nhận W3C VC v2.0 <code>eddsa-jcs-2022</code>, tầng mạng <code>gap-net</code> SPIFFE/SSRF (<code>0/415</code>), <code>Arc&lt;Redactor&gt;</code> dùng chung và <code>0</code> lỗi CRITICAL/HIGH.</p>
+    <h3>Zero-Trust, Hậu lượng tử PQC &amp; Cứng hóa</h3>
+    <p><code>X25519MLKEM768</code> TLS/QUIC + chữ ký lai <code>ML-DSA-65/87</code> thuần Rust, cấm RSA-2048, luật Cedar, tầng mạng <code>gap-net</code> SPIFFE/SSRF và <code>Arc&lt;Redactor&gt;</code>.</p>
   </a>
   <a class="pillar-card" href="agents/routers-and-http3.html">
     <h3>HTTP/3 QUIC &amp; Định tuyến System-1</h3>
@@ -554,8 +559,8 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
   </a>
 </div>
 </section><section id="gap-v11-m8" tabindex="-1" class="doc-section">
-  <h2>Điểm Mới ở GAP v1.1 (M8) &amp; v1.2a (M9 &amp; Cứng hóa Kiến trúc)</h2>
-  <p>Cột mốc M8 (<code>ADR-029</code>..<code>ADR-032</code>), làn cứng hóa (<code>ADR-033</code>..<code>ADR-036</code>) và M9 <code>GAP v1.2a</code> (<code>ADR-037</code>..<code>ADR-040</code>) mở rộng lên 12 giao thức thống nhất mà không thêm bất kỳ third-party crate mới nào, kiểm chứng trong <code>bench/results/m8/m8_suites.json</code>, <code>bench/results/m9/m9_suites.json</code> và <code>docs/gates/M9-hardening.md</code>:</p><div tabindex="0" role="region" aria-labelledby="cap-e7d91c09" class="table-wrapper">
+  <h2>Điểm Mới ở GAP v1.2.1 (M10 PQC &amp; SurrealDB v4), v1.2a (M9) &amp; v1.1 (M8)</h2>
+  <p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p><div tabindex="0" role="region" aria-labelledby="cap-e7d91c09" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Đặc tả &amp; ADR&quot;; --col-3: &quot;Độ trễ p50 (N=200 trừ khi ghi rõ)&quot;; --col-4: &quot;Thông lượng&quot;; --col-5: &quot;Gom lô / Cổng&quot;;">
     <caption id="cap-e7d91c09">Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/)</caption>
     <thead><tr><th scope="col">Bộ Năng lực</th><th scope="col">Đặc tả &amp; ADR</th><th scope="col">Độ trễ p50 (N=200 trừ khi ghi rõ)</th><th scope="col">Thông lượng</th><th scope="col">Gom lô / Cổng</th></tr></thead>
@@ -599,10 +604,11 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">122 / 122 WP</div><div class="lbl">441 đặc tả (148 MUST · 4.805 markers) · 38 crates · 20 fuzz targets · 0/415 egress · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">127 / 127 WP</div><div class="lbl">445 đặc tả (152 MUST · 4.817 markers) · 38 crates · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
-  <a class="btn btn-primary" href="getting-started/quickstart.html">Bắt đầu Khởi chạy Nhanh (10 phút)</a>
+  <a class="btn btn-primary" href="getting-started/install-and-rust-sdk.html">Cài đặt CLI, Rust SDK &amp; Thực hành</a>
+  <a class="btn" href="getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a>
   <a class="btn" href="../paper/gap-paper.html" target="_blank" rel="noopener">Đọc Bài báo Khoa học (HTML)</a>
   <a class="btn" href="../paper/gap-paper.pdf" target="_blank" rel="noopener">Tải Bài báo PDF</a>
   <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener">Kho mã nguồn GitHub</a>
@@ -647,7 +653,7 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..040 và số liệu đo thật M8/M9.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -661,7 +667,7 @@ Graph Agent Protocol (GAP v1.2a) là cổng gateway GraphQL định kiểu chặ
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#get-started-paths">Chọn Lộ trình Học của Bạn</a><a class="toc-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.1 (M8) &amp; v1.2a (M9 &amp; Cứng hóa Kiến trúc)</a><a class="toc-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a>
+          <a class="toc-link" href="#get-started-paths">Chọn Lộ trình Học của Bạn</a><a class="toc-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.2.1 (M10 PQC &amp; SurrealDB v4), v1.2a (M9) &amp; v1.1 (M8)</a><a class="toc-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a>
         </nav>
       </div>
     </aside>

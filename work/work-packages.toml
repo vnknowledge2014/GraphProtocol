@@ -2273,3 +2273,131 @@ owns = [
 spec_refs = ["ARC-004", "ADR-037", "ADR-038", "ADR-039", "ADR-040", "GQL-073", "GQLX-001", "NDC-001", "DATA-001", "DATA-012"]
 deliverables = ["updated docs, book, web EN/VI, paper HTML/PDF, traceability.md, CHANGELOG.md", "docs/gates/M9.md", "full just verify suite + web/book/paper checks green"]
 acceptance = ["python3 tools/spec_trace.py --strict", "python3 tools/check_refs.py", "python3 tools/check_layers.py", "python3 tools/check_egress.py"]
+
+
+[[wp]]
+id = "WP-M10-01"
+title = "Vendor pure-Rust fips203/fips204, add PQC primitives in gap-sec, eliminate RSA-2048, upgrade JWT/Receipts/Anchors/Manifests/A2A"
+milestone = "M10"
+role = "coder"
+size = "L"
+depends_on = ["WP-M9-12"]
+owns = [
+  "Cargo.toml",
+  "Cargo.lock",
+  ".local/vendor/**",
+  "crates/gap-sec/**",
+  "crates/gap-cli/src/cli.rs",
+  "crates/gap-cli/src/commands/receipt.rs",
+  "adapters/gap-a2a/src/card.rs",
+  "docs/evidence/crate-versions.md",
+  "NOTICE",
+]
+spec_refs = ["ADR-041", "SEC-113", "REC-011", "SEC-001", "SEC-060", "SEC-091"]
+deliverables = [
+  "Pure-Rust fips203 (ML-KEM-768/1024) + fips204 (ML-DSA-65/87) vendored offline with zero aws-lc-rs and cargo deny green",
+  "crates/gap-sec/src/authn/crypto/pqc.rs + RSA-2048 removal (MIN_RSA_MODULUS_BITS = 4096, Rs256 disabled by default)",
+  "PQ/Hybrid JWT, W3C VC v2.0 mldsa65-jcs-2026 & dual-proof receipts, AuditAnchor/V2, T0 manifest, A2A AgentCard, gap receipt CLI flags",
+]
+acceptance = [
+  "cargo deny check --offline",
+  "cargo nextest run -p gap-sec -p gap-a2a -p gap-cli --offline --locked",
+]
+
+[[wp]]
+id = "WP-M10-02"
+title = "Implement pure-Rust X25519MLKEM768 hybrid TLS 1.3 and HTTP/3 QUIC in gap-net and gap-transport"
+milestone = "M10"
+role = "coder"
+size = "M"
+depends_on = ["WP-M10-01"]
+owns = [
+  "crates/gap-net/**",
+  "crates/gap-transport/**",
+  "crates/gap-core/src/config/**",
+  "docs/config.schema.json",
+]
+spec_refs = ["ADR-041", "SEC-112", "OPS-005", "FED-008"]
+deliverables = [
+  "crates/gap-net/src/pqc.rs implementing X25519MLKEM768 (0x11EC) + 256-bit AEAD provider (HybridPreferred & StrictPqcOnly)",
+  "Wiring across TlsClientConfig, TlsServerAcceptor, Http3TlsConfig, ServerTlsConfig, and config schema",
+  "Loopback TLS 1.3 and HTTP/3 QUIC integration tests verifying X25519MLKEM768 negotiation",
+]
+acceptance = [
+  "cargo nextest run -p gap-core -p gap-net -p gap-transport --offline --locked",
+]
+
+[[wp]]
+id = "WP-M10-03"
+title = "Add SurrealDB v4 (v4.0) HTTP/SQL endpoint & read-freshness compatibility with zero BSL crates"
+milestone = "M10"
+role = "coder"
+size = "S"
+depends_on = ["WP-M10-02"]
+owns = [
+  "adapters/gap-ngc-surreal/**",
+  "tests/docker-compose.m9.yaml",
+]
+spec_refs = ["DATA-007", "DATA-015", "ADR-040"]
+deliverables = [
+  "SurrealSqlEndpointMode (HeaderScoped /sql + PathScopedV4 /ns/{ns}/db/{db}/sql), read_only_strict, read_only_max_staleness_ms",
+  "tests/docker-compose.m9.yaml updated to surrealdb/surrealdb:v4.0",
+  "Unit & integration tests covering v4 endpoints and zero BSL crates",
+]
+acceptance = [
+  "cargo nextest run -p gap-ngc-surreal --offline --locked",
+  "cargo deny check --offline",
+]
+
+[[wp]]
+id = "WP-M10-04"
+title = "Author agentskills.io-compliant user-facing GAP Agent Skill and validator"
+milestone = "M10"
+role = "coder"
+size = "S"
+depends_on = ["WP-M9-12"]
+owns = [
+  "skills/gap-protocol/**",
+]
+spec_refs = ["ARC-001", "ADR-040", "ADR-041", "DATA-012"]
+deliverables = [
+  "skills/gap-protocol/SKILL.md conforming to https://agentskills.io/specification",
+  "skills/gap-protocol/references/*, assets/*, and scripts/validate-gap-skill.py",
+]
+acceptance = [
+  "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
+]
+
+[[wp]]
+id = "WP-M10-05"
+title = "Add Rust package install & SDK tutorials across README, book, bilingual portal EN/VI, paper, M10 gate & publish gh-pages"
+milestone = "M10"
+role = "coder"
+size = "M"
+depends_on = ["WP-M10-01", "WP-M10-02", "WP-M10-03", "WP-M10-04"]
+owns = [
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "docs/**",
+  "book/**",
+  "web/**",
+  "paper/**",
+  "work/status.toml",
+]
+spec_refs = ["ADR-041", "SEC-112", "SEC-113", "REC-011", "DATA-015"]
+deliverables = [
+  "docs/guides/install-and-rust-sdk.md + updated README.md / README.vi.md / CHANGELOG.md / guides / book",
+  "Bilingual web portal rebuilt with install-and-rust-sdk, PQC security docs, SurrealDB v4, and Agent Skill page/sections",
+  "Updated paper HTML/PDF, traceability.md, docs/gates/M10.md, and synced gh-pages",
+]
+acceptance = [
+  "python3 web/build_site.py --check",
+  "mdbook build book && mdbook test book",
+  "python3 paper/validate_tex.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 tools/check_refs.py",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 dist/check-ste100.py",
+]

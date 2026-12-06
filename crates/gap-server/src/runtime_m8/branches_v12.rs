@@ -14,6 +14,7 @@ use gap_core::config::{
     GraphqlAuthBranchKind, GraphqlBatchKind, GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec,
     NdcBranchSpec, OlapAuthBranchKind, OlapBranchSpec, OlapScalarBranchKind, SqlBranchSpec,
     SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SurrealAuthBranchKind, SurrealBranchSpec,
+    SurrealSqlEndpointModeConfig,
 };
 use gap_core::ids::{BranchId, TenantId, TenantScope};
 use gap_core::secret::Secret;
@@ -41,7 +42,7 @@ use gap_ngc_sql::{
     ColumnDef, Dialect, OperationConfig, OperationKind, SqlConfig, SqlConnector, SqlType,
     SqliteDriver,
 };
-use gap_ngc_surreal::{SurrealAuthConfig, SurrealConfig, SurrealConnector};
+use gap_ngc_surreal::{SurrealAuthConfig, SurrealConfig, SurrealConnector, SurrealSqlEndpointMode};
 use gap_proto::ngc::v1::{OpKind as ProtoOpKind, SideEffectHint};
 use gap_sec::egress::EgressPolicy;
 use gap_sec::manifest::ExecAllowList;
@@ -1027,6 +1028,10 @@ pub async fn build_default_surreal_branch(
         }
     };
 
+    let endpoint_mode = match spec.sql_endpoint_mode {
+        SurrealSqlEndpointModeConfig::HeaderScoped => SurrealSqlEndpointMode::HeaderScoped,
+        SurrealSqlEndpointModeConfig::PathScopedV4 => SurrealSqlEndpointMode::PathScopedV4,
+    };
     let mut scfg = SurrealConfig::new(
         branch_id.as_str(),
         &spec.endpoint,
@@ -1035,7 +1040,15 @@ pub async fn build_default_surreal_branch(
     )
     .with_auth(auth)
     .with_tenant_field(&spec.tenant_field)
-    .with_read_only(spec.read_only);
+    .with_read_only(spec.read_only)
+    .with_sql_endpoint_mode(endpoint_mode)
+    .with_read_only_strict(spec.read_only_strict);
+    if let Some(ref compat) = spec.compatibility_version {
+        scfg = scfg.with_compatibility_version(compat);
+    }
+    if let Some(max_stale) = spec.read_only_max_staleness_ms {
+        scfg = scfg.with_read_only_max_staleness_ms(max_stale);
+    }
     if let Some(r) = spec.max_rows {
         scfg = scfg.with_max_rows(r);
     }

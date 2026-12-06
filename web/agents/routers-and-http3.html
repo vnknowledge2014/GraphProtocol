@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2a (M9)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Start Here</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Start Here</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -219,7 +219,7 @@
 - **0-RTT explicitly disabled** (`max_early_data_size = 0`); `profile = &quot;prod&quot;` enforces explicit TLS secret references.</textarea>
 
         <h1 id="article-title" tabindex="-1">System-1 Routers &amp; HTTP/3 QUIC</h1>
-        <p class="article-lead">GAP decouples optional System-1 neural decision models (<code>@receptron/laya</code>, TypeSafe <code>Jev</code>, Google <code>gemini-decision-1</code>) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with <code>0-RTT</code> disabled against replay attacks.</p>
+        <p class="article-lead">GAP decouples optional System-1 neural decision models (<code>@receptron/laya</code>, TypeSafe <code>Jev</code>, Google <code>gemini-decision-1</code> — 0-output-token routing classifiers, NOT generative LLM chat gateways) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with pure-Rust <code>X25519MLKEM768</code> post-quantum TLS 1.3 and <code>0-RTT</code> disabled.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
@@ -237,8 +237,8 @@
 <tr><th scope="row"><code>laya-candle:f32</code> (zero-shot)</th><td>Below G-S1 gate</td><td>14.29%</td><td>73.85 ms</td><td>Opt-in via <code>[router]</code> (<code>INV-17</code>)</td></tr></tbody>
   </table>
 </div><aside class="callout callout-important">
-  <p class="callout-title">INV-17 Fail-Open Safety</p>
-  <div class="callout-body"><p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched.</p></div>
+  <p class="callout-title">INV-17 Fail-Open Safety &amp; Why gap-s1 Has No Chat/Streaming LLM Adapters</p>
+  <div class="callout-body"><p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>) and <code>ADR-028</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally and call GAP safely over MCP/A2A/GraphQL.</p></div>
 </aside><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
@@ -266,20 +266,21 @@ timeout_ms = 400</code></pre>
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">toml</span>
-      <span class="code-title">gap.toml — Dual-Stack HTTP/2 + HTTP/3</span>
+      <span class="code-title">gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="rt-h3-toml" aria-label="Copy toml code snippet (gap.toml — Dual-Stack HTTP/2 + HTTP/3)">
+      <button type="button" class="copy-button" command="--copy" commandfor="rt-h3-toml" aria-label="Copy toml code snippet (gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="gap.toml — Dual-Stack HTTP/2 + HTTP/3" tabindex="0"><code id="rt-h3-toml" class="language-toml">profile = &quot;prod&quot;
+  <pre role="region" aria-label="gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768" tabindex="0"><code id="rt-h3-toml" class="language-toml">profile = &quot;prod&quot;
 
 [server]
 listen = &quot;0.0.0.0:8443&quot;
 http3_listen = &quot;0.0.0.0:8443&quot;
+pqc_tls_mode = &quot;hybrid_preferred&quot; # or &quot;strict_pqc_only&quot;
 tls_cert_secret = &quot;file:///etc/gap/cert.pem&quot;
 tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
 </figure><ul>
@@ -321,7 +322,7 @@ tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..040, and measured M8/M9 benchmarks.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..041, and measured M8/M9/M10 benchmarks &amp; gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>

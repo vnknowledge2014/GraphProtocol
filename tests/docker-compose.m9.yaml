@@ -23,7 +23,7 @@ services:
       retries: 10
 
   surrealdb:
-    image: surrealdb/surrealdb:v2.1.4
+    image: surrealdb/surrealdb:v4.0
     container_name: gap-m9-surrealdb
     command: ["start", "--user", "root", "--pass", "${GAP_M9_SURREAL_PASS:-gap-dev-only}", "memory"]
     ports:

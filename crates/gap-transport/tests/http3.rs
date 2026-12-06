@@ -509,3 +509,68 @@ async fn fed_008_sec_001_live_tcp_and_http3_mtls_propagate_peer_tls_evidence() {
     let _ = tx_tcp.send(());
     tcp_task.await.unwrap().expect("clean tcp tls shutdown");
 }
+
+// spec: SEC-112, OPS-005
+// ADR-041
+#[tokio::test]
+async fn http3_pqc_strict_mode_accepts_pqc_and_rejects_classical_client() {
+    let harness = TestHarness::new(TransportConfig::for_profile(Profile::Dev));
+    let (tls, cert_der) = Http3TlsConfig::self_signed_for_dev_with_options(
+        &["localhost".to_owned(), "127.0.0.1".to_owned()],
+        None,
+        false,
+        gap_net::PqcTlsMode::StrictPqcOnly,
+    )
+    .expect("strict PQC HTTP/3 dev cert");
+
+    let udp_socket = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind UDP");
+    let h3_addr = udp_socket.local_addr().expect("UDP addr");
+    let (tx_h3, rx_h3) = oneshot::channel::<()>();
+    let h3_task = tokio::spawn(serve_http3(
+        udp_socket,
+        tls,
+        harness.router.clone(),
+        async move {
+            let _ = rx_h3.await;
+        },
+        Http3ServeOptions::default(),
+    ));
+
+    // Classical-only QUIC/TLS 1.3 client (no X25519MLKEM768) MUST fail closed.
+    let classical_res = Http3Client::connect_pinned_der_with_provider(
+        h3_addr,
+        "localhost",
+        &cert_der,
+        Arc::new(quinn::rustls::crypto::ring::default_provider()),
+    )
+    .await;
+    assert!(
+        classical_res.is_err(),
+        "StrictPqcOnly HTTP/3 server must reject classical-only QUIC client"
+    );
+
+    // PQC client succeeds and serves HTTP/3 GET /healthz.
+    let mut pqc_client = Http3Client::connect_pinned_der_with_pqc(
+        h3_addr,
+        "localhost",
+        &cert_der,
+        gap_net::PqcTlsMode::StrictPqcOnly,
+    )
+    .await
+    .expect("StrictPqcOnly HTTP/3 PQC client connects");
+    let (head, _body) = pqc_client
+        .request(
+            Request::builder()
+                .method(Method::GET)
+                .uri("https://localhost/healthz")
+                .body(Bytes::new())
+                .unwrap(),
+        )
+        .await
+        .expect("HTTP/3 PQC healthz request succeeds");
+    assert_eq!(head.status(), StatusCode::OK);
+
+    drop(pqc_client);
+    let _ = tx_h3.send(());
+    h3_task.await.unwrap().expect("clean h3 shutdown");
+}

@@ -8,6 +8,6 @@ mod tests;
 
 pub use allowlist::{AllowListError, ExecAllowList, VerifiedExecBinary};
 pub use verify::{
-    BranchManifest, ManifestError, ManifestVerificationPolicy, TrustedKeyRing,
-    VerifiedManifestOutcome, verify_branch_manifest,
+    BranchManifest, HybridBranchManifest, ManifestError, ManifestVerificationPolicy,
+    TrustedKeyRing, VerifiedManifestOutcome, verify_branch_manifest, verify_hybrid_branch_manifest,
 };

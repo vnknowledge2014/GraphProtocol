@@ -1,4 +1,5 @@
-//! JWT (`EdDSA` / `RS256`) validation and JWKS cache with key rotation (`SEC-001`, `SEC-004`, `SEC-010`, `SEC-012`).
+//! JWT (`ML-DSA-65`, `ML-DSA-87`, `Ed25519+ML-DSA-65`, `EdDSA`, opt-in legacy 4096-bit `RS256`)
+//! validation and JWKS cache with key rotation (`SEC-001`, `SEC-004`, `SEC-010`, `SEC-012`, `SEC-113`, `ADR-041`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -6,7 +7,12 @@ use std::sync::Mutex;
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::TenantId;
 
-use super::crypto::{Ed25519VerifyingKey, base64url_decode, rsa_rs256_verify};
+#[allow(deprecated)]
+use super::crypto::rsa_rs256_verify;
+use super::crypto::{
+    Ed25519VerifyingKey, HybridVerifyingKey, MlDsa65VerifyingKey, MlDsa87VerifyingKey,
+    base64url_decode,
+};
 use super::json::JsonValue;
 use super::principal::{
     CredentialClaims, DerivedPrincipalOutput, UntrustedRequestHints,
@@ -17,15 +23,21 @@ use super::principal::{
 /// Maximum permitted clock skew in seconds (`SEC-001` enforces `<= 60 s`).
 pub const MAX_ALLOWED_CLOCK_SKEW_SECS: i64 = 60;
 
-/// Explicitly allowed asymmetric JWS signing algorithms (`SEC-001`).
+/// Explicitly allowed asymmetric JWS signing algorithms (`SEC-001`, `SEC-113`, `ADR-041`).
 ///
 /// Symmetric (`HS*`) and unsigned (`none`) algorithms are intentionally absent so
 /// token-confusion attacks against asymmetric JWKS keys are impossible by type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AllowedJwtAlg {
+    /// NIST FIPS 204 `ML-DSA-65` (`SEC-113`, `ADR-041`).
+    MlDsa65,
+    /// NIST FIPS 204 `ML-DSA-87` (`SEC-113`, `ADR-041`).
+    MlDsa87,
+    /// Hybrid `Ed25519 + ML-DSA-65` transition signature (`SEC-113`, `ADR-041`).
+    HybridEd25519MlDsa65,
     /// Ed25519 (`EdDSA`, `RFC 8037`).
     EdDsa,
-    /// RSASSA-PKCS1-v1_5 with SHA-256 (`RS256`).
+    /// Legacy RSASSA-PKCS1-v1_5 with SHA-256 (`RS256`, requires explicit opt-in & `>= 4096` bits; RSA-2048 forbidden).
     Rs256,
 }
 
@@ -37,6 +49,9 @@ impl AllowedJwtAlg {
     /// Returns [`ErrorCode::Unauthenticated`] if `raw` is not an allowed algorithm.
     pub fn parse(raw: &str) -> GapResult<Self> {
         match raw {
+            "ML-DSA-65" => Ok(Self::MlDsa65),
+            "ML-DSA-87" => Ok(Self::MlDsa87),
+            "Ed25519+ML-DSA-65" => Ok(Self::HybridEd25519MlDsa65),
             "EdDSA" => Ok(Self::EdDsa),
             "RS256" => Ok(Self::Rs256),
             _ => Err(GapError::new(
@@ -50,20 +65,34 @@ impl AllowedJwtAlg {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::MlDsa65 => "ML-DSA-65",
+            Self::MlDsa87 => "ML-DSA-87",
+            Self::HybridEd25519MlDsa65 => "Ed25519+ML-DSA-65",
             Self::EdDsa => "EdDSA",
             Self::Rs256 => "RS256",
         }
     }
 }
 
-/// Cryptographic public key material inside a JWK (`RFC 7517`).
+/// Cryptographic public key material inside a JWK (`RFC 7517`, `SEC-113`, `ADR-041`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JwkKeyMaterial {
+    /// NIST FIPS 204 `ML-DSA-65` (`AKP`) public key (`1,952` bytes).
+    MlDsa65(Vec<u8>),
+    /// NIST FIPS 204 `ML-DSA-87` (`AKP`) public key (`2,592` bytes).
+    MlDsa87(Vec<u8>),
+    /// Hybrid `Ed25519 + ML-DSA-65` public key (`32 + 1,952` bytes).
+    HybridEd25519MlDsa65 {
+        /// Classical Ed25519 public key (`32` bytes).
+        ed25519: [u8; 32],
+        /// Post-quantum `ML-DSA-65` public key (`1,952` bytes).
+        mldsa65: Vec<u8>,
+    },
     /// OKP `Ed25519` public key (`32` bytes).
     Ed25519([u8; 32]),
-    /// RSA public key `(n, e)` in big-endian unsigned bytes.
+    /// Legacy RSA public key `(n, e)` in big-endian unsigned bytes (`>= 4096` bits enforced).
     Rsa {
-        /// Modulus `n` (`>= 2048` bits enforced at verification).
+        /// Modulus `n` (`>= 4096` bits enforced at verification; RSA-2048 forbidden).
         n: Vec<u8>,
         /// Public exponent `e`.
         e: Vec<u8>,
@@ -75,13 +104,47 @@ pub enum JwkKeyMaterial {
 pub struct Jwk {
     /// Key ID (`kid`).
     pub kid: String,
-    /// Optional explicit key `alg` restriction (`EdDSA` / `RS256`).
+    /// Optional explicit key `alg` restriction.
     pub alg: Option<AllowedJwtAlg>,
     /// Public key material.
     pub material: JwkKeyMaterial,
 }
 
 impl Jwk {
+    /// Creates an `ML-DSA-65` verification JWK (`FIPS 204`, `ADR-041`).
+    #[must_use]
+    pub fn mldsa65(kid: impl Into<String>, public_key: Vec<u8>) -> Self {
+        Self {
+            kid: kid.into(),
+            alg: Some(AllowedJwtAlg::MlDsa65),
+            material: JwkKeyMaterial::MlDsa65(public_key),
+        }
+    }
+
+    /// Creates an `ML-DSA-87` verification JWK (`FIPS 204`, `ADR-041`).
+    #[must_use]
+    pub fn mldsa87(kid: impl Into<String>, public_key: Vec<u8>) -> Self {
+        Self {
+            kid: kid.into(),
+            alg: Some(AllowedJwtAlg::MlDsa87),
+            material: JwkKeyMaterial::MlDsa87(public_key),
+        }
+    }
+
+    /// Creates a hybrid `Ed25519 + ML-DSA-65` verification JWK (`ADR-041`).
+    #[must_use]
+    pub fn hybrid_ed25519_mldsa65(
+        kid: impl Into<String>,
+        ed25519: [u8; 32],
+        mldsa65: Vec<u8>,
+    ) -> Self {
+        Self {
+            kid: kid.into(),
+            alg: Some(AllowedJwtAlg::HybridEd25519MlDsa65),
+            material: JwkKeyMaterial::HybridEd25519MlDsa65 { ed25519, mldsa65 },
+        }
+    }
+
     /// Creates an `Ed25519` verification JWK.
     #[must_use]
     pub fn ed25519(kid: impl Into<String>, public_key: [u8; 32]) -> Self {
@@ -92,7 +155,7 @@ impl Jwk {
         }
     }
 
-    /// Creates an `RS256` verification JWK from big-endian `(n, e)` bytes.
+    /// Creates a legacy `RS256` verification JWK from big-endian `(n, e)` bytes (`>= 4096` bits only).
     #[must_use]
     pub fn rsa_rs256(kid: impl Into<String>, n: Vec<u8>, e: Vec<u8>) -> Self {
         Self {
@@ -104,6 +167,8 @@ impl Jwk {
 
     /// Parses a JWKS document `{"keys":[...]}` into validated [`Jwk`] entries.
     ///
+    /// Supports IETF `AKP` (`ML-DSA-65`, `ML-DSA-87`), `GAP-HYBRID` (`Ed25519+ML-DSA-65`),
+    /// `OKP` (`Ed25519`), and legacy `RSA` keys (validated against `>= 4096`-bit floor on verify).
     /// Unsupported keys (e.g. symmetric `oct` keys or encryption keys `use: "enc"`) are skipped.
     ///
     /// # Errors
@@ -131,6 +196,49 @@ impl Jwk {
                 },
             };
             match item.get_str("kty") {
+                Some("AKP") => {
+                    let Some(pub_b64) = item.get_str("pub") else {
+                        continue;
+                    };
+                    let Ok(raw_pub) = base64url_decode(pub_b64) else {
+                        continue;
+                    };
+                    match explicit_alg {
+                        Some(AllowedJwtAlg::MlDsa65)
+                            if MlDsa65VerifyingKey::from_bytes(&raw_pub).is_ok() =>
+                        {
+                            parsed.push(Self::mldsa65(kid, raw_pub));
+                        }
+                        Some(AllowedJwtAlg::MlDsa87)
+                            if MlDsa87VerifyingKey::from_bytes(&raw_pub).is_ok() =>
+                        {
+                            parsed.push(Self::mldsa87(kid, raw_pub));
+                        }
+                        _ => {}
+                    }
+                }
+                Some("GAP-HYBRID")
+                    if matches!(
+                        explicit_alg,
+                        None | Some(AllowedJwtAlg::HybridEd25519MlDsa65)
+                    ) =>
+                {
+                    let (Some(x_b64), Some(pub_b64)) = (item.get_str("x"), item.get_str("pub"))
+                    else {
+                        continue;
+                    };
+                    let (Ok(raw_x), Ok(raw_pub)) =
+                        (base64url_decode(x_b64), base64url_decode(pub_b64))
+                    else {
+                        continue;
+                    };
+                    if let Ok(arr) = <[u8; 32]>::try_from(raw_x.as_slice())
+                        && Ed25519VerifyingKey::from_bytes(&arr).is_ok()
+                        && MlDsa65VerifyingKey::from_bytes(&raw_pub).is_ok()
+                    {
+                        parsed.push(Self::hybrid_ed25519_mldsa65(kid, arr, raw_pub));
+                    }
+                }
                 Some("OKP") if item.get_str("crv") == Some("Ed25519") => {
                     let Some(x_b64) = item.get_str("x") else {
                         continue;
@@ -182,11 +290,29 @@ impl Jwk {
             ));
         }
         match (alg, &self.material) {
+            (AllowedJwtAlg::MlDsa65, JwkKeyMaterial::MlDsa65(pk)) => {
+                let vk = MlDsa65VerifyingKey::from_bytes(pk)?;
+                vk.verify(signing_input, signature)
+            }
+            (AllowedJwtAlg::MlDsa87, JwkKeyMaterial::MlDsa87(pk)) => {
+                let vk = MlDsa87VerifyingKey::from_bytes(pk)?;
+                vk.verify(signing_input, signature)
+            }
+            (
+                AllowedJwtAlg::HybridEd25519MlDsa65,
+                JwkKeyMaterial::HybridEd25519MlDsa65 { ed25519, mldsa65 },
+            ) => {
+                let ed = Ed25519VerifyingKey::from_bytes(ed25519)?;
+                let pq = MlDsa65VerifyingKey::from_bytes(mldsa65)?;
+                HybridVerifyingKey::from_parts(ed, pq).verify(signing_input, signature)
+            }
             (AllowedJwtAlg::EdDsa, JwkKeyMaterial::Ed25519(pk)) => {
                 let vk = Ed25519VerifyingKey::from_bytes(pk)?;
                 vk.verify(signing_input, signature)
             }
-            (AllowedJwtAlg::Rs256, JwkKeyMaterial::Rsa { n, e }) => {
+            (AllowedJwtAlg::Rs256, JwkKeyMaterial::Rsa { n, e }) =>
+            {
+                #[allow(deprecated)]
                 rsa_rs256_verify(n, e, signing_input, signature)
             }
             _ => Err(GapError::new(
@@ -395,10 +521,10 @@ fn apply_rotation(
     state.last_refresh_unix = Some(now_unix_secs);
 }
 
-/// Validation policy configuration for [`JwtValidator`] (`SEC-001`, `SEC-004`, `SEC-010`).
+/// Validation policy configuration for [`JwtValidator`] (`SEC-001`, `SEC-004`, `SEC-010`, `SEC-113`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JwtValidationConfig {
-    /// Allowed JWS algorithms (defaults to `EdDSA` and `RS256`).
+    /// Allowed JWS algorithms (defaults to `ML-DSA-65`, `ML-DSA-87`, `Ed25519+ML-DSA-65`, and `EdDSA`; `RS256` disabled by default).
     pub allowed_algs: BTreeSet<AllowedJwtAlg>,
     /// Allowed token issuer (`iss`) values (must be non-empty; default-deny).
     pub trusted_issuers: BTreeSet<String>,
@@ -415,8 +541,10 @@ pub struct JwtValidationConfig {
 }
 
 impl JwtValidationConfig {
-    /// Creates a strict JWT validation configuration allowing `EdDSA` and `RS256`.
+    /// Creates a strict JWT validation configuration allowing post-quantum (`ML-DSA-65`,
+    /// `ML-DSA-87`, `Ed25519+ML-DSA-65`) and `EdDSA` signatures (`SEC-113`, `ADR-041`).
     ///
+    /// Legacy `RS256` is excluded by default (and RSA-2048 is unconditionally forbidden).
     /// Clock skew is clamped at [`MAX_ALLOWED_CLOCK_SKEW_SECS`] (`60 s`).
     #[must_use]
     pub fn new(
@@ -424,8 +552,10 @@ impl JwtValidationConfig {
         expected_audience: impl Into<String>,
     ) -> Self {
         let mut allowed_algs = BTreeSet::new();
+        allowed_algs.insert(AllowedJwtAlg::MlDsa65);
+        allowed_algs.insert(AllowedJwtAlg::MlDsa87);
+        allowed_algs.insert(AllowedJwtAlg::HybridEd25519MlDsa65);
         allowed_algs.insert(AllowedJwtAlg::EdDsa);
-        allowed_algs.insert(AllowedJwtAlg::Rs256);
         Self {
             allowed_algs,
             trusted_issuers: trusted_issuers.into_iter().collect(),
@@ -435,6 +565,25 @@ impl JwtValidationConfig {
             tenant_claim_name: "tenant".to_owned(),
             issuer_default_tenants: BTreeMap::new(),
         }
+    }
+
+    /// Creates a strict post-quantum-only JWT validation policy (`ML-DSA-65`, `ML-DSA-87`, and
+    /// hybrid `Ed25519+ML-DSA-65`), excluding classical-only `EdDSA` and `RS256` (`SEC-113`).
+    #[must_use]
+    pub fn strict_pqc(
+        trusted_issuers: impl IntoIterator<Item = String>,
+        expected_audience: impl Into<String>,
+    ) -> Self {
+        let mut cfg = Self::new(trusted_issuers, expected_audience);
+        cfg.allowed_algs.remove(&AllowedJwtAlg::EdDsa);
+        cfg
+    }
+
+    /// Explicitly opts into legacy `RS256` tokens backed by `>= 4096`-bit RSA keys (`SEC-113`).
+    #[must_use]
+    pub fn with_legacy_rsa4096_rs256(mut self) -> Self {
+        self.allowed_algs.insert(AllowedJwtAlg::Rs256);
+        self
     }
 }
 

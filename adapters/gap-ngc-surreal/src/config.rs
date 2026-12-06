@@ -1,5 +1,5 @@
 //! Configuration, identifier validation, and `Vault`-backed credential resolution for
-//! `gap-ngc-surreal` (`DATA-007`..`DATA-011`, `INV-09`, `INV-15`, `SEC-041`, `GQL-040`).
+//! `gap-ngc-surreal` (`DATA-007`..`DATA-011`, `DATA-015`, `INV-09`, `INV-15`, `SEC-041`, `GQL-040`).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -48,6 +48,19 @@ pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum allowed length of a SurrealQL identifier segment.
 pub const MAX_SURREAL_IDENT_LEN: usize = 128;
 
+/// Maximum bounded read-only freshness window (in ms) for SurrealDB v4+ replicas (`DATA-015`).
+pub const MAX_READ_ONLY_STALENESS_MS: u64 = 60_000;
+
+/// HTTP SQL endpoint layout mode for SurrealDB 3.x vs 4.x (`DATA-015`, `ADR-040`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SurrealSqlEndpointMode {
+    /// Legacy/v3 & v4 header-scoped `POST /sql` with `surreal-ns` / `surreal-db` headers.
+    #[default]
+    HeaderScoped,
+    /// SurrealDB v4.x path-scoped `POST /ns/{ns}/db/{db}/sql` with validated ASCII identifiers.
+    PathScopedV4,
+}
+
 /// Validates that `ident` matches `[A-Za-z_][A-Za-z0-9_]*` and `1..=128` bytes (`DATA-009`, `TM-02`).
 #[must_use]
 pub fn is_valid_surreal_ident(ident: &str) -> bool {
@@ -90,6 +103,31 @@ pub fn validate_surreal_header_value(
             field,
             reason: "must be non-empty and contain no whitespace, CR/LF, or control characters"
                 .to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Validates a path-safe SurrealDB v4 namespace or database identifier (`1..=128` ASCII
+/// `[A-Za-z0-9_-]`) for `/ns/{ns}/db/{db}/sql` endpoints (`DATA-015`).
+///
+/// # Errors
+///
+/// Returns [`SurrealConfigError::Invalid`] if the value is empty, exceeds 128 bytes,
+/// contains traversal/URI delimiters (`/`, `?`, `#`, `%`, `.`), whitespace, or non-ASCII bytes.
+pub fn validate_surreal_path_ident(
+    value: &str,
+    field: &'static str,
+) -> Result<(), SurrealConfigError> {
+    if value.is_empty()
+        || value.len() > MAX_SURREAL_IDENT_LEN
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(SurrealConfigError::Invalid {
+            field,
+            reason: "must contain 1..=128 ASCII [A-Za-z0-9_-] characters when path_scoped_v4 is enabled (DATA-015)".to_owned(),
         });
     }
     Ok(())
@@ -155,6 +193,39 @@ pub fn parse_endpoint_sql_url(endpoint: &str) -> Result<(Url, String), SurrealCo
     sql_url.set_path(&next_path);
     let sql_str = sql_url.to_string();
     Ok((parsed, sql_str))
+}
+
+/// Resolves the target SurrealDB HTTP `/sql` URL according to `mode` (`DATA-015`, `ADR-040`).
+///
+/// - [`SurrealSqlEndpointMode::HeaderScoped`] preserves `POST /sql`.
+/// - [`SurrealSqlEndpointMode::PathScopedV4`] validates `namespace` and `database` as path-safe
+///   `[A-Za-z0-9_-]{1,128}` segments and formats `<base>/ns/<namespace>/db/<database>/sql`.
+///
+/// # Errors
+///
+/// Returns [`SurrealConfigError::Invalid`] when `endpoint`, `namespace`, or `database` is invalid.
+pub fn resolve_endpoint_sql_url(
+    endpoint: &str,
+    mode: SurrealSqlEndpointMode,
+    namespace: &str,
+    database: &str,
+) -> Result<(Url, String), SurrealConfigError> {
+    let (parsed, header_sql) = parse_endpoint_sql_url(endpoint)?;
+    match mode {
+        SurrealSqlEndpointMode::HeaderScoped => Ok((parsed, header_sql)),
+        SurrealSqlEndpointMode::PathScopedV4 => {
+            validate_surreal_path_ident(namespace, "namespace")?;
+            validate_surreal_path_ident(database, "database")?;
+            let mut scoped = parsed.clone();
+            let trimmed = parsed.path().trim_end_matches('/');
+            let base_path = trimmed
+                .strip_suffix("/sql")
+                .unwrap_or(trimmed)
+                .trim_end_matches('/');
+            scoped.set_path(&format!("{base_path}/ns/{namespace}/db/{database}/sql"));
+            Ok((parsed, scoped.to_string()))
+        }
+    }
 }
 
 /// Validation failure returned when building [`SurrealConfig`] or resolving transport settings.
@@ -503,6 +574,14 @@ pub struct SurrealConfig {
     pub cursor_key: Option<[u8; 32]>,
     /// Optional pre-resolved rustls client TLS/mTLS configuration (`ADR-033`, `SEC-075`).
     pub tls: Option<TlsClientConfig>,
+    /// HTTP SQL endpoint routing mode (`HeaderScoped` `/sql` or `PathScopedV4` `/ns/{ns}/db/{db}/sql`, `DATA-015`).
+    pub sql_endpoint_mode: SurrealSqlEndpointMode,
+    /// Optional explicit SurrealDB compatibility target (`"v2"`, `"v3"`, or `"v4"`, `DATA-015`).
+    pub compatibility_version: Option<String>,
+    /// Enforce strict SurrealDB v4+ read-only session semantics (`x-surreal-read-only: true`, `DATA-015`).
+    pub read_only_strict: bool,
+    /// Optional bounded stale-read tolerance in milliseconds (`1..=60_000`, `DATA-015`).
+    pub read_only_max_staleness_ms: Option<u64>,
 }
 
 impl PartialEq for SurrealConfig {
@@ -534,6 +613,10 @@ impl PartialEq for SurrealConfig {
             && self.approval_verifying_key == other.approval_verifying_key
             && self.cursor_key == other.cursor_key
             && self.tls.is_some() == other.tls.is_some()
+            && self.sql_endpoint_mode == other.sql_endpoint_mode
+            && self.compatibility_version == other.compatibility_version
+            && self.read_only_strict == other.read_only_strict
+            && self.read_only_max_staleness_ms == other.read_only_max_staleness_ms
     }
 }
 
@@ -577,6 +660,10 @@ impl SurrealConfig {
             approval_verifying_key: None,
             cursor_key: None,
             tls: None,
+            sql_endpoint_mode: SurrealSqlEndpointMode::HeaderScoped,
+            compatibility_version: None,
+            read_only_strict: false,
+            read_only_max_staleness_ms: None,
         }
     }
 
@@ -714,6 +801,34 @@ impl SurrealConfig {
         self
     }
 
+    /// Sets the HTTP SQL endpoint routing mode (`HeaderScoped` vs `PathScopedV4`, `DATA-015`).
+    #[must_use]
+    pub const fn with_sql_endpoint_mode(mut self, mode: SurrealSqlEndpointMode) -> Self {
+        self.sql_endpoint_mode = mode;
+        self
+    }
+
+    /// Sets the explicit SurrealDB compatibility version (`"v2"`, `"v3"`, or `"v4"`, `DATA-015`).
+    #[must_use]
+    pub fn with_compatibility_version(mut self, version: impl Into<String>) -> Self {
+        self.compatibility_version = Some(version.into());
+        self
+    }
+
+    /// Enables strict SurrealDB v4+ read-only session enforcement (`DATA-015`).
+    #[must_use]
+    pub const fn with_read_only_strict(mut self, strict: bool) -> Self {
+        self.read_only_strict = strict;
+        self
+    }
+
+    /// Sets the optional v4+ read-only freshness bound in milliseconds (`1..=60_000`, `DATA-015`).
+    #[must_use]
+    pub const fn with_read_only_max_staleness_ms(mut self, ms: u64) -> Self {
+        self.read_only_max_staleness_ms = Some(ms);
+        self
+    }
+
     /// Returns `true` when explicit allowlist mode is active (`allowed_tables` or `allowed_relations` non-empty).
     #[must_use]
     pub fn has_explicit_allowlist(&self) -> bool {
@@ -737,7 +852,12 @@ impl SurrealConfig {
                 reason: "must be non-empty [A-Za-z0-9._-] identifier".to_owned(),
             });
         }
-        let (parsed_url, _) = parse_endpoint_sql_url(&self.endpoint)?;
+        let (parsed_url, _) = resolve_endpoint_sql_url(
+            &self.endpoint,
+            self.sql_endpoint_mode,
+            &self.namespace,
+            &self.database,
+        )?;
         if parsed_url.scheme() == "http" && !self.allow_insecure_http {
             return Err(SurrealConfigError::Invalid {
                 field: "endpoint",
@@ -747,6 +867,43 @@ impl SurrealConfig {
         }
         validate_surreal_header_value(&self.namespace, "namespace")?;
         validate_surreal_header_value(&self.database, "database")?;
+        if let Some(ref compat) = self.compatibility_version {
+            if !matches!(compat.as_str(), "v2" | "v3" | "v4") {
+                return Err(SurrealConfigError::Invalid {
+                    field: "compatibility_version",
+                    reason: "must be one of \"v2\", \"v3\", or \"v4\" (DATA-015)".to_owned(),
+                });
+            }
+            if self.sql_endpoint_mode == SurrealSqlEndpointMode::PathScopedV4
+                && matches!(compat.as_str(), "v2" | "v3")
+            {
+                return Err(SurrealConfigError::Invalid {
+                    field: "sql_endpoint_mode",
+                    reason: "path_scoped_v4 requires SurrealDB v4+ compatibility_version (cannot pair with v2/v3)".to_owned(),
+                });
+            }
+        }
+        if self.read_only_strict && !self.read_only {
+            return Err(SurrealConfigError::Invalid {
+                field: "read_only_strict",
+                reason: "read_only_strict requires read_only = true (DATA-015)".to_owned(),
+            });
+        }
+        if let Some(ms) = self.read_only_max_staleness_ms {
+            if ms == 0 || ms > MAX_READ_ONLY_STALENESS_MS {
+                return Err(SurrealConfigError::Invalid {
+                    field: "read_only_max_staleness_ms",
+                    reason: format!("must be in 1..={MAX_READ_ONLY_STALENESS_MS} ms (DATA-015)"),
+                });
+            }
+            if !self.read_only {
+                return Err(SurrealConfigError::Invalid {
+                    field: "read_only_max_staleness_ms",
+                    reason: "read_only_max_staleness_ms requires read_only = true (DATA-015)"
+                        .to_owned(),
+                });
+            }
+        }
         self.auth.validate()?;
 
         if !is_valid_surreal_ident(&self.tenant_field) {

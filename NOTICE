@@ -12,5 +12,6 @@ Graph Agent Protocol (GAP) reference implementation.
 
 Third-party specifications and checksummed excerpts vendored for conformance
 testing are catalogued with provenance and licence metadata in
-`third_party/MANIFEST.toml`. Rust crate dependency licences are verified by
-`cargo deny` (`deny.toml`).
+`third_party/MANIFEST.toml`. Rust crate dependency licences (including pure-Rust
+NIST FIPS 203 `fips203` and FIPS 204 `fips204` under `MIT OR Apache-2.0`) are
+verified by `cargo deny` (`deny.toml`).

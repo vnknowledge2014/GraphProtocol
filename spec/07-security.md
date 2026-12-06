@@ -112,9 +112,11 @@ For portable third-party W3C VC v2.0 execution receipts (`eddsa-jcs-2022`), `Aud
 - **SEC-102** Model artifacts: `models/manifest.toml` lists `{id, url, sha256, size, license, source_commit, training_data_note}`; `gap models pull` verifies sha256 before use; `gap models verify` runs at startup when S1 is enabled; failure ⇒ router baseline (RTE-044), not crash.
 - **SEC-103** Third-party code in the repo (vendored protos e.g. A2A `a2a.proto`) is recorded in `third_party/MANIFEST.toml` with checksum and license.
 
-## 14. Privacy and retention
+## 14. Privacy, retention, and Post-Quantum Cryptography
 - **SEC-110** Defaults: query text retention 7 days (redacted) or hash-only; audit retention ≥ 1 year (configurable); task payloads 30 days; no raw branch data persisted by ingestion (only schema, sketches, and operator-approved samples ≤ 50 rows flagged `sample=true`).
 - **SEC-111** `@pii` fields are masked in logs/traces/metrics always; in responses per policy; deletion API `gap admin purge --tenant --principal` removes tasks, feedback, idempotency and query-log rows (audit records keep hashes only).
+- **SEC-112** *Post-Quantum TLS 1.3 & HTTP/3 QUIC (`ADR-041`):* Gateway and outbound `gap-net` / `gap-transport` TLS 1.3 + QUIC listeners/clients MUST negotiate hybrid key exchange `X25519MLKEM768` (`0x11EC`, FIPS 203 `ML-KEM-768` + `X25519`) using pure-Rust `fips203` + `ring` (zero `aws-lc-rs`, `#![forbid(unsafe_code)]`) and 256-bit AEAD suites (`TLS13_AES_256_GCM_SHA384`, `TLS13_CHACHA20_POLY1305_SHA256`, omitting 128-bit `TLS13_AES_128_GCM_SHA256`) by default (`PqcTlsMode::HybridPreferred`), and MUST support `PqcTlsMode::StrictPqcOnly` rejecting classical-only peers and TLS 1.2.
+- **SEC-113** *Post-Quantum Signatures & RSA-2048 Elimination (`ADR-041`):* JWT/JWKS authentication, `T0` branch manifests, `AuditAnchor`/`AuditAnchorV2` checkpoints, and A2A `AgentCard`s MUST support FIPS 204 `ML-DSA-65` / `ML-DSA-87` and Hybrid `Ed25519+ML-DSA-65` signatures. Default `JwtValidationConfig` MUST exclude `RS256`, and legacy RSA verification MUST reject any RSA modulus smaller than `4096` bits (`RSA-2048` and weaker are unconditionally forbidden).
 
 ## 15. Mandatory adversarial test matrix
 `tests/security/` (each tagged with `spec:` ids and TM ids):

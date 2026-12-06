@@ -23,6 +23,7 @@ tonic.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
 x509-parser.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

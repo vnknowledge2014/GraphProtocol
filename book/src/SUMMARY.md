@@ -4,6 +4,7 @@
 
 # User & Operator Guides
 
+- [Installation, Rust SDK & Tutorials](../../docs/guides/install-and-rust-sdk.md)
 - [Concepts and Architecture](../../docs/guides/concepts.md)
 - [5-Minute Quickstart](../../docs/guides/quickstart.md)
 - [Connector Authoring (NGC)](../../docs/guides/connector-authoring.md)
@@ -73,6 +74,7 @@
 - [M8 Release Gate Report](../../docs/gates/M8.md)
 - [M9 Hardening Gate Report](../../docs/gates/M9-hardening.md)
 - [M9 Release Gate Report](../../docs/gates/M9.md)
+- [M10 Release Gate Report](../../docs/gates/M10.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

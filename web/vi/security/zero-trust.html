@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2a (M9)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -282,7 +282,8 @@ forbid (
 <tr><th scope="row"><strong>Prompt Injection Gián tiếp</strong></th><td><code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)</td><td>Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload.</td></tr>
 <tr><th scope="row"><strong>SSRF / DNS Rebinding &amp; SPIFFE</strong></th><td><code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)</td><td>Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI.</td></tr>
 <tr><th scope="row"><strong>Rò rỉ Token / Bí mật</strong></th><td>Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)</td><td>Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>.</td></tr>
-<tr><th scope="row"><strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong></th><td>Chuỗi BLAKE3 + Biên nhận W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>)</td><td>Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify</code>.</td></tr></tbody>
+<tr><th scope="row"><strong>Mối đe dọa Phá mã Lượng tử / Thu gom Trước</strong></th><td><code>FIPS 203</code> / <code>204</code> &amp; Cấm RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)</td><td>Thuần Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + AEAD 256-bit cho TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + lai <code>Ed25519+ML-DSA-65</code> cho JWK/biên nhận/anchor, tắt mặc định <code>RS256</code> và ép <code>MIN_RSA_MODULUS_BITS = 4096</code>.</td></tr>
+<tr><th scope="row"><strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong></th><td>Chuỗi BLAKE3 + Biên nhận Lai W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)</td><td>Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify --require-pqc</code>.</td></tr></tbody>
   </table>
 </div>
 </section><section id="m8-receipts-hardening" tabindex="-1" class="doc-section">
@@ -291,17 +292,18 @@ forbid (
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">terminal</span>
-      <span class="code-title">Terminal — Kiểm chứng Biên nhận VC v2.0 Offline &amp; Cổng CI Egress</span>
+      <span class="code-title">Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="sec-m8-receipt-cli" aria-label="Sao chép đoạn mã terminal (Terminal — Kiểm chứng Biên nhận VC v2.0 Offline &amp; Cổng CI Egress)">
+      <button type="button" class="copy-button" command="--copy" commandfor="sec-m8-receipt-cli" aria-label="Sao chép đoạn mã terminal (Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Terminal — Kiểm chứng Biên nhận VC v2.0 Offline &amp; Cổng CI Egress" tabindex="0"><code id="sec-m8-receipt-cli" class="language-terminal">./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
-./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json
+  <pre role="region" aria-label="Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress" tabindex="0"><code id="sec-m8-receipt-cli" class="language-terminal">./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
+./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk
+./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json
 python3 tools/check_egress.py</code></pre>
 </figure><aside class="callout callout-important">
   <p class="callout-title">Cổng Cứng hóa Đối kháng 2 Vòng M9: PASS (ADR-036)</p>
@@ -313,7 +315,7 @@ python3 tools/check_egress.py</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..040 và số liệu đo thật M8/M9.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

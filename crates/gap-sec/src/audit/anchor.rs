@@ -12,8 +12,8 @@ use gap_core::error::{ErrorCode, GapError, GapResult};
 use crate::audit::jcs::{decode_lower_hex_32, parse_canonical_u64_str, to_rfc8785_jcs};
 use crate::audit::merkle::{MerkleInclusionProof, verify_merkle_inclusion};
 use crate::authn::crypto::{
-    Ed25519SigningKey, Ed25519VerifyingKey, base64_decode, base64_encode, base64url_decode, ct_eq,
-    hex_decode, hex_encode, sha256,
+    Ed25519SigningKey, Ed25519VerifyingKey, MlDsa65SigningKey, MlDsa65VerifyingKey, base64_decode,
+    base64_encode, base64url_decode, ct_eq, hex_decode, hex_encode, sha256,
 };
 use crate::authn::json::JsonValue;
 
@@ -1157,5 +1157,140 @@ impl AnchorProof {
             &self.anchor.epoch_merkle_root,
             &self.inclusion,
         )
+    }
+}
+
+/// Hybrid classical + Post-Quantum (`Ed25519 + ML-DSA-65`) `AuditAnchor` v2 checkpoint
+/// (`SEC-091`, `SEC-113`, `REC-011`, `ADR-041`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HybridAuditAnchorV2 {
+    /// Underlying canonical `AuditAnchorV2` (carries the classical Ed25519 signature).
+    pub anchor: AuditAnchorV2,
+    /// Base64-encoded FIPS 204 `ML-DSA-65` signature over `AuditAnchorV2::canonical_signing_bytes`.
+    pub anchor_signature_pqc_b64: String,
+}
+
+impl HybridAuditAnchorV2 {
+    /// Signs an [`AuditAnchorV2`] checkpoint with BOTH `Ed25519` and FIPS 204 `ML-DSA-65` (`ADR-041`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if input validation or either signature operation fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign(
+        anchored_at: Timestamp,
+        chain_commitment: [u8; 32],
+        chain_id: Option<String>,
+        epoch_merkle_root: [u8; 32],
+        epoch_start_seq: u64,
+        head_hash: [u8; 32],
+        head_seq: u64,
+        key_id: impl Into<String>,
+        ed_key: &Ed25519SigningKey,
+        pqc_key: &MlDsa65SigningKey,
+    ) -> GapResult<Self> {
+        let key_id_str = key_id.into();
+        let anchor = AuditAnchorV2::sign(
+            anchored_at,
+            chain_commitment,
+            chain_id,
+            epoch_merkle_root,
+            epoch_start_seq,
+            head_hash,
+            head_seq,
+            key_id_str,
+            ed_key,
+        )?;
+        let payload = AuditAnchorV2::canonical_signing_bytes(
+            anchor.anchored_at,
+            &anchor.chain_commitment,
+            anchor.chain_id.as_deref(),
+            &anchor.epoch_merkle_root,
+            anchor.epoch_start_seq,
+            &anchor.head_hash,
+            anchor.head_seq,
+            &anchor.key_id,
+        )?;
+        let pqc_sig = pqc_key.sign(&payload)?;
+        Ok(Self {
+            anchor,
+            anchor_signature_pqc_b64: base64_encode(&pqc_sig),
+        })
+    }
+
+    /// Verifies BOTH the `Ed25519` and `ML-DSA-65` signatures (fail-closed if either fails).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if either signature or base64 decoding fails.
+    pub fn verify_signatures(
+        &self,
+        ed_vk: &Ed25519VerifyingKey,
+        pqc_vk: &MlDsa65VerifyingKey,
+    ) -> GapResult<()> {
+        let payload = AuditAnchorV2::canonical_signing_bytes(
+            self.anchor.anchored_at,
+            &self.anchor.chain_commitment,
+            self.anchor.chain_id.as_deref(),
+            &self.anchor.epoch_merkle_root,
+            self.anchor.epoch_start_seq,
+            &self.anchor.head_hash,
+            self.anchor.head_seq,
+            &self.anchor.key_id,
+        )?;
+        let ed_res = self.anchor.verify_signature(ed_vk);
+        let pqc_sig = base64_decode(&self.anchor_signature_pqc_b64)
+            .or_else(|_| base64url_decode(&self.anchor_signature_pqc_b64))?;
+        let pq_res = pqc_vk.verify(&payload, &pqc_sig);
+        ed_res?;
+        pq_res
+    }
+
+    /// Serializes this hybrid anchor into canonical camelCase JCS JSON including `anchorSignaturePqcB64`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if JCS serialization fails.
+    pub fn to_json_string_camel(&self) -> GapResult<String> {
+        let mut val = self.anchor.to_json_value_camel();
+        if let JsonValue::Object(ref mut map) = val {
+            map.insert(
+                "anchorSignaturePqcB64".to_owned(),
+                JsonValue::String(self.anchor_signature_pqc_b64.clone()),
+            );
+        }
+        to_rfc8785_jcs(&val)
+    }
+
+    /// Parses a [`HybridAuditAnchorV2`] from camelCase or snake_case JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] if JSON or required fields are malformed.
+    pub fn from_json_str(raw: &str) -> GapResult<Self> {
+        let val = JsonValue::parse(raw)?;
+        let anchor = AuditAnchorV2::from_json_value(&val)?;
+        let obj = val.as_object().ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HybridAuditAnchorV2 must be a JSON object",
+            )
+        })?;
+        let pqc_sig = obj
+            .get("anchorSignaturePqcB64")
+            .or_else(|| obj.get("pqc_signature_b64"))
+            .and_then(JsonValue::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "HybridAuditAnchorV2 missing anchorSignaturePqcB64",
+                )
+            })?
+            .to_owned();
+        Ok(Self {
+            anchor,
+            anchor_signature_pqc_b64: pqc_sig,
+        })
     }
 }

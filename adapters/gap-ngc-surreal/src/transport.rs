@@ -24,7 +24,7 @@ use serde_json::Value;
 use tokio::time::Instant;
 
 use crate::config::{
-    ResolvedSurrealAuth, SurrealConfig, is_valid_surreal_ident, parse_endpoint_sql_url,
+    ResolvedSurrealAuth, SurrealConfig, is_valid_surreal_ident, resolve_endpoint_sql_url,
     resolve_vault_secret,
 };
 use crate::error::{map_http_status_error, sanitize_message, sanitize_upstream_error};
@@ -259,6 +259,8 @@ pub struct GapNetSurrealTransport<R: DnsResolver = StdDnsResolver> {
     max_upstream_body_bytes: usize,
     wire_encoding: SurrealWireEncoding,
     require_loopback_for_localhost: bool,
+    read_only_strict: bool,
+    read_only_max_staleness_ms: Option<u64>,
 }
 
 /// Alias matching architecture naming (`SurrealHttpTransport`).
@@ -307,7 +309,13 @@ impl<R: DnsResolver> GapNetSurrealTransport<R> {
             )
         })?;
 
-        let (_, sql_url) = parse_endpoint_sql_url(&config.endpoint).map_err(|err| {
+        let (_, sql_url) = resolve_endpoint_sql_url(
+            &config.endpoint,
+            config.sql_endpoint_mode,
+            &config.namespace,
+            &config.database,
+        )
+        .map_err(|err| {
             NgcErrorInfo::new(
                 NgcErrorCode::InvalidArgument,
                 sanitize_message(&err.to_string(), &redactor, Some(&config.endpoint)),
@@ -377,6 +385,8 @@ impl<R: DnsResolver> GapNetSurrealTransport<R> {
             max_upstream_body_bytes: config.max_upstream_body_bytes,
             wire_encoding: SurrealWireEncoding::TextPlainLet,
             require_loopback_for_localhost: !explicit_localhost,
+            read_only_strict: config.read_only_strict,
+            read_only_max_staleness_ms: config.read_only_max_staleness_ms,
         })
     }
 
@@ -561,6 +571,35 @@ impl<R: DnsResolver> GapNetSurrealTransport<R> {
                     sanitize_message(&err.to_string(), &self.redactor, Some(&self.endpoint_hint)),
                 )
             })?;
+
+        if self.read_only_strict {
+            net_req = net_req
+                .with_header_str("x-surreal-read-only", "true")
+                .map_err(|err| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        sanitize_message(
+                            &err.to_string(),
+                            &self.redactor,
+                            Some(&self.endpoint_hint),
+                        ),
+                    )
+                })?;
+        }
+        if let Some(max_stale_ms) = self.read_only_max_staleness_ms {
+            net_req = net_req
+                .with_header_str("x-surreal-max-staleness-ms", &max_stale_ms.to_string())
+                .map_err(|err| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        sanitize_message(
+                            &err.to_string(),
+                            &self.redactor,
+                            Some(&self.endpoint_hint),
+                        ),
+                    )
+                })?;
+        }
 
         if let Some(auth_hdr) = self.auth.authorization_header() {
             let mut val = http::HeaderValue::from_str(auth_hdr.expose_secret()).map_err(|_| {
