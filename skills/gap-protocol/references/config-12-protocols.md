@@ -98,3 +98,60 @@ allow_cloud_enrichment = true
 redact_before_cloud = true
 pqc_tls_mode = "hybrid_preferred"
 ```
+
+## 5. Universal Local & Cloud Embeddings (`[embeddings]`, `RTE-007`..`RTE-009`, `ING-039`, `ADR-045`)
+
+Multi-provider dense embeddings run across the Control Plane (snapshot assembly / `gap ingest`) and Discovery Plane (`gap-route` `__search` / `gap.resolve`), while `gap-ql`, `gap-plan`, `gap-exec`, `gap-balance`, `gap-transport`, `gap-snapshot`, and `gap-ngc-*` remain `100%` ML-free (`ARC-002`, `VEC-006`). Env overrides follow `GAP_EMBEDDINGS__<FIELD>`.
+
+| Field | Default | Valid Values / Constraints |
+|---|---|---|
+| `provider` | `"disabled"` | `"disabled"` \| `"in_process"` \| `"openai_compatible"` \| `"ollama"` \| `"gemini"` \| `"cohere"` |
+| `model` | `"bge-small-en-v1.5"` | 26 built-in presets (`bge-*`, `multilingual-e5-*`, `nomic-embed-text-v1.5`, `mxbai-embed-large-v1`, `all-MiniLM-L6-v2`, `snowflake-arctic-embed*`, `qwen3-embedding*`, `text-embedding-3-*`, `gemini-embedding-001`, `text-embedding-004`, `embed-*-v3.0`/`embed-v4.0`, `voyage-3*`, `jina-embeddings-v3`) or any custom ID |
+| `dimension` / `truncate_dimensions` | auto / unset | `> 0`; explicit `dimension` required for unknown custom models; Matryoshka `truncate_dimensions <= dimension` + L2 renorm (`RTE-008`) |
+| `normalize_l2` / `pooling` | `true` / `"model_default"` | `pooling`: `"model_default"` \| `"mean"` \| `"cls"` \| `"last_token"` |
+| `query_prefix` / `passage_prefix` | auto (preset) | Asymmetric query vs passage prefix overrides (`RTE-002`, `RTE-007`) |
+| `endpoint` | unset | Required `http://` or `https://` for HTTP providers (rejects `user:pass@` userinfo/control chars) |
+| `api_key_secret` / `auth_header` | unset / `"bearer"` | `SecretRef` (`env://`, `file://`, required in `prod` for cloud); `auth_header`: `"bearer"` \| `"api_key"` \| `"x_goog_api_key"` |
+| `api_version` / `headers` | unset / `{}` | Optional `?api-version=` (Azure); `headers` rejects CR/LF/NUL & reserved auth/framing headers |
+| `allow_cloud_embeddings` | `false` | Fail-closed privacy lock (`ING-039`); public DNS-pinned IPs fail with `CloudEmbeddingsDisabled` unless `true` |
+| `local_cidrs` / `allow_insecure_http` | `[]` / `false` | Private loopback/RFC1918/RFC4193/RFC6598 CIDRs; cleartext `http://` allowed ONLY for `Local` endpoints (`Cloud` requires `https://`) |
+| `ca_cert_path` / `pqc_tls_mode` | unset / inherit | Optional custom PEM CA + `gap-net` TLS 1.3 mode (`"hybrid_preferred"` \| `"strict_pqc_only"`, `SEC-112`) |
+| `timeout_ms` / `discovery_timeout_ms` | `5000` / `150` | `50..=120_000` ms (control plane) / `10..=10_000` ms (discovery preemption -> BM25 `GAP_DISCOVERY_DEGRADED`, `RTE-009`, `INV-17`) |
+| `batch_size` / `max_concurrency` | `64` / `4` | `1..=512` texts/batch; `>= 1` concurrent permits |
+| `cache_entries` / `cache_ttl_secs` | `4096` / `600` | Bounded LRU+TTL query cache in `CachedResilientEmbedder` |
+| `weights_path` / `tokenizer_path` | unset | SafeTensors (`F32`/`F16`/`BF16`, `SEC-102` SHA-256) + `tokenizer.json` for `in_process` (omit both for deterministic `bge-small-en-v1.5`) |
+
+```toml
+# Local Ollama native /api/embed (zero cloud egress, Matryoshka 512-d)
+[embeddings]
+provider = "ollama"
+endpoint = "http://127.0.0.1:11434/api/embed"
+model = "bge-m3"
+truncate_dimensions = 512
+allow_cloud_embeddings = false
+allow_insecure_http = true
+```
+
+```toml
+# Offline Pure-Rust SafeTensors in_process (zero network, SHA-256 verified)
+[embeddings]
+provider = "in_process"
+model = "multilingual-e5-small"
+weights_path = "models/multilingual-e5-small/model.safetensors"
+tokenizer_path = "models/multilingual-e5-small/tokenizer.json"
+```
+
+```toml
+# Opt-in Cloud Gemini (mandatory https:// + PQC TLS 1.3 + x-goog-api-key SecretRef)
+[embeddings]
+provider = "gemini" # or "openai_compatible" / "cohere"
+endpoint = "https://generativelanguage.googleapis.com/v1beta"
+model = "gemini-embedding-001"
+truncate_dimensions = 768
+api_key_secret = "env://GEMINI_API_KEY"
+auth_header = "x_goog_api_key"
+allow_cloud_embeddings = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+Verify active embedding configuration & security posture with `gap doctor --json --config gap.toml` (check `"embeddings.provider"`).

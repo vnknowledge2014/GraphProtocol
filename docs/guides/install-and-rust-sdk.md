@@ -1,6 +1,6 @@
-# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.2`)
+# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.4`)
 
-Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-038`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-112`, `SEC-113`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), and [`ADR-042`](../01-DECISIONS.md).
+Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [02 — GAP-QL](../../spec/02-gap-ql.md) (`GQL-063`, `GQL-064`), [04 — Discovery & Routing](../../spec/04-routing.md) (`RTE-002`, `RTE-007`..`RTE-009`, `RTE-020`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-039`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-102`, `SEC-112`, `SEC-113`, `SEC-114`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [12 — Pipelines](../../spec/12-pipeline.md) (`FLOW-013`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), [`ADR-042`](../01-DECISIONS.md), [`ADR-043`](../01-DECISIONS.md), [`ADR-044`](../01-DECISIONS.md), and [`ADR-045`](../01-DECISIONS.md).
 
 ## 1. Installing the `gap` CLI Binary
 
@@ -278,6 +278,153 @@ tls_ca_secret = "file:///etc/gap/secrets/litellm-ca.pem"
 ```
 
 Validate your enricher posture and test ingestion locally:
+
+```bash
+gap config check gap.toml
+gap doctor --json --config gap.toml
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json
+```
+
+## 8. Universal Local & Cloud Embedding Providers (`[embeddings]`, `ADR-045`)
+
+GAP `v1.2.4` (`Milestone M13`, `RTE-007`..`RTE-009`, `ING-039`, `ADR-045`) unifies local and cloud dense embedding models across **5 canonical dialects** plus a **26-preset Model Profile Registry** and an **arbitrary custom model escape hatch** — with **zero new external crates** in `Cargo.lock` and **zero ML on the hot execution plane** (`ARC-001`, `ARC-002`, `VEC-006`).
+
+- **Control Plane (Snapshot Assembly / `gap ingest`):** Batch-embeds `RTE-020`-sanitized element descriptions (`passage` role) into `BTreeMap<element_id, Vec<f32>>` and pins canonical `<model_id>@<effective_dim>` into the immutable, ML-free `BoundedElementIndex` inside `gap-snapshot` (`RTE-002`, `RTE-008`).
+- **Discovery Plane (`gap-route` `__search` / `gap.resolve`):** Encodes sanitized caller queries asynchronously via `Embedder::embed_queries` wrapped in `CachedResilientEmbedder` (bounded LRU+TTL cache, concurrency semaphore, `discovery_timeout_ms` preemption, rolling failure circuit breaker). Any timeout, backend outage, or snapshot model mismatch degrades cleanly to BM25-only search with `GAP_DISCOVERY_DEGRADED` (`RTE-009`, `INV-17`).
+- **Execution Plane (`gap-ql`, `gap-plan`, `gap-exec`, `gap-balance`, `gap-transport`, `gap-snapshot`, `gap-ngc-*`):** Remains `100%` ML-free (`ARC-002`, enforced by `tools/check_layers.py`).
+
+### Universal 5-Dialect Provider Coverage Matrix
+
+| `provider` (`gap.toml`) | Wire / Runtime Contract | Covered Local & Cloud Model Families | Asymmetry & Matryoshka (MRL) |
+|---|---|---|---|
+| **`in_process`** | Pure-Rust `#![forbid(unsafe_code)]` SafeTensors (`F32`/`F16`/`BF16`) + `tokenizer.json` Transformer encoder verified via `ModelManager` SHA-256 (`SEC-102`), plus zero-file deterministic `bge-small-en-v1.5` mode | `bge-small/base/large-en-v1.5`, `bge-m3`, `multilingual-e5-small/base/large`, `all-MiniLM-L6-v2`, `snowflake-arctic-embed-s/m-v2.0` | `query_prefix` / `passage_prefix`, `mean` / `cls` / `last_token` pooling, L2 norm + `truncate_dimensions` slice |
+| **`openai_compatible`** | `POST .../embeddings` (`Bearer` or Azure `api-key` + `?api-version=`), sorted by `data[].index`, optional `dimensions` | **Local:** Ollama `/v1`, vLLM, HuggingFace TEI, `llama.cpp`, LM Studio, LocalAI, Infinity · **Cloud (opt-in):** OpenAI `text-embedding-3-*`, Azure OpenAI, Voyage AI `voyage-3*`, Jina v3, Mistral, OpenRouter, Together, Fireworks, LiteLLM/Bedrock | Native `dimensions` + client-side Matryoshka slice + L2 norm, preset/custom prefixes |
+| **`ollama`** | Native `POST .../api/embed` (`{"model","input":[...],"truncate":true,"dimensions"?}`) | Ollama local models (`nomic-embed-text-v1.5`, `mxbai-embed-large-v1`, `bge-m3`, `snowflake-arctic-embed2`, `qwen3-embedding`) without `/v1` suffix | Native `dimensions`, automatic `batch_size` chunking, preset prefixes (`search_query: ` / `search_document: `) |
+| **`gemini`** | Native `POST .../models/{model}:batchEmbedContents` with `x-goog-api-key` header (never in URL query string) | Google `gemini-embedding-001`, `text-embedding-004` | Native `taskType` (`RETRIEVAL_QUERY` vs `RETRIEVAL_DOCUMENT`) & `outputDimensionality` |
+| **`cohere`** | Native `POST .../v2/embed` with `Bearer` auth and `embedding_types = ["float"]` | Cohere `embed-english-v3.0`, `embed-multilingual-v3.0`, `embed-v4.0` | Native `input_type` (`search_query` vs `search_document`) & optional `output_dimension` |
+| **Any Custom Model** | Any of the 5 dialects above with explicit `model` + `dimension` | Any proprietary, fine-tuned, or future embedding model | Full Matryoshka (`truncate_dimensions <= dimension`) + finite `f32` validation + L2 norm |
+
+### `[embeddings]` Configuration Reference
+
+All fields under `[embeddings]` support environment overrides via `GAP_EMBEDDINGS__<FIELD_NAME>` (e.g. `GAP_EMBEDDINGS__ALLOW_CLOUD_EMBEDDINGS=true`):
+
+| Field | Default | Notes / Bounds |
+|---|---|---|
+| `provider` | `"disabled"` | `"disabled"` \| `"in_process"` \| `"openai_compatible"` \| `"ollama"` \| `"gemini"` \| `"cohere"` |
+| `model` | `"bge-small-en-v1.5"` | Any of 26 built-in presets (case-insensitive, strips `BAAI/` or `:latest`) or arbitrary custom model ID |
+| `dimension` | auto (preset) | `> 0`; auto-resolved for known presets, explicit integer required for unknown custom models (`RTE-008`) |
+| `truncate_dimensions` | unset | Optional Matryoshka (MRL) target dimension (`1..=dimension`); slices prefix & re-normalizes L2 |
+| `normalize_l2` | `true` | Applies L2 unit-norm post-processing after optional truncation (`RTE-008`) |
+| `query_prefix` / `passage_prefix` | auto (preset) | Asymmetric encoding prefixes (e.g. `"query: "`/`"passage: "` for E5, `"search_query: "`/`"search_document: "` for Nomic) |
+| `pooling` | `"model_default"` | `"model_default"` \| `"mean"` \| `"cls"` \| `"last_token"` (used by `in_process` SafeTensors encoder) |
+| `endpoint` | unset | Required `http://` or `https://` URL for HTTP providers; rejects embedded `user:pass@` userinfo/control chars |
+| `api_key_secret` | unset | `SecretRef` (`env://...`, `file://...`); required fail-closed in `profile = "prod"` for cloud providers (`INV-15`) |
+| `auth_header` | `"bearer"` | `"bearer"` \| `"api_key"` (Azure `api-key`) \| `"x_goog_api_key"` (Gemini `x-goog-api-key`) |
+| `api_version` | unset | Optional query version token appended as `?api-version=<ver>` (e.g. Azure OpenAI `"2024-10-21"`) |
+| `headers` | `{}` | Extra custom headers; rejects CR/LF/NUL and reserved auth/framing headers |
+| `allow_cloud_embeddings` | `false` | Fail-closed privacy default (`ING-039`); public DNS-pinned IPs return `CloudEmbeddingsDisabled` unless `true` |
+| `local_cidrs` | `[]` | Private loopback/RFC1918/RFC4193/RFC6598 CIDRs treated as `Local` (metadata/link-local/public rejected) |
+| `allow_insecure_http` | `false` | Permits cleartext `http://` ONLY for `Local` DNS-pinned endpoints; `Cloud` MUST use `https://` (`CloudRequiresHttps`) |
+| `ca_cert_path` / `pqc_tls_mode` | unset / inherit | Optional custom PEM CA path + `gap-net` TLS 1.3 mode (`"hybrid_preferred"` \| `"strict_pqc_only"`, `SEC-112`) |
+| `timeout_ms` / `discovery_timeout_ms` | `5000` / `150` | Bounds: `50..=120_000` ms (control-plane batch) / `10..=10_000` ms (discovery query preemption, `RTE-009`) |
+| `batch_size` / `max_concurrency` | `64` / `4` | Bounds: `1..=512` texts per batch / `>= 1` concurrent permits |
+| `cache_entries` / `cache_ttl_secs` | `4096` / `600` | Bounded LRU + TTL query cache in `CachedResilientEmbedder` (`RTE-009`) |
+| `weights_path` / `tokenizer_path` | unset | Optional SafeTensors weights + HuggingFace `tokenizer.json` paths for `in_process` BERT/RoBERTa/XLM-R models |
+
+### Verified `[embeddings]` TOML Recipes
+
+#### 1. Offline In-Process SafeTensors (`in_process`, Zero Network Egress)
+
+```toml
+[embeddings]
+provider = "in_process"
+model = "multilingual-e5-small"
+weights_path = "models/multilingual-e5-small/model.safetensors"
+tokenizer_path = "models/multilingual-e5-small/tokenizer.json"
+# Omit weights_path & tokenizer_path with model = "bge-small-en-v1.5" for zero-file deterministic fallback.
+```
+
+#### 2. Local Ollama Native (`/api/embed` + Matryoshka `truncate_dimensions`)
+
+```toml
+[embeddings]
+provider = "ollama"
+endpoint = "http://127.0.0.1:11434/api/embed"
+model = "bge-m3"
+truncate_dimensions = 512
+allow_cloud_embeddings = false
+allow_insecure_http = true
+```
+
+#### 3. Local LAN vLLM / HuggingFace TEI / `llama.cpp` (`openai_compatible` + `local_cidrs`)
+
+```toml
+[embeddings]
+provider = "openai_compatible"
+endpoint = "http://tei.internal.lan:8080/v1"
+model = "nomic-embed-text-v1.5"
+local_cidrs = ["10.20.0.0/16"]
+allow_cloud_embeddings = false
+allow_insecure_http = true
+```
+
+#### 4. Cloud Google Gemini (`:batchEmbedContents` + `x-goog-api-key` + PQC TLS 1.3)
+
+```toml
+[embeddings]
+provider = "gemini"
+endpoint = "https://generativelanguage.googleapis.com/v1beta"
+model = "gemini-embedding-001"
+truncate_dimensions = 768
+api_key_secret = "env://GEMINI_API_KEY"
+auth_header = "x_goog_api_key"
+allow_cloud_embeddings = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+#### 5. Cloud OpenAI / Azure OpenAI / Voyage / Jina (`openai_compatible`)
+
+```toml
+[embeddings]
+provider = "openai_compatible"
+endpoint = "https://api.openai.com/v1" # or Azure ".../openai/deployments/text-embedding-3-small" with auth_header = "api_key" & api_version = "2024-10-21"
+model = "text-embedding-3-small"
+truncate_dimensions = 512
+api_key_secret = "env://OPENAI_API_KEY"
+auth_header = "bearer"
+allow_cloud_embeddings = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+#### 6. Cloud Cohere Embed v3 / v4 (`/v2/embed`)
+
+```toml
+[embeddings]
+provider = "cohere"
+endpoint = "https://api.cohere.com"
+model = "embed-v4.0"
+truncate_dimensions = 512
+api_key_secret = "env://COHERE_API_KEY"
+allow_cloud_embeddings = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+#### 7. Any Custom Fine-Tuned Model (Arbitrary Model Escape Hatch)
+
+```toml
+[embeddings]
+provider = "openai_compatible"
+endpoint = "http://127.0.0.1:8088/v1"
+model = "acme/internal-finance-embed-v2"
+dimension = 1024
+truncate_dimensions = 384
+query_prefix = "Represent this query for retrieval: "
+passage_prefix = "Represent this document: "
+allow_cloud_embeddings = false
+allow_insecure_http = true
+```
+
+Validate your `[embeddings]` configuration and inspect the `"embeddings.provider"` diagnostic check:
 
 ```bash
 gap config check gap.toml

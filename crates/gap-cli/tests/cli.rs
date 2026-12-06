@@ -677,3 +677,311 @@ scopes = ["read"]
         "expected [ok] gateway.anti_recon line, got:\n{ok_out}"
     );
 }
+
+async fn run_gap_full(args: &[&str]) -> (i32, String, String) {
+    let mut full_args = Vec::with_capacity(args.len() + 1);
+    full_args.push("gap");
+    full_args.extend_from_slice(args);
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let code = gap_cli::commands::run_with_io(full_args, &mut stdout, &mut stderr).await;
+    (
+        code,
+        String::from_utf8(stdout).expect("stdout UTF-8"),
+        String::from_utf8(stderr).expect("stderr UTF-8"),
+    )
+}
+
+// spec: OPS-044, RTE-007, RTE-008, ING-039, INV-15
+#[tokio::test]
+async fn doctor_validates_embeddings_provider_posture_across_legacy_and_full_cli() {
+    let tmp = TempDir::new().unwrap();
+    let key_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    // 1. Built-in `in_process` `bge-small-en-v1.5` passes both legacy doctor and full JSON doctor.
+    let inproc_toml = tmp.path().join("inproc.toml");
+    fs::write(
+        &inproc_toml,
+        r#"
+profile = "dev"
+[embeddings]
+provider = "in_process"
+model = "bge-small-en-v1.5"
+"#,
+    )
+    .unwrap();
+    let (c_leg, out_leg, err_leg) =
+        run_gap(&["doctor", "--config", inproc_toml.to_str().unwrap()]).await;
+    assert_eq!(c_leg, 0, "stderr={err_leg}\nstdout={out_leg}");
+    assert!(
+        out_leg.contains("[ok]") && out_leg.contains("embeddings.provider"),
+        "expected [ok] embeddings.provider in legacy doctor, got:\n{out_leg}"
+    );
+
+    let (c_full, out_full, err_full) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        inproc_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(c_full, 0, "stderr={err_full}\nstdout={out_full}");
+    let full_json: Value = serde_json::from_str(&out_full).unwrap();
+    let emb_check = full_json["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "embeddings.provider")
+        .expect("doctor --json must include embeddings.provider");
+    assert_eq!(emb_check["status"], "ok");
+
+    // 2. Local loopback Ollama passes doctor.
+    let ollama_toml = tmp.path().join("ollama.toml");
+    fs::write(
+        &ollama_toml,
+        r#"
+profile = "dev"
+[embeddings]
+provider = "ollama"
+endpoint = "http://127.0.0.1:11434/api/embed"
+model = "nomic-embed-text"
+"#,
+    )
+    .unwrap();
+    let (c_ol, out_ol, _) = run_gap(&["doctor", "--config", ollama_toml.to_str().unwrap()]).await;
+    assert_eq!(c_ol, 0, "stdout={out_ol}");
+    assert!(out_ol.contains("[ok]") && out_ol.contains("embeddings.provider"));
+
+    // 3. `in_process` custom model missing `weights_path`/`tokenizer_path` fails doctor.
+    let bad_inproc = tmp.path().join("bad-inproc.toml");
+    fs::write(
+        &bad_inproc,
+        r#"
+profile = "dev"
+[embeddings]
+provider = "in_process"
+model = "custom-missing-weights"
+dimension = 128
+"#,
+    )
+    .unwrap();
+    let (c_bi, out_bi, _) = run_gap(&["doctor", "--config", bad_inproc.to_str().unwrap()]).await;
+    assert_ne!(c_bi, 0);
+    assert!(out_bi.contains("[fail]") && out_bi.contains("embeddings.provider"));
+
+    // 4. Cloud endpoint with `allow_cloud_embeddings = false` fails closed.
+    let blocked_cloud = tmp.path().join("blocked-cloud.toml");
+    fs::write(
+        &blocked_cloud,
+        r#"
+profile = "dev"
+[embeddings]
+provider = "openai_compatible"
+endpoint = "https://api.openai.com/v1"
+model = "text-embedding-3-small"
+allow_cloud_embeddings = false
+"#,
+    )
+    .unwrap();
+    let (c_bc, out_bc, _) = run_gap(&["doctor", "--config", blocked_cloud.to_str().unwrap()]).await;
+    assert_ne!(c_bc, 0);
+    assert!(
+        out_bc.contains("[fail]")
+            && out_bc.contains("embeddings.provider")
+            && out_bc.contains("allow_cloud_embeddings"),
+        "stdout={out_bc}"
+    );
+
+    // 5. Cloud cleartext `http://` fails closed even when `allow_cloud_embeddings = true`.
+    let cloud_http = tmp.path().join("cloud-http.toml");
+    fs::write(
+        &cloud_http,
+        r#"
+profile = "dev"
+[embeddings]
+provider = "openai_compatible"
+endpoint = "http://api.openai.com/v1"
+model = "text-embedding-3-small"
+allow_cloud_embeddings = true
+allow_insecure_http = true
+"#,
+    )
+    .unwrap();
+    let (c_ch, out_ch, _) = run_gap(&["doctor", "--config", cloud_http.to_str().unwrap()]).await;
+    assert_ne!(c_ch, 0);
+    assert!(
+        out_ch.contains("[fail]")
+            && out_ch.contains("embeddings.provider")
+            && out_ch.contains("https://"),
+        "stdout={out_ch}"
+    );
+
+    // 6. `prod` cloud endpoint without `api_key_secret` fails closed.
+    let prod_no_key = tmp.path().join("prod-no-key.toml");
+    fs::write(
+        &prod_no_key,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[embeddings]
+provider = "openai_compatible"
+endpoint = "https://api.openai.com/v1"
+model = "text-embedding-3-small"
+allow_cloud_embeddings = true
+"#
+        ),
+    )
+    .unwrap();
+    let (c_pnk, out_pnk, _) = run_gap(&["doctor", "--config", prod_no_key.to_str().unwrap()]).await;
+    assert_ne!(c_pnk, 0);
+    assert!(
+        out_pnk.contains("[fail]")
+            && out_pnk.contains("embeddings.provider")
+            && out_pnk.contains("api_key_secret"),
+        "stdout={out_pnk}"
+    );
+
+    // 7. On Unix, world-readable `file://` `embeddings.api_key_secret` triggers vault posture fail.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let secret_file = tmp.path().join("embed-api-key.txt");
+        fs::write(&secret_file, "opaque-file-secret-value\n").unwrap();
+        fs::set_permissions(&secret_file, fs::Permissions::from_mode(0o644)).unwrap();
+        let vault_toml = tmp.path().join("vault-embed.toml");
+        fs::write(
+            &vault_toml,
+            format!(
+                r#"
+profile = "dev"
+[embeddings]
+provider = "ollama"
+endpoint = "http://127.0.0.1:11434/api/embed"
+model = "nomic-embed-text"
+api_key_secret = "file://{}"
+"#,
+                secret_file.display()
+            ),
+        )
+        .unwrap();
+        let (c_v, out_v, _) =
+            run_gap_full(&["--json", "doctor", "--config", vault_toml.to_str().unwrap()]).await;
+        assert_ne!(c_v, 0);
+        let vj: Value = serde_json::from_str(&out_v).unwrap();
+        let vault_check = vj["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "security.vault.embeddings.api_key_secret")
+            .expect("full doctor must inspect embeddings.api_key_secret file mode");
+        assert_eq!(vault_check["status"], "fail");
+    }
+}
+
+// spec: OPS-044, RTE-007, RTE-008, ING-039, INV-17
+#[tokio::test]
+async fn ingest_once_reports_embedding_status_and_fails_closed_on_blocked_cloud_endpoint() {
+    let tmp = TempDir::new().unwrap();
+    let skeleton = repo_root().join("examples/walking-skeleton");
+    fs::copy(
+        skeleton.join("shop.openapi.json"),
+        tmp.path().join("shop.openapi.json"),
+    )
+    .unwrap();
+
+    // 1. Active `in_process` `bge-small-en-v1.5` embeddings reported in both JSON and human output.
+    let active_cfg = tmp.path().join("active.toml");
+    fs::write(
+        &active_cfg,
+        r#"
+profile = "dev"
+
+[[branches]]
+id = "shop"
+protocol = "openapi"
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "http://127.0.0.1:9101"
+allow_insecure_upstream = true
+
+[embeddings]
+provider = "in_process"
+model = "bge-small-en-v1.5"
+"#,
+    )
+    .unwrap();
+
+    let (c_json, out_json, err_json) = run_gap_full(&[
+        "--json",
+        "ingest",
+        "once",
+        "--config",
+        active_cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(c_json, 0, "stderr={err_json}\nstdout={out_json}");
+    let payload: Value = serde_json::from_str(&out_json).unwrap();
+    assert_eq!(payload["ok"], true);
+    assert_eq!(payload["embedding_provider"], "in_process");
+    assert_eq!(payload["embedding_model"], "bge-small-en-v1.5@384");
+    assert_eq!(payload["embedding_dimension"], 384);
+    assert_eq!(payload["embedding_status"], "active");
+    assert!(
+        payload["embedded_vectors"].as_u64().unwrap_or(0) > 0,
+        "expected embedded_vectors > 0, got {payload}"
+    );
+
+    let (c_hum, out_hum, err_hum) =
+        run_gap_full(&["ingest", "once", "--config", active_cfg.to_str().unwrap()]).await;
+    assert_eq!(c_hum, 0, "stderr={err_hum}\nstdout={out_hum}");
+    assert!(
+        out_hum.contains("embedding_provider=in_process")
+            && out_hum.contains("embedding_status=active")
+            && out_hum.contains("embedded_vectors=4"),
+        "human ingest output must report embedding status, got:\n{out_hum}"
+    );
+
+    // 2. Blocked cloud endpoint fails closed with `EXIT_CONFIG_ERROR` (2).
+    let blocked_cfg = tmp.path().join("blocked.toml");
+    fs::write(
+        &blocked_cfg,
+        r#"
+profile = "dev"
+
+[[branches]]
+id = "shop"
+protocol = "openapi"
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "http://127.0.0.1:9101"
+allow_insecure_upstream = true
+
+[embeddings]
+provider = "openai_compatible"
+endpoint = "https://api.openai.com/v1"
+model = "text-embedding-3-small"
+allow_cloud_embeddings = false
+"#,
+    )
+    .unwrap();
+    let (c_blk, _, err_blk) = run_gap_full(&[
+        "--json",
+        "ingest",
+        "once",
+        "--config",
+        blocked_cfg.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(
+        c_blk, 2,
+        "blocked cloud endpoint in ingest must exit 2, stderr={err_blk}"
+    );
+}

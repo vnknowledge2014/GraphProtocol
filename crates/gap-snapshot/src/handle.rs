@@ -130,6 +130,7 @@ pub struct SnapshotBuilder<'a> {
     index_override: Option<Arc<dyn ElementSearch>>,
     auto_index_config: Option<ElementIndexBuildConfig>,
     peer_origins: BTreeMap<OperationId, PeerOriginMetadata>,
+    precomputed_embeddings: Option<BTreeMap<String, Vec<f32>>>,
 }
 
 impl std::fmt::Debug for SnapshotBuilder<'_> {
@@ -142,6 +143,13 @@ impl std::fmt::Debug for SnapshotBuilder<'_> {
             .field("has_joins_override", &self.joins_override.is_some())
             .field("has_index_override", &self.index_override.is_some())
             .field("has_auto_index", &self.auto_index_config.is_some())
+            .field(
+                "precomputed_embeddings_len",
+                &self
+                    .precomputed_embeddings
+                    .as_ref()
+                    .map_or(0, BTreeMap::len),
+            )
             .finish()
     }
 }
@@ -160,6 +168,7 @@ impl<'a> SnapshotBuilder<'a> {
             index_override: None,
             auto_index_config: None,
             peer_origins: BTreeMap::new(),
+            precomputed_embeddings: None,
         }
     }
 
@@ -205,6 +214,7 @@ impl<'a> SnapshotBuilder<'a> {
     #[must_use]
     pub fn with_auto_index(mut self, config: ElementIndexBuildConfig) -> Self {
         self.auto_index_config = Some(config);
+        self.precomputed_embeddings = None;
         self
     }
 
@@ -217,6 +227,24 @@ impl<'a> SnapshotBuilder<'a> {
     ) -> Self {
         self.auto_index_config = Some(config);
         self.peer_origins = peer_origins;
+        self.precomputed_embeddings = None;
+        self
+    }
+
+    /// Automatically constructs a [`BoundedElementIndex`] preserving federated
+    /// [`PeerOriginMetadata`] and attaching precomputed dense vectors keyed by canonical
+    /// `element_id` (`"op:<op_id>"`) without invoking any ML crate in `gap-snapshot`
+    /// (`FED-004`, `ARC-002`, `RTE-002`, `RTE-008`).
+    #[must_use]
+    pub fn with_auto_index_origins_and_embeddings(
+        mut self,
+        config: ElementIndexBuildConfig,
+        peer_origins: BTreeMap<OperationId, PeerOriginMetadata>,
+        precomputed_embeddings: BTreeMap<String, Vec<f32>>,
+    ) -> Self {
+        self.auto_index_config = Some(config);
+        self.peer_origins = peer_origins;
+        self.precomputed_embeddings = Some(precomputed_embeddings);
         self
     }
 
@@ -308,10 +336,30 @@ impl<'a> SnapshotBuilder<'a> {
         } else if let Some(cfg) = self.auto_index_config {
             let branches_vec: Vec<Arc<BranchDescriptor>> =
                 next.branches.values().cloned().collect();
-            if let Ok(built) =
-                BoundedElementIndex::build_from_branches(&branches_vec, cfg, &self.peer_origins)
-            {
-                next.index = Arc::new(built);
+            match BoundedElementIndex::build_from_branches_with_embeddings(
+                &branches_vec,
+                cfg.clone(),
+                &self.peer_origins,
+                self.precomputed_embeddings.as_ref(),
+            ) {
+                Ok(built) => {
+                    next.index = Arc::new(built);
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "precomputed embedding index build failed; falling back to BM25-only index"
+                    );
+                    let mut lexical_cfg = cfg;
+                    lexical_cfg.index_config.embedding_model_id = None;
+                    if let Ok(built) = BoundedElementIndex::build_from_branches(
+                        &branches_vec,
+                        lexical_cfg,
+                        &self.peer_origins,
+                    ) {
+                        next.index = Arc::new(built);
+                    }
+                }
             }
         }
         if self.current.ownership.as_ref() != &self.composition.ownership {

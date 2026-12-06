@@ -38,6 +38,7 @@
 )]
 
 pub mod assemble;
+pub mod embed_wiring;
 pub mod enrich_wiring;
 pub mod run;
 pub mod runtime_m8;

@@ -2655,3 +2655,159 @@ acceptance = [
   "python3 dist/validate-gap-skill.py",
   "python3 web/build_site.py --check",
 ]
+
+# ============================================================== M13 Universal Local & Cloud Embedding Providers (v1.2.4)
+
+[[wp]]
+id = "WP-M13-01"
+title = "ADR-045, RTE-007..009, ING-039, L0 Embedder::embed_queries, and [embeddings] config + JSON Schema"
+milestone = "M13"
+role = "coder"
+size = "M"
+depends_on = ["WP-M12-05"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "spec/04-routing.md",
+  "spec/05-ingestion.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "work/steps/WP-M13-*.md",
+  "crates/gap-core/src/traits.rs",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-core/src/config/embeddings.rs",
+  "docs/config.schema.json",
+]
+spec_refs = ["ADR-045", "ARC-001", "ARC-002", "ARC-007", "RTE-002", "RTE-007", "RTE-008", "RTE-009", "ING-039", "SEC-041", "SEC-075", "SEC-102", "SEC-112", "INV-15", "INV-17", "OPS-001"]
+deliverables = [
+  "ADR-045 in docs/01-DECISIONS.md, RTE-007..RTE-009 in spec/04-routing.md, and ING-039 in spec/05-ingestion.md",
+  "WP-M13-01..WP-M13-05 registered in work/work-packages.toml, work/status.toml, and work/steps/WP-M13-*.md",
+  "Backwards-compatible Embedder::embed_queries default method in crates/gap-core/src/traits.rs",
+  "EmbeddingsConfig submodule (crates/gap-core/src/config/embeddings.rs), GAP_EMBEDDINGS__* overrides, validation, tests, and regenerated docs/config.schema.json",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+  "CARGO_INCREMENTAL=0 cargo test -p gap-core --offline --locked",
+  "CARGO_INCREMENTAL=0 cargo clippy -p gap-core --all-targets --offline --locked -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M13-02"
+title = "L1 gap-models preset registry, Matryoshka postprocess, SafeTensors BERT encoder, 4 HTTP codecs & CachedResilientEmbedder"
+milestone = "M13"
+role = "coder"
+size = "L"
+depends_on = ["WP-M13-01"]
+owns = [
+  "Cargo.lock",
+  "crates/gap-models/Cargo.toml",
+  "crates/gap-models/src/**",
+  "crates/gap-models/tests/**",
+]
+spec_refs = ["ADR-045", "ARC-001", "RTE-002", "RTE-007", "RTE-008", "RTE-009", "SEC-102", "INV-17"]
+deliverables = [
+  "20+ embedding model preset registry and custom-model profile resolver in crates/gap-models/src/presets.rs",
+  "canonical_model_pin and finite f32 / Matryoshka truncation / L2 normalization pipeline in crates/gap-models/src/postprocess.rs",
+  "Pure-Rust #![forbid(unsafe_code)] SafeTensors (F32/F16/BF16) + tokenizer.json BERT/RoBERTa/XLM-R encoder in crates/gap-models/src/safetensors_bert.rs",
+  "Socket-free EmbeddingHttpTransport + OpenAiCompatEmbedder, OllamaNativeEmbedder, GeminiEmbedder, CohereEmbedder in crates/gap-models/src/http_providers.rs",
+  "CachedResilientEmbedder (LRU+TTL cache, semaphore, timeout, rolling circuit breaker) in crates/gap-models/src/resilient.rs",
+]
+acceptance = [
+  "CARGO_INCREMENTAL=0 cargo test -p gap-models --offline --locked",
+  "CARGO_INCREMENTAL=0 cargo clippy -p gap-models --all-targets --offline --locked -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M13-03"
+title = "L2 gap-route model-lock & BM25 fallback + L3 gap-snapshot precomputed dense embeddings"
+milestone = "M13"
+role = "coder"
+size = "M"
+depends_on = ["WP-M13-01"]
+owns = [
+  "crates/gap-snapshot/src/index/mod.rs",
+  "crates/gap-snapshot/src/handle.rs",
+  "crates/gap-snapshot/tests/**",
+  "crates/gap-route/src/lib.rs",
+  "crates/gap-route/tests/**",
+]
+spec_refs = ["ADR-045", "ARC-001", "ARC-002", "RTE-002", "RTE-007", "RTE-008", "RTE-009", "RTE-067", "INV-17"]
+deliverables = [
+  "ML-free BoundedElementIndex::build_from_branches_with_embeddings and SnapshotBuilder::with_auto_index_origins_and_embeddings in gap-snapshot",
+  "RouteDiscoveryService::maybe_embed_query snapshot model-id lock, Embedder::embed_queries asymmetric dispatch, and INV-17 BM25 fallback with GAP_DISCOVERY_DEGRADED",
+]
+acceptance = [
+  "CARGO_INCREMENTAL=0 cargo test -p gap-snapshot -p gap-route --offline --locked",
+  "CARGO_INCREMENTAL=0 cargo clippy -p gap-snapshot -p gap-route --all-targets --offline --locked -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M13-04"
+title = "L5 gap-server GapNetEmbeddingTransport wiring & L6 gap-cli doctor/ingest embedding integration"
+milestone = "M13"
+role = "coder"
+size = "L"
+depends_on = ["WP-M13-01", "WP-M13-02", "WP-M13-03"]
+owns = [
+  "crates/gap-server/src/lib.rs",
+  "crates/gap-server/src/embed_wiring.rs",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/runtime_m8/mod.rs",
+  "crates/gap-server/src/wiring_s1.rs",
+  "crates/gap-server/tests/embedding_providers.rs",
+  "crates/gap-cli/src/doctor.rs",
+  "crates/gap-cli/src/commands/doctor_full.rs",
+  "crates/gap-cli/src/commands/mod.rs",
+  "crates/gap-cli/tests/cli.rs",
+]
+spec_refs = ["ADR-045", "ADR-033", "ADR-034", "ADR-041", "RTE-007", "RTE-008", "RTE-009", "RTE-020", "ING-039", "SEC-041", "SEC-075", "SEC-112", "INV-15", "INV-17", "OPS-044"]
+deliverables = [
+  "GapNetEmbeddingTransport over EgressGuard::check_and_pin + gap-net with DNS-pinned Local/Cloud locality, PQC TLS 1.3, and shared Redactor",
+  "Control-plane batch precomputation into SnapshotBuilder and discovery CachedResilientEmbedder wiring in S1WiringConfig",
+  "gap doctor embeddings.provider preflight checks and gap ingest embedding telemetry reporting",
+  "End-to-end integration tests across all 5 dialects, Matryoshka truncation, cloud fail-closed block, secret redaction, and BM25 outage fallback",
+]
+acceptance = [
+  "CARGO_INCREMENTAL=0 cargo test -p gap-server -p gap-cli --offline --locked",
+  "CARGO_INCREMENTAL=0 cargo clippy -p gap-server -p gap-cli --all-targets --offline --locked -- -D warnings",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M13-05"
+title = "Universal embedding guides, agentskills.io skill, bilingual portal, traceability & M13 release gate"
+milestone = "M13"
+role = "coder"
+size = "M"
+depends_on = ["WP-M13-01", "WP-M13-02", "WP-M13-03", "WP-M13-04"]
+owns = [
+  "docs/guides/install-and-rust-sdk.md",
+  "docs/guides/security-hardening.md",
+  "skills/gap-protocol/SKILL.md",
+  "skills/gap-protocol/references/config-12-protocols.md",
+  "skills/gap-protocol/assets/gap.starter.toml",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "web/**",
+  "docs/traceability.md",
+  "docs/gates/M13.md",
+  "work/status.toml",
+]
+spec_refs = ["ADR-045", "RTE-007", "RTE-008", "RTE-009", "ING-039", "SEC-041", "SEC-075", "SEC-102", "SEC-112", "INV-15", "INV-17", "OPS-044", "ARC-002", "ARC-004"]
+deliverables = [
+  "Updated install-and-rust-sdk.md, security-hardening.md, skills/gap-protocol/*, README.md, README.vi.md, and CHANGELOG.md for GAP v1.2.4",
+  "Regenerated bilingual EN/VI 42-page web portal (web/), docs/traceability.md, and measured docs/gates/M13.md",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
+  "python3 web/build_site.py --check",
+]

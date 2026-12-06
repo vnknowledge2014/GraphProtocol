@@ -6,10 +6,21 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use gap_core::config::{BranchProtocol, GapConfig, McpTransportKind, Profile, SecretRef};
+use gap_core::config::{
+    BranchProtocol, EmbeddingProviderKind, GapConfig, McpTransportKind, Profile, SecretRef,
+};
+use gap_core::secret::SecretString;
 use gap_core::snapshot::TrustTier;
 use gap_mcp::outbound::launch::{AllowedBinary, verify_binary};
-use gap_server::{EXIT_OK, EXIT_RUNTIME_ERROR};
+use gap_models::{BGE_SMALL_EN_V15_DIM, BGE_SMALL_EN_V15_ID, resolve_profile_from_config};
+use gap_sec::egress::{BlockedIpReason, Scheme, classify_blocked_ip, parse_target_url};
+use gap_sec::vault::{VaultError, read_secret_file_strict};
+use gap_server::embed_wiring::{
+    embedding_provider_label, endpoint_is_statically_cloud, parse_embedding_local_cidrs,
+    validate_embedding_tls_pem_mode,
+};
+use gap_server::enrich_wiring::resolve_system_ca_bundle_pem;
+use gap_server::{EXIT_OK, EXIT_RUNTIME_ERROR, ServerFile};
 
 /// Status of an individual `gap doctor` check (`Brief §3.4`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +154,9 @@ fn check_referenced_files(
     }
     if let Some(s) = cfg.telemetry.otlp_auth_header_secret.as_ref() {
         file_secrets.push(("telemetry.otlp_auth_header_secret", s));
+    }
+    if let Some(s) = cfg.embeddings.api_key_secret.as_ref() {
+        file_secrets.push(("embeddings.api_key_secret", s));
     }
     for branch in &cfg.branches {
         if let Some(oa) = branch.openapi.as_ref()
@@ -409,6 +423,396 @@ fn check_anti_recon_posture(cfg: &GapConfig, stdout: &mut dyn Write, fail_count:
     }
 }
 
+fn resolve_embedding_doctor_secret(
+    config_path: &Path,
+    secret_ref: &SecretRef,
+    field_path: &str,
+) -> Result<SecretString, String> {
+    match secret_ref {
+        SecretRef::Env { var } => match std::env::var(var) {
+            Ok(val) if !val.trim().is_empty() => Ok(SecretString::new(val)),
+            Ok(_) => Err(format!(
+                "`{field_path}` (`env://{var}`) is set but empty or whitespace-only"
+            )),
+            Err(_) => Err(format!(
+                "`{field_path}` (`env://{var}`) is unset in environment"
+            )),
+        },
+        SecretRef::File { path } => read_secret_file_strict(Path::new(path))
+            .map_err(|err| match err {
+                VaultError::InsecurePermissions { mode, .. } => format!(
+                    "`{field_path}` (`{path}`) permissions {mode:#05o}; require 0600 or stricter (SEC-040)"
+                ),
+                VaultError::InvalidKey { .. } => format!(
+                    "`{field_path}` (`{path}`) is a symlink or non-regular file (SEC-040)"
+                ),
+                VaultError::NotFound { .. } => format!("`{field_path}` (`{path}`) does not exist"),
+                other => format!("`{field_path}` (`{path}`) unreadable: {other}"),
+            })
+            .and_then(|s| {
+                let raw = s.expose_secret();
+                if raw.trim().is_empty() {
+                    Err(format!("`{field_path}` (`{path}`) is empty"))
+                } else {
+                    Ok(SecretString::new(raw.to_owned()))
+                }
+            }),
+        SecretRef::Vault { .. } => {
+            let sf = ServerFile::load(config_path)
+                .map_err(|err| format!("failed loading config for `{field_path}`: {err}"))?;
+            sf.resolve_secret(secret_ref, field_path)
+                .map_err(|err| err.to_string())
+        }
+    }
+}
+
+fn check_regular_non_empty_file(
+    base_dir: &Path,
+    raw: &Path,
+    field: &str,
+) -> Result<PathBuf, String> {
+    let resolved = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        base_dir.join(raw)
+    };
+    match fs::metadata(&resolved) {
+        Ok(meta) if meta.is_file() && meta.len() > 0 => Ok(resolved),
+        Ok(meta) if meta.is_file() => Err(format!("`{field}` (`{}`) is empty", resolved.display())),
+        Ok(_) => Err(format!(
+            "`{field}` (`{}`) is not a regular file",
+            resolved.display()
+        )),
+        Err(err) => Err(format!(
+            "`{field}` (`{}`) missing or unreadable ({err})",
+            resolved.display()
+        )),
+    }
+}
+
+/// Evaluates `[embeddings]` preflight posture (`RTE-007`, `RTE-008`, `ING-039`, `SEC-041`,
+/// `SEC-075`, `SEC-112`, `INV-15`, `INV-17`).
+pub(crate) fn evaluate_embeddings_provider_check(
+    cfg: &GapConfig,
+    config_path: &Path,
+    base_dir: &Path,
+) -> (CheckStatus, String, Option<String>) {
+    let emb = &cfg.embeddings;
+    let provider_label = embedding_provider_label(emb.provider);
+    if emb.provider == EmbeddingProviderKind::Disabled {
+        return (
+            CheckStatus::Ok,
+            "provider=disabled (lexical BM25-only discovery; zero outbound embedding calls, INV-17)"
+                .to_owned(),
+            None,
+        );
+    }
+
+    let profile = match resolve_profile_from_config(emb) {
+        Ok(p) => p,
+        Err(err) => {
+            return (
+                CheckStatus::Fail,
+                format!("provider={provider_label} invalid model/dimension profile: {}", err.message()),
+                Some(
+                    "use a known preset model ID or set explicit `embeddings.dimension` (with `truncate_dimensions <= dimension`)"
+                        .to_owned(),
+                ),
+            );
+        }
+    };
+
+    if emb.provider == EmbeddingProviderKind::InProcess {
+        match (&emb.weights_path, &emb.tokenizer_path) {
+            (Some(w), Some(t)) => {
+                if let Err(msg) =
+                    check_regular_non_empty_file(base_dir, w, "embeddings.weights_path")
+                {
+                    return (
+                        CheckStatus::Fail,
+                        msg,
+                        Some(
+                            "point `embeddings.weights_path` to a readable `.safetensors` file"
+                                .to_owned(),
+                        ),
+                    );
+                }
+                if let Err(msg) =
+                    check_regular_non_empty_file(base_dir, t, "embeddings.tokenizer_path")
+                {
+                    return (
+                        CheckStatus::Fail,
+                        msg,
+                        Some(
+                            "point `embeddings.tokenizer_path` to a readable `tokenizer.json` file"
+                                .to_owned(),
+                        ),
+                    );
+                }
+                return (
+                    CheckStatus::Ok,
+                    format!(
+                        "provider=in_process mode=safetensors model={} dim={} (zero outbound network calls, RTE-007)",
+                        profile.canonical_pin(),
+                        profile.effective_dimension
+                    ),
+                    None,
+                );
+            }
+            (Some(_), None) | (None, Some(_)) => {
+                return (
+                    CheckStatus::Fail,
+                    "provider=in_process requires both `embeddings.weights_path` and `embeddings.tokenizer_path` together (RTE-007)"
+                        .to_owned(),
+                    Some("set both `weights_path` and `tokenizer_path`, or omit both for built-in `bge-small-en-v1.5`".to_owned()),
+                );
+            }
+            (None, None) => {
+                if profile.preset_id != Some(BGE_SMALL_EN_V15_ID)
+                    || profile.raw_dimension != BGE_SMALL_EN_V15_DIM
+                {
+                    return (
+                        CheckStatus::Fail,
+                        format!(
+                            "provider=in_process model `{}` requires `weights_path` and `tokenizer_path` (built-in offline mode supports only `{BGE_SMALL_EN_V15_ID}`)",
+                            profile.model_id
+                        ),
+                        Some("configure `embeddings.weights_path` and `embeddings.tokenizer_path` or set `model = \"bge-small-en-v1.5\"`".to_owned()),
+                    );
+                }
+                return (
+                    CheckStatus::Ok,
+                    format!(
+                        "provider=in_process mode=builtin_bge model={} dim={} (deterministic offline, RTE-007)",
+                        profile.canonical_pin(),
+                        profile.effective_dimension
+                    ),
+                    None,
+                );
+            }
+        }
+    }
+
+    let Some(endpoint) = emb
+        .endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return (
+            CheckStatus::Fail,
+            format!("provider={provider_label} missing `embeddings.endpoint` (RTE-007, ING-039)"),
+            Some("set `embeddings.endpoint` to an http:// (local) or https:// URL".to_owned()),
+        );
+    };
+    let parsed = match parse_target_url(endpoint) {
+        Ok(p) => p,
+        Err(err) => {
+            return (
+                CheckStatus::Fail,
+                format!("invalid `embeddings.endpoint` `{endpoint}`: {err}"),
+                Some(
+                    "use a valid http:// or https:// URL without userinfo or odd IP encodings"
+                        .to_owned(),
+                ),
+            );
+        }
+    };
+    let local_cidrs = match parse_embedding_local_cidrs(&emb.local_cidrs) {
+        Ok(c) => c,
+        Err(err) => {
+            return (
+                CheckStatus::Fail,
+                err.to_string(),
+                Some("restrict `embeddings.local_cidrs` to loopback/RFC1918/RFC4193/RFC6598 prefixes".to_owned()),
+            );
+        }
+    };
+
+    let mut is_cloud = false;
+    let mut is_loopback = false;
+    let locality_label = if let Some(ip) = parsed.literal_ip {
+        if let Some(reason) = classify_blocked_ip(ip)
+            && matches!(
+                reason,
+                BlockedIpReason::CloudMetadata
+                    | BlockedIpReason::LinkLocal
+                    | BlockedIpReason::Unspecified
+                    | BlockedIpReason::Multicast
+                    | BlockedIpReason::EmbeddedTunnelAddress
+            )
+        {
+            return (
+                CheckStatus::Fail,
+                format!(
+                    "provider={provider_label} endpoint `{endpoint}` targets blocked SSRF range ({reason}, ING-039, SEC-075)"
+                ),
+                Some("target a trusted local or https:// provider endpoint".to_owned()),
+            );
+        }
+        is_loopback = ip.is_loopback();
+        if is_loopback || local_cidrs.iter().any(|c| c.contains(ip)) {
+            "local"
+        } else {
+            is_cloud = true;
+            "cloud"
+        }
+    } else if parsed.normalized_host == "localhost" {
+        is_loopback = true;
+        "local(localhost)"
+    } else if parsed.blocked_internal_hostname {
+        return (
+            CheckStatus::Fail,
+            format!(
+                "provider={provider_label} endpoint `{endpoint}` targets blocked internal/metadata hostname (ING-039, SEC-075)"
+            ),
+            Some("use an explicit IP/hostname covered by `local_cidrs` or a public https:// endpoint".to_owned()),
+        );
+    } else if endpoint_is_statically_cloud(endpoint, &local_cidrs) {
+        is_cloud = true;
+        "cloud"
+    } else {
+        "dns-pinned(local_cidrs)"
+    };
+
+    if is_cloud && parsed.scheme == Scheme::Http {
+        return (
+            CheckStatus::Fail,
+            format!(
+                "cloud embedding endpoint `{endpoint}` uses cleartext http://; require https:// (ING-039)"
+            ),
+            Some("switch `embeddings.endpoint` to https://".to_owned()),
+        );
+    }
+    if is_cloud && !emb.allow_cloud_embeddings {
+        return (
+            CheckStatus::Fail,
+            format!(
+                "cloud embedding endpoint `{endpoint}` blocked while `allow_cloud_embeddings = false` (ING-039)"
+            ),
+            Some(
+                "set `embeddings.allow_cloud_embeddings = true` or use a local/in_process provider"
+                    .to_owned(),
+            ),
+        );
+    }
+    if parsed.scheme == Scheme::Http && !is_loopback && !emb.allow_insecure_http {
+        return (
+            CheckStatus::Fail,
+            format!(
+                "non-loopback cleartext http:// endpoint `{endpoint}` requires `embeddings.allow_insecure_http = true` (ING-039)"
+            ),
+            Some(
+                "use https:// or set `allow_insecure_http = true` for private `local_cidrs` only"
+                    .to_owned(),
+            ),
+        );
+    }
+    if cfg.profile == Profile::Prod
+        && (is_cloud || emb.allow_cloud_embeddings)
+        && emb.api_key_secret.is_none()
+    {
+        return (
+            CheckStatus::Fail,
+            "profile = \"prod\" with cloud embeddings requires `embeddings.api_key_secret` (ING-039, INV-15)"
+                .to_owned(),
+            Some("set `embeddings.api_key_secret` to an `env://`, `file://`, or `secret://` reference".to_owned()),
+        );
+    }
+
+    let secret_status = if let Some(ref sec_ref) = emb.api_key_secret {
+        if let Err(reason) =
+            resolve_embedding_doctor_secret(config_path, sec_ref, "embeddings.api_key_secret")
+        {
+            return (
+                CheckStatus::Fail,
+                reason,
+                Some("configure the referenced environment variable, 0600 secret file, or vault entry".to_owned()),
+            );
+        }
+        "configured(verified)"
+    } else {
+        "none"
+    };
+
+    let pqc_mode = emb.pqc_tls_mode.unwrap_or_default();
+    let tls_note = if parsed.scheme == Scheme::Https {
+        if let Some(ref ca_path) = emb.ca_cert_path {
+            let resolved =
+                match check_regular_non_empty_file(base_dir, ca_path, "embeddings.ca_cert_path") {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return (
+                        CheckStatus::Fail,
+                        msg,
+                        Some(
+                            "set `embeddings.ca_cert_path` to a readable PEM CA certificate file"
+                                .to_owned(),
+                        ),
+                    );
+                    }
+                };
+            let pem_bytes = match fs::read(&resolved) {
+                Ok(b) => b,
+                Err(err) => {
+                    return (
+                        CheckStatus::Fail,
+                        format!("failed reading `embeddings.ca_cert_path`: {err}"),
+                        Some("fix file permissions on `embeddings.ca_cert_path`".to_owned()),
+                    );
+                }
+            };
+            if let Err(err) = validate_embedding_tls_pem_mode(&pem_bytes, false, pqc_mode) {
+                return (
+                    CheckStatus::Fail,
+                    format!("invalid `embeddings.ca_cert_path` PEM: {err}"),
+                    Some("supply valid PEM-encoded CA certificate(s)".to_owned()),
+                );
+            }
+            "custom(ca_cert_path)"
+        } else {
+            let Some(bundle) = resolve_system_ca_bundle_pem() else {
+                return (
+                    CheckStatus::Fail,
+                    "https:// embedding endpoint could not locate a readable system CA bundle and `ca_cert_path` is unset (ING-039)"
+                        .to_owned(),
+                    Some("set `embeddings.ca_cert_path` or `SSL_CERT_FILE`".to_owned()),
+                );
+            };
+            if let Err(err) = validate_embedding_tls_pem_mode(&bundle, true, pqc_mode) {
+                return (
+                    CheckStatus::Fail,
+                    format!("system CA bundle contains no valid WebPKI roots: {err}"),
+                    Some("set `embeddings.ca_cert_path` to a valid PEM CA bundle".to_owned()),
+                );
+            }
+            "system_ca_bundle"
+        }
+    } else {
+        "none(cleartext)"
+    };
+
+    let (status, fix) = if emb.allow_insecure_http {
+        (
+            CheckStatus::Warn,
+            Some("prefer https:// or keep endpoint strictly on loopback/local_cidrs".to_owned()),
+        )
+    } else {
+        (CheckStatus::Ok, None)
+    };
+    (
+        status,
+        format!(
+            "provider={provider_label} model={} dim={} endpoint={endpoint} locality={locality_label} allow_cloud_embeddings={} allow_insecure_http={} tls={tls_note} pqc_tls_mode={pqc_mode:?} secret={secret_status}",
+            profile.canonical_pin(),
+            profile.effective_dimension,
+            emb.allow_cloud_embeddings,
+            emb.allow_insecure_http
+        ),
+        fix,
+    )
+}
+
 /// Runs `gap doctor` against `config_path`, emitting `[ok]`, `[warn]`, `[fail]`, and `[skipped]`
 /// lines and returning `0` iff zero checks fail.
 pub fn run_doctor(config_path: &Path, stdout: &mut dyn Write, _stderr: &mut dyn Write) -> i32 {
@@ -455,6 +859,16 @@ pub fn run_doctor(config_path: &Path, stdout: &mut dyn Write, _stderr: &mut dyn 
     check_t2_branches(&cfg, stdout, &mut fail_count);
     check_stdio_mcp_branches(&cfg, stdout, &mut fail_count);
     check_anti_recon_posture(&cfg, stdout, &mut fail_count);
+    let (emb_status, emb_detail, emb_fix) =
+        evaluate_embeddings_provider_check(&cfg, config_path, &base_dir);
+    emit_check(
+        stdout,
+        &mut fail_count,
+        emb_status,
+        "embeddings.provider",
+        &emb_detail,
+        emb_fix.as_deref(),
+    );
     emit_m1_skipped(stdout, &mut fail_count);
 
     if fail_count == 0 {

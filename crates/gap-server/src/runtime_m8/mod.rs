@@ -535,14 +535,47 @@ pub fn build_indexed_snapshot(
     branch_inputs: &[BranchInput],
     cfg: &GapConfig,
 ) -> Snapshot {
-    let index_cfg = ElementIndexBuildConfig {
+    build_indexed_snapshot_with_embeddings(
+        base_snapshot,
+        composition,
+        joins,
+        branch_inputs,
+        cfg,
+        None,
+        None,
+    )
+}
+
+/// Composes [`SnapshotBuilder`] with [`ElementIndexBuildConfig`], active [`JoinGraph`],
+/// [`PeerOriginMetadata`], and optional precomputed dense embeddings (`FED-004`, `RTE-002`,
+/// `RTE-008`, `ING-039`, `INV-05`, `INV-06`).
+#[must_use]
+pub fn build_indexed_snapshot_with_embeddings(
+    base_snapshot: &Snapshot,
+    composition: Composition,
+    joins: JoinGraph,
+    branch_inputs: &[BranchInput],
+    cfg: &GapConfig,
+    embedding_model_id: Option<String>,
+    precomputed_embeddings: Option<BTreeMap<String, Vec<f32>>>,
+) -> Snapshot {
+    let mut index_cfg = ElementIndexBuildConfig {
         tenant: cfg.gateway.default_tenant.clone(),
         ..Default::default()
     };
     let peer_origins = build_peer_origins(branch_inputs, &composition);
-    SnapshotBuilder::new(base_snapshot, composition)
+    let builder = SnapshotBuilder::new(base_snapshot, composition)
         .builder("gap-server")
-        .with_joins(joins)
-        .with_auto_index_and_origins(index_cfg, peer_origins)
-        .build()
+        .with_joins(joins);
+    match (embedding_model_id, precomputed_embeddings) {
+        (Some(model_id), Some(vectors)) if !vectors.is_empty() => {
+            index_cfg.index_config.embedding_model_id = Some(model_id);
+            builder
+                .with_auto_index_origins_and_embeddings(index_cfg, peer_origins, vectors)
+                .build()
+        }
+        _ => builder
+            .with_auto_index_and_origins(index_cfg, peer_origins)
+            .build(),
+    }
 }

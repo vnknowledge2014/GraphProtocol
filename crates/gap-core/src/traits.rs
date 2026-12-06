@@ -132,6 +132,17 @@ pub trait Embedder: Send + Sync + fmt::Debug {
 
     /// Computes embeddings for a batch of input strings off the request I/O path (`ARC-010`).
     fn embed<'a>(&'a self, texts: &'a [&'a str]) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>>;
+
+    /// Computes embeddings for search queries using query-specific prefixes or task types
+    /// (`RTE-002`, `RTE-007`).
+    ///
+    /// Defaults to [`Self::embed`] for backwards compatibility with symmetric embedders.
+    fn embed_queries<'a>(
+        &'a self,
+        queries: &'a [&'a str],
+    ) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
+        self.embed(queries)
+    }
 }
 
 /// High-level outcome of calibrated discovery (`spec/01-architecture.md` §5.2, `GQL-071`).
@@ -506,5 +517,55 @@ mod tests {
         drop(g2);
         drop(g3);
         assert_eq!(pool.in_flight(), 0);
+    }
+
+    // spec: RTE-007
+    #[test]
+    fn embedder_embed_queries_defaults_to_embed_and_allows_asymmetric_override() {
+        use std::task::{Context, Poll, Waker};
+
+        fn poll_ready<T>(mut fut: BoxFuture<'_, T>) -> T {
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            match fut.as_mut().poll(&mut cx) {
+                Poll::Ready(val) => val,
+                Poll::Pending => panic!("mock embedder future must resolve immediately"),
+            }
+        }
+
+        let default_embedder: Arc<dyn Embedder> = Arc::new(MockEmbedder);
+        let passages = poll_ready(default_embedder.embed(&["invoice list"])).expect("embed");
+        let queries =
+            poll_ready(default_embedder.embed_queries(&["invoice list"])).expect("embed_queries");
+        assert_eq!(queries, passages);
+
+        #[derive(Debug)]
+        struct AsymmetricMockEmbedder;
+        impl Embedder for AsymmetricMockEmbedder {
+            fn model_id(&self) -> &str {
+                "asymmetric-mock@4"
+            }
+            fn dimension(&self) -> usize {
+                4
+            }
+            fn embed<'a>(
+                &'a self,
+                texts: &'a [&'a str],
+            ) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
+                Box::pin(async move { Ok(texts.iter().map(|_| vec![0.1_f32; 4]).collect()) })
+            }
+            fn embed_queries<'a>(
+                &'a self,
+                queries: &'a [&'a str],
+            ) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
+                Box::pin(async move { Ok(queries.iter().map(|_| vec![0.9_f32; 4]).collect()) })
+            }
+        }
+
+        let asym: Arc<dyn Embedder> = Arc::new(AsymmetricMockEmbedder);
+        let p_vec = poll_ready(asym.embed(&["hello"])).expect("passage");
+        let q_vec = poll_ready(asym.embed_queries(&["hello"])).expect("query");
+        assert_eq!(p_vec, vec![vec![0.1_f32; 4]]);
+        assert_eq!(q_vec, vec![vec![0.9_f32; 4]]);
     }
 }

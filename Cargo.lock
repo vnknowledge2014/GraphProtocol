@@ -1188,6 +1188,8 @@ name = "gap-models"
 version = "0.1.0"
 dependencies = [
  "gap-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

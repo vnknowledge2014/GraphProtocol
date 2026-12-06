@@ -39,6 +39,25 @@
         "$ref": "#/$defs/BranchSpec"
       }
     },
+    "embeddings": {
+      "description": "Universal local and cloud embedding provider settings (`[embeddings]`, `ADR-045`, `RTE-007`..`RTE-009`, `ING-039`).",
+      "$ref": "#/$defs/EmbeddingsConfig",
+      "default": {
+        "allow_cloud_embeddings": false,
+        "allow_insecure_http": false,
+        "auth_header": "bearer",
+        "batch_size": 64,
+        "cache_entries": 4096,
+        "cache_ttl_secs": 600,
+        "discovery_timeout_ms": 150,
+        "max_concurrency": 4,
+        "model": "bge-small-en-v1.5",
+        "normalize_l2": true,
+        "pooling": "model_default",
+        "provider": "disabled",
+        "timeout_ms": 5000
+      }
+    },
     "federation": {
       "description": "Multi-node supergraph federation settings (`FED-001`..`FED-012`).",
       "$ref": "#/$defs/FederationConfig",
@@ -794,6 +813,273 @@
         "repo_id",
         "root_dir"
       ]
+    },
+    "EmbeddingAuthHeaderKind": {
+      "description": "HTTP authentication header format for outbound embedding requests (`RTE-007`, `ING-039`).",
+      "oneOf": [
+        {
+          "description": "Standard `Authorization: Bearer <secret>` header (default).",
+          "type": "string",
+          "const": "bearer"
+        },
+        {
+          "description": "Azure OpenAI `api-key: <secret>` header.",
+          "type": "string",
+          "const": "api_key"
+        },
+        {
+          "description": "Google Gemini `x-goog-api-key: <secret>` header.",
+          "type": "string",
+          "const": "x_goog_api_key"
+        }
+      ]
+    },
+    "EmbeddingPoolingKind": {
+      "description": "Token pooling strategy for in-process Transformer embedding models (`RTE-007`, `ADR-045`).",
+      "oneOf": [
+        {
+          "description": "Use the pooling strategy registered for the resolved model preset (default).",
+          "type": "string",
+          "const": "model_default"
+        },
+        {
+          "description": "Attention-masked mean pooling across sequence tokens.",
+          "type": "string",
+          "const": "mean"
+        },
+        {
+          "description": "First-token (`[CLS]`) representation pooling.",
+          "type": "string",
+          "const": "cls"
+        },
+        {
+          "description": "Last non-padding token pooling (used by decoder-style embedders such as Qwen3-Embedding).",
+          "type": "string",
+          "const": "last_token"
+        }
+      ]
+    },
+    "EmbeddingProviderKind": {
+      "description": "Embedding model runtime or wire dialect configured under `[embeddings]` (`RTE-007`, `ADR-045`).",
+      "oneOf": [
+        {
+          "description": "Dense embeddings disabled; discovery runs purely lexical BM25 (`INV-17`, default).",
+          "type": "string",
+          "const": "disabled"
+        },
+        {
+          "description": "Pure-Rust in-process SafeTensors encoder or built-in deterministic `bge-small-en-v1.5` (`SEC-102`).",
+          "type": "string",
+          "const": "in_process"
+        },
+        {
+          "description": "OpenAI-compatible `POST .../embeddings` endpoint (Ollama `/v1`, vLLM, TEI, `llama.cpp`, OpenAI, Azure, Voyage, Jina, Mistral, OpenRouter).",
+          "type": "string",
+          "const": "openai_compatible"
+        },
+        {
+          "description": "Native Ollama `POST .../api/embed` endpoint.",
+          "type": "string",
+          "const": "ollama"
+        },
+        {
+          "description": "Native Google Gemini `POST .../models/{model}:batchEmbedContents` endpoint.",
+          "type": "string",
+          "const": "gemini"
+        },
+        {
+          "description": "Native Cohere `POST .../v2/embed` endpoint.",
+          "type": "string",
+          "const": "cohere"
+        }
+      ]
+    },
+    "EmbeddingsConfig": {
+      "description": "`[embeddings]` universal local and cloud embedding provider configuration (`ADR-045`,\n`RTE-007`, `RTE-008`, `RTE-009`, `ING-039`).",
+      "type": "object",
+      "properties": {
+        "allow_cloud_embeddings": {
+          "description": "Explicit opt-in required before sending element or query text to `Cloud`-classified IPs (`false` default, `ING-039`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_insecure_http": {
+          "description": "Permit cleartext `http://` for non-loopback `Local` endpoints (`false` default, `ING-039`).",
+          "type": "boolean",
+          "default": false
+        },
+        "api_key_secret": {
+          "description": "External credential reference for provider authentication (`INV-15`, `SEC-041`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "api_version": {
+          "description": "Optional API version query/header parameter (e.g. Azure OpenAI `api-version`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "auth_header": {
+          "description": "Authentication header format (`bearer`, `api_key`, or `x_goog_api_key`, `RTE-007`).",
+          "$ref": "#/$defs/EmbeddingAuthHeaderKind",
+          "default": "bearer"
+        },
+        "batch_size": {
+          "description": "Maximum texts sent per upstream embedding batch call (`1..=512`, default `64`, `RTE-007`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "ca_cert_path": {
+          "description": "Optional custom PEM CA certificate path for outbound embedding HTTPS (`ING-039`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cache_entries": {
+          "description": "Bounded LRU query embedding cache capacity (`0` disables caching; default `4_096`, `RTE-009`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 4096,
+          "minimum": 0
+        },
+        "cache_ttl_secs": {
+          "description": "Query embedding cache TTL in seconds (default `600`, `RTE-009`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 600,
+          "minimum": 0
+        },
+        "dimension": {
+          "description": "Optional explicit output dimension override for custom models (`> 0`, `RTE-008`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "discovery_timeout_ms": {
+          "description": "Per-query discovery-plane embedding preemption timeout in milliseconds (`10..=10_000`, default `150`, `RTE-009`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 150,
+          "minimum": 0
+        },
+        "endpoint": {
+          "description": "HTTP(S) base or full endpoint URL (required for `openai_compatible`, `ollama`, `gemini`, `cohere`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "description": "Extra custom HTTP headers appended to outbound embedding requests (reserved auth/framing headers forbidden).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "local_cidrs": {
+          "description": "Additional loopback/private IPv4 or IPv6 CIDR prefixes treated as `Local` endpoints (`ING-039`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_concurrency": {
+          "description": "Maximum concurrent in-flight embedding calls (`>= 1`, default `4`, `RTE-009`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 4,
+          "minimum": 0
+        },
+        "model": {
+          "description": "Embedding model identifier (preset name or arbitrary custom model ID; default `\"bge-small-en-v1.5\"`).",
+          "type": "string",
+          "default": "bge-small-en-v1.5"
+        },
+        "normalize_l2": {
+          "description": "L2-normalize vectors after truncation/encoding (`true` default, `RTE-008`).",
+          "type": "boolean",
+          "default": true
+        },
+        "passage_prefix": {
+          "description": "Optional asymmetric prefix prepended to indexed passages (`Embedder::embed`, `RTE-007`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pooling": {
+          "description": "Pooling strategy for `in_process` Transformer encoders (`model_default` default, `RTE-007`).",
+          "$ref": "#/$defs/EmbeddingPoolingKind",
+          "default": "model_default"
+        },
+        "pqc_tls_mode": {
+          "description": "Optional post-quantum TLS 1.3 mode override for outbound embedding HTTPS (`SEC-112`, `ING-039`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PqcTlsMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "description": "Selected embedding runtime or HTTP wire dialect (`disabled` by default per `INV-17`).",
+          "$ref": "#/$defs/EmbeddingProviderKind",
+          "default": "disabled"
+        },
+        "query_prefix": {
+          "description": "Optional asymmetric prefix prepended to search queries (`Embedder::embed_queries`, `RTE-007`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout_ms": {
+          "description": "Per-request control-plane batch embedding timeout in milliseconds (`50..=120_000`, default `5_000`, `ING-039`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 5000,
+          "minimum": 0
+        },
+        "tokenizer_path": {
+          "description": "Optional path to local HuggingFace `tokenizer.json` for `in_process` provider (`SEC-102`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "truncate_dimensions": {
+          "description": "Optional Matryoshka (MRL) prefix truncation dimension (`1..=dimension`, `RTE-008`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "weights_path": {
+          "description": "Optional path to local `.safetensors` model weights for `in_process` provider (`SEC-102`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "EnricherAuthHeaderKind": {
       "description": "HTTP authentication header format for `openai_compatible` enricher endpoints (`ING-036`).",

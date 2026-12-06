@@ -44,7 +44,8 @@ pub struct PeerOriginMetadata {
 pub struct ElementIndexBuildConfig {
     /// Tenant owning the index (`INV-09`).
     pub tenant: TenantId,
-    /// Underlying hybrid index configuration (`embedding_model_id: None` in ML-free mode).
+    /// Underlying hybrid index configuration (`embedding_model_id: None` when no precomputed dense
+    /// vectors are supplied).
     pub index_config: HybridIndexConfig,
     /// Hard element capacity cap (`DEFAULT_MAX_INDEX_ELEMENTS = 100_000`).
     pub max_elements: usize,
@@ -134,6 +135,7 @@ pub struct BoundedElementIndex {
     inner: HybridElementIndex,
     meta: Vec<IndexedElementMeta>,
     doc_positions: Vec<usize>,
+    dense_vector_count: usize,
     config: ElementIndexBuildConfig,
 }
 
@@ -148,6 +150,27 @@ impl BoundedElementIndex {
         branches: &[Arc<BranchDescriptor>],
         config: ElementIndexBuildConfig,
         peer_origins: &BTreeMap<OperationId, PeerOriginMetadata>,
+    ) -> GapResult<Self> {
+        Self::build_from_branches_with_embeddings(branches, config, peer_origins, None)
+    }
+
+    /// Builds a bounded discovery index over `branches` (supporting `10,000+` peer operations),
+    /// optionally attaching precomputed dense embeddings keyed by canonical `element_id`
+    /// (`"op:<op_id>"`) without invoking any ML runtime in `gap-snapshot` (`FED-004`, `ARC-002`,
+    /// `RTE-002`, `RTE-008`).
+    ///
+    /// When no retained element receives a precomputed dense vector, `embedding_model_id` is
+    /// cleared to `None` so callers never observe a model pin without a dense backend.
+    ///
+    /// # Errors
+    ///
+    /// Propagates any error returned by [`HybridElementIndex::build`] (such as empty vectors,
+    /// non-finite values, or mismatched dimensions across precomputed embeddings).
+    pub fn build_from_branches_with_embeddings(
+        branches: &[Arc<BranchDescriptor>],
+        mut config: ElementIndexBuildConfig,
+        peer_origins: &BTreeMap<OperationId, PeerOriginMetadata>,
+        precomputed_embeddings: Option<&BTreeMap<String, Vec<f32>>>,
     ) -> GapResult<Self> {
         let mut entries: Vec<(ElementDoc, IndexedElementMeta)> = Vec::new();
         for branch in branches {
@@ -184,13 +207,16 @@ impl BoundedElementIndex {
                     .filter(|s| !s.is_empty())
                     .collect();
 
-                let doc = ElementDoc::new(&element_id, ElementKind::Operation, op.id.name())
+                let mut doc = ElementDoc::new(&element_id, ElementKind::Operation, op.id.name())
                     .with_tenant(config.tenant.clone())
                     .with_branch_uid(branch.uid)
                     .with_operation_id(op.id.clone())
                     .with_path(&path)
                     .with_text(summary)
                     .with_examples(examples);
+                if let Some(vec) = precomputed_embeddings.and_then(|map| map.get(&element_id)) {
+                    doc = doc.with_embedding(vec.clone());
+                }
 
                 let meta = IndexedElementMeta {
                     element_id,
@@ -217,9 +243,17 @@ impl BoundedElementIndex {
 
         let mut docs = Vec::with_capacity(entries.len());
         let mut meta = Vec::with_capacity(entries.len());
+        let mut dense_vector_count = 0usize;
         for (doc, m) in entries {
+            if doc.embedding.is_some() {
+                dense_vector_count = dense_vector_count.saturating_add(1);
+            }
             docs.push(doc);
             meta.push(m);
+        }
+
+        if dense_vector_count == 0 {
+            config.index_config.embedding_model_id = None;
         }
 
         let inner = HybridElementIndex::build(docs, config.index_config.clone())?;
@@ -232,8 +266,15 @@ impl BoundedElementIndex {
             inner,
             meta,
             doc_positions,
+            dense_vector_count,
             config,
         })
+    }
+
+    /// Returns the number of indexed elements carrying precomputed dense vectors (`RTE-002`, `RTE-008`).
+    #[must_use]
+    pub const fn dense_vector_count(&self) -> usize {
+        self.dense_vector_count
     }
 
     /// Borrows the underlying [`HybridElementIndex`].

@@ -43,9 +43,14 @@ use gap_ingest::extractors::prisma::{
 };
 use gap_ingest::worker::{WorkerOutcome, WorkerPool, WorkerPoolConfig};
 use gap_models::{ModelManager, ModelManifest};
+use gap_route::sanitize::{DEFAULT_MAX_QUERY_CHARS, sanitize};
 use gap_sec::audit::{ProvAuditRecord, export_prov_jsonld};
 use gap_sec::authz::{CompiledPolicySet, PolicyStore};
 use gap_sec::vault::Redactor;
+use gap_server::embed_wiring::{
+    ConfiguredEmbedders, build_configured_embedders, embedding_provider_label,
+    is_embedding_policy_error,
+};
 use gap_server::enrich_wiring::{ConfiguredEnricher, build_configured_enricher};
 use gap_server::{
     EXIT_CONFIG_ERROR as SERVER_EXIT_CONFIG, EXIT_OK as SERVER_EXIT_OK,
@@ -1978,7 +1983,7 @@ async fn handle_ingest(
 
     let cache = Arc::new(EnrichmentCache::new());
     let mut items: Vec<(String, Vec<u8>)> = Vec::new();
-    let (enricher, redactor) = if let Some(spec_path) = spec_override {
+    let (enricher, embedders, embed_batch_size, redactor) = if let Some(spec_path) = spec_override {
         if !spec_path.is_file() {
             return emit_err(
                 stderr,
@@ -2005,12 +2010,25 @@ async fn handle_ingest(
                     return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string());
                 }
             };
-            (built, Arc::clone(sf.secret_redactor()))
+            let emb = match build_configured_embedders(&sf) {
+                Ok(e) => e,
+                Err(err) => {
+                    return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string());
+                }
+            };
+            (
+                built,
+                emb,
+                sf.config().embeddings.batch_size,
+                Arc::clone(sf.secret_redactor()),
+            )
         } else if config_path == Path::new("gap.toml") {
             (
                 Arc::new(ConfiguredEnricher::Null {
                     config: EnrichmentConfig::default(),
                 }),
+                ConfiguredEmbedders::disabled(),
+                64,
                 Arc::new(Redactor::new()),
             )
         } else {
@@ -2035,18 +2053,28 @@ async fn handle_ingest(
             Ok(e) => Arc::new(e),
             Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
         };
-        (built, Arc::clone(sf.secret_redactor()))
+        let emb = match build_configured_embedders(&sf) {
+            Ok(e) => e,
+            Err(err) => return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
+        };
+        (
+            built,
+            emb,
+            sf.config().embeddings.batch_size,
+            Arc::clone(sf.secret_redactor()),
+        )
     };
 
     let provider_label = enricher_provider_label(enricher.provider());
+    let emb_provider_label = embedding_provider_label(embedders.provider);
     let tenant_for_worker = tenant_id.clone();
     let enricher_for_worker = Arc::clone(&enricher);
     let redactor_for_worker = Arc::clone(&redactor);
 
-    let extracted = match tokio::task::spawn_blocking(move || {
+    let extracted_with_passages = match tokio::task::spawn_blocking(move || {
         let pool = WorkerPool::new(WorkerPoolConfig::default());
         let limits = ExtractLimits::default();
-        let mut rows = Vec::with_capacity(items.len());
+        let mut rows: Vec<(JsonMap<String, Value>, Vec<String>)> = Vec::with_capacity(items.len());
         for (name, bytes) in items {
             let label = name.clone();
             let outcome = pool.run_isolated(&tenant_for_worker, None, move || {
@@ -2085,22 +2113,62 @@ async fn handle_ingest(
                 .cisg
                 .cisg_hash()
                 .map_err(|e| (EXIT_RUNTIME_ERROR, e.to_string()))?;
-            rows.push(json!({
-                "source": name,
-                "types": enriched.cisg.types.len(),
-                "operations": enriched.cisg.operations.len(),
-                "candidate_joins": enriched.cisg.candidate_joins.len(),
-                "cisg_sha256": hash,
-                "enrichment_provider": provider_label,
-                "enrichment_status": enrichment_status_label(enriched.status),
-                "enrichment_label": enriched.enrichment_label,
-                "synopses_count": enriched.operation_synopses.len(),
-                "semantic_joins_count": enriched.semantic_joins.len(),
-                "auto_activate_allowed": enriched.auto_activate_allowed,
-                "enrichment_warnings": enriched.warnings,
-            }));
+            let passages: Vec<String> = enriched
+                .cisg
+                .operations
+                .iter()
+                .map(|op| {
+                    let desc = op.description.sanitized();
+                    let raw = if desc.is_empty() {
+                        op.name.clone()
+                    } else {
+                        format!("{} — {desc}", op.name)
+                    };
+                    let cleaned = sanitize(&raw, DEFAULT_MAX_QUERY_CHARS);
+                    if cleaned.is_empty() {
+                        op.name.clone()
+                    } else {
+                        cleaned
+                    }
+                })
+                .collect();
+            let mut row = JsonMap::new();
+            row.insert("source".to_owned(), json!(name));
+            row.insert("types".to_owned(), json!(enriched.cisg.types.len()));
+            row.insert(
+                "operations".to_owned(),
+                json!(enriched.cisg.operations.len()),
+            );
+            row.insert(
+                "candidate_joins".to_owned(),
+                json!(enriched.cisg.candidate_joins.len()),
+            );
+            row.insert("cisg_sha256".to_owned(), json!(hash));
+            row.insert("enrichment_provider".to_owned(), json!(provider_label));
+            row.insert(
+                "enrichment_status".to_owned(),
+                json!(enrichment_status_label(enriched.status)),
+            );
+            row.insert(
+                "enrichment_label".to_owned(),
+                json!(enriched.enrichment_label),
+            );
+            row.insert(
+                "synopses_count".to_owned(),
+                json!(enriched.operation_synopses.len()),
+            );
+            row.insert(
+                "semantic_joins_count".to_owned(),
+                json!(enriched.semantic_joins.len()),
+            );
+            row.insert(
+                "auto_activate_allowed".to_owned(),
+                json!(enriched.auto_activate_allowed),
+            );
+            row.insert("enrichment_warnings".to_owned(), json!(enriched.warnings));
+            rows.push((row, passages));
         }
-        Ok::<Vec<Value>, (i32, String)>(rows)
+        Ok::<Vec<(JsonMap<String, Value>, Vec<String>)>, (i32, String)>(rows)
     })
     .await
     {
@@ -2116,6 +2184,75 @@ async fn handle_ingest(
         }
     };
 
+    let emb_model_id = embedders.batch.as_ref().map(|e| e.model_id().to_owned());
+    let emb_dim = embedders.batch.as_ref().map(|e| e.dimension());
+    let mut total_embedded_vectors = 0_usize;
+    let mut any_emb_degraded = false;
+    let mut extracted = Vec::with_capacity(extracted_with_passages.len());
+
+    for (mut row, passages) in extracted_with_passages {
+        row.insert("embedding_provider".to_owned(), json!(emb_provider_label));
+        row.insert("embedding_model".to_owned(), json!(emb_model_id));
+        row.insert("embedding_dimension".to_owned(), json!(emb_dim));
+        if let Some(ref embedder) = embedders.batch {
+            let mut embedded_count = 0_usize;
+            let mut emb_warning: Option<String> = None;
+            for chunk in passages.chunks(embed_batch_size.clamp(1, 512)) {
+                let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
+                match embedder.embed(&refs).await {
+                    Ok(vecs) if vecs.len() == chunk.len() => {
+                        embedded_count = embedded_count.saturating_add(vecs.len());
+                    }
+                    Ok(vecs) => {
+                        any_emb_degraded = true;
+                        embedded_count = 0;
+                        emb_warning = Some(format!(
+                            "embedding count mismatch (expected {}, got {}); degraded to BM25-only (INV-17)",
+                            chunk.len(),
+                            vecs.len()
+                        ));
+                        break;
+                    }
+                    Err(err) => {
+                        let scrubbed = redactor.redact_error_message(err.message());
+                        if is_embedding_policy_error(&err) {
+                            return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &scrubbed);
+                        }
+                        any_emb_degraded = true;
+                        embedded_count = 0;
+                        emb_warning = Some(scrubbed);
+                        break;
+                    }
+                }
+            }
+            total_embedded_vectors = total_embedded_vectors.saturating_add(embedded_count);
+            row.insert(
+                "embedding_status".to_owned(),
+                json!(if emb_warning.is_some() {
+                    "degraded"
+                } else {
+                    "active"
+                }),
+            );
+            row.insert("embedded_vectors".to_owned(), json!(embedded_count));
+            if let Some(w) = emb_warning {
+                row.insert("embedding_warning".to_owned(), json!(w));
+            }
+        } else {
+            row.insert("embedding_status".to_owned(), json!("disabled"));
+            row.insert("embedded_vectors".to_owned(), json!(0));
+        }
+        extracted.push(Value::Object(row));
+    }
+
+    let overall_emb_status = if embedders.batch.is_none() {
+        "disabled"
+    } else if any_emb_degraded {
+        "degraded"
+    } else {
+        "active"
+    };
+
     if json_mode {
         emit_json(
             stdout,
@@ -2124,6 +2261,11 @@ async fn handle_ingest(
                 "ok": true,
                 "tenant": tenant_id.as_str(),
                 "enrichment_provider": provider_label,
+                "embedding_provider": emb_provider_label,
+                "embedding_model": emb_model_id,
+                "embedding_dimension": emb_dim,
+                "embedding_status": overall_emb_status,
+                "embedded_vectors": total_embedded_vectors,
                 "extracted": extracted,
             }),
         )
@@ -2160,9 +2302,25 @@ async fn handle_ingest(
                 .get("auto_activate_allowed")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
+            let emb_prov = item
+                .get("embedding_provider")
+                .and_then(Value::as_str)
+                .unwrap_or("disabled");
+            let emb_st = item
+                .get("embedding_status")
+                .and_then(Value::as_str)
+                .unwrap_or("disabled");
+            let emb_vecs = item
+                .get("embedded_vectors")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let emb_model_note = item
+                .get("embedding_model")
+                .and_then(Value::as_str)
+                .map_or_else(String::new, |m| format!(" embedding_model={m}"));
             let _ = writeln!(
                 stdout,
-                "ingested `{src}`: types={types} operations={ops} cisg_sha256={}... enrichment_provider={prov} enrichment_status={st} enrichment_label={lbl} synopses_count={syn} semantic_joins_count={sjoins} auto_activate_allowed={auto_act}",
+                "ingested `{src}`: types={types} operations={ops} cisg_sha256={}... enrichment_provider={prov} enrichment_status={st} enrichment_label={lbl} synopses_count={syn} semantic_joins_count={sjoins} auto_activate_allowed={auto_act} embedding_provider={emb_prov}{emb_model_note} embedding_status={emb_st} embedded_vectors={emb_vecs}",
                 &hash[..12.min(hash.len())]
             );
             if let Some(warnings) = item.get("enrichment_warnings").and_then(Value::as_array)
@@ -2170,6 +2328,9 @@ async fn handle_ingest(
             {
                 let rendered: Vec<&str> = warnings.iter().filter_map(Value::as_str).collect();
                 let _ = writeln!(stdout, "  enrichment_warnings: {}", rendered.join("; "));
+            }
+            if let Some(emb_warn) = item.get("embedding_warning").and_then(Value::as_str) {
+                let _ = writeln!(stdout, "  embedding_warning: {emb_warn}");
             }
         }
         EXIT_OK

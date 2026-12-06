@@ -10,6 +10,27 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-06
+
+### Added & Changed — GAP `v1.2.4` (`Milestone M13`, `WP-M13-01`..`WP-M13-05`, `ADR-045`, `RTE-007`..`RTE-009`, `ING-039`)
+
+- **Spec, `ADR-045` & L0 `[embeddings]` Config / `Embedder` Trait (`WP-M13-01`, `ADR-045`, `RTE-007`..`RTE-009`, `ING-039`):**
+  - Added `ADR-045` (Universal Local & Cloud Embedding Providers) in `docs/01-DECISIONS.md` and normative requirements `RTE-007` (multi-provider codecs & preset registry), `RTE-008` (dimension locking, finite validation & Matryoshka truncation), `RTE-009` (resilient discovery embedding & BM25 fallback), and `ING-039` (control-plane batch embedding locality & secret hygiene).
+  - Extended `gap_core::traits::Embedder` with backwards-compatible asymmetric `embed_queries` hook.
+  - Added `[embeddings]` (`EmbeddingsConfig`, `EmbeddingProviderKind`, `EmbeddingAuthHeaderKind`, `EmbeddingPoolingKind`), `GAP_EMBEDDINGS__*` env overrides, fail-closed `GapConfig::validate()` rules, and regenerated `docs/config.schema.json`.
+- **L1 `gap-models` Preset Registry, Pure-Rust SafeTensors Encoder, 4 HTTP Codecs & `CachedResilientEmbedder` (`WP-M13-02`, `RTE-007`..`RTE-009`, `SEC-102`):**
+  - Added 26+ built-in model presets (`bge-*`, `multilingual-e5-*`, `nomic-embed-text-v1.5`, `mxbai-embed-large-v1`, `all-MiniLM-L6-v2`, `snowflake-arctic-embed*`, `qwen3-embedding*`, `text-embedding-3-*`, `gemini-embedding-001`, `text-embedding-004`, `embed-*-v3.0`/`embed-v4.0`, `voyage-3*`, `jina-embeddings-v3`) plus custom model profile resolution in `crates/gap-models/src/presets.rs` with **zero new external crates** in `Cargo.lock`.
+  - Added `canonical_model_pin` (`<model_id>@<effective_dim>`) and `postprocess_vector` (finite `f32` validation, Matryoshka `truncate_dimensions <= raw_dim`, L2 normalization) in `crates/gap-models/src/postprocess.rs`.
+  - Implemented pure-Rust `#![forbid(unsafe_code)]` SafeTensors (`F32`/`F16`/`BF16`) + `tokenizer.json` BERT/RoBERTa/XLM-R encoder (`BertSafetensorsEmbedder`, `SEC-102` SHA-256 verification), 4 zero-I/O HTTP codecs (`OpenAiCompatEmbedder`, `OllamaNativeEmbedder`, `GeminiEmbedder`, `CohereEmbedder`) with `batch_size` chunking and asymmetric `embed` / `embed_queries`, and `CachedResilientEmbedder` (bounded LRU+TTL cache, concurrency semaphore, `discovery_timeout_ms` preemption, rolling failure circuit breaker).
+- **L2 `gap-route` Model-Lock Fallback & L3 `gap-snapshot` Precomputed Embeddings (`WP-M13-03`, `RTE-002`, `RTE-007`..`RTE-009`, `INV-17`):**
+  - Added `BoundedElementIndex::build_from_branches_with_embeddings` and `SnapshotBuilder::with_auto_index_origins_and_embeddings` in ML-free `gap-snapshot` (`no_ml`, `ARC-002` preserved).
+  - Updated `RouteDiscoveryService` in `gap-route` to skip embedding when `snapshot.index.embedding_model_id()` is `None`, call `embedder.embed_queries(&[sanitized_query])`, enforce exact canonical model-pin matching, and degrade cleanly to BM25-only search with `GAP_DISCOVERY_DEGRADED` (`INV-17`) on mismatch, error, NaN, or timeout.
+- **L5 `gap-server` `GapNetEmbeddingTransport` Wiring & L6 `gap-cli` Doctor/Ingest Integration (`WP-M13-04`, `ING-039`, `SEC-041`, `SEC-075`, `SEC-112`):**
+  - Implemented `GapNetEmbeddingTransport` in `crates/gap-server/src/embed_wiring.rs` over `gap_sec::egress::EgressGuard::check_and_pin` + `gap_net::HttpClient::send_pinned_blocking` (`max_redirects = 0`, loopback-only `localhost`, fail-closed `allow_cloud_embeddings = false` / `CloudRequiresHttps`, `X25519MLKEM768` PQC TLS 1.3, shared `Arc<Redactor>`, `RTE-020` `sanitize()`, async `spawn_blocking`, startup BM25 degradation on transient network outage vs fail-closed on policy error).
+  - Added `embeddings.provider` preflight check to `gap doctor` and active embedding model / dense vector count reporting to `gap ingest`.
+- **Guides, `agentskills.io` Skill, Bilingual Web Portal & Release Gate (`WP-M13-05`):**
+  - Updated `docs/guides/{install-and-rust-sdk,security-hardening}.md`, `skills/gap-protocol/{SKILL.md,references/config-12-protocols.md,assets/gap.starter.toml}`, `README.md`, `README.vi.md`, `web/site_src/` (`42` bilingual EN/VI pages + `llms.txt`), regenerated `docs/traceability.md`, and published `docs/gates/M13.md`.
+
 ## [1.2.3] - 2026-12-06
 
 ### Added & Changed — GAP `v1.2.3` (`Milestone M12`, `WP-M12-01`..`WP-M12-05`, `ADR-043`, `ADR-044`, `GQL-063`, `GQL-064`, `SEC-114`, `FLOW-013`)

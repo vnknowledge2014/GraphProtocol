@@ -8,3 +8,5 @@ description = "Model artifact manifest verification, download manager, and embed
 
 [dependencies]
 gap-core.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

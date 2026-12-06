@@ -54,6 +54,10 @@ use gap_transport::{
 use http::header::{HeaderName, HeaderValue};
 use thiserror::Error;
 
+use crate::embed_wiring::{
+    ConfiguredEmbedders, EmbedWiringError, build_configured_embedders,
+    precompute_snapshot_embeddings,
+};
 use crate::wiring_s1::{S1WiringConfig, WiredS1Discovery, wire_s1_discovery};
 
 /// Opaque guard keeping background connector tasks or child processes alive for the lifetime of [`Assembled`].
@@ -1276,6 +1280,31 @@ pub async fn assemble_with_persisted_store(
     factory: &dyn BranchFactory,
     persisted_store: Arc<dyn gap_ql::PersistedOperationStore>,
 ) -> Result<Assembled, AssembleError> {
+    let configured_embedders =
+        build_configured_embedders(server_file).map_err(EmbedWiringError::into_assemble_error)?;
+    assemble_with_embedders_and_persisted_store(
+        server_file,
+        factory,
+        persisted_store,
+        configured_embedders,
+    )
+    .await
+}
+
+/// Assembles [`Assembled`] from `server_file` using `factory`, an explicit
+/// [`gap_ql::PersistedOperationStore`], and pre-built [`ConfiguredEmbedders`]
+/// (`RTE-007`..`RTE-009`, `ING-039`, `GQL-061`).
+///
+/// # Errors
+///
+/// Returns [`AssembleError`] if any branch fails to build/describe, supergraph composition fails,
+/// outbound embedding security policy blocks startup indexing, or transport/facade validation fails.
+pub async fn assemble_with_embedders_and_persisted_store(
+    server_file: &ServerFile,
+    factory: &dyn BranchFactory,
+    persisted_store: Arc<dyn gap_ql::PersistedOperationStore>,
+    configured_embedders: ConfiguredEmbedders,
+) -> Result<Assembled, AssembleError> {
     let cfg = server_file.config();
     let mut branch_inputs = Vec::with_capacity(cfg.branches.len());
     let mut built_clients: Vec<(BranchUid, Arc<dyn BranchClient>)> =
@@ -1331,13 +1360,30 @@ pub async fn assemble_with_persisted_store(
     }
     let registry = Arc::new(registry_builder.build());
 
+    let (embedding_model_id, precomputed_vectors) =
+        if let Some(ref batch_embedder) = configured_embedders.batch {
+            let precomputed = precompute_snapshot_embeddings(
+                &fed_comp.composition.branches,
+                batch_embedder.as_ref(),
+                cfg.embeddings.batch_size,
+                server_file.secret_redactor(),
+            )
+            .await
+            .map_err(EmbedWiringError::into_assemble_error)?;
+            (precomputed.embedding_model_id, Some(precomputed.vectors))
+        } else {
+            (None, None)
+        };
+
     let base_snapshot = Snapshot::empty_for_tenant(0, cfg.gateway.default_tenant.clone());
-    let initial_snapshot = crate::runtime_m8::build_indexed_snapshot(
+    let initial_snapshot = crate::runtime_m8::build_indexed_snapshot_with_embeddings(
         &base_snapshot,
         fed_comp.composition,
         fed_comp.joins,
         &branch_inputs,
         cfg,
+        embedding_model_id,
+        precomputed_vectors,
     );
     let m8_bundle = crate::runtime_m8::init_m8_runtime_bundle(
         server_file,
@@ -1447,7 +1493,10 @@ pub async fn assemble_with_persisted_store(
         .tasks(Arc::clone(&m8_bundle.builtin_dispatcher) as Arc<dyn gap_mcp::inbound::TaskBackend>)
         .build()?;
 
-    let s1_cfg = S1WiringConfig::from_server_file(server_file)?;
+    let s1_cfg = S1WiringConfig::from_server_file_with_embedder(
+        server_file,
+        configured_embedders.discovery,
+    )?;
     let discovery = wire_s1_discovery(&s1_cfg);
     if let Some(ref warn_msg) = discovery.degraded_startup_warning {
         tracing::warn!(

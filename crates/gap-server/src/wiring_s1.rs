@@ -150,17 +150,51 @@ impl S1WiringConfig {
         }
     }
 
-    /// Derives [`S1WiringConfig`] from a validated [`ServerFile`] (`[router]`, `RTE-049`, `INV-15`).
+    /// Derives [`S1WiringConfig`] from a validated [`ServerFile`] (`[router]` & `[embeddings]`,
+    /// `RTE-049`, `RTE-007`..`RTE-009`, `ING-039`, `INV-15`).
     ///
-    /// Resolves any configured `router.api_key_secret` without echoing secret material in errors.
+    /// Resolves any configured `router.api_key_secret` and wires the discovery-plane
+    /// [`gap_models::CachedResilientEmbedder`] from `[embeddings]` without echoing secret material
+    /// in errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BranchBuildError`] when `router.api_key_secret` or `[embeddings]` configuration,
+    /// policy, or secret resolution fails.
+    pub fn from_server_file(server_file: &ServerFile) -> Result<Self, BranchBuildError> {
+        let embedders = crate::embed_wiring::build_configured_embedders(server_file).map_err(
+            |err| match err {
+                crate::embed_wiring::EmbedWiringError::Secret(branch_err) => branch_err,
+                other => match gap_core::ids::BranchId::new("embeddings") {
+                    Ok(branch_id) => BranchBuildError::ConnectorInit {
+                        branch_id,
+                        reason: other.to_string(),
+                    },
+                    Err(_) => BranchBuildError::SecretResolution {
+                        field_path: "embeddings".to_owned(),
+                        reference: server_file.config().embeddings.model.clone(),
+                        reason: other.to_string(),
+                    },
+                },
+            },
+        )?;
+        Self::from_server_file_with_embedder(server_file, embedders.discovery)
+    }
+
+    /// Derives [`S1WiringConfig`] from `server_file` while attaching an already-constructed
+    /// discovery-plane `embedder` (`RTE-007`..`RTE-009`, `RTE-049`, `INV-15`).
     ///
     /// # Errors
     ///
     /// Returns [`BranchBuildError::SecretResolution`] when `router.api_key_secret` fails to resolve.
-    pub fn from_server_file(server_file: &ServerFile) -> Result<Self, BranchBuildError> {
+    pub fn from_server_file_with_embedder(
+        server_file: &ServerFile,
+        embedder: Option<Arc<dyn Embedder>>,
+    ) -> Result<Self, BranchBuildError> {
         let cfg = server_file.config();
         let mut out = Self::from_profile(cfg.profile);
         out.discovery.s1_timeout_ms = cfg.router.timeout_ms;
+        out.embedder = embedder;
         let allow_loopback = matches!(cfg.profile, Profile::Dev);
         let api_key = match &cfg.router.api_key_secret {
             Some(secret_ref) => {

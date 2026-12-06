@@ -66,6 +66,9 @@ pub use crate::sanitize::{
 /// Default retrieval score threshold below which `__search` sets `abstained = true` (`GQL-020`).
 pub const DEFAULT_RETRIEVAL_MIN_SCORE: f32 = 0.15;
 
+/// Structured warning code emitted when discovery degrades to BM25 / baseline (`RTE-009`, `RTE-044`, `INV-17`).
+pub const DISCOVERY_DEGRADED_WARNING: &str = "GAP_DISCOVERY_DEGRADED";
+
 /// Default maximum branch entries surfaced by `__metaGraph` (`GQL-023`).
 pub const DEFAULT_METAGRAPH_MAX_BRANCHES: usize = 100;
 
@@ -277,6 +280,8 @@ pub struct SearchResponse {
     pub tokens_estimate: u32,
     /// `true` iff no visible hit meets `retrieval.min_score` (`0.15`, `GQL-020`).
     pub abstained: bool,
+    /// Structured warnings (e.g. `"GAP_DISCOVERY_DEGRADED"`, `RTE-009`, `INV-17`).
+    pub warnings: Vec<String>,
 }
 
 /// Branch summary entry in `__metaGraph` (`spec/02-gap-ql.md` §3–4, `GQL-023`).
@@ -410,14 +415,34 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
     ) -> BoxFuture<'a, GapResult<SearchResponse>> {
         Box::pin(async move {
             let clean = sanitize_default(&req.query);
-            let query_embedding = self.maybe_embed_query(&clean).await;
-            search_snapshot(
-                ctx,
-                &req,
+            let (query_embedding, embed_warning) = self
+                .maybe_embed_query(&clean, ctx.snapshot.index.embedding_model_id())
+                .await;
+            let mut warnings = Vec::new();
+            if let Some(warning) = embed_warning {
+                push_warning_unique(&mut warnings, warning);
+            }
+            let mut response = match (
                 query_embedding.as_deref(),
-                visibility.as_ref(),
-                self.config.min_score,
-            )
+                search_snapshot(
+                    ctx,
+                    &req,
+                    query_embedding.as_deref(),
+                    visibility.as_ref(),
+                    self.config.min_score,
+                ),
+            ) {
+                (_, Ok(resp)) => resp,
+                (Some(_), Err(_)) => {
+                    push_warning_unique(&mut warnings, DISCOVERY_DEGRADED_WARNING);
+                    search_snapshot(ctx, &req, None, visibility.as_ref(), self.config.min_score)?
+                }
+                (None, Err(err)) => return Err(err),
+            };
+            for warning in warnings {
+                push_warning_unique(&mut response.warnings, &warning);
+            }
+            Ok(response)
         })
     }
 
@@ -472,13 +497,31 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
                 });
             }
 
-            let query_emb = self.maybe_embed_query(sanitized.as_str()).await;
-            let raw_hits = snapshot.index.search(
-                &ctx.tenant_scope(),
-                sanitized.as_str(),
+            let mut warnings = Vec::new();
+            let (query_emb, embed_warning) = self
+                .maybe_embed_query(sanitized.as_str(), snapshot.index.embedding_model_id())
+                .await;
+            if let Some(warning) = embed_warning {
+                push_warning_unique(&mut warnings, warning);
+            }
+            let raw_hits = match (
                 query_emb.as_deref(),
-                64,
-            )?;
+                snapshot.index.search(
+                    &ctx.tenant_scope(),
+                    sanitized.as_str(),
+                    query_emb.as_deref(),
+                    64,
+                ),
+            ) {
+                (_, Ok(hits)) => hits,
+                (Some(_), Err(_)) => {
+                    push_warning_unique(&mut warnings, DISCOVERY_DEGRADED_WARNING);
+                    snapshot
+                        .index
+                        .search(&ctx.tenant_scope(), sanitized.as_str(), None, 64)?
+                }
+                (None, Err(err)) => return Err(err),
+            };
 
             let primary_is_s1 = self.router.id() != "baseline";
             let (mut resolved_groups, options) = build_group_options(
@@ -503,12 +546,11 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
                     calibration_mode: CalibrationMode::Fallback,
                     router: self.router.id().to_owned(),
                     tokens_estimate: 0,
-                    warnings: Vec::new(),
+                    warnings,
                     unmapped_event: unmapped,
                 });
             }
 
-            let mut warnings = Vec::new();
             let mut active_router_id = self.router.id().to_owned();
 
             // Verify calibration table compatibility before running S1 (`RTE-067`).
@@ -548,7 +590,7 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
                     Ok(out) if out.logits.len() == options.len() => out,
                     Ok(_) | Err(_) => {
                         active_router_id = "baseline".to_owned();
-                        warnings.push("GAP_DISCOVERY_DEGRADED".to_owned());
+                        push_warning_unique(&mut warnings, DISCOVERY_DEGRADED_WARNING);
                         self.baseline.rank(&sanitized, &options, &rank_ctx).await?
                     }
                 }
@@ -699,12 +741,33 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
         })
     }
 
-    async fn maybe_embed_query(&self, sanitized_query: &str) -> Option<Vec<f32>> {
-        let embedder = self.embedder.as_ref()?;
-        let texts = [sanitized_query];
-        match embedder.embed(&texts).await {
-            Ok(mut vecs) if vecs.len() == 1 => vecs.pop(),
-            _ => None,
+    async fn maybe_embed_query(
+        &self,
+        sanitized_query: &str,
+        snapshot_model_id: Option<&str>,
+    ) -> (Option<Vec<f32>>, Option<&'static str>) {
+        let Some(expected_id) = snapshot_model_id else {
+            return (None, None);
+        };
+        let Some(embedder) = self.embedder.as_ref() else {
+            return (None, Some(DISCOVERY_DEGRADED_WARNING));
+        };
+        if embedder.model_id() != expected_id {
+            return (None, Some(DISCOVERY_DEGRADED_WARNING));
+        }
+        let expected_dim = embedder.dimension();
+        if expected_dim == 0 {
+            return (None, Some(DISCOVERY_DEGRADED_WARNING));
+        }
+        let queries = [sanitized_query];
+        match embedder.embed_queries(&queries).await {
+            Ok(mut vecs) if vecs.len() == 1 => match vecs.pop() {
+                Some(vec) if vec.len() == expected_dim && vec.iter().all(|v| v.is_finite()) => {
+                    (Some(vec), None)
+                }
+                _ => (None, Some(DISCOVERY_DEGRADED_WARNING)),
+            },
+            _ => (None, Some(DISCOVERY_DEGRADED_WARNING)),
         }
     }
 
@@ -951,7 +1014,14 @@ pub fn search_snapshot(
         hits: views,
         tokens_estimate: estimate_tokens(rendered_bytes),
         abstained,
+        warnings: Vec::new(),
     })
+}
+
+fn push_warning_unique(warnings: &mut Vec<String>, code: &str) {
+    if !warnings.iter().any(|w| w == code) {
+        warnings.push(code.to_owned());
+    }
 }
 
 struct ResolvedHitEntry {

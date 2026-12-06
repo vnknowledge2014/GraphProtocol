@@ -18,6 +18,7 @@ use crate::ids::{BranchId, TenantId};
 use crate::snapshot::TrustTier;
 
 mod branches;
+mod embeddings;
 pub use branches::{
     ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec, CliBranchSpec,
     CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec, GraphqlAuthBranchKind,
@@ -30,6 +31,10 @@ pub use branches::{
     VectorBackendKind, VectorBranchSpec, validate_branches_and_keys,
 };
 use branches::{has_embedded_userinfo, is_http_url};
+pub use embeddings::{
+    DEFAULT_EMBEDDING_MODEL, EmbeddingAuthHeaderKind, EmbeddingPoolingKind, EmbeddingProviderKind,
+    EmbeddingsConfig,
+};
 
 /// Prefix for environment variable overrides (`GAP_SERVER__LISTEN=...`).
 pub const ENV_OVERRIDE_PREFIX: &str = "GAP_";
@@ -893,6 +898,9 @@ pub struct GapConfig {
     pub telemetry: TelemetryConfig,
     /// Discovery System-1 decision router configuration (`ADR-028`, `INV-17`).
     pub router: RouterSectionConfig,
+    /// Universal local and cloud embedding provider settings (`[embeddings]`, `ADR-045`, `RTE-007`..`RTE-009`, `ING-039`).
+    #[serde(default)]
+    pub embeddings: EmbeddingsConfig,
     /// Ingestion control-plane and optional LLM enricher configuration (`ING-030`..`ING-038`).
     #[serde(default)]
     pub ingest: IngestConfig,
@@ -948,6 +956,10 @@ fn is_bool_leaf(path: &[String]) -> bool {
                 Some("four_eyes_approval" | "allow_unsandboxed")
             )
             | (Some("telemetry"), Some("log_json"))
+            | (
+                Some("embeddings"),
+                Some("normalize_l2" | "allow_cloud_embeddings" | "allow_insecure_http"),
+            )
             | (Some("federation"), Some("inbound_enabled"))
             | (
                 Some("audit"),
@@ -1010,6 +1022,19 @@ fn is_int_leaf(path: &[String]) -> bool {
             )
             | (Some("telemetry"), Some("slow_ms"))
             | (Some("router"), Some("timeout_ms"))
+            | (
+                Some("embeddings"),
+                Some(
+                    "dimension"
+                        | "truncate_dimensions"
+                        | "timeout_ms"
+                        | "discovery_timeout_ms"
+                        | "batch_size"
+                        | "max_concurrency"
+                        | "cache_entries"
+                        | "cache_ttl_secs",
+                ),
+            )
             | (Some("federation"), Some("max_hops"))
             | (Some("audit"), Some("anchor_interval_secs"))
     ) && path.len() == 2
@@ -1387,6 +1412,7 @@ impl GapConfig {
             });
         }
         validate_enricher_config(&self.ingest.enricher)?;
+        embeddings::validate_embeddings_config(&self.embeddings)?;
         Ok(())
     }
 
@@ -1679,6 +1705,10 @@ const fn v6_overlaps(net_a: u128, prefix_a: u8, net_b: u128, prefix_b: u8) -> bo
 }
 
 fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
+    validate_local_cidr_for("ingest.enricher.local_cidrs", raw)
+}
+
+fn validate_local_cidr_for(field: &'static str, raw: &str) -> Result<(), ConfigError> {
     const ALLOWED_V4: &[(u32, u8)] = &[
         v4_bits([127, 0, 0, 0], 8),    // loopback
         v4_bits([10, 0, 0, 0], 8),     // RFC 1918
@@ -1710,29 +1740,29 @@ fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
         || raw.chars().any(|c| c.is_whitespace() || c.is_control())
     {
         return Err(ConfigError::Validation {
-            field: "ingest.enricher.local_cidrs",
+            field,
             reason: "CIDR entry must be non-empty without whitespace or control characters"
                 .to_owned(),
         });
     }
     let Some((ip_str, prefix_str)) = raw.split_once('/') else {
         return Err(ConfigError::Validation {
-            field: "ingest.enricher.local_cidrs",
+            field,
             reason: format!("invalid CIDR `{raw}`: expected `<ip>/<prefix>`"),
         });
     };
     if prefix_str.is_empty() || !prefix_str.bytes().all(|b| b.is_ascii_digit()) {
         return Err(ConfigError::Validation {
-            field: "ingest.enricher.local_cidrs",
+            field,
             reason: format!("invalid CIDR prefix in `{raw}`"),
         });
     }
     let prefix: u8 = prefix_str.parse().map_err(|_| ConfigError::Validation {
-        field: "ingest.enricher.local_cidrs",
+        field,
         reason: format!("invalid CIDR prefix in `{raw}`"),
     })?;
     let ip: IpAddr = ip_str.parse().map_err(|_| ConfigError::Validation {
-        field: "ingest.enricher.local_cidrs",
+        field,
         reason: format!("invalid CIDR IP address in `{raw}`"),
     })?;
 
@@ -1740,7 +1770,7 @@ fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
         IpAddr::V4(v4) => {
             if prefix > 32 {
                 return Err(ConfigError::Validation {
-                    field: "ingest.enricher.local_cidrs",
+                    field,
                     reason: format!("IPv4 CIDR prefix out of range in `{raw}`"),
                 });
             }
@@ -1753,9 +1783,9 @@ fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
                 .any(|&(f_net, f_pref)| v4_overlaps(net, prefix, f_net, f_pref));
             if !allowed || overlaps_forbidden {
                 return Err(ConfigError::Validation {
-                    field: "ingest.enricher.local_cidrs",
+                    field,
                     reason: format!(
-                        "CIDR `{raw}` must be strictly contained in loopback/RFC1918/RFC4193/RFC6598 and must not overlap cloud metadata, link-local, unspecified, multicast, or public ranges (`ING-037`)"
+                        "CIDR `{raw}` must be strictly contained in loopback/RFC1918/RFC4193/RFC6598 and must not overlap cloud metadata, link-local, unspecified, multicast, or public ranges (`ING-037`, `ING-039`)"
                     ),
                 });
             }
@@ -1763,7 +1793,7 @@ fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
         IpAddr::V6(v6) => {
             if prefix > 128 {
                 return Err(ConfigError::Validation {
-                    field: "ingest.enricher.local_cidrs",
+                    field,
                     reason: format!("IPv6 CIDR prefix out of range in `{raw}`"),
                 });
             }
@@ -1776,9 +1806,9 @@ fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
                 .any(|&(f_net, f_pref)| v6_overlaps(net, prefix, f_net, f_pref));
             if !allowed || overlaps_forbidden {
                 return Err(ConfigError::Validation {
-                    field: "ingest.enricher.local_cidrs",
+                    field,
                     reason: format!(
-                        "CIDR `{raw}` must be strictly contained in loopback/RFC1918/RFC4193/RFC6598 and must not overlap cloud metadata, link-local, unspecified, multicast, or public ranges (`ING-037`)"
+                        "CIDR `{raw}` must be strictly contained in loopback/RFC1918/RFC4193/RFC6598 and must not overlap cloud metadata, link-local, unspecified, multicast, or public ranges (`ING-037`, `ING-039`)"
                     ),
                 });
             }
@@ -1904,7 +1934,7 @@ max_cost_units = 10000
         assert!(empty_seg.is_err());
     }
 
-    // spec: OPS-001, DATA-014
+    // spec: OPS-001, DATA-014, RTE-007
     #[test]
     fn config_schema_file_is_up_to_date() {
         let schema_path =
@@ -1933,6 +1963,21 @@ max_cost_units = 10000
             assert!(
                 committed.contains(proto),
                 "docs/config.schema.json missing v1.2a BranchProtocol variant {proto}"
+            );
+        }
+        for embed_tok in [
+            "\"embeddings\"",
+            "\"in_process\"",
+            "\"openai_compatible\"",
+            "\"ollama\"",
+            "\"gemini\"",
+            "\"cohere\"",
+            "\"truncate_dimensions\"",
+            "\"allow_cloud_embeddings\"",
+        ] {
+            assert!(
+                committed.contains(embed_tok),
+                "docs/config.schema.json missing M13 embeddings schema token {embed_tok}"
             );
         }
     }

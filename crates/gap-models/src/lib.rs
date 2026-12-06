@@ -8,6 +8,12 @@
     clippy::unimplemented
 )]
 
+pub mod http_providers;
+pub mod postprocess;
+pub mod presets;
+pub mod resilient;
+pub mod safetensors_bert;
+
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -18,6 +24,32 @@ use std::time::{Duration, Instant};
 use gap_core::clock::{Clock, SystemClock};
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::traits::{BoxFuture, Embedder};
+
+pub use http_providers::{
+    CohereEmbedder, DEFAULT_HTTP_BATCH_SIZE, DEFAULT_HTTP_TIMEOUT, DEFAULT_MAX_RESPONSE_BYTES,
+    EmbeddingAuth, EmbeddingHttpRequest, EmbeddingHttpResponse, EmbeddingHttpTransport,
+    EmbeddingTransportError, EndpointLocality, GeminiEmbedder, HttpEmbedderConfig,
+    MAX_HTTP_BATCH_SIZE, OllamaNativeEmbedder, OpenAiCompatEmbedder,
+};
+pub use postprocess::{
+    canonical_model_pin, l2_normalize, postprocess_provider_vector, postprocess_vector,
+};
+pub use presets::{
+    MODEL_PRESETS, ModelPreset, PresetPooling, ResolvedModelProfile, lookup_preset,
+    resolve_model_profile, resolve_profile_from_config,
+};
+pub use resilient::{
+    CachedResilientEmbedder, DEFAULT_BREAKER_COOLDOWN, DEFAULT_BREAKER_FAILURE_RATE,
+    DEFAULT_BREAKER_MIN_ATTEMPTS, DEFAULT_BREAKER_WINDOW, DEFAULT_CACHE_ENTRIES, DEFAULT_CACHE_TTL,
+    DEFAULT_DISCOVERY_TIMEOUT, DEFAULT_MAX_CONCURRENCY, ResilientEmbedderConfig,
+    ResilientEmbedderStats,
+};
+pub use safetensors_bert::{
+    BertEmbedderConfig, BertSafetensorsEmbedder, DEFAULT_LAYER_NORM_EPS, DEFAULT_MAX_SEQ_LEN,
+    HfTokenizer, SafeTensorDtype, SafeTensorView, SafeTensorsFile, SyntheticBertFixture,
+    bf16_bits_to_f32, build_synthetic_bert_safetensors, f16_bits_to_f32, f32_to_bf16_bits,
+    f32_to_f16_bits, serialize_safetensors,
+};
 
 /// Default pinned BGE small English v1.5 model ID (`RTE-002`).
 pub const BGE_SMALL_EN_V15_ID: &str = "bge-small-en-v1.5";
@@ -604,6 +636,9 @@ pub struct BgeSmallEnV15Model {
     model_id: String,
     model_sha256: String,
     query_prefix: String,
+    passage_prefix: String,
+    truncate_dim: Option<usize>,
+    normalize_l2: bool,
 }
 
 impl BgeSmallEnV15Model {
@@ -615,6 +650,37 @@ impl BgeSmallEnV15Model {
             model_id: BGE_SMALL_EN_V15_ID.to_owned(),
             model_sha256: sha,
             query_prefix: BGE_QUERY_PREFIX.to_owned(),
+            passage_prefix: String::new(),
+            truncate_dim: None,
+            normalize_l2: true,
+        })
+    }
+
+    /// Constructs a deterministic offline `bge-small-en-v1.5` embedder configured from a
+    /// [`ResolvedModelProfile`], pinning `model_id` to `profile.canonical_pin()` (`<id>@<dim>`)
+    /// and applying optional Matryoshka truncation (`RTE-007`, `RTE-008`).
+    pub fn from_profile(
+        profile: &ResolvedModelProfile,
+        model_sha256: impl Into<String>,
+    ) -> GapResult<Self> {
+        let sha = model_sha256.into().to_ascii_lowercase();
+        validate_sha256_hex(&sha)?;
+        if profile.raw_dimension != BGE_SMALL_EN_V15_DIM {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "built-in BgeSmallEnV15Model requires raw dimension {BGE_SMALL_EN_V15_DIM}, got {}",
+                    profile.raw_dimension
+                ),
+            ));
+        }
+        Ok(Self {
+            model_id: profile.canonical_pin(),
+            model_sha256: sha,
+            query_prefix: profile.query_prefix.clone(),
+            passage_prefix: profile.passage_prefix.clone(),
+            truncate_dim: profile.truncate_dimension,
+            normalize_l2: profile.normalize_l2,
         })
     }
 
@@ -643,7 +709,14 @@ impl BgeSmallEnV15Model {
                 .query_prefix
                 .clone()
                 .unwrap_or_else(|| BGE_QUERY_PREFIX.to_owned()),
+            passage_prefix: String::new(),
+            truncate_dim: None,
+            normalize_l2: true,
         })
+    }
+
+    fn effective_dimension(&self) -> usize {
+        self.truncate_dim.unwrap_or(BGE_SMALL_EN_V15_DIM)
     }
 
     fn encode_text(&self, text: &str, with_query_prefix: bool) -> GapResult<Vec<f32>> {
@@ -664,6 +737,10 @@ impl BgeSmallEnV15Model {
             for slot in acc.iter_mut().take(8) {
                 *slot += 0.05;
             }
+        } else if !with_query_prefix && !self.passage_prefix.is_empty() {
+            for slot in acc.iter_mut().take(8) {
+                *slot -= 0.025;
+            }
         }
 
         for token in split_tokens(trimmed) {
@@ -679,14 +756,14 @@ impl BgeSmallEnV15Model {
         let norm_sq: f32 = acc.iter().map(|v| v * v).sum();
         if norm_sq <= 0.0 {
             acc[0] = 1.0;
-        } else {
-            let inv = 1.0_f32 / norm_sq.sqrt();
-            for v in &mut acc {
-                *v *= inv;
-            }
         }
 
-        Ok(acc.to_vec())
+        postprocess_vector(
+            acc.to_vec(),
+            Some(BGE_SMALL_EN_V15_DIM),
+            self.truncate_dim,
+            self.normalize_l2,
+        )
     }
 }
 
@@ -700,7 +777,7 @@ impl EmbeddingModel for BgeSmallEnV15Model {
     }
 
     fn dimension(&self) -> usize {
-        BGE_SMALL_EN_V15_DIM
+        self.effective_dimension()
     }
 
     fn query_prefix(&self) -> &str {
@@ -722,11 +799,18 @@ impl Embedder for BgeSmallEnV15Model {
     }
 
     fn dimension(&self) -> usize {
-        BGE_SMALL_EN_V15_DIM
+        self.effective_dimension()
     }
 
     fn embed<'a>(&'a self, texts: &'a [&'a str]) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
         Box::pin(async move { self.embed_passages(texts) })
+    }
+
+    fn embed_queries<'a>(
+        &'a self,
+        queries: &'a [&'a str],
+    ) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
+        Box::pin(async move { queries.iter().map(|q| self.embed_query(q)).collect() })
     }
 }
 

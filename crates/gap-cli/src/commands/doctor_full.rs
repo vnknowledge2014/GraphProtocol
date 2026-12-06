@@ -253,6 +253,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
     if let Some(cfg) = loaded_cfg.as_ref() {
         check_exec_allowlist(&mut report, cfg);
         check_ingest_enricher(&mut report, &opts.config_path, cfg);
+        check_embeddings_provider(&mut report, &opts.config_path, cfg);
         check_vault_posture(&mut report, cfg);
         check_policy_dir(&mut report, &opts.config_path, cfg);
     }
@@ -313,6 +314,9 @@ fn parse_legacy_lines(text: &str) -> Vec<DoctorCheckEntry> {
             Some((id, msg)) => (id.trim().to_owned(), msg.trim().to_owned()),
             None => ("legacy".to_owned(), rest.to_owned()),
         };
+        if id == "embeddings.provider" {
+            continue;
+        }
 
         let (message, fix) = match body.split_once("(fix:") {
             Some((msg, fix_tail)) => (
@@ -851,6 +855,27 @@ fn check_ingest_enricher(report: &mut DoctorReport, config_path: &Path, cfg: &Ga
     });
 }
 
+fn check_embeddings_provider(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfig) {
+    let base_dir = match config_path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let (legacy_status, message, fix) =
+        crate::doctor::evaluate_embeddings_provider_check(cfg, config_path, base_dir);
+    let status = match legacy_status {
+        crate::doctor::CheckStatus::Ok => DoctorStatus::Ok,
+        crate::doctor::CheckStatus::Warn => DoctorStatus::Warn,
+        crate::doctor::CheckStatus::Fail => DoctorStatus::Fail,
+        crate::doctor::CheckStatus::Skipped => DoctorStatus::Skip,
+    };
+    report.push(DoctorCheckEntry {
+        id: "embeddings.provider".to_owned(),
+        status,
+        message,
+        fix,
+    });
+}
+
 fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
     let mut refs: Vec<(&str, &SecretRef)> = Vec::new();
     if let Some(ref sec) = cfg.auth.introspection_client_secret {
@@ -873,6 +898,9 @@ fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
     }
     if let Some(ref sec) = cfg.ingest.enricher.tls_client_key_secret {
         refs.push(("ingest.enricher.tls_client_key_secret", sec));
+    }
+    if let Some(ref sec) = cfg.embeddings.api_key_secret {
+        refs.push(("embeddings.api_key_secret", sec));
     }
     for branch in &cfg.branches {
         if let Some(ref openapi) = branch.openapi

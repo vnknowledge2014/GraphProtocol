@@ -1,21 +1,26 @@
 //! TDD integration and stress tests for `gap_snapshot::handle` (`INV-01`, `INV-02`, `INV-16`, `RUN-003`, `RUN-004`, `ARC-005`, `RUN-009`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
 use apollo_compiler::schema::ExtendedType;
 use gap_core::clock::Timestamp;
-use gap_core::ids::{BranchId, BranchUid, ProposalId};
+use gap_core::error::ErrorCode;
+use gap_core::ids::{BranchId, BranchUid, ProposalId, TenantId};
 use gap_core::snapshot::{
     BranchStatus, Endpoint, FieldCoordinate, Protocol, SNAPSHOT_FORMAT_VERSION, Snapshot, TrustTier,
 };
+use gap_core::traits::ElementSearch;
 use gap_proto::ngc::v1::{
     Capabilities as ProtoCapabilities, ConnectorDescription, Limits as ProtoLimits, MetaSummary,
     OpKind as ProtoOpKind, OperationDescriptor as ProtoOp, SideEffectHint,
 };
-use gap_snapshot::{BranchInput, PublishError, SnapshotBuilder, SnapshotHandle, compose};
+use gap_snapshot::{
+    BoundedElementIndex, BranchInput, ElementIndexBuildConfig, PublishError, SnapshotBuilder,
+    SnapshotHandle, compose,
+};
 
 fn uid_for(idx: u16) -> BranchUid {
     let hi = (idx >> 8) as u8;
@@ -595,4 +600,195 @@ fn snapshot_builder_reuses_unchanged_arcs_shares_ordmap_nodes_and_matches_permut
         gen2.branches.get(&uid_for(0)).expect("0 in gen2"),
         gen3.branches.get(&uid_for(0)).expect("0 in gen3"),
     ));
+}
+
+// spec: RTE-002, RTE-008
+#[test]
+fn bounded_element_index_attaches_precomputed_embeddings_and_serves_hybrid_search() {
+    let comp = compose(&[make_branch_input(1, 1), make_branch_input(2, 1)]).expect("compose");
+    let branches = comp.branches;
+
+    let mut embeddings = BTreeMap::new();
+    embeddings.insert(
+        "op:b0001.opB0001R1".to_owned(),
+        vec![1.0_f32, 0.0, 0.0, 0.0],
+    );
+    embeddings.insert(
+        "op:b0002.opB0002R1".to_owned(),
+        vec![0.0_f32, 1.0, 0.0, 0.0],
+    );
+
+    let mut cfg = ElementIndexBuildConfig::default();
+    cfg.index_config.embedding_model_id = Some("nomic-embed-text@4".to_owned());
+
+    let idx = BoundedElementIndex::build_from_branches_with_embeddings(
+        &branches,
+        cfg.clone(),
+        &BTreeMap::new(),
+        Some(&embeddings),
+    )
+    .expect("precomputed dense index build must succeed");
+    assert_eq!(idx.element_count(), 2);
+    assert_eq!(idx.dense_vector_count(), 2);
+    assert_eq!(idx.embedding_model_id(), Some("nomic-embed-text@4"));
+
+    // Dense channel retrieves the vector-aligned operation even with zero lexical overlap.
+    let scope = TenantId::default_tenant().scope();
+    let hits = idx
+        .search(
+            &scope,
+            "zzz_no_lexical_overlap_xyz",
+            Some(&[0.0_f32, 1.0, 0.0, 0.0]),
+            2,
+        )
+        .expect("hybrid search with matching query dimension must succeed");
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].element_id, "op:b0002.opB0002R1");
+    assert!(
+        hits[0].dense_score.is_some_and(|s| s > 0.99),
+        "expected dense cosine score ~1.0, got {:?}",
+        hits[0].dense_score
+    );
+
+    // Existing ML-free `build_from_branches` remains unchanged and clears model pin when no dense
+    // vectors are attached.
+    let lexical_idx =
+        BoundedElementIndex::build_from_branches(&branches, cfg.clone(), &BTreeMap::new())
+            .expect("ML-free lexical index build must succeed");
+    assert_eq!(lexical_idx.element_count(), 2);
+    assert_eq!(lexical_idx.dense_vector_count(), 0);
+    assert_eq!(lexical_idx.embedding_model_id(), None);
+
+    // Non-matching embedding keys produce zero dense vectors and clear `embedding_model_id`.
+    let mut unmatched = BTreeMap::new();
+    unmatched.insert("op:other.missing".to_owned(), vec![1.0_f32, 0.0, 0.0, 0.0]);
+    let unmatched_idx = BoundedElementIndex::build_from_branches_with_embeddings(
+        &branches,
+        cfg,
+        &BTreeMap::new(),
+        Some(&unmatched),
+    )
+    .expect("unmatched embedding keys degrade cleanly to lexical-only");
+    assert_eq!(unmatched_idx.dense_vector_count(), 0);
+    assert_eq!(unmatched_idx.embedding_model_id(), None);
+}
+
+// spec: RTE-008
+#[test]
+fn bounded_element_index_rejects_mismatched_dimensions_and_non_finite_embeddings() {
+    let comp = compose(&[make_branch_input(1, 1), make_branch_input(2, 1)]).expect("compose");
+    let branches = comp.branches;
+
+    let mut cfg = ElementIndexBuildConfig::default();
+    cfg.index_config.embedding_model_id = Some("custom-model@4".to_owned());
+
+    // Mismatched dimensions across operations must fail closed.
+    let mut mismatched = BTreeMap::new();
+    mismatched.insert(
+        "op:b0001.opB0001R1".to_owned(),
+        vec![1.0_f32, 0.0, 0.0, 0.0],
+    );
+    mismatched.insert("op:b0002.opB0002R1".to_owned(), vec![0.0_f32, 1.0]);
+    let err = BoundedElementIndex::build_from_branches_with_embeddings(
+        &branches,
+        cfg.clone(),
+        &BTreeMap::new(),
+        Some(&mismatched),
+    )
+    .expect_err("mixed vector dimensions must be rejected");
+    assert_eq!(err.code(), ErrorCode::ValidationError);
+
+    // Non-finite values (NaN / Inf) must fail closed.
+    let mut nan_map = BTreeMap::new();
+    nan_map.insert(
+        "op:b0001.opB0001R1".to_owned(),
+        vec![f32::NAN, 0.0, 0.0, 0.0],
+    );
+    let nan_err = BoundedElementIndex::build_from_branches_with_embeddings(
+        &branches,
+        cfg.clone(),
+        &BTreeMap::new(),
+        Some(&nan_map),
+    )
+    .expect_err("NaN vector must be rejected");
+    assert_eq!(nan_err.code(), ErrorCode::ValidationError);
+
+    // Empty vector must fail closed.
+    let mut empty_map = BTreeMap::new();
+    empty_map.insert("op:b0001.opB0001R1".to_owned(), Vec::new());
+    let empty_err = BoundedElementIndex::build_from_branches_with_embeddings(
+        &branches,
+        cfg,
+        &BTreeMap::new(),
+        Some(&empty_map),
+    )
+    .expect_err("empty vector must be rejected");
+    assert_eq!(empty_err.code(), ErrorCode::ValidationError);
+}
+
+// spec: RTE-002, RTE-008, INV-17
+#[test]
+fn snapshot_builder_with_auto_index_origins_and_embeddings_pins_model_and_degrades_safely() {
+    let base = Snapshot::empty(0);
+    let comp1 = compose(&[make_branch_input(1, 1), make_branch_input(2, 1)]).expect("compose gen1");
+
+    let mut valid_embeddings = BTreeMap::new();
+    valid_embeddings.insert(
+        "op:b0001.opB0001R1".to_owned(),
+        vec![1.0_f32, 0.0, 0.0, 0.0],
+    );
+    valid_embeddings.insert(
+        "op:b0002.opB0002R1".to_owned(),
+        vec![0.0_f32, 1.0, 0.0, 0.0],
+    );
+
+    let mut cfg = ElementIndexBuildConfig::default();
+    cfg.index_config.embedding_model_id = Some("bge-small-en-v1.5@4".to_owned());
+
+    let gen1 = SnapshotBuilder::new(&base, comp1)
+        .with_auto_index_origins_and_embeddings(cfg.clone(), BTreeMap::new(), valid_embeddings)
+        .build();
+    assert_eq!(gen1.generation, 1);
+    assert_eq!(gen1.index.element_count(), 2);
+    assert_eq!(gen1.index.embedding_model_id(), Some("bge-small-en-v1.5@4"));
+
+    let scope = TenantId::default_tenant().scope();
+    let hits = gen1
+        .index
+        .search(
+            &scope,
+            "no_lexical_overlap",
+            Some(&[1.0_f32, 0.0, 0.0, 0.0]),
+            2,
+        )
+        .expect("dense search on built snapshot");
+    assert_eq!(hits[0].element_id, "op:b0001.opB0001R1");
+
+    // Next generation with invalid mixed-dimension precomputed vectors degrades cleanly to a fresh
+    // BM25-only index (`embedding_model_id == None`) rather than panicking or keeping stale gen1 index.
+    let comp2 = compose(&[
+        make_branch_input(1, 1),
+        make_branch_input(2, 1),
+        make_branch_input(3, 1),
+    ])
+    .expect("compose gen2");
+    let mut bad_embeddings = BTreeMap::new();
+    bad_embeddings.insert(
+        "op:b0001.opB0001R1".to_owned(),
+        vec![1.0_f32, 0.0, 0.0, 0.0],
+    );
+    bad_embeddings.insert("op:b0003.opB0003R1".to_owned(), vec![0.0_f32, 1.0]);
+
+    let gen2 = SnapshotBuilder::new(&gen1, comp2)
+        .with_auto_index_origins_and_embeddings(cfg, BTreeMap::new(), bad_embeddings)
+        .build();
+    assert_eq!(gen2.generation, 2);
+    assert_eq!(gen2.index.element_count(), 3);
+    assert_eq!(gen2.index.embedding_model_id(), None);
+    let bm25_hits = gen2
+        .index
+        .search(&scope, "opB0003R1", None, 3)
+        .expect("BM25 fallback search succeeds");
+    assert!(!bm25_hits.is_empty());
+    assert_eq!(bm25_hits[0].element_id, "op:b0003.opB0003R1");
 }
