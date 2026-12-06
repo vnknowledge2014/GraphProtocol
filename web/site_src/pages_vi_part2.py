@@ -126,7 +126,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                 + callout(
                     "important",
                     "An toàn Dự phòng INV-17 & Vì sao gap-s1 Không có Adapter Chat OpenAI/Anthropic/Ollama",
-                    f"<p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) bị tắt, quá hạn hay trả định dạng lỗi, hệ thống tự động rơi về bộ định tuyến nền tất định mà không làm sập request hay ảnh hưởng Cedar. Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/completion/streaming tới OpenAI, Anthropic, Ollama, Bedrock, vLLM hay giữ API key LLM; vòng lặp suy luận agent chạy bên ngoài, còn bộ làm giàu schema tùy chọn (<a href=\"{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher\"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) và tách biệt hoàn toàn khỏi đường thực thi.</p>",
+                    f"<p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding khám phá (<a href=\"{esc(u('install-and-rust-sdk'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>) bị tắt, quá hạn, trả dữ liệu lỗi hay lệch model đã ghim trên snapshot, hệ thống tự động rơi êm về tìm kiếm BM25 / bộ định tuyến nền tất định kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không làm sập request hay ảnh hưởng Cedar. Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/completion/streaming tới OpenAI, Anthropic, Ollama, Bedrock, vLLM hay giữ API key LLM; vòng lặp suy luận agent chạy bên ngoài, còn bộ làm giàu schema tùy chọn (<a href=\"{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher\"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) và tách biệt hoàn toàn khỏi đường thực thi.</p>",
                 )
                 + code_block(
                     '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
@@ -195,7 +195,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
         "learn_bullets": [
             "Phân tầng tin cậy `T0`, `T1`, `T2` và viết luật Cedar yêu cầu phê duyệt 2 người.",
             "Chống MCP Rug-Pull với `DriftMonitor` và nhốt dữ liệu lạ trong `<gap:untrusted>`.",
-            "Chặn triệt để kỹ thuật SSRF DNS-rebinding & metadata đám mây (`169.254.169.254`) bằng `EgressGuard` và kiểm định cục bộ ghim DNS cho `[ingest.enricher]` (`ING-037`).",
+            "Chặn triệt để kỹ thuật SSRF DNS-rebinding & metadata đám mây (`169.254.169.254`) bằng `EgressGuard` và kiểm định cục bộ ghim DNS cho `[embeddings]` (`ING-039`) & `[ingest.enricher]` (`ING-037`).",
         ],
         "sections": [
             {
@@ -240,6 +240,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                         ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI."],
                         ["<strong>Rò rỉ Token / Bí mật</strong>", "Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)", "Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>."],
                         ["<strong>Quét Lược đồ GraphQL (Caido MCP / Array Batch)</strong>", "<code>GQL-063</code> / <code>GQL-064</code> / <code>SEC-114</code> (<code>ADR-043</code>)", "Tắt gợi ý <em>Did-you-mean</em>/template mặc định ở <code>prod</code>, bác bỏ JSON array batch (<code>422</code>), tùy chọn khóa <code>__schema</code>/<code>__type</code> với quyền <code>admin:schema</code>."],
+                        ["<strong>Rò rỉ Cloud Embedding &amp; Trộn Không gian Vector</strong>", "<code>ING-039</code> / <code>RTE-008</code> / <code>RTE-009</code> (<code>ADR-045</code>)", "Mặc định <code>allow_cloud_embeddings = false</code>, ghim DNS qua <code>EgressGuard</code> + PQC TLS 1.3, khóa chuẩn <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> và hạ cấp BM25 khi lỗi/lệch model (<code>INV-17</code>)."],
                         ["<strong>Mối đe dọa Phá mã Lượng tử / Thu gom Trước</strong>", "<code>FIPS 203</code> / <code>204</code> &amp; Cấm RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)", "Thuần Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + AEAD 256-bit cho TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + lai <code>Ed25519+ML-DSA-65</code> cho JWK/biên nhận/anchor, tắt mặc định <code>RS256</code> và ép <code>MIN_RSA_MODULUS_BITS = 4096</code>."],
                         ["<strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong>", "Chuỗi BLAKE3 + Biên nhận Lai W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)", "Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify --require-pqc</code>."],
                     ],
@@ -276,6 +277,19 @@ Một gateway GAP duy nhất đồng thời phục vụ:
   <li><strong>Hạ cấp <code>NullEnricher</code> vs Chặn Cứng Chính sách (<code>ING-035</code>, <code>ING-038</code>):</strong> Lỗi tạm thời thử lại tối đa <code>max_retries</code> lần rồi hạ cấp về <code>NullEnricher</code> (<code>Degraded</code>, <code>auto_activate_allowed = false</code>), còn từ chối chính sách <code>CloudEnrichmentDisabled</code> sẽ dừng ngay lập tức không fallback (<code>gap ingest</code> trả mã <code>EXIT_CONFIG_ERROR</code>).</li>
 </ul>""",
             },
+            {
+                "id": "embeddings-security-posture",
+                "h2": "Bảo mật Hệ thống Embedding Đa nhà cung cấp (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`)",
+                "subheadings": [],
+                "html": """<p>Hệ thống <code>[embeddings]</code> Local &amp; Cloud (<code>in_process</code>, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) chỉ hoạt động trên Mặt phẳng Điều khiển và Khám phá, bảo toàn 0% ML cho <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-exec</code>, <code>gap-balance</code>, <code>gap-transport</code>, <code>gap-snapshot</code> và <code>gap-ngc-*</code> (<code>ARC-002</code>, <code>VEC-006</code>):</p>
+<ul>
+  <li><strong>Khóa Riêng tư Mặc định &amp; Ghim DNS (<code>ING-039</code>, <code>SEC-075</code>):</strong> Mặc định <code>provider = "disabled"</code> và <code>allow_cloud_embeddings = false</code>. <code>GapNetEmbeddingTransport</code> phân giải và ghim DNS một lần qua <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>), ép <code>localhost</code> chỉ trỏ loopback, chặn tuyệt đối IP metadata đám mây/link-local/multicast/IPv6 nhúng và fail-closed <code>CloudEmbeddingsDisabled</code> nếu gặp IP <code>Cloud</code> khi chưa bật opt-in.</li>
+  <li><strong>Bắt buộc Cloud <code>https://</code> + TLS 1.3 PQC (<code>ING-039</code>, <code>SEC-112</code>):</strong> Endpoint cloud BẮT BUỘC dùng <code>https://</code> (<code>CloudRequiresHttps</code> nếu truyền <code>http://</code> kể cả khi bật <code>allow_insecure_http = true</code>) qua <code>gap-net</code> TLS 1.3 (<code>X25519MLKEM768</code> theo <code>pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"</code>).</li>
+  <li><strong>Vệ sinh <code>SecretRef</code> &amp; Lọc <code>RTE-020</code> (<code>INV-15</code>, <code>SEC-041</code>):</strong> Khóa API chỉ nạp từ <code>SecretRef</code> (Gemini dùng header <code>x-goog-api-key</code>, không bao giờ gắn vào query URL), đăng ký vào <code>Arc&lt;Redactor&gt;</code> dùng chung và che trong <code>Debug</code>/lỗi; <code>profile = "prod"</code> chặn khởi động nếu thiếu <code>api_key_secret</code> cho cloud. Toàn bộ đoạn văn và truy vấn đi qua <code>RTE-020</code> <code>sanitize()</code> trước khi mã hóa.</li>
+  <li><strong>Ghim Không gian Vector, Cắt Matryoshka &amp; SHA-256 SafeTensors (<code>RTE-002</code>, <code>RTE-008</code>, <code>SEC-102</code>):</strong> Bác bỏ giá trị <code>f32</code> vô cực/NaN, kiểm tra <code>truncate_dimensions &lt;= raw_dim</code> + chuẩn hóa L2, ghim <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> theo từng snapshot và xác minh băm SHA-256 cho SafeTensors nội tuyến qua <code>ModelManager</code>.</li>
+  <li><strong>Chặn Cứng Chính sách vs Hạ cấp BM25 <code>INV-17</code> (<code>RTE-009</code>):</strong> Vi phạm chính sách bị chặn cứng và hiển thị ở <code>gap doctor</code> (<code>"embeddings.provider"</code>); lỗi mạng tạm thời, quá hạn <code>discovery_timeout_ms</code>, cầu dao mở hoặc lệch model snapshot tự hạ cấp êm sang BM25 kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code>.</li>
+</ul>""",
+            },
         ],
         "markdown": """# Bảo mật Zero-Trust & Cedar
 
@@ -283,6 +297,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
 - **Chống Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` đóng băng nhánh về `BranchStatus::Drift` khi mô tả bị sửa lén.
 - **EgressGuard (`SEC-075`):** Ghim IP sau 1 lần phân giải DNS, chặn `169.254.169.254` và HTTP redirect.
 - **Bảo mật LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** Mặc định `allow_cloud_enrichment = false`, ghim DNS phân loại cục bộ, siết dải riêng tư `local_cidrs`, bắt buộc `https://` + PQC TLS 1.3 cho cloud, che bí mật vô điều kiện qua `Redactor` (`SEC-041`/`SEC-042`), hạ cấp `NullEnricher` `Degraded` khi lỗi tạm thời và fail-closed cho `CloudEnrichmentDisabled`.
+- **Bảo mật Embedding Đa nhà cung cấp (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`):** Mặc định `allow_cloud_embeddings = false`, `GapNetEmbeddingTransport` ghim DNS + bắt buộc `https://` PQC TLS 1.3 cho cloud, che khóa `SecretRef` qua `Redactor`, lọc `RTE-020`, ghim `<model_id>@<effective_dim>`, kiểm băm SHA-256 SafeTensors (`SEC-102`) và hạ cấp BM25 `INV-17` (`GAP_DISCOVERY_DEGRADED`).
 - **Audit Ledger (`INV-14`):** Chuỗi băm BLAKE3 xuất chuẩn W3C PROV-O JSON-LD.
 - **Chống Vét Lược đồ (`GQL-063`, `GQL-064`, `SEC-114`, `ADR-043`):** Mặc định stripping gợi ý sửa lỗi ở `prod`, bác bỏ batch JSON array (`422`), tùy chọn khóa `__schema`/`__type` theo quyền `admin:schema` (giữ nguyên `__typename`), và ghim SHA workflow CI.
 """,
@@ -524,7 +539,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.2 (Milestone M11: Control-Plane LLM Enricher, PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.4 (Milestone M13: Universal Local & Cloud Embeddings, Anti-Harvesting, Bend Tree-Fold, PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -533,7 +548,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
         ],
         "markdown": """# 20 Bất biến, ASD-STE100 & Bài báo Khoa học
 
-- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 448 yêu cầu (155 MUST) bằng `tools/spec_trace.py --strict`, 20 fuzz targets và `tools/check_egress.py`.
+- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng liên tục qua `tools/spec_trace.py --strict`, 20 fuzz targets và `tools/check_egress.py`.
 - **Từ điển Chuẩn ASD-STE100:** Kiểm tra tự động qua `python3 dist/check-ste100.py`.
 - **Tác giả:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Kho mã nguồn:** `https://github.com/vnknowledge2014/GraphProtocol`

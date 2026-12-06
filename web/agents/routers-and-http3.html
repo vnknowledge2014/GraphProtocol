@@ -35,7 +35,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2.3 (M12)</span>
+          <span class="badge-ver">v1.2.4 (M13)</span>
         </a>
       </div>
 
@@ -244,7 +244,7 @@
   </table>
 </div><aside class="callout callout-important">
   <p class="callout-title">INV-17 Fail-Open Safety &amp; Why gap-s1 Has No Chat/Streaming LLM Adapters</p>
-  <div class="callout-body"><p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally, while optional schema enrichment (<a href="../getting-started/install-and-rust-sdk.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) stays strictly inside the ingestion control plane (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) and never touches execution.</p></div>
+  <div class="callout-body"><p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) or discovery embedding provider (<a href="../getting-started/install-and-rust-sdk.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>) times out, returns invalid output, or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 / baseline routing with <code>GAP_DISCOVERY_DEGRADED</code> while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally, while optional schema enrichment (<a href="../getting-started/install-and-rust-sdk.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) stays strictly inside the ingestion control plane (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) and never touches execution.</p></div>
 </aside><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
@@ -328,7 +328,7 @@ tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..044, and measured M8/M9 benchmarks &amp; M8-M12 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..045, and measured M8/M9 benchmarks &amp; M8-M13 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>

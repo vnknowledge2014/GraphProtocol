@@ -14,7 +14,7 @@
     } catch (_e) {}
   </script>
   <title>Install, Rust SDK &amp; Tutorials — GAP Docs</title>
-  <meta name="description" content="Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC &amp; SurrealDB v4." />
+  <meta name="description" content="Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC &amp; SurrealDB v4." />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="en" href="install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="vi" href="../vi/getting-started/install-and-rust-sdk.html" />
@@ -35,7 +35,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2.3 (M12)</span>
+          <span class="badge-ver">v1.2.4 (M13)</span>
         </a>
       </div>
 
@@ -214,21 +214,21 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.2)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.4)
 
 1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
 2. **Rust Crates:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), and Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`) covering Local Ollama, LAN vLLM/`llama.cpp`, OpenAI/OpenRouter, Anthropic Claude, Azure OpenAI, and AWS Bedrock via LiteLLM while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`, `ADR-028`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
+4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`), and Universal Local &amp; Cloud `[embeddings]` (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ presets, Matryoshka `truncate_dimensions`, `allow_cloud_embeddings = false`, `INV-17` BM25 fallback, `gap doctor` `embeddings.provider`) while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
 
         <h1 id="article-title" tabindex="-1">Install, Rust SDK &amp; Tutorials</h1>
-        <p class="article-lead">Install the <code>gap</code> CLI binary from Git, pull GAP workspace crates cleanly into your own Rust <code>Cargo.toml</code>, attach the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>), configure the Local &amp; Cloud control-plane LLM enricher (<code>[ingest.enricher]</code>), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials.</p>
+        <p class="article-lead">Install the <code>gap</code> CLI binary from Git, pull GAP workspace crates cleanly into your own Rust <code>Cargo.toml</code>, attach the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>), configure universal local &amp; cloud <code>[embeddings]</code> (<code>ADR-045</code>) and the control-plane LLM enricher (<code>[ingest.enricher]</code>), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>Install <code>gap</code> directly via <code>cargo install --git ... gap-cli --locked</code> on Rust 1.98.1+ (Edition 2024).</li><li>Choose the right <code>L0</code>–<code>L5</code> GAP crates (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) for your Rust workspace.</li><li>Configure <code>[ingest.enricher]</code> for Local (Ollama, LAN vLLM/<code>llama.cpp</code>) and Cloud (OpenAI/OpenRouter, Anthropic, Azure OpenAI, Bedrock via LiteLLM) while keeping <code>gap-s1</code> and execution 100% deterministic.</li></ul>
+  <ul><li>Install <code>gap</code> directly via <code>cargo install --git ... gap-cli --locked</code> on Rust 1.98.1+ (Edition 2024).</li><li>Choose the right <code>L0</code>–<code>L5</code> GAP crates (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) for your Rust workspace.</li><li>Configure <code>[embeddings]</code> (5 dialects: <code>in_process</code> SafeTensors, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) and <code>[ingest.enricher]</code> while keeping <code>gap-s1</code> and hot execution 100% deterministic (<code>ARC-002</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-inline-link" href="#universal-embeddings">6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a></nav></details>
 
         <section id="install-cli" tabindex="-1" class="doc-section">
   <h2>1. Installing the <code>gap</code> CLI Binary (Git Distribution)</h2>
@@ -640,13 +640,170 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
   </div>
 </li>
 </ol>
+</section><section id="universal-embeddings" tabindex="-1" class="doc-section">
+  <h2>6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</h2>
+  <aside class="callout callout-important">
+  <p class="callout-title">Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039)</p>
+  <div class="callout-body"><p>Universal <code>[embeddings]</code> runs across the Control Plane (batch-embedding <code>RTE-020</code>-sanitized descriptions into ML-free <code>gap-snapshot</code>) and Discovery Plane (<code>gap-route</code> <code>__search</code> / <code>gap.resolve</code> via <code>CachedResilientEmbedder</code>). Execution-plane crates (<code>gap-ql</code>, <code>gap-plan</code>, <code>gap-exec</code>, <code>gap-balance</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-ngc-*</code>) stay <strong>100% ML-free</strong> with <strong>0 new external crates</strong> in <code>Cargo.lock</code>. Privacy ships locked (<code>allow_cloud_embeddings = false</code>), and any backend timeout, outage, or model mismatch degrades cleanly to BM25-only search with <code>GAP_DISCOVERY_DEGRADED</code> (<code>INV-17</code>).</p></div>
+</aside><div tabindex="0" role="region" aria-labelledby="cap-3cfe02f1" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Wire / Runtime Contract&quot;; --col-3: &quot;Supported Model Families&quot;; --col-4: &quot;Asymmetry &amp;amp; MRL&quot;;">
+    <caption id="cap-3cfe02f1">Universal 5-Dialect Embedding Coverage (26+ Presets + Custom Models)</caption>
+    <thead><tr><th scope="col">provider</th><th scope="col">Wire / Runtime Contract</th><th scope="col">Supported Model Families</th><th scope="col">Asymmetry &amp;amp; MRL</th></tr></thead>
+    <tbody><tr><th scope="row"><code>in_process</code></th><td>Pure-Rust <code>#![forbid(unsafe_code)]</code> SafeTensors (<code>F32</code>/<code>F16</code>/<code>BF16</code>) + <code>tokenizer.json</code> (<code>SEC-102</code> SHA-256) + zero-file <code>bge-small-en-v1.5</code></td><td><code>bge-*</code>, <code>bge-m3</code>, <code>multilingual-e5-*</code>, <code>all-MiniLM-L6-v2</code>, <code>snowflake-arctic-embed-*</code></td><td><code>query_prefix</code>/<code>passage_prefix</code>, <code>mean</code>/<code>cls</code>/<code>last_token</code>, L2 + <code>truncate_dimensions</code></td></tr>
+<tr><th scope="row"><code>openai_compatible</code></th><td><code>POST .../embeddings</code> (Bearer or Azure <code>api-key</code> + <code>?api-version=</code>), sorted by <code>data[].index</code></td><td><strong>Local:</strong> Ollama <code>/v1</code>, vLLM, TEI, <code>llama.cpp</code>, LM Studio · <strong>Cloud:</strong> OpenAI <code>text-embedding-3-*</code>, Azure, Voyage, Jina v3, OpenRouter, LiteLLM/Bedrock</td><td>Native <code>dimensions</code> + client-side Matryoshka slice &amp; L2 norm</td></tr>
+<tr><th scope="row"><code>ollama</code></th><td>Native <code>POST .../api/embed</code> (<code>{"model","input":[...],"truncate":true}</code>)</td><td><code>nomic-embed-text-v1.5</code>, <code>mxbai-embed-large-v1</code>, <code>bge-m3</code>, <code>qwen3-embedding</code></td><td>Native <code>dimensions</code>, chunked <code>batch_size</code>, preset prefixes</td></tr>
+<tr><th scope="row"><code>gemini</code></th><td>Native <code>POST .../models/{model}:batchEmbedContents</code> (<code>x-goog-api-key</code> header, never in URL)</td><td><code>gemini-embedding-001</code>, <code>text-embedding-004</code></td><td>Native <code>RETRIEVAL_QUERY</code> vs <code>RETRIEVAL_DOCUMENT</code> &amp; <code>outputDimensionality</code></td></tr>
+<tr><th scope="row"><code>cohere</code></th><td>Native <code>POST .../v2/embed</code> (Bearer, <code>embedding_types = ["float"]</code>)</td><td><code>embed-english-v3.0</code>, <code>embed-multilingual-v3.0</code>, <code>embed-v4.0</code></td><td>Native <code>search_query</code> vs <code>search_document</code> &amp; <code>output_dimension</code></td></tr></tbody>
+  </table>
+</div><div tabindex="0" role="region" aria-labelledby="cap-c4842b48" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Default&quot;; --col-3: &quot;Purpose / Validation Rules&quot;;">
+    <caption id="cap-c4842b48">[embeddings] Configuration Reference (GAP_EMBEDDINGS__* env overrides)</caption>
+    <thead><tr><th scope="col">Field</th><th scope="col">Default</th><th scope="col">Purpose / Validation Rules</th></tr></thead>
+    <tbody><tr><th scope="row"><code>provider</code> / <code>model</code></th><td><code>"disabled"</code> / <code>"bge-small-en-v1.5"</code></td><td>5 dialects + <code>disabled</code>; 26 built-in presets or any custom model ID.</td></tr>
+<tr><th scope="row"><code>dimension</code> / <code>truncate_dimensions</code></th><td>auto / unset</td><td><code>&gt; 0</code> (required for unknown custom models); Matryoshka <code>truncate_dimensions &lt;= dimension</code> + L2 renorm (<code>RTE-008</code>).</td></tr>
+<tr><th scope="row"><code>query_prefix</code> / <code>passage_prefix</code> / <code>pooling</code></th><td>auto / <code>"model_default"</code></td><td>Asymmetric encoding prefixes; pooling: <code>model_default</code> | <code>mean</code> | <code>cls</code> | <code>last_token</code>.</td></tr>
+<tr><th scope="row"><code>endpoint</code> / <code>api_key_secret</code> / <code>auth_header</code></th><td>unset / <code>"bearer"</code></td><td><code>http(s)://</code> (no <code>user:pass@</code>); <code>SecretRef</code> required in <code>prod</code> for cloud; <code>bearer</code> | <code>api_key</code> | <code>x_goog_api_key</code>.</td></tr>
+<tr><th scope="row"><code>allow_cloud_embeddings</code> / <code>local_cidrs</code> / <code>allow_insecure_http</code></th><td><code>false</code> / <code>[]</code> / <code>false</code></td><td>Fail-closed privacy default (<code>ING-039</code>); <code>http://</code> permitted ONLY for <code>Local</code> DNS-pinned IPs.</td></tr>
+<tr><th scope="row"><code>pqc_tls_mode</code> / <code>ca_cert_path</code></th><td>inherit / unset</td><td><code>gap-net</code> TLS 1.3 PQC mode (<code>hybrid_preferred</code> | <code>strict_pqc_only</code>) + optional custom PEM CA.</td></tr>
+<tr><th scope="row"><code>timeout_ms</code> / <code>discovery_timeout_ms</code></th><td><code>5000</code> / <code>150</code></td><td><code>50..=120_000</code> ms (control plane) / <code>10..=10_000</code> ms (discovery preemption &rarr; BM25 fallback, <code>RTE-009</code>).</td></tr>
+<tr><th scope="row"><code>batch_size</code> / <code>max_concurrency</code> / <code>cache_entries</code> / <code>cache_ttl_secs</code></th><td><code>64</code> / <code>4</code> / <code>4096</code> / <code>600</code></td><td>Bounded batching (<code>1..=512</code>), semaphore permits, and LRU+TTL query cache.</td></tr>
+<tr><th scope="row"><code>weights_path</code> / <code>tokenizer_path</code></th><td>unset</td><td>SafeTensors weights + <code>tokenizer.json</code> for offline <code>in_process</code> Transformer encoding.</td></tr></tbody>
+  </table>
+</div><ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Local Ollama Native (<code>/api/embed</code>, Zero Cloud Egress + Matryoshka 512-d)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Local Ollama Native Embeddings</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-ollama" aria-label="Copy toml code snippet (gap.toml — Local Ollama Native Embeddings)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Local Ollama Native Embeddings" tabindex="0"><code id="embed-ollama" class="language-toml">[embeddings]
+provider = &quot;ollama&quot;
+endpoint = &quot;http://127.0.0.1:11434/api/embed&quot;
+model = &quot;bge-m3&quot;
+truncate_dimensions = 512
+allow_cloud_embeddings = false
+allow_insecure_http = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Offline In-Process SafeTensors (<code>in_process</code>, Zero Network)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Offline Pure-Rust SafeTensors Embeddings</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-inprocess" aria-label="Copy toml code snippet (gap.toml — Offline Pure-Rust SafeTensors Embeddings)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Offline Pure-Rust SafeTensors Embeddings" tabindex="0"><code id="embed-inprocess" class="language-toml">[embeddings]
+provider = &quot;in_process&quot;
+model = &quot;multilingual-e5-small&quot;
+weights_path = &quot;models/multilingual-e5-small/model.safetensors&quot;
+tokenizer_path = &quot;models/multilingual-e5-small/tokenizer.json&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Opt-In Cloud Google Gemini (<code>:batchEmbedContents</code> + <code>x-goog-api-key</code> + PQC TLS 1.3)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-gemini" aria-label="Copy toml code snippet (gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3)" tabindex="0"><code id="embed-gemini" class="language-toml">[embeddings]
+provider = &quot;gemini&quot;
+endpoint = &quot;https://generativelanguage.googleapis.com/v1beta&quot;
+model = &quot;gemini-embedding-001&quot;
+truncate_dimensions = 768
+api_key_secret = &quot;env://GEMINI_API_KEY&quot;
+auth_header = &quot;x_goog_api_key&quot;
+allow_cloud_embeddings = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">4</div>
+  <div class="step-content">
+    <h3>Cloud OpenAI / Azure / Cohere or Custom Fine-Tuned Model + <code>gap doctor</code> Check</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud OpenAI / Cohere / Custom Model</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-openai" aria-label="Copy toml code snippet (gap.toml — Cloud OpenAI / Cohere / Custom Model)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud OpenAI / Cohere / Custom Model" tabindex="0"><code id="embed-openai" class="language-toml"># OpenAI / Azure (use auth_header = &quot;api_key&quot; &amp; api_version = &quot;2024-10-21&quot; for Azure) or Cohere (provider = &quot;cohere&quot;)
+[embeddings]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://api.openai.com/v1&quot;
+model = &quot;text-embedding-3-small&quot;
+truncate_dimensions = 512
+api_key_secret = &quot;env://OPENAI_API_KEY&quot;
+allow_cloud_embeddings = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Verify embeddings.provider &amp; Ingest Telemetry</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-verify-cli" aria-label="Copy terminal code snippet (Terminal — Verify embeddings.provider &amp; Ingest Telemetry)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Verify embeddings.provider &amp; Ingest Telemetry" tabindex="0"><code id="embed-verify-cli" class="language-terminal">gap config check gap.toml
+gap doctor --json --config gap.toml # checks embeddings.provider
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
 </section>
 
         <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">10-Minute Quickstart</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GraphQL &amp; GAP Basics</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..044, and measured M8/M9 benchmarks &amp; M8-M12 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..045, and measured M8/M9 benchmarks &amp; M8-M13 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -661,7 +818,7 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a>
+          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-link" href="#universal-embeddings">6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a>
         </nav>
       </div>
     </aside>

@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.3) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.4) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
   },
   {
     "title": "Overview & Learning Tracks — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "GAP v1.2.3 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, confluent binary tr",
-    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.3 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0/421 egress guard violations gap-cli v1.2.3 · offline-ready prod · X25519MLKEM768 651 MCP tokens"
+    "snippet": "GAP v1.2.4 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/clo",
+    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.4 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0 egress guard violations gap-cli v1.2.4 · offline-ready prod ·"
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 03 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 04 Probabili"
   },
   {
-    "title": "What's New in GAP v1.2.3 (M12 Security & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.3 (Milestone M12, ADR-043 &amp; ADR-044 ) reconciles all Dependabot/offline vendor updates ( rusqlite 0.41.1 , tonic 0.14.9 , prost 0.14.6 , uuid 1.29.3 , 0 RUSTSEC), SHA-pins GitHu",
-    "keywords": "What's New in GAP v1.2.3 (M12 Security & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.3 (Milestone M12, ADR-043 &amp; ADR-044 ) reconciles all Dependabot/offline vendor updates ( rusqlite 0.41.1 , tonic 0.14.9 , prost 0.14.6 , uuid 1.29.3 , 0 RUSTSEC), SHA-pins GitHub Actions workflows ( SEC-114 ), hardens production against GraphQL schema harvesting / Caido MCP probes ( GQL-063 suggestion suppression, GQL-064 batch array rejection &amp; optional __schema / __type lock, gap doctor check), implements a lock-free Bend-inspi"
+    "snippet": "GAP v1.2.4 (Milestone M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) ships a universal local &amp; cloud [embeddings] architecture across 5 canonical dialects ( in_process pure-Rust SafeTenso",
+    "keywords": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.4 (Milestone M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) ships a universal local &amp; cloud [embeddings] architecture across 5 canonical dialects ( in_process pure-Rust SafeTensors + tokenizer.json &amp; deterministic bge-small-en-v1.5 , openai_compatible , native ollama /api/embed , native gemini :batchEmbedContents , native cohere /v2/embed ) with 26+ built-in presets, arbitrary custom models, Matryoshka truncate_dimensions , canoni"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -123,8 +123,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Install, Rust SDK & Tutorials",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html",
-    "snippet": "Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC & SurrealDB v4.",
-    "keywords": "Install, Rust SDK & Tutorials Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC & SurrealDB v4. Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), configure the Local & Cloud control-plane LLM enricher (`[ingest.enricher]`), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials."
+    "snippet": "Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC & SurrealDB v4.",
+    "keywords": "Install, Rust SDK & Tutorials Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC & SurrealDB v4. Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), configure universal local & cloud `[embeddings]` (`ADR-045`) and the control-plane LLM enricher (`[ingest.enricher]`), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials."
   },
   {
     "title": "1. Installing the gap CLI Binary (Git Distribution) — Install, Rust SDK & Tutorials",
@@ -160,6 +160,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "getting-started/install-and-rust-sdk.html#control-plane-llm-enricher",
     "snippet": "Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) hosts only non-generative, zero-output-token System-1 routing classifiers ( Lay",
     "keywords": "5. Control-Plane LLM Enricher ([ingest.enricher], ADR-042) Install, Rust SDK & Tutorials Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) hosts only non-generative, zero-output-token System-1 routing classifiers ( Laya , Jev , Gemini Decision 1 ) with automatic INV-17 deterministic fallback. Generative LlmEnricher wire codecs ( openai_compatible , anthropic ) and GapNetEnricherTransport live strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) and "
+  },
+  {
+    "title": "6. Universal Local & Cloud Embeddings ([embeddings], ADR-045) — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#universal-embeddings",
+    "snippet": "Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039) Universal [embeddings] runs across the Control Plane (batch-embedding RTE-020 -san",
+    "keywords": "6. Universal Local & Cloud Embeddings ([embeddings], ADR-045) Install, Rust SDK & Tutorials Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039) Universal [embeddings] runs across the Control Plane (batch-embedding RTE-020 -sanitized descriptions into ML-free gap-snapshot ) and Discovery Plane ( gap-route __search / gap.resolve via CachedResilientEmbedder ). Execution-plane crates ( gap-ql , gap-plan , gap-exec , gap-balance , gap-transport , gap-snapshot , gap-ngc-* ) stay 100% ML-"
   },
   {
     "title": "GraphQL & GAP Basics",
@@ -536,8 +543,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html",
-    "snippet": "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, DNS-pinned [ingest.enricher] security, and SEC-041 redaction.",
-    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, DNS-pinned [ingest.enricher] security, and SEC-041 redaction. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
+    "snippet": "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction.",
+    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
   },
   {
     "title": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) — Zero-Trust, Receipts & Hardening",
@@ -566,6 +573,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "security/zero-trust.html#enricher-security-posture",
     "snippet": "Optional LLM schema enrichment ( [ingest.enricher] ) runs strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) with zero coupling to gap-s1 , gap-route , gap-plan , ",
     "keywords": "Control-Plane LLM Enricher Security (ING-033..ING-038, ADR-042) Zero-Trust, Receipts & Hardening Optional LLM schema enrichment ( [ingest.enricher] ) runs strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) with zero coupling to gap-s1 , gap-route , gap-plan , or gap-exec ( ARC-002 , ING-038 ): Privacy-by-Default ( ING-033 ): provider = \"null\" and allow_cloud_enrichment = false ship by default. Prompts isolate untrusted branch data inside &lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt; , omit raw defa"
+  },
+  {
+    "title": "Universal Embedding Provider Security (RTE-007..RTE-009, ING-039, ADR-045) — Zero-Trust, Receipts & Hardening",
+    "section": "Zero-Trust Governance",
+    "href": "security/zero-trust.html#embeddings-security-posture",
+    "snippet": "Universal local &amp; cloud [embeddings] ( in_process , openai_compatible , ollama , gemini , cohere ) run strictly in the Control and Discovery planes while keeping gap-ql , gap-plan , gap-",
+    "keywords": "Universal Embedding Provider Security (RTE-007..RTE-009, ING-039, ADR-045) Zero-Trust, Receipts & Hardening Universal local &amp; cloud [embeddings] ( in_process , openai_compatible , ollama , gemini , cohere ) run strictly in the Control and Discovery planes while keeping gap-ql , gap-plan , gap-exec , gap-balance , gap-transport , gap-snapshot , and gap-ngc-* 100% ML-free ( ARC-002 , VEC-006 ): Privacy Lock &amp; DNS-Pinned Locality ( ING-039 , SEC-075 ): Defaults to provider = \"disabled\" and allow_cloud_embeddings = false . GapNetEmbeddingTransport "
   },
   {
     "title": "Interactive Lab & Calculator",

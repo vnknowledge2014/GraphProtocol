@@ -55,8 +55,8 @@ PAGES = [
         "Install, Rust SDK & Tutorials",
         "Cài đặt, Rust SDK & Hướng dẫn",
         14,
-        "Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [ingest.enricher] + PQC & SurrealDB v4.",
-        "Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml, tích hợp Agent Skill agentskills.io và cấu hình [ingest.enricher] cùng PQC & SurrealDB v4.",
+        "Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC & SurrealDB v4.",
+        "Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml, tích hợp Agent Skill agentskills.io và cấu hình [embeddings], [ingest.enricher], PQC & SurrealDB v4.",
     ),
     (
         "learn-graphql-and-gap",
@@ -195,8 +195,8 @@ PAGES = [
         "Zero-Trust, Receipts & Hardening",
         "Zero-Trust, Biên nhận & Cứng hóa",
         10,
-        "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, DNS-pinned [ingest.enricher] security, and SEC-041 redaction.",
-        "Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, bảo mật [ingest.enricher] ghim DNS và che bí mật SEC-041.",
+        "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction.",
+        "Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, chống vét schema, bảo mật [embeddings] & [ingest.enricher] ghim DNS và che bí mật SEC-041.",
     ),
     (
         "playground",
@@ -257,7 +257,7 @@ TOP_LINKS = {
 CHROME = {
     "en": {
         "site_name": "GAP Docs",
-        "version_badge": "v1.2.3 (M12)",
+        "version_badge": "v1.2.4 (M13)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -281,7 +281,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-16, ADR-021..044, and measured M8/M9 benchmarks & M8-M12 gates."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-16, ADR-021..045, and measured M8/M9 benchmarks & M8-M13 gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -294,7 +294,7 @@ CHROME = {
     },
     "vi": {
         "site_name": "Tài liệu GAP",
-        "version_badge": "v1.2.3 (M12)",
+        "version_badge": "v1.2.4 (M13)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -318,7 +318,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..044 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M12."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..045 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M13."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",
