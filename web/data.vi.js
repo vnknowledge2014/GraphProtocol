@@ -323,25 +323,25 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Kiến trúc sư giao thức",
-      title: "Cấp độ 6 — Master: 35 Crates L0-L6, Truy vết Spec, M8 & ASD-STE100",
+      title: "Cấp độ 6 — Master: 38 Crates L0-L6, Truy vết Spec, M8/M9 & ASD-STE100",
       goal:
-        "Làm chủ kiến trúc 35 crates Rust, ADR-001..036, GAP v1.1 (Biên nhận, Vector, Pipeline, Liên kết Siêu đồ thị), cứng hóa hậu-M8, benchmark tái lập và chuẩn ASD-STE100.",
+        "Làm chủ kiến trúc 38 crates Rust, ADR-001..040, GAP v1.1 (Biên nhận, Vector, Pipeline, Liên kết Siêu đồ thị), GAP v1.2a (GraphQL v2, NDC, OLAP, SurrealDB, Cứng hóa 2 vòng), benchmark tái lập và chuẩn ASD-STE100.",
       concepts: [
-        "Mọi crate tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector và gap-ngc-peer phụ thuộc ML). Supply chain sạch 0 RUSTSEC và 0/387 vi phạm egress.",
-        "100% yêu cầu MUST trong spec/00..13 (115 MUST / 408 tổng yêu cầu) gắn thẻ // spec: <ID> kiểm tra qua tools/spec_trace.py --strict (4.506 markers), đi kèm 16 fuzz target kiểm thử parser & máy trạng thái.",
-        "Theo ADR-021, toàn bộ số liệu đều kèm script tái lập (./bench/results/gapbench/reproduce.sh, bench/results/m8/, python3 dist/verify-ga-local.py) và công khai vùng đối chứng trung thực."
+        "Mọi crate tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, gap-ngc-peer, gap-ngc-ndc, gap-ngc-olap và gap-ngc-surreal phụ thuộc ML). Supply chain sạch 0 RUSTSEC và 0/415 vi phạm egress.",
+        "100% yêu cầu MUST trong spec/00..16 (148 MUST / 441 tổng yêu cầu) gắn thẻ // spec: <ID> kiểm tra qua tools/spec_trace.py --strict (4.805 markers), đi kèm 20 fuzz target kiểm thử parser & máy trạng thái.",
+        "Theo ADR-021, toàn bộ số liệu đều kèm script tái lập (./bench/results/gapbench/reproduce.sh, bench/results/m8/, bench/results/m9/, python3 dist/verify-ga-local.py) và công khai vùng đối chứng trung thực."
       ],
       commands: `# Toàn bộ cổng kiểm chứng kiến trúc, egress & truy vết chuẩn Master\npython3 tools/check_layers.py\npython3 tools/check_egress.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
       files: [
         "spec/01-architecture.md",
         "docs/01-DECISIONS.md",
-        "docs/gates/M8-hardening.md",
+        "docs/gates/M9-hardening.md",
         "docs/benchmarks/REPORT.md",
         "docs/paper/GAP-PAPER.md"
       ],
       checklist: [
-        "Chạy check_layers.py (35 crates), check_egress.py (0/387) và spec_trace.py --strict (115 MUST / 4.506 markers)",
-        "Kiểm tra số liệu M8 release trong bench/results/m8/ và docs/gates/M8-hardening.md",
+        "Chạy check_layers.py (38 crates), check_egress.py (0/415) và spec_trace.py --strict (148 MUST / 4.805 markers)",
+        "Kiểm tra số liệu M9 release trong bench/results/m9/ và docs/gates/M9-hardening.md",
         "Hoàn thành Quiz 6 câu ở cuối trang với điểm tối đa"
       ]
     }
@@ -808,6 +808,9 @@ window.GAP_DATA = {
     { name: "gap-ngc-code", layer: "L4", role: "Connector phân tích AST mã nguồn đa ngôn ngữ (tree-sitter)" },
     { name: "gap-ngc-vector", layer: "L4", role: "Adapter kho Vector Zero-ML (Qdrant, pgvector, Chroma) đẩy tiền lọc Cedar trước ANN (ADR-030)" },
     { name: "gap-ngc-peer", layer: "L4", role: "Adapter liên kết siêu đồ thị NGC-042 Zero-ML (mTLS SPIFFE, RFC 8693, Sketch, INV-20, ADR-032)" },
+    { name: "gap-ngc-ndc", layer: "L4", role: "Adapter cầu nối Hasura NDC v0.2 ép kiểm tra tenant & gom lô variables[] 1-RT (ADR-038)" },
+    { name: "gap-ngc-olap", layer: "L4", role: "Adapter kho phân tích OLAP mặc định read_only = true + tùy chọn append INSERT có khóa phân vùng (ADR-039)" },
+    { name: "gap-ngc-surreal", layer: "L4", role: "Adapter SurrealDB 3.x HTTP/REST sạch BSL qua gap-net hỗ trợ INSIDE $ids & chữ ký Ed25519 (ADR-040)" },
     { name: "gap-server", layer: "L5", role: "Lắp ráp runtime (HTTP/2+3 QUIC, NgcPeerService phía vào, RedactingVault, Arc<Redactor> dùng chung)" },
     { name: "gap-conformance", layer: "L5", role: "Bộ kiểm chuẩn conformance đa giao thức & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Harness đo chất lượng định tuyến & calibration G-S1" },

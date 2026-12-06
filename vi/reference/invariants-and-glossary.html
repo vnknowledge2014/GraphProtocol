@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.1 (M8)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link is-active" href="invariants-and-glossary.html" aria-current="page">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link is-active" href="invariants-and-glossary.html" aria-current="page">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link is-active" href="invariants-and-glossary.html" aria-current="page">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link is-active" href="invariants-and-glossary.html" aria-current="page">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -210,7 +210,7 @@
 
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># 20 Bất biến, ASD-STE100 &amp; Bài báo Khoa học
 
-- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 408 yêu cầu (115 MUST / 4.506 test markers) bằng `tools/spec_trace.py --strict`, 16 fuzz targets và 0/387 vi phạm egress (`tools/check_egress.py`).
+- **20 Bất biến Kiến trúc (`INV-01..20`):** Được kiểm chứng qua 445 yêu cầu (152 MUST / 4.817 test markers) bằng `tools/spec_trace.py --strict`, 20 fuzz targets và `tools/check_egress.py`.
 - **Từ điển Chuẩn ASD-STE100:** Kiểm tra tự động qua `python3 dist/check-ste100.py`.
 - **Tác giả:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Kho mã nguồn:** `https://github.com/vnknowledge2014/GraphProtocol`</textarea>
@@ -279,17 +279,17 @@
   author  = {Nguy{\~e}n, Duy {\DH}{\&#x27;u}c},
   title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},
   year    = {2026},
-  note    = {Reference Release v1.1 (Milestone M8 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},
+  note    = {Reference Release v1.2.1 (Milestone M10: PQC X25519MLKEM768/ML-DSA &amp; SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},
   url     = {https://github.com/vnknowledge2014/GraphProtocol}
 }</code></pre>
 </figure>
 </section>
 
-        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="cli-and-ops.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 35 Crates</span></a><span class="pager-spacer" aria-hidden="true"></span></nav>
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="cli-and-ops.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 38 Crates</span></a><span class="pager-spacer" aria-hidden="true"></span></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

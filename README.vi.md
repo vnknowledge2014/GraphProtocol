@@ -1,27 +1,131 @@
-# Cổng Tài liệu Đa trang & Lab Tương tác Graph Agent Protocol (Tiếng Việt · [English](README.md))
+# GAP — Graph Agent Protocol
 
-Bộ **website tài liệu, Kiến thức Nền & Học viện GAP song ngữ 40 trang** (20 trang Tiếng Anh + 20 trang Tiếng Việt đồng bộ 1-1 tại [`vi/`](vi/index.html)), thiết kế trực quan từ trực giác cơ bản tới thực hành chuyên sâu:
+> **Ngôn ngữ:** [English (README.md)](README.md) · **Tiếng Việt**
 
-- **9 nhóm chuyên mục / 20 trang mỗi ngôn ngữ:** Bắt đầu (`GAP là gì?`, `Khởi chạy nhanh 10 phút`), **Kiến thức Nền tảng** ([Nhập môn GraphQL & GAP](vi/learn/graphql-and-gap-basics.html) kèm Bộ dựng Truy vấn Phản chiếu JSON 1:1, Tham số/Mutation/Nối nhánh), **Học viện GAP** ([Danh mục Học viện](vi/academy/index.html) + 4 khóa học thực chiến / 16 bài học gồm Lift-Off, MCP/AG-UI, Gom lô REST/SQL N+1 và Bảo mật Zero-Trust), Kiến trúc Cốt lõi (gồm Pipeline Luồng dữ liệu Tĩnh GAP `v1.1` & Benchmark `M8`), Kết nối Dữ liệu (8 Adapter NGC gồm `gap-ngc-vector` & `gap-ngc-peer`), Tích hợp AI Agent, Bảo mật Zero-Trust & Cedar (Biên nhận W3C VC v2.0, `gap-net`, `SEC-041`, Cứng hóa `M8`), Phòng Lab Thực hành (Bộ tính Crossover GAP-Bench, `gap serve` sống, Checklist 6 cấp độ, Trắc nghiệm), và Tra cứu & Vận hành (16 lệnh CLI gồm `gap receipt`, 9 Runbook, 35 Crates, 20 Bất biến `INV-01..20`, ASD-STE100, Bài báo PDF/HTML).
-- **Biên dịch & kiểm định tự động:** Sinh từ [`web/site_src/`](site_src/nav.py) qua `python3 web/build_site.py` (kèm kiểm định hình học SVG `python3 web/build_site.py --check`), xuất [`llms.txt`](llms.txt), tìm kiếm toàn site (`search-index.vi.js` / `search-index.en.js`), nút **Sao chép Markdown** & copy snippet, mục lục Scrollspy bên phải và [`vi.html`](vi.html) chuyển hướng mượt sang [`vi/index.html`](vi/index.html).
+**Graph Agent Protocol (GAP v1.2.1)** là cổng gateway định kiểu chặt chẽ theo profile GraphQL kèm tầng quản trị an toàn zero-trust viết bằng Rust (giấy phép Apache-2.0, `Copyright 2026 Nguyễn Duy Đức (Infinite Agent Labs)`), hợp nhất **`12` giao thức đầu cuối trong một cấu hình `gap.toml`** (OpenAPI REST, GraphQL subgraph / Federation v2 / Prisma PSL / Hasura-style, gRPC, SQL, CLI sandbox, đồ thị mã nguồn AST, kho Vector, siêu đồ thị nút GAP liên kết, Hasura NDC v0.2, kho phân tích OLAP, SurrealDB 3.x & 4.x sạch BSL, MCP server, tác vụ ngang hàng A2A và giao diện AG-UI v1.0) cùng **mật mã hậu lượng tử thuần Rust (`X25519MLKEM768` + `ML-DSA-65`/`87`, cấm RSA `< 4096`-bit)**, **khám phá lũy tiến (`651` tokens)**, **liên kết gom lô (`INV-18`)**, **static dataflow pipelines**, **biên nhận W3C VC v2.0 lai cổ điển + hậu lượng tử**, **tầng truyền tải HTTP/2 + HTTP/3 QUIC**, **mô hình quyết định System-1 không sinh token (`Laya`, `Jev`, `gemini-decision-1`)**, **phân quyền tất định Cedar**, và **bản chụp snapshot `ArcSwap` không khóa**.
 
-Truy cập bản công khai trực tuyến cùng bài báo HTML/PDF tại:
-- **Tiếng Việt:** [https://vnknowledge2014.github.io/GraphProtocol/vi/](https://vnknowledge2014.github.io/GraphProtocol/vi/) (hoặc [`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html))
-- **English:** [https://vnknowledge2014.github.io/GraphProtocol/](https://vnknowledge2014.github.io/GraphProtocol/)
+**Trạng thái (`v1.2.1` / Cột mốc M10 · `2026-12-06`):** Hoàn thiện toàn bộ `M0`–`M10` (`WP-M10-01`..`WP-M10-05`), kiểm định bảo mật hậu lượng tử `ADR-041`, hỗ trợ SurrealDB `v4.0` (`ADR-040` / `DATA-015`), skill chuẩn [`agentskills.io`](https://agentskills.io) tại [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md), và hướng dẫn cài đặt CLI / Rust crate / 3 bài hướng dẫn thực hành tại [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md). Kho mã nguồn: [`github.com/vnknowledge2014/GraphProtocol`](https://github.com/vnknowledge2014/GraphProtocol) · Cổng tài liệu & Lab (VI / EN, 42 trang): [Tài liệu Tiếng Việt](https://vnknowledge2014.github.io/GraphProtocol/vi/) ([`/vi.html`](https://vnknowledge2014.github.io/GraphProtocol/vi.html)) · [English Docs](https://vnknowledge2014.github.io/GraphProtocol/) · [`/llms.txt`](https://vnknowledge2014.github.io/GraphProtocol/llms.txt) · [Bài báo HTML](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.html) · [Video Tiếng Việt](web/media/gap-promo-vi.mp4) · [Video Tiếng Anh](web/media/gap-promo-en.mp4).
 
-## 1. Tạo lại & Kiểm tra Cổng Tài liệu Tĩnh
+---
 
-```bash
-python3 web/build_site.py
-python3 web/build_site.py --check
-```
+## Cài đặt Nhanh (CLI, Rust Crate `Cargo.toml` & Agent Skill)
 
-## 2. Chạy chế độ Lab Thực hành Sống (`gap serve` + MCP/GraphQL thật)
-
-Từ thư mục gốc của repository:
+GAP yêu cầu **Rust `1.98.1+`** (`edition = "2024"`). Hiện các crate được kéo trực tiếp từ Git (chưa phát hành lên `crates.io`):
 
 ```bash
-python3 web/serve.py --port 8787
+# 1. Cài đặt công cụ CLI `gap` trực tiếp từ GitHub
+cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+gap --version
+
+# 2. Hoặc cài đặt Skill cho AI Agent (chuẩn agentskills.io)
+mkdir -p .agent/skills && cp -R skills/gap-protocol .agent/skills/gap-protocol
+python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py
 ```
 
-Sau đó mở `http://127.0.0.1:8787/vi/` (hoặc `http://127.0.0.1:8787/` cho bản Tiếng Anh), vào `/vi/lab/playground.html` và bấm nút **Bật Lab Thực Hành (`gap serve`)** để máy chủ tự động khởi chạy Walking Skeleton cục bộ trên cổng nội bộ, gửi request GraphQL, MCP `2026-07-28` thật hoặc xem `--help` từ binary `./target/dist/gap`.
+Nhúng trực tiếp vào dự án Rust khác trong `Cargo.toml`:
+
+```toml
+[dependencies]
+gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+```
+
+Xem đầy đủ 3 bài hướng dẫn từng bước (Gateway PQC + Biên nhận VC, nhúng Rust SDK, kết nối SurrealDB v4 không BSL) tại [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md).
+
+---
+
+## Điểm Mới trong GAP `v1.2.1` (`M10`, `ADR-040`, `ADR-041`)
+
+1. **Mật mã Hậu lượng tử Thuần Rust & Cấm RSA-2048 (`SEC-112`, `SEC-113`, `REC-011`, `ADR-041`):**
+   - Bổ sung NIST FIPS 203 (`ML-KEM-768`/`1024`) và FIPS 204 (`ML-DSA-65`/`87`) thuần Rust (`#![forbid(unsafe_code)]`, 0 `aws-lc-rs`, 0 `webpki-roots`), hỗ trợ khóa lai **`Ed25519 + ML-DSA-65`** cho JWT/JWKS (`kty: "AKP"` / `"GAP-HYBRID"`), W3C VC v2.0 execution receipts (`mldsa65-jcs-2026` + `[eddsa-jcs-2022, mldsa65-jcs-2026]`), `HybridAuditAnchorV2`, `HybridBranchManifest`, A2A `AgentCard`, và CLI `gap receipt pubkey export --pqc` / `gap receipt verify --require-pqc`.
+   - Cấm hoàn toàn khóa RSA dưới **`4096` bit** (`MIN_RSA_MODULUS_BITS = 4096`) và **tắt mặc định `RS256`**.
+   - Tích hợp thuần Rust **`X25519MLKEM768` (`0x11EC`)** + mã hóa 256-bit (gỡ `TLS13_AES_128_GCM_SHA256`) cho TLS 1.3 (`gap-net`) và HTTP/3 QUIC (`gap-transport`) qua cấu hình `[server] pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`.
+2. **Hỗ trợ SurrealDB v4 Sạch BSL (`DATA-015`, `ADR-040`):** Hỗ trợ đồng thời SurrealDB 3.x (`/sql`) và SurrealDB 4.x (`path_scoped_v4` `/ns/{ns}/db/{db}/sql` kiểm định an toàn đường dẫn, `compatibility_version`, `read_only_strict`, `read_only_max_staleness_ms <= 60_000`) mà vẫn giữ **`0` crate BSL** trong `Cargo.lock`.
+3. **Agent Skill (`skills/gap-protocol/`), Cổng Hướng dẫn Cài đặt & Rust SDK:** Chuẩn hóa bộ skill [`agentskills.io`](https://agentskills.io) và mở rộng tài liệu/cổng web lên **`42` trang song ngữ** kèm tutorial từng bước.
+
+---
+
+## Điểm Mới trong GAP `v1.2a` (`M9`, `ADR-037`..`ADR-040`)
+
+1. **Hệ sinh thái GraphQL v2 (`spec/14-graphql-ecosystem.md`, `GQL-073`, `GQLX-001`..`GQLX-009`, `ADR-037`):**
+   - **Live GraphQL Subscriptions & Relay Cursor (`GQLX-001`..`GQLX-002`):** Ghép luồng SSE có chặn bộ nhớ (`SseFrameParser`), phân quyền Cedar trên từng event, che trường `@pii` theo tên gốc (chống lách qua alias `M9-F-04`), bọc `<gap:untrusted>` và hủy upstream ngay khi drop (`0,247–2,626 ms` p50).
+   - **Dialect kiểu Hasura SQL, Apollo Federation v2 & Prisma PSL (`GQLX-004`..`GQLX-009`):** Gom lô `_in` qua `foreach` đạt **`261.193,6 ops/s`** (`N=200`), nhập trực tiếp supergraph SDL (`@key`, `@shareable`, `@inaccessible`, `@join__field` siết chống tiêm nhiễm SDL `M9-F-06`), và nhập `.prisma` không cần Node.js (`redact_dsn_credentials`).
+   - **`@format(as: COLUMNAR)` tùy chọn (`GQL-073`):** Nén payload JSON phân tích theo đường dẫn phản hồi, đo được **giảm `51,5%`–`52,2%` kích thước byte** (**`417,2k–450,0k ops/s`**, `bench/results/m9/m9_suites.json`).
+2. **Cầu nối Hasura NDC v0.2 (`spec/15-ndc-bridge.md`, `NDC-001`..`NDC-008`, `ADR-038`, `adapters/gap-ngc-ndc`):** Thương lượng `/capabilities` & `/schema` OpenDD, chặn alias trùng `tenant_column`, ép kiểm tra tenant ở cả procedure mảng và hàng thô `verify_rows_tenant` (`M9-F-07`), gom lô `variables[]` trong 1 round-trip (**`183.033,2 ops/s`** ở `N=200`).
+3. **Adapter OLAP Có Chốt Chặn (`spec/16-data-adapters.md`, `DATA-001`..`DATA-006`, `ADR-039`, `adapters/gap-ngc-olap`):** Mặc định tuyệt đối **`read_only = true`** (chỉ cấp chế độ `INSERT` nối đuôi theo lô khi bật opt-in kèm khóa `partition_keys` bắt buộc và kiểm kiểu chặt `Date`/`DateTime`/`Int64`, cấm mọi truy vấn mutating OLTP/DDL) để bảo vệ cấu trúc merge-tree columnar khỏi phình *parts*, cùng gom lô `IN` `1` vs `200` lời gọi.
+4. **Adapter SurrealDB 3.x Sạch BSL (`spec/16-data-adapters.md`, `DATA-007`..`DATA-011`, `ADR-040`, `adapters/gap-ngc-surreal`):** Giao tiếp HTTP/REST thuần qua `gap-net` (`0` crate BSL/Surreal trong `Cargo.lock`), tham số hóa truy vấn (`INSIDE $ids`, **`161.032,9 ops/s`**), cursor xác thực BLAKE3 MAC (`M9-F-02`), mutation bắt buộc `idempotency_key` + chữ ký Ed25519 `ApprovalProof` (`M9-F-03`), và ép kiểm tra `tenant_field` trên từng hàng (`M9-F-09`).
+5. **Cấu hình Hợp nhất 12 Giao thức, Redactor Dùng chung & Cứng hóa Bảo mật (`DATA-012`..`DATA-013`, `WP-M9-09`, `WP-M9-11`):** Đóng gói `Arc<Redactor>` / `RedactingVault` dùng chung xuyên 12 giao thức, payload `data` và SSE (`KI-M8-08` đã đóng hoàn toàn), TLS fail-closed cho HTTPS (`M9-F-05`), mở rộng fuzzing từ `16 -> 20` mục tiêu (`60` seed corpus) và đạt cổng bảo mật **`PASS`** tại [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md).
+6. **Chuyển sang `GAP v1.2b`:** Arrow Flight/IPC (`gap-ngc-olap`), GraphQL-over-WS, DuckDB embedded, Neo4j/Bolt và bộ xuất OTel OTLP qua seam truyền tải L0 (`KI-M8-01`).
+
+---
+
+## Kết quả Thực nghiệm Nổi bật (`1.0-RC`, `M8` & `M9`, `ADR-021`)
+
+| Hạng mục đo đạc | Giá trị thực nghiệm | Bằng chứng đối chiếu |
+|---|---|---|
+| Chi phí schema MCP tĩnh `2026-07-28` | Cố định **`651` token** cho `N trong {10..1.000}` (so với `203.421` của Direct-MCP ở `N=1.000`) | [`docs/benchmarks/REPORT.md`](docs/benchmarks/REPORT.md) |
+| Giảm token khi join liên nhánh (`N=1.000`) | **`99,0%`** không cache (`95,34x`) · **`93,5%`** có cache (`15,42x`) · số lượt `4 -> 2` | [`bench/results/gapbench/baseline.json`](bench/results/gapbench/baseline.json) |
+| Duyệt đồ thị mã nguồn (`24` symbols) | **`119,32x`** không cache · **`208,68x`** có cache · số lượt `11 -> 1` | [`bench/results/gapbench/baseline.json`](bench/results/gapbench/baseline.json) |
+| Ngưỡng đối chứng trung thực (`ADR-017`) | Direct-MCP vẫn ít token hơn ở tập phẳng nhỏ có cache: `N=10` (`547` vs `4.692`) và `N=50` (`2.385` vs `4.728`) | [`docs/benchmarks/REPORT.md`](docs/benchmarks/REPORT.md) |
+| Bộ định tuyến tất định so với System-1 (`G-S1`) | Baseline đạt **`95,24%`** tập test / **`97,22%`** tập held-out top-1 ở **`0,887 ms`** p95 (dự phòng `INV-17`) | [`docs/decisions/G-S1.md`](docs/decisions/G-S1.md) |
+| M8 Receipts, Vector, Pipelines, Peer (`N=200`) | Pipelines: **`73.744,6 ops/s`** · `BATCHED_ASYNC`: **`26.674,5 ops/s`** (`0,035 ms`) · Peer: **`19.574,6 ops/s`** · Vector: **`11.043,6 ops/s`** | [`bench/results/m8/m8_suites.json`](bench/results/m8/m8_suites.json) |
+| M9 Columnar & SSE Relay (`release`) | `@format(as: COLUMNAR)`: giảm **`51,5%–52,2%`** JSON (`417,2k–450,0k ops/s`) · Live SSE (`N=200`): **`2,626 ms`** p50 (**`72.373,6 ops/s`**) | [`bench/results/m9/m9_suites.json`](bench/results/m9/m9_suites.json) |
+| M9 Hasura / NDC / OLAP / Surreal `foreach` (`N=200`) | Hasura `_in`: **`261.193,6 ops/s`** · NDC `variables[]`: **`183.033,2 ops/s`** · OLAP `IN`: **`2.132,7 ops/s`** · Surreal `INSIDE $ids`: **`161.032,9 ops/s`** | [`bench/results/m9/m9_suites.json`](bench/results/m9/m9_suites.json) |
+| Cold start / RSS / TCP + HTTP/3 QUIC / `SIGKILL` | **`1.055 ms`** khởi động · **`9,32 MiB`** idle RSS · **`1.064 req/s`** TCP (`11,54 ms` p95) · **`5.013 req/s`** HTTP/3 QUIC (`2,36 ms` p95, tắt `0-RTT`, `0` lỗi) · **`28,86 ms`** phục hồi sau `kill -9` | [`bench/results/ga_local/report.json`](bench/results/ga_local/report.json) |
+
+---
+
+## Khởi chạy Nhanh & Kiểm chứng Cục bộ
+
+```bash
+# 1. Chạy thử Walking Skeleton 5 phút (REST shop + MCP notes + gateway GraphQL/MCP/AG-UI)
+./target/dist/gap config check examples/walking-skeleton/gap.toml
+python3 examples/walking-skeleton/fixtures/rest_fixture.py --port 9101 &
+python3 examples/walking-skeleton/fixtures/mcp_fixture.py --port 9102 &
+./target/dist/gap serve --config examples/walking-skeleton/gap.toml
+
+# 2. Kiểm tra biên nhận W3C VC v2.0 ngoại tuyến (REC-010)
+./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
+./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json
+
+# 3. Tái lập GAP-Bench (gồm suite M8, M9) & các bài kiểm tra runtime cục bộ
+./bench/results/gapbench/reproduce.sh
+cargo run --release -p gapbench --offline --locked -- --verify-results bench/results/m8
+cargo test --offline --release -p gapbench -- --test-threads=1
+
+# 4. Kiểm tra đặc tả, phân tầng 38 crates, egress hygiene (0/415), ma trận truy vết và bài báo
+python3 tools/wp.py validate && python3 tools/check_layers.py && python3 tools/check_egress.py && python3 tools/spec_trace.py --strict
+./paper/build-arxiv-bundle.sh
+```
+
+---
+
+## Tài liệu, Đặc tả & Bài báo Khoa học
+
+| Hạng mục | Đường dẫn |
+|---|---|
+| **Cổng Tài liệu, Kiến thức Nền & Học viện Song ngữ (42 trang VI/EN)** | [`web/README.vi.md`](web/README.vi.md) · [`web/vi/index.html`](web/vi/index.html) (VI) · [`web/vi/learn/graphql-and-gap-basics.html`](web/vi/learn/graphql-and-gap-basics.html) · [`web/vi/academy/index.html`](web/vi/academy/index.html) · [`web/index.html`](web/index.html) (EN) · [`web/llms.txt`](web/llms.txt) · `python3 web/build_site.py` · `python3 web/serve.py --port 8787` |
+| **Hướng dẫn Cài đặt CLI, Rust SDK & `agentskills.io` Skill** | [`docs/guides/install-and-rust-sdk.md`](docs/guides/install-and-rust-sdk.md) · [`skills/gap-protocol/SKILL.md`](skills/gap-protocol/SKILL.md) · `python3 skills/gap-protocol/scripts/validate-gap-skill.py` |
+| **Bài báo Khoa học (LaTeX / HTML / PDF / Markdown)** | [`paper/main.tex`](paper/main.tex) · [`paper/gap-paper.pdf`](paper/gap-paper.pdf) · [`paper/gap-paper.html`](paper/gap-paper.html) · [`docs/paper/GAP-PAPER.md`](docs/paper/GAP-PAPER.md) |
+| **Sổ tay Kỹ thuật Chuẩn ASD-STE100 (Kèm Linter)** | [`docs/ste100/README.md`](docs/ste100/README.md) · `python3 dist/check-ste100.py` |
+| **Hướng dẫn Nộp arXiv / Zenodo DOI & Chạy GA Linux** | [`docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md`](docs/paper/PUBLICATION-AND-GA-PLAYBOOK.md) · [`dist/set-author.py`](dist/set-author.py) |
+| **Cổng Kiểm định Phát hành (`1.0-RC`, `M8`, `M9` & Cứng hóa)** | [`docs/gates/M9.md`](docs/gates/M9.md) · [`docs/gates/M9-hardening.md`](docs/gates/M9-hardening.md) · [`docs/gates/M8.md`](docs/gates/M8.md) · [`docs/gates/M8-hardening.md`](docs/gates/M8-hardening.md) · [`docs/known-issues.md`](docs/known-issues.md) · [`docs/gates/RC.md`](docs/gates/RC.md) · [`docs/traceability.md`](docs/traceability.md) |
+| **Hướng dẫn Bắt đầu Nhanh, Khái niệm, Connector & Bảo mật** | [`docs/guides/quickstart.md`](docs/guides/quickstart.md) · [`docs/guides/concepts.md`](docs/guides/concepts.md) · [`docs/guides/connector-authoring.md`](docs/guides/connector-authoring.md) · [`docs/guides/security-hardening.md`](docs/guides/security-hardening.md) · [`docs/guides/operations.md`](docs/guides/operations.md) · [`docs/guides/migration.md`](docs/guides/migration.md) |
+| **Đặc tả Chuẩn (`00`–`16`), Quyết định Kiến trúc (`001`–`040`) & Rà soát** | [`spec/`](spec/) · [`docs/01-DECISIONS.md`](docs/01-DECISIONS.md) · [`docs/00-REVIEW.md`](docs/00-REVIEW.md) |
+| **Hợp đồng Wire Proto & Gói Công việc (`122/122` hoàn tất)** | [`proto/`](proto/) · [`work/work-packages.toml`](work/work-packages.toml) · [`work/status.toml`](work/status.toml) |
+
+---
+
+## Trích dẫn Học thuật
+
+Siêu dữ liệu trích dẫn chuẩn cho phần mềm và bài báo nằm trong [`CITATION.cff`](CITATION.cff) và [`.zenodo.json`](.zenodo.json). Có thể kiểm tra tính đồng nhất thông tin tác giả và URL kho mã nguồn bằng lệnh:
+
+```bash
+python3 dist/set-author.py --check
+```
+
+`Copyright 2026 Nguyễn Duy Đức (Infinite Agent Labs)` · Giấy phép: [Apache-2.0](LICENSE) · Thông báo Bản quyền & Thành phần Bên thứ ba: [`NOTICE`](NOTICE)

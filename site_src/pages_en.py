@@ -26,14 +26,14 @@ def build_en_part1() -> dict[str, dict]:
     u, a, _ = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
-            "built in Rust across 35 layered crates. Unify OpenAPI REST services, SQL databases, GraphQL subgraphs, gRPC services, "
-            "CLI tools, codebases, external vector stores, federated GAP peer supergraphs, MCP servers, and A2A peers behind one progressive interface."
+            "Graph Agent Protocol (GAP v1.2.1) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
+            "built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, "
+            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) behind one progressive interface."
         ),
         "learn_bullets": [
             "Connect heterogeneous tools without dumping 200k+ schema tokens into every LLM prompt.",
-            "Eliminate agent N+1 round-trips using DataLoader join batching, static dataflow pipelines (`ADR-031`), and wait-free ArcSwap snapshots.",
-            "Enforce default-deny Cedar authorization, W3C VC v2.0 execution receipts (`ADR-029`), unified `gap-net` SPIFFE/SSRF pinning (`ADR-033`), and bounded `SEC-041` redaction (`ADR-034`).",
+            "Eliminate agent N+1 round-trips using DataLoader join batching, static pipelines (`ADR-031`), 1-RT Hasura/NDC/OLAP/Surreal `foreach`, and wait-free ArcSwap snapshots.",
+            "Enforce default-deny Cedar authz, W3C VC v2.0 receipts (`ADR-029`), unified `gap-net` SPIFFE/SSRF (`ADR-033`), and shared `Arc<Redactor>` / `RedactingVault` across all 12 protocols (`ADR-034`, `KI-M8-08`).",
         ],
         "sections": [
             {
@@ -43,9 +43,9 @@ def build_en_part1() -> dict[str, dict]:
                 "html": f"""<div class="stat-strip">
   <div class="stat-item"><span class="stat-num">651</span><span class="stat-label">tokens constant (vs 203,421 Direct-MCP)</span></div>
   <div class="stat-item"><span class="stat-num">99%</span><span class="stat-label">token reduction at N=1,000 tools</span></div>
-  <div class="stat-item"><span class="stat-num">73.7k</span><span class="stat-label">ops/s M8 static pipeline (25x batch)</span></div>
+  <div class="stat-item"><span class="stat-num">52.2%</span><span class="stat-label">columnar JSON savings (417k ops/s)</span></div>
   <div class="stat-item"><span class="stat-num">5,013</span><span class="stat-label">req/s QUIC throughput</span></div>
-  <div class="stat-item"><span class="stat-num">35</span><span class="stat-label">layered Rust crates · 0/387 egress violations</span></div>
+  <div class="stat-item"><span class="stat-num">38</span><span class="stat-label">layered crates · 12 protocols · 0/415 egress</span></div>
 </div>
 <p>Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands.</p>
 <div class="track-grid">
@@ -294,16 +294,16 @@ def build_en_part1() -> dict[str, dict]:
     <p>Replace linear schema growth (<code>203,421</code> tokens at <code>N=1,000</code>) with constant 5-tool MCP discovery (<code>L0 -&gt; L1 -&gt; L2</code>).</p>
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
-    <h3>8 Native Graph Connectors</h3>
-    <p>Declarative OpenAPI, SQL, GraphQL, gRPC, sandboxed CLI, Code AST, <strong>Vector</strong> (Qdrant/pgvector/Chroma), and <strong>Peer</strong> (<code>NGC-042</code>) over <code>gap-net</code>.</p>
+    <h3>11 Native Graph Connectors (12 Protocols)</h3>
+    <p>OpenAPI, SQL, GraphQL (Relay/Fed v2/Prisma/Hasura), gRPC, sandboxed CLI, Code AST, Vector, Peer, <strong>NDC v0.2</strong>, <strong>OLAP</strong> (read-mostly), and <strong>SurrealDB 3.x &amp; 4.x</strong> over <code>gap-net</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('facades-and-hosts'))}">
-    <h3>MCP, A2A &amp; AG-UI Facades</h3>
-    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code> durable tasks, static pipelines (<code>GapQuery.pipeline</code>), and AG-UI <code>v1.0</code> SSE interrupts from one binary.</p>
+    <h3>MCP, A2A, AG-UI &amp; Agent Skill</h3>
+    <p>Serve MCP <code>2026-07-28</code>, A2A <code>v1.0</code>, static pipelines (<code>GapQuery.pipeline</code>), live SSE, AG-UI <code>v1.0</code>, plus our <a href="{esc(u('install-and-rust-sdk'))}"><code>agentskills.io</code> skill &amp; Rust SDK</a>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
-    <h3>Zero-Trust, Receipts &amp; M8 Hardening</h3>
-    <p>Cedar policies, W3C VC v2.0 <code>eddsa-jcs-2022</code> receipts, unified <code>gap-net</code> SPIFFE/SSRF (<code>0/387</code>), bounded <code>SEC-041</code> redaction, and <code>0</code> CRITICAL/HIGH open.</p>
+    <h3>Zero-Trust, PQC &amp; Hardening</h3>
+    <p>Pure-Rust <code>X25519MLKEM768</code> TLS/QUIC + <code>ML-DSA-65/87</code> receipts, zero RSA-2048, Cedar default-deny, unified <code>gap-net</code> SPIFFE/SSRF, and shared <code>Arc&lt;Redactor&gt;</code>.</p>
   </a>
   <a class="pillar-card" href="{esc(u('routers-and-http3'))}">
     <h3>HTTP/3 QUIC &amp; System-1 Routing</h3>
@@ -313,22 +313,25 @@ def build_en_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "What's New in GAP v1.1 (M8 Capabilities & Hardening)",
+                "h2": "What's New in GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": """<p>Milestone M8 (<code>ADR-029</code>..<code>ADR-032</code>) and the post-M8 hardening wave (<code>ADR-033</code>..<code>ADR-036</code>, <code>WP-M8-14</code>..<code>WP-M8-23</code>) add four zero-ML execution capabilities and a unified hardened infrastructure verified in <code>bench/results/m8/m8_suites.json</code> (release profile) and <code>docs/gates/M8-hardening.md</code>:</p>"""
+                "html": """<p><strong>GAP v1.2.1 (Milestone M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, eliminating <code>RSA-2048</code> unconditionally with zero <code>aws-lc-rs</code>), adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> &amp; read-only freshness bounds), ships an <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> skill (<code>skills/gap-protocol/</code>), and expands this hub to <strong>42 bilingual pages</strong> with Cargo CLI/SDK install tutorials—building on Milestones M8 (<code>ADR-029..032</code>), hardening (<code>ADR-033..036</code>), and M9 (<code>ADR-037..040</code>):</p>"""
                 + data_table(
-                    "GAP v1.1 (M8) Measured Release Benchmarks at N = 200 (bench/results/m8/m8_suites.json)",
-                    ["M8 Capability", "Specs & ADRs", "Measured p50 (N=200)", "Throughput", "Batching / Gate"],
+                    "GAP v1.1 (M8) & v1.2a (M9) Measured Release Benchmarks (bench/results/m8/ & m9/)",
+                    ["Capability Suite", "Specs & ADRs", "Measured p50 (N=200 unless noted)", "Throughput", "Batching / Gate"],
                     [
                         ["<strong>Execution Receipts (VC v2.0 + Merkle v2)</strong>", "<code>REC-001..010</code> · <code>ADR-029</code>", "2.537 ms (sync) · <strong>0.035 ms</strong> (<code>BATCHED_ASYNC</code>)", "390.2 ops/s · <strong>26,674.5 ops/s</strong>", "1 vs 200 flushes · <strong>PASS</strong>"],
                         ["<strong>Vector NGC (Qdrant / pgvector / Chroma)</strong>", "<code>VEC-001..012</code> · <code>ADR-030</code>", "18.249 ms (Cedar pre-filter before ANN)", "<strong>11,043.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
                         ["<strong>Static Dataflow Pipelines (DAG)</strong>", "<code>FLOW-001..012</code> · <code>ADR-031</code>", "<strong>2.540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)", "<strong>73,744.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
                         ["<strong>Multi-Node Supergraph Federation</strong>", "<code>FED-001..012</code> · <code>ADR-032</code>", "9.889 ms (mTLS SPIFFE + <code>Sketch</code> + <code>INV-20</code>)", "<strong>19,574.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>M9 Columnar Analytics (<code>@format</code>)</strong>", "<code>GQL-073</code> · <code>DATA-005</code> · <code>ADR-037</code>", "0.277 ms (N=200) · 1.398 ms (N=1000)", "<strong>431.5k–450.0k ops/s</strong>", "<strong>51.5%–52.2%</strong> savings · <strong>PASS</strong>"],
+                        ["<strong>M9 Hasura / NDC / OLAP / Surreal <code>foreach</code></strong>", "<code>ADR-037..040</code> · <code>INV-18</code>", "0.758 / 1.085 / 97.828 / 1.095 ms", "<strong>261.2k / 183.0k / 2.1k / 161.0k ops/s</strong>", "1–4 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>M9 Live GraphQL SSE Subscriptions</strong>", "<code>GQLX-009</code> · <code>SEC-050</code> · <code>INV-12</code>", "0.247 ms (N=10) · <strong>2.626 ms</strong> (N=200)", "<strong>72,373.6 ops/s</strong>", "Per-event authz + @pii · <strong>PASS</strong>"],
                     ],
                 )
                 + """<ul>
-  <li><strong>Unified L2 <code>gap-net</code> &amp; Single Egress Guard (<code>ADR-033</code>):</strong> All outbound HTTP/gRPC traffic runs over <code>hyper</code> + <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pinning with <code>0</code> violations across <code>387</code> production files (<code>tools/check_egress.py</code>).</li>
-  <li><strong>Bounded <code>SEC-041</code> Redaction &amp; Two-Round Security Gate (<code>ADR-034</code>..<code>ADR-036</code>):</strong> Shared <code>Redactor</code> + <code>RedactingVault</code> (strict <code>0600</code> files) scrub every production sink; shared <code>ForeachCollector</code> + <code>ResponseAccumulator</code> enforce single-path closure; independent Round 2 audit verified <strong>0 confirmed CRITICAL/HIGH</strong> open across <strong>16 fuzz targets</strong>.</li>
+  <li><strong>Unified L2 <code>gap-net</code> &amp; Single Egress Guard (<code>ADR-033</code>):</strong> All outbound HTTP/gRPC traffic runs over <code>hyper</code> + <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pinning with <code>0</code> violations across <code>415</code> production files (<code>tools/check_egress.py</code>).</li>
+  <li><strong>12-Protocol Config, Shared <code>Redactor</code> &amp; M9 Hardening Gate (<code>ADR-034</code>..<code>ADR-040</code>):</strong> Gateway-wide <code>Arc&lt;Redactor&gt;</code> + <code>RedactingVault</code> scrub all 12 protocols, data envelopes, and SSE frames (<code>KI-M8-08</code> resolved); independent Round 2 verification (<code>docs/gates/M9-hardening.md</code>) confirmed <strong>0 open CRITICAL/HIGH/MEDIUM</strong> across <strong>20 fuzz targets</strong> (<code>60</code> checked-in corpus seeds) and <code>0</code> new third-party crates.</li>
 </ul>""",
             },
             {
@@ -361,10 +364,11 @@ def build_en_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch join token savings at N=1,000 uncached &amp; 24-symbol code-graph efficiency</div></div>
   <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">HTTP/3 QUIC throughput (2.36 ms p95, 0 errors, 0-RTT off) alongside 1,064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">109 / 110 WP</div><div class="lbl">408 specs (115 MUST · 4,506 markers) · 35 crates · 16 fuzz targets · 0/387 egress · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">127 / 127 WP</div><div class="lbl">445 specs (152 MUST · 4,817 markers) · 38 crates · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
-  <a class="btn btn-primary" href="{esc(u('quickstart'))}">Follow the 10-Min Quickstart</a>
+  <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI, Rust SDK &amp; Tutorials</a>
+  <a class="btn" href="{esc(u('quickstart'))}">10-Min Quickstart</a>
   <a class="btn" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener">Read Academic Paper (HTML)</a>
   <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener">Download Camera-Ready PDF</a>
   <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener">GitHub Repository</a>
@@ -401,21 +405,143 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.1) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 35 layered Rust crates (8 NGC adapters, 16 CLI commands, 408 traced requirements / 115 MUST / 4,506 markers, 16 fuzz targets, 0 egress violations across 387 files).
+Graph Agent Protocol (GAP v1.2.1) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 38 layered Rust crates (11 NGC adapters, 12 unified `gap.toml` protocols, pure-Rust `X25519MLKEM768` + `ML-DSA-65/87` PQC, zero `< 4096`-bit RSA, SurrealDB 3.x & 4.x without BSL, `skills/gap-protocol/` Agent Skill, 16 CLI commands, 445 traced requirements / 152 MUST / 4,817 markers).
 
-## Measured Highlights (ADR-021, M8 Release)
+## Measured Highlights (ADR-021, M8 & M9 Release)
 - Constant MCP `tools/list` schema: **651 tokens** from N=10 to 1,000 tools (vs. 203,421 in Direct-MCP)
 - Token reduction at N=1,000 cross-branch joins: **99.0%** uncached (**93.5%** cached), turns 4 -> 2
 - Code-graph efficiency (24 symbols): **119.32x** uncached / **208.68x** cached, turns 11 -> 1
 - GAP v1.1 (M8, N=200 release): Static Pipelines **73,745 ops/s** (2.54 ms p50), `BATCHED_ASYNC` Receipts **26,675 ops/s** (0.035 ms p50), Peer Supergraph Federation **19,575 ops/s**, Vector Cedar Pre-Filter **11,044 ops/s** (all 200 -> 8 calls, 1 RT)
+- GAP v1.2a (M9 release): Opt-in `@format(as: COLUMNAR)` **51.5%–52.2%** compact JSON savings (**417.2k–450.0k ops/s**); Live SSE subscriptions **72,374 ops/s** (N=200); Hasura `_in` **261,194 ops/s**, NDC `variables[]` **183,033 ops/s**, OLAP `IN` **2,133 ops/s**, Surreal `INSIDE $ids` **161,033 ops/s** (`1`–`4` vs `200` calls)
 - Dual-stack transport: **5,013 req/s** HTTP/3 QUIC (2.36 ms p95, 0-RTT disabled) & **1,064 req/s** TCP HTTP/2 (11.54 ms p95)
-- Hardening & resilience: **0 confirmed CRITICAL/HIGH** (`docs/gates/M8-hardening.md`), **28.86 ms** SIGKILL recovery, **9.32 MiB** idle RSS, **0** RUSTSEC advisories
+- Hardening & resilience: **0 confirmed CRITICAL/HIGH/MEDIUM** (`docs/gates/M9-hardening.md`), **28.86 ms** SIGKILL recovery, **9.32 MiB** idle RSS, **0** RUSTSEC advisories
 
 ## Start Here
+- [Install, Rust SDK &amp; Tutorials](getting-started/install-and-rust-sdk.html)
 - [What is GAP?](getting-started/what-is-gap.html)
 - [10-Minute Quickstart](getting-started/quickstart.html)
 - [Three-Plane Architecture](concepts/architecture.html)
 - [Progressive Disclosure (651 Tokens)](concepts/progressive-disclosure.html)
+""",
+    }
+
+    # 1B. INSTALL, RUST SDK & TUTORIALS
+    u, a, _ = _ctx("install-and-rust-sdk")
+    pages["install-and-rust-sdk"] = {
+        "lead": (
+            "Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), and work through three end-to-end GAP v1.2.1 tutorials (PQC TLS 1.3 + ML-DSA Receipts, Rust SDK PQC client, and BSL-free SurrealDB v4)."
+        ),
+        "learn_bullets": [
+            "Install `gap` directly via `cargo install --git ... gap-cli --locked` on Rust 1.98.1+ (Edition 2024).",
+            "Choose the right `L0`–`L5` GAP crates (`gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, `gap-server`) for your Rust workspace.",
+            "Install `skills/gap-protocol/` (`agentskills.io`) and build PQC + SurrealDB v4 integrations step by step.",
+        ],
+        "sections": [
+            {
+                "id": "install-cli",
+                "h2": "1. Installing the `gap` CLI Binary (Git Distribution)",
+                "subheadings": [],
+                "html": """<p>GAP targets <strong>Rust <code>1.98.1+</code></strong> (<code>edition = "2024"</code>) and distributes directly from the Git repository while crates are pre-<code>crates.io</code>:</p>"""
+                + code_block(
+                    "cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked\ngap --version\ngap --help",
+                    "terminal",
+                    "sdk-install-cli",
+                    "en",
+                    title="Terminal — Install Unified gap CLI",
+                )
+                + """<p>Or clone and build offline using checked-in <code>.local/vendor/</code> sources:</p>"""
+                + code_block(
+                    "git clone https://github.com/vnknowledge2014/GraphProtocol.git && cd GraphProtocol\ncargo build --release --offline --locked -p gap-cli\n./target/release/gap config check examples/walking-skeleton/gap.toml",
+                    "terminal",
+                    "sdk-build-offline",
+                    "en",
+                    title="Terminal — Reproducible Offline Build",
+                ),
+            },
+            {
+                "id": "cargo-toml-crates",
+                "h2": "2. Pulling GAP Crates into Your Rust `Cargo.toml`",
+                "subheadings": [],
+                "html": """<p>Every non-test GAP crate enforces <code>#![forbid(unsafe_code)]</code> (outside optional <code>gap-s1</code>), compiles without <code>aws-lc-rs</code> or <code>webpki-roots</code>, and keeps BSL <code>surrealdb</code> crates completely out of <code>Cargo.lock</code>:</p>"""
+                + code_block(
+                    '[package]\nname = "my-agent-gateway"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.98.1"\n\n[dependencies]\n# L0: Config schema (PqcTlsMode, SurrealBranchSpec), IDs, AVL Snapshot\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, Hybrid JWK/JWT, Cedar authz, VC receipts\ngap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: Unified EgressGuard HTTP/2 + pure-Rust X25519MLKEM768 TLS 1.3 client\ngap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L4-L5 (optional): Dual-stack HTTP/2 + HTTP/3 QUIC transport & full server wiring\ngap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }',
+                    "toml",
+                    "sdk-cargo-toml",
+                    "en",
+                    title="Cargo.toml — External Rust Project Dependencies",
+                )
+                + data_table(
+                    "Recommended GAP Workspace Crates for External Consumers",
+                    ["Crate", "Layer", "Primary Responsibility"],
+                    [
+                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, 12-protocol <code>gap.toml</code> AST, <code>TenantScope</code>, persistent AVL <code>OrdMap</code>"],
+                        ["<code>gap-sec</code>", "<code>L1</code>", "Pure-Rust <code>fips203</code>/<code>fips204</code> PQC, Hybrid <code>Ed25519+ML-DSA-65</code> receipts &amp; JWKs, <code>MIN_RSA_MODULUS_BITS = 4096</code>, Cedar, <code>EgressPolicy</code>, <code>Redactor</code>"],
+                        ["<code>gap-net</code>", "<code>L2</code>", "<code>gap_pqc_crypto_provider</code> (<code>X25519MLKEM768</code> + 256-bit AEAD), <code>HttpClient</code>, in-handshake SPIFFE SAN pin"],
+                        ["<code>gap-ngc-sdk</code>", "<code>L2</code>", "<code>Connector</code> trait, <code>SlotRows</code>, shared <code>ForeachCollector</code> contract (<code>INV-18</code>, <code>ADR-035</code>)"],
+                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Dual-stack HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, <code>0-RTT</code> off) &amp; full 12-protocol gateway runtime"],
+                    ],
+                ),
+            },
+            {
+                "id": "agent-skill-install",
+                "h2": "3. Installing the `agentskills.io` Agent Skill (`skills/gap-protocol/`)",
+                "subheadings": [],
+                "html": """<p>Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from <code>skills/gap-protocol/</code> following the open <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> specification:</p>"""
+                + code_block(
+                    "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
+                    "terminal",
+                    "sdk-skill-install",
+                    "en",
+                    title="Terminal — Install & Validate skills/gap-protocol/",
+                ),
+            },
+            {
+                "id": "tutorials-pqc-surreal",
+                "h2": "4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)",
+                "subheadings": [],
+                "html": steps_list([
+                    (
+                        "Tutorial 1 — Zero-Trust PQC Gateway & Hybrid Receipt Verification",
+                        """<p>Scaffold a gateway, enforce <code>pqc_tls_mode = "hybrid_preferred"</code> (or <code>"strict_pqc_only"</code>) in <code>gap.toml</code>, export a post-quantum <code>ML-DSA-65</code> JWK key, and verify W3C VC v2.0 dual-proof receipts (<code>eddsa-jcs-2022</code> + <code>mldsa65-jcs-2026</code>) offline:</p>"""
+                        + code_block(
+                            "gap init my-pqc-gw && cd my-pqc-gw\ngap config check gap.toml\ngap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\ngap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc",
+                            "terminal",
+                            "tut-pqc-cli",
+                            "en",
+                            title="Tutorial 1 — PQC Gateway & Offline Receipt Verification",
+                        ),
+                    ),
+                    (
+                        "Tutorial 2 — Configure Strict Pure-Rust `X25519MLKEM768` in Rust SDK",
+                        """<p>Build a zero-<code>unsafe</code>, zero-<code>aws-lc-rs</code> outbound HTTP client requiring <code>X25519MLKEM768</code> + 256-bit AEADs via <code>gap_net</code>:</p>"""
+                        + code_block(
+                            'use gap_net::{GapNetError, HttpClient, PqcTlsMode, TlsClientConfig};\nuse gap_sec::egress::EgressPolicy;\n\nfn build_strict_pqc_client(ca_pem: &[u8]) -> Result<HttpClient, GapNetError> {\n    let policy = EgressPolicy::default();\n    let tls = TlsClientConfig::from_pem(ca_pem, None, None)?\n        .with_pqc_mode(PqcTlsMode::StrictPqcOnly)?;\n    Ok(HttpClient::new(policy).with_tls(tls))\n}',
+                            "rust",
+                            "tut-pqc-rust",
+                            "en",
+                            title="src/lib.rs — Strict Pure-Rust PQC Client via gap-net",
+                        ),
+                    ),
+                    (
+                        "Tutorial 3 — Connect SurrealDB v4 (`path_scoped_v4`) Without BSL Crates",
+                        """<p>Mount SurrealDB <code>v4.0+</code> via <code>gap-ngc-surreal</code> using validated path-scoped <code>/ns/{ns}/db/{db}/sql</code> URLs, strict read-only headers (<code>x-surreal-read-only: true</code>), and bounded staleness (<code>&lt;= 60_000 ms</code> per <code>DATA-015</code>):</p>"""
+                        + code_block(
+                            '[[branches]]\nid = "graph"\nprotocol = "surreal"\ntrust = "T1"\n\n[branches.surreal]\nendpoint = "https://surreal.internal:8000"\nnamespace = "prod"\ndatabase = "agent_graph"\nsql_endpoint_mode = "path_scoped_v4"\ncompatibility_version = "v4"\ntenant_field = "tenant_id"\nread_only = true\nread_only_strict = true\nread_only_max_staleness_ms = 5000\ntls_ca_secret = "file:///etc/gap/secrets/surreal-ca.pem"',
+                            "toml",
+                            "tut-surreal-v4",
+                            "en",
+                            title="gap.toml — SurrealDB v4 path_scoped_v4 Branch",
+                        ),
+                    ),
+                ]),
+            },
+        ],
+        "markdown": """# Install, Rust SDK & Tutorials (GAP v1.2.1)
+
+1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
+2. **Rust Crates:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
+3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
+4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, and SurrealDB v4 `path_scoped_v4` (`DATA-015`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.
 """,
     }
 
@@ -667,7 +793,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>35 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>387</code> production Rust files by <code>tools/check_egress.py</code>).</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>38 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>415</code> production Rust files by <code>tools/check_egress.py</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -931,20 +1057,23 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
             },
             {
                 "id": "six-connectors",
-                "h2": "All 8 Shipped NGC Adapters (`ADR-030`, `ADR-032`, `ADR-033`, `ADR-035`)",
+                "h2": "All 11 Shipped NGC Adapters (`ADR-030`, `ADR-032`..`040`)",
                 "subheadings": [],
                 "html": data_table(
-                    "Capabilities of the 8 reference Native Graph Connectors",
+                    "Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP)",
                     ["Adapter Crate", "Backend Source", "Batching & Safety Mechanism"],
                     [
                         ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning."],
                         ["<code>gap-ngc-sql</code>", "SQLite / PostgreSQL schemas", "Projects foreign keys into joinable graph edges with <code>IN (...)</code> parameterized batches."],
-                        ["<code>gap-ngc-graphql</code>", "Existing GraphQL subgraphs", "Forwards typed sub-selections via <code>apollo-compiler</code> + <code>gap-net</code>."],
+                        ["<code>gap-ngc-graphql</code>", "GraphQL subgraphs, Fed v2, Hasura, Prisma", "Hasura <code>_in</code> <code>foreach</code>, bounded SSE streams + <code>@pii</code>, Apollo Fed v2 / Prisma ingestion over <code>gap-net</code>."],
                         ["<code>gap-ngc-grpc</code>", "gRPC / Protobuf services", "Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation."],
                         ["<code>gap-ngc-cli</code>", "Local CLI executables", "Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars."],
                         ["<code>gap-ngc-code</code>", "Source codebases", "Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings."],
                         ["<strong><code>gap-ngc-vector</code></strong>", "Qdrant, <code>pgvector</code>, Chroma", "Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls)."],
                         ["<strong><code>gap-ngc-peer</code></strong>", "Remote GAP nodes (<code>NGC-042</code>)", "Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>)."],
+                        ["<strong><code>gap-ngc-ndc</code></strong>", "Hasura NDC v0.2 / OpenDD", "1-RT <code>variables[]</code> <code>foreach</code> (<strong>183.0k ops/s</strong>), alias-collision guard, nested/array tenant injection &amp; raw-row <code>verify_rows_tenant</code>."],
+                        ["<strong><code>gap-ngc-olap</code></strong>", "ClickHouse HTTP / Analytical SQL", "Defaults strictly to <code>read_only = true</code> + opt-in partition-keyed append-only <code>INSERT</code> (no OLTP mutations/updates/deletes) to protect merge-tree parts."],
+                        ["<strong><code>gap-ngc-surreal</code></strong>", "SurrealDB 3.x &amp; 4.x HTTP/SQL", "Zero BSL crates; v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness cap <code>&lt;= 60s</code>, <code>INSIDE $ids</code> <code>foreach</code> (<strong>161.0k ops/s</strong>), BLAKE3 cursors &amp; row tenant verify."],
                     ],
                 )
                 + """<p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>""",

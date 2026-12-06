@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.1 (M8)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -222,7 +222,7 @@
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Phân tầng tin cậy <code>T0</code>, <code>T1</code>, <code>T2</code> và viết luật Cedar yêu cầu phê duyệt 2 người.</li><li>Chống MCP Rug-Pull với <code>DriftMonitor</code> và nhốt dữ liệu lạ trong <code>&lt;gap:untrusted&gt;</code>.</li><li>Chặn triệt để kỹ thuật SSRF DNS-rebinding &amp; metadata đám mây (<code>169.254.169.254</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-inline-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-inline-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa Hậu-M8 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-inline-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-inline-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a></nav></details>
 
         <section id="trust-tiers-cedar" tabindex="-1" class="doc-section">
   <h2>Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</h2>
@@ -282,30 +282,32 @@ forbid (
 <tr><th scope="row"><strong>Prompt Injection Gián tiếp</strong></th><td><code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)</td><td>Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload.</td></tr>
 <tr><th scope="row"><strong>SSRF / DNS Rebinding &amp; SPIFFE</strong></th><td><code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)</td><td>Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI.</td></tr>
 <tr><th scope="row"><strong>Rò rỉ Token / Bí mật</strong></th><td>Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)</td><td>Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>.</td></tr>
-<tr><th scope="row"><strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong></th><td>Chuỗi BLAKE3 + Biên nhận W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>)</td><td>Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify</code>.</td></tr></tbody>
+<tr><th scope="row"><strong>Mối đe dọa Phá mã Lượng tử / Thu gom Trước</strong></th><td><code>FIPS 203</code> / <code>204</code> &amp; Cấm RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)</td><td>Thuần Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + AEAD 256-bit cho TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + lai <code>Ed25519+ML-DSA-65</code> cho JWK/biên nhận/anchor, tắt mặc định <code>RS256</code> và ép <code>MIN_RSA_MODULUS_BITS = 4096</code>.</td></tr>
+<tr><th scope="row"><strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong></th><td>Chuỗi BLAKE3 + Biên nhận Lai W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)</td><td>Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify --require-pqc</code>.</td></tr></tbody>
   </table>
 </div>
 </section><section id="m8-receipts-hardening" tabindex="-1" class="doc-section">
-  <h2>Biên nhận Thực thi Di động &amp; Cứng hóa Hậu-M8 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</h2>
+  <h2>Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</h2>
   <p>Bật biên nhận W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) theo từng yêu cầu qua <code>extensions.gap.features: ["executionReceipt"]</code>. Chế độ hàng đợi bất đồng bộ <code>BATCHED_ASYNC</code> đạt <strong>0,035 ms</strong> p50 (<strong>26.674,5 ops/s</strong> ở <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc <code>AuditLog</code>:</p><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">terminal</span>
-      <span class="code-title">Terminal — Kiểm chứng Biên nhận VC v2.0 Offline &amp; Cổng CI Egress</span>
+      <span class="code-title">Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="sec-m8-receipt-cli" aria-label="Sao chép đoạn mã terminal (Terminal — Kiểm chứng Biên nhận VC v2.0 Offline &amp; Cổng CI Egress)">
+      <button type="button" class="copy-button" command="--copy" commandfor="sec-m8-receipt-cli" aria-label="Sao chép đoạn mã terminal (Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Terminal — Kiểm chứng Biên nhận VC v2.0 Offline &amp; Cổng CI Egress" tabindex="0"><code id="sec-m8-receipt-cli" class="language-terminal">./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
-./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json
+  <pre role="region" aria-label="Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử &amp; Cổng CI Egress" tabindex="0"><code id="sec-m8-receipt-cli" class="language-terminal">./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem
+./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk
+./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json
 python3 tools/check_egress.py</code></pre>
 </figure><aside class="callout callout-important">
-  <p class="callout-title">Cổng Cứng hóa Đối kháng 2 Vòng M8: PASS (ADR-036)</p>
-  <div class="callout-body"><p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong> và <strong>0 lỗi HIGH</strong> còn mở sau khi khắc phục theo lớp lỗi (<code>F-01</code>..<code>F-09</code>), kiểm toán trọn vẹn <strong>16 fuzz targets</strong>, xác minh <strong>0 vi phạm egress trên 387 tệp Rust sản xuất</strong> và ghi nhận minh bạch các hạng mục nhỏ trong <code>docs/known-issues.md</code>.</p></div>
+  <p class="callout-title">Cổng Cứng hóa Đối kháng 2 Vòng M9: PASS (ADR-036)</p>
+  <div class="callout-body"><p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong>, <strong>0 lỗi HIGH</strong> và <strong>0 lỗi MEDIUM</strong> xuyên suốt 12 giao thức và luồng che payload/SSE (<code>M9-F-01</code>..<code>M9-F-12</code>), kiểm toán trọn vẹn <strong>20 fuzz targets</strong> (<code>60</code> file seed), xác minh <strong>0 vi phạm egress trên 415 tệp Rust sản xuất</strong> và ghi nhận các mục phụ không chặn trong <code>docs/known-issues.md</code>.</p></div>
 </aside>
 </section>
 
@@ -313,7 +315,7 @@ python3 tools/check_egress.py</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -327,7 +329,7 @@ python3 tools/check_egress.py</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa Hậu-M8 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a>
+          <a class="toc-link" href="#trust-tiers-cedar">Phân bậc Tin cậy &amp; Luật Cedar (<code>INV-04</code>, <code>INV-11</code>)</a><a class="toc-link" href="#anti-rugpull-ssrf">Chống Rug-Pull, Bọc Dữ liệu T2 &amp; Phòng vệ SSRF</a><a class="toc-link" href="#m8-receipts-hardening">Biên nhận Thực thi Di động &amp; Cứng hóa M8/M9 (<code>ADR-029</code>, <code>ADR-033</code>..<code>036</code>)</a>
         </nav>
       </div>
     </aside>

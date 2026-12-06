@@ -49,6 +49,16 @@ PAGES = [
         "Kiểm tra gap.toml, bật Walking Skeleton REST + MCP, chạy truy vấn gộp đầu tiên và gắn vào AI host.",
     ),
     (
+        "install-and-rust-sdk",
+        "getting-started/install-and-rust-sdk.html",
+        "start-here",
+        "Install, Rust SDK & Tutorials",
+        "Cài đặt, Rust SDK & Hướng dẫn",
+        12,
+        "Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC & SurrealDB v4 tutorials.",
+        "Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml dự án Rust, cài Agent Skill agentskills.io và làm 3 bài thực hành PQC & SurrealDB v4.",
+    ),
+    (
         "learn-graphql-and-gap",
         "learn/graphql-and-gap-basics.html",
         "learn",
@@ -202,11 +212,11 @@ PAGES = [
         "cli-and-ops",
         "reference/cli-and-ops.html",
         "reference",
-        "CLI, Runbooks & 35 Crates",
-        "Tra cứu CLI, Runbooks & 35 Crates",
+        "CLI, Runbooks & 38 Crates",
+        "Tra cứu CLI, Runbooks & 38 Crates",
         8,
-        "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.",
-        "Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 35 crate Rust.",
+        "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.",
+        "Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.",
     ),
     (
         "invariants-and-glossary",
@@ -247,7 +257,7 @@ TOP_LINKS = {
 CHROME = {
     "en": {
         "site_name": "GAP Docs",
-        "version_badge": "v1.1 (M8)",
+        "version_badge": "v1.2.1 (M10)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -271,7 +281,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-13, ADR-021..036, and measured M8 benchmarks."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-16, ADR-021..041, and measured M8/M9/M10 benchmarks & gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -284,7 +294,7 @@ CHROME = {
     },
     "vi": {
         "site_name": "Tài liệu GAP",
-        "version_badge": "v1.1 (M8)",
+        "version_badge": "v1.2.1 (M10)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -308,7 +318,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

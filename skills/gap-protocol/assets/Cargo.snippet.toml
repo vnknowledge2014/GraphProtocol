@@ -1,0 +1,19 @@
+# Embed GAP crates from GitHub into an external Rust project (Rust 1.98.1+, edition 2024)
+# Replace tag/rev with the exact release commit or tag you pin for reproducible builds.
+
+[dependencies]
+gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+
+# Optional protocol adapters & discovery crates:
+# gap-a2a = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+# gap-mcp = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+# gap-agui = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+# gap-ngc-surreal = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+# gap-ngc-olap = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+# gap-ngc-ndc = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+# gap-ngc-vector = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }

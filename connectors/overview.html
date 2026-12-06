@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.1 (M8)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Start Here</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Start Here</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -221,7 +221,7 @@ All backends—OpenAPI, SQL, GraphQL, gRPC, CLI, and Code AST—implement `proto
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Walk through connecting an OpenAPI REST endpoint declaratively using <code>x-gap-in-param</code>.</li><li>Compare all 6 shipped NGC adapters and their batching/sandbox behavior.</li><li>How Propose-Not-Activate validates joins before any live traffic sees a new schema.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-inline-link" href="#six-connectors">All 8 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>, <code>ADR-033</code>, <code>ADR-035</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-inline-link" href="#six-connectors">All 11 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a></nav></details>
 
         <section id="rest-to-gap-walkthrough" tabindex="-1" class="doc-section">
   <h2>How a REST API Becomes a Graph Branch</h2>
@@ -275,19 +275,22 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
   <li><strong><code>trust = "T1"</code>:</strong> Admin-approved branch whose OpenAPI <code>spec_hash</code> and operation <code>desc_hash</code> are cryptographically pinned against silent mutations.</li>
 </ul>
 </section><section id="six-connectors" tabindex="-1" class="doc-section">
-  <h2>All 8 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>, <code>ADR-033</code>, <code>ADR-035</code>)</h2>
-  <div tabindex="0" role="region" aria-labelledby="cap-5c106f8b" class="table-wrapper">
+  <h2>All 11 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</h2>
+  <div tabindex="0" role="region" aria-labelledby="cap-fd45a9ef" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Backend Source&quot;; --col-3: &quot;Batching &amp; Safety Mechanism&quot;;">
-    <caption id="cap-5c106f8b">Capabilities of the 8 reference Native Graph Connectors</caption>
+    <caption id="cap-fd45a9ef">Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP)</caption>
     <thead><tr><th scope="col">Adapter Crate</th><th scope="col">Backend Source</th><th scope="col">Batching &amp; Safety Mechanism</th></tr></thead>
     <tbody><tr><th scope="row"><code>gap-ngc-openapi</code></th><td>OpenAPI 3.0 / REST JSON</td><td>Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning.</td></tr>
 <tr><th scope="row"><code>gap-ngc-sql</code></th><td>SQLite / PostgreSQL schemas</td><td>Projects foreign keys into joinable graph edges with <code>IN (...)</code> parameterized batches.</td></tr>
-<tr><th scope="row"><code>gap-ngc-graphql</code></th><td>Existing GraphQL subgraphs</td><td>Forwards typed sub-selections via <code>apollo-compiler</code> + <code>gap-net</code>.</td></tr>
+<tr><th scope="row"><code>gap-ngc-graphql</code></th><td>GraphQL subgraphs, Fed v2, Hasura, Prisma</td><td>Hasura <code>_in</code> <code>foreach</code>, bounded SSE streams + <code>@pii</code>, Apollo Fed v2 / Prisma ingestion over <code>gap-net</code>.</td></tr>
 <tr><th scope="row"><code>gap-ngc-grpc</code></th><td>gRPC / Protobuf services</td><td>Pure-Rust <code>protox</code> compilation with <code>gap-net</code> TLS/mTLS &amp; deadline propagation.</td></tr>
 <tr><th scope="row"><code>gap-ngc-cli</code></th><td>Local CLI executables</td><td>Runs strictly under Bubblewrap/Seatbelt OS sandbox with allowlisted env vars.</td></tr>
 <tr><th scope="row"><code>gap-ngc-code</code></th><td>Source codebases</td><td>Uses <code>tree-sitter</code> AST indexing (calls, imports, symbols) for 208x token savings.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-vector</code></strong></th><td>Qdrant, <code>pgvector</code>, Chroma</td><td>Zero-ML driver pushing mandatory Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> pre-filters before ANN + <code>foreach</code> (<strong>11,044 ops/s</strong>, <code>8/200</code> calls).</td></tr>
-<tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Remote GAP nodes (<code>NGC-042</code>)</td><td>Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>).</td></tr></tbody>
+<tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Remote GAP nodes (<code>NGC-042</code>)</td><td>Supergraph federation with <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code> prefixing, tenant-salted <code>Sketch</code>, mTLS SPIFFE + RFC 8693 + dual Cedar + <code>INV-20</code> (<strong>19,575 ops/s</strong>).</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-ndc</code></strong></th><td>Hasura NDC v0.2 / OpenDD</td><td>1-RT <code>variables[]</code> <code>foreach</code> (<strong>183.0k ops/s</strong>), alias-collision guard, nested/array tenant injection &amp; raw-row <code>verify_rows_tenant</code>.</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-olap</code></strong></th><td>ClickHouse HTTP / Analytical SQL</td><td>Defaults strictly to <code>read_only = true</code> + opt-in partition-keyed append-only <code>INSERT</code> (no OLTP mutations/updates/deletes) to protect merge-tree parts.</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-surreal</code></strong></th><td>SurrealDB 3.x &amp; 4.x HTTP/SQL</td><td>Zero BSL crates; v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness cap <code>&lt;= 60s</code>, <code>INSIDE $ids</code> <code>foreach</code> (<strong>161.0k ops/s</strong>), BLAKE3 cursors &amp; row tenant verify.</td></tr></tbody>
   </table>
 </div><p>All outbound HTTP/gRPC adapters dial exclusively through Layer L2 <code>gap-net</code> (<code>ADR-033</code>, enforced by <code>tools/check_egress.py</code>) and stream bounded <code>SlotRows</code> through shared <code>ForeachCollector</code> validation (<code>ADR-035</code>).</p>
 </section><section id="propose-not-activate" tabindex="-1" class="doc-section">
@@ -317,7 +320,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-13, ADR-021..036, and measured M8 benchmarks.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..041, and measured M8/M9/M10 benchmarks &amp; gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -331,7 +334,7 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-link" href="#six-connectors">All 8 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>, <code>ADR-033</code>, <code>ADR-035</code>)</a><a class="toc-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a>
+          <a class="toc-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-link" href="#six-connectors">All 11 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</a><a class="toc-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a>
         </nav>
       </div>
     </aside>

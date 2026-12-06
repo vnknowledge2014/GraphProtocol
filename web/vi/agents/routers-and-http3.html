@@ -34,7 +34,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.1 (M8)</span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
         </a>
       </div>
 
@@ -69,7 +69,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -117,7 +117,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -130,7 +130,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -178,7 +178,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 35 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -219,7 +219,7 @@
 - Tắt hoàn toàn `0-RTT` (`max_early_data_size = 0`) chống replay mutation.</textarea>
 
         <h1 id="article-title" tabindex="-1">Định tuyến System-1 &amp; HTTP/3 QUIC</h1>
-        <p class="article-lead">GAP tách biệt hoàn toàn các mô hình quyết định System-1 tùy chọn (<code>@receptron/laya</code>, TypeSafe <code>Jev</code>, Google <code>gemini-decision-1</code>) khỏi đường thực thi nóng, đồng thời hỗ trợ HTTP/2 + HTTP/3 QUIC tắt <code>0-RTT</code>.</p>
+        <p class="article-lead">GAP tách biệt hoàn toàn các mô hình phân loại quyết định System-1 tùy chọn (<code>@receptron/laya</code>, TypeSafe <code>Jev</code>, Google <code>gemini-decision-1</code> — không sinh token, KHÔNG phải LLM chat gateway) khỏi đường thực thi nóng, đồng thời hỗ trợ HTTP/2 + HTTP/3 QUIC dùng trao đổi khóa hậu lượng tử thuần Rust <code>X25519MLKEM768</code> và tắt <code>0-RTT</code>.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
@@ -237,8 +237,8 @@
 <tr><th scope="row"><code>laya-candle:f32</code> (zero-shot)</th><td>Không đạt cổng G-S1</td><td>14,29%</td><td>73,85 ms</td><td>Chỉ bật khi chọn trong <code>[router]</code> (<code>INV-17</code>)</td></tr></tbody>
   </table>
 </div><aside class="callout callout-important">
-  <p class="callout-title">An toàn Dự phòng Mở INV-17</p>
-  <div class="callout-body"><p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) bị tắt, quá hạn hay trả định dạng lỗi, hệ thống tự động rơi về bộ định tuyến nền tất định mà không bao giờ làm sập request hay ảnh hưởng Cedar.</p></div>
+  <p class="callout-title">An toàn Dự phòng INV-17 &amp; Vì sao gap-s1 Không có Adapter Chat OpenAI/Anthropic/Ollama</p>
+  <div class="callout-body"><p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) bị tắt, quá hạn hay trả định dạng lỗi, hệ thống tự động rơi về bộ định tuyến nền tất định mà không làm sập request hay ảnh hưởng Cedar. Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>) và <code>ADR-028</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/completion/streaming tới OpenAI, Anthropic, Ollama, Bedrock, vLLM hay giữ API key LLM; vòng lặp suy luận agent chạy ở bên ngoài và gọi vào GAP an toàn qua MCP/A2A/GraphQL.</p></div>
 </aside><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
@@ -266,20 +266,21 @@ timeout_ms = 400</code></pre>
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">toml</span>
-      <span class="code-title">gap.toml — Dual-Stack HTTP/2 + HTTP/3</span>
+      <span class="code-title">gap.toml — Dual-Stack HTTP/2 + HTTP/3 Kèm PQC X25519MLKEM768</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="rt-h3-toml" aria-label="Sao chép đoạn mã toml (gap.toml — Dual-Stack HTTP/2 + HTTP/3)">
+      <button type="button" class="copy-button" command="--copy" commandfor="rt-h3-toml" aria-label="Sao chép đoạn mã toml (gap.toml — Dual-Stack HTTP/2 + HTTP/3 Kèm PQC X25519MLKEM768)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="gap.toml — Dual-Stack HTTP/2 + HTTP/3" tabindex="0"><code id="rt-h3-toml" class="language-toml">profile = &quot;prod&quot;
+  <pre role="region" aria-label="gap.toml — Dual-Stack HTTP/2 + HTTP/3 Kèm PQC X25519MLKEM768" tabindex="0"><code id="rt-h3-toml" class="language-toml">profile = &quot;prod&quot;
 
 [server]
 listen = &quot;0.0.0.0:8443&quot;
 http3_listen = &quot;0.0.0.0:8443&quot;
+pqc_tls_mode = &quot;hybrid_preferred&quot; # hoặc &quot;strict_pqc_only&quot;
 tls_cert_secret = &quot;file:///etc/gap/cert.pem&quot;
 tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
 </figure><ul>
@@ -321,7 +322,7 @@ tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-13, ADR-021..036 và số liệu đo thật M8.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..041 và số liệu kiểm chứng M8/M9/M10.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

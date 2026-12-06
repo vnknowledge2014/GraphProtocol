@@ -49,7 +49,7 @@ def build_en_part2() -> dict[str, dict]:
                         ["<code>gap_task</code>", "Submits, polls, or cancels long-running A2A tasks.", "Persists FSM transitions in SQLite before emission (<code>INV-13</code>)."],
                     ],
                 )
-                + """<p>Configure Claude Desktop, Cursor, or Antigravity via stdio (<code>gap serve --stdio</code>) or call Streamable HTTP (<code>POST /mcp</code>) directly:</p>"""
+                + """<p>Configure Claude Desktop, Cursor, Codex, or Antigravity via stdio (<code>gap serve --stdio</code>), call Streamable HTTP (<code>POST /mcp</code>) directly, or load the portable <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> skill at <code>skills/gap-protocol/</code>:</p>"""
                 + code_block(
                     '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/usr/local/bin/gap",\n      "args": ["serve", "--config", "/etc/gap/gap.toml", "--stdio"]\n    }\n  }\n}',
                     "json",
@@ -102,7 +102,7 @@ GAP simultaneously exposes:
     u, _ = _ctx("routers-and-http3")
     pages["routers-and-http3"] = {
         "lead": (
-            "GAP decouples optional System-1 neural decision models (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1`) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with `0-RTT` disabled against replay attacks."
+            "GAP decouples optional System-1 neural decision models (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1` — 0-output-token routing classifiers, NOT generative LLM chat gateways) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with pure-Rust `X25519MLKEM768` post-quantum TLS 1.3 and `0-RTT` disabled."
         ),
         "learn_bullets": [
             "Why GAP ships in `BASELINE_FALLBACK` routing mode rather than uncalibrated neural weights (`G-S1`).",
@@ -125,8 +125,8 @@ GAP simultaneously exposes:
                 )
                 + callout(
                     "important",
-                    "INV-17 Fail-Open Safety",
-                    "<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched.</p>",
+                    "INV-17 Fail-Open Safety & Why gap-s1 Has No Chat/Streaming LLM Adapters",
+                    "<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>) and <code>ADR-028</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally and call GAP safely over MCP/A2A/GraphQL.</p>",
                 )
                 + code_block(
                     '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
@@ -142,11 +142,11 @@ GAP simultaneously exposes:
                 "subheadings": [],
                 "html": """<p>Configured cleanly in <code>gap.toml</code>, <code>gap-transport</code> serves HTTPS/TCP (<code>HTTP/1.1</code> + <code>HTTP/2</code> with <code>Alt-Svc: h3=":8443"; ma=86400</code>) and UDP QUIC (<code>quinn</code> + <code>h3</code>, TLS 1.3 ALPN <code>h3</code>) on the same runtime:</p>"""
                 + code_block(
-                    'profile = "prod"\n\n[server]\nlisten = "0.0.0.0:8443"\nhttp3_listen = "0.0.0.0:8443"\ntls_cert_secret = "file:///etc/gap/cert.pem"\ntls_key_secret = "file:///etc/gap/key.pem"',
+                    'profile = "prod"\n\n[server]\nlisten = "0.0.0.0:8443"\nhttp3_listen = "0.0.0.0:8443"\npqc_tls_mode = "hybrid_preferred" # or "strict_pqc_only"\ntls_cert_secret = "file:///etc/gap/cert.pem"\ntls_key_secret = "file:///etc/gap/key.pem"',
                     "toml",
                     "rt-h3-toml",
                     "en",
-                    title="gap.toml — Dual-Stack HTTP/2 + HTTP/3",
+                    title="gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768",
                 )
                 + """<ul>
   <li><strong>Replay Immunity:</strong> <code>max_early_data_size = 0</code> disables QUIC TLS 1.3 <code>0-RTT</code> early data everywhere so replayed packets can never trigger mutations twice.</li>
@@ -239,26 +239,27 @@ GAP simultaneously exposes:
                         ["<strong>Indirect Prompt Injection</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output."],
                         ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Single declarative IANA + embedded-IPv4 guard, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pin, <code>0/387</code> CI egress violations."],
                         ["<strong>Bearer / Secret Leaks</strong>", "Bounded <code>SEC-041</code> Redactor + <code>0600</code> Vault (<code>ADR-034</code>)", "Linear-time idempotent redactor wired into tracing logs, OTel traces, errors, metrics, Enricher inputs, and fixed-point <code>REC-005</code> receipts; strict <code>0600</code> secret reads."],
-                        ["<strong>Audit Tampering &amp; Offline Proof</strong>", "BLAKE3 Chain + W3C VC v2.0 Receipts (<code>INV-14</code>, <code>ADR-029</code>)", "Append-only BLAKE3 ledger + opt-in <code>eddsa-jcs-2022</code> receipts &amp; <code>AuditAnchor</code> v2 Merkle proofs verified offline via <code>gap receipt verify</code>."],
+                        ["<strong>Bearing &amp; Harvest-Now-Decrypt Threats (PQC)</strong>", "<code>FIPS 203</code> / <code>204</code> + No RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)", "Pure-Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + 256-bit AEADs on TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + Hybrid <code>Ed25519+ML-DSA-65</code> JWKs/receipts/anchors, <code>RS256</code> disabled by default, <code>MIN_RSA_MODULUS_BITS = 4096</code>."],
+                        ["<strong>Audit Tampering &amp; Offline Proof</strong>", "BLAKE3 Chain + Hybrid W3C VC v2.0 Receipts (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)", "Append-only BLAKE3 ledger + <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> receipts &amp; <code>AuditAnchor</code> v2 Merkle proofs verified offline via <code>gap receipt verify --require-pqc</code>."],
                     ],
                 ),
             },
             {
                 "id": "m8-receipts-hardening",
-                "h2": "Portable Execution Receipts & Post-M8 Hardening (`ADR-029`, `ADR-033`..`036`)",
+                "h2": "Portable Execution Receipts & M8/M9 Hardening (`ADR-029`, `ADR-033`..`036`)",
                 "subheadings": [],
                 "html": """<p>Opt into portable W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) execution receipts via <code>extensions.gap.features: ["executionReceipt"]</code>. Non-blocking <code>BATCHED_ASYNC</code> sequencing runs in <strong>0.035 ms</strong> p50 (<strong>26,674.5 ops/s</strong> at <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), and third-party auditors verify receipts offline without <code>AuditLog</code> access:</p>"""
                 + code_block(
-                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --anchor anchor-v2.json\npython3 tools/check_egress.py",
+                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json\npython3 tools/check_egress.py",
                     "terminal",
                     "sec-m8-receipt-cli",
                     "en",
-                    title="Terminal — Offline VC v2.0 Receipt Verification & Egress CI Gate",
+                    title="Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification & Egress CI Gate",
                 )
                 + callout(
                     "important",
-                    "Bounded Two-Round M8 Hardening Gate: PASS (ADR-036)",
-                    "<p>Independent Round 2 verification (<code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong> and <strong>0 open HIGH</strong> findings after class-level remediation (<code>F-01</code>..<code>F-09</code>), audited all <strong>16 parser/state-machine fuzz targets</strong>, verified <strong>0 egress violations across 387 production Rust files</strong>, and logged non-blocking items transparently in <code>docs/known-issues.md</code>.</p>",
+                    "Bounded Two-Round M9 Hardening Gate: PASS (ADR-036)",
+                    "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all 12 protocols and data/SSE redaction paths (<code>M9-F-01</code>..<code>M9-F-12</code>), audited all <strong>20 parser/state-machine fuzz targets</strong> (<code>60</code> seed files), verified <strong>0 egress violations across 415 production Rust files</strong>, and logged non-blocking items transparently in <code>docs/known-issues.md</code>.</p>",
                 ),
             },
         ],
@@ -396,12 +397,12 @@ Use this interactive page (`lab/playground.html`) in the browser to:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 35 strictly layered crates."
+            "Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
         ),
         "learn_bullets": [
             "Browse all 16 `gap` CLI subcommands (incl. `receipt`) and run live `--help` locally via `serve.py`.",
             "Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.",
-            "Filter all 35 Rust crates (incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`) by dependency layer (`L0` through `L6` and `Dev`).",
+            "Filter all 38 Rust crates (incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) by dependency layer (`L0` through `L6` and `Dev`).",
         ],
         "sections": [
             {
@@ -428,14 +429,14 @@ Use this interactive page (`lab/playground.html`) in the browser to:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "35-Crate Rust Architecture Map (Layers L0-L6)",
+                "h2": "38-Crate Rust Architecture Map (Layers L0-L6)",
                 "subheadings": [],
-                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 35 crates; outbound egress verified across 387 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
+                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 415 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Filter crates by architectural layer"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
         ],
-        "markdown": """# CLI, Runbooks & 35 Crates
+        "markdown": """# CLI, Runbooks & 38 Crates
 
 ## Exit Codes (`OPS-044`)
 - `0`: success
@@ -444,7 +445,7 @@ Use this interactive page (`lab/playground.html`) in the browser to:
 - `3`: policy/integrity denial
 - `4`: resource not found
 
-Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 35 crates interactively in `reference/cli-and-ops.html`.
+Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.
 """,
     }
 
@@ -508,7 +509,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.1 (Milestone M8 + Hardening); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.1 (Milestone M10: PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -517,7 +518,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
         ],
         "markdown": """# 20 Invariants, ASD-STE100 & Academic Paper
 
-- **20 Architectural Invariants (`INV-01..20`):** Enforced across 408 requirements (115 MUST / 4,506 test markers) via `tools/spec_trace.py --strict`, 16 fuzz targets, and 0/387 egress violations (`tools/check_egress.py`).
+- **20 Architectural Invariants (`INV-01..20`):** Enforced across 445 requirements (152 MUST / 4,817 test markers) via `tools/spec_trace.py --strict`, 20 fuzz targets, and `tools/check_egress.py`.
 - **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
 - **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`

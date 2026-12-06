@@ -7,6 +7,7 @@
 - [GAP Documentation Hub](https://vnknowledge2014.github.io/GraphProtocol/index.html): Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.
 - [What is GAP?](https://vnknowledge2014.github.io/GraphProtocol/getting-started/what-is-gap.html): Understand why Direct-MCP hits prompt bloat and N+1 waterfalls, and how a unified GAP supergraph solves both.
 - [10-Minute Quickstart](https://vnknowledge2014.github.io/GraphProtocol/getting-started/quickstart.html): Validate gap.toml, boot the Walking Skeleton REST + MCP supergraph, run a joined query, and attach an AI host.
+- [Install, Rust SDK & Tutorials](https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html): Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC & SurrealDB v4 tutorials.
 - [GraphQL & GAP Basics](https://vnknowledge2014.github.io/GraphProtocol/learn/graphql-and-gap-basics.html): Zero-jargon foundations: unified supergraph analogy, types, scalars, nullability (!), and interactive 1:1 query-to-JSON explorer.
 - [Arguments, Mutations & Joins](https://vnknowledge2014.github.io/GraphProtocol/learn/queries-mutations-joins.html): Filter with variables, run safe @sideEffect dry-run mutations, traverse cross-branch edges, and translate REST/MCP habits to GAP.
 - [GAP Academy — Hands-On Courses](https://vnknowledge2014.github.io/GraphProtocol/academy/index.html): Structured Odyssey-style tracks combining theory, real CLI drills, fill-in-the-blank challenges, and persistent progress tracking.
@@ -22,7 +23,7 @@
 - [System-1 Routers & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html): Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.
 - [Zero-Trust, Receipts & Hardening](https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html): Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 execution receipts, gap-net SPIFFE/SSRF, SEC-041 redaction, and M8 hardening.
 - [Interactive Lab & Calculator](https://vnknowledge2014.github.io/GraphProtocol/lab/playground.html): Experiment with real GAP-Bench numbers, test live gap serve queries, track your 6-level checklist, and take the 6-question quiz.
-- [CLI, Runbooks & 35 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 35-crate DAG map.
+- [CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.
 - [20 Invariants, STE-100 & Paper](https://vnknowledge2014.github.io/GraphProtocol/reference/invariants-and-glossary.html): Audit INV-01..20 verification status, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.
 
 ## Tài liệu Tiếng Việt (Vietnamese)
@@ -30,6 +31,7 @@
 - [Trang chủ Tài liệu GAP](https://vnknowledge2014.github.io/GraphProtocol/vi/index.html): Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent.
 - [GAP là gì?](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/what-is-gap.html): Hiểu vì sao Direct-MCP phình prompt và dính lỗi N+1, và cách một supergraph GAP thống nhất giải quyết cả hai.
 - [Khởi chạy Nhanh (10 phút)](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/quickstart.html): Kiểm tra gap.toml, bật Walking Skeleton REST + MCP, chạy truy vấn gộp đầu tiên và gắn vào AI host.
+- [Cài đặt, Rust SDK & Hướng dẫn](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html): Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml dự án Rust, cài Agent Skill agentskills.io và làm 3 bài thực hành PQC & SurrealDB v4.
 - [Nhập môn GraphQL & GAP](https://vnknowledge2014.github.io/GraphProtocol/vi/learn/graphql-and-gap-basics.html): Kiến thức nền dễ hiểu: ẩn dụ siêu đồ thị thống nhất, kiểu dữ liệu, scalar, quy tắc khác null (!) và bộ dựng truy vấn 1:1.
 - [Tham số, Mutation & Nối nhánh](https://vnknowledge2014.github.io/GraphProtocol/vi/learn/queries-mutations-joins.html): Lọc dữ liệu với biến tham số, chạy mutation an toàn qua @sideEffect và đối chiếu tư duy cho kỹ sư REST & Direct-MCP.
 - [Học viện GAP — Khóa học Thực chiến](https://vnknowledge2014.github.io/GraphProtocol/vi/academy/index.html): Lộ trình học tập thực chiến kiểu Odyssey kết hợp lý thuyết, bài tập điền khuyết lệnh thật và lưu tiến độ tự động.
@@ -45,7 +47,7 @@
 - [Định tuyến System-1 & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html): So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC.
 - [Zero-Trust, Biên nhận & Cứng hóa](https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html): Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, che bí mật SEC-041 và cứng hóa M8.
 - [Phòng Lab & Bộ tính Token](https://vnknowledge2014.github.io/GraphProtocol/vi/lab/playground.html): Thử nghiệm số liệu thật GAP-Bench, chạy truy vấn gap serve sống, theo dõi checklist 6 cấp và làm bài kiểm tra.
-- [Tra cứu CLI, Runbooks & 35 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 35 crate Rust.
+- [Tra cứu CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.
 - [20 Bất biến, STE-100 & Bài báo](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/invariants-and-glossary.html): Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.
 
 ## Academic Paper & Citation

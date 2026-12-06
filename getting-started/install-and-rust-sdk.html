@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>Install, Rust SDK &amp; Tutorials — GAP Docs</title>
+  <meta name="description" content="Install the gap CLI, pull GAP crates into your external Cargo.toml, add the agentskills.io skill, and follow 3 PQC &amp; SurrealDB v4 tutorials." />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
+  <link rel="alternate" hreflang="en" href="install-and-rust-sdk.html" />
+  <link rel="alternate" hreflang="vi" href="../vi/getting-started/install-and-rust-sdk.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f4c81&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body data-slug="install-and-rust-sdk" data-lang="en" data-section="start-here" data-web-root="../">
+  <a class="skip-link" href="#article-title">Skip to article content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
+          <span class="badge-ver">v1.2.1 (M10)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary sections">
+        <a href="what-is-gap.html" aria-current="true" class="top-link is-active">Get Started</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../lab/playground.html" class="top-link">Lab</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
+          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Language">
+          <span class="lang-current" aria-current="true">EN</span>
+          <a class="lang-alt" href="../vi/getting-started/install-and-rust-sdk.html" hreflang="vi" lang="vi">VI</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
+          <span class="icon-to-dark" aria-hidden="true">☽</span>
+          <span class="icon-to-light" aria-hidden="true">☀</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
+    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Install, Rust SDK &amp; Tutorials</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">Native Graph Connectors (8 NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Documentation sections">
+      <nav aria-label="Documentation sections">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Start Here</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Install, Rust SDK &amp; Tutorials</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Learn Basics</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">Native Graph Connectors (8 NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Static Docs Mode</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Breadcrumbs">
+  <ol>
+    <li><a href="../index.html">Docs</a></li>
+    <li><a href="../index.html">Start Here</a></li>
+    <li><a href="install-and-rust-sdk.html" aria-current="page">Install, Rust SDK &amp; Tutorials</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">12 min</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Copy as Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.1)
+
+1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
+2. **Rust Crates:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
+3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
+4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, and SurrealDB v4 `path_scoped_v4` (`DATA-015`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
+
+        <h1 id="article-title" tabindex="-1">Install, Rust SDK &amp; Tutorials</h1>
+        <p class="article-lead">Install the <code>gap</code> CLI binary from Git, pull GAP workspace crates cleanly into your own Rust <code>Cargo.toml</code>, attach the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>), and work through three end-to-end GAP v1.2.1 tutorials (PQC TLS 1.3 + ML-DSA Receipts, Rust SDK PQC client, and BSL-free SurrealDB v4).</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">What you&#x27;ll learn</h2>
+  <ul><li>Install <code>gap</code> directly via <code>cargo install --git ... gap-cli --locked</code> on Rust 1.98.1+ (Edition 2024).</li><li>Choose the right <code>L0</code>–<code>L5</code> GAP crates (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) for your Rust workspace.</li><li>Install <code>skills/gap-protocol/</code> (<code>agentskills.io</code>) and build PQC + SurrealDB v4 integrations step by step.</li></ul>
+</section>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a></nav></details>
+
+        <section id="install-cli" tabindex="-1" class="doc-section">
+  <h2>1. Installing the <code>gap</code> CLI Binary (Git Distribution)</h2>
+  <p>GAP targets <strong>Rust <code>1.98.1+</code></strong> (<code>edition = "2024"</code>) and distributes directly from the Git repository while crates are pre-<code>crates.io</code>:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Install Unified gap CLI</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-install-cli" aria-label="Copy terminal code snippet (Terminal — Install Unified gap CLI)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Install Unified gap CLI" tabindex="0"><code id="sdk-install-cli" class="language-terminal">cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+gap --version
+gap --help</code></pre>
+</figure><p>Or clone and build offline using checked-in <code>.local/vendor/</code> sources:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Reproducible Offline Build</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-build-offline" aria-label="Copy terminal code snippet (Terminal — Reproducible Offline Build)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Reproducible Offline Build" tabindex="0"><code id="sdk-build-offline" class="language-terminal">git clone https://github.com/vnknowledge2014/GraphProtocol.git &amp;&amp; cd GraphProtocol
+cargo build --release --offline --locked -p gap-cli
+./target/release/gap config check examples/walking-skeleton/gap.toml</code></pre>
+</figure>
+</section><section id="cargo-toml-crates" tabindex="-1" class="doc-section">
+  <h2>2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></h2>
+  <p>Every non-test GAP crate enforces <code>#![forbid(unsafe_code)]</code> (outside optional <code>gap-s1</code>), compiles without <code>aws-lc-rs</code> or <code>webpki-roots</code>, and keeps BSL <code>surrealdb</code> crates completely out of <code>Cargo.lock</code>:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">Cargo.toml — External Rust Project Dependencies</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-cargo-toml" aria-label="Copy toml code snippet (Cargo.toml — External Rust Project Dependencies)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Cargo.toml — External Rust Project Dependencies" tabindex="0"><code id="sdk-cargo-toml" class="language-toml">[package]
+name = &quot;my-agent-gateway&quot;
+version = &quot;0.1.0&quot;
+edition = &quot;2024&quot;
+rust-version = &quot;1.98.1&quot;
+
+[dependencies]
+# L0: Config schema (PqcTlsMode, SurrealBranchSpec), IDs, AVL Snapshot
+gap-core = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, Hybrid JWK/JWT, Cedar authz, VC receipts
+gap-sec = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+# L2: Unified EgressGuard HTTP/2 + pure-Rust X25519MLKEM768 TLS 1.3 client
+gap-net = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)
+gap-ngc-sdk = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+# L4-L5 (optional): Dual-stack HTTP/2 + HTTP/3 QUIC transport &amp; full server wiring
+gap-transport = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
+gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }</code></pre>
+</figure><div tabindex="0" role="region" aria-labelledby="cap-2f97510d" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Layer&quot;; --col-3: &quot;Primary Responsibility&quot;;">
+    <caption id="cap-2f97510d">Recommended GAP Workspace Crates for External Consumers</caption>
+    <thead><tr><th scope="col">Crate</th><th scope="col">Layer</th><th scope="col">Primary Responsibility</th></tr></thead>
+    <tbody><tr><th scope="row"><code>gap-core</code></th><td><code>L0</code></td><td><code>ServerConfig</code>, <code>PqcTlsMode</code>, 12-protocol <code>gap.toml</code> AST, <code>TenantScope</code>, persistent AVL <code>OrdMap</code></td></tr>
+<tr><th scope="row"><code>gap-sec</code></th><td><code>L1</code></td><td>Pure-Rust <code>fips203</code>/<code>fips204</code> PQC, Hybrid <code>Ed25519+ML-DSA-65</code> receipts &amp; JWKs, <code>MIN_RSA_MODULUS_BITS = 4096</code>, Cedar, <code>EgressPolicy</code>, <code>Redactor</code></td></tr>
+<tr><th scope="row"><code>gap-net</code></th><td><code>L2</code></td><td><code>gap_pqc_crypto_provider</code> (<code>X25519MLKEM768</code> + 256-bit AEAD), <code>HttpClient</code>, in-handshake SPIFFE SAN pin</td></tr>
+<tr><th scope="row"><code>gap-ngc-sdk</code></th><td><code>L2</code></td><td><code>Connector</code> trait, <code>SlotRows</code>, shared <code>ForeachCollector</code> contract (<code>INV-18</code>, <code>ADR-035</code>)</td></tr>
+<tr><th scope="row"><code>gap-transport</code> / <code>gap-server</code></th><td><code>L4–L5</code></td><td>Dual-stack HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, <code>0-RTT</code> off) &amp; full 12-protocol gateway runtime</td></tr></tbody>
+  </table>
+</div>
+</section><section id="agent-skill-install" tabindex="-1" class="doc-section">
+  <h2>3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</h2>
+  <p>Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from <code>skills/gap-protocol/</code> following the open <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> specification:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Install &amp; Validate skills/gap-protocol/</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-skill-install" aria-label="Copy terminal code snippet (Terminal — Install &amp; Validate skills/gap-protocol/)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Install &amp; Validate skills/gap-protocol/" tabindex="0"><code id="sdk-skill-install" class="language-terminal">mkdir -p .agent/skills
+cp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol
+python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py
+gap config check .agent/skills/gap-protocol/assets/gap.starter.toml</code></pre>
+</figure>
+</section><section id="tutorials-pqc-surreal" tabindex="-1" class="doc-section">
+  <h2>4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</h2>
+  <ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification</h3>
+    <p>Scaffold a gateway, enforce <code>pqc_tls_mode = "hybrid_preferred"</code> (or <code>"strict_pqc_only"</code>) in <code>gap.toml</code>, export a post-quantum <code>ML-DSA-65</code> JWK key, and verify W3C VC v2.0 dual-proof receipts (<code>eddsa-jcs-2022</code> + <code>mldsa65-jcs-2026</code>) offline:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Tutorial 1 — PQC Gateway &amp; Offline Receipt Verification</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="tut-pqc-cli" aria-label="Copy terminal code snippet (Tutorial 1 — PQC Gateway &amp; Offline Receipt Verification)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Tutorial 1 — PQC Gateway &amp; Offline Receipt Verification" tabindex="0"><code id="tut-pqc-cli" class="language-terminal">gap init my-pqc-gw &amp;&amp; cd my-pqc-gw
+gap config check gap.toml
+gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk
+gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Tutorial 2 — Configure Strict Pure-Rust <code>X25519MLKEM768</code> in Rust SDK</h3>
+    <p>Build a zero-<code>unsafe</code>, zero-<code>aws-lc-rs</code> outbound HTTP client requiring <code>X25519MLKEM768</code> + 256-bit AEADs via <code>gap_net</code>:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">rust</span>
+      <span class="code-title">src/lib.rs — Strict Pure-Rust PQC Client via gap-net</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="tut-pqc-rust" aria-label="Copy rust code snippet (src/lib.rs — Strict Pure-Rust PQC Client via gap-net)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="src/lib.rs — Strict Pure-Rust PQC Client via gap-net" tabindex="0"><code id="tut-pqc-rust" class="language-rust">use gap_net::{GapNetError, HttpClient, PqcTlsMode, TlsClientConfig};
+use gap_sec::egress::EgressPolicy;
+
+fn build_strict_pqc_client(ca_pem: &amp;[u8]) -&gt; Result&lt;HttpClient, GapNetError&gt; {
+    let policy = EgressPolicy::default();
+    let tls = TlsClientConfig::from_pem(ca_pem, None, None)?
+        .with_pqc_mode(PqcTlsMode::StrictPqcOnly)?;
+    Ok(HttpClient::new(policy).with_tls(tls))
+}</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Tutorial 3 — Connect SurrealDB v4 (<code>path_scoped_v4</code>) Without BSL Crates</h3>
+    <p>Mount SurrealDB <code>v4.0+</code> via <code>gap-ngc-surreal</code> using validated path-scoped <code>/ns/{ns}/db/{db}/sql</code> URLs, strict read-only headers (<code>x-surreal-read-only: true</code>), and bounded staleness (<code>&lt;= 60_000 ms</code> per <code>DATA-015</code>):</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — SurrealDB v4 path_scoped_v4 Branch</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="tut-surreal-v4" aria-label="Copy toml code snippet (gap.toml — SurrealDB v4 path_scoped_v4 Branch)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — SurrealDB v4 path_scoped_v4 Branch" tabindex="0"><code id="tut-surreal-v4" class="language-toml">[[branches]]
+id = &quot;graph&quot;
+protocol = &quot;surreal&quot;
+trust = &quot;T1&quot;
+
+[branches.surreal]
+endpoint = &quot;https://surreal.internal:8000&quot;
+namespace = &quot;prod&quot;
+database = &quot;agent_graph&quot;
+sql_endpoint_mode = &quot;path_scoped_v4&quot;
+compatibility_version = &quot;v4&quot;
+tenant_field = &quot;tenant_id&quot;
+read_only = true
+read_only_strict = true
+read_only_max_staleness_ms = 5000
+tls_ca_secret = &quot;file:///etc/gap/secrets/surreal-ca.pem&quot;</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
+</section>
+
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">10-Minute Quickstart</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GraphQL &amp; GAP Basics</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..041, and measured M8/M9/M10 benchmarks &amp; gates.</p>
+        <div class="footer-links">
+          <a href="../paper/gap-paper.html">Paper (HTML)</a>
+          <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../vi/getting-started/install-and-rust-sdk.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="On this page">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">On this page</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
+          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script src="../search-index.en.js"></script>
+  <script src="../app.js"></script>
+</body>
+</html>
