@@ -173,7 +173,7 @@ jobs:
           path: artifacts
           merge-multiple: true
       - name: Install Sigstore cosign
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+        uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
       - name: Sign release archives and SBOM with keyless cosign
         run: |
           for file in artifacts/gap-*.tar.gz artifacts/sbom.cdx.json; do
