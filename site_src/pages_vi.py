@@ -25,8 +25,8 @@ def build_vi_part1() -> dict[str, dict]:
     u, a = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
-            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) sau một giao diện lũy tiến thống nhất."
+            "Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
+            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit) và bộ làm giàu schema mặt phẳng điều khiển `[ingest.enricher]` Local + Cloud (`ADR-042`) sau một giao diện lũy tiến thống nhất."
         ),
         "learn_bullets": [
             "Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).",
@@ -311,9 +311,10 @@ def build_vi_part1() -> dict[str, dict]:
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Điểm Mới ở GAP v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
+                "h2": "Điểm Mới ở GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": """<p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p>"""
+                "html": f"""<p><strong>GAP v1.2.2 (Cột mốc M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> cho Ollama, vLLM/<code>llama.cpp</code> nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và <code>anthropic</code> <code>/v1/messages</code> ép schema JSON qua <code>tool_choice</code>) mà không thêm crate nào vào <code>Cargo.lock</code>, phân loại cục bộ ghim DNS qua <code>gap-net</code>, TLS 1.3 hậu lượng tử <code>X25519MLKEM768</code>, lọc bí mật vô điều kiện qua <code>Redactor</code> và giữ <code>gap-s1</code> cùng đường thực thi nóng 100% tất định (<code>ARC-002</code>).</p>
+<p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p>"""
                 + data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
                     ["Bộ Năng lực", "Đặc tả & ADR", "Độ trễ p50 (N=200 trừ khi ghi rõ)", "Thông lượng", "Gom lô / Cổng"],
@@ -362,7 +363,7 @@ def build_vi_part1() -> dict[str, dict]:
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">127 / 127 WP</div><div class="lbl">445 đặc tả (152 MUST · 4.817 markers) · 38 crates · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M11</div><div class="lbl">448 đặc tả (155 MUST) · 38 crates · ADR-042 LLM Enricher · PQC X25519MLKEM768 + ML-DSA · SurrealDB v4 · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Cài đặt CLI, Rust SDK &amp; Thực hành</a>
@@ -403,7 +404,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `< 4096`-bit, SurrealDB 3.x & 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, 16 lệnh CLI, 445 yêu cầu spec / 152 MUST / 4.817 markers).
+Graph Agent Protocol (GAP v1.2.2) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, `[ingest.enricher]` Local + Cloud theo `ADR-042`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `< 4096`-bit, SurrealDB 3.x & 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, 16 lệnh CLI, 448 yêu cầu spec / 155 MUST).
 
 ## Số liệu Thực nghiệm (ADR-021, M8 & M9 Release)
 - Chi phí schema MCP tĩnh: cố định **651 tokens** cho N=10..1.000 tools (Direct-MCP: 203.421 tokens)
@@ -425,12 +426,12 @@ Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu ch�
     u, a = _ctx("install-and-rust-sdk")
     pages["install-and-rust-sdk"] = {
         "lead": (
-            "Cài đặt công cụ CLI `gap` trực tiếp từ Git, kéo các crate GAP vào `Cargo.toml` của dự án Rust ngoài, tích hợp Agent Skill chuẩn `agentskills.io` (`skills/gap-protocol/`) và thực hành trọn vẹn 3 bài hướng dẫn GAP v1.2.1 (PQC TLS 1.3 + Biên nhận ML-DSA, Rust SDK PQC client, và SurrealDB v4 sạch BSL)."
+            "Cài đặt công cụ CLI `gap` trực tiếp từ Git, kéo các crate GAP vào `Cargo.toml` của dự án Rust ngoài, tích hợp Agent Skill chuẩn `agentskills.io` (`skills/gap-protocol/`), cấu hình bộ làm giàu LLM mặt phẳng điều khiển (`[ingest.enricher]`) và thực hành PQC TLS 1.3 + Biên nhận ML-DSA cũng như SurrealDB v4 sạch BSL."
         ),
         "learn_bullets": [
             "Cài `gap` trực tiếp bằng `cargo install --git ... gap-cli --locked` trên Rust 1.98.1+ (Edition 2024).",
             "Chọn đúng các crate tầng `L0`–`L5` (`gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, `gap-server`) cho dự án Rust.",
-            "Cài `skills/gap-protocol/` (`agentskills.io`) và triển khai PQC + SurrealDB v4 từng bước.",
+            "Cấu hình `[ingest.enricher]` cho Local (Ollama, vLLM/`llama.cpp` LAN) và Cloud (OpenAI/OpenRouter, Anthropic, Azure OpenAI, Bedrock qua LiteLLM) mà vẫn giữ `gap-s1` và đường thực thi 100% tất định.",
         ],
         "sections": [
             {
@@ -531,13 +532,108 @@ Graph Agent Protocol (GAP v1.2.1) là cổng gateway GraphQL định kiểu ch�
                     ),
                 ]),
             },
+            {
+                "id": "control-plane-llm-enricher",
+                "h2": "5. Bộ Làm giàu LLM Mặt phẳng Điều khiển (`[ingest.enricher]`, `ADR-042`)",
+                "subheadings": [],
+                "html": callout(
+                    "important",
+                    "Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-028, ADR-042)",
+                    "<p><code>gap-s1</code> (<code>Layer L3</code>) chỉ chạy các bộ phân loại định tuyến System-1 không sinh token (<code>Laya</code>, <code>Jev</code>, <code>Gemini Decision 1</code>) có cơ chế fallback tất định <code>INV-17</code>. Các codec <code>LlmEnricher</code> (<code>openai_compatible</code>, <code>anthropic</code>) và <code>GapNetEnricherTransport</code> nằm hoàn toàn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>), bị cấm tuyệt đối không được import bởi <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code> hay <code>gap-exec</code> (<code>ING-038</code>, kiểm định qua <code>tools/check_layers.py</code>), và không thêm bất kỳ crate mới nào vào <code>Cargo.lock</code>.</p>",
+                )
+                + data_table(
+                    "Bảng Cấu hình [ingest.enricher] (hỗ trợ biến môi trường GAP_INGEST__ENRICHER__*)",
+                    ["Trường", "Mặc định", "Chức năng / Ràng buộc Kiểm định"],
+                    [
+                        ["<code>provider</code>", "<code>\"null\"</code>", "<code>\"null\"</code> | <code>\"heuristic\"</code> | <code>\"openai_compatible\"</code> | <code>\"anthropic\"</code>."],
+                        ["<code>endpoint</code> / <code>model</code>", "trống", "Bắt buộc khi chọn provider LLM; URL <code>http(s)://</code> hợp lệ, cấm <code>user:pass@</code>."],
+                        ["<code>api_key_secret</code>", "trống", "<code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); bắt buộc cho cloud <code>anthropic</code> (<code>ING-036</code>)."],
+                        ["<code>auth_header</code> / <code>azure_api_version</code>", "<code>\"bearer\"</code> / trống", "<code>\"bearer\"</code> hoặc <code>\"api_key\"</code> (header <code>api-key</code> của Azure) + <code>?api-version=...</code>."],
+                        ["<code>anthropic_version</code>", "<code>\"2023-06-01\"</code>", "Giá trị header <code>anthropic-version</code> gửi tới <code>/v1/messages</code>."],
+                        ["<code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code>", "<code>false</code> / <code>true</code>", "Mặc định riêng tư (<code>ING-033</code>); bí mật vault luôn bị che vô điều kiện (<code>SEC-041</code>/<code>SEC-042</code>)."],
+                        ["<code>allow_insecure_http</code> / <code>local_cidrs</code>", "<code>false</code> / <code>[]</code>", "Cho phép <code>http://</code> CHỈ cho endpoint <code>Local</code> ghim DNS; chỉ nhận CIDR loopback/RFC1918/RFC4193/RFC6598."],
+                        ["<code>use_response_format</code>", "<code>true</code>", "Bật chế độ xuất JSON object cho <code>openai_compatible</code>."],
+                        ["<code>pqc_tls_mode</code> / <code>tls_ca_secret</code>", "<code>\"hybrid_preferred\"</code> / trống", "<code>\"hybrid_preferred\"</code> | <code>\"hybrid_strict\"</code> | <code>\"classical_only\"</code> + CA PEM / mTLS <code>SecretRef</code> tùy chọn."],
+                    ],
+                )
+                + steps_list([
+                    (
+                        "Local Ollama (HTTP Loopback, Không Ra Mạng Ngoài)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://127.0.0.1:11434/v1"\nmodel = "qwen2.5-coder:7b"\nallow_cloud_enrichment = false\nallow_insecure_http = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-ollama",
+                            "vi",
+                            title="gap.toml — Local Ollama Enricher",
+                        ),
+                    ),
+                    (
+                        "vLLM hoặc `llama.cpp` Mạng LAN Nội bộ (Dải `local_cidrs` Riêng tư)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://vllm.internal.lan:8000/v1"\nmodel = "Qwen/Qwen2.5-Coder-7B-Instruct"\nlocal_cidrs = ["10.20.0.0/16"]\nallow_cloud_enrichment = false\nallow_insecure_http = true\nredact_before_cloud = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-lan-vllm",
+                            "vi",
+                            title="gap.toml — vLLM / llama.cpp Mạng Nội bộ",
+                        ),
+                    ),
+                    (
+                        "Cloud OpenAI / OpenRouter (`https://` + PQC TLS 1.3)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://api.openai.com/v1" # hoặc "https://openrouter.ai/api/v1"\nmodel = "gpt-4o-mini"\napi_key_secret = "env://OPENAI_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-openai",
+                            "vi",
+                            title="gap.toml — Cloud OpenAI / OpenRouter Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Anthropic Claude (`/v1/messages` + Ép Schema `tool_choice`)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "anthropic"\nendpoint = "https://api.anthropic.com"\nmodel = "claude-sonnet-4-5"\napi_key_secret = "env://ANTHROPIC_API_KEY"\nanthropic_version = "2023-06-01"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-anthropic",
+                            "vi",
+                            title="gap.toml — Cloud Anthropic Claude Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Azure OpenAI (Header `api_key` + `?api-version=`)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://my-resource.openai.azure.com/openai/deployments/gpt-4o-mini"\nmodel = "gpt-4o-mini"\napi_key_secret = "env://AZURE_OPENAI_API_KEY"\nauth_header = "api_key"\nazure_api_version = "2024-10-21"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-azure",
+                            "vi",
+                            title="gap.toml — Cloud Azure OpenAI Enricher",
+                        ),
+                    ),
+                    (
+                        "AWS Bedrock qua LiteLLM Proxy (Bắt buộc `https://` cho Cloud)",
+                        """<p>Các proxy đám mây bắt buộc dùng <code>https://</code> (<code>http(s)://...</code> &rarr; <code>https://</code> theo <code>ING-037</code>) và có thể ghim chứng chỉ CA nội bộ qua <code>tls_ca_secret</code>:</p>"""
+                        + code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://litellm.example.com/v1"\nmodel = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"\napi_key_secret = "env://LITELLM_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = false\npqc_tls_mode = "hybrid_preferred"\ntls_ca_secret = "file:///etc/gap/secrets/litellm-ca.pem"',
+                            "toml",
+                            "enrich-bedrock-litellm",
+                            "vi",
+                            title="gap.toml — AWS Bedrock qua LiteLLM Proxy",
+                        )
+                        + code_block(
+                            "gap config check gap.toml\ngap doctor --json --config gap.toml\ngap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json",
+                            "terminal",
+                            "enrich-verify-cli",
+                            "vi",
+                            title="Terminal — Kiểm tra [ingest.enricher] & Chạy Ingest",
+                        ),
+                    ),
+                ]),
+            },
         ],
-        "markdown": """# Cài đặt, Rust SDK & Hướng dẫn (GAP v1.2.1)
+        "markdown": """# Cài đặt, Rust SDK & Hướng dẫn (GAP v1.2.2)
 
 1. **Cài CLI:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
 2. **Kéo Crate Rust:** Khai báo `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk` (kèm `gap-transport`/`gap-server` nếu cần) trong `Cargo.toml` — không `aws-lc-rs`, không BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **3 Bài Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, và SurrealDB v4 `path_scoped_v4` (`DATA-015`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.
+4. **Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, SurrealDB v4 `path_scoped_v4` (`DATA-015`), và `[ingest.enricher]` mặt phẳng điều khiển (`ADR-042`, `ING-036`..`ING-038`) cho Ollama, vLLM/`llama.cpp` LAN, OpenAI/OpenRouter, Anthropic Claude, Azure OpenAI và AWS Bedrock qua LiteLLM — đồng thời giữ `gap-s1` và đường thực thi nóng 100% tất định (`ARC-002`, `ADR-028`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.
 """,
     }
 

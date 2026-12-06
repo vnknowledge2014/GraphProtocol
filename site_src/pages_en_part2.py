@@ -126,7 +126,7 @@ GAP simultaneously exposes:
                 + callout(
                     "important",
                     "INV-17 Fail-Open Safety & Why gap-s1 Has No Chat/Streaming LLM Adapters",
-                    "<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>) and <code>ADR-028</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally and call GAP safely over MCP/A2A/GraphQL.</p>",
+                    f"<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) times out, returns invalid output, or is turned off, discovery falls back seamlessly to the deterministic baseline router while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally, while optional schema enrichment (<a href=\"{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher\"><code>[ingest.enricher]</code></a>) stays strictly inside the ingestion control plane (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) and never touches execution.</p>",
                 )
                 + code_block(
                     '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
@@ -195,7 +195,7 @@ GAP simultaneously exposes:
         "learn_bullets": [
             "Classify backends into `T0`, `T1`, and `T2` trust tiers and inspect Cedar two-person mutation policies.",
             "Prevent MCP rug pulls with `DriftMonitor` and prompt smuggling with `<gap:untrusted>` envelopes.",
-            "Stop DNS-rebinding / cloud-metadata SSRF (`169.254.169.254`) using `EgressGuard`.",
+            "Stop DNS-rebinding / cloud-metadata SSRF (`169.254.169.254`) using `EgressGuard` and enforce DNS-pinned `[ingest.enricher]` locality (`ING-037`).",
         ],
         "sections": [
             {
@@ -262,13 +262,27 @@ GAP simultaneously exposes:
                     "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all 12 protocols and data/SSE redaction paths (<code>M9-F-01</code>..<code>M9-F-12</code>), audited all <strong>20 parser/state-machine fuzz targets</strong> (<code>60</code> seed files), verified <strong>0 egress violations across 415 production Rust files</strong>, and logged non-blocking items transparently in <code>docs/known-issues.md</code>.</p>",
                 ),
             },
+            {
+                "id": "enricher-security-posture",
+                "h2": "Control-Plane LLM Enricher Security (`ING-033`..`ING-038`, `ADR-042`)",
+                "subheadings": [],
+                "html": """<p>Optional LLM schema enrichment (<code>[ingest.enricher]</code>) runs strictly in the ingestion control plane (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) with zero coupling to <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code>, or <code>gap-exec</code> (<code>ARC-002</code>, <code>ING-038</code>):</p>
+<ul>
+  <li><strong>Privacy-by-Default (<code>ING-033</code>):</strong> <code>provider = "null"</code> and <code>allow_cloud_enrichment = false</code> ship by default. Prompts isolate untrusted branch data inside <code>&lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt;</code>, omit raw defaults/examples/URIs/auth (<code>ING-032</code>), and mask internal hostnames/RFC1918 literals when <code>redact_before_cloud = true</code>.</li>
+  <li><strong>DNS-Pinned Locality &amp; Strict <code>local_cidrs</code> (<code>ING-037</code>):</strong> <code>GapNetEnricherTransport</code> pins DNS once via <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>, bounded body &amp; timeout) and checks <em>every</em> resolved IP before dialing. <code>GapConfig::validate()</code> restricts <code>local_cidrs</code> to loopback/RFC1918/RFC4193/RFC6598 and rejects overlaps with cloud metadata (<code>169.254.169.254/32</code>, <code>169.254.170.2/32</code>, <code>100.100.100.200/32</code>, <code>fd00:ec2::254/128</code>), link-local, unspecified, multicast, or public ranges.</li>
+  <li><strong>Mandatory Cloud <code>https://</code> + PQC TLS 1.3 (<code>ING-037</code>, <code>SEC-112</code>):</strong> Cloud endpoints MUST use <code>https://</code> via <code>gap-net</code> TLS 1.3 (<code>pqc_tls_mode = "hybrid_preferred" | "hybrid_strict" | "classical_only"</code>); cleartext <code>http://</code> is allowed ONLY for <code>Local</code> endpoints with <code>allow_insecure_http = true</code>.</li>
+  <li><strong><code>SecretRef</code> + Unconditional <code>Redactor</code> (<code>INV-15</code>, <code>SEC-041</code>, <code>SEC-042</code>):</strong> Secrets resolve via <code>RedactingVault</code>, register into shared <code>Arc&lt;Redactor&gt;</code>, and scrub unconditionally from all prompts (even if <code>redact_before_cloud = false</code>) and warnings; <code>extra_headers</code> forbids reserved auth/framing headers.</li>
+  <li><strong>Degraded vs Fail-Closed Policy (<code>ING-035</code>, <code>ING-038</code>):</strong> Transient provider/schema errors retry up to <code>max_retries</code> and fall back to <code>NullEnricher</code> (<code>Degraded</code>, <code>auto_activate_allowed = false</code>), whereas <code>CloudEnrichmentDisabled</code> policy denials fail closed immediately (<code>gap ingest</code> exits with <code>EXIT_CONFIG_ERROR</code>).</li>
+</ul>""",
+            },
         ],
         "markdown": """# Zero-Trust Governance & Cedar
 
-GAP enforces defense in depth across 17 protocol attack vectors (`spec/07-security.md`):
+GAP enforces defense in depth across protocol attack vectors (`spec/07-security.md`, `spec/05-ingestion.md`):
 - **Cedar Default-Deny (`INV-04`, `INV-11`):** `forbid` always wins; `IRREVERSIBLE` mutations require `approverIsDifferent == true`.
 - **Anti-Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` freezes modified upstream tools in `BranchStatus::Drift`.
 - **EgressGuard (`SEC-075`):** Resolves DNS once, pins socket to safe public IPs, and rejects cloud metadata (`169.254.169.254`) and redirects.
+- **Control-Plane LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** `allow_cloud_enrichment = false` default, DNS-pinned IP locality, strict private `local_cidrs`, mandatory cloud `https://` + PQC TLS 1.3, unconditional `Redactor` secret scrubbing (`SEC-041`/`SEC-042`), `NullEnricher` `Degraded` fallback on transient failures vs fail-closed `CloudEnrichmentDisabled`.
 - **Audit Ledger (`INV-14`):** Tamper-evident BLAKE3 chain exportable as W3C PROV-O JSON-LD.
 """,
     }
@@ -509,7 +523,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.1 (Milestone M10: PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.2 (Milestone M11: Control-Plane LLM Enricher, PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -518,7 +532,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
         ],
         "markdown": """# 20 Invariants, ASD-STE100 & Academic Paper
 
-- **20 Architectural Invariants (`INV-01..20`):** Enforced across 445 requirements (152 MUST / 4,817 test markers) via `tools/spec_trace.py --strict`, 20 fuzz targets, and `tools/check_egress.py`.
+- **20 Architectural Invariants (`INV-01..20`):** Enforced across 448 requirements (155 MUST) via `tools/spec_trace.py --strict`, 20 fuzz targets, and `tools/check_egress.py`.
 - **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
 - **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`
