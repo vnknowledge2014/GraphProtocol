@@ -58,6 +58,7 @@
       "default": {
         "default_tenant": "default",
         "facade_spotlight": true,
+        "graphql_disable_introspection": false,
         "max_hops": 4
       }
     },
@@ -1045,7 +1046,7 @@
       "additionalProperties": false
     },
     "GatewayConfig": {
-      "description": "`[gateway]` tenant, operation-mode, and facade settings (`ADR-018`, `GQL-060`, `INV-20`, `SEC-083`).",
+      "description": "`[gateway]` tenant, operation-mode, facade, and anti-harvesting settings (`ADR-018`, `ADR-043`,\n`GQL-060`, `GQL-063`, `GQL-064`, `INV-20`, `SEC-083`).",
       "type": "object",
       "properties": {
         "default_tenant": {
@@ -1057,6 +1058,18 @@
           "description": "Wrap `T2` branch results in `<gap:untrusted>` spotlighting tags (`SEC-083`, default `true`).",
           "type": "boolean",
           "default": true
+        },
+        "graphql_disable_introspection": {
+          "description": "Reject `__schema` and `__type` introspection root fields for callers without `admin:schema`\nscope (`GQL-064`, default `false` to preserve `GQL-062` caller-scoped introspection unless\nhardened).",
+          "type": "boolean",
+          "default": false
+        },
+        "graphql_field_suggestions": {
+          "description": "Emit schema-neighbor hints (`\"Did you mean ...?\"`, `didYouMean`, `template`) on GraphQL\nsyntax/validation errors (`GQL-063`, `GQL-070`). When unset, defaults to `true` in `dev`\nand `false` in `prod` to thwart automated Caido/proxy schema harvesting.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "max_hops": {
           "description": "Maximum peer-to-peer forwarding hops (`INV-20`, default `4`, range `1..=16`).",

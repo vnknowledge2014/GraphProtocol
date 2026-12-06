@@ -291,6 +291,12 @@ pub struct TransportConfig {
     pub max_json_depth: usize,
     /// Allow `@format(as: COLUMNAR)` response transformation (`ADR-039`, `GQL-073`; default `true`).
     pub allow_columnar_format: bool,
+    /// Override emission of schema neighbor hints (`Did you mean ...`, `didYouMean`, `template`) on
+    /// GraphQL syntax/validation errors (`GQL-063`; `None` -> `true` in `Dev`, `false` in `Prod`).
+    pub graphql_field_suggestions: Option<bool>,
+    /// When `true`, reject `__schema` and `__type` introspection queries with `403` for principals
+    /// lacking `admin:schema` scope (`GQL-064`; default `false`).
+    pub graphql_disable_introspection: bool,
 }
 
 impl fmt::Debug for TransportConfig {
@@ -308,6 +314,11 @@ impl fmt::Debug for TransportConfig {
             .field("sse_channel_capacity", &self.sse_channel_capacity)
             .field("max_json_depth", &self.max_json_depth)
             .field("allow_columnar_format", &self.allow_columnar_format)
+            .field("graphql_field_suggestions", &self.graphql_field_suggestions)
+            .field(
+                "graphql_disable_introspection",
+                &self.graphql_disable_introspection,
+            )
             .finish()
     }
 }
@@ -336,6 +347,8 @@ impl TransportConfig {
             sse_channel_capacity: DEFAULT_SSE_CHANNEL_CAPACITY,
             max_json_depth: DEFAULT_MAX_JSON_DEPTH,
             allow_columnar_format: true,
+            graphql_field_suggestions: None,
+            graphql_disable_introspection: false,
         }
     }
 
@@ -369,6 +382,8 @@ impl TransportConfig {
             sse_channel_capacity: DEFAULT_SSE_CHANNEL_CAPACITY,
             max_json_depth: DEFAULT_MAX_JSON_DEPTH,
             allow_columnar_format: true,
+            graphql_field_suggestions: None,
+            graphql_disable_introspection: false,
         };
         cfg.validated()
     }
@@ -466,6 +481,16 @@ impl TransportConfig {
                 Profile::Dev => OperationMode::Open,
                 Profile::Prod => OperationMode::Hybrid,
             },
+        }
+    }
+
+    /// Resolves whether validation error responses may include schema neighbor suggestions
+    /// (`GQL-063`: `true` in `Dev`, `false` in `Prod` when `graphql_field_suggestions` is `None`).
+    #[must_use]
+    pub const fn effective_field_suggestions(&self) -> bool {
+        match self.graphql_field_suggestions {
+            Some(v) => v,
+            None => matches!(self.profile, Profile::Dev),
         }
     }
 }

@@ -2509,3 +2509,149 @@ acceptance = [
   "python3 tools/check_egress.py",
   "python3 tools/wp.py validate",
 ]
+
+# ============================================================== M12 Security Audit, PR Resolution, Bend Parallelism & Web Redesign (v1.2.3)
+
+[[wp]]
+id = "WP-M12-01"
+title = "Clear Dependabot PRs #1-#5 offline vendor + harden CI/CD workflows (safe-anything)"
+milestone = "M12"
+role = "coder"
+size = "S"
+depends_on = ["WP-M11-04"]
+owns = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "work/context/offline-vendoring.md",
+  ".github/dependabot.yml",
+  ".github/workflows/ci.yml",
+  ".github/workflows/nightly.yml",
+  ".github/workflows/release.yml",
+]
+spec_refs = ["ADR-043", "SEC-100", "SEC-101", "SEC-114"]
+deliverables = [
+  "Updated rusqlite 0.41.1, tonic 0.14.9, prost 0.14.6, uuid 1.29.3 in Cargo.toml + Cargo.lock + .local/vendor/",
+  "Grouped Dependabot config and SHA-pinned, job-scoped-permission GitHub Actions workflows",
+]
+acceptance = [
+  "cargo check --workspace --all-targets --offline --locked",
+  "cargo deny --offline --locked check",
+]
+
+[[wp]]
+id = "WP-M12-02"
+title = "Defensive GraphQL anti-harvesting (Caido MCP) + safe-anything security audit"
+milestone = "M12"
+role = "coder"
+size = "M"
+depends_on = ["WP-M12-01"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "docs/audits/2026-12-06-m12-security-audit.md",
+  "docs/config.schema.json",
+  "docs/hosts/**",
+  "spec/02-gap-ql.md",
+  "spec/07-security.md",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-ql/src/validate.rs",
+  "crates/gap-ql/src/lib.rs",
+  "crates/gap-transport/src/config.rs",
+  "crates/gap-transport/src/operation.rs",
+  "crates/gap-transport/tests/anti_harvesting.rs",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-cli/src/commands/doctor_full.rs",
+  "crates/gap-cli/src/doctor.rs",
+  "skills/gap-protocol/references/**",
+]
+spec_refs = ["ADR-043", "GQL-062", "GQL-063", "GQL-064", "SEC-114", "OPS-044", "TM-10"]
+deliverables = [
+  "ADR-043, GQL-063, GQL-064, and SEC-114 normative specifications",
+  "graphql_field_suggestions (false in prod) and graphql_disable_introspection config + schema update",
+  "strip_did_you_mean_suggestions + scrub_gap_error_suggestions + prod introspection & doctor enforcement",
+  "5-domain safe-anything + GraphQL recon audit report and hardened MCP host setup docs",
+]
+acceptance = [
+  "cargo test -p gap-core -p gap-ql -p gap-transport -p gap-server -p gap-cli --offline --locked",
+  "python3 tools/spec_trace.py --strict",
+]
+
+[[wp]]
+id = "WP-M12-03"
+title = "Bend interaction-net analysis and pure-Rust confluent tree-fold foreach parallelism"
+milestone = "M12"
+role = "coder"
+size = "M"
+depends_on = ["WP-M12-02"]
+owns = [
+  "docs/decisions/2026-12-06-bend-interaction-nets-analysis.md",
+  "spec/12-pipeline.md",
+  "crates/gap-exec/src/bend_fold.rs",
+  "crates/gap-exec/src/lib.rs",
+  "crates/gap-exec/src/pipeline/executor/mod.rs",
+  "crates/gap-exec/src/pipeline/executor/fetch.rs",
+  "crates/gap-exec/src/pipeline/executor/batch_chunk.rs",
+  "crates/gap-exec/tests/bend_tree_fold.rs",
+]
+spec_refs = ["ADR-044", "FLOW-006", "FLOW-013", "INV-02", "RUN-015", "ARC-002"]
+deliverables = [
+  "Architectural evaluation memo on bendlang/bend / HVM2 adoption vs rejection boundary",
+  "Lock-free pure-Rust bend_tree_map_reduce combinator and modularized batch_chunk execution",
+  "Deterministic associative tree-fold property tests (FLOW-013, INV-02)",
+]
+acceptance = [
+  "cargo test -p gap-exec --offline --locked",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M12-04"
+title = "DESIGN.md (awesome-design-md) and GitHub Pages portal redesign (taste-skill)"
+milestone = "M12"
+role = "coder"
+size = "M"
+depends_on = ["WP-M12-02", "WP-M12-03"]
+owns = [
+  "DESIGN.md",
+  "web/**",
+]
+spec_refs = ["SEC-114", "ADR-043", "ADR-044", "OPS-044"]
+deliverables = [
+  "Canonical 9-section DESIGN.md at repository root and synced to web/DESIGN.md",
+  "Precision Zinc + Emerald-Teal asymmetric split hero & Bento 2.0 portal in web/ with CSP and SVG icons",
+]
+acceptance = [
+  "python3 web/build_site.py",
+  "python3 web/build_site.py --check",
+]
+
+[[wp]]
+id = "WP-M12-05"
+title = "Full M12 verification gate, browser audit, docs/gates/M12.md, and release publish"
+milestone = "M12"
+role = "reviewer"
+size = "S"
+depends_on = ["WP-M12-01", "WP-M12-02", "WP-M12-03", "WP-M12-04"]
+owns = [
+  "work/work-packages.toml",
+  "work/status.toml",
+  "work/steps/WP-M12-*.md",
+  "docs/traceability.md",
+  "docs/gates/M12.md",
+  "CHANGELOG.md",
+  "README.md",
+  "README.vi.md",
+]
+spec_refs = ["ADR-043", "ADR-044", "GQL-063", "GQL-064", "SEC-114", "FLOW-013"]
+deliverables = [
+  "Full green workspace clippy, fmt, nextest, conformance, deny, spec_trace, and portal checks",
+  "Updated traceability.md, CHANGELOG.md, READMEs, and docs/gates/M12.md",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 tools/check_refs.py",
+  "python3 dist/validate-gap-skill.py",
+  "python3 web/build_site.py --check",
+]

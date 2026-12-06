@@ -141,6 +141,75 @@ pub(crate) fn graphql_error_to_gap(
     err
 }
 
+/// Strips inline `"Did you mean ...?"` suggestion suffixes from GraphQL parse or validation error
+/// messages to prevent schema-harvesting via typo probing (`GQL-063`, `ADR-043`).
+#[must_use]
+pub fn strip_did_you_mean_suggestions(message: &str) -> String {
+    let mut kept_lines = Vec::new();
+    for raw_line in message.lines() {
+        let lower = raw_line.to_ascii_lowercase();
+        if let Some(pos) = lower.find("did you mean") {
+            let prefix = raw_line[..pos].trim_end();
+            if prefix.is_empty() {
+                continue;
+            }
+            kept_lines.push(prefix.to_owned());
+        } else {
+            kept_lines.push(raw_line.to_owned());
+        }
+    }
+    let joined = kept_lines.join(" ").trim().to_owned();
+    if joined.is_empty() {
+        "GraphQL query validation failed".to_owned()
+    } else {
+        joined
+    }
+}
+
+/// Removes schema-harvesting hints (`"Did you mean ...?"` in `message`, plus `didYouMean`,
+/// `template`, and `alternative` inside `extensions.suggestion`) from `err` while preserving code,
+/// retryability, locations, path, correlation ID, and `missingArguments` (`GQL-063`, `ADR-043`).
+#[must_use]
+pub fn scrub_gap_error_suggestions(err: GapError) -> GapError {
+    let code = err.code();
+    let retry = err.retry();
+    let locations = err.locations.clone();
+    let path = err.path.clone();
+    let correlation_id = err.correlation_id().map(str::to_owned);
+    let stripped_msg = strip_did_you_mean_suggestions(err.message());
+
+    let cleaned_suggestion = err.suggestion().and_then(|s| {
+        let next = gap_core::error::Suggestion {
+            did_you_mean: None,
+            template: None,
+            missing_arguments: s.missing_arguments.clone(),
+            next_step: s.next_step,
+            examples: s.examples.clone(),
+            alternative: None,
+        };
+        if next.missing_arguments.is_none() && next.next_step.is_none() && next.examples.is_none() {
+            None
+        } else {
+            Some(next)
+        }
+    });
+
+    let mut out = GapError::new(code, stripped_msg).with_retry(retry.retryable, retry.after_ms);
+    if let Some(locs) = locations {
+        out = out.with_locations(locs);
+    }
+    if let Some(p) = path {
+        out = out.with_path(p);
+    }
+    if let Some(cid) = correlation_id {
+        out = out.with_correlation_id(cid);
+    }
+    if let Some(sugg) = cleaned_suggestion {
+        out = out.with_suggestion(sugg);
+    }
+    out
+}
+
 fn collect_non_empty_selection_field_spans(
     selections: &[Selection],
     spans: &mut HashSet<(usize, usize)>,
@@ -1487,5 +1556,37 @@ mod tests {
                 "query `{query}` returned unexpected code: {err:?}"
             );
         }
+    }
+
+    // spec: GQL-063
+    #[test]
+    fn strip_and_scrub_validation_suggestions_preserves_code_and_location() {
+        let msg = "type `Query` does not have a field `invoce`. Did you mean `invoice` or `invoiceSummary`?";
+        assert_eq!(
+            strip_did_you_mean_suggestions(msg),
+            "type `Query` does not have a field `invoce`."
+        );
+
+        let schema = test_supergraph();
+        let err = validate_query(&schema, "{ billing { invoce(id: \"1\") { total } } }")
+            .expect_err("unknown field fails");
+        assert!(err.suggestion().is_some(), "dev suggestion expected");
+
+        let scrubbed = scrub_gap_error_suggestions(err);
+        assert_eq!(scrubbed.code(), ErrorCode::UnknownField);
+        assert!(scrubbed.locations.is_some());
+        assert!(
+            !scrubbed
+                .message()
+                .to_ascii_lowercase()
+                .contains("did you mean"),
+            "scrubbed message leaked suggestion: {}",
+            scrubbed.message()
+        );
+        assert!(
+            scrubbed.suggestion().is_none(),
+            "didYouMean/template must be scrubbed: {:?}",
+            scrubbed.suggestion()
+        );
     }
 }

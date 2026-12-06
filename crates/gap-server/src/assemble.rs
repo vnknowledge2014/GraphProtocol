@@ -1395,6 +1395,8 @@ pub async fn assemble_with_persisted_store(
     transport_config.allow_anonymous = cfg.auth.allow_anonymous && cfg.profile == Profile::Dev;
     transport_config.default_tenant = cfg.gateway.default_tenant.clone();
     transport_config.operation_mode = cfg.gateway.operation_mode;
+    transport_config.graphql_field_suggestions = cfg.gateway.graphql_field_suggestions;
+    transport_config.graphql_disable_introspection = cfg.gateway.graphql_disable_introspection;
 
     let secret_redactor = Arc::clone(server_file.secret_redactor());
     let attach_m8 = |mut state: AppState| -> AppState {

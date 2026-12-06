@@ -65,16 +65,18 @@ pub use crate::suggest::{
 };
 pub use crate::validate::{
     ValidatedOperation, classify_validation_message, parse_executable_ast,
-    validate_against_projected_schema, validate_ast_with_visibility, validate_document,
-    validate_document_with_split_visibility, validate_document_with_visibility,
-    validate_executable_reserved_names, validate_parsed_ast_against_projected_schema,
+    scrub_gap_error_suggestions, strip_did_you_mean_suggestions, validate_against_projected_schema,
+    validate_ast_with_visibility, validate_document, validate_document_with_split_visibility,
+    validate_document_with_visibility, validate_executable_reserved_names,
+    validate_parsed_ast_against_projected_schema,
     validate_parsed_ast_against_projected_schema_defer_submit_tasks, validate_query,
     validate_query_with_visibility, validate_unique_input_object_fields,
 };
 pub use crate::visibility::{
     AllowAllVisibility, FnVisibility, HiddenSetVisibility, Visibility,
     execute_introspection_selections, execute_visible_introspection, has_introspection_root_fields,
-    project_introspection_schema, project_visible_schema, split_introspection_from_operation,
+    has_schema_introspection_fields, project_introspection_schema, project_visible_schema,
+    split_introspection_from_operation,
 };
 
 use gap_core::config::{LimitsConfig, OperationMode};

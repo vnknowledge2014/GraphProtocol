@@ -53,6 +53,7 @@
     clippy::unimplemented
 )]
 
+pub mod bend_fold;
 pub mod bulkhead;
 pub mod columnar;
 pub mod connector_layer;
@@ -68,6 +69,7 @@ pub mod subscribe;
 pub mod tasks;
 pub mod traverse;
 
+pub use bend_fold::{BendFoldError, ConfluentMonoid, TreeFoldStats, bend_tree_map_reduce};
 pub use connector_layer::{
     BranchClient, ConnectorRegistry, ConnectorRegistryBuilder, InProcess, RegisteredBranch,
 };

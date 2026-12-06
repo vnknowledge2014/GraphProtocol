@@ -149,7 +149,7 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
     # Inline data-URI favicon (zero external network fetches, passes offline --check)
     favicon_uri = (
         "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
-        "%3Crect width='32' height='32' rx='8' fill='%230f4c81'/%3E"
+        "%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E"
         "%3Ctext x='16' y='22' text-anchor='middle' font-family='system-ui,sans-serif' "
         "font-weight='800' font-size='18' fill='%23ffffff'%3EG%3C/text%3E%3C/svg%3E"
     )
@@ -241,6 +241,7 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <meta name="color-scheme" content="light dark" />
   <script>
     try {{
@@ -291,8 +292,13 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
           <a class="lang-alt" href="{esc(mirror_href)}" hreflang="{esc(c['other_lang'])}" lang="{esc(c['other_lang'])}">{esc(c['other_lang_short'])}</a>
         </nav>
         <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="{esc(c['theme_aria'])}">
-          <span class="icon-to-dark" aria-hidden="true">☽</span>
-          <span class="icon-to-light" aria-hidden="true">☀</span>
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
         </button>
       </div>
     </div>
@@ -352,6 +358,7 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
         <div class="footer-links">
           <a href="{esc(a('paper/gap-paper.html'))}">{esc(c['footer_paper'])}</a>
           <a href="{esc(a('paper/gap-paper.pdf'))}">{esc(c['footer_pdf'])}</a>
+          <a href="{esc(a('DESIGN.md'))}">DESIGN.md</a>
           <a href="{esc(a('llms.txt'))}">{esc(c['footer_llms'])}</a>
           <a href="{esc(mirror_href)}" hreflang="{esc(c['other_lang'])}" lang="{esc(c['other_lang'])}">{esc(c['footer_other_lang'])}</a>
         </div>
@@ -382,6 +389,7 @@ def render_vi_redirect() -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <meta name="color-scheme" content="light dark" />
   <meta http-equiv="refresh" content="0; url=./vi/index.html" />
   <title>Chuyển tới Tài liệu GAP Tiếng Việt — GAP Docs</title>
@@ -444,7 +452,7 @@ def render_llms_txt() -> str:
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
-        "> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines, W3C VC v2.0 receipts, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.1 / 35 crates).",
+        "> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.2.3 / 38 crates).",
         "",
         "## English Documentation",
         "",
@@ -471,16 +479,20 @@ def render_llms_txt() -> str:
 
 
 class HtmlAuditParser(HTMLParser):
-    """Strict HTML auditor checking heading outline, lang, alternates, IDs, and links."""
+    """Strict HTML auditor checking heading outline, lang, alternates, IDs, CSP, links."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.html_lang: str | None = None
         self.has_title = False
+        self.has_csp = False
         self.alternates: dict[str, str] = {}
         self.headings: list[int] = []
         self.ids: set[str] = set()
         self.links: list[tuple[str, str]] = []  # (tag, target)
+        self.unsafe_blank_links: list[str] = []
+        self.anchor_depth = 0
+        self.nested_anchors: list[int] = []
         self.in_raw_tag = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -489,6 +501,9 @@ class HtmlAuditParser(HTMLParser):
             self.ids.add(amap["id"])
         if tag == "html":
             self.html_lang = amap.get("lang")
+        elif tag == "meta":
+            if amap.get("http-equiv", "").lower() == "content-security-policy" and amap.get("content"):
+                self.has_csp = True
         elif tag == "title":
             self.has_title = True
         elif tag == "link":
@@ -499,9 +514,16 @@ class HtmlAuditParser(HTMLParser):
             if href and "canonical" not in rel:
                 self.links.append(("link", href))
         elif tag in ("a",):
+            if self.anchor_depth > 0:
+                self.nested_anchors.append(self.getpos()[0])
+            self.anchor_depth += 1
             href = amap.get("href", "")
             if href:
                 self.links.append(("a", href))
+            if amap.get("target") == "_blank":
+                rel_tokens = {tok.lower() for tok in amap.get("rel", "").split()}
+                if not {"noopener", "noreferrer"}.issubset(rel_tokens):
+                    self.unsafe_blank_links.append(href or "<missing-href>")
         elif tag in ("script", "img"):
             src = amap.get("src", "")
             if src:
@@ -512,6 +534,8 @@ class HtmlAuditParser(HTMLParser):
             self.in_raw_tag += 1
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self.anchor_depth > 0:
+            self.anchor_depth -= 1
         if tag in ("pre", "code", "textarea", "script", "style") and self.in_raw_tag > 0:
             self.in_raw_tag -= 1
 
@@ -544,6 +568,10 @@ def write_site() -> int:
 
     (WEB_DIR / "vi.html").write_text(render_vi_redirect(), encoding="utf-8")
     (WEB_DIR / "llms.txt").write_text(render_llms_txt(), encoding="utf-8")
+    design_src = REPO_ROOT / "DESIGN.md"
+    if design_src.is_file():
+        (WEB_DIR / "DESIGN.md").write_text(design_src.read_text(encoding="utf-8"), encoding="utf-8")
+        written += 1
     written += 2
     return written
 
@@ -641,6 +669,16 @@ def validate_site() -> list[str]:
             errors.append(f"{rel_disp}: expected lang={expected_lang!r}, got {parser.html_lang!r}")
         if not parser.has_title:
             errors.append(f"{rel_disp}: missing <title>")
+        if not parser.has_csp:
+            errors.append(f"{rel_disp}: missing Content-Security-Policy meta tag")
+        if parser.unsafe_blank_links:
+            errors.append(
+                f"{rel_disp}: target=_blank links missing rel='noopener noreferrer': {parser.unsafe_blank_links}"
+            )
+        if parser.nested_anchors:
+            errors.append(f"{rel_disp}: illegal nested <a> tags at lines {parser.nested_anchors}")
+        if any(0x2600 <= ord(ch) <= 0x27BF or 0x1F300 <= ord(ch) <= 0x1FAFF for ch in html_text):
+            errors.append(f"{rel_disp}: raw emoji or dingbat symbol found in rendered HTML")
         if "en" not in parser.alternates or "vi" not in parser.alternates:
             errors.append(f"{rel_disp}: missing hreflang alternates (en/vi)")
 
@@ -712,9 +750,20 @@ def validate_site() -> list[str]:
                         f"{rel_disp}: missing anchor #{frag} in {target_file.relative_to(WEB_DIR)}"
                     )
 
-    for aux in ("search-index.en.js", "search-index.vi.js", "llms.txt"):
+    for aux in ("search-index.en.js", "search-index.vi.js", "llms.txt", "DESIGN.md"):
         if not (WEB_DIR / aux).is_file():
             errors.append(f"Missing generated asset: web/{aux}")
+
+    root_design = REPO_ROOT / "DESIGN.md"
+    web_design = WEB_DIR / "DESIGN.md"
+    if root_design.is_file() and web_design.is_file():
+        if root_design.read_text(encoding="utf-8") != web_design.read_text(encoding="utf-8"):
+            errors.append("web/DESIGN.md is out of sync with root DESIGN.md")
+
+    for style_rel in ("styles.css", "site_src/diagrams.py"):
+        stext = (WEB_DIR / style_rel).read_text(encoding="utf-8")
+        if re.search(r"font-family\s*:[^;\n]*\bInter\b", stext):
+            errors.append(f"web/{style_rel} references banned font-family `Inter`")
 
     # Verify exported Markdown blocks do not contain broken relative *.md links (docs pages use *.html)
     data_en = build_en_part1() | build_academy_en() | build_en_part2()

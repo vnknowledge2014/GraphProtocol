@@ -771,6 +771,54 @@ pub fn has_introspection_root_fields(validated: &ValidatedOperation) -> bool {
         .any(is_introspection_root_selection)
 }
 
+fn selection_has_schema_introspection(
+    validated: &ValidatedOperation,
+    selections: &[Selection],
+    visited_frags: &mut std::collections::BTreeSet<String>,
+) -> bool {
+    for sel in selections {
+        match sel {
+            Selection::Field(f) if matches!(f.name.as_str(), "__schema" | "__type") => return true,
+            Selection::Field(_) => {}
+            Selection::InlineFragment(inline) => {
+                if selection_has_schema_introspection(
+                    validated,
+                    &inline.selection_set.selections,
+                    visited_frags,
+                ) {
+                    return true;
+                }
+            }
+            Selection::FragmentSpread(spread) => {
+                let frag_name = spread.fragment_name.as_str();
+                if visited_frags.insert(frag_name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_has_schema_introspection(
+                        validated,
+                        &frag.selection_set.selections,
+                        visited_frags,
+                    )
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns `true` if the selected operation requests schema-introspection root fields
+/// (`__schema` or `__type`, directly or through fragments), while permitting `__typename`
+/// (`GQL-064`, `ADR-043`).
+#[must_use]
+pub fn has_schema_introspection_fields(validated: &ValidatedOperation) -> bool {
+    let Some(op) = validated.operation() else {
+        return false;
+    };
+    let mut visited_frags = std::collections::BTreeSet::new();
+    selection_has_schema_introspection(validated, &op.selection_set.selections, &mut visited_frags)
+}
+
 /// Splits standard GraphQL introspection root fields (`__schema`, `__type`, `__typename`) out of
 /// `validated` so `gap-plan` can plan the remaining branch fields while introspection is executed
 /// separately (`GQL-024`, `VEC-004`).

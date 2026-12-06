@@ -855,11 +855,7 @@ impl PipelineExecutor {
             per_item_bound_args.push((merged_vars, bound));
         }
 
-        type IncludedBatchItem = (
-            usize,
-            serde_json::Map<String, serde_json::Value>,
-            serde_json::Map<String, serde_json::Value>,
-        );
+        use super::batch_chunk::IncludedBatchItem;
         let mut results_array = vec![serde_json::Value::Null; item_vars.len()];
         let mut included_items: Vec<IncludedBatchItem> = Vec::with_capacity(item_vars.len());
         for (global_idx, (merged_vars, bound)) in per_item_bound_args.into_iter().enumerate() {
@@ -933,452 +929,88 @@ impl PipelineExecutor {
             offset: 0,
         });
 
-        let mut step_errors: Vec<GraphqlError> = Vec::new();
-        let mut actual_cost: u64 = 0;
-        let mut dispatched_step_vars: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
+        let chunk_ctx = super::batch_chunk::BatchChunkContext {
+            exec_ctx: ctx,
+            step,
+            fetch,
+            field_def,
+            static_bound_args: &static_bound_args,
+            order_by: &order_by,
+            page: page.as_ref(),
+            fallback_mode,
+            per_key_fallback_flag,
+            sensitive_secrets: &sensitive_secrets,
+            runtime_poly_rules: &runtime_poly_rules,
+            base_weight,
+            branch_timeout_ms,
+            budget,
+        };
+        let chunk_ctx_ref = &chunk_ctx;
+        let chunks: Vec<&[IncludedBatchItem]> = included_items.chunks(chunk_size).collect();
+        let fold_result = crate::bend_fold::bend_tree_map_reduce(
+            chunks,
+            ctx.limits.max_parallel_fetches.max(1),
+            ctx.max_pipeline_fanout.max(1),
+            cancel,
+            |_chunk_idx, chunk, leaf_cancel| async move {
+                self.execute_single_batch_chunk(chunk_ctx_ref, chunk, leaf_cancel)
+                    .await
+            },
+        )
+        .await;
 
-        for chunk in included_items.chunks(chunk_size) {
-            let chunk_vars: Vec<&serde_json::Map<String, serde_json::Value>> =
-                chunk.iter().map(|(_, mv, _)| mv).collect();
-            let proto_selection = build_proto_selection_for_batch(&fetch.selection, &chunk_vars);
-            if cancel.is_cancelled() {
-                let executed_ops = if dispatched_step_vars.is_empty() {
+        let (step_errors, actual_cost, dispatched_step_vars) = match fold_result {
+            Ok((monoid, _stats)) => {
+                for (global_idx, val) in monoid.slots {
+                    results_array[global_idx] = val;
+                }
+                (
+                    monoid.step_errors,
+                    monoid.actual_cost,
+                    monoid.dispatched_step_vars,
+                )
+            }
+            Err(crate::bend_fold::BendFoldError::GasExhausted { leaves, max_leaves }) => {
+                return StepRunOutcome::failed_pre_call(
+                    vec![GraphqlError::new(
+                        ErrorCode::JoinLimitExceeded,
+                        format!(
+                            "FOREACH_ITEM batch chunk count {leaves} exceeds tree-fold gas cap {max_leaves} (FLOW-013)"
+                        ),
+                    )],
+                    batch_touched_ops,
+                );
+            }
+            Err(crate::bend_fold::BendFoldError::Aborted { prefix, error }) => {
+                let executed_ops = if prefix.dispatched_step_vars.is_empty() {
                     Vec::new()
                 } else {
                     batch_touched_ops.clone()
                 };
-                return StepRunOutcome::Canceled {
-                    errors: vec![GraphqlError::new(
-                        ErrorCode::Cancelled,
-                        "foreach batch cancelled",
-                    )],
-                    actual_cost,
-                    touched_ops: batch_touched_ops,
-                    executed_ops,
-                    completed_mutations: Vec::new(),
-                    used_approval_proof: None,
-                    active_step_vars: dispatched_step_vars,
-                };
-            }
-            let (call_deadline, deadline_unix_ms, request_deadline_bound) =
-                match compute_per_call_deadline_with_origin(
-                    ctx.deadline,
-                    &ctx.limits,
-                    branch_timeout_ms,
-                    &*self.deps.clock,
-                    &step.step_id,
-                ) {
-                    Ok(triple) => triple,
-                    Err(err) => {
-                        let executed_ops = if dispatched_step_vars.is_empty() {
-                            Vec::new()
-                        } else {
-                            batch_touched_ops.clone()
-                        };
-                        return StepRunOutcome::Failed {
-                            errors: vec![err],
-                            actual_cost,
+                return match error {
+                    super::batch_chunk::BatchChunkAbort::Canceled(errors) => {
+                        StepRunOutcome::Canceled {
+                            errors,
+                            actual_cost: prefix.actual_cost,
                             touched_ops: batch_touched_ops,
                             executed_ops,
                             completed_mutations: Vec::new(),
                             used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
+                            active_step_vars: prefix.dispatched_step_vars,
+                        }
                     }
-                };
-
-            let foreach_sets: Vec<VariableSet> = chunk
-                .iter()
-                .enumerate()
-                .map(|(local_idx, (_, _, bound_args))| VariableSet {
-                    index: u32::try_from(local_idx).unwrap_or(u32::MAX),
-                    values: Some(json_map_to_prost_struct(bound_args)),
-                })
-                .collect();
-            if fallback_mode && let Some(flag) = per_key_fallback_flag {
-                flag.store(true, Ordering::Release);
-            }
-
-            let query_req = QueryRequest {
-                ctx: Some(CallContext {
-                    tenant_id: ctx.snapshot.tenant_id.as_str().to_owned(),
-                    request_id: ctx.request_id.clone(),
-                    traceparent: String::new(),
-                    deadline_unix_ms,
-                    remaining_cost_units: u32::try_from(
-                        ctx.plan
-                            .cost
-                            .effective_budget
-                            .unwrap_or(ctx.plan.cost.planned_cost),
-                    )
-                    .unwrap_or(u32::MAX),
-                    principal: None,
-                    hop_count: 0,
-                    trace_path: Vec::new(),
-                    idempotency_key: String::new(),
-                    snapshot_generation: ctx.snapshot.generation,
-                }),
-                operation: fetch.operation.clone(),
-                arguments: (!static_bound_args.is_empty())
-                    .then(|| json_map_to_prost_struct(&static_bound_args)),
-                selection: (!proto_selection.is_empty()).then_some(ProtoSelection {
-                    fields: proto_selection.clone(),
-                }),
-                predicate: None,
-                order_by: order_by.clone(),
-                page: page.clone(),
-                foreach: foreach_sets,
-                as_of: String::new(),
-            };
-
-            let mut call_metadata = BTreeMap::new();
-            if ctx.request_receipt || gap_ngc_sdk::peer::is_peer_receipt_collection_active() {
-                call_metadata.insert(
-                    gap_ngc_sdk::peer::HDR_REQUEST_PEER_RECEIPT.to_owned(),
-                    "true".to_owned(),
-                );
-            }
-            let call_scope = CallScope {
-                deadline: call_deadline,
-                cancel: cancel.child_token(),
-                request_id: ctx.request_id.clone(),
-                tenant_id: ctx.snapshot.tenant_id.as_str().to_owned(),
-                traceparent: String::new(),
-                metadata: call_metadata,
-            };
-
-            let stream = match self
-                .deps
-                .registry
-                .open_query(&fetch.branch_uid, query_req, call_scope)
-                .await
-            {
-                Ok(s) => {
-                    dispatched_step_vars.extend(chunk.iter().map(|(_, mv, _)| mv.clone()));
-                    s
-                }
-                Err(BranchQueryError::Registry(gap_err)) => {
-                    let executed_ops = if dispatched_step_vars.is_empty() {
-                        Vec::new()
-                    } else {
-                        batch_touched_ops.clone()
-                    };
-                    if gap_err.code() == ErrorCode::Cancelled {
-                        return StepRunOutcome::Canceled {
-                            errors: vec![GraphqlError::from(gap_err)],
-                            actual_cost,
-                            touched_ops: batch_touched_ops,
-                            executed_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                    if ctx.pipeline.fail_fast {
-                        return StepRunOutcome::Failed {
-                            errors: vec![GraphqlError::from(gap_err)],
-                            actual_cost,
-                            touched_ops: batch_touched_ops,
-                            executed_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                    for &(global_idx, _, _) in chunk {
-                        results_array[global_idx] = serde_json::Value::Null;
-                        step_errors.push(GraphqlError::from(gap_err.clone()).with_path(vec![
-                            PathSegment::Field(step.step_id.clone()),
-                            PathSegment::Index(global_idx),
-                        ]));
-                    }
-                    continue;
-                }
-                Err(BranchQueryError::Connector(ngc_err)) => {
-                    dispatched_step_vars.extend(chunk.iter().map(|(_, mv, _)| mv.clone()));
-                    actual_cost = actual_cost.saturating_add(base_weight);
-                    let mapped = remap_branch_timeout_if_request_deadline(
-                        map_ngc_error_with_redactor(
-                            &ngc_err,
-                            Some(vec![PathSegment::Field(step.step_id.clone())]),
-                            &sensitive_secrets,
-                            Some(self.deps.secret_redactor.as_ref()),
-                        ),
-                        request_deadline_bound,
-                        ctx.deadline,
-                        &ctx.limits,
-                        step,
-                    );
-                    if mapped.code() == ErrorCode::Cancelled {
-                        return StepRunOutcome::Canceled {
-                            errors: vec![mapped],
-                            actual_cost,
-                            touched_ops: batch_touched_ops.clone(),
-                            executed_ops: batch_touched_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                    if ctx.pipeline.fail_fast {
-                        return StepRunOutcome::Failed {
-                            errors: vec![mapped],
-                            actual_cost,
-                            touched_ops: batch_touched_ops.clone(),
-                            executed_ops: batch_touched_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                    for &(global_idx, _, _) in chunk {
-                        results_array[global_idx] = serde_json::Value::Null;
-                        let item_err = remap_branch_timeout_if_request_deadline(
-                            map_ngc_error_with_redactor(
-                                &ngc_err,
-                                Some(vec![
-                                    PathSegment::Field(step.step_id.clone()),
-                                    PathSegment::Index(global_idx),
-                                ]),
-                                &sensitive_secrets,
-                                Some(self.deps.secret_redactor.as_ref()),
-                            ),
-                            request_deadline_bound,
-                            ctx.deadline,
-                            &ctx.limits,
-                            step,
-                        );
-                        step_errors.push(item_err);
-                    }
-                    continue;
-                }
-            };
-
-            actual_cost = actual_cost.saturating_add(base_weight);
-
-            let collected = match ForeachCollector::new(chunk.len())
-                .collect_stream(stream)
-                .await
-            {
-                Ok(c) => c,
-                Err(ngc_err) => {
-                    let mapped = remap_branch_timeout_if_request_deadline(
-                        map_ngc_error_with_redactor(
-                            &ngc_err,
-                            Some(vec![PathSegment::Field(step.step_id.clone())]),
-                            &sensitive_secrets,
-                            Some(self.deps.secret_redactor.as_ref()),
-                        ),
-                        request_deadline_bound,
-                        ctx.deadline,
-                        &ctx.limits,
-                        step,
-                    );
-                    if mapped.code() == ErrorCode::Cancelled {
-                        return StepRunOutcome::Canceled {
-                            errors: vec![mapped],
-                            actual_cost,
-                            touched_ops: batch_touched_ops.clone(),
-                            executed_ops: batch_touched_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                    if ctx.pipeline.fail_fast {
-                        return StepRunOutcome::Failed {
-                            errors: vec![mapped],
-                            actual_cost,
-                            touched_ops: batch_touched_ops.clone(),
-                            executed_ops: batch_touched_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                    for &(global_idx, _, _) in chunk {
-                        results_array[global_idx] = serde_json::Value::Null;
-                        let item_err = remap_branch_timeout_if_request_deadline(
-                            map_ngc_error_with_redactor(
-                                &ngc_err,
-                                Some(vec![
-                                    PathSegment::Field(step.step_id.clone()),
-                                    PathSegment::Index(global_idx),
-                                ]),
-                                &sensitive_secrets,
-                                Some(self.deps.secret_redactor.as_ref()),
-                            ),
-                            request_deadline_bound,
-                            ctx.deadline,
-                            &ctx.limits,
-                            step,
-                        );
-                        step_errors.push(item_err);
-                    }
-                    continue;
-                }
-            };
-
-            if collected.saw_complete && collected.complete.truncated {
-                if ctx.pipeline.fail_fast {
-                    return StepRunOutcome::Failed {
-                        errors: vec![
-                            GraphqlError::new(
-                                ErrorCode::ResponseTooLarge,
-                                "branch response exceeded connector max_response_bytes and was truncated",
-                            )
-                            .with_path(vec![PathSegment::Field(step.step_id.clone())]),
-                        ],
-                        actual_cost,
-                        touched_ops: batch_touched_ops.clone(),
-                        executed_ops: batch_touched_ops,
+                    super::batch_chunk::BatchChunkAbort::Failed(errors) => StepRunOutcome::Failed {
+                        errors,
+                        actual_cost: prefix.actual_cost,
+                        touched_ops: batch_touched_ops,
+                        executed_ops,
                         completed_mutations: Vec::new(),
                         used_approval_proof: None,
-                        active_step_vars: dispatched_step_vars,
-                    };
-                }
-                for &(global_idx, _, _) in chunk {
-                    results_array[global_idx] = serde_json::Value::Null;
-                    step_errors.push(
-                        GraphqlError::new(
-                            ErrorCode::ResponseTooLarge,
-                            "branch response exceeded connector max_response_bytes and was truncated",
-                        )
-                        .with_path(vec![
-                            PathSegment::Field(step.step_id.clone()),
-                            PathSegment::Index(global_idx),
-                        ]),
-                    );
-                }
-                continue;
-            }
-
-            if !collected.saw_complete {
-                step_errors.push(
-                    GraphqlError::new(
-                        ErrorCode::PartialResult,
-                        "foreach response stream ended without Complete frame (truncated)",
-                    )
-                    .with_path(vec![PathSegment::Field(step.step_id.clone())]),
-                );
-            }
-
-            for ((global_idx, merged_vars, _), slot_res) in chunk.iter().zip(collected.slots) {
-                let global_idx = *global_idx;
-                let rows = match slot_res {
-                    Ok(rows) => rows,
-                    Err(info) => {
-                        let mapped = remap_branch_timeout_if_request_deadline(
-                            map_ngc_error_with_redactor(
-                                &info,
-                                Some(vec![
-                                    PathSegment::Field(step.step_id.clone()),
-                                    PathSegment::Index(global_idx),
-                                ]),
-                                &sensitive_secrets,
-                                Some(self.deps.secret_redactor.as_ref()),
-                            ),
-                            request_deadline_bound,
-                            ctx.deadline,
-                            &ctx.limits,
-                            step,
-                        );
-                        step_errors.push(mapped);
-                        results_array[global_idx] = serde_json::Value::Null;
-                        continue;
-                    }
+                        active_step_vars: prefix.dispatched_step_vars,
+                    },
                 };
-
-                let resps = vec![
-                    QueryResponse {
-                        chunk: Some(query_response::Chunk::Rows(
-                            gap_proto::ngc::v1::RowSetChunk {
-                                foreach_index: 0,
-                                rows,
-                                last_for_index: true,
-                                error: None,
-                            },
-                        )),
-                    },
-                    QueryResponse {
-                        chunk: Some(query_response::Chunk::Complete(
-                            gap_proto::ngc::v1::Complete::default(),
-                        )),
-                    },
-                ];
-                let idx_stream = Box::pin(futures_util::stream::iter(resps.into_iter().map(Ok)));
-                let pii_redactor = PipelinePiiRedactor {
-                    inner: &*self.deps.redactor,
-                    has_pii_scope: principal_has_pii_read(&ctx.principal, &ctx.delegators),
-                    poly_rules: &runtime_poly_rules,
-                    forbidden_paths: crate::lockfree::LockFreeLog::new(),
-                };
-                let assembly_out = consume_and_project_fetch(
-                    FetchAssemblyInput {
-                        snapshot: &ctx.snapshot,
-                        fetch,
-                        root_field_ty: &field_def.ty,
-                        variables: merged_vars,
-                        sensitive_secrets: &sensitive_secrets,
-                        secret_redactor: Some(self.deps.secret_redactor.as_ref()),
-                        redactor: &pii_redactor,
-                        budget,
-                    },
-                    idx_stream,
-                )
-                .await;
-
-                match assembly_out {
-                    FetchAssemblyOutcome::Field {
-                        value,
-                        mut errors,
-                        rows_observed,
-                    } => {
-                        actual_cost = actual_cost.saturating_add(rows_observed);
-                        for p in pii_redactor.forbidden_paths.iter() {
-                            let mut full_path = vec![
-                                PathSegment::Field(step.step_id.clone()),
-                                PathSegment::Index(global_idx),
-                            ];
-                            full_path.extend(p.iter().cloned());
-                            errors.push(
-                                GraphqlError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE)
-                                    .with_path(full_path),
-                            );
-                        }
-                        if !errors.is_empty() {
-                            step_errors.extend(errors);
-                        }
-                        let mut item_obj = serde_json::Map::new();
-                        item_obj.insert(fetch.response_key.clone(), value);
-                        results_array[global_idx] = serde_json::Value::Object(item_obj);
-                    }
-                    FetchAssemblyOutcome::PropagateTopNull {
-                        errors,
-                        rows_observed,
-                    } => {
-                        actual_cost = actual_cost.saturating_add(rows_observed);
-                        step_errors.extend(errors);
-                        results_array[global_idx] = serde_json::Value::Null;
-                    }
-                    FetchAssemblyOutcome::TooLarge {
-                        error,
-                        rows_observed,
-                    } => {
-                        actual_cost = actual_cost.saturating_add(rows_observed);
-                        return StepRunOutcome::Failed {
-                            errors: vec![error],
-                            actual_cost,
-                            touched_ops: batch_touched_ops.clone(),
-                            executed_ops: batch_touched_ops,
-                            completed_mutations: Vec::new(),
-                            used_approval_proof: None,
-                            active_step_vars: dispatched_step_vars,
-                        };
-                    }
-                }
             }
-        }
+        };
 
         let results_val = serde_json::Value::Array(results_array);
         if !step_errors.is_empty() && !crate::response::value_has_populated_data(&results_val) {

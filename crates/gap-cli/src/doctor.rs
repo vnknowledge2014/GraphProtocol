@@ -376,6 +376,39 @@ fn check_stdio_mcp_branches(cfg: &GapConfig, stdout: &mut dyn Write, fail_count:
     }
 }
 
+fn check_anti_recon_posture(cfg: &GapConfig, stdout: &mut dyn Write, fail_count: &mut usize) {
+    if cfg.profile == Profile::Prod && cfg.effective_graphql_field_suggestions() {
+        emit_check(
+            stdout,
+            fail_count,
+            CheckStatus::Warn,
+            "gateway.anti_recon",
+            "profile = \"prod\" enables gateway.graphql_field_suggestions = true (exposes Did-you-mean schema hints, GQL-063)",
+            Some(
+                "unset `gateway.graphql_field_suggestions` or set `graphql_field_suggestions = false` in `prod`",
+            ),
+        );
+    } else if cfg.profile == Profile::Prod && !cfg.gateway.graphql_disable_introspection {
+        emit_check(
+            stdout,
+            fail_count,
+            CheckStatus::Ok,
+            "gateway.anti_recon",
+            "field suggestions stripped in prod (`GQL-063`); caller-scoped introspection active (`GQL-062`)",
+            None,
+        );
+    } else {
+        emit_check(
+            stdout,
+            fail_count,
+            CheckStatus::Ok,
+            "gateway.anti_recon",
+            "anti-harvesting posture aligned with deployment profile (`GQL-063`, `GQL-064`)",
+            None,
+        );
+    }
+}
+
 /// Runs `gap doctor` against `config_path`, emitting `[ok]`, `[warn]`, `[fail]`, and `[skipped]`
 /// lines and returning `0` iff zero checks fail.
 pub fn run_doctor(config_path: &Path, stdout: &mut dyn Write, _stderr: &mut dyn Write) -> i32 {
@@ -421,6 +454,7 @@ pub fn run_doctor(config_path: &Path, stdout: &mut dyn Write, _stderr: &mut dyn 
     check_api_keys(&cfg, stdout, &mut fail_count);
     check_t2_branches(&cfg, stdout, &mut fail_count);
     check_stdio_mcp_branches(&cfg, stdout, &mut fail_count);
+    check_anti_recon_posture(&cfg, stdout, &mut fail_count);
     emit_m1_skipped(stdout, &mut fail_count);
 
     if fail_count == 0 {

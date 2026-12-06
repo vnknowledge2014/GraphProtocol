@@ -72,6 +72,7 @@ use crate::response::{
 use crate::traverse::{TraverseExecContext, execute_traverse};
 
 mod authz;
+mod batch_chunk;
 mod fetch;
 mod mutate;
 mod orchestrator;
@@ -87,7 +88,7 @@ use risk::*;
 pub(super) use risk::{collect_step_bound_var_names, eval_directives_included_with_bound_vars};
 
 /// Executes compiled [`DataflowPipelineNode`](gap_plan::DataflowPipelineNode) DAGs deterministically
-/// without locks on the hot path (`INV-02`, `FLOW-006`..`FLOW-012`).
+/// without locks on the hot path (`INV-02`, `FLOW-006`..`FLOW-013`).
 #[derive(Debug, Clone)]
 pub struct PipelineExecutor {
     deps: PipelineRuntimeDeps,
