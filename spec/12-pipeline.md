@@ -10,7 +10,7 @@ GAP supports schema-time `@join` (`ADR-012`, `INV-06`, `RUN-020`) and durable Th
 
 ---
 
-## 2. Normative Requirements (`FLOW-001`..`FLOW-012`)
+## 2. Normative Requirements (`FLOW-001`..`FLOW-013`)
 
 - **FLOW-001 (Strict GraphQL Sept 2025 Compliance — `ADR-001`, `GQL-001`, `GQL-002`, `GQL-004`).**
   - All pipeline constructs MUST be valid GraphQL `September 2025 Edition` SDL under the reserved `gap` namespace (`spec/02-gap-ql.md` §3), parsed and validated by `apollo-compiler` with zero grammar extensions.
@@ -73,6 +73,8 @@ GAP supports schema-time `@join` (`ADR-012`, `INV-06`, `RUN-020`) and durable Th
   - Mutating pipelines inside `Mutation.gap.runPipeline` or `submitTask` MUST preserve per-step `idempotency_key` derivation (`<pipeline_idempotency_key>:<step_id>`), `@sideEffect` / `ApprovalProof` gating (`NGC-032`), and opt-in `saga: true` (on `MutatingPipelineInput` / `SubmitTaskInput`) reverse-order `@compensate` execution on step *k* failure (`RUN-074`) with explicit `FAILED(needs_manual_intervention)` reporting on compensation failure. No distributed 2PC/ACID atomicity is claimed (`ADR-015`).
 - **FLOW-012 (Execution Receipt & Audit Integration — `INV-14`, `spec/10-receipts.md`).**
   - Every pipeline execution logs audit records (`SEC-090`) and, when `extensions.gap.features: ["executionReceipt"]` is requested (`REC-006`, `REC-009`), emits a single `GapExecutionReceipt` VC binding `planHash` and the deterministic array of all executed `(branchUid, operationId, specHash, pinnedDescHash, operationDescHash)` tuples (plus `approvalProofRef` if gated and `taintSummary`), without exposing raw step payloads or Cedar rule IDs (`INV-15`, `SEC-023`).
+- **FLOW-013 (Confluent Bounded Tree-Fold for Multi-Chunk `FOREACH_ITEM` Batches — `ADR-044`, `INV-02`, `RUN-015`).**
+  - When a pure-read `FOREACH_ITEM` pipeline step spans multiple `QueryRequest.foreach` chunks, `ExecLayer` MUST execute chunks concurrently up to `limits.max_parallel_fetches` without mutexes/locks on the request hot path (`INV-02`), bound chunk evaluation with deterministic cost/gas limits, and fold per-chunk results via an associative binary tree reduction (`bend_tree_map_reduce`) preserving bit-identical output item ordering, error ordering (`fail_fast` left-to-right precedence), and cost totals regardless of async chunk completion order.
 
 ---
 

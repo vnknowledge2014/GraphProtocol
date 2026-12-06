@@ -10,6 +10,24 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-06
+
+### Added & Changed — GAP `v1.2.3` (`Milestone M12`, `WP-M12-01`..`WP-M12-05`, `ADR-043`, `ADR-044`, `GQL-063`, `GQL-064`, `SEC-114`, `FLOW-013`)
+
+- **Dependabot PRs & Offline Vendor Reconciliation (`WP-M12-01`, `SEC-114`):**
+  - Merged GitHub PR `#1` (`rusqlite 0.41.1`) and reconciled PRs `#2`–`#5` (`tonic* 0.14.9`, `prost* 0.14.6`, `uuid 1.29.3`) cleanly into `.local/vendor/` and `Cargo.lock` with verified SHA-256 checksums (`cargo deny check` green, `0` advisories/bans/license issues).
+  - Hardened `.github/workflows/{ci,nightly,release}.yml` and `.github/dependabot.yml`: pinned all GitHub Actions to 40-char commit SHAs with `persist-credentials: false`, moved write permissions from workflow scope to individual jobs in `release.yml`, enforced `npm install --ignore-scripts`, added `check_egress.py`, strict `spec_trace.py --strict`, skill validation, and `web/build_site.py --check` CI gates.
+- **Full Security Audit & GraphQL Anti-Harvesting (`WP-M12-02`, `ADR-043`, `GQL-063`, `GQL-064`, `SEC-114`):**
+  - Executed systematic defensive review (`safe-anything` 5-domain framework + Hackers-Arise Part 33 Caido MCP GraphQL recon countermeasures) documented in [`docs/audits/2026-12-06-m12-security-audit.md`](docs/audits/2026-12-06-m12-security-audit.md).
+  - Added `[gateway].graphql_field_suggestions` (`Option<bool>`, defaulting to `false` in `profile = "prod"` and `true` in `profile = "dev"`) and `[gateway].graphql_disable_introspection` (`bool`, default `false`) in `gap-core`, stripping `"Did you mean ...?"` and `extensions.suggestion.{didYouMean,template,alternative}` across parse/validation/pipeline errors (`gap-ql`, `gap-transport`, `gap-server`) while preserving `"__typename"` (`has_schema_introspection_fields`) and enforcing `422` batch array rejection (`GQL-064`), `403` `admin:schema` gating when introspection is disabled, and `gap doctor` `gateway.anti_recon` checks (`gap-cli`).
+  - Regenerated `docs/config.schema.json` and hardened `docs/hosts/{claude-code,cursor,antigravity}.md` + `skills/gap-protocol/references/security-pqc-and-cedar.md`.
+- **Bend-Inspired Confluent Binary Tree-Fold (`WP-M12-03`, `ADR-044`, `FLOW-013`, `INV-02`):**
+  - Evaluated `bendlang/bend` (HVM2 / interaction nets) architectural tradeoffs in [`docs/decisions/2026-12-06-bend-interaction-nets-analysis.md`](docs/decisions/2026-12-06-bend-interaction-nets-analysis.md) (`ARC-002` pure-Rust CPU-native adoption without adding CUDA/HVM dependencies).
+  - Implemented `#![forbid(unsafe_code)]`, lock-free (`INV-02`) `ConfluentMonoid`, `BendFoldError`, `TreeFoldStats`, and `bend_tree_map_reduce` in `crates/gap-exec/src/bend_fold.rs` (balanced binary split, `Semaphore`-bounded concurrency, upfront gas guard, cooperative sibling `CancellationToken` abort with deterministic left-to-right precedence).
+  - Extracted single-chunk logic into `crates/gap-exec/src/pipeline/executor/batch_chunk.rs` and wired `bend_tree_map_reduce` into `PipelineExecutor::execute_batched_step` (`crates/gap-exec/tests/bend_tree_fold.rs`).
+- **`DESIGN.md` & Bilingual Portal Redesign (`WP-M12-04`, `WP-M12-05`):**
+  - Authored canonical [`DESIGN.md`](DESIGN.md) (`Obsidian/Zinc` neutrals + Emerald-Teal `#0F766E`/`#2DD4BF`, `Geist`/`JetBrains Mono` typography, zero `Inter`, zero emojis) synced to `web/DESIGN.md`, redesigned `web/styles.css` (`@layer`, `in oklab`, Asymmetric Split Hero, Bento 2.0, `100svh`, native `<dialog>` drawer), added strict CSP meta headers + SVG theme icons + enhanced `--check` gates in `web/build_site.py`, and updated READMEs, `docs/traceability.md`, and `docs/gates/M12.md`.
+
 ## [1.2.2] - 2026-12-06
 
 ### Added & Changed — GAP `v1.2.2` (`Milestone M11`, `WP-M11-01`..`WP-M11-04`, `ADR-042`, `ING-036`..`ING-038`)

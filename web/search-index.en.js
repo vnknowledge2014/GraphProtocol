@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.2) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048) and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`) behind one progressive interface."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.3) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
   },
   {
-    "title": "Choose Your Learning Track — GAP Documentation Hub",
+    "title": "Overview & Learning Tracks — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 52.2% columnar JSON savings (417k ops/s) 5,013 req/s QUIC throughput 38 layered crates · 12 protocols · 0/415",
-    "keywords": "Choose Your Learning Track GAP Documentation Hub 651 tokens constant (vs 203,421 Direct-MCP) 99% token reduction at N=1,000 tools 52.2% columnar JSON savings (417k ops/s) 5,013 req/s QUIC throughput 38 layered crates · 12 protocols · 0/415 egress Pick the track that fits your goal. Each path is self-contained—theory first, then real repo commands. Beginner · 8 min Learn GraphQL &amp; GAP Basics Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, ! guarantees, and an interactive Qu"
+    "snippet": "GAP v1.2.3 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, confluent binary tr",
+    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.3 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0/421 egress guard violations gap-cli v1.2.3 · offline-ready prod · X25519MLKEM768 651 MCP tokens"
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
@@ -39,22 +39,22 @@ window.GAP_SEARCH_INDEX = [
     "title": "The 4 Problems GAP Solves — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#core-capabilities",
-    "snippet": "📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-ro",
-    "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 📦 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 🔁 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 🎭 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 🔓 Probabilistic"
+    "snippet": "01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-",
+    "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 03 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 04 Probabili"
   },
   {
-    "title": "What's New in GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.2.3 (M12 Security & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.2 (Milestone M11, ADR-042 , ING-036 .. ING-038 ) adds built-in Local + Cloud control-plane schema enrichment under [ingest.enricher] ( openai_compatible for Ollama, LAN vLLM/ llama.",
-    "keywords": "What's New in GAP v1.2.2 (M11 LLM Enricher), v1.2.1 (M10 PQC & SurrealDB v4), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.2 (Milestone M11, ADR-042 , ING-036 .. ING-038 ) adds built-in Local + Cloud control-plane schema enrichment under [ingest.enricher] ( openai_compatible for Ollama, LAN vLLM/ llama.cpp , OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock via LiteLLM, and anthropic /v1/messages with forced JSON-schema tool_choice ) with zero new crates in Cargo.lock , DNS-pinned locality classification via gap-net , X25519MLKEM768 PQC TLS 1.3, unconditional Red"
+    "snippet": "GAP v1.2.3 (Milestone M12, ADR-043 &amp; ADR-044 ) reconciles all Dependabot/offline vendor updates ( rusqlite 0.41.1 , tonic 0.14.9 , prost 0.14.6 , uuid 1.29.3 , 0 RUSTSEC), SHA-pins GitHu",
+    "keywords": "What's New in GAP v1.2.3 (M12 Security & Tree-Fold), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.3 (Milestone M12, ADR-043 &amp; ADR-044 ) reconciles all Dependabot/offline vendor updates ( rusqlite 0.41.1 , tonic 0.14.9 , prost 0.14.6 , uuid 1.29.3 , 0 RUSTSEC), SHA-pins GitHub Actions workflows ( SEC-114 ), hardens production against GraphQL schema harvesting / Caido MCP probes ( GQL-063 suggestion suppression, GQL-064 batch array rejection &amp; optional __schema / __type lock, gap doctor check), implements a lock-free Bend-inspi"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#measured-highlights",
-    "snippet": "❌ Without GAP (Direct-MCP) 203,421 tokens just to list 1,000 tools Agent loops N+1 per customer/order/note Tool descriptions mutable after approval Neural classifier on the auth hot-path ✅ W",
-    "keywords": "Measured Performance & Security Highlights GAP Documentation Hub ❌ Without GAP (Direct-MCP) 203,421 tokens just to list 1,000 tools Agent loops N+1 per customer/order/note Tool descriptions mutable after approval Neural classifier on the auth hot-path ✅ With GAP 651 tokens constant (5 static tools) Declarative @join + DataLoader batching BLAKE3 desc_hash pinning freezes drift Deterministic Cedar default-deny policies Per ADR-021 , every metric below comes directly from committed workspace test suites, bench/re"
+    "snippet": "Without GAP (Direct-MCP) 203,421 tokens just to list 1,000 tools Agent loops N+1 per customer/order/note Tool descriptions mutable after approval Neural classifier on the auth hot-path With ",
+    "keywords": "Measured Performance & Security Highlights GAP Documentation Hub Without GAP (Direct-MCP) 203,421 tokens just to list 1,000 tools Agent loops N+1 per customer/order/note Tool descriptions mutable after approval Neural classifier on the auth hot-path With GAP (Supergraph) 651 tokens constant (5 static tools) Declarative @join + DataLoader batching BLAKE3 desc_hash pinning freezes drift Deterministic Cedar default-deny policies Per ADR-021 , every metric below comes directly from committed workspace test suites,"
   },
   {
     "title": "Product Walkthrough Videos (1080p) — GAP Documentation Hub",
@@ -558,7 +558,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#m8-receipts-hardening",
     "snippet": "Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.03",
-    "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded Two-Round M9 Hard"
+    "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded M9 Hardening &amp"
   },
   {
     "title": "Control-Plane LLM Enricher Security (ING-033..ING-038, ADR-042) — Zero-Trust, Receipts & Hardening",

@@ -608,3 +608,72 @@ model Member {
         run_gap(&["ingest", "prisma", "--schema", malformed.to_str().unwrap()]).await;
     assert_eq!(b_code, 2);
 }
+
+// spec: GQL-063, GQL-064
+#[tokio::test]
+async fn doctor_warns_when_prod_enables_graphql_field_suggestions() {
+    let tmp = TempDir::new().unwrap();
+    let key_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    // Prod with explicit graphql_field_suggestions = true emits [warn] gateway.anti_recon.
+    let unsafe_prod = tmp.path().join("prod-unsafe.toml");
+    fs::write(
+        &unsafe_prod,
+        format!(
+            r#"
+profile = "prod"
+
+[server]
+listen = "127.0.0.1:8080"
+
+[gateway]
+graphql_field_suggestions = true
+
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+"#
+        ),
+    )
+    .unwrap();
+    let (code, stdout, stderr) =
+        run_gap(&["doctor", "--config", unsafe_prod.to_str().unwrap()]).await;
+    assert_eq!(
+        code, 0,
+        "warn-only doctor run must exit 0: {stderr}\nstdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("[warn]")
+            && stdout.contains("gateway.anti_recon")
+            && stdout.contains("GQL-063"),
+        "expected [warn] gateway.anti_recon warning, got:\n{stdout}"
+    );
+
+    // Prod with default anti-recon posture emits [ok] gateway.anti_recon.
+    let safe_prod = tmp.path().join("prod-safe.toml");
+    fs::write(
+        &safe_prod,
+        format!(
+            r#"
+profile = "prod"
+
+[server]
+listen = "127.0.0.1:8080"
+
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+"#
+        ),
+    )
+    .unwrap();
+    let (ok_code, ok_out, ok_err) =
+        run_gap(&["doctor", "--config", safe_prod.to_str().unwrap()]).await;
+    assert_eq!(ok_code, 0, "stderr={ok_err}\nstdout:\n{ok_out}");
+    assert!(
+        ok_out.contains("[ok]") && ok_out.contains("gateway.anti_recon"),
+        "expected [ok] gateway.anti_recon line, got:\n{ok_out}"
+    );
+}

@@ -325,7 +325,8 @@ impl Default for ServerConfig {
     }
 }
 
-/// `[gateway]` tenant, operation-mode, and facade settings (`ADR-018`, `GQL-060`, `INV-20`, `SEC-083`).
+/// `[gateway]` tenant, operation-mode, facade, and anti-harvesting settings (`ADR-018`, `ADR-043`,
+/// `GQL-060`, `GQL-063`, `GQL-064`, `INV-20`, `SEC-083`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct GatewayConfig {
@@ -338,6 +339,16 @@ pub struct GatewayConfig {
     pub max_hops: u8,
     /// Wrap `T2` branch results in `<gap:untrusted>` spotlighting tags (`SEC-083`, default `true`).
     pub facade_spotlight: bool,
+    /// Emit schema-neighbor hints (`"Did you mean ...?"`, `didYouMean`, `template`) on GraphQL
+    /// syntax/validation errors (`GQL-063`, `GQL-070`). When unset, defaults to `true` in `dev`
+    /// and `false` in `prod` to thwart automated Caido/proxy schema harvesting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphql_field_suggestions: Option<bool>,
+    /// Reject `__schema` and `__type` introspection root fields for callers without `admin:schema`
+    /// scope (`GQL-064`, default `false` to preserve `GQL-062` caller-scoped introspection unless
+    /// hardened).
+    #[serde(default)]
+    pub graphql_disable_introspection: bool,
 }
 
 impl Default for GatewayConfig {
@@ -347,6 +358,8 @@ impl Default for GatewayConfig {
             operation_mode: None,
             max_hops: 4,
             facade_spotlight: true,
+            graphql_field_suggestions: None,
+            graphql_disable_introspection: false,
         }
     }
 }
@@ -920,7 +933,14 @@ fn is_bool_leaf(path: &[String]) -> bool {
     matches!(
         (seg0, seg1),
         (Some("server"), Some("tls_self_signed_dev"))
-            | (Some("gateway"), Some("facade_spotlight"))
+            | (
+                Some("gateway"),
+                Some(
+                    "facade_spotlight"
+                        | "graphql_field_suggestions"
+                        | "graphql_disable_introspection"
+                ),
+            )
             | (Some("limits"), Some("allow_per_key_fallback"))
             | (Some("auth"), Some("allow_anonymous"))
             | (
@@ -1063,6 +1083,16 @@ impl GapConfig {
                 Profile::Dev => OperationMode::Open,
                 Profile::Prod => OperationMode::Hybrid,
             },
+        }
+    }
+
+    /// Whether GraphQL validation errors may emit field/argument neighbor suggestions (`GQL-063`:
+    /// `true` in `dev`, `false` in `prod` when `[gateway].graphql_field_suggestions` is unset).
+    #[must_use]
+    pub const fn effective_graphql_field_suggestions(&self) -> bool {
+        match self.gateway.graphql_field_suggestions {
+            Some(v) => v,
+            None => matches!(self.profile, Profile::Dev),
         }
     }
 
@@ -2394,5 +2424,27 @@ x-org-id = "acme"
                 }
             ));
         }
+    }
+
+    // spec: GQL-063, GQL-064
+    #[test]
+    fn gateway_anti_harvesting_defaults_and_env_overrides() {
+        let prod_default = GapConfig::from_toml_str("profile = \"prod\"\n").expect("prod defaults");
+        assert!(!prod_default.effective_graphql_field_suggestions());
+        assert!(!prod_default.gateway.graphql_disable_introspection);
+
+        let dev_default = GapConfig::from_toml_str("profile = \"dev\"\n").expect("dev defaults");
+        assert!(dev_default.effective_graphql_field_suggestions());
+
+        let prod_overridden = GapConfig::from_toml_and_env(
+            "profile = \"prod\"\n",
+            [
+                ("GAP_GATEWAY__GRAPHQL_FIELD_SUGGESTIONS", "true"),
+                ("GAP_GATEWAY__GRAPHQL_DISABLE_INTROSPECTION", "true"),
+            ],
+        )
+        .expect("env boolean overrides");
+        assert!(prod_overridden.effective_graphql_field_suggestions());
+        assert!(prod_overridden.gateway.graphql_disable_introspection);
     }
 }

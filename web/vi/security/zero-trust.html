@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <meta name="color-scheme" content="light dark" />
   <script>
     try {
@@ -17,7 +18,7 @@
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html" />
   <link rel="alternate" hreflang="en" href="../../security/zero-trust.html" />
   <link rel="alternate" hreflang="vi" href="zero-trust.html" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f4c81&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../styles.css" />
 </head>
 <body data-slug="zero-trust" data-lang="vi" data-section="security" data-web-root="../../">
@@ -34,7 +35,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.2 (M11)</span>
+          <span class="badge-ver">v1.2.3 (M12)</span>
         </a>
       </div>
 
@@ -53,8 +54,13 @@
           <a class="lang-alt" href="../../security/zero-trust.html" hreflang="en" lang="en">EN</a>
         </nav>
         <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Chuyển giao diện Sáng / Tối">
-          <span class="icon-to-dark" aria-hidden="true">☽</span>
-          <span class="icon-to-light" aria-hidden="true">☀</span>
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
         </button>
       </div>
     </div>
@@ -214,7 +220,8 @@
 - **Chống Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` đóng băng nhánh về `BranchStatus::Drift` khi mô tả bị sửa lén.
 - **EgressGuard (`SEC-075`):** Ghim IP sau 1 lần phân giải DNS, chặn `169.254.169.254` và HTTP redirect.
 - **Bảo mật LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** Mặc định `allow_cloud_enrichment = false`, ghim DNS phân loại cục bộ, siết dải riêng tư `local_cidrs`, bắt buộc `https://` + PQC TLS 1.3 cho cloud, che bí mật vô điều kiện qua `Redactor` (`SEC-041`/`SEC-042`), hạ cấp `NullEnricher` `Degraded` khi lỗi tạm thời và fail-closed cho `CloudEnrichmentDisabled`.
-- **Audit Ledger (`INV-14`):** Chuỗi băm BLAKE3 xuất chuẩn W3C PROV-O JSON-LD.</textarea>
+- **Audit Ledger (`INV-14`):** Chuỗi băm BLAKE3 xuất chuẩn W3C PROV-O JSON-LD.
+- **Chống Vét Lược đồ (`GQL-063`, `GQL-064`, `SEC-114`, `ADR-043`):** Mặc định stripping gợi ý sửa lỗi ở `prod`, bác bỏ batch JSON array (`422`), tùy chọn khóa `__schema`/`__type` theo quyền `admin:schema` (giữ nguyên `__typename`), và ghim SHA workflow CI.</textarea>
 
         <h1 id="article-title" tabindex="-1">Zero-Trust, Biên nhận &amp; Cứng hóa</h1>
         <p class="article-lead">GAP coi mọi mô tả công cụ bên ngoài, dữ liệu upstream trả về và địa chỉ mạng đi ra là chưa đáng tin — áp dụng phân quyền Cedar default-deny, ghim desc_hash chống rug-pull, chặn SSRF, OS sandbox và nhật ký băm BLAKE3.</p>
@@ -283,6 +290,7 @@ forbid (
 <tr><th scope="row"><strong>Prompt Injection Gián tiếp</strong></th><td><code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)</td><td>Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload.</td></tr>
 <tr><th scope="row"><strong>SSRF / DNS Rebinding &amp; SPIFFE</strong></th><td><code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)</td><td>Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI.</td></tr>
 <tr><th scope="row"><strong>Rò rỉ Token / Bí mật</strong></th><td>Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)</td><td>Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>.</td></tr>
+<tr><th scope="row"><strong>Quét Lược đồ GraphQL (Caido MCP / Array Batch)</strong></th><td><code>GQL-063</code> / <code>GQL-064</code> / <code>SEC-114</code> (<code>ADR-043</code>)</td><td>Tắt gợi ý <em>Did-you-mean</em>/template mặc định ở <code>prod</code>, bác bỏ JSON array batch (<code>422</code>), tùy chọn khóa <code>__schema</code>/<code>__type</code> với quyền <code>admin:schema</code>.</td></tr>
 <tr><th scope="row"><strong>Mối đe dọa Phá mã Lượng tử / Thu gom Trước</strong></th><td><code>FIPS 203</code> / <code>204</code> &amp; Cấm RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)</td><td>Thuần Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + AEAD 256-bit cho TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + lai <code>Ed25519+ML-DSA-65</code> cho JWK/biên nhận/anchor, tắt mặc định <code>RS256</code> và ép <code>MIN_RSA_MODULUS_BITS = 4096</code>.</td></tr>
 <tr><th scope="row"><strong>Giả mạo Audit &amp; Kiểm chứng Offline</strong></th><td>Chuỗi BLAKE3 + Biên nhận Lai W3C VC v2.0 (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)</td><td>Chuỗi băm BLAKE3 + biên nhận <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> &amp; bằng chứng Merkle <code>AuditAnchor</code> v2 kiểm chứng offline qua <code>gap receipt verify --require-pqc</code>.</td></tr></tbody>
   </table>
@@ -307,8 +315,8 @@ forbid (
 ./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json
 python3 tools/check_egress.py</code></pre>
 </figure><aside class="callout callout-important">
-  <p class="callout-title">Cổng Cứng hóa Đối kháng 2 Vòng M9: PASS (ADR-036)</p>
-  <div class="callout-body"><p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong>, <strong>0 lỗi HIGH</strong> và <strong>0 lỗi MEDIUM</strong> xuyên suốt 12 giao thức và luồng che payload/SSE (<code>M9-F-01</code>..<code>M9-F-12</code>), kiểm toán trọn vẹn <strong>20 fuzz targets</strong> (<code>60</code> file seed), xác minh <strong>0 vi phạm egress trên 415 tệp Rust sản xuất</strong> và ghi nhận các mục phụ không chặn trong <code>docs/known-issues.md</code>.</p></div>
+  <p class="callout-title">Cổng Cứng hóa M9 &amp; Bảo mật M12: PASS (ADR-036, ADR-043)</p>
+  <div class="callout-body"><p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong>, <strong>0 lỗi HIGH</strong> và <strong>0 lỗi MEDIUM</strong> xuyên suốt 12 giao thức và luồng che payload/SSE (<code>M9-F-01</code>..<code>M9-F-12</code>), kiểm toán trọn vẹn <strong>20 fuzz targets</strong> (<code>60</code> file seed); bản M12 (<code>docs/audits/2026-12-06-m12-security-audit.md</code>) bổ sung phòng vệ chống vét schema GraphQL (<code>GQL-063</code>/<code>GQL-064</code>), ghim SHA toàn bộ CI workflow (<code>SEC-114</code>) và vá sạch Dependabot/offline vendor.</p></div>
 </aside>
 </section><section id="enricher-security-posture" tabindex="-1" class="doc-section">
   <h2>Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>ING-033</code>..<code>ING-038</code>, <code>ADR-042</code>)</h2>
@@ -326,10 +334,11 @@ python3 tools/check_egress.py</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..042 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M11.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..044 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M12.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
+          <a href="../../DESIGN.md">DESIGN.md</a>
           <a href="../../llms.txt">llms.txt</a>
           <a href="../../security/zero-trust.html" hreflang="en" lang="en">English</a>
         </div>

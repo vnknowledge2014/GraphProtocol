@@ -49,7 +49,7 @@ def build_en_part2() -> dict[str, dict]:
                         ["<code>gap_task</code>", "Submits, polls, or cancels long-running A2A tasks.", "Persists FSM transitions in SQLite before emission (<code>INV-13</code>)."],
                     ],
                 )
-                + """<p>Configure Claude Desktop, Cursor, Codex, or Antigravity via stdio (<code>gap serve --stdio</code>), call Streamable HTTP (<code>POST /mcp</code>) directly, or load the portable <a href="https://agentskills.io" target="_blank" rel="noopener"><code>agentskills.io</code></a> skill at <code>skills/gap-protocol/</code>:</p>"""
+                + """<p>Configure Claude Desktop, Cursor, Codex, or Antigravity via stdio (<code>gap serve --stdio</code>), call Streamable HTTP (<code>POST /mcp</code>) directly, or load the portable <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> skill at <code>skills/gap-protocol/</code>:</p>"""
                 + code_block(
                     '{\n  "mcpServers": {\n    "gap-gateway": {\n      "command": "/usr/local/bin/gap",\n      "args": ["serve", "--config", "/etc/gap/gap.toml", "--stdio"]\n    }\n  }\n}',
                     "json",
@@ -239,7 +239,8 @@ GAP simultaneously exposes:
                         ["<strong>Indirect Prompt Injection</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output."],
                         ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Single declarative IANA + embedded-IPv4 guard, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pin, <code>0/387</code> CI egress violations."],
                         ["<strong>Bearer / Secret Leaks</strong>", "Bounded <code>SEC-041</code> Redactor + <code>0600</code> Vault (<code>ADR-034</code>)", "Linear-time idempotent redactor wired into tracing logs, OTel traces, errors, metrics, Enricher inputs, and fixed-point <code>REC-005</code> receipts; strict <code>0600</code> secret reads."],
-                        ["<strong>Bearing &amp; Harvest-Now-Decrypt Threats (PQC)</strong>", "<code>FIPS 203</code> / <code>204</code> + No RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)", "Pure-Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + 256-bit AEADs on TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + Hybrid <code>Ed25519+ML-DSA-65</code> JWKs/receipts/anchors, <code>RS256</code> disabled by default, <code>MIN_RSA_MODULUS_BITS = 4096</code>."],
+                        ["<strong>GraphQL Schema Harvesting (Caido MCP / Batch Probes)</strong>", "<code>GQL-063</code> / <code>GQL-064</code> / <code>SEC-114</code> (<code>ADR-043</code>)", "Strips <em>Did-you-mean</em> and template hints in <code>prod</code> by default, rejects top-level batch JSON arrays (<code>422</code>), and optionally locks <code>__schema</code>/<code>__type</code> to <code>admin:schema</code>."],
+                        ["<strong>Harvest-Now-Decrypt Threats (PQC)</strong>", "<code>FIPS 203</code> / <code>204</code> + No RSA-2048 (<code>SEC-112</code>, <code>SEC-113</code>, <code>ADR-041</code>)", "Pure-Rust <code>X25519MLKEM768</code> (<code>0x11EC</code>) + 256-bit AEADs on TLS 1.3 &amp; HTTP/3 QUIC, <code>ML-DSA-65/87</code> + Hybrid <code>Ed25519+ML-DSA-65</code> JWKs/receipts/anchors, <code>RS256</code> disabled by default, <code>MIN_RSA_MODULUS_BITS = 4096</code>."],
                         ["<strong>Audit Tampering &amp; Offline Proof</strong>", "BLAKE3 Chain + Hybrid W3C VC v2.0 Receipts (<code>INV-14</code>, <code>ADR-029</code>, <code>REC-011</code>)", "Append-only BLAKE3 ledger + <code>eddsa-jcs-2022</code> / <code>mldsa65-jcs-2026</code> receipts &amp; <code>AuditAnchor</code> v2 Merkle proofs verified offline via <code>gap receipt verify --require-pqc</code>."],
                     ],
                 ),
@@ -258,8 +259,8 @@ GAP simultaneously exposes:
                 )
                 + callout(
                     "important",
-                    "Bounded Two-Round M9 Hardening Gate: PASS (ADR-036)",
-                    "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all 12 protocols and data/SSE redaction paths (<code>M9-F-01</code>..<code>M9-F-12</code>), audited all <strong>20 parser/state-machine fuzz targets</strong> (<code>60</code> seed files), verified <strong>0 egress violations across 415 production Rust files</strong>, and logged non-blocking items transparently in <code>docs/known-issues.md</code>.</p>",
+                    "Bounded M9 Hardening & M12 Security Gates: PASS (ADR-036, ADR-043)",
+                    "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all 12 protocols and data/SSE redaction paths (<code>M9-F-01</code>..<code>M9-F-12</code>), audited all <strong>20 parser/state-machine fuzz targets</strong> (<code>60</code> seed files), and M12 (<code>docs/audits/2026-12-06-m12-security-audit.md</code>) adds GraphQL anti-harvesting controls (<code>GQL-063</code>/<code>GQL-064</code>), SHA-pinned CI workflows (<code>SEC-114</code>), and Dependabot/offline vendor reconciliation.</p>",
                 ),
             },
             {
@@ -284,6 +285,7 @@ GAP enforces defense in depth across protocol attack vectors (`spec/07-security.
 - **EgressGuard (`SEC-075`):** Resolves DNS once, pins socket to safe public IPs, and rejects cloud metadata (`169.254.169.254`) and redirects.
 - **Control-Plane LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** `allow_cloud_enrichment = false` default, DNS-pinned IP locality, strict private `local_cidrs`, mandatory cloud `https://` + PQC TLS 1.3, unconditional `Redactor` secret scrubbing (`SEC-041`/`SEC-042`), `NullEnricher` `Degraded` fallback on transient failures vs fail-closed `CloudEnrichmentDisabled`.
 - **Audit Ledger (`INV-14`):** Tamper-evident BLAKE3 chain exportable as W3C PROV-O JSON-LD.
+- **Anti-Harvesting (`GQL-063`, `GQL-064`, `SEC-114`, `ADR-043`):** `prod` strips validation typo/template hints by default, rejects JSON array batching (`422`), optionally enforces `admin:schema` for `__schema`/`__type` while preserving `__typename`, and SHA-pins CI workflows.
 """,
     }
 
@@ -518,9 +520,9 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
                 "h2": "Academic Paper & Citation",
                 "subheadings": [],
                 "html": f"""<div class="hero-actions">
-  <a class="btn btn-primary" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener">Read Academic Paper (HTML)</a>
-  <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener">Download Paper PDF</a>
-  <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener">CITATION.cff</a>
+  <a class="btn btn-primary" href="{esc(a('paper/gap-paper.html'))}" target="_blank" rel="noopener noreferrer">Read Academic Paper (HTML)</a>
+  <a class="btn" href="{esc(a('paper/gap-paper.pdf'))}" target="_blank" rel="noopener noreferrer">Download Paper PDF</a>
+  <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
                     '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.2 (Milestone M11: Control-Plane LLM Enricher, PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',

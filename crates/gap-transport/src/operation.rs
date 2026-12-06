@@ -14,7 +14,8 @@ use gap_ql::{
     check_ast_pre_validation_limits, check_executable_incremental_directives,
     check_variable_map_size, enforce_operation_limits, enforce_operation_mode,
     extract_executable_directives, parse_executable_ast, resolve_and_validate_pipelines,
-    resolve_persisted_operation, sha256_bytes, validate_executable_reserved_names,
+    resolve_persisted_operation, scrub_gap_error_suggestions, sha256_bytes,
+    validate_executable_reserved_names,
 };
 use gap_sec::authz::{AuthzContext, CompiledPolicySet, GENERIC_FORBIDDEN_MESSAGE};
 use serde::Serialize;
@@ -927,9 +928,14 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
     let query_blake3_hex = blake3::hash(resolved.query.as_bytes()).to_hex().to_string();
 
     let mut ast_doc = parse_executable_ast(&resolved.query, "request.graphql").map_err(|errs| {
+        let final_errs = if config.effective_field_suggestions() {
+            errs
+        } else {
+            errs.into_iter().map(scrub_gap_error_suggestions).collect()
+        };
         PipelineError::GraphqlRequest {
             status: StatusCode::BAD_REQUEST,
-            errors: errs,
+            errors: final_errs,
         }
     })?;
 
@@ -1039,9 +1045,14 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
                 error: GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE),
             };
         }
+        let final_errs = if config.effective_field_suggestions() {
+            errs
+        } else {
+            errs.into_iter().map(scrub_gap_error_suggestions).collect()
+        };
         PipelineError::GraphqlRequest {
             status: StatusCode::UNPROCESSABLE_ENTITY,
-            errors: errs,
+            errors: final_errs,
         }
     };
 
@@ -1083,6 +1094,17 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
             v
         }
     };
+
+    if config.graphql_disable_introspection
+        && gap_ql::has_schema_introspection_fields(&validated)
+        && caller_authz.is_none_or(|(p, _, _)| !p.scopes.contains("admin:schema"))
+    {
+        return Err(PipelineError::Transport {
+            status: StatusCode::FORBIDDEN,
+            allow: None,
+            error: GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE),
+        });
+    }
 
     if let Some(op) = validated.operation() {
         if op.operation_type.is_subscription() {

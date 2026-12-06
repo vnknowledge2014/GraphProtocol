@@ -1,4 +1,4 @@
-# Dependabot configuration limited strictly to patch updates (WP-M0-04; SEC-100)
+# Dependabot configuration limited strictly to grouped patch updates (WP-M0-04, WP-M12-01; SEC-100, SEC-114)
 version: 2
 
 updates:
@@ -8,6 +8,19 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    groups:
+      grpc-protobuf:
+        patterns:
+          - "tonic*"
+          - "prost*"
+        update-types:
+          - "patch"
+      sqlite:
+        patterns:
+          - "rusqlite"
+          - "libsqlite3-sys"
+        update-types:
+          - "patch"
     ignore:
       - dependency-name: "*"
         update-types:
