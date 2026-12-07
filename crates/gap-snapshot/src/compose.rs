@@ -905,11 +905,13 @@ fn convert_proto_op_kind(
     raw: i32,
     branch_id: &BranchId,
     op_name: &str,
+    tasks_capable: bool,
 ) -> Result<OpKind, CompositionError> {
     match ProtoOpKind::try_from(raw) {
         Ok(ProtoOpKind::Query) => Ok(OpKind::Query),
         Ok(ProtoOpKind::Mutation) => Ok(OpKind::Mutation),
         Ok(ProtoOpKind::Subscription) => Ok(OpKind::Subscription),
+        Ok(ProtoOpKind::Task) if tasks_capable => Ok(OpKind::Task),
         Ok(ProtoOpKind::Task) => Err(CompositionError::new(
             Some(branch_id.clone()),
             GapError::new(
@@ -1432,6 +1434,11 @@ fn compose_internal(
             }
         }
 
+        let tasks_capable = branch
+            .description
+            .capabilities
+            .as_ref()
+            .is_some_and(|c| c.tasks);
         let mut remote_to_local_op_name: BTreeMap<(OpKind, String), String> = BTreeMap::new();
         let mut op_target_local_names: Vec<String> =
             Vec::with_capacity(branch.description.operations.len());
@@ -1455,7 +1462,9 @@ fn compose_internal(
                 comp_rename_map.insert(remote_op.replace('.', "_"), target_local_name.clone());
             }
 
-            if let Ok(ok) = convert_proto_op_kind(proto_op.kind, &branch.id, &proto_op.name)
+            if let Ok(ok) =
+                convert_proto_op_kind(proto_op.kind, &branch.id, &proto_op.name, tasks_capable)
+                && ok != OpKind::Task
                 && !raw_root_field_names.contains(&(ok, target_local_name.clone()))
             {
                 let mut candidates: Vec<String> = Vec::new();
@@ -2165,7 +2174,8 @@ fn compose_internal(
                     ),
                 )
             })?;
-            let op_kind = convert_proto_op_kind(proto_op.kind, &branch.id, local_op_name)?;
+            let op_kind =
+                convert_proto_op_kind(proto_op.kind, &branch.id, local_op_name, tasks_capable)?;
             let key = (op_kind, local_op_name.to_owned());
 
             if !matched_root_fields.insert(key.clone()) {
@@ -2182,34 +2192,51 @@ fn compose_internal(
                 ));
             }
 
-            let Some(field_rec) = local_root_fields.get(&key) else {
-                return Err(CompositionError::new(
-                    Some(branch.id.clone()),
-                    GapError::new(
-                        ErrorCode::ValidationError,
-                        format!(
-                            "branch `{}`: operation `{local_op_name}` ({:?}) has no matching root field `{}.{local_op_name}` in branch SDL (RUN-009)",
-                            branch.id,
-                            op_kind,
-                            root_name_for_kind(op_kind),
+            let (sdl_signature, sdl_side_effect, cost) = if op_kind == OpKind::Task {
+                (
+                    format!("task {local_op_name}(input: JSON): Task"),
+                    None,
+                    CostHint {
+                        weight: if proto_op.cost_weight == 0 {
+                            1
+                        } else {
+                            proto_op.cost_weight
+                        },
+                        default_list_size: None,
+                        per_key_weight: 1,
+                    },
+                )
+            } else {
+                let Some(field_rec) = local_root_fields.get(&key) else {
+                    return Err(CompositionError::new(
+                        Some(branch.id.clone()),
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            format!(
+                                "branch `{}`: operation `{local_op_name}` ({:?}) has no matching root field `{}.{local_op_name}` in branch SDL (RUN-009)",
+                                branch.id,
+                                op_kind,
+                                root_name_for_kind(op_kind),
+                            ),
                         ),
-                    ),
-                ));
+                    ));
+                };
+                (
+                    field_rec.sdl_signature.clone(),
+                    field_rec.sdl_side_effect,
+                    extract_sdl_cost_hint(&field_rec.directives, proto_op.cost_weight),
+                )
             };
 
             let desc_hash = compute_operation_desc_hash(&branch.id, proto_op)?;
-            let group = compute_per_operation_group_id(&op_id, op_kind, &field_rec.sdl_signature);
-            let side_effect = convert_side_effect(
-                branch.trust,
-                proto_op.side_effect_hint,
-                field_rec.sdl_side_effect,
-            );
+            let group = compute_per_operation_group_id(&op_id, op_kind, &sdl_signature);
+            let side_effect =
+                convert_side_effect(branch.trust, proto_op.side_effect_hint, sdl_side_effect);
             let idempotent = if branch.trust == TrustTier::T2 {
                 false
             } else {
                 proto_op.idempotent_hint
             };
-            let cost = extract_sdl_cost_hint(&field_rec.directives, proto_op.cost_weight);
             let examples = proto_op
                 .examples
                 .iter()
@@ -2232,7 +2259,7 @@ fn compose_internal(
                 idempotent,
                 cost,
                 desc_hash,
-                sdl: Arc::from(field_rec.sdl_signature.as_str()),
+                sdl: Arc::from(sdl_signature.as_str()),
                 examples,
             }));
         }

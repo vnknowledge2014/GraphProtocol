@@ -54,6 +54,8 @@ type GapQuery {
   proposals(status: [ProposalStatus!], first: Int = 20, after: Cursor): ProposalConnection!
   "Bounded static acyclic dataflow pipeline (read-only; FLOW-001)."
   pipeline(input: PipelineInput!): PipelineResult! @cost(weight: 5)
+  "Non-generative System-1 decision evaluation (choice/score/noul, 0 prose tokens; GQL-025)."
+  decide(input: DecideInput!): DecisionBatch! @cost(weight: 4)
 }
 
 type GapMutation {
@@ -200,6 +202,48 @@ type PipelineResult {
   partial: Boolean!
   pendingApproval: Approval
 }
+
+# ---------- System-1 non-generative decision (GQL-025, ADR-046) ----------
+enum DecisionQuestionKind { CHOICE SCORE NOUL }
+enum DecisionStatus       { COMPLETED DEGRADED UNAVAILABLE }
+
+input DecisionCriterionInput {
+  key: String!
+  description: String!
+}
+input DecisionQuestionInput {
+  key: String!
+  kind: DecisionQuestionKind!
+  instructions: String!
+  criteria: [DecisionCriterionInput!]
+}
+input DecideInput {
+  state: JSON!
+  questions: [DecisionQuestionInput!]!
+}
+type DecisionProbability {
+  key: String!
+  probability: Float!
+}
+type DecisionAnswerView {
+  key: String!
+  kind: DecisionQuestionKind!
+  choice: String
+  score: Float
+  noul: Float
+  yes: Boolean
+  confidence: Float!
+  probabilities: [DecisionProbability!]! @cost(weight: 1, listSize: 8)
+}
+type DecisionBatch {
+  status: DecisionStatus!
+  model: String!
+  router: String!
+  inputTokens: Int!
+  outputTokens: Int!
+  answers: [DecisionAnswerView!]! @cost(weight: 1, listSize: 16)
+  warning: String
+}
 ```
 - **GQL-010** Every type/field above MUST be present with these names and types in a conforming server's introspection (subject to §7 filtering). Servers MAY add optional fields (clients MUST ignore unknown fields in responses they did not select — standard GraphQL).
 - **GQL-011** `gap.resolve` and `__search` MUST NOT execute any branch operation and MUST NOT return elements invisible to the caller (INV-05).
@@ -220,6 +264,9 @@ type SearchHit { score: Float!  kind: ElementKind!  name: String!  path: String!
 - **GQL-022** `tokensEstimate` is computed with the server's configured tokenizer-agnostic estimator `ceil(utf8_bytes / 3.6)` unless a specific tokenizer id is requested via `extensions.gap.tokenizer`; it is an estimate and MUST be labelled so in docs.
 - **GQL-023** `__metaGraph` (L0) MUST list at most `limits.metagraph_branches` (default 100) branches ordered by `operationCount` desc, then id; synopsis ≤ 24 model tokens (≈ 90 bytes) each.
 - **GQL-024** Standard `__schema`/`__type` remain available (L2) and are filtered per §7.
+- **GQL-025 (Non-Generative System-1 Decision Primitive `Query.gap.decide` — `ADR-046`).**
+  - `Query.gap.decide(input: DecideInput!): DecisionBatch!` MUST authorize under Cedar `Discover` (`SEC-021`), enforce bounded inputs (`1..=64` unique-key questions per batch, `<= 32` criteria per question, `CHOICE` and `SCORE` requiring `>= 2` criteria, `<= 32_768` serialized bytes for `state`, rejecting out-of-range inputs with `GAP_VALIDATION_ERROR`), and sanitize all `state`, `instructions`, and `criteria` text via `RTE-020` `sanitize()` before model evaluation (`SEC-081`).
+  - `outputTokens` MUST remain `0` (non-generative `choice`/`score`/`noul` evaluation only), and when System-1 is disabled or fails/times out, the server MUST degrade cleanly with `status: UNAVAILABLE` or `DEGRADED` (`INV-17`, `outputTokens: 0`) without leaking credentials (`INV-15`) or crashing.
 
 ## 5. Directives
 **Type-system directives (set by composer/ingestion; authors of branch schemas MAY use those marked ✎):**

@@ -151,6 +151,14 @@ pub const RESERVED_BUILTIN_TYPES: &[&str] = &[
     "MutatingPipelineInput",
     "PipelineStepResult",
     "PipelineResult",
+    "DecisionQuestionKind",
+    "DecisionStatus",
+    "DecisionCriterionInput",
+    "DecisionQuestionInput",
+    "DecideInput",
+    "DecisionProbability",
+    "DecisionAnswerView",
+    "DecisionBatch",
 ];
 
 /// Standard GraphQL introspection identifiers permitted to start with `__` (`GQL-004`).

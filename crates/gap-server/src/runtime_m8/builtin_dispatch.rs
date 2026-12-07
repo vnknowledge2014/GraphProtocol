@@ -34,6 +34,8 @@ pub struct ServerBuiltinDispatcher {
     pub(super) suspended_pipelines: Mutex<BTreeMap<(TenantId, String), SuspendedPipelineEntry>>,
     pub(super) task_receipts: Mutex<BTreeMap<(TenantScope, TaskId), Value>>,
     pub(super) runtime_tracker: Arc<TaskStepRuntimeTracker>,
+    pub(super) decision_service_slot:
+        Arc<OnceLock<Arc<dyn gap_core::decision::DecisionEvaluationService>>>,
 }
 
 impl fmt::Debug for ServerBuiltinDispatcher {
@@ -86,7 +88,26 @@ impl ServerBuiltinDispatcher {
             suspended_pipelines: Mutex::new(BTreeMap::new()),
             task_receipts: Mutex::new(BTreeMap::new()),
             runtime_tracker: Arc::new(TaskStepRuntimeTracker::default()),
+            decision_service_slot: Arc::new(OnceLock::new()),
         }
+    }
+
+    /// Attaches the wired System-1 [`gap_core::decision::DecisionEvaluationService`] serving `Query.gap.decide` (`GQL-025`).
+    pub fn set_decision_service(
+        &self,
+        service: Arc<dyn gap_core::decision::DecisionEvaluationService>,
+    ) {
+        let _ = self.decision_service_slot.set(service);
+    }
+
+    fn decision_service(&self) -> Arc<dyn gap_core::decision::DecisionEvaluationService> {
+        self.decision_service_slot.get().map_or_else(
+            || {
+                Arc::new(gap_core::decision::DisabledDecisionService)
+                    as Arc<dyn gap_core::decision::DecisionEvaluationService>
+            },
+            Arc::clone,
+        )
     }
 
     /// Attaches a shared [`TaskStepRuntimeTracker`] for runtime step provenance, taint, and receipt recording.
@@ -1344,6 +1365,7 @@ impl ServerBuiltinDispatcher {
                 &authz_ctx,
             )),
             "explain" => self.execute_explain(ctx, req, args),
+            "decide" => self.execute_decide(ctx, args).await,
             "traverse" => self.execute_traverse(ctx, args),
             "task" => {
                 let raw_id = args
@@ -1813,5 +1835,236 @@ impl ServerBuiltinDispatcher {
         .ok()?;
         let jcs = signed.to_json_string().ok()?;
         serde_json::from_str(&jcs).ok()
+    }
+
+    async fn execute_decide(
+        &self,
+        ctx: &RequestContext,
+        args: &Map<String, Value>,
+    ) -> GapResult<Value> {
+        use gap_core::decision::{
+            DecideBatchRequest, DecisionCriterionInput, DecisionQuestionInput, DecisionQuestionKind,
+        };
+
+        const MAX_QUESTIONS: usize = 64;
+        const MAX_CRITERIA: usize = 32;
+        const MAX_STATE_BYTES: usize = 32_768;
+
+        let input = args
+            .get("input")
+            .and_then(Value::as_object)
+            .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input`"))?;
+        let raw_state = input
+            .get("state")
+            .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input.state`"))?;
+        let sanitized_state = sanitize_json_value(raw_state);
+        let state_jcs = serde_json::to_string(&sanitized_state).map_err(|err| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("failed to serialize `input.state`: {err}"),
+            )
+        })?;
+        if state_jcs.len() > MAX_STATE_BYTES {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "`input.state` serialized size {} exceeds limit {MAX_STATE_BYTES} bytes (`GQL-025`)",
+                    state_jcs.len()
+                ),
+            ));
+        }
+
+        let raw_questions = input
+            .get("questions")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "`input.questions` must be a non-empty array (`GQL-025`)",
+                )
+            })?;
+        if raw_questions.is_empty() || raw_questions.len() > MAX_QUESTIONS {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "`input.questions` count {} out of allowed range 1..={MAX_QUESTIONS} (`GQL-025`)",
+                    raw_questions.len()
+                ),
+            ));
+        }
+
+        let mut seen_keys = BTreeSet::new();
+        let mut questions = Vec::with_capacity(raw_questions.len());
+        for (q_idx, q_val) in raw_questions.iter().enumerate() {
+            let q_obj = q_val.as_object().ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("`input.questions[{q_idx}]` must be an object"),
+                )
+            })?;
+            let raw_key = q_obj.get("key").and_then(Value::as_str).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("`input.questions[{q_idx}].key` must be a string"),
+                )
+            })?;
+            let key = gap_route::sanitize(raw_key, 128).trim().to_owned();
+            if key.is_empty() || !seen_keys.insert(key.clone()) {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "`input.questions[{q_idx}].key` must be non-empty and unique (`GQL-025`)"
+                    ),
+                ));
+            }
+            let kind = match q_obj.get("kind").and_then(Value::as_str) {
+                Some("CHOICE") => DecisionQuestionKind::Choice,
+                Some("SCORE") => DecisionQuestionKind::Score,
+                Some("NOUL") => DecisionQuestionKind::Noul,
+                other => {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        format!(
+                            "invalid `input.questions[{q_idx}].kind` `{other:?}`; expected CHOICE, SCORE, or NOUL"
+                        ),
+                    ));
+                }
+            };
+            let raw_instr = q_obj
+                .get("instructions")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("`input.questions[{q_idx}].instructions` must be a string"),
+                    )
+                })?;
+            let instructions = gap_route::sanitize(raw_instr, 2048).trim().to_owned();
+            if instructions.is_empty() {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("`input.questions[{q_idx}].instructions` must not be empty"),
+                ));
+            }
+            let raw_criteria = match q_obj.get("criteria") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(arr)) => arr.clone(),
+                Some(_) => {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("`input.questions[{q_idx}].criteria` must be an array"),
+                    ));
+                }
+            };
+            if raw_criteria.len() > MAX_CRITERIA {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "`input.questions[{q_idx}].criteria` length {} exceeds max {MAX_CRITERIA} (`GQL-025`)",
+                        raw_criteria.len()
+                    ),
+                ));
+            }
+            match kind {
+                DecisionQuestionKind::Choice | DecisionQuestionKind::Score
+                    if raw_criteria.len() < 2 =>
+                {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        format!(
+                            "`input.questions[{q_idx}].criteria` requires at least 2 options for {kind:?} (`GQL-025`)"
+                        ),
+                    ));
+                }
+                DecisionQuestionKind::Noul if !raw_criteria.is_empty() => {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        format!(
+                            "`input.questions[{q_idx}].criteria` must be omitted/empty for NOUL (`GQL-025`)"
+                        ),
+                    ));
+                }
+                _ => {}
+            }
+
+            let mut crit_keys = BTreeSet::new();
+            let mut criteria = Vec::with_capacity(raw_criteria.len());
+            for (c_idx, c_val) in raw_criteria.iter().enumerate() {
+                let c_obj = c_val.as_object().ok_or_else(|| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        format!("`input.questions[{q_idx}].criteria[{c_idx}]` must be an object"),
+                    )
+                })?;
+                let c_key = c_obj
+                    .get("key")
+                    .and_then(Value::as_str)
+                    .map(|s| gap_route::sanitize(s, 128).trim().to_owned())
+                    .filter(|s| !s.is_empty() && crit_keys.insert(s.clone()))
+                    .ok_or_else(|| {
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            format!(
+                                "`input.questions[{q_idx}].criteria[{c_idx}].key` must be non-empty and unique"
+                            ),
+                        )
+                    })?;
+                let c_desc = c_obj
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .map(|s| gap_route::sanitize(s, 1024).trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            format!(
+                                "`input.questions[{q_idx}].criteria[{c_idx}].description` must be non-empty"
+                            ),
+                        )
+                    })?;
+                criteria.push(DecisionCriterionInput {
+                    key: c_key,
+                    description: c_desc,
+                });
+            }
+            questions.push(DecisionQuestionInput {
+                key,
+                kind,
+                instructions,
+                criteria,
+            });
+        }
+
+        let view = self
+            .decision_service()
+            .evaluate_decisions(
+                ctx,
+                DecideBatchRequest {
+                    state_jcs,
+                    questions,
+                },
+            )
+            .await?;
+        serde_json::to_value(view).map_err(|err| {
+            GapError::new(
+                ErrorCode::Internal,
+                format!("failed to serialize DecisionBatch response: {err}"),
+            )
+        })
+    }
+}
+
+fn sanitize_json_value(val: &Value) -> Value {
+    match val {
+        Value::String(s) => Value::String(gap_route::sanitize(s, 4096)),
+        Value::Array(arr) => Value::Array(arr.iter().map(sanitize_json_value).collect()),
+        Value::Object(map) => {
+            let mut clean = Map::with_capacity(map.len());
+            for (k, v) in map {
+                clean.insert(gap_route::sanitize(k, 128), sanitize_json_value(v));
+            }
+            Value::Object(clean)
+        }
+        other => other.clone(),
     }
 }

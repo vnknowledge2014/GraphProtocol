@@ -127,6 +127,7 @@ async fn peer_config_defaults_to_t2_and_validates_bounds() -> Result<(), TestErr
         uid: None,
         openapi: None,
         mcp: None,
+        a2a: None,
         vector: None,
         peer: Some(spec.clone()),
         graphql: None,

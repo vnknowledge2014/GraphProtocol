@@ -25,8 +25,8 @@ def build_vi_part1() -> dict[str, dict]:
     u, a = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2.4) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
-            "Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm kiến trúc `[embeddings]` đa nhà cung cấp Local & Cloud (`ADR-045`), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
+            "Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). "
+            "Hợp nhất 13 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A v1.0 (`[branches.a2a]`) — kèm nguyên thủy System-1 không sinh token `Query.gap.decide` (`GQL-025`, `RTE-050`), SDK Rust nhúng `gap_server::embed::EmbeddedGatewayBuilder` (`FED-013`), kiến trúc `[embeddings]` đa nhà cung cấp Local & Cloud (`ADR-045`), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
         ),
         "learn_bullets": [
             "Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).",
@@ -41,7 +41,7 @@ def build_vi_part1() -> dict[str, dict]:
                 "html": f"""<div class="hero-split">
   <div class="hero-manifesto">
     <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.2.4 · RUST REFERENCE GATEWAY</span>
+      <span class="hero-eyebrow">GAP v1.2.5 · RUST REFERENCE GATEWAY</span>
       <h3>Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi.</h3>
       <p>Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp Local/Cloud, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar.</p>
     </div>
@@ -54,7 +54,7 @@ def build_vi_part1() -> dict[str, dict]:
   </div>
   <div class="hero-console" aria-label="Xem nhanh lệnh CLI kiểm tra GAP">
     <div class="hero-console-bar">
-      <span>gap-cli v1.2.4 · offline-ready</span>
+      <span>gap-cli v1.2.5 · offline-ready</span>
       <span>prod · X25519MLKEM768</span>
     </div>
     <pre><code>$ gap init my-gw &amp;&amp; cd my-gw
@@ -62,7 +62,7 @@ $ gap doctor --config gap.toml
 [ok] gateway.anti_recon (GQL-063/064)
 [ok] embeddings.provider (ADR-045 · INV-17)
 [ok] pqc_tls_mode = hybrid_preferred
-[ok] 12 giao thức · ghim egress</code></pre>
+[ok] 13 giao thức · A2A &amp; S1 decide</code></pre>
     <div class="hero-console-foot">
       <span><strong>651</strong> MCP tokens</span>
       <span><strong>38</strong> crates</span>
@@ -78,9 +78,9 @@ $ gap doctor --config gap.toml
     <p>Trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc <code>!</code> và Bộ dựng Truy vấn tương tác 1:1.</p>
   </a>
   <a class="track-card bento-card bento-span-4 track-card--expert" href="{esc(u('install-and-rust-sdk'))}#universal-embeddings">
-    <span class="track-badge track-badge--expert">v1.2.4 · Embedding M13</span>
-    <h3>Embedding Local &amp; Cloud</h3>
-    <p>5 dialect (<code>in_process</code> SafeTensors, Ollama, OpenAI, Gemini, Cohere), 26 preset, MRL &amp; fallback BM25 <code>INV-17</code>.</p>
+    <span class="track-badge track-badge--expert">v1.2.5 · M14 A2A, Decide &amp; SDK</span>
+    <h3>Embeddings, Query.gap.decide &amp; SDK Nhúng</h3>
+    <p>5 dialect embedding (fallback BM25 <code>INV-17</code>), <code>Query.gap.decide</code> 0 output token, <code>[branches.a2a]</code> &amp; <code>EmbeddedGatewayBuilder</code>.</p>
   </a>
   <a class="track-card bento-card bento-span-6 track-card--intermediate" href="{esc(u('academy-hub'))}">
     <span class="track-badge track-badge--intermediate">Trung cấp · 4 Khóa học</span>
@@ -341,9 +341,10 @@ $ gap doctor --config gap.toml
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Điểm Mới ở GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8)",
+                "h2": "Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": f"""<p><strong>GAP v1.2.4 (Cột mốc M13, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>)</strong> bổ sung kiến trúc <a href="{esc(u('install-and-rust-sdk'))}#universal-embeddings"><code>[embeddings]</code></a> toàn diện Local &amp; Cloud qua <strong>5 dialect chuẩn</strong> (<code>in_process</code> SafeTensors thuần Rust + <code>tokenizer.json</code> &amp; <code>bge-small-en-v1.5</code> tất định, <code>openai_compatible</code>, <code>ollama</code> bản địa <code>/api/embed</code>, <code>gemini</code> bản địa <code>:batchEmbedContents</code>, <code>cohere</code> bản địa <code>/v2/embed</code>) kèm 26+ preset có sẵn, cấu hình mô hình tùy biến bất kỳ, cắt chiều Matryoshka <code>truncate_dimensions</code>, ghim định danh chuẩn <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> vào <code>gap-snapshot</code> không ML, khóa riêng tư mặc định <code>allow_cloud_embeddings = false</code> + PQC TLS 1.3 qua <code>gap-net</code>, <code>CachedResilientEmbedder</code> + hạ cấp BM25 <code>INV-17</code>, kiểm tra <code>embeddings.provider</code> trong <code>gap doctor</code> và <strong>0 crate ngoài mới</strong> trong <code>Cargo.lock</code>.</p>
+                "html": f"""<p><strong>GAP v1.2.5 (Cột mốc M14, <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>)</strong> hoàn thiện nối dây sản xuất <strong>A2A v1.0</strong> thành giao thức hợp nhất thứ 13 (<code>[branches.a2a]</code>, tương thích alias JSON-RPC v0.2/v0.3, <code>GapNetA2aTransport</code> không forward bearer client <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> trên <code>TaskEngine</code>, biên dịch <code>OpKind::Task</code> và <code>POST /gap/ngc/v1/{{rpc}}</code>), bổ sung nguyên thủy System-1 <code>Query.gap.decide</code> không sinh token (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>, <code>outputTokens == 0</code>, giữ nguyên <code>tools/list</code> MCP), và phát hành SDK Rust <a href="{esc(u('install-and-rust-sdk'))}"><code>gap_server::embed::EmbeddedGatewayBuilder</code></a> mặc định fail-closed <code>403</code> kèm kiểm chứng loopback Master↔Child E2E.</p>
+<p><strong>GAP v1.2.4 (Cột mốc M13, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>)</strong> bổ sung kiến trúc <a href="{esc(u('install-and-rust-sdk'))}#universal-embeddings"><code>[embeddings]</code></a> toàn diện Local &amp; Cloud qua <strong>5 dialect chuẩn</strong> (<code>in_process</code> SafeTensors thuần Rust + <code>tokenizer.json</code> &amp; <code>bge-small-en-v1.5</code> tất định, <code>openai_compatible</code>, <code>ollama</code> bản địa <code>/api/embed</code>, <code>gemini</code> bản địa <code>:batchEmbedContents</code>, <code>cohere</code> bản địa <code>/v2/embed</code>) kèm 26+ preset có sẵn, cấu hình mô hình tùy biến bất kỳ, cắt chiều Matryoshka <code>truncate_dimensions</code>, ghim định danh chuẩn <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> vào <code>gap-snapshot</code> không ML, khóa riêng tư mặc định <code>allow_cloud_embeddings = false</code> + PQC TLS 1.3 qua <code>gap-net</code>, <code>CachedResilientEmbedder</code> + hạ cấp BM25 <code>INV-17</code>, kiểm tra <code>embeddings.provider</code> trong <code>gap doctor</code> và <strong>0 crate ngoài mới</strong> trong <code>Cargo.lock</code>.</p>
 <p><strong>GAP v1.2.3 (Cột mốc M12, <code>ADR-043</code> &amp; <code>ADR-044</code>)</strong> cập nhật đồng bộ toàn bộ thư viện Dependabot/offline vendor (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), ghim SHA toàn bộ workflow CI (<code>SEC-114</code>), bổ sung phòng vệ chống vét lược đồ GraphQL / Caido MCP (<code>GQL-063</code> tắt gợi ý <em>Did-you-mean</em> ở <code>prod</code>, <code>GQL-064</code> chặn array batch &amp; khóa tùy chọn <code>__schema</code>/<code>__type</code>, kiểm tra qua <code>gap doctor</code>), triển khai bộ gộp cây nhị phân hợp lưu không khóa kiểu Bend trong <code>gap-exec</code> (<code>FLOW-013</code>, <code>INV-02</code>) và tái thiết kế cổng web song ngữ theo chuẩn <a href="{esc(a('DESIGN.md'))}"><code>DESIGN.md</code></a>.</p>
 <p><strong>GAP v1.2.2 (Cột mốc M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> cho Ollama, vLLM/<code>llama.cpp</code> nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và <code>anthropic</code> <code>/v1/messages</code> ép schema JSON qua <code>tool_choice</code>) mà không thêm crate nào vào <code>Cargo.lock</code>, phân loại cục bộ ghim DNS qua <code>gap-net</code>, TLS 1.3 hậu lượng tử <code>X25519MLKEM768</code>, lọc bí mật vô điều kiện qua <code>Redactor</code> và giữ <code>gap-s1</code> cùng đường thực thi nóng 100% tất định (<code>ARC-002</code>).</p>
 <p><strong>GAP v1.2.1 (Cột mốc M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> nâng cấp toàn bộ tầng mật mã lên chuẩn hậu lượng tử thuần Rust (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, cấm tuyệt đối <code>RSA-2048</code> với 0 <code>aws-lc-rs</code>), bổ sung SurrealDB <code>v4.0+</code> (<code>path_scoped_v4</code> &amp; giới hạn freshness chỉ đọc), phát hành Agent Skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> (<code>skills/gap-protocol/</code>), và mở rộng cổng tài liệu lên <strong>42 trang song ngữ</strong> kèm hướng dẫn cài CLI / Rust Cargo SDK — kế thừa trọn vẹn M8 (<code>ADR-029..032</code>), cứng hóa (<code>ADR-033..036</code>) và M9 (<code>ADR-037..040</code>):</p>"""
@@ -395,7 +396,7 @@ $ gap doctor --config gap.toml
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">M0–M13</div><div class="lbl">38 crates · Universal [embeddings] (ADR-045) · Bend Tree-Fold (FLOW-013) · Chống Vét Schema (GQL-063/064) · PQC X25519MLKEM768 · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M14</div><div class="lbl">38 crates · A2A v1.0 [branches.a2a] · Query.gap.decide · SDK Nhúng · Universal [embeddings] · PQC · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Cài đặt CLI, Rust SDK &amp; Thực hành</a>
@@ -436,7 +437,7 @@ $ gap doctor --config gap.toml
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-Graph Agent Protocol (GAP v1.2.4) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 12 giao thức thống nhất trong `gap.toml`, kiến trúc `[embeddings]` 5 dialect theo `ADR-045`, `[ingest.enricher]` Local + Cloud theo `ADR-042`, chống vét schema `ADR-043`, cây gộp hợp lưu kiểu Bend `ADR-044`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `< 4096`-bit, SurrealDB 3.x & 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, và 16 lệnh CLI).
+Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 13 giao thức thống nhất trong `gap.toml` gồm `[branches.a2a]`, nguyên thủy `Query.gap.decide` theo `GQL-025`/`RTE-050`, SDK nhúng `gap_server::embed::EmbeddedGatewayBuilder` theo `FED-013`, kiến trúc `[embeddings]` 5 dialect theo `ADR-045`, `[ingest.enricher]` Local + Cloud theo `ADR-042`, chống vét schema `ADR-043`, cây gộp hợp lưu kiểu Bend `ADR-044`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `< 4096`-bit, SurrealDB 3.x & 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, và 16 lệnh CLI).
 
 ## Số liệu Thực nghiệm (ADR-021, M8 & M9 Release)
 - Chi phí schema MCP tĩnh: cố định **651 tokens** cho N=10..1.000 tools (Direct-MCP: 203.421 tokens)
@@ -503,11 +504,11 @@ Graph Agent Protocol (GAP v1.2.4) là cổng gateway GraphQL định kiểu ch�
                     "Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust",
                     ["Crate", "Tầng", "Chức năng Cốt lõi"],
                     [
-                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, cấu hình 12 giao thức <code>gap.toml</code>, <code>TenantScope</code>, cây AVL <code>OrdMap</code>"],
+                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, cấu hình 13 giao thức <code>gap.toml</code> (gồm <code>[branches.a2a]</code>), <code>TenantScope</code>, cây AVL <code>OrdMap</code>"],
                         ["<code>gap-sec</code>", "<code>L1</code>", "Thuần Rust <code>fips203</code>/<code>fips204</code> PQC, biên nhận &amp; JWK lai <code>Ed25519+ML-DSA-65</code>, <code>MIN_RSA_MODULUS_BITS = 4096</code>, Cedar, <code>EgressPolicy</code>, <code>Redactor</code>"],
                         ["<code>gap-net</code>", "<code>L2</code>", "<code>gap_pqc_crypto_provider</code> (<code>X25519MLKEM768</code> + AEAD 256-bit), <code>HttpClient</code>, ghim SPIFFE SAN trong handshake"],
                         ["<code>gap-ngc-sdk</code>", "<code>L2</code>", "Trait <code>Connector</code>, <code>SlotRows</code>, hợp đồng <code>ForeachCollector</code> dùng chung (<code>INV-18</code>, <code>ADR-035</code>)"],
-                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Truyền tải HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, tắt <code>0-RTT</code>) &amp; runtime gateway 12 giao thức"],
+                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Truyền tải HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, tắt <code>0-RTT</code>), SDK <code>gap_server::embed</code> &amp; runtime gateway 13 giao thức"],
                     ],
                 ),
             },
@@ -745,12 +746,12 @@ Graph Agent Protocol (GAP v1.2.4) là cổng gateway GraphQL định kiểu ch�
                 ]),
             },
         ],
-        "markdown": """# Cài đặt, Rust SDK & Hướng dẫn (GAP v1.2.4)
+        "markdown": """# Cài đặt, Rust SDK & Hướng dẫn (GAP v1.2.5)
 
 1. **Cài CLI:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
-2. **Kéo Crate Rust:** Khai báo `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk` (kèm `gap-transport`/`gap-server` nếu cần) trong `Cargo.toml` — không `aws-lc-rs`, không BSL `surrealdb`.
+2. **Kéo Crate Rust & SDK Nhúng:** Khai báo `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk` và `gap-transport`/`gap-server` (`gap_server::embed::EmbeddedGatewayBuilder`, `FED-013`) trong `Cargo.toml` — không `aws-lc-rs`, không BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, SurrealDB v4 `path_scoped_v4` (`DATA-015`), `[ingest.enricher]` mặt phẳng điều khiển (`ADR-042`, `ING-036`..`ING-038`), và `[embeddings]` Local & Cloud (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ preset, cắt chiều Matryoshka `truncate_dimensions`, khóa `allow_cloud_embeddings = false`, hạ cấp BM25 `INV-17`, kiểm tra `embeddings.provider`) — đồng thời giữ `gap-s1` và đường thực thi nóng 100% tất định (`ARC-002`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.
+4. **Thực hành:** Gateway PQC + Biên nhận `ML-DSA-65` (`SEC-112`, `REC-011`), Client Rust SDK `X25519MLKEM768`, SurrealDB v4 `path_scoped_v4` (`DATA-015`), `[branches.a2a]` v1.0 & `EmbeddedGatewayBuilder` (`CMP-024`, `FED-013`), `Query.gap.decide` (`GQL-025`, `RTE-050`), `[ingest.enricher]` mặt phẳng điều khiển (`ADR-042`, `ING-036`..`ING-038`), và `[embeddings]` Local & Cloud (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ preset, cắt chiều Matryoshka `truncate_dimensions`, khóa `allow_cloud_embeddings = false`, hạ cấp BM25 `INV-17`, kiểm tra `embeddings.provider`) — đồng thời giữ `gap-s1` và đường thực thi nóng 100% tất định (`ARC-002`). Tài liệu markdown đầy đủ tại `docs/guides/install-and-rust-sdk.md`.
 """,
     }
 

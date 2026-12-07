@@ -1,6 +1,6 @@
-# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.4`)
+# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.5`)
 
-Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [02 — GAP-QL](../../spec/02-gap-ql.md) (`GQL-063`, `GQL-064`), [04 — Discovery & Routing](../../spec/04-routing.md) (`RTE-002`, `RTE-007`..`RTE-009`, `RTE-020`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-039`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-102`, `SEC-112`, `SEC-113`, `SEC-114`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [12 — Pipelines](../../spec/12-pipeline.md) (`FLOW-013`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), [`ADR-042`](../01-DECISIONS.md), [`ADR-043`](../01-DECISIONS.md), [`ADR-044`](../01-DECISIONS.md), and [`ADR-045`](../01-DECISIONS.md).
+Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [02 — GAP-QL](../../spec/02-gap-ql.md) (`GQL-025`, `GQL-063`, `GQL-064`), [04 — Discovery & Routing](../../spec/04-routing.md) (`RTE-002`, `RTE-007`..`RTE-009`, `RTE-020`, `RTE-050`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-039`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-102`, `SEC-112`, `SEC-113`, `SEC-114`), [09 — Compatibility](../../spec/09-compat.md) (`CMP-024`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [12 — Pipelines](../../spec/12-pipeline.md) (`FLOW-013`), [13 — Federation](../../spec/13-federation.md) (`FED-002`, `FED-013`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), [`ADR-042`](../01-DECISIONS.md), [`ADR-043`](../01-DECISIONS.md), [`ADR-044`](../01-DECISIONS.md), [`ADR-045`](../01-DECISIONS.md), and [`ADR-046`](../01-DECISIONS.md).
 
 ## 1. Installing the `gap` CLI Binary
 
@@ -433,3 +433,61 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
 ```
 
 Next: continue with the [5-Minute Quickstart](quickstart.md), [Connector Authoring (NGC)](connector-authoring.md), or [Security Hardening](security-hardening.md).
+
+## 8. Embedding a GAP Child or Master Node in Rust (`gap_server::embed`, `FED-013`)
+
+Embed a complete GAP gateway directly inside your Rust application without spawning a child CLI process using `gap_server::embed::EmbeddedGatewayBuilder`:
+
+```rust,ignore
+use std::path::PathBuf;
+use gap_core::config::GapConfig;
+use gap_core::snapshot::TrustTier;
+use gap_server::embed::EmbeddedGatewayBuilder;
+
+let gw = EmbeddedGatewayBuilder::from_config(GapConfig::default())
+    .with_base_dir(PathBuf::from("/var/lib/my-child-node"))
+    .with_sqlite_path(PathBuf::from("/var/lib/my-child-node/gap.db"))
+    .with_branch("catalog", TrustTier::T1, my_ngc_connector)?
+    .with_peer_inbound(true)
+    .with_a2a_base_url("https://child.internal.example")
+    .with_cedar_policy(include_str!("../../policies/default.cedar"))?
+    .build()
+    .await?;
+
+// Mount into any axum server while keeping background branch/publisher handles alive:
+let router = gw.into_router();
+```
+
+- **Fail-Closed & Loop-Safe by Default:** Inbound NGC federation (`/gap/ngc/v1/*`) stays disabled (`403`) unless explicitly enabled (`with_peer_inbound(true)`), mutating branches without `capabilities.idempotency = true` emit non-fatal `FED-013`/`NGC-030` composition warnings on `gw.warnings()`, and `INV-15` zero bearer passthrough + `INV-20` hop/loop limits apply uniformly.
+
+## 9. Non-Generative System-1 Primitive (`Query.gap.decide`, `GQL-025`, `RTE-050`)
+
+Expose typed, zero-output-token classification and scoring decisions (`CHOICE`, `SCORE`, `NOUL`) through GraphQL (`Query.gap.decide`) and MCP `gap_query` without adding extra tools to MCP `tools/list` (`GQL-022`):
+
+```graphql
+{
+  gap {
+    decide(input: {
+      state: { branch: "catalog", op: "catalog_items" }
+      questions: [
+        {
+          key: "route"
+          kind: CHOICE
+          instructions: "Pick the matching catalog capability"
+          criteria: [
+            { key: "catalog_items", description: "List catalog items" }
+            { key: "billing_void", description: "Void billing invoice" }
+          ]
+        }
+        { key: "safe", kind: NOUL, instructions: "Is this read-only operation safe?" }
+      ]
+    }) {
+      status
+      outputTokens
+      answers { key kind choice score noul yes probabilities { key probability } }
+    }
+  }
+}
+```
+
+When System-1 is disabled or unreachable (`INV-17`), `Query.gap.decide` returns `status: UNAVAILABLE` / `DEGRADED` with `outputTokens: 0` instead of aborting execution.

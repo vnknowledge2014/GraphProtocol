@@ -1005,6 +1005,15 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
                 };
                 (Protocol::Mcp, url, tr, [0u8; 32])
             }
+            BranchProtocol::A2a => (
+                Protocol::A2a,
+                branch
+                    .a2a
+                    .as_ref()
+                    .map_or_else(String::new, |a| a.url.clone()),
+                "http".to_owned(),
+                [0u8; 32],
+            ),
             BranchProtocol::Vector => (
                 Protocol::Custom,
                 branch

@@ -37,6 +37,8 @@ type GapQuery {
   proposals(status: [ProposalStatus!], first: Int = 20, after: Cursor): ProposalConnection!
   "Bounded static acyclic dataflow pipeline (read-only; FLOW-001)."
   pipeline(input: PipelineInput!): PipelineResult! @cost(weight: 5)
+  "Non-generative System-1 decision evaluation (choice/score/noul, 0 prose tokens; GQL-025)."
+  decide(input: DecideInput!): DecisionBatch! @cost(weight: 4)
 }
 
 type GapMutation {
@@ -182,4 +184,46 @@ type PipelineResult {
   steps: [PipelineStepResult!]! @cost(weight: 1, listSize: 16)
   partial: Boolean!
   pendingApproval: Approval
+}
+
+# ---------- System-1 non-generative decision (GQL-025, ADR-046) ----------
+enum DecisionQuestionKind { CHOICE SCORE NOUL }
+enum DecisionStatus       { COMPLETED DEGRADED UNAVAILABLE }
+
+input DecisionCriterionInput {
+  key: String!
+  description: String!
+}
+input DecisionQuestionInput {
+  key: String!
+  kind: DecisionQuestionKind!
+  instructions: String!
+  criteria: [DecisionCriterionInput!]
+}
+input DecideInput {
+  state: JSON!
+  questions: [DecisionQuestionInput!]!
+}
+type DecisionProbability {
+  key: String!
+  probability: Float!
+}
+type DecisionAnswerView {
+  key: String!
+  kind: DecisionQuestionKind!
+  choice: String
+  score: Float
+  noul: Float
+  yes: Boolean
+  confidence: Float!
+  probabilities: [DecisionProbability!]! @cost(weight: 1, listSize: 8)
+}
+type DecisionBatch {
+  status: DecisionStatus!
+  model: String!
+  router: String!
+  inputTokens: Int!
+  outputTokens: Int!
+  answers: [DecisionAnswerView!]! @cost(weight: 1, listSize: 16)
+  warning: String
 }

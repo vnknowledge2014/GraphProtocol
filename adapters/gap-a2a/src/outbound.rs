@@ -391,10 +391,8 @@ where
         ));
         let mut seen_names = BTreeSet::new();
         let mut operations = Vec::with_capacity(self.config.card.skills.len());
-        let mut sdl_fields = Vec::with_capacity(self.config.card.skills.len());
         for skill in &self.config.card.skills {
             let op_name = unique_graphql_ident(&skill.id, &mut seen_names);
-            sdl_fields.push(format!("  {op_name}(input: String): A2aTaskOutput"));
             operations.push(ProtoOperation {
                 name: op_name,
                 kind: ProtoOpKind::Task as i32,
@@ -412,13 +410,8 @@ where
                 annotations: HashMap::from([("a2a.skill_id".to_owned(), skill.id.clone())]),
             });
         }
-        if sdl_fields.is_empty() {
-            sdl_fields.push("  a2a_default(input: String): A2aTaskOutput".to_owned());
-        }
-        let schema_sdl = format!(
-            "type A2aTaskOutput {{\n  taskId: String!\n  state: String!\n}}\n\ntype Query {{\n{}\n}}\n",
-            sdl_fields.join("\n")
-        );
+        let schema_sdl =
+            "type A2aTaskOutput {\n  taskId: String!\n  state: String!\n}\n".to_owned();
 
         ConnectorDescription {
             connector_id: self.config.connector_id.clone(),

@@ -10,6 +10,20 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-12-07
+
+### Added & Changed — GAP `v1.2.5` (`Milestone M14`, `WP-M14-01`..`WP-M14-04`, `ADR-046`, `FED-002`, `FED-013`, `CMP-024`, `GQL-025`, `RTE-050`)
+
+- **Full `A2A v1.0` Runtime Wiring & 13th Protocol (`WP-M14-01`, `CMP-024`, `FED-002`, `ADR-046`):**
+  - Added `BranchProtocol::A2a` and `A2aBranchSpec` (`[branches.a2a]`, defaulting to `T2`, TLS/mTLS + `SecretRef` bearer/api_key auth, `docs/config.schema.json`), `GapNetA2aTransport` over `gap-net` + `EgressGuard` with zero caller bearer passthrough (`INV-15`), `ServerA2aTaskBackend` backed by `TaskEngine`, `ConnectorDelegatedStepClient` wired into `TaskEngine::submit_and_run` (`INV-20`), legacy JSON-RPC v0.2/v0.3 aliases (`message/send`, `message/stream`, `tasks/*`) + supported-methods hint, and `OpKind::Task` composition support in `gap-snapshot` (`RUN-009`).
+  - Clarified `FED-002` inbound NGC endpoints (`POST /gap/ngc/v1/{rpc}` and gRPC `/gap.ngc.v1.Connector/{rpc}`).
+- **Non-Generative System-1 Primitive `Query.gap.decide` (`WP-M14-02`, `GQL-025`, `RTE-050`, `INV-17`):**
+  - Exposed `GapQuery.decide(input: DecideInput!): DecisionBatch!` with typed `CHOICE` / `SCORE` / `NOUL` heads (`outputTokens == 0`, boolean `yes`, `COMPLETED` / `DEGRADED` / `UNAVAILABLE`) across all 5 `gap-s1` backends (`MultiHeadDecisionBackend`, keeping execution crates ML-free `ARC-002` and MCP `tools/list` invariant `GQL-022`).
+- **Embeddable Child/Master Gateway Rust SDK (`WP-M14-03`, `FED-013`, `NGC-030`):**
+  - Added `gap_server::embed::EmbeddedGatewayBuilder` and `EmbeddedGateway` (`into_router` keeping runtime handles alive, `with_branch`, `with_peer_inbound`, `with_cedar_policy`, `with_s1_mode`, non-idempotent mutating branch warnings), plus loopback Master<->Child E2E verification (`crates/gap-server/tests/master_child_e2e.rs`).
+- **Docs, Skill, Portal, Traceability & Release Gate (`WP-M14-04`):**
+  - Updated `skills/gap-protocol/`, `docs/guides/install-and-rust-sdk.md`, `README.md`, `README.vi.md`, bilingual portal (`web/site_src/`), regenerated `docs/traceability.md`, and published `docs/gates/M14.md`.
+
 ## [1.2.4] - 2026-12-06
 
 ### Added & Changed — GAP `v1.2.4` (`Milestone M13`, `WP-M13-01`..`WP-M13-05`, `ADR-045`, `RTE-007`..`RTE-009`, `ING-039`)

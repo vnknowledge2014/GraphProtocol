@@ -968,6 +968,60 @@ fn compose_rejects_operation_and_root_field_mismatch_both_ways() {
     );
 }
 
+// spec: RUN-009, CMP-024
+#[test]
+fn compose_allows_task_operations_on_task_capable_branches_without_root_collision_and_rejects_non_task_branches()
+ {
+    let sdl = "type A2aTaskOutput {\n  taskId: String!\n  state: String!\n}\n";
+    let mut b1 = make_branch(
+        "agent-alpha",
+        70,
+        TrustTier::T1,
+        BranchStatus::Active,
+        sdl,
+        vec![proto_op("gap_resolve", ProtoOpKind::Task, "Resolve intent")],
+    );
+    b1.protocol = Protocol::A2a;
+    if let Some(cap) = b1.description.capabilities.as_mut() {
+        cap.tasks = true;
+    }
+
+    let mut b2 = make_branch(
+        "agent-beta",
+        71,
+        TrustTier::T1,
+        BranchStatus::Active,
+        sdl,
+        vec![proto_op("gap_resolve", ProtoOpKind::Task, "Resolve intent")],
+    );
+    b2.protocol = Protocol::A2a;
+    if let Some(cap) = b2.description.capabilities.as_mut() {
+        cap.tasks = true;
+    }
+
+    let ok = compose(&[b1, b2]).expect("two task-capable branches must compose without conflict");
+    assert_eq!(ok.branches.len(), 2);
+    for branch in &ok.branches {
+        assert_eq!(branch.operations.len(), 1);
+        assert_eq!(branch.operations[0].kind, CoreOpKind::Task);
+    }
+
+    let non_task = make_branch(
+        "plain-svc",
+        72,
+        TrustTier::T1,
+        BranchStatus::Active,
+        sdl,
+        vec![proto_op(
+            "gap_resolve",
+            ProtoOpKind::Task,
+            "Not task capable",
+        )],
+    );
+    let err = compose(&[non_task]).expect_err("non-task branch must still reject TASK ops");
+    assert_eq!(err.code(), ErrorCode::ValidationError);
+}
+
 // spec: RUN-009, GQL-030
 #[test]
 fn compose_strips_authored_composer_directives_with_warnings_and_attaches_authoritative_branch() {

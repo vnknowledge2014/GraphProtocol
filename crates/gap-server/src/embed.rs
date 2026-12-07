@@ -1,0 +1,511 @@
+//! Embeddable in-process GAP child/master gateway SDK (`FED-013`, `NGC-030`).
+//!
+//! Provides [`EmbeddedGatewayBuilder`] and [`EmbeddedGateway`] so Rust host applications
+//! can embed a full GAP node (`Axum` router or standalone TCP/HTTP listener) without requiring a
+//! config file on disk or separate CLI process, while preserving every M8 security invariant
+//! (`INV-01`..`INV-20`, Cedar authorization, tenant isolation, and fail-closed peer inbound).
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use axum::{Extension, Router};
+use gap_a2a::inbound::A2aTaskBackend;
+use gap_core::config::{
+    BranchAuthSpec, BranchProtocol, BranchSpec, ConfigError, GapConfig, McpBranchSpec,
+    McpTransportKind,
+};
+use gap_core::decision::DecisionEvaluationService;
+use gap_core::error::ErrorCode;
+use gap_core::ids::{BranchId, BranchUid};
+use gap_core::snapshot::{OpKind, TrustTier};
+use gap_core::traits::BoxFuture;
+use gap_ngc_sdk::connector::Connector;
+use gap_ql::EmptyPersistedStore;
+use gap_sec::authz::{CompiledPolicySet, DEFAULT_CEDAR_SCHEMA, PolicyStore};
+use gap_sec::vault::Redactor;
+use gap_snapshot::CompositionWarning;
+use tokio::net::TcpListener;
+
+use crate::assemble::{
+    AssembleError, AssembleExtras, Assembled, BranchBuildError, BranchFactory, BranchRuntime,
+    DefaultBranchFactory, ServerConfigError, ServerFile,
+    assemble_with_embedders_persisted_store_and_extras, wrap_connector_with_redactor,
+};
+use crate::embed_wiring::{EmbedWiringError, build_configured_embedders};
+use crate::run::{RunError, serve_http};
+use crate::wiring_s1::S1BackendMode;
+
+type DynConnectorFactory = Box<
+    dyn for<'a> FnOnce(
+            &'a BranchId,
+            &'a Arc<Redactor>,
+        ) -> BoxFuture<'a, Result<BranchRuntime, BranchBuildError>>
+        + Send,
+>;
+
+enum BuilderSource {
+    Config(Box<GapConfig>),
+    ServerFile(Box<ServerFile>),
+}
+
+struct CompositeBranchFactory {
+    connectors: Mutex<HashMap<BranchId, DynConnectorFactory>>,
+}
+
+impl CompositeBranchFactory {
+    fn new(connectors: HashMap<BranchId, DynConnectorFactory>) -> Self {
+        Self {
+            connectors: Mutex::new(connectors),
+        }
+    }
+}
+
+impl BranchFactory for CompositeBranchFactory {
+    fn build_branch<'a>(
+        &'a self,
+        server_file: &'a ServerFile,
+        branch_index: usize,
+        branch: &'a BranchSpec,
+        uid: BranchUid,
+    ) -> BoxFuture<'a, Result<BranchRuntime, BranchBuildError>> {
+        Box::pin(async move {
+            let maybe_factory = match self.connectors.lock() {
+                Ok(mut guard) => guard.remove(&branch.id),
+                Err(_) => {
+                    return Err(BranchBuildError::ConnectorInit {
+                        branch_id: branch.id.clone(),
+                        reason: "embedded connector registry lock poisoned".to_owned(),
+                    });
+                }
+            };
+            if let Some(factory) = maybe_factory {
+                return factory(&branch.id, server_file.secret_redactor()).await;
+            }
+            DefaultBranchFactory
+                .build_branch(server_file, branch_index, branch, uid)
+                .await
+        })
+    }
+}
+
+fn upsert_branch_spec(branches: &mut Vec<BranchSpec>, spec: BranchSpec) {
+    if let Some(existing) = branches.iter_mut().find(|b| b.id == spec.id) {
+        *existing = spec;
+    } else {
+        branches.push(spec);
+    }
+}
+
+fn embedded_branch_spec(id: BranchId, trust: TrustTier) -> BranchSpec {
+    BranchSpec {
+        id,
+        protocol: BranchProtocol::Mcp,
+        trust: Some(trust),
+        uid: None,
+        openapi: None,
+        mcp: Some(McpBranchSpec {
+            transport: McpTransportKind::Http,
+            url: Some("https://embedded.local/mcp".to_owned()),
+            command: None,
+            args: Vec::new(),
+            sha256: None,
+            allow_insecure: false,
+            auth: BranchAuthSpec::default(),
+        }),
+        a2a: None,
+        vector: None,
+        peer: None,
+        graphql: None,
+        sql: None,
+        grpc: None,
+        cli: None,
+        code: None,
+        ndc: None,
+        olap: None,
+        surreal: None,
+    }
+}
+
+fn make_connector_factory<C: Connector + 'static>(connector: C) -> DynConnectorFactory {
+    Box::new(move |branch_id, redactor| {
+        Box::pin(wrap_connector_with_redactor(branch_id, connector, redactor))
+    })
+}
+
+/// Fluent builder for constructing an in-process [`EmbeddedGateway`] (`FED-013`).
+pub struct EmbeddedGatewayBuilder {
+    source: BuilderSource,
+    base_dir: Option<PathBuf>,
+    sqlite_path: Option<PathBuf>,
+    env_overrides: BTreeMap<String, String>,
+    connectors: HashMap<BranchId, DynConnectorFactory>,
+    pending_branches: Vec<BranchSpec>,
+    peer_inbound_enabled: Option<bool>,
+    peer_inbound_require_mtls: Option<bool>,
+    a2a_backend: Option<Arc<dyn A2aTaskBackend>>,
+    a2a_base_url: Option<String>,
+    decision_service: Option<Arc<dyn DecisionEvaluationService>>,
+    s1_mode: Option<S1BackendMode>,
+    policy_sources: Vec<String>,
+    policy_store: Option<Arc<PolicyStore>>,
+}
+
+impl fmt::Debug for EmbeddedGatewayBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmbeddedGatewayBuilder")
+            .field("base_dir", &self.base_dir)
+            .field("sqlite_path", &self.sqlite_path)
+            .field("connector_count", &self.connectors.len())
+            .field("peer_inbound_enabled", &self.peer_inbound_enabled)
+            .field("peer_inbound_require_mtls", &self.peer_inbound_require_mtls)
+            .field("has_a2a_backend", &self.a2a_backend.is_some())
+            .field("a2a_base_url", &self.a2a_base_url)
+            .field("has_decision_service", &self.decision_service.is_some())
+            .field("has_policy_store", &self.policy_store.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EmbeddedGatewayBuilder {
+    /// Starts a builder from an in-memory [`GapConfig`] (`FED-013`).
+    #[must_use]
+    pub fn from_config(config: GapConfig) -> Self {
+        Self {
+            source: BuilderSource::Config(Box::new(config)),
+            base_dir: None,
+            sqlite_path: None,
+            env_overrides: BTreeMap::new(),
+            connectors: HashMap::new(),
+            pending_branches: Vec::new(),
+            peer_inbound_enabled: None,
+            peer_inbound_require_mtls: None,
+            a2a_backend: None,
+            a2a_base_url: None,
+            decision_service: None,
+            s1_mode: None,
+            policy_sources: Vec::new(),
+            policy_store: None,
+        }
+    }
+
+    /// Starts a builder from an already loaded [`ServerFile`] (`FED-013`).
+    #[must_use]
+    pub fn from_server_file(server_file: ServerFile) -> Self {
+        Self {
+            source: BuilderSource::ServerFile(Box::new(server_file)),
+            base_dir: None,
+            sqlite_path: None,
+            env_overrides: BTreeMap::new(),
+            connectors: HashMap::new(),
+            pending_branches: Vec::new(),
+            peer_inbound_enabled: None,
+            peer_inbound_require_mtls: None,
+            a2a_backend: None,
+            a2a_base_url: None,
+            decision_service: None,
+            s1_mode: None,
+            policy_sources: Vec::new(),
+            policy_store: None,
+        }
+    }
+
+    /// Overrides the base directory used for resolving relative state paths and local specs.
+    #[must_use]
+    pub fn with_base_dir(mut self, base_dir: impl Into<PathBuf>) -> Self {
+        self.base_dir = Some(base_dir.into());
+        self
+    }
+
+    /// Overrides `[storage].sqlite_path` to isolate runtime SQLite databases per embedded node.
+    #[must_use]
+    pub fn with_sqlite_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.sqlite_path = Some(path.into());
+        self
+    }
+
+    /// Adds an explicit `env://` secret override without mutating process environment variables
+    /// (`INV-15`).
+    #[must_use]
+    pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.env_overrides.insert(key.into(), value.into());
+        self
+    }
+
+    /// Registers an in-process NGC [`Connector`] under slug `id` and `trust` (`FED-013`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServerConfigError`] if `id` is not a valid GAP branch slug.
+    pub fn with_branch<C: Connector + 'static>(
+        mut self,
+        id: impl AsRef<str>,
+        trust: TrustTier,
+        connector: C,
+    ) -> Result<Self, ServerConfigError> {
+        let branch_id = BranchId::new(id.as_ref()).map_err(|err| {
+            ServerConfigError::Config(ConfigError::InvalidEntry {
+                path: "branches[].id".to_owned(),
+                reason: err.to_string(),
+            })
+        })?;
+        let spec = embedded_branch_spec(branch_id.clone(), trust);
+        self.connectors
+            .insert(branch_id, make_connector_factory(connector));
+        upsert_branch_spec(&mut self.pending_branches, spec);
+        Ok(self)
+    }
+
+    /// Registers an in-process NGC [`Connector`] paired with a caller-supplied [`BranchSpec`]
+    /// (`FED-013`).
+    #[must_use]
+    pub fn with_branch_config<C: Connector + 'static>(
+        mut self,
+        spec: BranchSpec,
+        connector: C,
+    ) -> Self {
+        let branch_id = spec.id.clone();
+        self.connectors
+            .insert(branch_id, make_connector_factory(connector));
+        upsert_branch_spec(&mut self.pending_branches, spec);
+        self
+    }
+
+    /// Enables or disables inbound federated NGC RPCs (`/gap/ngc/v1/*`, `FED-002`, `FED-013`).
+    #[must_use]
+    pub fn with_peer_inbound(mut self, enabled: bool) -> Self {
+        self.peer_inbound_enabled = Some(enabled);
+        self
+    }
+
+    /// Sets `federation.mtls.require_client_cert` (subject to profile validation rules).
+    #[must_use]
+    pub fn with_peer_inbound_require_mtls(mut self, require: bool) -> Self {
+        self.peer_inbound_require_mtls = Some(require);
+        self
+    }
+
+    /// Overrides the inbound A2A `A2aTaskBackend` served on `/a2a` (`CMP-024`).
+    #[must_use]
+    pub fn with_a2a_backend(mut self, backend: Arc<dyn A2aTaskBackend>) -> Self {
+        self.a2a_backend = Some(backend);
+        self
+    }
+
+    /// Sets the advertised base URL in the served A2A `AgentCard` (`/.well-known/agent-card.json`).
+    #[must_use]
+    pub fn with_a2a_base_url(mut self, url: impl Into<String>) -> Self {
+        self.a2a_base_url = Some(url.into());
+        self
+    }
+
+    /// Overrides the `Query.gap.decide` evaluation service (`GQL-025`, `RTE-050`).
+    #[must_use]
+    pub fn with_decision_service(mut self, service: Arc<dyn DecisionEvaluationService>) -> Self {
+        self.decision_service = Some(service);
+        self
+    }
+
+    /// Overrides the System-1 router backend mode (`RTE-044`, `INV-17`).
+    #[must_use]
+    pub fn with_s1_mode(mut self, mode: S1BackendMode) -> Self {
+        self.s1_mode = Some(mode);
+        self
+    }
+
+    /// Compiles and attaches inline Cedar authorization policy text against
+    /// [`DEFAULT_CEDAR_SCHEMA`] (`INV-04`, `FED-013`).
+    ///
+    /// Multiple calls accumulate policies into the same compiled [`PolicyStore`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssembleError`] if Cedar schema or policy compilation fails.
+    pub fn with_cedar_policy(
+        mut self,
+        policy_src: impl Into<String>,
+    ) -> Result<Self, AssembleError> {
+        self.policy_sources.push(policy_src.into());
+        let refs: Vec<&str> = self.policy_sources.iter().map(String::as_str).collect();
+        let compiled = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &refs).map_err(|err| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.policy_dir".to_owned(),
+                resolved_path: "<embedded-cedar-policy>".to_owned(),
+                reason: err.to_string(),
+            })
+        })?;
+        self.policy_store = Some(Arc::new(PolicyStore::new(compiled)));
+        Ok(self)
+    }
+
+    fn apply_config_overrides(
+        cfg: &mut GapConfig,
+        sqlite_path: Option<PathBuf>,
+        peer_inbound_enabled: Option<bool>,
+        peer_inbound_require_mtls: Option<bool>,
+        pending_branches: Vec<BranchSpec>,
+    ) {
+        if let Some(path) = sqlite_path {
+            cfg.storage.sqlite_path = path.display().to_string();
+        }
+        if let Some(enabled) = peer_inbound_enabled {
+            cfg.federation.inbound_enabled = enabled;
+        }
+        if let Some(require_mtls) = peer_inbound_require_mtls {
+            cfg.federation.mtls.require_client_cert = require_mtls;
+        }
+        for spec in pending_branches {
+            upsert_branch_spec(&mut cfg.branches, spec);
+        }
+    }
+
+    /// Validates configuration, compiles/assembles the gateway, and emits non-fatal composition
+    /// warnings (`FED-013`, `NGC-030`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssembleError`] if configuration validation, connector assembly, supergraph
+    /// composition, or transport setup fails.
+    pub async fn build(self) -> Result<EmbeddedGateway, AssembleError> {
+        Box::pin(async move {
+            let server_file = match self.source {
+                BuilderSource::Config(mut cfg) => {
+                    Self::apply_config_overrides(
+                        &mut cfg,
+                        self.sqlite_path,
+                        self.peer_inbound_enabled,
+                        self.peer_inbound_require_mtls,
+                        self.pending_branches,
+                    );
+                    let base_dir = self.base_dir.unwrap_or_else(|| PathBuf::from("."));
+                    if self.env_overrides.is_empty() {
+                        ServerFile::from_config_in_dir(*cfg, base_dir)?
+                    } else {
+                        ServerFile::from_config_in_dir_with_env(
+                            *cfg,
+                            base_dir,
+                            self.env_overrides,
+                        )?
+                    }
+                }
+                BuilderSource::ServerFile(mut sf) => {
+                    if let Some(base_dir) = self.base_dir {
+                        sf.set_base_dir(base_dir);
+                    }
+                    sf.extend_env_overrides(self.env_overrides);
+                    {
+                        let cfg = sf.config_mut();
+                        Self::apply_config_overrides(
+                            cfg,
+                            self.sqlite_path,
+                            self.peer_inbound_enabled,
+                            self.peer_inbound_require_mtls,
+                            self.pending_branches,
+                        );
+                        cfg.validate().map_err(ServerConfigError::Config)?;
+                    }
+                    *sf
+                }
+            };
+
+            let configured_embedders = build_configured_embedders(&server_file)
+                .map_err(EmbedWiringError::into_assemble_error)?;
+            let factory = CompositeBranchFactory::new(self.connectors);
+            let extras = AssembleExtras {
+                a2a_backend_override: self.a2a_backend,
+                a2a_base_url: self.a2a_base_url,
+                s1_mode_override: self.s1_mode,
+                decision_service_override: self.decision_service,
+                policy_store_override: self.policy_store,
+            };
+            let mut assembled = Box::pin(assemble_with_embedders_persisted_store_and_extras(
+                &server_file,
+                &factory,
+                Arc::new(EmptyPersistedStore),
+                configured_embedders,
+                extras,
+            ))
+            .await?;
+
+            let snap = assembled.snapshot_handle.pin();
+            for branch in snap.branches.values() {
+                let has_mutation = branch
+                    .operations
+                    .iter()
+                    .any(|op| op.kind == OpKind::Mutation);
+                if has_mutation && !branch.capabilities.idempotency {
+                    assembled.warnings.push(CompositionWarning {
+                        branch_id: branch.id.clone(),
+                        code: ErrorCode::ValidationError,
+                        message: format!(
+                            "embedded branch `{}` exposes mutating operations without declaring `capabilities.idempotency = true` (`FED-013`, `NGC-030`)",
+                            branch.id
+                        ),
+                        locations: Vec::new(),
+                    });
+                }
+            }
+
+            Ok(EmbeddedGateway { assembled })
+        })
+        .await
+    }
+}
+
+/// Assembled in-process GAP gateway ready to mount into an `axum` router or serve over TCP (`FED-013`).
+pub struct EmbeddedGateway {
+    assembled: Assembled,
+}
+
+impl fmt::Debug for EmbeddedGateway {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmbeddedGateway")
+            .field(
+                "snapshot_generation",
+                &self.assembled.snapshot_handle.generation(),
+            )
+            .field("warnings", &self.assembled.warnings.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EmbeddedGateway {
+    /// Builds an [`axum::Router`] backed by this gateway's [`AppState`](gap_transport::AppState).
+    ///
+    /// Callers using [`Self::router`] directly must keep `self` alive for as long as the router is
+    /// serving requests so background branch handles remain active. Prefer [`Self::into_router`]
+    /// when transferring ownership to `axum::serve`.
+    pub fn router(&self) -> Router {
+        gap_transport::router(Arc::clone(&self.assembled.app_state))
+    }
+
+    /// Consumes `self` into an [`axum::Router`] that owns the backing [`Assembled`] runtime handles
+    /// via an `axum::Extension<Arc<Assembled>>` layer (`FED-013`).
+    pub fn into_router(self) -> Router {
+        let state = Arc::clone(&self.assembled.app_state);
+        let keep_alive = Arc::new(self.assembled);
+        gap_transport::router(state).layer(Extension(keep_alive))
+    }
+
+    /// Borrows the underlying [`Assembled`] gateway state and handles.
+    #[must_use]
+    pub const fn assembled(&self) -> &Assembled {
+        &self.assembled
+    }
+
+    /// Returns non-fatal composition and `FED-013`/`NGC-030` idempotency warnings captured at build.
+    #[must_use]
+    pub fn warnings(&self) -> &[CompositionWarning] {
+        &self.assembled.warnings
+    }
+
+    /// Serves this embedded gateway over `listener` until graceful `SIGTERM`/`SIGINT` shutdown.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunError`] if signal setup or HTTP serving fails.
+    pub async fn serve(self, listener: TcpListener) -> Result<(), RunError> {
+        serve_http(self.assembled, listener).await
+    }
+}

@@ -2811,3 +2811,136 @@ acceptance = [
   "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
   "python3 web/build_site.py --check",
 ]
+
+[[wp]]
+id = "WP-M14-01"
+title = "ADR-046, FED-013, CMP-024, GQL-025, RTE-050, FED-002 path fix & full A2A production wiring"
+milestone = "M14"
+role = "coder"
+size = "L"
+depends_on = ["WP-M13-05"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "docs/decisions/2026-11-21-m8-supergraph-federation.md",
+  "spec/02-gap-ql.md",
+  "spec/04-routing.md",
+  "spec/09-compat.md",
+  "spec/13-federation.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/src/ids.rs",
+  "crates/gap-core/src/config/branches.rs",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-ql/schema/builtin.graphql",
+  "docs/config.schema.json",
+  "adapters/gap-a2a/src/inbound.rs",
+  "adapters/gap-a2a/src/tests.rs",
+  "crates/gap-server/src/runtime_m8/a2a_wiring.rs",
+  "crates/gap-server/src/runtime_m8/mod.rs",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-cli/src/commands/mod.rs",
+]
+spec_refs = ["ADR-046", "FED-002", "CMP-021", "CMP-024", "GQL-025", "RTE-050", "INV-15", "INV-20"]
+deliverables = [
+  "ADR-046 and normative requirements FED-013, CMP-024, GQL-025, RTE-050 plus exact /gap/ngc/v1/* path docs",
+  "BranchProtocol::A2a (13th configured protocol, A2aBranchSpec) + legacy A2A JSON-RPC aliases + supported-method diagnostics",
+  "GapNetA2aTransport, ServerA2aTaskBackend, ConnectorDelegatedStepClient, and A2aFacade mounted in gap-server",
+]
+acceptance = [
+  "CARGO_INCREMENTAL=0 cargo test -p gap-core -p gap-ql -p gap-a2a -p gap-server -p gap-cli --offline --locked",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M14-02"
+title = "Public non-generative System-1 decision API (Query.gap.decide) across gap-core, gap-s1, gap-transport & gap-server"
+milestone = "M14"
+role = "coder"
+size = "L"
+depends_on = ["WP-M14-01"]
+owns = [
+  "crates/gap-core/src/decision.rs",
+  "crates/gap-core/src/lib.rs",
+  "crates/gap-transport/src/m8_runtime/authz.rs",
+  "crates/gap-s1/src/lib.rs",
+  "crates/gap-s1/src/providers/types.rs",
+  "crates/gap-s1/src/providers/receptron_laya.rs",
+  "crates/gap-s1/src/providers/jev.rs",
+  "crates/gap-s1/src/providers/gemini.rs",
+  "crates/gap-s1/src/candle/model.rs",
+  "crates/gap-s1/src/sidecar/mod.rs",
+  "crates/gap-server/src/wiring_s1.rs",
+  "crates/gap-server/src/runtime_m8/builtin_dispatch.rs",
+  "crates/gap-server/src/runtime_m8/mod.rs",
+  "crates/gap-server/src/assemble.rs",
+]
+spec_refs = ["ADR-046", "GQL-025", "RTE-047", "RTE-050", "SEC-021", "SEC-081", "INV-15", "INV-17", "ARC-002"]
+deliverables = [
+  "Pure-L0 DecisionEvaluationService & DisabledDecisionService in gap-core/src/decision.rs",
+  "Unified MultiHeadDecisionBackend in gap-s1 across LayaCandle, HttpSidecar, ReceptronLaya, Jev, and GeminiDecision1",
+  "Query.gap.decide handler with bounds validation, RTE-020 sanitization, Cedar Discover authz, and INV-17 degradation",
+]
+acceptance = [
+  "CARGO_INCREMENTAL=0 cargo test -p gap-core -p gap-s1 -p gap-transport -p gap-server --offline --locked",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M14-03"
+title = "Embeddable child-node gateway SDK (gap_server::embed) and live dual-node Master-Child E2E verification"
+milestone = "M14"
+role = "coder"
+size = "L"
+depends_on = ["WP-M14-01", "WP-M14-02"]
+owns = [
+  "crates/gap-server/src/embed.rs",
+  "crates/gap-server/src/lib.rs",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/runtime_m8/builtin_dispatch.rs",
+  "crates/gap-server/tests/master_child_e2e.rs",
+]
+spec_refs = ["ADR-046", "FED-002", "FED-008", "FED-013", "CMP-021", "CMP-024", "GQL-025", "RTE-050", "INV-17", "INV-20"]
+deliverables = [
+  "EmbeddedGatewayBuilder & EmbeddedGateway composable axum::Router with fail-closed NgcPeerService and idempotency warnings",
+  "Live loopback dual-node Master <-> Child E2E tests covering Peer NGC, A2A delegation, idempotency replay, Decide, and INV-20 loops",
+]
+acceptance = [
+  "CARGO_INCREMENTAL=0 NO_PROXY=127.0.0.1,localhost,::1 cargo test -p gap-server --test master_child_e2e --offline --locked",
+  "CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets --offline --locked -- -D warnings",
+]
+
+[[wp]]
+id = "WP-M14-04"
+title = "GAP v1.2.5 master skill, embedding SDK docs, bilingual portal, traceability & M14 release gates"
+milestone = "M14"
+role = "coder"
+size = "M"
+depends_on = ["WP-M14-01", "WP-M14-02", "WP-M14-03"]
+owns = [
+  "skills/gap-protocol/SKILL.md",
+  "skills/gap-protocol/references/config-12-protocols.md",
+  "docs/guides/install-and-rust-sdk.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "docs/traceability.md",
+  "docs/gates/M14.md",
+  "web/**",
+  "work/status.toml",
+]
+spec_refs = ["ADR-046", "FED-013", "CMP-024", "GQL-025", "RTE-050", "ARC-002", "ARC-004"]
+deliverables = [
+  "Updated skills/gap-protocol, install-and-rust-sdk.md, README/CHANGELOG for GAP v1.2.5",
+  "Regenerated bilingual portal (web/), docs/traceability.md, and measured docs/gates/M14.md",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
+  "python3 web/build_site.py --check",
+]

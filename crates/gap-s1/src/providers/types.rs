@@ -2,6 +2,7 @@
 //! (`ADR-028`, `RTE-047`, `RTE-048`).
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_route::GroupOption;
@@ -157,4 +158,114 @@ pub fn align_choice_probabilities_to_logits(
         logits.push(prob_to_logit(*prob));
     }
     Ok(logits)
+}
+
+/// Multi-head System-1 backend evaluating typed `Choice`, `Score`, and `Noul` batches in a
+/// single non-generative pass (`output_tokens == 0`, `GQL-025`, `RTE-050`).
+pub trait MultiHeadDecisionBackend: Send + Sync + std::fmt::Debug {
+    /// Model identifier reported in `DecisionBatchResponse.model`.
+    fn model_id(&self) -> &str;
+
+    /// Evaluates `questions` against canonical JSON/text `state_jcs` within `timeout`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] on invalid inputs, transport/provider errors, or timeouts.
+    fn evaluate_batch(
+        &self,
+        state_jcs: &str,
+        questions: &BTreeMap<String, DecisionQuestion>,
+        timeout: Duration,
+    ) -> GapResult<DecisionBatchResponse>;
+}
+
+/// Numerically stable softmax helper shared by [`MultiHeadDecisionBackend`] implementations.
+#[must_use]
+pub fn softmax_logits(logits: &[f32]) -> Vec<f32> {
+    if logits.is_empty() {
+        return Vec::new();
+    }
+    let max_logit = logits
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(f32::NEG_INFINITY, f32::max);
+    if !max_logit.is_finite() {
+        let uniform = 1.0_f32 / (logits.len() as f32);
+        return vec![uniform; logits.len()];
+    }
+    let exps: Vec<f32> = logits
+        .iter()
+        .map(|&z| {
+            if z.is_finite() {
+                (z - max_logit).exp()
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let sum: f32 = exps.iter().sum();
+    if sum <= 0.0 || !sum.is_finite() {
+        let uniform = 1.0_f32 / (logits.len() as f32);
+        return vec![uniform; logits.len()];
+    }
+    exps.into_iter().map(|e| e / sum).collect()
+}
+
+pub(crate) fn choice_answer_from_logits(
+    criteria: &[(String, String)],
+    logits: &[f32],
+) -> DecisionAnswer {
+    let probs = softmax_logits(logits);
+    let mut best_idx = 0usize;
+    let mut best_p = f32::NEG_INFINITY;
+    let mut prob_pairs = Vec::with_capacity(criteria.len());
+    for (idx, ((k, _), p)) in criteria.iter().zip(probs.iter().copied()).enumerate() {
+        if p > best_p {
+            best_p = p;
+            best_idx = idx;
+        }
+        prob_pairs.push((k.clone(), p));
+    }
+    let choice = criteria
+        .get(best_idx)
+        .map(|(k, _)| k.clone())
+        .unwrap_or_default();
+    DecisionAnswer::Choice {
+        choice,
+        probabilities: prob_pairs,
+        confidence: best_p.clamp(0.0, 1.0),
+    }
+}
+
+pub(crate) fn score_answer_from_logits(criteria: &[String], logits: &[f32]) -> DecisionAnswer {
+    let probs = softmax_logits(logits);
+    let mut score = 0.0_f32;
+    let mut max_p = 0.0_f32;
+    let mut legend = Vec::with_capacity(criteria.len());
+    let mut prob_pairs = Vec::with_capacity(criteria.len());
+    for (idx, (desc, p)) in criteria.iter().zip(probs.iter().copied()).enumerate() {
+        score += ((idx + 1) as f32) * p;
+        if p > max_p {
+            max_p = p;
+        }
+        let lvl_key = idx.to_string();
+        legend.push((lvl_key.clone(), desc.clone()));
+        prob_pairs.push((lvl_key, p));
+    }
+    DecisionAnswer::Score {
+        score,
+        legend,
+        probabilities: prob_pairs,
+        confidence: max_p.clamp(0.0, 1.0),
+    }
+}
+
+pub(crate) fn noul_answer_from_logits(logits: &[f32]) -> DecisionAnswer {
+    let probs = softmax_logits(logits);
+    let noul = probs.first().copied().unwrap_or(0.5).clamp(0.0, 1.0);
+    DecisionAnswer::Noul {
+        noul,
+        confidence: noul.max(1.0 - noul),
+    }
 }

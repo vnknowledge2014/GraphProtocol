@@ -11,14 +11,14 @@ Normative IDs `FED-*`. Rationale: `ADR-032` (memo: `docs/decisions/2026-11-21-m8
 
 ---
 
-## 2. Normative Requirements (`FED-001`..`FED-012`)
+## 2. Normative Requirements (`FED-001`..`FED-013`)
 
 - **FED-001 (Scope & Explicit Separation from `TOURNAMENT` Task Voting).**
   - `spec/13-federation.md` governs hierarchical and multi-domain **Supergraph Schema Federation** over `gap.ngc.v1.Connector` (`NGC-042`, `spec/09-compat.md` §4).
   - Implementations MUST NOT re-introduce `federate { ... }` non-GraphQL syntax rejected by `ADR-001`, and MUST keep this mechanism strictly distinct from `TOURNAMENT` competitive multi-agent voting (`ADR-016`, `ADR-019`, `ADR-025`).
 - **FED-002 (Layering & Zero-ML Hot Path — `ARC-001`, `ARC-002`, `INV-03`).**
-  - Outbound federation lives strictly in a `Layer L4` adapter crate `adapters/gap-ngc-peer` (`#![forbid(unsafe_code)]`, `gap-ngc-sdk` client over mTLS gRPC `NGC-001` or HTTP/2 `POST /ngc`), owning **zero** ML crate dependencies (`ARC-002`).
-  - Inbound peer exposure adds an optional `NgcPeerService` module inside `gap-server` / `gap-ngc-sdk` (`L3`/`L5`, disabled by default unless `[federation] inbound_enabled = true` with valid mTLS / OIDC verification) translating inbound `Describe`, `Query`, `Mutate`, `Subscribe`, `Task*`, `Sketch`, and `Health` calls directly onto the local node's Plane 1 pipeline (`AuthzLayer` -> `PlanLayer` -> `ExecLayer`).
+  - Outbound federation lives strictly in a `Layer L4` adapter crate `adapters/gap-ngc-peer` (`#![forbid(unsafe_code)]`, `gap-ngc-sdk` client over mTLS gRPC `NGC-001` or HTTP/2 `POST /gap/ngc/v1/{rpc}`), owning **zero** ML crate dependencies (`ARC-002`).
+  - Inbound peer exposure adds an optional `NgcPeerService` module inside `gap-server` / `gap-ngc-sdk` (`L3`/`L5`, serving `/gap/ngc/v1/*` and gRPC `/gap.ngc.v1.Connector/*`, disabled by default unless `[federation] inbound_enabled = true` with valid mTLS / OIDC verification) translating inbound `Describe`, `Query`, `Mutate`, `Subscribe`, `Task*`, `Sketch`, and `Health` calls directly onto the local node's Plane 1 pipeline (`AuthzLayer` -> `PlanLayer` -> `ExecLayer`).
 - **FED-003 (Deterministic Namespace & Supergraph Composition — `GQL-004`, `ING` `G1`).**
   - When an aggregator node mounts a peer GAP node under configured alias `<peer_id>` (matching `[a-z][a-z0-9_]*`, e.g., `orders_eu`), `gap-ngc-peer`'s `Describe` maps the peer's composed supergraph operations, node/edge categories, and SDL types into a deterministic single-underscore namespace prefix `<peer_id>_<peer_branch>_*` (preventing collisions between `node_a`'s `shop_Customer` and `node_b`'s `shop_Customer`, while rejecting `__`-prefixed names per `GQL-004`).
   - Root `Query`, `Mutation`, and `Subscription` fields carry deterministic origin metadata (`gap.peer.node_id`, `gap.peer.branch_id`, `gap.peer.spec_hash`) without altering GraphQL `Sept 2025` client syntax (`GQL-001`).
@@ -61,6 +61,9 @@ Normative IDs `FED-*`. Rationale: `ADR-032` (memo: `docs/decisions/2026-11-21-m8
   - **Dataflow Pipelines (`spec/12-pipeline.md`):** A single aggregator `Query.gap.pipeline` (or `Mutation.gap.runPipeline`) can compose a step on `peer_alpha` (`searchVectors` or `customer`) directly into a `FOREACH_ITEM`-batched step on `peer_beta` (`orders_byCustomer`) with per-hop Cedar authz, hop-loop tracking (`INV-20`), and Rule-of-Two taint propagation (`TM-05`).
 - **FED-012 (Optional Single-Hop Subgraph Selection Coalescing — `gap.peer.subgraph_query`).**
   - When multiple `@join`-linked fields in a client's GAP-QL selection set resolve against distinct branches hosted on the *same* peer GAP node `P`, the aggregator's `PlanLayer` MAY coalesce them into one multi-field peer request (`gap.peer.subgraph_query` advertised in `OperationDescriptor.annotations` / `Capabilities`), preserving per-request snapshot generation pinning (`INV-01`) on peer `P` and reducing WAN round-trips while keeping fallback compatibility with standard single-operation `Query`.
+- **FED-013 (Embeddable Child-Node Gateway Contract — `ADR-046`).**
+  - `gap-server` (`L5`) MUST expose a programmatic `EmbeddedGatewayBuilder` allowing native Rust host applications to register in-process `Connector` branches, optional custom `A2aTaskBackend`, optional `DecisionEvaluationService`, and fail-closed `NgcPeerService` (`/gap/ngc/v1/*` + `/gap.ngc.v1.Connector/*`, disabled by default unless explicitly enabled via `peer_inbound = true` or `[federation].inbound_enabled = true`), returning a composable `axum::Router` serving `/graphql`, `/graphql/stream`, `/mcp`, `/.well-known/agent-card.json`, `/a2a`, `/message:send`, `/message:stream`, `/tasks`, `/ag-ui`, `/gap/ngc/v1/*`, `/gap.ngc.v1.Connector/*`, `/healthz`, `/readyz`, and `/metrics`.
+  - When any registered branch advertises `OpKind::Mutation` operations while setting `capabilities.idempotency == false` (`NGC-030`), `EmbeddedGatewayBuilder::build` MUST record a structured composition warning so host operators detect disabled `wasReplayed` replay enforcement.
 
 ---
 

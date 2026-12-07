@@ -95,7 +95,8 @@ pub trait A2aTaskBackend: Send + Sync + std::fmt::Debug {
         task_id: &'a str,
     ) -> BoxFuture<'a, GapResult<Vec<A2aStreamEvent>>>;
 
-    /// Persists an `INPUT_REQUIRED` discovery/resolution task so `message.taskId` continuation can resume it (`CMP-021`).
+    /// Persists a discovery/resolution task (completed or `INPUT_REQUIRED`) so `GetTask`,
+    /// `ListTasks`, and `message.taskId` continuation can observe or resume it (`CMP-021`).
     fn record_task<'a>(
         &'a self,
         ctx: &'a RequestContext,
@@ -730,9 +731,7 @@ where
             history: vec![message],
             metadata,
         };
-        if is_ambiguous {
-            self.backend.record_task(ctx, task.clone()).await?;
-        }
+        self.backend.record_task(ctx, task.clone()).await?;
         let events = build_events_for_task(&task);
         Ok((task, events))
     }
@@ -882,19 +881,23 @@ where
             .unwrap_or_default();
 
         match method {
-            "SendMessage" => match self.handle_send_message_payload(ctx, &params).await {
-                Ok((task, _)) => {
-                    let mut res = BTreeMap::new();
-                    res.insert("task".to_owned(), task.to_json_value());
-                    Ok(jsonrpc_ok(&id, JsonValue::Object(res)))
+            "SendMessage" | "message/send" => {
+                match self.handle_send_message_payload(ctx, &params).await {
+                    Ok((task, _)) => {
+                        let mut res = BTreeMap::new();
+                        res.insert("task".to_owned(), task.to_json_value());
+                        Ok(jsonrpc_ok(&id, JsonValue::Object(res)))
+                    }
+                    Err(err) => Ok(jsonrpc_err(&id, &err)),
                 }
-                Err(err) => Ok(jsonrpc_err(&id, &err)),
-            },
-            "SendStreamingMessage" => match self.handle_send_message_payload(ctx, &params).await {
-                Ok((_, events)) => Ok(sse_response(encode_jsonrpc_sse_stream(&id, &events))),
-                Err(err) => Ok(jsonrpc_err(&id, &err)),
-            },
-            "GetTask" => {
+            }
+            "SendStreamingMessage" | "message/stream" => {
+                match self.handle_send_message_payload(ctx, &params).await {
+                    Ok((_, events)) => Ok(sse_response(encode_jsonrpc_sse_stream(&id, &events))),
+                    Err(err) => Ok(jsonrpc_err(&id, &err)),
+                }
+            }
+            "GetTask" | "tasks/get" => {
                 let Some(task_id) = params.get("id").and_then(JsonValue::as_str) else {
                     return Ok(jsonrpc_err(
                         &id,
@@ -913,7 +916,7 @@ where
                     Err(err) => Ok(jsonrpc_err(&id, &err)),
                 }
             }
-            "ListTasks" => {
+            "ListTasks" | "tasks/list" => {
                 let context_id = params.get("contextId").and_then(JsonValue::as_str);
                 let limit = params
                     .get("pageSize")
@@ -933,7 +936,7 @@ where
                     Err(err) => Ok(jsonrpc_err(&id, &err)),
                 }
             }
-            "CancelTask" => {
+            "CancelTask" | "tasks/cancel" => {
                 let Some(task_id) = params.get("id").and_then(JsonValue::as_str) else {
                     return Ok(jsonrpc_err(
                         &id,
@@ -945,7 +948,7 @@ where
                     Err(err) => Ok(jsonrpc_err(&id, &err)),
                 }
             }
-            "SubscribeToTask" => {
+            "SubscribeToTask" | "tasks/resubscribe" => {
                 let Some(task_id) = params.get("id").and_then(JsonValue::as_str) else {
                     return Ok(jsonrpc_err(
                         &id,
@@ -964,7 +967,9 @@ where
                 &id,
                 &GapError::new(
                     ErrorCode::UnsupportedFeature,
-                    format!("unknown A2A method `{other}`"),
+                    format!(
+                        "unknown A2A method `{other}`; supported methods: SendMessage, SendStreamingMessage, GetTask, ListTasks, CancelTask, SubscribeToTask (legacy aliases: message/send, message/stream, tasks/get, tasks/list, tasks/cancel, tasks/resubscribe)"
+                    ),
                 ),
             )),
         }

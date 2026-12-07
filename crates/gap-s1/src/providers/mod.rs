@@ -18,6 +18,6 @@ pub use receptron_laya::{
     resolve_receptron_laya_cache_dir,
 };
 pub use types::{
-    DecisionAnswer, DecisionBatchResponse, DecisionQuestion, QuestionKind,
-    align_choice_probabilities_to_logits, prob_to_logit,
+    DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
+    QuestionKind, align_choice_probabilities_to_logits, prob_to_logit, softmax_logits,
 };

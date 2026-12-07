@@ -1,12 +1,18 @@
 //! Optional System-1 (`Laya`) discovery backend wiring and graceful `BaselineRouter` fallback
 //! (`spec/04-routing.md` §6, `RTE-041`, `RTE-042`, `RTE-044`, `RTE-045`, `INV-17`, `WP-M5-03`).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use gap_core::config::{Profile, RouterProviderConfig};
+use gap_core::context::RequestContext;
+use gap_core::decision::{
+    DecideBatchRequest, DecisionAnswerView, DecisionBatchView, DecisionEvaluationService,
+    DecisionProbabilityView, DecisionQuestionKind, DecisionStatus, DisabledDecisionService,
+};
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::secret::SecretString;
 use gap_core::traits::{BoxFuture, DiscoveryService, Embedder};
@@ -16,9 +22,10 @@ use gap_route::s1_adapter::{
 use gap_route::{DiscoveryConfig, GroupOption, RouteDiscoveryService, VisibilityFactory};
 use gap_s1::sidecar::{HttpSidecar, SidecarConfig};
 use gap_s1::{
-    GEMINI_DECISION_1_DEFAULT_MODEL, GeminiDecisionBackend, GeminiDecisionConfig,
-    JEV_DEFAULT_MODEL, JevBackend, JevConfig, LayaCandle, LayaTokenizer, Precision,
-    RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend, ReceptronLayaConfig,
+    DecisionAnswer, DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL, GeminiDecisionBackend,
+    GeminiDecisionConfig, JEV_DEFAULT_MODEL, JevBackend, JevConfig, LayaCandle, LayaTokenizer,
+    MultiHeadDecisionBackend, Precision, RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend,
+    ReceptronLayaConfig,
 };
 
 use crate::assemble::{BranchBuildError, ServerFile};
@@ -319,11 +326,239 @@ impl<B: DecisionBackend> DecisionBackend for TokioTimeoutBackend<B> {
     }
 }
 
+/// Non-generative System-1 decision evaluator implementing [`DecisionEvaluationService`] over any
+/// [`MultiHeadDecisionBackend`] with bounded blocking offload, timeout preemption, and fail-open
+/// `DEGRADED` fallback (`GQL-025`, `RTE-050`, `INV-15`, `INV-17`).
+#[derive(Debug, Clone)]
+pub struct S1DecisionService<B> {
+    backend: Arc<B>,
+    router_id: String,
+    timeout: Duration,
+}
+
+impl<B: MultiHeadDecisionBackend + 'static> S1DecisionService<B> {
+    /// Creates an [`S1DecisionService`] wrapping `backend` with configured timeout budget.
+    #[must_use]
+    pub fn new(backend: Arc<B>, router_id: impl Into<String>, timeout: Duration) -> Self {
+        Self {
+            backend,
+            router_id: router_id.into(),
+            timeout: timeout.max(Duration::from_millis(1)),
+        }
+    }
+
+    fn degraded(&self, reason: &str) -> DecisionBatchView {
+        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(reason);
+        DecisionBatchView {
+            status: DecisionStatus::Degraded,
+            model: self.backend.model_id().to_owned(),
+            router: self.router_id.clone(),
+            input_tokens: 0,
+            output_tokens: 0,
+            answers: Vec::new(),
+            warning: Some(scrubbed),
+        }
+    }
+}
+
+impl<B: MultiHeadDecisionBackend + 'static> DecisionEvaluationService for S1DecisionService<B> {
+    fn evaluate_decisions<'a>(
+        &'a self,
+        _ctx: &'a RequestContext,
+        req: DecideBatchRequest,
+    ) -> BoxFuture<'a, GapResult<DecisionBatchView>> {
+        Box::pin(async move {
+            let mut question_map = BTreeMap::new();
+            for q in &req.questions {
+                let wire_q = match q.kind {
+                    DecisionQuestionKind::Choice => DecisionQuestion::Choice {
+                        instructions: q.instructions.clone(),
+                        criteria: q
+                            .criteria
+                            .iter()
+                            .map(|c| (c.key.clone(), c.description.clone()))
+                            .collect(),
+                    },
+                    DecisionQuestionKind::Score => DecisionQuestion::Score {
+                        instructions: q.instructions.clone(),
+                        criteria: q.criteria.iter().map(|c| c.description.clone()).collect(),
+                    },
+                    DecisionQuestionKind::Noul => DecisionQuestion::Noul {
+                        instructions: q.instructions.clone(),
+                    },
+                };
+                question_map.insert(q.key.clone(), wire_q);
+            }
+
+            let backend = Arc::clone(&self.backend);
+            let timeout = self.timeout;
+            let state_jcs = req.state_jcs.clone();
+            let eval_fut = tokio::task::spawn_blocking(move || {
+                backend.evaluate_batch(&state_jcs, &question_map, timeout)
+            });
+
+            let batch = match tokio::time::timeout(timeout, eval_fut).await {
+                Ok(Ok(Ok(batch))) => batch,
+                Ok(Ok(Err(err))) => return Ok(self.degraded(err.message())),
+                Ok(Err(join_err)) => {
+                    return Ok(self.degraded(&format!("S1 decision worker failed: {join_err}")));
+                }
+                Err(_) => {
+                    return Ok(self.degraded(&format!(
+                        "S1 decision evaluation timed out after {}ms",
+                        timeout.as_millis()
+                    )));
+                }
+            };
+
+            let mut answers = Vec::with_capacity(req.questions.len());
+            for q in &req.questions {
+                let Some(ans) = batch.answers.get(&q.key) else {
+                    return Ok(self.degraded(&format!(
+                        "S1 backend omitted answer for question key `{}`",
+                        q.key
+                    )));
+                };
+                match (q.kind, ans) {
+                    (
+                        DecisionQuestionKind::Choice,
+                        DecisionAnswer::Choice {
+                            choice,
+                            probabilities,
+                            confidence,
+                        },
+                    ) => {
+                        answers.push(DecisionAnswerView {
+                            key: q.key.clone(),
+                            kind: DecisionQuestionKind::Choice,
+                            choice: Some(choice.clone()),
+                            score: None,
+                            noul: None,
+                            yes: None,
+                            confidence: *confidence,
+                            probabilities: probabilities
+                                .iter()
+                                .map(|(k, p)| DecisionProbabilityView {
+                                    key: k.clone(),
+                                    probability: *p,
+                                })
+                                .collect(),
+                        });
+                    }
+                    (
+                        DecisionQuestionKind::Score,
+                        DecisionAnswer::Score {
+                            score,
+                            probabilities,
+                            confidence,
+                            ..
+                        },
+                    ) => {
+                        answers.push(DecisionAnswerView {
+                            key: q.key.clone(),
+                            kind: DecisionQuestionKind::Score,
+                            choice: None,
+                            score: Some(*score),
+                            noul: None,
+                            yes: None,
+                            confidence: *confidence,
+                            probabilities: probabilities
+                                .iter()
+                                .enumerate()
+                                .map(|(idx, (k, p))| DecisionProbabilityView {
+                                    key: q
+                                        .criteria
+                                        .get(idx)
+                                        .map_or_else(|| k.clone(), |c| c.key.clone()),
+                                    probability: *p,
+                                })
+                                .collect(),
+                        });
+                    }
+                    (DecisionQuestionKind::Noul, DecisionAnswer::Noul { noul, confidence }) => {
+                        let p = noul.clamp(0.0, 1.0);
+                        answers.push(DecisionAnswerView {
+                            key: q.key.clone(),
+                            kind: DecisionQuestionKind::Noul,
+                            choice: None,
+                            score: None,
+                            noul: Some(p),
+                            yes: Some(p >= 0.5),
+                            confidence: *confidence,
+                            probabilities: vec![
+                                DecisionProbabilityView {
+                                    key: "yes".to_owned(),
+                                    probability: p,
+                                },
+                                DecisionProbabilityView {
+                                    key: "no".to_owned(),
+                                    probability: (1.0 - p).clamp(0.0, 1.0),
+                                },
+                            ],
+                        });
+                    }
+                    (_, other) => {
+                        return Ok(self.degraded(&format!(
+                            "S1 backend returned mismatched answer variant for `{}`: {other:?}",
+                            q.key
+                        )));
+                    }
+                }
+            }
+
+            Ok(DecisionBatchView {
+                status: DecisionStatus::Completed,
+                model: batch.model,
+                router: self.router_id.clone(),
+                input_tokens: batch.input_tokens,
+                output_tokens: 0,
+                answers,
+                warning: None,
+            })
+        })
+    }
+}
+
+#[derive(Debug)]
+struct SharedDecisionBackend<B>(Arc<B>);
+
+impl<B: DecisionBackend> DecisionBackend for SharedDecisionBackend<B> {
+    fn model_id(&self) -> &str {
+        self.0.model_id()
+    }
+
+    fn head_max_len(&self) -> usize {
+        self.0.head_max_len()
+    }
+
+    fn score_choice<'a>(
+        &'a self,
+        state_jcs: &'a str,
+        question: &'a str,
+        options: &'a [GroupOption],
+    ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
+        self.0.score_choice(state_jcs, question, options)
+    }
+
+    fn score_choice_with_timeout<'a>(
+        &'a self,
+        state_jcs: &'a str,
+        question: &'a str,
+        options: &'a [GroupOption],
+        timeout: Duration,
+    ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
+        self.0
+            .score_choice_with_timeout(state_jcs, question, options, timeout)
+    }
+}
+
 /// Wired discovery plane instance produced by [`wire_s1_discovery`] or [`wire_s1_with_backend`].
 #[derive(Debug, Clone)]
 pub struct WiredS1Discovery {
     /// Concrete [`RouteDiscoveryService`] erased over [`RoutingModel`].
     pub discovery: Arc<RouteDiscoveryService<Arc<dyn RoutingModel>>>,
+    /// Non-generative decision service backing `Query.gap.decide` (`GQL-025`, `INV-17`).
+    pub decision_service: Arc<dyn DecisionEvaluationService>,
     /// Active primary router identifier (`"baseline"` or `"s1:<model_id>"`).
     router_id: String,
     /// `true` iff a System-1 backend was loaded and attached (`false` when baseline or degraded).
@@ -364,10 +599,26 @@ fn baseline_fallback(cfg: &S1WiringConfig, warning: Option<String>) -> WiredS1Di
     let discovery = build_service(router, cfg);
     WiredS1Discovery {
         discovery,
+        decision_service: Arc::new(DisabledDecisionService),
         router_id,
         using_s1: false,
         degraded_startup_warning: warning,
     }
+}
+
+fn wire_s1_with_multihead<B>(backend: B, cfg: &S1WiringConfig) -> WiredS1Discovery
+where
+    B: DecisionBackend + MultiHeadDecisionBackend + 'static,
+{
+    let shared = Arc::new(backend);
+    let mut wired = wire_s1_with_backend(SharedDecisionBackend(Arc::clone(&shared)), cfg);
+    let timeout = Duration::from_millis(cfg.discovery.s1_timeout_ms.max(1));
+    wired.decision_service = Arc::new(S1DecisionService::new(
+        shared,
+        wired.router_id.clone(),
+        timeout,
+    ));
+    wired
 }
 
 /// Wires GAP discovery from `cfg`, loading optional System-1 weights fail-safe (`INV-17`).
@@ -379,7 +630,7 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
     match &cfg.mode {
         S1BackendMode::Disabled => baseline_fallback(cfg, None),
         S1BackendMode::CalibratedInMemory { precision } => {
-            wire_s1_with_backend(LayaCandle::calibrated_default(*precision), cfg)
+            wire_s1_with_multihead(LayaCandle::calibrated_default(*precision), cfg)
         }
         S1BackendMode::LayaOrt { model } => {
             let msg = format!(
@@ -401,7 +652,7 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
                 LayaCandle::from_safetensors_mmap(weights_path, tokenizer, *precision)
             });
             match backend_res {
-                Ok(model) => wire_s1_with_backend(model, cfg),
+                Ok(model) => wire_s1_with_multihead(model, cfg),
                 Err(err) => {
                     let msg = format!(
                         "GAP_DISCOVERY_DEGRADED: failed to load S1 weights `{}`: {err}; falling back to baseline router",
@@ -426,7 +677,7 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
                 SidecarConfig::strict(endpoint)
             };
             match HttpSidecar::new(sc_cfg) {
-                Ok(sidecar) => wire_s1_with_backend(sidecar, cfg),
+                Ok(sidecar) => wire_s1_with_multihead(sidecar, cfg),
                 Err(err) => baseline_fallback(
                     cfg,
                     Some(format!(
@@ -448,7 +699,7 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             rc.model = model
                 .clone()
                 .unwrap_or_else(|| RECEPTON_LAYA_DEFAULT_MODEL.to_owned());
-            wire_s1_with_backend(ReceptronLayaBackend::new(rc), cfg)
+            wire_s1_with_multihead(ReceptronLayaBackend::new(rc), cfg)
         }
         S1BackendMode::Jev {
             endpoint,
@@ -464,7 +715,7 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             jc.model = model
                 .clone()
                 .unwrap_or_else(|| JEV_DEFAULT_MODEL.to_owned());
-            wire_s1_with_backend(JevBackend::new(jc), cfg)
+            wire_s1_with_multihead(JevBackend::new(jc), cfg)
         }
         S1BackendMode::GeminiDecision1 {
             endpoint,
@@ -480,7 +731,7 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             gc.model = model
                 .clone()
                 .unwrap_or_else(|| GEMINI_DECISION_1_DEFAULT_MODEL.to_owned());
-            wire_s1_with_backend(GeminiDecisionBackend::new(gc), cfg)
+            wire_s1_with_multihead(GeminiDecisionBackend::new(gc), cfg)
         }
     }
 }
@@ -499,6 +750,7 @@ pub fn wire_s1_with_backend<B: DecisionBackend + 'static>(
     let discovery = build_service(adapter, cfg);
     WiredS1Discovery {
         discovery,
+        decision_service: Arc::new(DisabledDecisionService),
         router_id,
         using_s1: true,
         degraded_startup_warning: None,
@@ -1175,5 +1427,259 @@ mod tests {
         );
         assert!(!detailed.candidates.is_empty());
         assert_eq!(detailed.candidates[0].branch.as_str(), "billing");
+    }
+
+    // spec: GQL-025, RTE-050, INV-17, GQL-022
+    #[tokio::test]
+    async fn query_gap_decide_graphql_and_mcp_enforce_bounds_zero_output_tokens_and_clean_degradation()
+     {
+        use crate::assemble::{AssembleExtras, assemble_with_embedders_persisted_store_and_extras};
+        use crate::embed_wiring::ConfiguredEmbedders;
+
+        let dir = TempDir::new().unwrap();
+        let skeleton_dir = repo_root().join("examples/walking-skeleton");
+        let isolated_dir = dir.path().join("decide-ws");
+        std::fs::create_dir_all(&isolated_dir).unwrap();
+        std::fs::copy(skeleton_dir.join("gap.toml"), isolated_dir.join("gap.toml")).unwrap();
+        std::fs::copy(
+            skeleton_dir.join("shop.openapi.json"),
+            isolated_dir.join("shop.openapi.json"),
+        )
+        .unwrap();
+        let sf = ServerFile::load(isolated_dir.join("gap.toml")).unwrap();
+
+        // 1) Disabled System-1 degrades cleanly with status = UNAVAILABLE and outputTokens = 0 (`INV-17`).
+        let disabled_assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
+        let disabled_app = gap_transport::router(Arc::clone(&disabled_assembled.app_state));
+        let decide_query = r#"
+            query {
+              gap {
+                decide(input: {
+                  state: { query: "read order invoices" },
+                  questions: [
+                    {
+                      key: "route",
+                      kind: CHOICE,
+                      instructions: "Pick target group",
+                      criteria: [
+                        { key: "billing", description: "Invoices and payments" },
+                        { key: "shipping", description: "Parcels and tracking" }
+                      ]
+                    },
+                    {
+                      key: "clarity",
+                      kind: SCORE,
+                      instructions: "Score request clarity",
+                      criteria: [
+                        { key: "low", description: "vague" },
+                        { key: "high", description: "specific" }
+                      ]
+                    },
+                    {
+                      key: "safe",
+                      kind: NOUL,
+                      instructions: "Is this read-only?"
+                    }
+                  ]
+                }) {
+                  status
+                  model
+                  router
+                  inputTokens
+                  outputTokens
+                  warning
+                  answers {
+                    key
+                    kind
+                    choice
+                    score
+                    noul
+                    yes
+                    confidence
+                    probabilities { key probability }
+                  }
+                }
+              }
+            }
+        "#;
+
+        let req_unavail = Request::builder()
+            .method(Method::POST)
+            .uri("/graphql")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {DEV_KEY}"))
+            .header(ACCEPT, "application/graphql-response+json")
+            .body(Body::from(
+                serde_json::to_vec(&json!({ "query": decide_query })).unwrap(),
+            ))
+            .unwrap();
+        let resp_unavail = disabled_app.clone().oneshot(req_unavail).await.unwrap();
+        let status_unavail = resp_unavail.status();
+        let raw_unavail = axum::body::to_bytes(resp_unavail.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert_eq!(
+            status_unavail,
+            StatusCode::OK,
+            "unexpected status body={}",
+            String::from_utf8_lossy(&raw_unavail)
+        );
+        let body_unavail: Value = serde_json::from_slice(&raw_unavail).unwrap();
+        assert_eq!(
+            body_unavail["data"]["gap"]["decide"]["status"],
+            json!("UNAVAILABLE")
+        );
+        assert_eq!(
+            body_unavail["data"]["gap"]["decide"]["outputTokens"],
+            json!(0)
+        );
+        assert!(
+            body_unavail["data"]["gap"]["decide"]["warning"]
+                .as_str()
+                .is_some()
+        );
+
+        // 2) Enabled LayaCandle System-1 returns COMPLETED with Choice/Score/Noul and outputTokens == 0 (`GQL-025`).
+        let enabled_assembled = assemble_with_embedders_persisted_store_and_extras(
+            &sf,
+            &FakeBranchFactory,
+            Arc::new(gap_ql::EmptyPersistedStore),
+            ConfiguredEmbedders::disabled(),
+            AssembleExtras {
+                s1_mode_override: Some(S1BackendMode::CalibratedInMemory {
+                    precision: Precision::F32,
+                }),
+                ..AssembleExtras::default()
+            },
+        )
+        .await
+        .unwrap();
+        let enabled_app = gap_transport::router(Arc::clone(&enabled_assembled.app_state));
+        let req_ok = Request::builder()
+            .method(Method::POST)
+            .uri("/graphql")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {DEV_KEY}"))
+            .header(ACCEPT, "application/graphql-response+json")
+            .body(Body::from(
+                serde_json::to_vec(&json!({ "query": decide_query })).unwrap(),
+            ))
+            .unwrap();
+        let resp_ok = enabled_app.clone().oneshot(req_ok).await.unwrap();
+        assert_eq!(resp_ok.status(), StatusCode::OK);
+        let body_ok: Value = serde_json::from_slice(
+            &axum::body::to_bytes(resp_ok.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let decide = &body_ok["data"]["gap"]["decide"];
+        assert_eq!(decide["status"], json!("COMPLETED"), "body={body_ok}");
+        assert_eq!(decide["outputTokens"], json!(0));
+        assert!(decide["inputTokens"].as_u64().unwrap_or(0) > 0);
+        let answers = decide["answers"].as_array().expect("answers array");
+        assert_eq!(answers.len(), 3);
+        assert!(answers[0]["choice"].as_str().is_some());
+        assert!(answers[1]["score"].as_f64().is_some());
+        assert!(answers[2]["noul"].as_f64().is_some());
+        assert!(answers[2]["yes"].is_boolean());
+
+        // 3) Bounds check: CHOICE with < 2 criteria fails with GAP_VALIDATION_ERROR (`GQL-025`).
+        let bad_req = Request::builder()
+            .method(Method::POST)
+            .uri("/graphql")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {DEV_KEY}"))
+            .header(ACCEPT, "application/graphql-response+json")
+            .body(Body::from(
+                serde_json::to_vec(&json!({
+                    "query": r#"{ gap { decide(input: { state: {}, questions: [{ key: "q", kind: CHOICE, instructions: "pick", criteria: [{ key: "only", description: "one" }] }] }) { status } } }"#
+                }))
+                .unwrap(),
+            ))
+            .unwrap();
+        let bad_resp = enabled_app.clone().oneshot(bad_req).await.unwrap();
+        let bad_str = String::from_utf8_lossy(
+            &axum::body::to_bytes(bad_resp.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .into_owned();
+        assert!(bad_str.contains("GAP_VALIDATION_ERROR"), "bad={bad_str}");
+
+        // 4) MCP `tools/list` surface stays invariant while `gap_query` executes `Query.gap.decide` (`GQL-022`).
+        let list_req = Request::builder()
+            .method(Method::POST)
+            .uri("/mcp")
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("Mcp-Method", "tools/list")
+            .header(AUTHORIZATION, format!("Bearer {DEV_KEY}"))
+            .body(Body::from(
+                serde_json::to_vec(&json!({
+                    "jsonrpc": "2.0",
+                    "id": 10,
+                    "method": "tools/list",
+                    "params": {
+                        "_meta": {
+                            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {}
+                        }
+                    }
+                }))
+                .unwrap(),
+            ))
+            .unwrap();
+        let list_resp = enabled_app.clone().oneshot(list_req).await.unwrap();
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let list_json: Value = serde_json::from_slice(
+            &axum::body::to_bytes(list_resp.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            list_json["result"]["tools"].as_array().map(Vec::len),
+            Some(5)
+        );
+
+        let call_req = Request::builder()
+            .method(Method::POST)
+            .uri("/mcp")
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("Mcp-Method", "tools/call")
+            .header("Mcp-Name", "gap_query")
+            .header(AUTHORIZATION, format!("Bearer {DEV_KEY}"))
+            .body(Body::from(
+                serde_json::to_vec(&json!({
+                    "jsonrpc": "2.0",
+                    "id": 11,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "gap_query",
+                        "arguments": {
+                            "query": r#"{ gap { decide(input: { state: { op: "read" }, questions: [{ key: "safe", kind: NOUL, instructions: "Safe?" }] }) { status outputTokens answers { key noul yes } } } }"#
+                        },
+                        "_meta": {
+                            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientCapabilities": {}
+                        }
+                    }
+                }))
+                .unwrap(),
+            ))
+            .unwrap();
+        let call_resp = enabled_app.oneshot(call_req).await.unwrap();
+        assert_eq!(call_resp.status(), StatusCode::OK);
+        let call_str = String::from_utf8_lossy(
+            &axum::body::to_bytes(call_resp.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .into_owned();
+        assert!(call_str.contains("COMPLETED"), "mcp call={call_str}");
     }
 }

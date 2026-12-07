@@ -1,6 +1,6 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or integrating Graph Agent Protocol (GAP v1.2.4) — typed GAP-QL supergraphs, progressive discovery (L0/L1/L2 in 651 tokens), universal local/cloud [embeddings] (in_process SafeTensors, openai_compatible, ollama, gemini, cohere), 12 Native Graph Connectors (SurrealDB v3/v4, Hasura NDC v0.2, ClickHouse OLAP), pure-Rust PQC (X25519MLKEM768, ML-DSA-65/87, zero RSA-2048), GraphQL anti-harvesting, Cedar default-deny policies, W3C VC v2.0 receipts, and MCP/A2A/AG-UI facades.
+description: Use when installing, configuring, embedding, or integrating Graph Agent Protocol (GAP v1.2.5) — typed GAP-QL supergraphs, progressive discovery (L0/L1/L2 in 651 tokens), zero-output-token Query.gap.decide System-1 decisions, universal local/cloud [embeddings], 13 Native Graph Connectors (incl. [branches.a2a] v1.0, SurrealDB v3/v4, Hasura NDC v0.2, ClickHouse OLAP), embeddable gap_server::embed::EmbeddedGatewayBuilder, pure-Rust PQC, GraphQL anti-harvesting, Cedar default-deny policies, W3C VC v2.0 receipts, and MCP/A2A/AG-UI facades.
 license: Apache-2.0
 compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
 metadata:
@@ -9,17 +9,17 @@ metadata:
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v1.2.4`) Integration Skill
+# Graph Agent Protocol (`GAP v1.2.5`) Integration Skill
 
-Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane unifying **`12` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), wait-free `ArcSwap` snapshots, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
+Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), zero-output-token System-1 `Query.gap.decide` (`CHOICE`/`SCORE`/`NOUL`), wait-free `ArcSwap` snapshots, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 
 ## 1. Quick Decision: CLI Gateway vs Embedded Rust SDK
 
 | Integration Need | Path | Starting Artifact |
 |---|---|---|
 | Stand up a gateway in front of REST, SQL, SurrealDB v3/v4, OLAP, MCP, or A2A | Install `gap` CLI (`cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked`) | [assets/gap.starter.toml](assets/gap.starter.toml), [assets/policy.starter.cedar](assets/policy.starter.cedar) |
-| Embed PQC TLS 1.3 (`X25519MLKEM768`), ML-DSA-65 W3C receipts, `EgressGuard`, or custom NGC connectors in Rust | Add Git crate dependencies in `Cargo.toml` | [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml), [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md) |
-| Configure all 12 backend connectors, `[embeddings]`, `[ingest.enricher]`, or SurrealDB v4 | Write `[[branches]]`, `[embeddings]`, and `[ingest.enricher]` in `gap.toml` | [references/config-12-protocols.md](references/config-12-protocols.md) |
+| Embed a full child/master GAP node (`gap_server::embed::EmbeddedGatewayBuilder`), PQC TLS 1.3 (`X25519MLKEM768`), or ML-DSA-65 W3C receipts in Rust | Add Git crate dependencies in `Cargo.toml` | [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml), [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md) |
+| Configure all 13 backend connectors (incl. `[branches.a2a]`), `[embeddings]`, `[ingest.enricher]`, or SurrealDB v4 | Write `[[branches]]`, `[embeddings]`, and `[ingest.enricher]` in `gap.toml` | [references/config-12-protocols.md](references/config-12-protocols.md) |
 | Connect Claude, Cursor, Antigravity, A2A peers, or AG-UI SSE frontends | Enable `/mcp` (or `gap serve --stdio`), `/ag-ui`, and A2A `AgentCard` | [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md) |
 | Enforce post-quantum suites, ban RSA-2048, verify offline receipts, write Cedar rules | Configure `pqc_tls_mode`, `ML-DSA-65`/`87`, and Cedar policies | [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md) |
 
@@ -43,7 +43,7 @@ Start from [assets/gap.starter.toml](assets/gap.starter.toml) and [assets/policy
 2. Under `[server]`, choose post-quantum TLS 1.3 / HTTP/3 QUIC policy:
    - `pqc_tls_mode = "hybrid_preferred"` (default): offers `X25519MLKEM768` (`0x11EC`) + 256-bit AEADs with `X25519` fallback.
    - `pqc_tls_mode = "strict_pqc_only"`: mandates `X25519MLKEM768` + TLS 1.3 256-bit AEADs and rejects classical-only peers.
-3. Add `[[branches]]` for any of the `12` protocols (`openapi`, `mcp`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), plus optional `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`; `allow_cloud_embeddings = false` default, `INV-17` BM25 fallback). Always use `SecretRef` (`env://...`, `file://...`) — never inline credentials or `user:pass@host` URLs.
+3. Add `[[branches]]` for any of the `13` protocols (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), plus optional `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`; `allow_cloud_embeddings = false` default, `INV-17` BM25 fallback). Use `{ gap { decide(...) } }` for zero-output-token `CHOICE`/`SCORE`/`NOUL` S1 decisions (`GQL-025`, `RTE-050`) and `SecretRef` (`env://...`, `file://...`) for secrets.
 4. Validate before running (`gap doctor` verifies `gateway.anti_recon`, `ingest.enricher`, and `embeddings.provider`):
 
 ```bash
@@ -71,7 +71,7 @@ Avoid dumping full upstream OpenAPI/SQL schemas into agent prompts. Connect host
 ## 3. References and Validation
 
 - **Detailed crate/SDK guide:** [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md)
-- **All 12 protocol branch configs, `[ingest.enricher]`, `[embeddings]` & SurrealDB v4:** [references/config-12-protocols.md](references/config-12-protocols.md)
+- **All 13 protocol branch configs (incl. `[branches.a2a]`), `[ingest.enricher]`, `[embeddings]` & SurrealDB v4:** [references/config-12-protocols.md](references/config-12-protocols.md)
 - **PQC cryptography & Cedar hardening:** [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md)
 - **MCP / A2A / AG-UI & System-1 architecture:** [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md)
 - **Validate this skill bundle locally:** `python3 skills/gap-protocol/scripts/validate-gap-skill.py`

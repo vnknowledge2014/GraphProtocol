@@ -30,7 +30,7 @@ use branches_v12::{
     check_surreal,
 };
 
-/// Wire protocol of a configured branch (`DATA-012`: all 12 runtime protocols supported in v1.2a).
+/// Wire protocol of a configured branch (`DATA-012`, `CMP-024`: 13 runtime protocols).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchProtocol {
@@ -38,6 +38,8 @@ pub enum BranchProtocol {
     Openapi,
     /// A Model Context Protocol server (`gap-mcp` outbound).
     Mcp,
+    /// An A2A v1.0 remote peer agent (`gap-a2a`, `CMP-024`).
+    A2a,
     /// An external vector store (`gap-ngc-vector`, `VEC-001`).
     Vector,
     /// A federated peer GAP node (`gap-ngc-peer`, `FED-002`).
@@ -67,6 +69,7 @@ impl BranchProtocol {
         match self {
             Self::Openapi => "openapi",
             Self::Mcp => "mcp",
+            Self::A2a => "a2a",
             Self::Vector => "vector",
             Self::Peer => "peer",
             Self::Graphql => "graphql",
@@ -87,6 +90,7 @@ impl BranchProtocol {
         match self {
             Self::Openapi => (Protocol::Rest, None),
             Self::Mcp => (Protocol::Mcp, None),
+            Self::A2a => (Protocol::A2a, None),
             Self::Graphql => (Protocol::Graphql, None),
             Self::Sql => (Protocol::Sql, None),
             Self::Grpc => (Protocol::Grpc, None),
@@ -242,7 +246,7 @@ pub enum PeerTransportKind {
     /// Native `gap.ngc.v1.Connector` over mTLS gRPC (`NGC-001`).
     #[default]
     Grpc,
-    /// HTTP/2 `POST /ngc` fallback transport (`FED-002`).
+    /// HTTP/2 `POST /gap/ngc/v1/{rpc}` transport (`FED-002`).
     Http,
 }
 
@@ -284,6 +288,52 @@ pub struct PeerBranchSpec {
     pub pinned_spiffe_id: Option<String>,
 }
 
+const fn default_a2a_timeout_ms() -> u64 {
+    10_000
+}
+
+const fn default_a2a_max_hops() -> u32 {
+    4
+}
+
+/// `[branches.a2a]`: an outbound A2A v1.0 remote peer agent branch (`CMP-022`, `CMP-024`, `ADR-046`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct A2aBranchSpec {
+    /// Target agent endpoint (`https://...` off-loopback, or `http://` loopback when `allow_loopback = true`).
+    pub url: String,
+    /// Optional explicit AgentCard URL; defaults to `<origin>/.well-known/agent-card.json` when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_card_url: Option<String>,
+    /// Per-call HTTP timeout in milliseconds (`>= 1`, default `10_000`).
+    #[serde(default = "default_a2a_timeout_ms")]
+    pub timeout_ms: u64,
+    /// Permit `http://` loopback destinations (`127.0.0.1`, `::1`, `localhost`; default `false`).
+    #[serde(default)]
+    pub allow_loopback: bool,
+    /// Maximum A2A delegation hops (`1..=16`, default `4`, `INV-20`).
+    #[serde(default = "default_a2a_max_hops")]
+    pub max_hops: u32,
+    /// Optional TLS CA certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_cert_secret: Option<SecretRef>,
+    /// Optional client mTLS certificate secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_secret: Option<SecretRef>,
+    /// Optional client mTLS private key secret reference (`INV-15`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_secret: Option<SecretRef>,
+    /// Optional Post-Quantum TLS 1.3 mode override (`SEC-112`, `ADR-041`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pqc_tls_mode: Option<crate::config::PqcTlsMode>,
+    /// Optional pinned static `AgentCard` JSON overriding startup HTTP discovery (`offline`/pinned mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_agent_card_json: Option<String>,
+    /// Optional service-level outbound authentication (`SecretRef` only; caller bearer tokens are never forwarded, `INV-15`).
+    #[serde(default)]
+    pub auth: BranchAuthSpec,
+}
+
 /// One `[[branches]]` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -304,6 +354,9 @@ pub struct BranchSpec {
     /// MCP settings (`protocol = "mcp"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<McpBranchSpec>,
+    /// Outbound A2A peer-agent settings (`protocol = "a2a"`, `CMP-024`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a2a: Option<A2aBranchSpec>,
     /// Vector store settings (`protocol = "vector"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vector: Option<VectorBranchSpec>,
@@ -341,7 +394,7 @@ impl BranchSpec {
     #[must_use]
     pub fn trust_tier(&self) -> TrustTier {
         self.trust.unwrap_or(match self.protocol {
-            BranchProtocol::Peer => TrustTier::T2,
+            BranchProtocol::Peer | BranchProtocol::A2a => TrustTier::T2,
             BranchProtocol::Openapi
             | BranchProtocol::Mcp
             | BranchProtocol::Vector
@@ -356,10 +409,11 @@ impl BranchSpec {
         })
     }
 
-    fn present_tables(&self) -> [(&'static str, bool); 12] {
+    fn present_tables(&self) -> [(&'static str, bool); 13] {
         [
             ("openapi", self.openapi.is_some()),
             ("mcp", self.mcp.is_some()),
+            ("a2a", self.a2a.is_some()),
             ("vector", self.vector.is_some()),
             ("peer", self.peer.is_some()),
             ("graphql", self.graphql.is_some()),
@@ -636,6 +690,74 @@ fn check_vector(path: &str, spec: &VectorBranchSpec) -> Result<(), ConfigError> 
     check_auth(path, &spec.auth)
 }
 
+fn is_loopback_http_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if host.eq_ignore_ascii_case("localhost")
+        || host.eq_ignore_ascii_case("127.0.0.1")
+        || host == "::1"
+    {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn check_a2a(path: &str, spec: &A2aBranchSpec) -> Result<(), ConfigError> {
+    if !is_http_url(&spec.url) || has_embedded_userinfo(&spec.url) {
+        return Err(invalid(
+            format!("{path}.url"),
+            "must be a non-empty http:// or https:// URL without embedded credentials (INV-15)",
+        ));
+    }
+    if spec.url.starts_with("http://") && (!spec.allow_loopback || !is_loopback_http_url(&spec.url))
+    {
+        return Err(invalid(
+            format!("{path}.url"),
+            "non-loopback A2A endpoints require https:// (cleartext http:// is allowed only for loopback with allow_loopback = true)",
+        ));
+    }
+    if let Some(ref card_url) = spec.agent_card_url {
+        if !is_http_url(card_url) || has_embedded_userinfo(card_url) {
+            return Err(invalid(
+                format!("{path}.agent_card_url"),
+                "must be an http:// or https:// URL without embedded credentials (INV-15)",
+            ));
+        }
+        if card_url.starts_with("http://")
+            && (!spec.allow_loopback || !is_loopback_http_url(card_url))
+        {
+            return Err(invalid(
+                format!("{path}.agent_card_url"),
+                "non-loopback agent_card_url requires https:// (cleartext http:// requires allow_loopback = true on loopback)",
+            ));
+        }
+    }
+    if spec.timeout_ms == 0 {
+        return Err(invalid(format!("{path}.timeout_ms"), "must be at least 1"));
+    }
+    if !(1..=16).contains(&spec.max_hops) {
+        return Err(invalid(
+            format!("{path}.max_hops"),
+            "must be within 1..=16 (INV-20)",
+        ));
+    }
+    if spec.tls_cert_secret.is_some() != spec.tls_key_secret.is_some() {
+        return Err(invalid(
+            format!("{path}.tls_cert_secret"),
+            "tls_cert_secret and tls_key_secret must either both be set or both omitted (INV-15)",
+        ));
+    }
+    check_auth(path, &spec.auth)
+}
+
 fn check_peer(path: &str, spec: &PeerBranchSpec) -> Result<(), ConfigError> {
     if !is_http_url(&spec.endpoint) || has_embedded_userinfo(&spec.endpoint) {
         return Err(invalid(
@@ -729,6 +851,12 @@ pub fn validate_branches_and_keys(
                 check_mcp(
                     &format!("{path}.mcp"),
                     branch.mcp.as_ref().ok_or_else(|| missing("mcp"))?,
+                )?;
+            }
+            BranchProtocol::A2a => {
+                check_a2a(
+                    &format!("{path}.a2a"),
+                    branch.a2a.as_ref().ok_or_else(|| missing("a2a"))?,
                 )?;
             }
             BranchProtocol::Vector => {
@@ -1295,5 +1423,64 @@ max_depth = 8
                 "branches[0].olap.auth.name"
             );
         }
+    }
+
+    // spec: CMP-024, INV-15, INV-20
+    #[test]
+    fn a2a_branch_spec_validates_https_loopback_hops_and_defaults_to_t2() {
+        let valid = parse(
+            r#"
+[[branches]]
+id = "remote-agent"
+protocol = "a2a"
+[branches.a2a]
+url = "https://agent.example.com/a2a"
+ca_cert_secret = "file:///etc/gap/ca.pem"
+"#,
+        )
+        .expect("valid https a2a config");
+        assert_eq!(valid.branches[0].protocol, BranchProtocol::A2a);
+        assert_eq!(valid.branches[0].trust_tier(), TrustTier::T2);
+        assert_eq!(
+            valid.branches[0].protocol.snapshot_protocol(),
+            (Protocol::A2a, None)
+        );
+        let a2a = valid.branches[0].a2a.as_ref().expect("a2a");
+        assert_eq!(a2a.timeout_ms, 10_000);
+        assert_eq!(a2a.max_hops, 4);
+
+        let loop_ok = parse(
+            r#"
+[[branches]]
+id = "local-agent"
+protocol = "a2a"
+[branches.a2a]
+url = "http://127.0.0.1:8090/a2a"
+allow_loopback = true
+max_hops = 6
+"#,
+        )
+        .expect("loopback http a2a validates when allow_loopback = true");
+        assert_eq!(loop_ok.branches[0].a2a.as_ref().expect("a2a").max_hops, 6);
+
+        // Cleartext public http:// rejected even with allow_loopback = true; cleartext loopback rejected when allow_loopback = false.
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"a2a\"\n[branches.a2a]\nurl = \"http://127.0.0.1:8090/a2a\"\n"
+            )),
+            "branches[0].a2a.url"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"a2a\"\n[branches.a2a]\nurl = \"http://example.com/a2a\"\nallow_loopback = true\n"
+            )),
+            "branches[0].a2a.url"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"a2a\"\n[branches.a2a]\nurl = \"https://agent.example.com/a2a\"\nmax_hops = 17\n"
+            )),
+            "branches[0].a2a.max_hops"
+        );
     }
 }

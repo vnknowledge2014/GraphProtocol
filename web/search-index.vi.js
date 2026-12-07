@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html",
     "snippet": "Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent.",
-    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.4) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 12 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A — kèm kiến trúc `[embeddings]` đa nhà cung cấp Local & Cloud (`ADR-045`), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
+    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 13 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A v1.0 (`[branches.a2a]`) — kèm nguyên thủy System-1 không sinh token `Query.gap.decide` (`GQL-025`, `RTE-050`), SDK Rust nhúng `gap_server::embed::EmbeddedGatewayBuilder` (`FED-013`), kiến trúc `[embeddings]` đa nhà cung cấp Local & Cloud (`ADR-045`), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
   },
   {
     "title": "Tổng quan & Chọn Lộ trình Học — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
-    "snippet": "GAP v1.2.4 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp",
-    "keywords": "Tổng quan & Chọn Lộ trình Học Trang chủ Tài liệu GAP GAP v1.2.4 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp Local/Cloud, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar. 651 tokens cố định vs 203.421 99% tiết kiệm ở N=1.000 5.013 req/s HTTP/3 QUIC 0 vi phạm egress CI gap-cli v1.2.4 · offline-ready prod · X25519MLKEM768 651 MCP tok"
+    "snippet": "GAP v1.2.5 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp",
+    "keywords": "Tổng quan & Chọn Lộ trình Học Trang chủ Tài liệu GAP GAP v1.2.5 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp Local/Cloud, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar. 651 tokens cố định vs 203.421 99% tiết kiệm ở N=1.000 5.013 req/s HTTP/3 QUIC 0 vi phạm egress CI gap-cli v1.2.5 · offline-ready prod · X25519MLKEM768 651 MCP tok"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4 Vấn đề GAP Giải quyết Trang chủ Tài liệu GAP 01 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 02 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens. 03 Mô tả Tool Biến đổi (Rug Pull) MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM. 04 Phân quyền Xác suất Kém An"
   },
   {
-    "title": "Điểm Mới ở GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
+    "title": "Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.4 (Cột mốc M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) bổ sung kiến trúc [embeddings] toàn diện Local &amp; Cloud qua 5 dialect chuẩn ( in_process SafeTensors thuần Rust + tokeniz",
-    "keywords": "Điểm Mới ở GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.4 (Cột mốc M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) bổ sung kiến trúc [embeddings] toàn diện Local &amp; Cloud qua 5 dialect chuẩn ( in_process SafeTensors thuần Rust + tokenizer.json &amp; bge-small-en-v1.5 tất định, openai_compatible , ollama bản địa /api/embed , gemini bản địa :batchEmbedContents , cohere bản địa /v2/embed ) kèm 26+ preset có sẵn, cấu hình mô hình tùy biến bất kỳ, cắt chiều Matryoshka truncate_dimensions , ghim đ"
+    "snippet": "GAP v1.2.5 (Cột mốc M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) hoàn thiện nối dây sản xuất A2A v1.0 thành giao thức hợp nhất thứ 13 ( [branches.a2a] , tương thích alias",
+    "keywords": "Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.5 (Cột mốc M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) hoàn thiện nối dây sản xuất A2A v1.0 thành giao thức hợp nhất thứ 13 ( [branches.a2a] , tương thích alias JSON-RPC v0.2/v0.3, GapNetA2aTransport không forward bearer client INV-15 , ServerA2aTaskBackend &amp; ConnectorDelegatedStepClient trên TaskEngine , biên dịch OpKind::Task và POST /gap/ngc/v1/{rpc} ), bổ sung nguyên thủy System-1 Query.gap.decide không sinh "
   },
   {
     "title": "Số liệu Thực nghiệm Đã Kiểm chứng (ADR-021) — Trang chủ Tài liệu GAP",
@@ -138,7 +138,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/getting-started/install-and-rust-sdk.html#cargo-toml-crates",
     "snippet": "Mọi crate không phải test của GAP đều bật #![forbid(unsafe_code)] (trừ gap-s1 tùy chọn), hoàn toàn không dùng aws-lc-rs hay webpki-roots và sạch bóng crate BSL surrealdb trong Cargo.lock : t",
-    "keywords": "2. Kéo Các Crate GAP vào Cargo.toml Dự án Rust Ngoài Cài đặt, Rust SDK & Hướng dẫn Mọi crate không phải test của GAP đều bật #![forbid(unsafe_code)] (trừ gap-s1 tùy chọn), hoàn toàn không dùng aws-lc-rs hay webpki-roots và sạch bóng crate BSL surrealdb trong Cargo.lock : toml Cargo.toml — Khai báo Phụ thuộc cho Dự án Rust Ngoài Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust Crate Tầng Chức năng Cốt lõi gap-core L0 ServerConfig , PqcTlsMode , cấu hình 12 giao thức gap.toml , TenantScope , cây AVL OrdMap gap-sec L1 Thuần Rust"
+    "keywords": "2. Kéo Các Crate GAP vào Cargo.toml Dự án Rust Ngoài Cài đặt, Rust SDK & Hướng dẫn Mọi crate không phải test của GAP đều bật #![forbid(unsafe_code)] (trừ gap-s1 tùy chọn), hoàn toàn không dùng aws-lc-rs hay webpki-roots và sạch bóng crate BSL surrealdb trong Cargo.lock : toml Cargo.toml — Khai báo Phụ thuộc cho Dự án Rust Ngoài Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust Crate Tầng Chức năng Cốt lõi gap-core L0 ServerConfig , PqcTlsMode , cấu hình 13 giao thức gap.toml (gồm [branches.a2a] ), TenantScope , cây AVL OrdMap "
   },
   {
     "title": "3. Tích hợp Agent Skill Chuẩn agentskills.io (skills/gap-protocol/) — Cài đặt, Rust SDK & Hướng dẫn",

@@ -185,6 +185,48 @@ impl ServerFile {
         Self::from_loaded(path_ref, config, Some(env_map))
     }
 
+    /// Wraps an in-memory [`GapConfig`] anchored to `base_dir` for state/file resolution (`FED-013`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServerConfigError`] if configuration validation, duplicate branch UID checks, or any
+    /// referenced branch file validation fails.
+    pub fn from_config_in_dir(
+        config: GapConfig,
+        base_dir: PathBuf,
+    ) -> Result<Self, ServerConfigError> {
+        config.validate()?;
+        let effective_base = if base_dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            base_dir
+        };
+        let config_path = effective_base.join("gap.toml");
+        Self::from_loaded_in_dir(config_path, effective_base, config, None)
+    }
+
+    /// Wraps an in-memory [`GapConfig`] anchored to `base_dir` with explicit `env://` overrides
+    /// without mutating process environment variables (`FED-013`, `INV-15`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServerConfigError`] if configuration validation, duplicate branch UID checks, or any
+    /// referenced branch file validation fails.
+    pub fn from_config_in_dir_with_env(
+        config: GapConfig,
+        base_dir: PathBuf,
+        env_overrides: BTreeMap<String, String>,
+    ) -> Result<Self, ServerConfigError> {
+        config.validate()?;
+        let effective_base = if base_dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            base_dir
+        };
+        let config_path = effective_base.join("gap.toml");
+        Self::from_loaded_in_dir(config_path, effective_base, config, Some(env_overrides))
+    }
+
     fn from_loaded(
         path_ref: &Path,
         config: GapConfig,
@@ -195,7 +237,15 @@ impl ServerFile {
             Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
             _ => PathBuf::from("."),
         };
+        Self::from_loaded_in_dir(config_path, base_dir, config, env_overrides)
+    }
 
+    fn from_loaded_in_dir(
+        config_path: PathBuf,
+        base_dir: PathBuf,
+        config: GapConfig,
+        env_overrides: Option<BTreeMap<String, String>>,
+    ) -> Result<Self, ServerConfigError> {
         let mut seen_uids = BTreeSet::new();
         let mut openapi_documents = BTreeMap::new();
 
@@ -289,6 +339,27 @@ impl ServerFile {
 
     pub(crate) fn env_overrides_clone(&self) -> Option<BTreeMap<String, String>> {
         self.env_overrides.clone()
+    }
+
+    pub(crate) fn config_mut(&mut self) -> &mut GapConfig {
+        &mut self.config
+    }
+
+    pub(crate) fn set_base_dir(&mut self, base_dir: PathBuf) {
+        self.base_dir = if base_dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            base_dir
+        };
+    }
+
+    pub(crate) fn extend_env_overrides(&mut self, extra: BTreeMap<String, String>) {
+        if extra.is_empty() {
+            return;
+        }
+        self.env_overrides
+            .get_or_insert_with(BTreeMap::new)
+            .extend(extra);
     }
 
     /// Resolves a [`SecretRef`] into a redacted [`SecretString`] without ever echoing secret material
@@ -433,6 +504,8 @@ pub enum BranchBuildError {
 pub struct BranchRuntime {
     /// Multiplexed NGC branch client registered in [`gap_exec::ConnectorRegistry`].
     pub client: Arc<dyn BranchClient>,
+    /// Typed in-process [`gap_ngc_sdk::grpc::GrpcClient`] used by task delegation (`CMP-024`, `RUN-082`).
+    pub task_client: Option<gap_ngc_sdk::grpc::GrpcClient>,
     /// Connector `Describe` payload supplied to `gap_snapshot::compose`.
     pub description: ConnectorDescription,
     /// Opaque keep-alive handle retained by [`Assembled`].
@@ -945,6 +1018,16 @@ impl BranchFactory for DefaultBranchFactory {
                     )
                     .await
                 }
+                BranchProtocol::A2a => {
+                    let spec = branch.a2a.as_ref().ok_or_else(|| missing_table("a2a"))?;
+                    crate::runtime_m8::build_default_a2a_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        spec,
+                    )
+                    .await
+                }
             }
         })
     }
@@ -1010,7 +1093,8 @@ pub async fn wrap_connector_with_redactor<C: Connector>(
             reason: "connector returned empty DescribeResponse".to_owned(),
         })?;
     Ok(BranchRuntime {
-        client: Arc::new(grpc_client),
+        client: Arc::new(grpc_client.clone()),
+        task_client: Some(grpc_client),
         description,
         handle: Box::new(grpc_handle),
     })
@@ -1252,6 +1336,16 @@ fn branch_protocol_and_endpoint(branch: &BranchSpec) -> (Protocol, Endpoint) {
                 transport: custom_name.unwrap_or("surreal").to_owned(),
             },
         ),
+        BranchProtocol::A2a => (
+            snap_proto,
+            Endpoint {
+                uri: branch
+                    .a2a
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.url.clone()),
+                transport: "http".to_owned(),
+            },
+        ),
     }
 }
 
@@ -1291,6 +1385,17 @@ pub async fn assemble_with_persisted_store(
     .await
 }
 
+/// Internal assembly overrides used by [`crate::embed::EmbeddedGatewayBuilder`] (`FED-013`).
+#[derive(Default)]
+pub(crate) struct AssembleExtras {
+    pub(crate) a2a_backend_override: Option<Arc<dyn gap_a2a::inbound::A2aTaskBackend>>,
+    pub(crate) a2a_base_url: Option<String>,
+    pub(crate) s1_mode_override: Option<crate::wiring_s1::S1BackendMode>,
+    pub(crate) decision_service_override:
+        Option<Arc<dyn gap_core::decision::DecisionEvaluationService>>,
+    pub(crate) policy_store_override: Option<Arc<gap_sec::authz::PolicyStore>>,
+}
+
 /// Assembles [`Assembled`] from `server_file` using `factory`, an explicit
 /// [`gap_ql::PersistedOperationStore`], and pre-built [`ConfiguredEmbedders`]
 /// (`RTE-007`..`RTE-009`, `ING-039`, `GQL-061`).
@@ -1305,10 +1410,28 @@ pub async fn assemble_with_embedders_and_persisted_store(
     persisted_store: Arc<dyn gap_ql::PersistedOperationStore>,
     configured_embedders: ConfiguredEmbedders,
 ) -> Result<Assembled, AssembleError> {
+    Box::pin(assemble_with_embedders_persisted_store_and_extras(
+        server_file,
+        factory,
+        persisted_store,
+        configured_embedders,
+        AssembleExtras::default(),
+    ))
+    .await
+}
+
+pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
+    server_file: &ServerFile,
+    factory: &dyn BranchFactory,
+    persisted_store: Arc<dyn gap_ql::PersistedOperationStore>,
+    configured_embedders: ConfiguredEmbedders,
+    extras: AssembleExtras,
+) -> Result<Assembled, AssembleError> {
     let cfg = server_file.config();
     let mut branch_inputs = Vec::with_capacity(cfg.branches.len());
     let mut built_clients: Vec<(BranchUid, Arc<dyn BranchClient>)> =
         Vec::with_capacity(cfg.branches.len());
+    let mut task_clients: BTreeMap<String, gap_ngc_sdk::grpc::GrpcClient> = BTreeMap::new();
     let mut branch_handles = Vec::with_capacity(cfg.branches.len());
 
     for (idx, branch) in cfg.branches.iter().enumerate() {
@@ -1324,6 +1447,9 @@ pub async fn assemble_with_embedders_and_persisted_store(
             description: runtime.description,
             status: BranchStatus::Active,
         });
+        if let Some(tc) = runtime.task_client {
+            task_clients.insert(branch.id.to_string(), tc);
+        }
         built_clients.push((uid, runtime.client));
         branch_handles.push(runtime.handle);
     }
@@ -1385,12 +1511,14 @@ pub async fn assemble_with_embedders_and_persisted_store(
         embedding_model_id,
         precomputed_vectors,
     );
-    let m8_bundle = crate::runtime_m8::init_m8_runtime_bundle(
+    let m8_bundle = crate::runtime_m8::init_m8_runtime_bundle_with_options(
         server_file,
         initial_snapshot,
         Arc::clone(&registry),
         &branch_inputs,
         &fed_comp.pending_joins,
+        task_clients,
+        extras.policy_store_override,
     )?;
     let snapshot_handle = m8_bundle.publisher.handle();
     crate::runtime_m8::verify_proposed_peer_joins_at_startup_with_config(
@@ -1493,11 +1621,20 @@ pub async fn assemble_with_embedders_and_persisted_store(
         .tasks(Arc::clone(&m8_bundle.builtin_dispatcher) as Arc<dyn gap_mcp::inbound::TaskBackend>)
         .build()?;
 
-    let s1_cfg = S1WiringConfig::from_server_file_with_embedder(
+    let mut s1_cfg = S1WiringConfig::from_server_file_with_embedder(
         server_file,
         configured_embedders.discovery,
     )?;
+    if let Some(mode) = extras.s1_mode_override {
+        s1_cfg.mode = mode;
+    }
     let discovery = wire_s1_discovery(&s1_cfg);
+    let decision_service = extras
+        .decision_service_override
+        .unwrap_or_else(|| Arc::clone(&discovery.decision_service));
+    m8_bundle
+        .builtin_dispatcher
+        .set_decision_service(decision_service);
     if let Some(ref warn_msg) = discovery.degraded_startup_warning {
         tracing::warn!(
             warning = %warn_msg,
@@ -1515,6 +1652,19 @@ pub async fn assemble_with_embedders_and_persisted_store(
         .with_discovery(discovery.as_discovery_service())
         .with_secret_redactor(Arc::clone(&secret_redactor));
 
+    let a2a_backend = extras.a2a_backend_override.unwrap_or_else(|| {
+        Arc::new(crate::runtime_m8::ServerA2aTaskBackend::new(
+            Arc::clone(&m8_bundle.task_engine),
+            Arc::new(gap_core::clock::SystemClock),
+        ))
+    });
+    let a2a_facade = gap_a2a::inbound::A2aFacade::new(
+        crate::runtime_m8::build_a2a_facade_config(cfg, extras.a2a_base_url.as_deref()),
+        Arc::new(crate::runtime_m8::DynA2aTaskBackend::new(a2a_backend)),
+        Arc::clone(&discovery.discovery),
+        Arc::new(gap_core::clock::SystemClock),
+    );
+
     let app_state = Arc::new(
         attach_m8(AppState::try_new(
             Arc::clone(&snapshot_handle),
@@ -1525,6 +1675,7 @@ pub async fn assemble_with_embedders_and_persisted_store(
         )?)
         .with_peer_inbound(Arc::clone(&m8_bundle.peer_inbound))
         .with_http_module(Arc::new(facade.clone()))
+        .with_http_module(Arc::new(a2a_facade))
         .with_http_module(Arc::new(agui_facade)),
     );
     branch_handles.push(m8_bundle.drift_handle);

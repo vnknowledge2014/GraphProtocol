@@ -26,9 +26,9 @@ def build_en_part1() -> dict[str, dict]:
     u, a, _ = _ctx("home")
     pages["home"] = {
         "lead": (
-            "Graph Agent Protocol (GAP v1.2.4) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
-            "built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, "
-            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
+            "Graph Agent Protocol (GAP v1.2.5) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime "
+            "built in Rust across 38 layered crates. Unify 13 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, "
+            "CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A v1.0 (`[branches.a2a]`)—with zero-output-token System-1 `Query.gap.decide` (`GQL-025`, `RTE-050`), embeddable `gap_server::embed::EmbeddedGatewayBuilder` (`FED-013`), universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
         ),
         "learn_bullets": [
             "Connect heterogeneous tools without dumping 200k+ schema tokens into every LLM prompt.",
@@ -43,7 +43,7 @@ def build_en_part1() -> dict[str, dict]:
                 "html": f"""<div class="hero-split">
   <div class="hero-manifesto">
     <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.2.4 · RUST REFERENCE GATEWAY</span>
+      <span class="hero-eyebrow">GAP v1.2.5 · RUST REFERENCE GATEWAY</span>
       <h3>One deterministic typed supergraph. Zero ML on the execution path.</h3>
       <p>Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement.</p>
     </div>
@@ -56,7 +56,7 @@ def build_en_part1() -> dict[str, dict]:
   </div>
   <div class="hero-console" aria-label="Quick CLI verification preview">
     <div class="hero-console-bar">
-      <span>gap-cli v1.2.4 · offline-ready</span>
+      <span>gap-cli v1.2.5 · offline-ready</span>
       <span>prod · X25519MLKEM768</span>
     </div>
     <pre><code>$ gap init my-gw &amp;&amp; cd my-gw
@@ -64,7 +64,7 @@ $ gap doctor --config gap.toml
 [ok] gateway.anti_recon (GQL-063/064)
 [ok] embeddings.provider (ADR-045 · INV-17)
 [ok] pqc_tls_mode = hybrid_preferred
-[ok] 12 protocols · egress pinned</code></pre>
+[ok] 13 protocols · A2A &amp; S1 decide</code></pre>
     <div class="hero-console-foot">
       <span><strong>651</strong> MCP tokens</span>
       <span><strong>38</strong> crates</span>
@@ -80,9 +80,9 @@ $ gap doctor --config gap.toml
     <p>Zero-jargon foundations: Supergraph analogy, Types &amp; Scalars, <code>!</code> guarantees, and an interactive Query-to-JSON Builder.</p>
   </a>
   <a class="track-card bento-card bento-span-4 track-card--expert" href="{esc(u('install-and-rust-sdk'))}#universal-embeddings">
-    <span class="track-badge track-badge--expert">v1.2.4 · M13 Embeddings</span>
-    <h3>Universal Local &amp; Cloud Embeddings</h3>
-    <p>5 dialects (<code>in_process</code> SafeTensors, Ollama, OpenAI, Gemini, Cohere), 26 presets, MRL &amp; <code>INV-17</code> BM25 fallback.</p>
+    <span class="track-badge track-badge--expert">v1.2.5 · M14 A2A, Decide &amp; SDK</span>
+    <h3>Universal Embeddings, Query.gap.decide &amp; Embed SDK</h3>
+    <p>5 embedding dialects (<code>INV-17</code> BM25 fallback), zero-output-token <code>Query.gap.decide</code>, <code>[branches.a2a]</code>, and <code>EmbeddedGatewayBuilder</code>.</p>
   </a>
   <a class="track-card bento-card bento-span-6 track-card--intermediate" href="{esc(u('academy-hub'))}">
     <span class="track-badge track-badge--intermediate">Intermediate · 4 Courses</span>
@@ -343,9 +343,10 @@ $ gap doctor --config gap.toml
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8)",
+                "h2": "What's New in GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8)",
                 "subheadings": [],
-                "html": f"""<p><strong>GAP v1.2.4 (Milestone M13, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>)</strong> ships a universal local &amp; cloud <a href="{esc(u('install-and-rust-sdk'))}#universal-embeddings"><code>[embeddings]</code></a> architecture across <strong>5 canonical dialects</strong> (<code>in_process</code> pure-Rust SafeTensors + <code>tokenizer.json</code> &amp; deterministic <code>bge-small-en-v1.5</code>, <code>openai_compatible</code>, native <code>ollama</code> <code>/api/embed</code>, native <code>gemini</code> <code>:batchEmbedContents</code>, native <code>cohere</code> <code>/v2/embed</code>) with 26+ built-in presets, arbitrary custom models, Matryoshka <code>truncate_dimensions</code>, canonical <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> pinning in ML-free <code>gap-snapshot</code>, DNS-pinned <code>allow_cloud_embeddings = false</code> privacy lock + PQC TLS 1.3 via <code>gap-net</code>, <code>CachedResilientEmbedder</code> + <code>INV-17</code> BM25 fallback, <code>gap doctor</code> <code>embeddings.provider</code> diagnostics, and <strong>zero new external crates</strong> in <code>Cargo.lock</code>.</p>
+                "html": f"""<p><strong>GAP v1.2.5 (Milestone M14, <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>)</strong> completes full production <strong>A2A v1.0</strong> runtime wiring as the 13th unified protocol (<code>[branches.a2a]</code>, legacy JSON-RPC v0.2/v0.3 aliases, <code>GapNetA2aTransport</code> with zero caller bearer passthrough <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> on <code>TaskEngine</code>, <code>OpKind::Task</code> composition, and <code>POST /gap/ngc/v1/{{rpc}}</code>), adds the non-generative <code>Query.gap.decide</code> System-1 primitive (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>, <code>outputTokens == 0</code>, keeping MCP <code>tools/list</code> invariant), and ships the <a href="{esc(u('install-and-rust-sdk'))}"><code>gap_server::embed::EmbeddedGatewayBuilder</code></a> Rust SDK with fail-closed peer inbound and loopback Master↔Child E2E verification.</p>
+<p><strong>GAP v1.2.4 (Milestone M13, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>)</strong> ships a universal local &amp; cloud <a href="{esc(u('install-and-rust-sdk'))}#universal-embeddings"><code>[embeddings]</code></a> architecture across <strong>5 canonical dialects</strong> (<code>in_process</code> pure-Rust SafeTensors + <code>tokenizer.json</code> &amp; deterministic <code>bge-small-en-v1.5</code>, <code>openai_compatible</code>, native <code>ollama</code> <code>/api/embed</code>, native <code>gemini</code> <code>:batchEmbedContents</code>, native <code>cohere</code> <code>/v2/embed</code>) with 26+ built-in presets, arbitrary custom models, Matryoshka <code>truncate_dimensions</code>, canonical <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> pinning in ML-free <code>gap-snapshot</code>, DNS-pinned <code>allow_cloud_embeddings = false</code> privacy lock + PQC TLS 1.3 via <code>gap-net</code>, <code>CachedResilientEmbedder</code> + <code>INV-17</code> BM25 fallback, <code>gap doctor</code> <code>embeddings.provider</code> diagnostics, and <strong>zero new external crates</strong> in <code>Cargo.lock</code>.</p>
 <p><strong>GAP v1.2.3 (Milestone M12, <code>ADR-043</code> &amp; <code>ADR-044</code>)</strong> reconciles all Dependabot/offline vendor updates (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), SHA-pins GitHub Actions workflows (<code>SEC-114</code>), hardens production against GraphQL schema harvesting / Caido MCP probes (<code>GQL-063</code> suggestion suppression, <code>GQL-064</code> batch array rejection &amp; optional <code>__schema</code>/<code>__type</code> lock, <code>gap doctor</code> check), implements a lock-free Bend-inspired confluent binary tree-fold combinator in <code>gap-exec</code> (<code>FLOW-013</code>, <code>INV-02</code>), and redesigns the bilingual portal around a canonical <a href="{esc(a('DESIGN.md'))}"><code>DESIGN.md</code></a> system.</p>
 <p><strong>GAP v1.2.2 (Milestone M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> adds built-in Local + Cloud control-plane schema enrichment under <a href="{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> for Ollama, LAN vLLM/<code>llama.cpp</code>, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock via LiteLLM, and <code>anthropic</code> <code>/v1/messages</code> with forced JSON-schema <code>tool_choice</code>) with zero new crates in <code>Cargo.lock</code>, DNS-pinned locality classification via <code>gap-net</code>, <code>X25519MLKEM768</code> PQC TLS 1.3, unconditional <code>Redactor</code> secret scrubbing, and strict <code>ARC-002</code> isolation keeping <code>gap-s1</code> and the hot execution plane 100% deterministic.</p>
 <p><strong>GAP v1.2.1 (Milestone M10, <code>ADR-040</code> &amp; <code>ADR-041</code>)</strong> upgrades transport &amp; signing to pure-Rust post-quantum cryptography (FIPS 203 <code>X25519MLKEM768</code> + FIPS 204 <code>ML-DSA-65/87</code>, eliminating <code>RSA-2048</code> unconditionally with zero <code>aws-lc-rs</code>), adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> &amp; read-only freshness bounds), ships an <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> skill (<code>skills/gap-protocol/</code>), and expands this hub to <strong>42 bilingual pages</strong> with Cargo CLI/SDK install tutorials—building on Milestones M8 (<code>ADR-029..032</code>), hardening (<code>ADR-033..036</code>), and M9 (<code>ADR-037..040</code>):</p>"""
@@ -397,7 +398,7 @@ $ gap doctor --config gap.toml
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch join token savings at N=1,000 uncached &amp; 24-symbol code-graph efficiency</div></div>
   <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">HTTP/3 QUIC throughput (2.36 ms p95, 0 errors, 0-RTT off) alongside 1,064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">M0–M13</div><div class="lbl">38 crates · Universal [embeddings] (ADR-045) · Bend Tree-Fold (FLOW-013) · Anti-Harvesting (GQL-063/064) · PQC X25519MLKEM768 · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M14</div><div class="lbl">38 crates · A2A v1.0 [branches.a2a] · Query.gap.decide · Embed SDK · Universal [embeddings] · PQC · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI, Rust SDK &amp; Tutorials</a>
@@ -438,7 +439,7 @@ $ gap doctor --config gap.toml
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.2.4) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 38 layered Rust crates (11 NGC adapters, 12 unified `gap.toml` protocols, universal 5-dialect `[embeddings]` per `ADR-045`, `[ingest.enricher]` Local + Cloud LLM enrichment per `ADR-042`, GraphQL anti-harvesting per `ADR-043`, Bend-inspired confluent tree-fold per `ADR-044`, pure-Rust `X25519MLKEM768` + `ML-DSA-65/87` PQC, zero `< 4096`-bit RSA, SurrealDB 3.x & 4.x without BSL, `skills/gap-protocol/` Agent Skill, and 16 CLI commands).
+Graph Agent Protocol (GAP v1.2.5) is an open-source (Apache-2.0), typed GraphQL-profile gateway and zero-trust governance layer for AI agents implemented across 38 layered Rust crates (11 NGC adapters, 13 unified `gap.toml` protocols incl. `[branches.a2a]`, zero-output-token `Query.gap.decide` per `GQL-025`/`RTE-050`, embeddable `gap_server::embed::EmbeddedGatewayBuilder` per `FED-013`, universal 5-dialect `[embeddings]` per `ADR-045`, `[ingest.enricher]` Local + Cloud LLM enrichment per `ADR-042`, GraphQL anti-harvesting per `ADR-043`, Bend-inspired confluent tree-fold per `ADR-044`, pure-Rust `X25519MLKEM768` + `ML-DSA-65/87` PQC, zero `< 4096`-bit RSA, SurrealDB 3.x & 4.x without BSL, `skills/gap-protocol/` Agent Skill, and 16 CLI commands).
 
 ## Measured Highlights (ADR-021, M8 & M9 Release)
 - Constant MCP `tools/list` schema: **651 tokens** from N=10 to 1,000 tools (vs. 203,421 in Direct-MCP)
@@ -507,11 +508,11 @@ Graph Agent Protocol (GAP v1.2.4) is an open-source (Apache-2.0), typed GraphQL-
                     "Recommended GAP Workspace Crates for External Consumers",
                     ["Crate", "Layer", "Primary Responsibility"],
                     [
-                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, 12-protocol <code>gap.toml</code> AST, <code>TenantScope</code>, persistent AVL <code>OrdMap</code>"],
+                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, 13-protocol <code>gap.toml</code> AST (incl. <code>[branches.a2a]</code>), <code>TenantScope</code>, persistent AVL <code>OrdMap</code>"],
                         ["<code>gap-sec</code>", "<code>L1</code>", "Pure-Rust <code>fips203</code>/<code>fips204</code> PQC, Hybrid <code>Ed25519+ML-DSA-65</code> receipts &amp; JWKs, <code>MIN_RSA_MODULUS_BITS = 4096</code>, Cedar, <code>EgressPolicy</code>, <code>Redactor</code>"],
                         ["<code>gap-net</code>", "<code>L2</code>", "<code>gap_pqc_crypto_provider</code> (<code>X25519MLKEM768</code> + 256-bit AEAD), <code>HttpClient</code>, in-handshake SPIFFE SAN pin"],
                         ["<code>gap-ngc-sdk</code>", "<code>L2</code>", "<code>Connector</code> trait, <code>SlotRows</code>, shared <code>ForeachCollector</code> contract (<code>INV-18</code>, <code>ADR-035</code>)"],
-                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Dual-stack HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, <code>0-RTT</code> off) &amp; full 12-protocol gateway runtime"],
+                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Dual-stack HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, <code>0-RTT</code> off), <code>gap_server::embed</code> SDK &amp; full 13-protocol gateway runtime"],
                     ],
                 ),
             },
@@ -749,12 +750,12 @@ Graph Agent Protocol (GAP v1.2.4) is an open-source (Apache-2.0), typed GraphQL-
                 ]),
             },
         ],
-        "markdown": """# Install, Rust SDK & Tutorials (GAP v1.2.4)
+        "markdown": """# Install, Rust SDK & Tutorials (GAP v1.2.5)
 
 1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
-2. **Rust Crates:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
+2. **Rust Crates & Embed SDK:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` (`gap_server::embed::EmbeddedGatewayBuilder`, `FED-013`) from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
 3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`), and Universal Local & Cloud `[embeddings]` (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ presets, Matryoshka `truncate_dimensions`, `allow_cloud_embeddings = false`, `INV-17` BM25 fallback, `gap doctor` `embeddings.provider`) while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.
+4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), `[branches.a2a]` v1.0 & `EmbeddedGatewayBuilder` (`CMP-024`, `FED-013`), `Query.gap.decide` (`GQL-025`, `RTE-050`), Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`), and Universal Local & Cloud `[embeddings]` (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ presets, Matryoshka `truncate_dimensions`, `allow_cloud_embeddings = false`, `INV-17` BM25 fallback, `gap doctor` `embeddings.provider`) while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.
 """,
     }
 

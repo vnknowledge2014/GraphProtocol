@@ -20,15 +20,15 @@ use crate::snapshot::TrustTier;
 mod branches;
 mod embeddings;
 pub use branches::{
-    ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec, CliBranchSpec,
-    CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec, GraphqlAuthBranchKind,
-    GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec,
-    McpBranchSpec, McpTransportKind, NdcBranchSpec, OlapAuthBranchKind, OlapAuthBranchSpec,
-    OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
-    OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, SqlBranchSpec,
-    SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
-    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
-    VectorBackendKind, VectorBranchSpec, validate_branches_and_keys,
+    A2aBranchSpec, ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec,
+    CliBranchSpec, CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec,
+    GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec,
+    GrpcBranchSpec, HasuraJwtAlgSpec, McpBranchSpec, McpTransportKind, NdcBranchSpec,
+    OlapAuthBranchKind, OlapAuthBranchSpec, OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind,
+    OlapScalarBranchKind, OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec,
+    PeerTransportKind, SqlBranchSpec, SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind,
+    SqlOperationSpec, SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec,
+    SurrealSqlEndpointModeConfig, VectorBackendKind, VectorBranchSpec, validate_branches_and_keys,
 };
 use branches::{has_embedded_userinfo, is_http_url};
 pub use embeddings::{
@@ -1949,6 +1949,7 @@ max_cost_units = 10000
         for proto in [
             "\"openapi\"",
             "\"mcp\"",
+            "\"a2a\"",
             "\"vector\"",
             "\"peer\"",
             "\"graphql\"",

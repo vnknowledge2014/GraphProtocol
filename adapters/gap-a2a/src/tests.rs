@@ -704,3 +704,144 @@ fn a2a_agent_card_mldsa65_jws_roundtrip_and_tamper_reject() {
     card.name = "Tampered Name".to_owned();
     assert!(verify_agent_card_mldsa65_signatures(&card, &vk).is_err());
 }
+
+// spec: CMP-021, CMP-024
+#[test]
+fn inbound_jsonrpc_supports_legacy_slash_aliases_and_lists_supported_methods() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let backend = Arc::new(InMemoryA2aBackend::new(clock.clone()));
+    let discovery = Arc::new(MockDiscovery::resolved());
+    let facade = A2aFacade::new(A2aFacadeConfig::default(), backend, discovery, clock);
+    let snap = build_snapshot(false);
+    let ctx = make_ctx(snap, "acme", 0, vec![]);
+
+    // 1) Legacy `message/send` alias resolves text intent cleanly.
+    let send_body = br#"{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":"m-alias-1","contextId":"ctx-alias","role":"ROLE_USER","parts":[{"text":"list recent customer orders"}]}}}"#;
+    let send_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: send_body.to_vec(),
+        },
+    ))
+    .expect("message/send response");
+    assert_eq!(send_resp.status, 200);
+    let send_json = JsonValue::parse(&String::from_utf8_lossy(&send_resp.body)).expect("json");
+    let task_id = send_json
+        .get("result")
+        .and_then(|r| r.get("task"))
+        .and_then(|t| t.get_str("id"))
+        .expect("task id")
+        .to_owned();
+
+    // 2) Legacy `tasks/get` and `tasks/list` aliases find the recorded task.
+    let get_body =
+        format!(r#"{{"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{{"id":"{task_id}"}}}}"#);
+    let get_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: get_body.into_bytes(),
+        },
+    ))
+    .expect("tasks/get response");
+    assert_eq!(get_resp.status, 200);
+    let get_json = JsonValue::parse(&String::from_utf8_lossy(&get_resp.body)).expect("json");
+    assert_eq!(
+        get_json.get("result").and_then(|r| r.get_str("id")),
+        Some(task_id.as_str())
+    );
+
+    let list_body = br#"{"jsonrpc":"2.0","id":3,"method":"tasks/list","params":{"contextId":"ctx-alias","pageSize":10}}"#;
+    let list_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: list_body.to_vec(),
+        },
+    ))
+    .expect("tasks/list response");
+    assert_eq!(list_resp.status, 200);
+    let list_json = JsonValue::parse(&String::from_utf8_lossy(&list_resp.body)).expect("json");
+    assert_eq!(
+        list_json
+            .get("result")
+            .and_then(|r| r.get("tasks"))
+            .and_then(JsonValue::as_array)
+            .map(<[JsonValue]>::len),
+        Some(1)
+    );
+
+    // 3) Legacy `tasks/cancel` alias cancels an active GAP-QL task cleanly.
+    let gql_send = br#"{"jsonrpc":"2.0","id":4,"method":"message/send","params":{"configuration":{"returnImmediately":true},"message":{"messageId":"m-alias-2","role":"ROLE_USER","parts":[{"data":{"gapql":"{ orders { id } }"},"mediaType":"application/json"}]}}}"#;
+    let gql_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: gql_send.to_vec(),
+        },
+    ))
+    .expect("gql message/send");
+    let gql_id = JsonValue::parse(&String::from_utf8_lossy(&gql_resp.body))
+        .expect("json")
+        .get("result")
+        .and_then(|r| r.get("task"))
+        .and_then(|t| t.get_str("id"))
+        .expect("gql task id")
+        .to_owned();
+
+    let cancel_body = format!(
+        r#"{{"jsonrpc":"2.0","id":5,"method":"tasks/cancel","params":{{"id":"{gql_id}"}}}}"#
+    );
+    let cancel_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: cancel_body.into_bytes(),
+        },
+    ))
+    .expect("tasks/cancel");
+    assert_eq!(cancel_resp.status, 200);
+    let cancel_json = JsonValue::parse(&String::from_utf8_lossy(&cancel_resp.body)).expect("json");
+    assert_eq!(
+        cancel_json
+            .get("result")
+            .and_then(|r| r.get("status"))
+            .and_then(|s| s.get_str("state")),
+        Some("TASK_STATE_CANCELED")
+    );
+
+    // 4) Unknown method lists supported v1.0 methods and legacy aliases in GAP_UNSUPPORTED_FEATURE.
+    let unk_body = br#"{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}"#;
+    let unk_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: unk_body.to_vec(),
+        },
+    ))
+    .expect("unknown response");
+    let unk_str = String::from_utf8_lossy(&unk_resp.body);
+    assert!(unk_str.contains("GAP_UNSUPPORTED_FEATURE"));
+    assert!(unk_str.contains("SendMessage"));
+    assert!(unk_str.contains("message/send"));
+    assert!(unk_str.contains("SubscribeToTask"));
+}

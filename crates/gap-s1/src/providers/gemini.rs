@@ -18,7 +18,8 @@ use crate::providers::http_client::{
     dispatch_decision_batch, resolve_provider_url,
 };
 use crate::providers::types::{
-    DecisionAnswer, DecisionBatchResponse, DecisionQuestion, align_choice_probabilities_to_logits,
+    DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
+    align_choice_probabilities_to_logits,
 };
 
 /// Official Gemini Decisions API model identifier (`aistudio.google.com/docs/models/gemini-decision-1`).
@@ -193,5 +194,22 @@ impl DecisionBackend for GeminiDecisionBackend {
             };
             align_choice_probabilities_to_logits(options, probabilities)
         })
+    }
+}
+
+impl MultiHeadDecisionBackend for GeminiDecisionBackend {
+    fn model_id(&self) -> &str {
+        &self.model_id
+    }
+
+    fn evaluate_batch(
+        &self,
+        state_jcs: &str,
+        questions: &BTreeMap<String, DecisionQuestion>,
+        timeout: Duration,
+    ) -> GapResult<DecisionBatchResponse> {
+        let mut resp = self.create_decisions(state_jcs, questions, timeout)?;
+        resp.output_tokens = 0;
+        Ok(resp)
     }
 }

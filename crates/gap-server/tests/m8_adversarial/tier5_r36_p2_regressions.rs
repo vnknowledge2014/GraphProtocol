@@ -1169,7 +1169,7 @@ resource.id == "restricted_space"
     assert_eq!(st_el, StatusCode::FORBIDDEN, "raw={raw_el}");
     assert_eq!(b_el["errors"][0]["extensions"]["code"], "GAP_FORBIDDEN");
 
-    // 4. Unknown branch without explicit forbid reaches TaskEngine and fails closed with GAP_UNSUPPORTED_FEATURE.
+    // 4. Unknown branch without explicit forbid reaches TaskEngine and fails closed with GAP_BRANCH_UNAVAILABLE (CMP-024).
     let (st_ok, b_ok, raw_ok) = post_json(
         &app,
         "/graphql",
@@ -1185,7 +1185,7 @@ resource.id == "restricted_space"
         "raw={raw_ok}"
     );
     assert_eq!(
-        b_ok["data"]["gap"]["submitTask"]["error"]["code"], "GAP_UNSUPPORTED_FEATURE",
+        b_ok["data"]["gap"]["submitTask"]["error"]["code"], "GAP_BRANCH_UNAVAILABLE",
         "raw={raw_ok}"
     );
 }

@@ -181,6 +181,104 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "A2aBranchSpec": {
+      "description": "`[branches.a2a]`: an outbound A2A v1.0 remote peer agent branch (`CMP-022`, `CMP-024`, `ADR-046`).",
+      "type": "object",
+      "properties": {
+        "agent_card_url": {
+          "description": "Optional explicit AgentCard URL; defaults to `<origin>/.well-known/agent-card.json` when omitted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allow_loopback": {
+          "description": "Permit `http://` loopback destinations (`127.0.0.1`, `::1`, `localhost`; default `false`).",
+          "type": "boolean",
+          "default": false
+        },
+        "auth": {
+          "description": "Optional service-level outbound authentication (`SecretRef` only; caller bearer tokens are never forwarded, `INV-15`).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "ca_cert_secret": {
+          "description": "Optional TLS CA certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_hops": {
+          "description": "Maximum A2A delegation hops (`1..=16`, default `4`, `INV-20`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 4,
+          "minimum": 0
+        },
+        "pqc_tls_mode": {
+          "description": "Optional Post-Quantum TLS 1.3 mode override (`SEC-112`, `ADR-041`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PqcTlsMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "static_agent_card_json": {
+          "description": "Optional pinned static `AgentCard` JSON overriding startup HTTP discovery (`offline`/pinned mode).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout_ms": {
+          "description": "Per-call HTTP timeout in milliseconds (`>= 1`, default `10_000`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 10000,
+          "minimum": 0
+        },
+        "tls_cert_secret": {
+          "description": "Optional client mTLS certificate secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_secret": {
+          "description": "Optional client mTLS private key secret reference (`INV-15`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "description": "Target agent endpoint (`https://...` off-loopback, or `http://` loopback when `allow_loopback = true`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ]
+    },
     "ApiKeySpec": {
       "description": "One `[[api_keys]]` entry: the `blake3` digest of a key, never the key (`INV-15`).",
       "type": "object",
@@ -380,7 +478,7 @@
       "pattern": "^[a-z][a-z0-9_-]{1,62}$"
     },
     "BranchProtocol": {
-      "description": "Wire protocol of a configured branch (`DATA-012`: all 12 runtime protocols supported in v1.2a).",
+      "description": "Wire protocol of a configured branch (`DATA-012`, `CMP-024`: 13 runtime protocols).",
       "oneOf": [
         {
           "description": "An OpenAPI 3.x REST service (`gap-ngc-openapi`).",
@@ -391,6 +489,11 @@
           "description": "A Model Context Protocol server (`gap-mcp` outbound).",
           "type": "string",
           "const": "mcp"
+        },
+        {
+          "description": "An A2A v1.0 remote peer agent (`gap-a2a`, `CMP-024`).",
+          "type": "string",
+          "const": "a2a"
         },
         {
           "description": "An external vector store (`gap-ngc-vector`, `VEC-001`).",
@@ -448,6 +551,17 @@
       "description": "One `[[branches]]` entry.",
       "type": "object",
       "properties": {
+        "a2a": {
+          "description": "Outbound A2A peer-agent settings (`protocol = \"a2a\"`, `CMP-024`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/A2aBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cli": {
           "description": "Sandboxed CLI binary settings (`protocol = \"cli\"`).",
           "anyOf": [
@@ -2736,7 +2850,7 @@
           "const": "grpc"
         },
         {
-          "description": "HTTP/2 `POST /ngc` fallback transport (`FED-002`).",
+          "description": "HTTP/2 `POST /gap/ngc/v1/{rpc}` transport (`FED-002`).",
           "type": "string",
           "const": "http"
         }

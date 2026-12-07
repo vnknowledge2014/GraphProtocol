@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.4) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.5) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 13 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A v1.0 (`[branches.a2a]`)—with zero-output-token System-1 `Query.gap.decide` (`GQL-025`, `RTE-050`), embeddable `gap_server::embed::EmbeddedGatewayBuilder` (`FED-013`), universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
   },
   {
     "title": "Overview & Learning Tracks — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "GAP v1.2.4 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/clo",
-    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.4 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0 egress guard violations gap-cli v1.2.4 · offline-ready prod ·"
+    "snippet": "GAP v1.2.5 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/clo",
+    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.5 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0 egress guard violations gap-cli v1.2.5 · offline-ready prod ·"
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 03 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 04 Probabili"
   },
   {
-    "title": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.4 (Milestone M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) ships a universal local &amp; cloud [embeddings] architecture across 5 canonical dialects ( in_process pure-Rust SafeTenso",
-    "keywords": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.4 (Milestone M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) ships a universal local &amp; cloud [embeddings] architecture across 5 canonical dialects ( in_process pure-Rust SafeTensors + tokenizer.json &amp; deterministic bge-small-en-v1.5 , openai_compatible , native ollama /api/embed , native gemini :batchEmbedContents , native cohere /v2/embed ) with 26+ built-in presets, arbitrary custom models, Matryoshka truncate_dimensions , canoni"
+    "snippet": "GAP v1.2.5 (Milestone M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) completes full production A2A v1.0 runtime wiring as the 13th unified protocol ( [branches.a2a] , legac",
+    "keywords": "What's New in GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.5 (Milestone M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) completes full production A2A v1.0 runtime wiring as the 13th unified protocol ( [branches.a2a] , legacy JSON-RPC v0.2/v0.3 aliases, GapNetA2aTransport with zero caller bearer passthrough INV-15 , ServerA2aTaskBackend &amp; ConnectorDelegatedStepClient on TaskEngine , OpKind::Task composition, and POST /gap/ngc/v1/{rpc} ), adds the non-generative Query.gap.deci"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -138,7 +138,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html#cargo-toml-crates",
     "snippet": "Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock",
-    "keywords": "2. Pulling GAP Crates into Your Rust Cargo.toml Install, Rust SDK & Tutorials Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock : toml Cargo.toml — External Rust Project Dependencies Recommended GAP Workspace Crates for External Consumers Crate Layer Primary Responsibility gap-core L0 ServerConfig , PqcTlsMode , 12-protocol gap.toml AST, TenantScope , persistent AVL OrdMap gap-sec L1 "
+    "keywords": "2. Pulling GAP Crates into Your Rust Cargo.toml Install, Rust SDK & Tutorials Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock : toml Cargo.toml — External Rust Project Dependencies Recommended GAP Workspace Crates for External Consumers Crate Layer Primary Responsibility gap-core L0 ServerConfig , PqcTlsMode , 13-protocol gap.toml AST (incl. [branches.a2a] ), TenantScope , persisten"
   },
   {
     "title": "3. Installing the agentskills.io Agent Skill (skills/gap-protocol/) — Install, Rust SDK & Tutorials",

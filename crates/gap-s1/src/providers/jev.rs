@@ -17,7 +17,8 @@ use crate::providers::http_client::{
     dispatch_decision_batch, resolve_provider_url,
 };
 use crate::providers::types::{
-    DecisionAnswer, DecisionBatchResponse, DecisionQuestion, align_choice_probabilities_to_logits,
+    DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
+    align_choice_probabilities_to_logits,
 };
 
 /// Default TypeSafe Jev model name (`typesafe.ai/blog/introducing-system-one-models-and-jev`).
@@ -183,5 +184,22 @@ impl DecisionBackend for JevBackend {
             };
             align_choice_probabilities_to_logits(options, probabilities)
         })
+    }
+}
+
+impl MultiHeadDecisionBackend for JevBackend {
+    fn model_id(&self) -> &str {
+        &self.model_id
+    }
+
+    fn evaluate_batch(
+        &self,
+        state_jcs: &str,
+        questions: &BTreeMap<String, DecisionQuestion>,
+        timeout: Duration,
+    ) -> GapResult<DecisionBatchResponse> {
+        let mut resp = self.evaluate_questions(state_jcs, questions, timeout)?;
+        resp.output_tokens = 0;
+        Ok(resp)
     }
 }

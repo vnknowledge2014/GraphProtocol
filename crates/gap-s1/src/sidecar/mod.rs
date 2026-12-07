@@ -9,6 +9,7 @@ pub mod server;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +22,10 @@ use gap_sec::egress::EgressPolicy;
 use http::header::{ACCEPT, CONTENT_TYPE};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
+use crate::providers::types::{
+    choice_answer_from_logits, noul_answer_from_logits, score_answer_from_logits,
+};
+use crate::providers::{DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend};
 pub use egress::{EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate};
 pub use protocol::{
     DEFAULT_MAX_RESPONSE_BYTES, HttpResponseFrame, MAX_HTTP_HEADER_BYTES, SystemOneBatchRequest,
@@ -265,6 +270,90 @@ impl DecisionBackend for HttpSidecar {
         timeout: Duration,
     ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
         Box::pin(async move { self.score_choice_sync(state_jcs, question, options, timeout) })
+    }
+}
+
+impl MultiHeadDecisionBackend for HttpSidecar {
+    fn model_id(&self) -> &str {
+        &self.config.model_id
+    }
+
+    fn evaluate_batch(
+        &self,
+        state_jcs: &str,
+        questions: &BTreeMap<String, DecisionQuestion>,
+        timeout: Duration,
+    ) -> GapResult<DecisionBatchResponse> {
+        let mut answers = BTreeMap::new();
+        for (key, question) in questions {
+            match question {
+                DecisionQuestion::Choice {
+                    instructions,
+                    criteria,
+                } => {
+                    if criteria.len() < 2 {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!("CHOICE question `{key}` requires at least 2 criteria"),
+                        ));
+                    }
+                    let opts: Vec<GroupOption> = criteria
+                        .iter()
+                        .map(|(k, desc)| GroupOption {
+                            key: k.clone(),
+                            text: desc.clone(),
+                            prior: 0.0,
+                        })
+                        .collect();
+                    let logits = self.score_choice_sync(state_jcs, instructions, &opts, timeout)?;
+                    answers.insert(key.clone(), choice_answer_from_logits(criteria, &logits));
+                }
+                DecisionQuestion::Score {
+                    instructions,
+                    criteria,
+                } => {
+                    if criteria.len() < 2 {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!("SCORE question `{key}` requires at least 2 criteria"),
+                        ));
+                    }
+                    let opts: Vec<GroupOption> = criteria
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, desc)| GroupOption {
+                            key: idx.to_string(),
+                            text: desc.clone(),
+                            prior: 0.0,
+                        })
+                        .collect();
+                    let logits = self.score_choice_sync(state_jcs, instructions, &opts, timeout)?;
+                    answers.insert(key.clone(), score_answer_from_logits(criteria, &logits));
+                }
+                DecisionQuestion::Noul { instructions } => {
+                    let opts = [
+                        GroupOption {
+                            key: "yes".to_owned(),
+                            text: "affirmative true supported".to_owned(),
+                            prior: 0.0,
+                        },
+                        GroupOption {
+                            key: "no".to_owned(),
+                            text: "negative false unsupported".to_owned(),
+                            prior: 0.0,
+                        },
+                    ];
+                    let logits = self.score_choice_sync(state_jcs, instructions, &opts, timeout)?;
+                    answers.insert(key.clone(), noul_answer_from_logits(&logits));
+                }
+            }
+        }
+        Ok(DecisionBatchResponse {
+            model: self.config.model_id.clone(),
+            answers,
+            input_tokens: 0,
+            output_tokens: 0,
+        })
     }
 }
 

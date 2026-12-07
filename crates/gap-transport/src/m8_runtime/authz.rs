@@ -947,7 +947,7 @@ pub(super) fn collect_builtin_actions_rec(
                             continue;
                         }
                         let (action, se, allow_approve_scope) = match sub.as_str() {
-                            "resolve" | "metaGraph" | "explain" | "task" | "tasks" => {
+                            "resolve" | "metaGraph" | "explain" | "task" | "tasks" | "decide" => {
                                 (AuthzAction::Discover, SideEffectLevel::None, false)
                             }
                             "traverse" | "node" => {

@@ -43,7 +43,7 @@ To avoid confusion across `docs/01-DECISIONS.md` and `docs/02-PLAN.md` §8:
   - It MUST NOT re-introduce `federate { ... }` non-GraphQL syntax rejected by `ADR-001`, and MUST remain strictly distinct from `TOURNAMENT` competitive multi-agent voting (`ADR-016`, `ADR-019`, `ADR-025`).
 
 - **FED-002 (Layering & Zero-ML Hot Path — `ARC-001`, `ARC-002`, `INV-03`):**
-  - Outbound federation lives strictly in a new `Layer L4` adapter crate `adapters/gap-ngc-peer` (`#![forbid(unsafe_code)]`, `gap-ngc-sdk` client over mTLS gRPC `NGC-001` or HTTP/2 `POST /ngc`), owning **zero** ML crate dependencies (`ARC-002`).
+  - Outbound federation lives strictly in a new `Layer L4` adapter crate `adapters/gap-ngc-peer` (`#![forbid(unsafe_code)]`, `gap-ngc-sdk` client over mTLS gRPC `NGC-001` or HTTP/2 `POST /gap/ngc/v1/{rpc}`), owning **zero** ML crate dependencies (`ARC-002`).
   - Inbound peer exposure adds an optional `NgcPeerService` module inside `gap-server` / `gap-ngc-sdk` (`L3`, disabled by default unless `[federation.inbound] enabled = true` with valid mTLS / OIDC verification) translating inbound `Describe`, `Query`, `Mutate`, `Subscribe`, `Task*`, `Sketch`, and `Health` calls directly onto the local node's Plane 1 pipeline (`AuthzLayer` -> `PlanLayer` -> `ExecLayer`).
 
 - **FED-003 (Deterministic Namespace & Supergraph Composition — `GQL-004`, `ING` `G1`):**

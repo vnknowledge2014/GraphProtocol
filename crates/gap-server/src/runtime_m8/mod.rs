@@ -149,6 +149,7 @@ use crate::assemble::{
     wrap_connector_with_redactor,
 };
 
+mod a2a_wiring;
 mod audit_and_policy;
 mod branches_v12;
 mod builtin_dispatch;
@@ -164,6 +165,10 @@ mod task_provenance;
 mod tests;
 mod vault_and_branches;
 
+pub use a2a_wiring::{
+    ConnectorDelegatedStepClient, DynA2aTaskBackend, GapNetA2aTransport, ServerA2aTaskBackend,
+    build_a2a_facade_config, build_default_a2a_branch,
+};
 pub use audit_and_policy::{
     ServerAuditSequencerHook, TracingDecisionLogger, load_auto_approve_policies, load_policy_store,
 };
@@ -184,6 +189,8 @@ pub use vault_and_branches::{
     load_or_create_signing_key, resolve_state_dir, resolve_vault_reference,
 };
 
+#[allow(unused_imports)]
+use a2a_wiring::*;
 #[allow(unused_imports)]
 use audit_and_policy::*;
 #[allow(unused_imports)]
@@ -227,6 +234,8 @@ pub struct M8RuntimeBundle {
     pub proposal_service: Arc<ProposalService>,
     /// Shared [`BuiltinDispatcherHook`] + [`TaskBackend`].
     pub builtin_dispatcher: Arc<ServerBuiltinDispatcher>,
+    /// Shared durable [`TaskEngine`] coordinating GAP-QL and delegated steps (`RUN-080`..`CMP-024`).
+    pub task_engine: Arc<TaskEngine>,
     /// Shared [`PeerInboundHandler`].
     pub peer_inbound: Arc<dyn PeerInboundHandler>,
     /// Background `DriftMonitor` keep-alive handle.
@@ -248,12 +257,67 @@ pub fn init_m8_runtime_bundle(
     branch_inputs: &[BranchInput],
     pending_joins: &[ComposedJoinDirective],
 ) -> Result<M8RuntimeBundle, AssembleError> {
+    init_m8_runtime_bundle_with_task_clients(
+        server_file,
+        initial_snapshot,
+        registry,
+        branch_inputs,
+        pending_joins,
+        BTreeMap::new(),
+    )
+}
+
+/// Initializes all M8 persistent stores, keys, Cedar policy store, `PublisherActor`, `TaskEngine`
+/// (with registered [`GrpcClient`] handles for delegated steps), `ProposalService`,
+/// `AuditSequencerHook`, `BuiltinDispatcherHook`, and `PeerInboundHandler`.
+///
+/// # Errors
+///
+/// Returns [`AssembleError`] if signing key creation, policy compilation, or SQLite store opening fails.
+pub fn init_m8_runtime_bundle_with_task_clients(
+    server_file: &ServerFile,
+    initial_snapshot: Snapshot,
+    registry: Arc<ConnectorRegistry>,
+    branch_inputs: &[BranchInput],
+    pending_joins: &[ComposedJoinDirective],
+    task_clients: BTreeMap<String, gap_ngc_sdk::grpc::GrpcClient>,
+) -> Result<M8RuntimeBundle, AssembleError> {
+    init_m8_runtime_bundle_with_options(
+        server_file,
+        initial_snapshot,
+        registry,
+        branch_inputs,
+        pending_joins,
+        task_clients,
+        None,
+    )
+}
+
+/// Initializes all M8 persistent stores, keys, Cedar policy store (or an explicit in-memory
+/// override), `PublisherActor`, `TaskEngine`, `ProposalService`, `AuditSequencerHook`,
+/// `BuiltinDispatcherHook`, and `PeerInboundHandler` (`FED-013`).
+///
+/// # Errors
+///
+/// Returns [`AssembleError`] if signing key creation, policy compilation, or SQLite store opening fails.
+pub fn init_m8_runtime_bundle_with_options(
+    server_file: &ServerFile,
+    initial_snapshot: Snapshot,
+    registry: Arc<ConnectorRegistry>,
+    branch_inputs: &[BranchInput],
+    pending_joins: &[ComposedJoinDirective],
+    task_clients: BTreeMap<String, gap_ngc_sdk::grpc::GrpcClient>,
+    policy_store_override: Option<Arc<PolicyStore>>,
+) -> Result<M8RuntimeBundle, AssembleError> {
     let cfg = server_file.config();
     let state_dir = resolve_state_dir(server_file);
     let (signing_key, tenant_salt) = load_or_create_signing_key(server_file, &state_dir)?;
     let verifying_key = signing_key.verifying_key().ok();
 
-    let policy_store = load_policy_store(server_file)?;
+    let policy_store = match policy_store_override {
+        Some(ps) => Some(ps),
+        None => load_policy_store(server_file)?,
+    };
     let decision_logger: Option<Arc<dyn DecisionLogger>> = Some(Arc::new(TracingDecisionLogger));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let session_risk = Arc::new(SessionRiskTracker::with_clock(
@@ -345,6 +409,7 @@ pub fn init_m8_runtime_bundle(
         TaskEngine::new(Arc::clone(&task_store), TaskEngineConfig::default())
             .with_clock(Arc::clone(&clock))
             .with_gapql_runner(gapql_runner)
+            .with_delegated_client(Arc::new(ConnectorDelegatedStepClient::new(task_clients)))
             .with_idempotency_store(Arc::clone(&idempotency_store)),
     );
 
@@ -392,7 +457,7 @@ pub fn init_m8_runtime_bundle(
 
     let builtin_dispatcher = Arc::new(
         ServerBuiltinDispatcher::new(
-            task_engine,
+            Arc::clone(&task_engine),
             task_store,
             Some(approval_gate),
             Arc::clone(&proposal_service),
@@ -452,6 +517,7 @@ pub fn init_m8_runtime_bundle(
         audit_sequencer: audit_hook,
         proposal_service,
         builtin_dispatcher,
+        task_engine,
         peer_inbound,
         drift_handle,
         tenant_salt,

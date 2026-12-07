@@ -216,7 +216,7 @@ impl BranchFactory for FakeBranchFactory {
     }
 }
 
-// spec: ARC-002, ARC-007, OPS-001, INV-01
+// spec: ARC-002, ARC-007, OPS-001, INV-01, CMP-024
 #[tokio::test]
 async fn assemble_walking_skeleton_with_fake_upstreams_composes_generation_one() {
     let (_tmp, sf) = load_isolated_skeleton();
@@ -237,14 +237,14 @@ async fn assemble_walking_skeleton_with_fake_upstreams_composes_generation_one()
 
     assert!(assembled.app_state.registry.get(&shop_desc.uid).is_some());
     assert!(assembled.app_state.registry.get(&notes_desc.uid).is_some());
-    assert_eq!(assembled.app_state.modules.len(), 2);
+    assert_eq!(assembled.app_state.modules.len(), 3);
     let module_names: Vec<&str> = assembled
         .app_state
         .modules
         .iter()
         .map(|m| m.module_name())
         .collect();
-    assert_eq!(module_names, vec!["mcp", "ag-ui"]);
+    assert_eq!(module_names, vec!["mcp", "gap-a2a", "ag-ui"]);
     assert!(!assembled.discovery.using_s1);
     assert_eq!(assembled.discovery.router_id(), "baseline");
 }

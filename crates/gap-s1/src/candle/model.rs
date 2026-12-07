@@ -1,13 +1,19 @@
 //! Owned ModernBERT encoder, 2-layer transformer decision head, `[MASK]` marker gather,
 //! and scorer/rubric/NoUL MLPs (`ADR-005`, `RTE-041`, `RTE-042`, `WP-M5-02`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::traits::BoxFuture;
 use gap_route::{DecisionBackend, GroupOption, SINK_OPTION_KEY};
+
+use crate::providers::types::{
+    choice_answer_from_logits, noul_answer_from_logits, score_answer_from_logits,
+};
+use crate::providers::{DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend};
 
 use crate::candle::json::parse_json;
 use crate::candle::safetensors::{
@@ -623,6 +629,116 @@ impl DecisionBackend for LayaCandle {
         Box::pin(async move {
             let out = self.forward(state_jcs, question, options)?;
             Ok(out.choice_logits)
+        })
+    }
+}
+
+impl MultiHeadDecisionBackend for LayaCandle {
+    fn model_id(&self) -> &str {
+        &self.model_id
+    }
+
+    fn evaluate_batch(
+        &self,
+        state_jcs: &str,
+        questions: &BTreeMap<String, DecisionQuestion>,
+        _timeout: Duration,
+    ) -> GapResult<DecisionBatchResponse> {
+        let mut answers = BTreeMap::new();
+        let mut total_tokens: u64 = 0;
+
+        for (key, question) in questions {
+            match question {
+                DecisionQuestion::Choice {
+                    instructions,
+                    criteria,
+                } => {
+                    if criteria.len() < 2 {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!("CHOICE question `{key}` requires at least 2 criteria"),
+                        ));
+                    }
+                    let opts: Vec<GroupOption> = criteria
+                        .iter()
+                        .map(|(k, desc)| GroupOption {
+                            key: k.clone(),
+                            text: desc.clone(),
+                            prior: 0.0,
+                        })
+                        .collect();
+                    let seq = self
+                        .sequence_builder()
+                        .build(state_jcs, instructions, &opts)?;
+                    total_tokens = total_tokens
+                        .saturating_add(u64::try_from(seq.input_ids.len()).unwrap_or(0));
+                    let out = self.forward_sequence(&seq)?;
+                    answers.insert(
+                        key.clone(),
+                        choice_answer_from_logits(criteria, &out.choice_logits),
+                    );
+                }
+                DecisionQuestion::Score {
+                    instructions,
+                    criteria,
+                } => {
+                    if criteria.len() < 2 {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            format!("SCORE question `{key}` requires at least 2 criteria"),
+                        ));
+                    }
+                    let opts: Vec<GroupOption> = criteria
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, desc)| GroupOption {
+                            key: idx.to_string(),
+                            text: desc.clone(),
+                            prior: 0.0,
+                        })
+                        .collect();
+                    let seq = self
+                        .sequence_builder()
+                        .build(state_jcs, instructions, &opts)?;
+                    total_tokens = total_tokens
+                        .saturating_add(u64::try_from(seq.input_ids.len()).unwrap_or(0));
+                    let out = self.forward_sequence(&seq)?;
+                    let logits = if criteria.len() <= out.score_logits.len() {
+                        &out.score_logits[..criteria.len()]
+                    } else {
+                        &out.choice_logits[..criteria.len().min(out.choice_logits.len())]
+                    };
+                    answers.insert(key.clone(), score_answer_from_logits(criteria, logits));
+                }
+                DecisionQuestion::Noul { instructions } => {
+                    let opts = [
+                        GroupOption {
+                            key: "yes".to_owned(),
+                            text: "affirmative true supported".to_owned(),
+                            prior: 0.0,
+                        },
+                        GroupOption {
+                            key: "no".to_owned(),
+                            text: "negative false unsupported".to_owned(),
+                            prior: 0.0,
+                        },
+                    ];
+                    let seq = self
+                        .sequence_builder()
+                        .build(state_jcs, instructions, &opts)?;
+                    total_tokens = total_tokens
+                        .saturating_add(u64::try_from(seq.input_ids.len()).unwrap_or(0));
+                    let out = self.forward_sequence(&seq)?;
+                    answers.insert(key.clone(), noul_answer_from_logits(&out.noul_logits));
+                }
+            }
+        }
+
+        Ok(DecisionBatchResponse {
+            model: self.model_id.clone(),
+            answers,
+            input_tokens: total_tokens,
+            output_tokens: 0,
         })
     }
 }
@@ -1584,5 +1700,95 @@ mod tests {
             "expected sink > groups on OOD: {:?}",
             ood_out.choice_logits
         );
+    }
+
+    // spec: RTE-050, RTE-047
+    #[test]
+    fn multi_head_decision_backend_evaluates_choice_score_and_noul_with_zero_output_tokens() {
+        use crate::providers::DecisionAnswer;
+        let model = LayaCandle::calibrated_default(Precision::F32);
+        let mut questions = BTreeMap::new();
+        questions.insert(
+            "route".to_owned(),
+            DecisionQuestion::Choice {
+                instructions: "Pick matching domain".to_owned(),
+                criteria: vec![
+                    (
+                        "billing".to_owned(),
+                        "Look up customer invoices and refunds".to_owned(),
+                    ),
+                    (
+                        "shipping".to_owned(),
+                        "Track warehouse stock and carrier shipments".to_owned(),
+                    ),
+                ],
+            },
+        );
+        questions.insert(
+            "quality".to_owned(),
+            DecisionQuestion::Score {
+                instructions: "Rate clarity of user query".to_owned(),
+                criteria: vec![
+                    "ambiguous".to_owned(),
+                    "acceptable".to_owned(),
+                    "clear".to_owned(),
+                ],
+            },
+        );
+        questions.insert(
+            "safe".to_owned(),
+            DecisionQuestion::Noul {
+                instructions: "Is this a read-only billing query?".to_owned(),
+            },
+        );
+
+        let batch = model
+            .evaluate_batch(
+                r#"{"constraints":{"max_side_effect":"NONE"},"query":"read invoice status"}"#,
+                &questions,
+                Duration::from_secs(5),
+            )
+            .expect("multi-head batch succeeds");
+        assert_eq!(batch.output_tokens, 0);
+        assert!(batch.input_tokens > 0);
+        assert_eq!(batch.answers.len(), 3);
+
+        match batch.answers.get("route").expect("choice answer") {
+            DecisionAnswer::Choice {
+                choice,
+                probabilities,
+                confidence,
+            } => {
+                assert!(!choice.is_empty());
+                assert_eq!(probabilities.len(), 2);
+                assert!((0.0..=1.0).contains(confidence));
+            }
+            other => panic!("expected Choice answer, got {other:?}"),
+        }
+
+        match batch.answers.get("quality").expect("score answer") {
+            DecisionAnswer::Score {
+                score,
+                legend,
+                probabilities,
+                ..
+            } => {
+                assert!(
+                    (1.0..=3.0).contains(score),
+                    "score out of rubric range: {score}"
+                );
+                assert_eq!(legend.len(), 3);
+                assert_eq!(probabilities.len(), 3);
+            }
+            other => panic!("expected Score answer, got {other:?}"),
+        }
+
+        match batch.answers.get("safe").expect("noul answer") {
+            DecisionAnswer::Noul { noul, confidence } => {
+                assert!((0.0..=1.0).contains(noul));
+                assert!((0.5..=1.0).contains(confidence));
+            }
+            other => panic!("expected Noul answer, got {other:?}"),
+        }
     }
 }
