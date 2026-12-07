@@ -21,6 +21,11 @@ updates:
           - "libsqlite3-sys"
         update-types:
           - "patch"
+      rust-patch-updates:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
     ignore:
       - dependency-name: "*"
         update-types:
@@ -36,11 +41,20 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 3
+    groups:
+      fuzz-patch-updates:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
     ignore:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # SEC-112 / ADR-041: rustls >= 0.23.47 requires TLS13_AES_128_GCM_SHA256 in QUIC CryptoProvider.cipher_suites (0-RTT is off, 0 RUSTSEC on 0.23.46)
+      - dependency-name: "rustls"
+        versions: [">= 0.23.47"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -48,6 +62,12 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    groups:
+      github-actions-patches:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
     ignore:
       - dependency-name: "*"
         update-types:

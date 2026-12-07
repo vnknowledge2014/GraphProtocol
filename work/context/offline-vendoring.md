@@ -141,3 +141,23 @@ Revised 2026-12-06 for WP-M12-01 (PRs #1-#5 resolution): updated `rusqlite 0.41.
 - **PR #7 (`rustls`) pin retained at `=0.23.46`**: `rustls 0.23.47+` `CryptoProvider::quic_initial()` requires `TLS13_AES_128_GCM_SHA256` in `provider.cipher_suites`, conflicting with `SEC-112` / `ADR-041` (`0-RTT` is disabled via `max_early_data_size = 0`, `0` RUSTSEC advisories on `0.23.46`). Restored `.local/vendor/rustls` to `0.23.46` (`48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf`), pinned `rustls = "=0.23.46"` in `Cargo.toml`, and added `rustls >= 0.23.47` ignore rule in `.github/dependabot.yml`.
 - **Verification**: `CARGO_INCREMENTAL=0 cargo update --offline`, `CARGO_INCREMENTAL=0 cargo metadata --offline --locked --format-version 1`, and `cargo deny --offline --locked check` (`advisories ok, bans ok, licenses ok, sources ok`) all exited 0; `Cargo.lock` SHA-256 `f27f82ace796f9695c215debabd40b63ca56ae6c2ec33097146baf0c49a14f14` (454 packages; `0` `aws-lc-rs`, `0` `webpki-roots`, `0` BSL `surrealdb`).
 
+## Dependabot PRs #12–#17 & Remaining Patch Queue Audit Entry (2026-12-07)
+
+- **Branch**: `chore/dependabot-pr-12-to-17` branched from `origin/main` (`030267d9ef091fb2f1d844ae678eee8cc0fa9380`).
+- **Offline-vendored & locked (12 crates)** (`.local/vendor/syn-2.0.119` and all other vendor directories preserved untouched):
+  - `blake3 1.8.9`: `68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6`
+  - `constant_time_eq 0.6.2`: `144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7`
+  - `zeroize 1.9.2`: `85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa`
+  - `regex 1.13.2`: `9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857`
+  - `regex-automata 0.4.19`: `41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158`
+  - `regex-syntax 0.8.12`: `d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6`
+  - `sha2 0.11.3`: `820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c`
+  - `shuttle 0.9.11`: `ab4592014347e98a97c65ee0910d442f9b7fbdcb95aa20571b5f0919042fc807`
+  - `shuttle-engine 0.1.9`: `bd7943045405bed0b9b330a93b0077985e329446507457dfcda8fd0112e5dceb`
+  - `shuttle-std 0.1.6`: `7d7d2b53bdcf9b28735ca6cf448a5ac7643ccca26bd2523d80b233292fd60c33`
+  - `rcgen 0.14.11`: `83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb`
+  - `serde_json 1.0.156`: `5ff6772e1658675ee7446b4443a9723add91340a1081c4e31432767c910f7cc3`
+- **`rustls = "=0.23.46"` `/fuzz` ignore & Dependabot grouping (`.github/dependabot.yml`)**: Retained `rustls = "=0.23.46"` in `Cargo.toml`; added `rustls >= 0.23.47` ignore rule (`SEC-112` / `ADR-041`) under `/fuzz` so PR #12 does not recur; added catch-all patch groups `rust-patch-updates` (`/`), `fuzz-patch-updates` (`/fuzz`), and `github-actions-patches` (`github-actions`).
+- **`fuzz/Cargo.toml` sync**: Updated standalone `[dependencies]` to `prost = "0.14.6"`, `serde_json = "1.0.156"`, and `tokio = { version = "1.54.1", features = ["time"] }`.
+- **Verification**: `CARGO_INCREMENTAL=0 cargo update --offline`, `CARGO_INCREMENTAL=0 cargo metadata --offline --locked --format-version 1`, and `CARGO_INCREMENTAL=0 cargo deny --offline --locked check` (`advisories ok, bans ok, licenses ok, sources ok`) all exited 0; `Cargo.lock` SHA-256 `a0c096099b688ede3995433d5c5b62eace90ae7c7f59c3fba7476b0e638290e9` (454 packages; single-version `axum 0.8.9`, `hyper 1.12.0`, `prost 0.14.6`, `tower 0.5.3`; `0` `aws-lc-rs`, `0` `aws-lc-sys`, `0` `webpki-roots`, `0` `surrealdb*`).
+
