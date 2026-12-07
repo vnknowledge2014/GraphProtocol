@@ -76,7 +76,7 @@ gap-transport = { path = "crates/gap-transport", version = "0.1.0" }
 # ---------------------------------------------------------------------------
 apollo-compiler = "1.33.1"
 apollo-parser = "0.8.7"
-arc-swap = "1.9.3"
+arc-swap = "1.9.5"
 async-graphql-parser = "7.2.1" # fallback only
 axum = "0.8.9"
 candle-core = "0.11.0"
@@ -110,7 +110,7 @@ protox = "0.10.0"
 redb = "4.4.0"
 rmcp = "3.7.0"
 rusqlite = "0.41.1"
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 secrecy = "0.10.3"
 sha2 = "0.11.1"
 shuttle = "0.9.8"
@@ -135,10 +135,10 @@ zeroize = "1.9.1"
 # Added by the WP-M0-02 review (2026-10-26): crates needed by later WPs that had no
 # pin in docs/evidence/crate-versions.md. Versions are the latest that resolve
 # together with the pins above; features are chosen by the consuming WPs.
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 blake3 = "1.8.7"
-bytes = "1.12.1"
-clap = "4.6.7"
+bytes = "1.12.2"
+clap = "4.6.10"
 http = "1.5.0"
 hyper = "1.12.0"
 reqwest = { version = "0.13.5", default-features = false } # no TLS backend yet: the WP that needs TLS picks one and clears the licence gate

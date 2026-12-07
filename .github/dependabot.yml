@@ -26,6 +26,9 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # SEC-112 / ADR-041: rustls >= 0.23.47 requires TLS13_AES_128_GCM_SHA256 in QUIC CryptoProvider.cipher_suites (0-RTT is off, 0 RUSTSEC on 0.23.46)
+      - dependency-name: "rustls"
+        versions: [">= 0.23.47"]
 
   - package-ecosystem: "cargo"
     directory: "/fuzz"

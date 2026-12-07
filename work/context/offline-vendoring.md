@@ -126,3 +126,18 @@ Revised 2026-12-06 for WP-M12-01 (PRs #1-#5 resolution): updated `rusqlite 0.41.
   throw-away `CARGO_HOME` and `--target-dir`; run them with `PATH=<scratch>/tools/bin:$PATH`.
   `cargo deny --offline check` (the flag belongs to `cargo deny`, not to `check`) uses the advisory database cached in that `CARGO_HOME`.
   Each network action needs the human's approval.
+
+## Dependabot PRs #6–#11 Audit Entry (2026-12-06)
+
+- **PR #6 merged**: `chore(deps): bump sigstore/cosign-installer from 3.9.1 to 3.9.2` (6/6 CI green) squash-merged into `main` as `e1c53f7d82259cab63c93acf9bd6e3783b7fef56`; branch `chore/dependabot-pr-6-to-11` branched from `origin/main` (`e1c53f7`).
+- **PRs #8–#11 offline-vendored & locked** (`.local/vendor/syn-2.0.119` preserved untouched):
+  - `anyhow 1.0.105` (PR #11): `2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902`
+  - `arc-swap 1.9.5` (PR #9): `84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5`
+  - `bytes 1.12.2` (PR #8): `776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c`
+  - `clap 4.6.10` (PR #10): `50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3`
+  - `clap_builder 4.6.10` (PR #10): `a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590`
+  - `clap_derive 4.6.9` (PR #10): `b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7`
+  - `syn 3.0.10` (PR #10 transitive): `4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79`
+- **PR #7 (`rustls`) pin retained at `=0.23.46`**: `rustls 0.23.47+` `CryptoProvider::quic_initial()` requires `TLS13_AES_128_GCM_SHA256` in `provider.cipher_suites`, conflicting with `SEC-112` / `ADR-041` (`0-RTT` is disabled via `max_early_data_size = 0`, `0` RUSTSEC advisories on `0.23.46`). Restored `.local/vendor/rustls` to `0.23.46` (`48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf`), pinned `rustls = "=0.23.46"` in `Cargo.toml`, and added `rustls >= 0.23.47` ignore rule in `.github/dependabot.yml`.
+- **Verification**: `CARGO_INCREMENTAL=0 cargo update --offline`, `CARGO_INCREMENTAL=0 cargo metadata --offline --locked --format-version 1`, and `cargo deny --offline --locked check` (`advisories ok, bans ok, licenses ok, sources ok`) all exited 0; `Cargo.lock` SHA-256 `f27f82ace796f9695c215debabd40b63ca56ae6c2ec33097146baf0c49a14f14` (454 packages; `0` `aws-lc-rs`, `0` `webpki-roots`, `0` BSL `surrealdb`).
+
