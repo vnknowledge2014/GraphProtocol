@@ -1,9 +1,11 @@
-"""HTML rendering primitives compliant with modern-web-guidance (`copy-button`, `responsive-table`, `html`, `accessibility`)."""
+"""HTML rendering primitives compliant with modern-web-guidance (`copy-button`, `responsive-table`, `html`, `accessibility`, `tooltip`)."""
 from __future__ import annotations
 
 import hashlib
 import html
 import re
+
+from .glossary import GLOSSARY
 
 
 def esc(text: str) -> str:
@@ -14,6 +16,59 @@ def esc(text: str) -> str:
 def inline_code(text: str) -> str:
     """Escape text safely and turn backtick spans into `<code>...</code>`."""
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(text))
+
+
+def glossary_term(key: str, display: str, lang: str, uid: str) -> str:
+    """Render an accessible inline Glossary Toggletip (`popover="hint"` + `interestfor` + `popovertargetaction="show"`)."""
+    entry = GLOSSARY[key][lang]
+    pop_id = f"gl-{uid}"
+    aria_lbl = (
+        f"Explain {display}: {entry['title']}"
+        if lang == "en"
+        else f"Giải thích thuật ngữ {display}: {entry['title']}"
+    )
+    return (
+        f'<span class="gloss-wrap">'
+        f'<button type="button" class="gloss-trigger" '
+        f'interestfor="{esc(pop_id)}" popovertarget="{esc(pop_id)}" '
+        f'popovertargetaction="show" aria-label="{esc(aria_lbl)}">{esc(display)}</button>'
+        f'<span id="{esc(pop_id)}" class="gloss-pop" popover="hint" role="tooltip">'
+        f'<strong class="gloss-head">{esc(entry["title"])}</strong>'
+        f'<span class="gloss-body">{inline_code(entry["plain"])}</span>'
+        f'<span class="gloss-spec">{inline_code(entry["spec"])}</span>'
+        f'</span>'
+        f'</span>'
+    )
+
+
+def render_svg_figure(
+    slug: str,
+    title: str,
+    desc: str,
+    viewbox: str,
+    width: int,
+    height: int,
+    inner_svg: str,
+    caption: str,
+    extra_cls: str = "",
+    svg_id: str | None = None,
+) -> str:
+    """Render a diagram-design compliant editorial SVG wrapped in a local horizontal scroll container."""
+    title_id = f"{slug}-title"
+    desc_id = f"{slug}-desc"
+    id_attr = f' id="{esc(svg_id)}"' if svg_id else ""
+    cls_attr = f' class="{esc(extra_cls)}"' if extra_cls else ""
+    fig_cls = f"diagram-frame {extra_cls}-frame".strip() if extra_cls else "diagram-frame"
+    return f"""<figure class="{esc(fig_cls)}">
+  <div class="diagram-scroll">
+    <svg{id_attr}{cls_attr} role="img" aria-labelledby="{esc(title_id)} {esc(desc_id)}" viewBox="{esc(viewbox)}" width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">
+      <title id="{esc(title_id)}">{esc(title)}</title>
+      <desc id="{esc(desc_id)}">{esc(desc)}</desc>
+      {inner_svg}
+    </svg>
+  </div>
+  <figcaption class="diagram-caption">{esc(caption)}</figcaption>
+</figure>"""
 
 
 def _css_str(text: str) -> str:

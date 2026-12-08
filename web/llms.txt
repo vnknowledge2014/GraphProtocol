@@ -1,13 +1,16 @@
 # Graph Agent Protocol (GAP) Documentation
 
-> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.2.3 / 38 crates).
+> Typed GraphQL-profile gateway, progressive discovery (651 tokens), static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node federation, and zero-trust governance runtime in Rust (GAP v1.2.6 / 13 protocols / 38 crates).
 
 ## English Documentation
 
 - [GAP Documentation Hub](https://vnknowledge2014.github.io/GraphProtocol/index.html): Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.
 - [What is GAP?](https://vnknowledge2014.github.io/GraphProtocol/getting-started/what-is-gap.html): Understand why Direct-MCP hits prompt bloat and N+1 waterfalls, and how a unified GAP supergraph solves both.
+- [Interactive Visual Primers](https://vnknowledge2014.github.io/GraphProtocol/getting-started/visual-primers.html): Step-by-step interactive diagrams showing 3-drawer discovery, DataLoader batching, 5 zero-trust gates, zero-ML execution, and live dynamic mesh.
+- [Tour of GAP (Interactive)](https://vnknowledge2014.github.io/GraphProtocol/getting-started/tour-of-gap.html): Learn GAP hands-on in a split-pane ShopOps browser sandbox: run 1:1 queries, batched @join calls, dry-run mutations, and Packet Trace inspections.
 - [10-Minute Quickstart](https://vnknowledge2014.github.io/GraphProtocol/getting-started/quickstart.html): Validate gap.toml, boot the Walking Skeleton REST + MCP supergraph, run a joined query, and attach an AI host.
-- [Install, Rust SDK & Tutorials](https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html): Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC & SurrealDB v4.
+- [Install, Embed Mesh & SDKs](https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html): Install the gap CLI, embed GAP crates cleanly into Rust (embed-minimal), use browser-isomorphic TypeScript & Python SDKs, and attach the Agent Skill.
+- [Embeddings, Enricher & PQC Config](https://vnknowledge2014.github.io/GraphProtocol/getting-started/production-config.html): Configure universal local & cloud [embeddings], control-plane [ingest.enricher], post-quantum TLS/receipts, and BSL-free SurrealDB v4.
 - [GraphQL & GAP Basics](https://vnknowledge2014.github.io/GraphProtocol/learn/graphql-and-gap-basics.html): Zero-jargon foundations: unified supergraph analogy, types, scalars, nullability (!), and interactive 1:1 query-to-JSON explorer.
 - [Arguments, Mutations & Joins](https://vnknowledge2014.github.io/GraphProtocol/learn/queries-mutations-joins.html): Filter with variables, run safe @sideEffect dry-run mutations, traverse cross-branch edges, and translate REST/MCP habits to GAP.
 - [GAP Academy — Hands-On Courses](https://vnknowledge2014.github.io/GraphProtocol/academy/index.html): Structured Odyssey-style tracks combining theory, real CLI drills, fill-in-the-blank challenges, and persistent progress tracking.
@@ -18,20 +21,24 @@
 - [Three-Plane Architecture](https://vnknowledge2014.github.io/GraphProtocol/concepts/architecture.html): Why Execution, Discovery, and Control sit on strictly separated planes backed by lock-free ArcSwap snapshots and AVL OrdMap.
 - [Progressive Disclosure (651 Tokens)](https://vnknowledge2014.github.io/GraphProtocol/concepts/progressive-disclosure.html): Walk through L0 __metaGraph, L1 __search, and L2 __type with Cedar visibility bitsets from N=10 to N=1,000 tools.
 - [GAP-QL, Joins & Dataflow Pipelines](https://vnknowledge2014.github.io/GraphProtocol/concepts/gap-ql-and-joins.html): Use standard GraphQL queries parsed by apollo-compiler alongside bounded DataLoader batching, static M8 pipelines, and honest crossover rules.
-- [Native Graph Connectors (8 NGC)](https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html): Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate.
+- [13 Protocols & 11 Connectors (NGC)](https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html): Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes.
 - [MCP, A2A & AG-UI Facades](https://vnknowledge2014.github.io/GraphProtocol/agents/facades-and-hosts.html): Expose one gateway simultaneously over MCP 2026-07-28, A2A v1.0 Agent Cards, and AG-UI v1.0 interactive SSE approvals.
 - [System-1 Routers & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html): Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.
 - [Zero-Trust, Receipts & Hardening](https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html): Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction.
 - [Interactive Lab & Calculator](https://vnknowledge2014.github.io/GraphProtocol/lab/playground.html): Experiment with real GAP-Bench numbers, test live gap serve queries, track your 6-level checklist, and take the 6-question quiz.
 - [CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.
+- [Releases (M8–M15) & Benchmarks](https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html): Complete release history from GAP v1.1 (M8) through v1.2.6 (M15), full ADR-021 / M8 / M9 benchmark tables, and verification gate artifacts.
 - [20 Invariants, STE-100 & Paper](https://vnknowledge2014.github.io/GraphProtocol/reference/invariants-and-glossary.html): Audit INV-01..20 verification status, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.
 
 ## Tài liệu Tiếng Việt (Vietnamese)
 
 - [Trang chủ Tài liệu GAP](https://vnknowledge2014.github.io/GraphProtocol/vi/index.html): Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent.
 - [GAP là gì?](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/what-is-gap.html): Hiểu vì sao Direct-MCP phình prompt và dính lỗi N+1, và cách một supergraph GAP thống nhất giải quyết cả hai.
+- [Trực quan Tương tác (5 Primers)](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/visual-primers.html): Sơ đồ tương tác từng bước minh họa khám phá 3 ngăn kéo, gom lô DataLoader, 5 trạm gác Zero-Trust, luồng không ML và mesh động.
+- [Tour GAP Thực hành (15 phút)](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/tour-of-gap.html): Học GAP thực hành trong khung chia đôi ShopOps: viết truy vấn 1:1, gộp @join, chạy thử dry-run và soi Packet Trace từng bước.
 - [Khởi chạy Nhanh (10 phút)](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/quickstart.html): Kiểm tra gap.toml, bật Walking Skeleton REST + MCP, chạy truy vấn gộp đầu tiên và gắn vào AI host.
-- [Cài đặt, Rust SDK & Hướng dẫn](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html): Cài đặt CLI gap, kéo các crate GAP vào Cargo.toml, tích hợp Agent Skill agentskills.io và cấu hình [embeddings], [ingest.enricher], PQC & SurrealDB v4.
+- [Cài đặt, SDK Nhúng & Đa Môi trường](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html): Cài đặt CLI gap, nhúng Rust SDK (embed-minimal), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill.
+- [Cấu hình Embeddings, Enricher & PQC](https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/production-config.html): Cấu hình [embeddings] Local & Cloud, [ingest.enricher], TLS hậu lượng tử và SurrealDB v4 sạch BSL.
 - [Nhập môn GraphQL & GAP](https://vnknowledge2014.github.io/GraphProtocol/vi/learn/graphql-and-gap-basics.html): Kiến thức nền dễ hiểu: ẩn dụ siêu đồ thị thống nhất, kiểu dữ liệu, scalar, quy tắc khác null (!) và bộ dựng truy vấn 1:1.
 - [Tham số, Mutation & Nối nhánh](https://vnknowledge2014.github.io/GraphProtocol/vi/learn/queries-mutations-joins.html): Lọc dữ liệu với biến tham số, chạy mutation an toàn qua @sideEffect và đối chiếu tư duy cho kỹ sư REST & Direct-MCP.
 - [Học viện GAP — Khóa học Thực chiến](https://vnknowledge2014.github.io/GraphProtocol/vi/academy/index.html): Lộ trình học tập thực chiến kiểu Odyssey kết hợp lý thuyết, bài tập điền khuyết lệnh thật và lưu tiến độ tự động.
@@ -42,12 +49,13 @@
 - [Kiến trúc 3 Mặt phẳng](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/architecture.html): Vì sao Thực thi, Khám phá và Kiểm soát tách thành 3 mặt phẳng độc lập trên nền snapshot ArcSwap và AVL OrdMap.
 - [Khám phá Lũy tiến (651 Tokens)](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/progressive-disclosure.html): Theo dõi từng bước L0 __metaGraph, L1 __search và L2 __type kèm visibility bitset ở quy mô 10 đến 1.000 tool.
 - [GAP-QL, Gom Lô Join & Dataflow Pipelines](https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/gap-ql-and-joins.html): Dùng truy vấn GraphQL chuẩn apollo-compiler với gom batch DataLoader, static pipeline M8 và bảng ngưỡng hòa vốn minh bạch.
-- [Kết nối Dữ liệu (8 NGC)](https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html): Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, kho Vector và nút GAP liên kết qua gap-net kèm duyệt Proposal.
+- [13 Giao thức & 11 Kết nối (NGC)](https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html): Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, Vector, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0 và peer GAP.
 - [Tích hợp MCP, A2A & AG-UI](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/facades-and-hosts.html): Phục vụ đồng thời giao diện MCP 2026-07-28, tác vụ ngang hàng A2A v1.0 và luồng duyệt AG-UI v1.0 SSE.
 - [Định tuyến System-1 & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html): So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC.
 - [Zero-Trust, Biên nhận & Cứng hóa](https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html): Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, chống vét schema, bảo mật [embeddings] & [ingest.enricher] ghim DNS và che bí mật SEC-041.
 - [Phòng Lab & Bộ tính Token](https://vnknowledge2014.github.io/GraphProtocol/vi/lab/playground.html): Thử nghiệm số liệu thật GAP-Bench, chạy truy vấn gap serve sống, theo dõi checklist 6 cấp và làm bài kiểm tra.
 - [Tra cứu CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.
+- [Lịch sử Phiên bản (M8–M15) & Đo đạc](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/releases-and-benchmarks.html): Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng.
 - [20 Bất biến, STE-100 & Bài báo](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/invariants-and-glossary.html): Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.
 
 ## Academic Paper & Citation

@@ -14,6 +14,7 @@ from .render import (
     code_challenge,
     data_table,
     esc,
+    glossary_term,
     going_deeper,
     lesson_footer,
     practice_check,
@@ -66,7 +67,7 @@ def build_academy_vi() -> dict[str, dict]:
                 + callout(
                     "note",
                     "Hiểu nhanh Supergraph & Branch",
-                    "<p><strong>Supergraph</strong> là bản thực đơn hợp nhất do GAP biên dịch sẵn, còn mỗi hệ thống phía sau (<code>shop</code>, <code>notes</code>, <code>billing_sql</code>) chính là một <strong>Branch (nhánh)</strong> nằm trong thực đơn đó.</p>",
+                    f"<p>{glossary_term('supergraph', 'Supergraph', 'vi', 'acad-sg')} là bản thực đơn hợp nhất do GAP biên dịch sẵn, còn mỗi hệ thống phía sau (<code>shop</code>, <code>notes</code>, <code>billing_sql</code>) chính là một {glossary_term('branch', 'Branch (nhánh)', 'vi', 'acad-br')} nằm trong thực đơn đó. Muốn xem hình động trước? Thử <a href=\"{esc(u('primers'))}\">5 Hình động Khám phá</a> hoặc chạy truy vấn tại <a href=\"{esc(u('tour'))}\">Tour of GAP</a>.</p>",
                 ),
             },
             {
@@ -277,10 +278,10 @@ def build_academy_vi() -> dict[str, dict]:
     u = _ctx("academy-hub")
     pages["academy-hub"] = {
         "lead": (
-            "Chào mừng tới Học viện GAP — chuỗi khóa học thực chiến nhiều bài giảng lấy cảm hứng từ Apollo Odyssey. Kết hợp nền tảng giao thức với câu lệnh thật, bài tập điền mã, kiểm tra nhanh và lưu tự động tiến độ học tập trên 16 bài học."
+            "Chào mừng tới Học viện GAP — cùng xây dựng trợ lý ShopOps AI Assistant xuyên suốt 4 khóa học thực chiến lấy cảm hứng từ Apollo Odyssey: từ siêu đồ thị đầu tiên, khám phá 651 token, gom lô N+1 tới bảo mật Zero-Trust."
         ),
         "learn_bullets": [
-            "Đi theo lộ trình 4 khóa học theo dự án (`16` bài học) từ siêu đồ thị đầu tiên tới triển khai HTTP/3 Zero-Trust.",
+            "Đi theo dự án **ShopOps AI Assistant** xuyên suốt 4 khóa (`16` bài học) từ localhost tới HTTP/3 production.",
             "Tự kiểm chứng kiến thức ngay trong từng bài với hộp Thử thách Điền mã và trắc nghiệm tức thì.",
             "Lưu đồng bộ số bài đã hoàn thành qua `localStorage` cho cả phiên bản Tiếng Việt lẫn Tiếng Anh.",
         ],
@@ -289,7 +290,7 @@ def build_academy_vi() -> dict[str, dict]:
                 "id": "academy-progress",
                 "h2": "Tiến độ Học viện của Bạn",
                 "subheadings": [],
-                "html": """<div class="academy-progress-banner" id="academy-hub-progress">
+                "html": f"""<div class="academy-progress-banner" id="academy-hub-progress">
   <div class="academy-prog-top">
     <div>
       <strong>Tổng tiến độ Học viện:</strong> Đã hoàn thành <span id="academy-total-count">0 / 16</span> bài học
@@ -299,7 +300,7 @@ def build_academy_vi() -> dict[str, dict]:
   <div class="progress-track" aria-hidden="true">
     <div id="academy-total-fill" class="progress-fill"></div>
   </div>
-  <p class="section-lead" style="margin:0.45rem 0 0 0;">Chưa quen schema hay cách truy vấn phản chiếu JSON? Hãy lướt qua <a href="../learn/graphql-and-gap-basics.html">Nhập môn GraphQL &amp; GAP</a> trước khi vào Khóa 1.</p>
+  <p class="section-lead" style="margin:0.45rem 0 0 0;">Mới bắt đầu? Hãy xem <a href="{esc(u('primers'))}">5 Hình động Khám phá</a>, chạy thử <a href="{esc(u('tour'))}">Tour of GAP Tương tác</a>, hoặc ôn qua <a href="{esc(u('learn-graphql-and-gap'))}">Nhập môn GraphQL &amp; GAP</a> trước.</p>
 </div>""",
             },
             {
@@ -380,6 +381,7 @@ def build_academy_vi() -> dict[str, dict]:
     }
 
     # 4. COURSE 1: LIFT-OFF — FIRST SUPERGRAPH
+    u = _ctx("course-liftoff")
     pages["course-liftoff"] = {
         "lead": (
             "Khóa 1 đưa bạn từ màn hình terminal trống tới một siêu đồ thị chạy thật gồm hai nhánh: cửa hàng REST OpenAPI (shop) và máy chủ MCP (notes) sau cổng `/graphql` và `/mcp`."
@@ -405,7 +407,12 @@ def build_academy_vi() -> dict[str, dict]:
                         ("liftoff-lesson-4", "Truy vấn Gộp"),
                     ],
                 )
-                + """<p>Trong thực tế triển khai, bạn không cần tự gõ cấu hình TOML từ đầu. Lệnh <code>gap init</code> tạo ngay bộ khung 5 tệp tiêu chuẩn gồm <code>gap.toml</code>, đặc tả OpenAPI mẫu, kịch bản fixture giả lập và mã khóa Bearer phát triển băm sẵn bằng <strong>BLAKE3-256</strong>:</p>"""
+                + f"""<p>Trong Khóa 1, chúng ta dựng nền backend hợp nhất cho trợ lý <strong>ShopOps AI Assistant</strong>. Thay vì tự gõ cấu hình TOML từ đầu, lệnh <code>gap init</code> tạo ngay bộ khung 5 tệp tiêu chuẩn gồm <code>gap.toml</code>, đặc tả OpenAPI mẫu, kịch bản fixture giả lập và mã khóa Bearer băm bằng <strong>BLAKE3-256</strong>:</p>"""
+                + callout(
+                    "tip",
+                    "Khởi động Tương tác ngay trên Trình duyệt",
+                    f"""<p>Thử ngay Bước 1–2 trong <a href="{esc(u('tour'))}">Tour of GAP Tương tác</a> để chạy câu truy vấn <strong>ShopOps</strong> xuyên 2 nhánh <code>shop</code> và <code>notes</code> không cần cài CLI.</p>""",
+                )
                 + code_block(
                     "./target/dist/gap init my-shop-gateway\nls -la my-shop-gateway",
                     "terminal",
@@ -531,6 +538,7 @@ def build_academy_vi() -> dict[str, dict]:
     }
 
     # 5. COURSE 2: MCP, AG-UI & AI ASSISTANTS
+    u = _ctx("course-mcp-agents")
     pages["course-mcp-agents"] = {
         "lead": (
             "Khóa 2 hướng dẫn cách kết nối trợ lý AI với hàng trăm dịch vụ mà không làm tràn bộ nhớ ngữ cảnh LLM — dùng cơ chế khám phá lũy tiến MCP 2026-07-28 (`L0 -> L1 -> L2`) và luồng sự kiện sống AG-UI v1.0 SSE."
@@ -556,7 +564,12 @@ def build_academy_vi() -> dict[str, dict]:
                         ("mcp-lesson-4", "Luồng AG-UI SSE"),
                     ],
                 )
-                + """<p>Trong tích hợp MCP thông thường, nối 100 dịch vụ đồng nghĩa lệnh <code>tools/list</code> đổ khoảng 1.000 JSON Schema nặng tới <strong>203.421 tokens</strong> vào prompt ngay cả khi người dùng mới hỏi câu đầu tiên. GAP giữ bề mặt MCP cố định ở đúng <strong>5 tool tĩnh (651 tokens)</strong> bất kể quy mô <code>N=10</code> hay <code>N=1.000</code>:</p>"""
+                + f"""<p>Giờ trợ lý <strong>ShopOps AI Assistant</strong> cần kết nối hàng trăm công cụ nội bộ mà không đổ <code>203.421</code> token schema thô vào prompt mỗi lượt. GAP giữ bề mặt MCP cố định ở đúng <strong>5 tool tĩnh ({glossary_term('progressive-discovery', '651 tokens', 'vi', 'c2-pd')})</strong> bất kể quy mô <code>N=10</code> hay <code>N=1.000</code>:</p>"""
+                + callout(
+                    "tip",
+                    "Xem Hình động + Thử ngay Bước 5",
+                    f"""<p>Bấm từng bước qua <a href="{esc(u('primers'))}#primer-discovery">Hình động 1: Vì sao 1.000 Tool chỉ tốn 651 Token</a> hoặc mở Bước 5 của <a href="{esc(u('tour'))}">Tour of GAP</a>.</p>""",
+                )
                 + svg_progressive_levels("vi")
                 + lesson_footer(
                     "mcp-1",
@@ -663,6 +676,7 @@ def build_academy_vi() -> dict[str, dict]:
     }
 
     # 6. COURSE 3: REST, SQL & N+1 BATCHING
+    u = _ctx("course-connectors-batching")
     pages["course-connectors-batching"] = {
         "lead": (
             "Khóa 3 giúp bạn giải quyết bài toán hiệu năng thực tế trong GAP: bắt bệnh thác nước N+1, cấu hình gom lô khai báo `x-gap-in-param` (`INV-18`), kết nối SQL cùng đồ thị AST mã nguồn `tree-sitter`, và phát hành schema mới an toàn qua quy trình Propose-Not-Activate."
@@ -688,7 +702,12 @@ def build_academy_vi() -> dict[str, dict]:
                         ("batch-lesson-4", "Duyệt Snapshot"),
                     ],
                 )
-                + """<p>Khi một LLM sử dụng các tool đơn lẻ để lấy 50 khách hàng rồi vòng lặp gọi đơn hàng và ghi chú cho từng người, mô hình phải đọc lại toàn bộ lịch sử hội thoại qua nhiều lượt trong khi phát ra hàng chục HTTP request rời rạc. Theo số liệu đo thật <code>GAP-Bench</code>, ở <code>N=1.000</code> tool cách làm này tốn tới <strong>814.959,8 tokens</strong> (không cache) so với chỉ <strong>8.547,9 tokens</strong> (-99,0%) của GAP:</p>"""
+                + f"""<p>Khi trợ lý <strong>ShopOps AI Assistant</strong> dùng tool rời rạc để lấy 50 khách hàng rồi vòng lặp gọi đơn hàng và ghi chú cho từng người, mô hình đốt hết <strong>814.959,8 tokens</strong> (ở <code>N=1.000</code>). Nhờ {glossary_term('dataloader', 'gom lô DataLoader', 'vi', 'c3-dl')}, truy vấn liên nhánh rút còn <strong>8.547,9 tokens (-99,0%)</strong>:</p>"""
+                + callout(
+                    "tip",
+                    "Xem Gom lô Trực quan + Thử Bước 4",
+                    f"""<p>Chạy <a href="{esc(u('primers'))}#primer-batching">Hình động 2: Triệt tiêu Vòng lặp N+1</a> hoặc thử truy vấn <code>@join</code> ở Bước 4 trong <a href="{esc(u('tour'))}">Tour of GAP</a>.</p>""",
+                )
                 + svg_batch_join("vi")
                 + lesson_footer(
                     "batch-1",
@@ -796,6 +815,7 @@ def build_academy_vi() -> dict[str, dict]:
     }
 
     # 7. COURSE 4: ENTERPRISE ZERO-TRUST, CEDAR & HTTP/3
+    u = _ctx("course-enterprise-zero-trust")
     pages["course-enterprise-zero-trust"] = {
         "lead": (
             "Khóa 4 chuẩn bị cho bạn triển khai GAP trong môi trường doanh nghiệp khắc nghiệt: cô lập tool `T2` thiếu tin cậy, thực thi luật Cedar duyệt 2 người cho thao tác `IRREVERSIBLE`, chặn rug-pull & SSRF, và bật HTTP/3 QUIC kèm chuỗi kiểm toán BLAKE3."
@@ -821,8 +841,13 @@ def build_academy_vi() -> dict[str, dict]:
                         ("sec-lesson-4", "HTTP/3 & Audit"),
                     ],
                 )
-                + """<p>Mỗi nhánh upstream mang một nhãn tin cậy bắt buộc: <code>T0</code> (có chữ ký tổ chức Ed25519 hợp lệ; sai chữ ký lập tức hạ xuống <code>T2</code>), <code>T1</code> (admin phê duyệt và ghim mã băm JCS BLAKE3), hoặc <code>T2</code> (ngoài / chưa tin cậy). Tiến trình <code>T2</code> stdio bắt buộc chạy trong OS sandbox (Bubblewrap/nsjail trên Linux, Seatbelt trên macOS — từ chối chạy nếu thiếu sandbox) và bị cấm nối chéo qua miền khác (<code>INV-07</code>).</p>
-<p>Đồng thời, mọi kết quả từ <code>T1/T2</code> đều được bọc trong cặp thẻ <code>&lt;gap:untrusted&gt;...&lt;/gap:untrusted&gt;</code> và thoát hết thẻ đóng giả mạo (<code>SEC-080</code>) nhằm vô hiệu hóa các đòn prompt injection gián tiếp.</p>"""
+                + f"""<p>Trong môi trường thật, <strong>ShopOps AI Assistant</strong> xử lý hoàn tiền thật và công cụ bên ngoài. Mỗi nhánh mang một {glossary_term('trust-tier', 'bậc tin cậy', 'vi', 'c4-tt')} rõ ràng: <code>T0</code> (chữ ký Ed25519 tổ chức; sai lệch hạ xuống <code>T2</code>), <code>T1</code> (admin duyệt + ghim băm BLAKE3), hoặc <code>T2</code> (ngoài / chưa tin cậy, chạy OS sandbox và cấm join chéo miền, <code>INV-07</code>).</p>
+<p>Mọi kết quả từ <code>T1/T2</code> được bọc trong cặp thẻ <code>&lt;gap:untrusted&gt;...&lt;/gap:untrusted&gt;</code> với thẻ đóng giả mạo được escape (<code>SEC-080</code>) nhằm vô hiệu hóa prompt injection gián tiếp.</p>"""
+                + callout(
+                    "tip",
+                    "Thử nghiệm Trực tiếp Các Chốt Chặn Bảo mật",
+                    f"""<p>Mô phỏng đóng băng Rug-Pull, duyệt 2 người {glossary_term('cedar', 'Cedar', 'vi', 'c4-cedar')} và chốt chặn 0-ML ở <a href="{esc(u('primers'))}#primer-checkpoints">Hình động 3</a> &amp; <a href="{esc(u('primers'))}#primer-zero-ml">Hình động 4</a>, cùng lệnh hoàn tiền <code>dry_run</code> tại Bước 6 <a href="{esc(u('tour'))}">Tour of GAP</a>.</p>""",
+                )
                 + lesson_footer(
                     "sec-1",
                     [

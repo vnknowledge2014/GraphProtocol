@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .diagrams import svg_facade_flow
 from .nav import link_to_asset, link_to_page
-from .render import callout, code_block, data_table, esc, metric_bar_chart
+from .render import callout, code_block, data_table, esc, glossary_term, going_deeper, metric_bar_chart, steps_list
 
 
 def _ctx(slug: str):
@@ -102,19 +102,19 @@ Một gateway GAP duy nhất đồng thời phục vụ:
     u, _ = _ctx("routers-and-http3")
     pages["routers-and-http3"] = {
         "lead": (
-            "GAP tách biệt hoàn toàn các mô hình phân loại quyết định System-1 tùy chọn (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1` — không sinh token, KHÔNG phải LLM chat gateway) khỏi đường thực thi nóng, đồng thời hỗ trợ HTTP/2 + HTTP/3 QUIC dùng trao đổi khóa hậu lượng tử thuần Rust `X25519MLKEM768` và tắt `0-RTT`."
+            "GAP tách biệt các bộ phân loại quyết định System-1 khỏi đường thực thi nóng, đồng thời phục vụ song song HTTP/2 và HTTP/3 QUIC với TLS 1.3 hậu lượng tử và tắt 0-RTT chống phát lại."
         ),
         "learn_bullets": [
-            "Vì sao GAP vận hành mặc định với `BASELINE_FALLBACK` thay vì mô hình neural chưa tinh chỉnh (`G-S1`).",
-            "Cách bật nhà cung cấp `[router]` có kiểm soát egress và che bí mật.",
-            "Cấu hình HTTP/3 QUIC (`RFC 9114`) an toàn với chế độ `prod` fail-closed TLS.",
+            "Vì sao GAP vận hành mặc định bằng tìm kiếm từ vựng + cấu trúc tất định (`G-S1`).",
+            "Cách cấu hình `[router]` tùy chọn luôn tự động hạ cấp êm về BM25 (`INV-17`).",
+            "Cách bật HTTP/3 QUIC (`RFC 9114`) an toàn với chế độ `prod` fail-closed TLS.",
         ],
         "sections": [
             {
                 "id": "baseline-vs-s1",
-                "h2": "Định tuyến System-1 & Cổng Kiểm định `G-S1`",
+                "h2": "Định tuyến System-1 & Phương án Dự phòng (`G-S1`)",
                 "subheadings": [],
-                "html": """<p>Một mô hình neural nhỏ chỉ hữu ích khi vượt qua được bộ tìm kiếm từ vựng + cấu trúc cực nhanh. Kết quả đo trên bộ chuẩn <code>routebench</code> (<code>docs/decisions/G-S1.md</code>):</p>"""
+                "html": f"""<p>Hãy hình dung tầng tìm kiếm như bảng chỉ dẫn thang máy: bộ chỉ mục tất định xử lý nhanh gần như mọi yêu cầu, nên GAP chỉ bật bộ phân loại {glossary_term('system-1', 'System-1', 'vi', 'rt-s1')} khi nó thực sự chính xác hơn bản mặc định trên dữ liệu kiểm định:</p>"""
                 + data_table(
                     "So sánh Thực nghiệm trên RouteBench (G-S1)",
                     ["Bộ định tuyến", "Top-1 (Held-Out / Test)", "Top-1 Debiased", "Độ trễ p95", "Trạng thái Mặc định"],
@@ -125,15 +125,19 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                 )
                 + callout(
                     "important",
-                    "An toàn Dự phòng INV-17 & Vì sao gap-s1 Không có Adapter Chat OpenAI/Anthropic/Ollama",
-                    f"<p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding khám phá (<a href=\"{esc(u('install-and-rust-sdk'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>) bị tắt, quá hạn, trả dữ liệu lỗi hay lệch model đã ghim trên snapshot, hệ thống tự động rơi êm về tìm kiếm BM25 / bộ định tuyến nền tất định kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không làm sập request hay ảnh hưởng Cedar. Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/completion/streaming tới OpenAI, Anthropic, Ollama, Bedrock, vLLM hay giữ API key LLM; vòng lặp suy luận agent chạy bên ngoài, còn bộ làm giàu schema tùy chọn (<a href=\"{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher\"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) và tách biệt hoàn toàn khỏi đường thực thi.</p>",
+                    "An toàn Dự phòng INV-17 & Tách Biệt Mặt phẳng",
+                    f"<p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding (<a href=\"{esc(u('production-config'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>) quá hạn hay lệch model trên snapshot, GAP tự rơi êm về tìm kiếm BM25 tất định kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không ảnh hưởng Cedar.</p>",
                 )
-                + code_block(
-                    '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
-                    "toml",
-                    "rt-s1-toml",
-                    "vi",
-                    title="gap.toml — Cấu hình [router] Tùy chọn",
+                + going_deeper(
+                    "Chi tiết đặc tả: cấu hình [router] & lý do gap-s1 không chứa adapter chat LLM (ADR-028, ADR-042)",
+                    f"""<p>Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/streaming tới OpenAI/Anthropic/Ollama; bộ làm giàu schema (<a href="{esc(u('production-config'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion.</p>"""
+                    + code_block(
+                        '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
+                        "toml",
+                        "rt-s1-toml",
+                        "vi",
+                        title="gap.toml — Cấu hình [router] Tùy chọn",
+                    ),
                 ),
             },
             {
@@ -190,25 +194,25 @@ Một gateway GAP duy nhất đồng thời phục vụ:
     u, _ = _ctx("zero-trust")
     pages["zero-trust"] = {
         "lead": (
-            "GAP coi mọi mô tả công cụ bên ngoài, dữ liệu upstream trả về và địa chỉ mạng đi ra là chưa đáng tin — áp dụng phân quyền Cedar default-deny, ghim desc_hash chống rug-pull, chặn SSRF, OS sandbox và nhật ký băm BLAKE3."
+            "GAP coi mọi mô tả công cụ và URL bên ngoài đều cần kiểm chứng — áp dụng luật Cedar mặc định từ chối, ghim băm chống rug-pull, bộ lọc chặn SSRF và TLS hậu lượng tử."
         ),
         "learn_bullets": [
-            "Phân tầng tin cậy `T0`, `T1`, `T2` và viết luật Cedar yêu cầu phê duyệt 2 người.",
-            "Chống MCP Rug-Pull với `DriftMonitor` và nhốt dữ liệu lạ trong `<gap:untrusted>`.",
-            "Chặn triệt để kỹ thuật SSRF DNS-rebinding & metadata đám mây (`169.254.169.254`) bằng `EgressGuard` và kiểm định cục bộ ghim DNS cho `[embeddings]` (`ING-039`) & `[ingest.enricher]` (`ING-037`).",
+            "Phân loại nhánh vào 3 bậc tin cậy `T0`, `T1`, `T2` và ép quy tắc phê duyệt 2 người.",
+            "Chặn sửa lén mô tả tool bằng ghim hash và bọc payload ngoài trong `<gap:untrusted>`.",
+            "Ngăn SSRF, rò rỉ token và quét vét schema qua các cổng bảo vệ hợp nhất.",
         ],
         "sections": [
             {
                 "id": "trust-tiers-cedar",
-                "h2": "Phân bậc Tin cậy & Luật Cedar (`INV-04`, `INV-11`)",
+                "h2": "Phân bậc Tin cậy & Luật Truy cập Tất định",
                 "subheadings": [],
-                "html": """<p>Mọi nhánh upstream đều thuộc đúng một trong ba cấp độ tin cậy tường minh:</p>
+                "html": f"""<p>Mỗi backend được xếp vào một {glossary_term('trust-tier', 'bậc tin cậy', 'vi', 'zt-tt')} rõ ràng, kết hợp ghim băm chống {glossary_term('rug-pull', 'rug-pull', 'vi', 'zt-rp')}, bộ lọc {glossary_term('egress-guard', 'chặn SSRF', 'vi', 'zt-eg')} và TLS {glossary_term('pqc', 'hậu lượng tử', 'vi', 'zt-pqc')}:</p>
 <ul>
-  <li><strong><code>T0</code> (Chữ ký nội bộ):</strong> Đã xác minh chữ ký Ed25519 trong <code>branch.manifest.json</code> bằng khóa công khai của tổ chức. Sai lệch chữ ký lập tức hạ nhánh xuống <code>T2</code>.</li>
-  <li><strong><code>T1</code> (Admin duyệt):</strong> Đã được kiểm duyệt và ghim mã băm schema (<code>spec_hash</code>) cùng mô tả thao tác (<code>desc_hash</code>).</li>
-  <li><strong><code>T2</code> (Chưa tin cậy / Bên ngoài):</strong> Tiến trình thực thi CLI/MCP stdio bắt buộc chạy trong OS sandbox (<code>Bubblewrap</code> / <code>nsjail</code> trên Linux, <code>Seatbelt</code> trên macOS) — từ chối chạy nếu thiếu sandbox — và bị cấm join chéo miền tin cậy (<code>INV-07</code>).</li>
+  <li><strong><code>T0</code> (Chữ ký nội bộ):</strong> Đã xác minh chữ ký Ed25519 trong <code>branch.manifest.json</code>. Lệch chữ ký tự động hạ nhánh về <code>T2</code>.</li>
+  <li><strong><code>T1</code> (Admin duyệt):</strong> Đã được kiểm duyệt và chốt băm lược đồ (<code>spec_hash</code>) cùng mô tả công cụ (<code>desc_hash</code>).</li>
+  <li><strong><code>T2</code> (Chưa tin cậy / Bên ngoài):</strong> Chạy cô lập trong OS sandbox (<code>Bubblewrap</code>/<code>nsjail</code> trên Linux, <code>Seatbelt</code> trên macOS) và cấm nối chéo miền tin cậy.</li>
 </ul>
-<p>Phân quyền do bộ đánh giá Cedar thuần hàm (<code>policies/default.cedar</code>) đảm nhiệm, trong đó luật <code>forbid</code> luôn thắng <code>permit</code>:</p>"""
+<p>Quyết định cho phép hay từ chối chạy qua hàm thuần {glossary_term('cedar', 'Cedar', 'vi', 'zt-cedar')} nơi <code>forbid</code> luôn thắng <code>permit</code> — không mô hình AI nào có thể tự nới lỏng chốt duyệt hai người:</p>"""
                 + code_block(
                     '@id("forbid-mutate-irreversible-or-unknown-unapproved")\nforbid (\n    principal,\n    action == Action::"Mutate",\n    resource\n) when {\n    (resource.sideEffect == "IRREVERSIBLE" || resource.sideEffect == "UNKNOWN")\n        && !(context.approved && context.approverIsDifferent)\n};',
                     "cedar",
@@ -216,22 +220,24 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                     "vi",
                     title="policies/default.cedar — Luật Duyệt 2 Người",
                 )
-                + code_block(
-                    "./target/dist/gap policy check --dir policies\n./target/dist/gap audit verify --nightly",
-                    "terminal",
-                    "sec-cli-verify",
-                    "vi",
-                    title="Terminal — Kiểm tra Cedar & Chuỗi BLAKE3",
-                )
-                + """<ul>
-  <li><strong>Không mô hình ML nào can thiệp AuthZ:</strong> Mọi đánh giá Cedar hoàn toàn tất định (<code>INV-04</code>) và bỏ qua hoàn toàn các gợi ý tự khai báo từ server ngoài như <code>readOnlyHint: true</code>.</li>
-</ul>""",
+                + going_deeper(
+                    "Lệnh kiểm tra CLI & chi tiết bất biến (INV-04, INV-07, INV-11)",
+                    """<p>Các cờ tự khai báo như <code>readOnlyHint: true</code> từ MCP ngoài bị bỏ qua hoàn toàn (<code>INV-04</code>, <code>INV-11</code>). Kiểm tra luật và chuỗi audit bằng CLI:</p>"""
+                    + code_block(
+                        "./target/dist/gap policy check --dir policies\n./target/dist/gap audit verify --nightly",
+                        "terminal",
+                        "sec-cli-verify",
+                        "vi",
+                        title="Terminal — Kiểm tra Cedar & Chuỗi BLAKE3",
+                    ),
+                ),
             },
             {
                 "id": "anti-rugpull-ssrf",
                 "h2": "Chống Rug-Pull, Bọc Dữ liệu T2 & Phòng vệ SSRF",
                 "subheadings": [],
-                "html": data_table(
+                "html": """<p>Vì mô tả MCP và phản hồi API từ bên ngoài đi qua ranh giới tin cậy, GAP khóa chặt nội dung đã duyệt theo băm và kiểm tra từng địa chỉ IP phân giải được trước khi nối socket đi ra:</p>"""
+                + data_table(
                     "Các cơ chế bảo mật cấp giao thức được kiểm thử trong tests/security/",
                     ["Mối đe dọa", "Cơ chế Bảo vệ trong GAP", "Hành vi Cô lập Tất định"],
                     [
@@ -248,47 +254,54 @@ Một gateway GAP duy nhất đồng thời phục vụ:
             },
             {
                 "id": "m8-receipts-hardening",
-                "h2": "Biên nhận Thực thi Di động & Cứng hóa M8/M9 (`ADR-029`, `ADR-033`..`036`)",
+                "h2": "Biên nhận Thực thi Di động & Xác minh Audit",
                 "subheadings": [],
-                "html": """<p>Bật biên nhận W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) theo từng yêu cầu qua <code>extensions.gap.features: ["executionReceipt"]</code>. Chế độ hàng đợi bất đồng bộ <code>BATCHED_ASYNC</code> đạt <strong>0,035 ms</strong> p50 (<strong>26.674,5 ops/s</strong> ở <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), cho phép kiểm toán viên bên thứ ba xác minh offline không cần đọc <code>AuditLog</code>:</p>"""
-                + code_block(
-                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json\npython3 tools/check_egress.py",
-                    "terminal",
-                    "sec-m8-receipt-cli",
-                    "vi",
-                    title="Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử & Cổng CI Egress",
-                )
-                + callout(
-                    "important",
-                    "Cổng Cứng hóa M9 & Bảo mật M12: PASS (ADR-036, ADR-043)",
-                    "<p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL</strong>, <strong>0 lỗi HIGH</strong> và <strong>0 lỗi MEDIUM</strong> xuyên suốt 12 giao thức và luồng che payload/SSE (<code>M9-F-01</code>..<code>M9-F-12</code>), kiểm toán trọn vẹn <strong>20 fuzz targets</strong> (<code>60</code> file seed); bản M12 (<code>docs/audits/2026-12-06-m12-security-audit.md</code>) bổ sung phòng vệ chống vét schema GraphQL (<code>GQL-063</code>/<code>GQL-064</code>), ghim SHA toàn bộ CI workflow (<code>SEC-114</code>) và vá sạch Dependabot/offline vendor.</p>",
+                "html": """<p>Bật biên nhận W3C Verifiable Credentials v2.0 theo từng truy vấn để bên kiểm toán thứ ba xác minh ngoại tuyến không cần đọc cơ sở dữ liệu gateway. Hàng đợi bất đồng bộ <code>BATCHED_ASYNC</code> chỉ tốn <strong>0,035 ms</strong> p50.</p>"""
+                + going_deeper(
+                    "Lệnh kiểm chứng biên nhận offline & kết quả cổng cứng hóa M9/M12 (ADR-029, ADR-036, ADR-043)",
+                    code_block(
+                        "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json\npython3 tools/check_egress.py",
+                        "terminal",
+                        "sec-m8-receipt-cli",
+                        "vi",
+                        title="Terminal — Kiểm chứng Biên nhận Lai Hậu lượng tử & Cổng CI Egress",
+                    )
+                    + callout(
+                        "important",
+                        "Cổng Cứng hóa M9 & Bảo mật M12: PASS (ADR-036, ADR-043)",
+                        "<p>Vòng kiểm định độc lập thứ 2 (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) xác nhận <strong>0 lỗi CRITICAL/HIGH/MEDIUM</strong> xuyên suốt mọi giao thức và luồng che SSE, cùng <strong>20 fuzz targets</strong> (<code>60</code> file seed) và bộ chặn vét schema M12.</p>",
+                    ),
                 ),
             },
             {
                 "id": "enricher-security-posture",
-                "h2": "Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (`ING-033`..`ING-038`, `ADR-042`)",
+                "h2": "Bảo mật Bộ Làm giàu LLM Mặt phẳng Điều khiển (`ADR-042`)",
                 "subheadings": [],
-                "html": """<p>Bộ làm giàu schema LLM tùy chọn (<code>[ingest.enricher]</code>) chạy hoàn toàn trên mặt phẳng điều khiển ingestion (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) và không có bất kỳ phụ thuộc nào từ <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code> hay <code>gap-exec</code> (<code>ARC-002</code>, <code>ING-038</code>):</p>
-<ul>
-  <li><strong>Riêng tư Mặc định (<code>ING-033</code>):</strong> Mặc định <code>provider = "null"</code> và <code>allow_cloud_enrichment = false</code>. Prompt cô lập dữ liệu nhánh trong <code>&lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt;</code>, loại bỏ giá trị mặc định/ví dụ/URI/auth thô (<code>ING-032</code>), và che tên miền nội bộ/IP RFC1918 khi <code>redact_before_cloud = true</code>.</li>
-  <li><strong>Phân loại Cục bộ Ghim DNS &amp; Siết <code>local_cidrs</code> (<code>ING-037</code>):</strong> <code>GapNetEnricherTransport</code> ghim DNS một lần qua <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>, chặn dung lượng và timeout) và kiểm tra <em>toàn bộ</em> IP phân giải được trước khi nối socket. <code>GapConfig::validate()</code> chỉ nhận <code>local_cidrs</code> thuộc loopback/RFC1918/RFC4193/RFC6598 và bác bỏ mọi chồng lấn metadata đám mây (<code>169.254.169.254/32</code>, <code>169.254.170.2/32</code>, <code>100.100.100.200/32</code>, <code>fd00:ec2::254/128</code>), link-local, unspecified, multicast hay dải công cộng.</li>
-  <li><strong>Bắt buộc Cloud <code>https://</code> + TLS 1.3 PQC (<code>ING-037</code>, <code>SEC-112</code>):</strong> Endpoint cloud BẮT BUỘC dùng <code>https://</code> qua <code>gap-net</code> TLS 1.3 (<code>pqc_tls_mode = "hybrid_preferred" | "hybrid_strict" | "classical_only"</code>); <code>http://</code> chỉ được phép cho endpoint <code>Local</code> khi bật <code>allow_insecure_http = true</code>.</li>
-  <li><strong><code>SecretRef</code> + <code>Redactor</code> Vô điều kiện (<code>INV-15</code>, <code>SEC-041</code>, <code>SEC-042</code>):</strong> Bí mật được nạp qua <code>RedactingVault</code>, đăng ký vào <code>Arc&lt;Redactor&gt;</code> dùng chung và bị lọc sạch khỏi mọi prompt (kể cả khi <code>redact_before_cloud = false</code>) lẫn cảnh báo; <code>extra_headers</code> chặn các header auth/framing nhạy cảm.</li>
-  <li><strong>Hạ cấp <code>NullEnricher</code> vs Chặn Cứng Chính sách (<code>ING-035</code>, <code>ING-038</code>):</strong> Lỗi tạm thời thử lại tối đa <code>max_retries</code> lần rồi hạ cấp về <code>NullEnricher</code> (<code>Degraded</code>, <code>auto_activate_allowed = false</code>), còn từ chối chính sách <code>CloudEnrichmentDisabled</code> sẽ dừng ngay lập tức không fallback (<code>gap ingest</code> trả mã <code>EXIT_CONFIG_ERROR</code>).</li>
+                "html": """<p>Bộ làm giàu schema tùy chọn (<code>[ingest.enricher]</code>) chỉ chạy lúc nạp cấu hình trên mặt phẳng điều khiển, khóa gửi cloud theo mặc định (<code>allow_cloud_enrichment = false</code>) và che bí mật vô điều kiện.</p>"""
+                + going_deeper(
+                    "Chi tiết đặc tả: ghim DNS cục bộ, dải local_cidrs & fail-closed (ING-033..ING-038)",
+                    """<ul>
+  <li><strong>Riêng tư Mặc định (<code>ING-033</code>):</strong> Mặc định <code>provider = "null"</code> và <code>allow_cloud_enrichment = false</code>. Prompt cô lập dữ liệu nhánh trong <code>&lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt;</code> và loại bỏ bí mật/URI thô (<code>ING-032</code>).</li>
+  <li><strong>Ghim DNS &amp; Siết <code>local_cidrs</code> (<code>ING-037</code>):</strong> <code>GapNetEnricherTransport</code> ghim DNS qua <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>), bác bỏ metadata cloud (<code>169.254.169.254/32</code>...) và chỉ chấp nhận CIDR riêng tư hợp lệ.</li>
+  <li><strong>Bắt buộc Cloud <code>https://</code> + TLS 1.3 PQC (<code>ING-037</code>, <code>SEC-112</code>):</strong> Endpoint cloud bắt buộc dùng <code>https://</code> qua <code>gap-net</code> TLS 1.3; <code>http://</code> chỉ hợp lệ cho endpoint <code>Local</code> khi bật <code>allow_insecure_http = true</code>.</li>
+  <li><strong><code>SecretRef</code> + <code>Redactor</code> Vô điều kiện (<code>INV-15</code>, <code>SEC-041</code>):</strong> Mọi khóa nạp từ <code>RedactingVault</code> được lọc sạch khỏi prompt và log; vi phạm chính sách <code>CloudEnrichmentDisabled</code> fail-closed ngay lập tức.</li>
 </ul>""",
+                ),
             },
             {
                 "id": "embeddings-security-posture",
-                "h2": "Bảo mật Hệ thống Embedding Đa nhà cung cấp (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`)",
+                "h2": "Bảo mật Hệ thống Embedding Đa nhà cung cấp (`ADR-045`)",
                 "subheadings": [],
-                "html": """<p>Hệ thống <code>[embeddings]</code> Local &amp; Cloud (<code>in_process</code>, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) chỉ hoạt động trên Mặt phẳng Điều khiển và Khám phá, bảo toàn 0% ML cho <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-exec</code>, <code>gap-balance</code>, <code>gap-transport</code>, <code>gap-snapshot</code> và <code>gap-ngc-*</code> (<code>ARC-002</code>, <code>VEC-006</code>):</p>
-<ul>
-  <li><strong>Khóa Riêng tư Mặc định &amp; Ghim DNS (<code>ING-039</code>, <code>SEC-075</code>):</strong> Mặc định <code>provider = "disabled"</code> và <code>allow_cloud_embeddings = false</code>. <code>GapNetEmbeddingTransport</code> phân giải và ghim DNS một lần qua <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>), ép <code>localhost</code> chỉ trỏ loopback, chặn tuyệt đối IP metadata đám mây/link-local/multicast/IPv6 nhúng và fail-closed <code>CloudEmbeddingsDisabled</code> nếu gặp IP <code>Cloud</code> khi chưa bật opt-in.</li>
-  <li><strong>Bắt buộc Cloud <code>https://</code> + TLS 1.3 PQC (<code>ING-039</code>, <code>SEC-112</code>):</strong> Endpoint cloud BẮT BUỘC dùng <code>https://</code> (<code>CloudRequiresHttps</code> nếu truyền <code>http://</code> kể cả khi bật <code>allow_insecure_http = true</code>) qua <code>gap-net</code> TLS 1.3 (<code>X25519MLKEM768</code> theo <code>pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"</code>).</li>
-  <li><strong>Vệ sinh <code>SecretRef</code> &amp; Lọc <code>RTE-020</code> (<code>INV-15</code>, <code>SEC-041</code>):</strong> Khóa API chỉ nạp từ <code>SecretRef</code> (Gemini dùng header <code>x-goog-api-key</code>, không bao giờ gắn vào query URL), đăng ký vào <code>Arc&lt;Redactor&gt;</code> dùng chung và che trong <code>Debug</code>/lỗi; <code>profile = "prod"</code> chặn khởi động nếu thiếu <code>api_key_secret</code> cho cloud. Toàn bộ đoạn văn và truy vấn đi qua <code>RTE-020</code> <code>sanitize()</code> trước khi mã hóa.</li>
-  <li><strong>Ghim Không gian Vector, Cắt Matryoshka &amp; SHA-256 SafeTensors (<code>RTE-002</code>, <code>RTE-008</code>, <code>SEC-102</code>):</strong> Bác bỏ giá trị <code>f32</code> vô cực/NaN, kiểm tra <code>truncate_dimensions &lt;= raw_dim</code> + chuẩn hóa L2, ghim <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> theo từng snapshot và xác minh băm SHA-256 cho SafeTensors nội tuyến qua <code>ModelManager</code>.</li>
-  <li><strong>Chặn Cứng Chính sách vs Hạ cấp BM25 <code>INV-17</code> (<code>RTE-009</code>):</strong> Vi phạm chính sách bị chặn cứng và hiển thị ở <code>gap doctor</code> (<code>"embeddings.provider"</code>); lỗi mạng tạm thời, quá hạn <code>discovery_timeout_ms</code>, cầu dao mở hoặc lệch model snapshot tự hạ cấp êm sang BM25 kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code>.</li>
+                "html": """<p>Hệ thống embedding (<code>[embeddings]</code>) chỉ phục vụ tìm kiếm khám phá và nạp schema — giữ đường thực thi nóng 100% không ML — và tự hạ cấp êm sang BM25 khi quá hạn hay lệch model.</p>"""
+                + going_deeper(
+                    "Chi tiết đặc tả: ghim DNS, khóa model-space & dự phòng BM25 INV-17 (RTE-007..009, ING-039)",
+                    """<ul>
+  <li><strong>Khóa Riêng tư Mặc định &amp; Ghim DNS (<code>ING-039</code>, <code>SEC-075</code>):</strong> Mặc định <code>provider = "disabled"</code> và <code>allow_cloud_embeddings = false</code>. <code>GapNetEmbeddingTransport</code> ghim DNS qua <code>EgressGuard::check_and_pin</code> và fail-closed <code>CloudEmbeddingsDisabled</code> nếu IP trỏ ra ngoài khi chưa bật opt-in.</li>
+  <li><strong>Bắt buộc Cloud <code>https://</code> + TLS 1.3 PQC:</strong> Endpoint cloud bắt buộc dùng <code>https://</code> qua <code>gap-net</code> TLS 1.3 (<code>X25519MLKEM768</code>) và nạp khóa qua <code>SecretRef</code> (Gemini dùng header <code>x-goog-api-key</code>, không đưa lên URL).</li>
+  <li><strong>Ghim Không gian Vector &amp; SHA-256 SafeTensors (<code>RTE-002</code>, <code>RTE-008</code>, <code>SEC-102</code>):</strong> Bác bỏ <code>NaN/Inf</code>, kiểm tra <code>truncate_dimensions &lt;= raw_dim</code> + chuẩn hóa L2, ghim <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> và kiểm băm SHA-256 SafeTensors nội tuyến.</li>
+  <li><strong>Fail-Closed Chính sách vs Hạ cấp BM25 <code>INV-17</code> (<code>RTE-009</code>):</strong> Lỗi chính sách chặn ở <code>gap doctor</code>; lỗi mạng tạm thời hay quá hạn <code>discovery_timeout_ms</code> tự hạ cấp sang BM25 kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code>.</li>
 </ul>""",
+                ),
             },
         ],
         "markdown": """# Bảo mật Zero-Trust & Cedar
@@ -296,10 +309,9 @@ Một gateway GAP duy nhất đồng thời phục vụ:
 - **Cedar Default-Deny (`INV-04`, `INV-11`):** Luật `forbid` luôn thắng; thao tác `IRREVERSIBLE` bắt buộc `approverIsDifferent == true`.
 - **Chống Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` đóng băng nhánh về `BranchStatus::Drift` khi mô tả bị sửa lén.
 - **EgressGuard (`SEC-075`):** Ghim IP sau 1 lần phân giải DNS, chặn `169.254.169.254` và HTTP redirect.
-- **Bảo mật LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** Mặc định `allow_cloud_enrichment = false`, ghim DNS phân loại cục bộ, siết dải riêng tư `local_cidrs`, bắt buộc `https://` + PQC TLS 1.3 cho cloud, che bí mật vô điều kiện qua `Redactor` (`SEC-041`/`SEC-042`), hạ cấp `NullEnricher` `Degraded` khi lỗi tạm thời và fail-closed cho `CloudEnrichmentDisabled`.
-- **Bảo mật Embedding Đa nhà cung cấp (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`):** Mặc định `allow_cloud_embeddings = false`, `GapNetEmbeddingTransport` ghim DNS + bắt buộc `https://` PQC TLS 1.3 cho cloud, che khóa `SecretRef` qua `Redactor`, lọc `RTE-020`, ghim `<model_id>@<effective_dim>`, kiểm băm SHA-256 SafeTensors (`SEC-102`) và hạ cấp BM25 `INV-17` (`GAP_DISCOVERY_DEGRADED`).
-- **Audit Ledger (`INV-14`):** Chuỗi băm BLAKE3 xuất chuẩn W3C PROV-O JSON-LD.
-- **Chống Vét Lược đồ (`GQL-063`, `GQL-064`, `SEC-114`, `ADR-043`):** Mặc định stripping gợi ý sửa lỗi ở `prod`, bác bỏ batch JSON array (`422`), tùy chọn khóa `__schema`/`__type` theo quyền `admin:schema` (giữ nguyên `__typename`), và ghim SHA workflow CI.
+- **Bảo mật LLM Enricher (`ADR-042`):** Mặc định `allow_cloud_enrichment = false`, ghim DNS cục bộ và ép `https://` + PQC TLS 1.3 cho cloud.
+- **Bảo mật Embedding (`ADR-045`):** Mặc định `allow_cloud_embeddings = false`, ghim `<model_id>@<effective_dim>` và hạ cấp BM25 `INV-17`.
+- **Chống Vét Lược đồ (`GQL-063`, `GQL-064`, `ADR-043`):** Strip gợi ý sửa lỗi ở `prod`, bác bỏ batch JSON array (`422`) và tùy chọn khóa `__schema`/`__type`.
 """,
     }
 
@@ -552,6 +564,306 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
 - **Từ điển Chuẩn ASD-STE100:** Kiểm tra tự động qua `python3 dist/check-ste100.py`.
 - **Tác giả:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Kho mã nguồn:** `https://github.com/vnknowledge2014/GraphProtocol`
+""",
+    }
+
+    # 14. PRODUCTION CONFIG & EMBEDDINGS (VI)
+    u, _ = _ctx("production-config")
+    pages["production-config"] = {
+        "lead": (
+            "Hướng dẫn cấu hình production hoàn chỉnh cho PQC TLS 1.3 + biên nhận lai, SurrealDB v4 sạch BSL, bộ làm giàu LLM mặt phẳng điều khiển ([ingest.enricher]) và Embedding Local/Cloud ([embeddings])."
+        ),
+        "learn_bullets": [
+            "Thực hành PQC `X25519MLKEM768`, biên nhận `ML-DSA-65` offline và SurrealDB v4 `path_scoped_v4`.",
+            "Bật `[ingest.enricher]` trên mặt phẳng điều khiển mà vẫn giữ đường thực thi nóng 100% không ML.",
+            "Cấu hình đủ 5 dialect `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) kèm dự phòng BM25 `INV-17`.",
+        ],
+        "sections": [
+            {
+                "id": "tutorials-pqc-surreal",
+                "h2": "1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)",
+                "subheadings": [],
+                "html": steps_list([
+                    (
+                        "Bài 1 — Khởi tạo PQC Gateway & Kiểm chứng Biên nhận Lai Hậu lượng tử",
+                        """<p>Bật <code>pqc_tls_mode = "hybrid_preferred"</code> (hoặc <code>"strict_pqc_only"</code>) trong <code>gap.toml</code>, xuất khóa JWK <code>ML-DSA-65</code> và kiểm chứng biên nhận W3C VC v2.0 hai chữ ký (<code>eddsa-jcs-2022</code> + <code>mldsa65-jcs-2026</code>) hoàn toàn offline:</p>"""
+                        + code_block(
+                            "gap init my-pqc-gw && cd my-pqc-gw\ngap config check gap.toml\ngap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\ngap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc",
+                            "terminal",
+                            "tut-pqc-cli",
+                            "vi",
+                            title="Bài 1 — Gateway PQC & Kiểm chứng Biên nhận Offline",
+                        ),
+                    ),
+                    (
+                        "Bài 2 — Dùng Pure-Rust X25519MLKEM768 Trong Rust SDK",
+                        """<p>Tạo HTTP client không dùng <code>unsafe</code>, không dùng <code>aws-lc-rs</code> và bắt buộc trao đổi khóa hậu lượng tử <code>X25519MLKEM768</code> + AEAD 256-bit qua <code>gap_net</code>:</p>"""
+                        + code_block(
+                            'use gap_net::{GapNetError, HttpClient, PqcTlsMode, TlsClientConfig};\nuse gap_sec::egress::EgressPolicy;\n\nfn build_strict_pqc_client(ca_pem: &[u8]) -> Result<HttpClient, GapNetError> {\n    let policy = EgressPolicy::default();\n    let tls = TlsClientConfig::from_pem(ca_pem, None, None)?\n        .with_pqc_mode(PqcTlsMode::StrictPqcOnly)?;\n    Ok(HttpClient::new(policy).with_tls(tls))\n}',
+                            "rust",
+                            "tut-pqc-rust",
+                            "vi",
+                            title="src/lib.rs — Client PQC Nghiêm ngặt với gap-net",
+                        ),
+                    ),
+                    (
+                        "Bài 3 — Kết nối SurrealDB v4 (path_scoped_v4) Sạch BSL",
+                        """<p>Gắn nhánh SurrealDB <code>v4.0+</code> qua <code>gap-ngc-surreal</code> với URL có phạm vi đường dẫn <code>/ns/{ns}/db/{db}/sql</code> kiểm định an toàn, ép đọc <code>read_only_strict = true</code> và giới hạn độ trễ replica (<code>&lt;= 60_000 ms</code>):</p>"""
+                        + code_block(
+                            '[[branches]]\nid = "graph"\nprotocol = "surreal"\ntrust = "T1"\n\n[branches.surreal]\nendpoint = "https://surreal.internal:8000"\nnamespace = "prod"\ndatabase = "agent_graph"\nsql_endpoint_mode = "path_scoped_v4"\ncompatibility_version = "v4"\ntenant_field = "tenant_id"\nread_only = true\nread_only_strict = true\nread_only_max_staleness_ms = 5000\ntls_ca_secret = "file:///etc/gap/secrets/surreal-ca.pem"',
+                            "toml",
+                            "tut-surreal-v4",
+                            "vi",
+                            title="gap.toml — Nhánh SurrealDB v4 path_scoped_v4",
+                        ),
+                    ),
+                ]),
+            },
+            {
+                "id": "control-plane-llm-enricher",
+                "h2": "2. Bộ Làm giàu LLM Mặt phẳng Điều khiển (`[ingest.enricher]`, `ADR-042`)",
+                "subheadings": [],
+                "html": callout(
+                    "important",
+                    "Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-042)",
+                    "<p><code>gap-s1</code> chỉ chạy các bộ phân loại định tuyến không sinh token với cơ chế dự phòng <code>INV-17</code>. Toàn bộ codec <code>LlmEnricher</code> (<code>openai_compatible</code>, <code>anthropic</code>) và <code>GapNetEnricherTransport</code> nằm hoàn toàn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) và không thêm bất kỳ crate nào vào <code>Cargo.lock</code>.</p>",
+                )
+                + data_table(
+                    "Bảng Cấu hình [ingest.enricher] (hỗ trợ biến môi trường GAP_INGEST__ENRICHER__*)",
+                    ["Trường", "Mặc định", "Chức năng / Ràng buộc Kiểm định"],
+                    [
+                        ["<code>provider</code>", "<code>\"null\"</code>", "<code>\"null\"</code> | <code>\"heuristic\"</code> | <code>\"openai_compatible\"</code> | <code>\"anthropic\"</code>."],
+                        ["<code>endpoint</code> / <code>model</code>", "trống", "Bắt buộc khi chọn provider LLM; URL <code>http(s)://</code> hợp lệ, cấm <code>user:pass@</code>."],
+                        ["<code>api_key_secret</code>", "trống", "<code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); bắt buộc cho cloud <code>anthropic</code>."],
+                        ["<code>auth_header</code> / <code>azure_api_version</code>", "<code>\"bearer\"</code> / trống", "<code>\"bearer\"</code> hoặc <code>\"api_key\"</code> (header Azure) + <code>?api-version=...</code>."],
+                        ["<code>anthropic_version</code>", "<code>\"2023-06-01\"</code>", "Giá trị header <code>anthropic-version</code> gửi tới <code>/v1/messages</code>."],
+                        ["<code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code>", "<code>false</code> / <code>true</code>", "Mặc định riêng tư (<code>ING-033</code>); bí mật vault luôn bị che vô điều kiện (<code>SEC-041</code>/<code>SEC-042</code>)."],
+                        ["<code>allow_insecure_http</code> / <code>local_cidrs</code>", "<code>false</code> / <code>[]</code>", "Cho phép <code>http://</code> CHỈ cho endpoint <code>Local</code> ghim DNS; chỉ nhận CIDR loopback/RFC1918/RFC4193/RFC6598."],
+                        ["<code>use_response_format</code>", "<code>true</code>", "Bật chế độ xuất JSON object cho <code>openai_compatible</code>."],
+                        ["<code>pqc_tls_mode</code> / <code>tls_ca_secret</code>", "<code>\"hybrid_preferred\"</code> / trống", "<code>\"hybrid_preferred\"</code> | <code>\"hybrid_strict\"</code> | <code>\"classical_only\"</code> + CA PEM / mTLS <code>SecretRef</code> tùy chọn."],
+                    ],
+                )
+                + steps_list([
+                    (
+                        "Local Ollama (HTTP Loopback, Không Ra Mạng Ngoài)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://127.0.0.1:11434/v1"\nmodel = "qwen2.5-coder:7b"\nallow_cloud_enrichment = false\nallow_insecure_http = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-ollama",
+                            "vi",
+                            title="gap.toml — Local Ollama Enricher",
+                        ),
+                    ),
+                    (
+                        "vLLM hoặc llama.cpp Mạng LAN Nội bộ (Dải local_cidrs Riêng tư)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://vllm.internal.lan:8000/v1"\nmodel = "Qwen/Qwen2.5-Coder-7B-Instruct"\nlocal_cidrs = ["10.20.0.0/16"]\nallow_cloud_enrichment = false\nallow_insecure_http = true\nredact_before_cloud = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-lan-vllm",
+                            "vi",
+                            title="gap.toml — vLLM / llama.cpp Mạng Nội bộ",
+                        ),
+                    ),
+                    (
+                        "Cloud OpenAI / OpenRouter (https:// + PQC TLS 1.3)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://api.openai.com/v1"\nmodel = "gpt-4o-mini"\napi_key_secret = "env://OPENAI_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-openai",
+                            "vi",
+                            title="gap.toml — Cloud OpenAI / OpenRouter Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Anthropic Claude (/v1/messages + Ép Schema tool_choice)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "anthropic"\nendpoint = "https://api.anthropic.com"\nmodel = "claude-sonnet-4-5"\napi_key_secret = "env://ANTHROPIC_API_KEY"\nanthropic_version = "2023-06-01"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-anthropic",
+                            "vi",
+                            title="gap.toml — Cloud Anthropic Claude Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Azure OpenAI / AWS Bedrock qua LiteLLM Proxy",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://litellm.example.com/v1"\nmodel = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"\napi_key_secret = "env://LITELLM_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = false\npqc_tls_mode = "hybrid_preferred"\ntls_ca_secret = "file:///etc/gap/secrets/litellm-ca.pem"',
+                            "toml",
+                            "enrich-bedrock-litellm",
+                            "vi",
+                            title="gap.toml — Proxy Cloud (LiteLLM / Azure)",
+                        )
+                        + code_block(
+                            "gap config check gap.toml\ngap doctor --json --config gap.toml\ngap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json",
+                            "terminal",
+                            "enrich-verify-cli",
+                            "vi",
+                            title="Terminal — Kiểm tra [ingest.enricher] & Chạy Ingest",
+                        ),
+                    ),
+                ]),
+            },
+            {
+                "id": "universal-embeddings",
+                "h2": "3. Mô hình Embedding Local & Cloud Toàn diện (`[embeddings]`, `ADR-045`)",
+                "subheadings": [],
+                "html": callout(
+                    "important",
+                    "Tách Biệt 3 Mặt Phẳng, 0 Crate Ngoài Mới & Hạ Cấp BM25 INV-17 (ARC-002, RTE-007..009)",
+                    "<p>Khối <code>[embeddings]</code> chạy trên Mặt phẳng Điều khiển (tính vector theo lô cho mô tả đã lọc <code>RTE-020</code> rồi bơm vào <code>gap-snapshot</code> không ML) và Mặt phẳng Khám phá (<code>__search</code> qua <code>CachedResilientEmbedder</code>). Đường thực thi nóng giữ <strong>0% ML</strong> và <strong>0 crate ngoài mới</strong>. Mặc định khóa gửi cloud (<code>allow_cloud_embeddings = false</code>) và tự hạ cấp sang BM25 (<code>GAP_DISCOVERY_DEGRADED</code>) nếu quá hạn hoặc lệch model.</p>",
+                )
+                + data_table(
+                    "5 Dialect Embedding Chuẩn (26+ Preset Có Sẵn + Mô hình Tùy biến Bất kỳ)",
+                    ["provider", "Hợp đồng Wire / Runtime", "Các họ Mô hình Được Hỗ trợ", "Bất đối xứng &amp; Matryoshka"],
+                    [
+                        ["<code>in_process</code>", "Bộ mã hóa SafeTensors (<code>F32</code>/<code>F16</code>/<code>BF16</code>) + <code>tokenizer.json</code> thuần Rust (SHA-256 <code>SEC-102</code>) + <code>bge-small-en-v1.5</code> không cần file", "<code>bge-*</code>, <code>bge-m3</code>, <code>multilingual-e5-*</code>, <code>all-MiniLM-L6-v2</code>, <code>snowflake-arctic-embed-*</code>", "<code>query_prefix</code>/<code>passage_prefix</code>, <code>mean</code>/<code>cls</code>/<code>last_token</code>, L2 + <code>truncate_dimensions</code>"],
+                        ["<code>openai_compatible</code>", "<code>POST .../embeddings</code> (Bearer hoặc Azure <code>api-key</code> + <code>?api-version=</code>), sắp xếp theo <code>data[].index</code>", "<strong>Local:</strong> Ollama <code>/v1</code>, vLLM, TEI, <code>llama.cpp</code> · <strong>Cloud:</strong> OpenAI <code>text-embedding-3-*</code>, Azure, Voyage, Jina v3, OpenRouter, LiteLLM", "Hỗ trợ <code>dimensions</code> bản địa + cắt Matryoshka phía client &amp; chuẩn hóa L2"],
+                        ["<code>ollama</code>", "Bản địa <code>POST .../api/embed</code> (<code>{\"model\",\"input\":[...],\"truncate\":true}</code>)", "<code>nomic-embed-text-v1.5</code>, <code>mxbai-embed-large-v1</code>, <code>bge-m3</code>, <code>qwen3-embedding</code>", "<code>dimensions</code> bản địa, tự chia lô <code>batch_size</code>, tự gán tiền tố preset"],
+                        ["<code>gemini</code>", "Bản địa <code>POST .../models/{model}:batchEmbedContents</code> (header <code>x-goog-api-key</code>, không đưa lên URL)", "<code>gemini-embedding-001</code>, <code>text-embedding-004</code>", "<code>RETRIEVAL_QUERY</code> vs <code>RETRIEVAL_DOCUMENT</code> &amp; <code>outputDimensionality</code>"],
+                        ["<code>cohere</code>", "Bản địa <code>POST .../v2/embed</code> (Bearer, <code>embedding_types = [\"float\"]</code>)", "<code>embed-english-v3.0</code>, <code>embed-multilingual-v3.0</code>, <code>embed-v4.0</code>", "<code>search_query</code> vs <code>search_document</code> &amp; <code>output_dimension</code>"],
+                    ],
+                )
+                + data_table(
+                    "Bảng Cấu hình [embeddings] (hỗ trợ biến môi trường GAP_EMBEDDINGS__*)",
+                    ["Trường", "Mặc định", "Chức năng / Ràng buộc Kiểm định"],
+                    [
+                        ["<code>provider</code> / <code>model</code>", "<code>\"disabled\"</code> / <code>\"bge-small-en-v1.5\"</code>", "5 dialect + <code>disabled</code>; 26 preset có sẵn hoặc tên mô hình tùy biến bất kỳ."],
+                        ["<code>dimension</code> / <code>truncate_dimensions</code>", "tự động / trống", "<code>&gt; 0</code> (bắt buộc cho model lạ ngoài preset); cắt Matryoshka <code>truncate_dimensions &lt;= dimension</code> + chuẩn hóa L2 (<code>RTE-008</code>)."],
+                        ["<code>query_prefix</code> / <code>passage_prefix</code> / <code>pooling</code>", "tự động / <code>\"model_default\"</code>", "Tiền tố truy vấn/tài liệu bất đối xứng; pooling: <code>model_default</code> | <code>mean</code> | <code>cls</code> | <code>last_token</code>."],
+                        ["<code>endpoint</code> / <code>api_key_secret</code> / <code>auth_header</code>", "trống / <code>\"bearer\"</code>", "<code>http(s)://</code> (cấm <code>user:pass@</code>); <code>SecretRef</code> bắt buộc ở <code>prod</code> cho cloud; <code>bearer</code> | <code>api_key</code> | <code>x_goog_api_key</code>."],
+                        ["<code>allow_cloud_embeddings</code> / <code>local_cidrs</code> / <code>allow_insecure_http</code>", "<code>false</code> / <code>[]</code> / <code>false</code>", "Khóa riêng tư mặc định (<code>ING-039</code>); <code>http://</code> CHỈ cho phép endpoint <code>Local</code> ghim DNS."],
+                        ["<code>pqc_tls_mode</code> / <code>ca_cert_path</code>", "kế thừa / trống", "Chế độ PQC TLS 1.3 trên <code>gap-net</code> (<code>hybrid_preferred</code> | <code>strict_pqc_only</code>) + chứng chỉ CA PEM tùy chọn."],
+                        ["<code>timeout_ms</code> / <code>discovery_timeout_ms</code>", "<code>5000</code> / <code>150</code>", "<code>50..=120_000</code> ms (control plane) / <code>10..=10_000</code> ms (ngắt discovery &rarr; hạ cấp BM25, <code>RTE-009</code>)."],
+                        ["<code>batch_size</code> / <code>max_concurrency</code> / <code>cache_entries</code> / <code>cache_ttl_secs</code>", "<code>64</code> / <code>4</code> / <code>4096</code> / <code>600</code>", "Chia lô (<code>1..=512</code>), giới hạn đồng thời semaphore và bộ nhớ đệm truy vấn LRU+TTL."],
+                        ["<code>weights_path</code> / <code>tokenizer_path</code>", "trống", "Đường dẫn SafeTensors + <code>tokenizer.json</code> cho mã hóa nội tuyến <code>in_process</code> không mạng."],
+                    ],
+                )
+                + steps_list([
+                    (
+                        "Local Ollama Bản địa (/api/embed, Không Ra Cloud + Matryoshka 512-d)",
+                        code_block(
+                            '[embeddings]\nprovider = "ollama"\nendpoint = "http://127.0.0.1:11434/api/embed"\nmodel = "bge-m3"\ntruncate_dimensions = 512\nallow_cloud_embeddings = false\nallow_insecure_http = true',
+                            "toml",
+                            "embed-ollama",
+                            "vi",
+                            title="gap.toml — Local Ollama Native Embeddings",
+                        ),
+                    ),
+                    (
+                        "Offline Nội tuyến SafeTensors (in_process, Không Mạng)",
+                        code_block(
+                            '[embeddings]\nprovider = "in_process"\nmodel = "multilingual-e5-small"\nweights_path = "models/multilingual-e5-small/model.safetensors"\ntokenizer_path = "models/multilingual-e5-small/tokenizer.json"',
+                            "toml",
+                            "embed-inprocess",
+                            "vi",
+                            title="gap.toml — SafeTensors Thuần Rust Offline",
+                        ),
+                    ),
+                    (
+                        "Cloud Google Gemini Opt-In (:batchEmbedContents + x-goog-api-key + PQC TLS 1.3)",
+                        code_block(
+                            '[embeddings]\nprovider = "gemini"\nendpoint = "https://generativelanguage.googleapis.com/v1beta"\nmodel = "gemini-embedding-001"\ntruncate_dimensions = 768\napi_key_secret = "env://GEMINI_API_KEY"\nauth_header = "x_goog_api_key"\nallow_cloud_embeddings = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "embed-gemini",
+                            "vi",
+                            title="gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3)",
+                        ),
+                    ),
+                    (
+                        "Cloud OpenAI / Azure / Cohere + Kiểm tra gap doctor",
+                        code_block(
+                            '# OpenAI / Azure (thêm auth_header = "api_key" & api_version = "2024-10-21") hoặc Cohere (provider = "cohere")\n[embeddings]\nprovider = "openai_compatible"\nendpoint = "https://api.openai.com/v1"\nmodel = "text-embedding-3-small"\ntruncate_dimensions = 512\napi_key_secret = "env://OPENAI_API_KEY"\nallow_cloud_embeddings = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "embed-openai",
+                            "vi",
+                            title="gap.toml — Cloud OpenAI / Cohere / Mô hình Tùy biến",
+                        )
+                        + code_block(
+                            "gap config check gap.toml\ngap doctor --json --config gap.toml\ngap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json",
+                            "terminal",
+                            "embed-verify-cli",
+                            "vi",
+                            title="Terminal — Kiểm tra embeddings.provider & Thông số Ingest",
+                        ),
+                    ),
+                ]),
+            },
+        ],
+        "markdown": """# Cấu hình Production, PQC & Embeddings (GAP v1.2.6)
+
+- **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc` và SurrealDB v4 `path_scoped_v4` (`DATA-015`).
+- **`[ingest.enricher]` (`ADR-042`):** Bộ làm giàu schema chỉ chạy ở mặt phẳng điều khiển cho Ollama/vLLM cục bộ và OpenAI/Anthropic/Azure/Bedrock cloud qua PQC TLS 1.3.
+- **`[embeddings]` (`ADR-045`):** 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), khóa `allow_cloud_embeddings = false`, cắt chiều Matryoshka và dự phòng BM25 `INV-17`.
+""",
+    }
+
+    # 15. RELEASES & BENCHMARKS (VI)
+    u, _ = _ctx("releases-and-benchmarks")
+    pages["releases-and-benchmarks"] = {
+        "lead": (
+            "Lịch sử phát hành qua các cột mốc M8 đến M15 (GAP v1.1 đến v1.2.6) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+        ),
+        "learn_bullets": [
+            "Theo dõi từng nâng cấp từ M8 (v1.1) đến M15 (v1.2.6) kèm mã ADR và bất biến tương ứng.",
+            "Tra cứu thông lượng và độ trễ p50/p95 qua toàn bộ bài đo M8, M9 và truyền tải QUIC.",
+            "Xem các cổng kiểm định egress, che bí mật, fuzzing và phục hồi hệ thống.",
+        ],
+        "sections": [
+            {
+                "id": "m8-m15-history",
+                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15)",
+                "subheadings": [],
+                "html": f"""<ul>
+  <li><strong>GAP v1.2.6 (Cột mốc M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Bổ sung feature Cargo mô-đun hóa (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 crate <code>adapter-*</code>, đồng bộ <code>rusqlite 0.43.0</code> giữ nguyên <code>rustls 0.23.46</code>), nâng cấp <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> với <code>InProcess</code> / <code>InProcessTaskTransport</code> không spawn tiến trình, <code>ConnectorRegistryHandle</code> không khóa (<code>ArcSwap</code>), <code>routes_explicit()</code> / <code>into_routes_explicit()</code> nhường fallback cho host SPA, gọi trực tiếp <code>execute()</code> / <code>decide()</code>, đăng ký nhánh nóng <code>register_branch()</code> / <code>unregister_branch()</code>, và hook <code>with_a2a_text_agent()</code>; loại bỏ import <code>node:*</code> / <code>process.*</code> khỏi <code>sdks/typescript/src/</code> bằng SHA-256 FIPS 180-4 + WebCrypto, đồng bộ Python SDK và đóng gọn toàn bộ <code>5</code> mục <code>LOW</code> tại <code>docs/known-issues.md</code>.</li>
+  <li><strong>GAP v1.2.5 (Cột mốc M14 · <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>):</strong> Hoàn thiện nối dây sản xuất <strong>A2A v1.0</strong> thành giao thức hợp nhất thứ 13 (<code>[branches.a2a]</code>, tương thích alias JSON-RPC v0.2/v0.3, <code>GapNetA2aTransport</code> không forward bearer client <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> trên <code>TaskEngine</code>, biên dịch <code>OpKind::Task</code> và <code>POST /gap/ngc/v1/{{rpc}}</code>), bổ sung nguyên thủy System-1 <code>Query.gap.decide</code> (<code>outputTokens == 0</code>) và phát hành <code>gap_server::embed::EmbeddedGatewayBuilder</code> mặc định fail-closed <code>403</code>.</li>
+  <li><strong>GAP v1.2.4 (Cột mốc M13 · <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>):</strong> Bổ sung kiến trúc <a href="{esc(u('production-config'))}#universal-embeddings"><code>[embeddings]</code></a> qua <strong>5 dialect chuẩn</strong> (<code>in_process</code> SafeTensors thuần Rust + <code>tokenizer.json</code>, <code>openai_compatible</code>, <code>ollama</code> <code>/api/embed</code>, <code>gemini</code> <code>:batchEmbedContents</code>, <code>cohere</code> <code>/v2/embed</code>), 26+ preset có sẵn, cắt chiều Matryoshka <code>truncate_dimensions</code>, ghim <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code>, khóa riêng tư mặc định <code>allow_cloud_embeddings = false</code>, hạ cấp BM25 <code>INV-17</code> và <strong>0 crate ngoài mới</strong> trong <code>Cargo.lock</code>.</li>
+  <li><strong>GAP v1.2.3 (Cột mốc M12 · <code>ADR-043</code>, <code>ADR-044</code>):</strong> Cập nhật thư viện vendor/Dependabot (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), ghim SHA workflow CI (<code>SEC-114</code>), chống vét schema (<code>GQL-063</code>/<code>GQL-064</code>), triển khai cây gộp nhị phân hợp lưu không khóa trong <code>gap-exec</code> (<code>FLOW-013</code>) và làm mới giao diện web theo chuẩn <code>DESIGN.md</code>.</li>
+  <li><strong>GAP v1.2.2 (Cột mốc M11 · <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>):</strong> Bổ sung bộ làm giàu schema mặt phẳng điều khiển <a href="{esc(u('production-config'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> hỗ trợ <code>openai_compatible</code> và <code>anthropic</code> với phân loại cục bộ ghim DNS, ép cloud <code>https://</code> + PQC TLS 1.3 và lọc bí mật vô điều kiện.</li>
+  <li><strong>GAP v1.2.1 (Cột mốc M10 · <code>ADR-040</code>, <code>ADR-041</code>):</strong> Nâng cấp tầng mật mã lên hậu lượng tử thuần Rust <code>X25519MLKEM768</code> + <code>ML-DSA-65/87</code> (cấm RSA &lt; 4096-bit), bổ sung SurrealDB v4 (<code>path_scoped_v4</code>) và phát hành gói Agent Skill chuẩn <code>agentskills.io</code>.</li>
+  <li><strong>GAP v1.2a (Cột mốc M9 · <code>ADR-033</code>..<code>040</code>) &amp; GAP v1.1 (Cột mốc M8 · <code>ADR-029</code>..<code>032</code>):</strong> Hoàn thiện tầng mạng L2 <code>gap-net</code> (<code>0</code> vi phạm egress CI), bộ che <code>Arc&lt;Redactor&gt;</code> dùng chung, biên nhận W3C VC v2.0, Vector NGC, Static Dataflow Pipelines, Liên kết Peer đa nút, Columnar <code>@format</code>, NDC v0.2, OLAP, SurrealDB 3.x, Live SSE subscriptions, vượt qua kiểm định bảo mật vòng 2 với <strong>0 lỗi CRITICAL/HIGH/MEDIUM</strong> qua <strong>20 fuzz targets</strong>.</li>
+</ul>""",
+            },
+            {
+                "id": "m8-m9-benchmarks",
+                "h2": "2. Số liệu Benchmark Release (`bench/results/m8/` & `m9/`)",
+                "subheadings": [],
+                "html": data_table(
+                    "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
+                    ["Bộ Năng lực", "Đặc tả & ADR", "Độ trễ p50 (N=200 trừ khi ghi rõ)", "Thông lượng", "Gom lô / Cổng"],
+                    [
+                        ["<strong>Biên nhận Thực thi (VC v2.0 + Merkle v2)</strong>", "<code>REC-001..010</code> · <code>ADR-029</code>", "2,537 ms (đồng bộ) · <strong>0,035 ms</strong> (<code>BATCHED_ASYNC</code>)", "390,2 ops/s · <strong>26.674,5 ops/s</strong>", "1 vs 200 flushes · <strong>PASS</strong>"],
+                        ["<strong>Vector NGC (Qdrant / pgvector / Chroma)</strong>", "<code>VEC-001..012</code> · <code>ADR-030</code>", "18,249 ms (tiền lọc Cedar trước ANN)", "<strong>11.043,6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Static Dataflow Pipelines (DAG)</strong>", "<code>FLOW-001..012</code> · <code>ADR-031</code>", "<strong>2,540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)", "<strong>73.744,6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Liên kết Siêu đồ thị Đa nút</strong>", "<code>FED-001..012</code> · <code>ADR-032</code>", "9,889 ms (mTLS SPIFFE + <code>Sketch</code> + <code>INV-20</code>)", "<strong>19.574,6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>M9 Columnar Analytics (<code>@format</code>)</strong>", "<code>GQL-073</code> · <code>DATA-005</code> · <code>ADR-037</code>", "0,277 ms (N=200) · 1,398 ms (N=1000)", "<strong>431,5k–450,0k ops/s</strong>", "Tiết kiệm <strong>51,5%–52,2%</strong> · <strong>PASS</strong>"],
+                        ["<strong>M9 Hasura / NDC / OLAP / Surreal <code>foreach</code></strong>", "<code>ADR-037..040</code> · <code>INV-18</code>", "0,758 / 1,085 / 97,828 / 1,095 ms", "<strong>261,2k / 183,0k / 2,1k / 161,0k ops/s</strong>", "1–4 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>M9 Live GraphQL SSE Subscriptions</strong>", "<code>GQLX-009</code> · <code>SEC-050</code> · <code>INV-12</code>", "0,247 ms (N=10) · <strong>2,626 ms</strong> (N=200)", "<strong>72.373,6 ops/s</strong>", "Cedar + @pii từng event · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
+                "id": "measured-benchmarks",
+                "h2": "3. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
+                "subheadings": [],
+                "html": """<p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code> và <code>bench/results/ga_local/report.json</code>):</p>
+<div class="kpi-grid">
+  <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421)</div></div>
+  <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
+  <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 1.063,6 req/s HTTP/2</div></div>
+  <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
+  <div class="kpi"><div class="val">0 vi phạm</div><div class="lbl">Kiểm tra CI egress gap-net xuyên kho mã nguồn Rust + 0 cảnh báo RUSTSEC</div></div>
+</div>""",
+            },
+        ],
+        "markdown": """# Lịch sử Phát hành (M8-M15) & Benchmark Thực nghiệm
+
+- **v1.2.6 (M15):** `embed-minimal`, `EmbeddedGateway` v2 đăng ký nhánh động, `with_a2a_text_agent()`, SDK TS/Python trình duyệt sạch `node:*`.
+- **v1.2.5 (M14):** A2A v1.0 (`[branches.a2a]`), nguyên thủy `Query.gap.decide` không sinh token, `EmbeddedGatewayBuilder` fail-closed.
+- **v1.2.4 (M13):** `[embeddings]` 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) + dự phòng BM25 `INV-17`.
+- **v1.2.3 (M12):** Chống vét schema (`GQL-063`/`GQL-064`), cây gộp nhị phân hợp lưu (`FLOW-013`), làm mới `DESIGN.md`.
+- **v1.2.2 (M11):** Bộ làm giàu schema mặt phẳng điều khiển `[ingest.enricher]` (`ADR-042`).
+- **v1.2.1 (M10):** Hậu lượng tử thuần Rust `X25519MLKEM768` + `ML-DSA-65/87`, SurrealDB v4 `path_scoped_v4`, Agent Skill.
+- **v1.1 / v1.2a (M8/M9):** Biên nhận (`26.674,5 ops/s`), Vector (`11.043,6 ops/s`), Static Pipelines (`73.744,6 ops/s`), Liên kết Peer (`19.574,6 ops/s`), Columnar (`450,0k ops/s`), Live SSE (`72.373,6 ops/s`).
 """,
     }
 

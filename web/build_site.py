@@ -39,6 +39,10 @@ from site_src.pages_academy_en import build_academy_en  # noqa: E402
 from site_src.pages_academy_vi import build_academy_vi  # noqa: E402
 from site_src.pages_en import build_en_part1  # noqa: E402
 from site_src.pages_en_part2 import build_en_part2  # noqa: E402
+from site_src.pages_primers_en import build_primers_en  # noqa: E402
+from site_src.pages_primers_vi import build_primers_vi  # noqa: E402
+from site_src.pages_tour_en import build_tour_en  # noqa: E402
+from site_src.pages_tour_vi import build_tour_vi  # noqa: E402
 from site_src.pages_vi import build_vi_part1  # noqa: E402
 from site_src.pages_vi_part2 import build_vi_part2  # noqa: E402
 from site_src.render import esc, inline_code  # noqa: E402
@@ -76,6 +80,20 @@ EXPECTED_PAGE_IDS = {
     "playground": {"calc-suite", "levels-tablist", "quiz-container"},
     "cli-and-ops": {"cli-list", "runbooks-accordion", "layer-chips", "crates-grid"},
     "invariants-and-glossary": {"inv-tbody", "dict-tbody"},
+    "primers": {
+        "primer-discovery-svg",
+        "primer-batching-svg",
+        "primer-checkpoints-svg",
+        "primer-zero-ml-svg",
+        "primer-mesh-svg",
+    },
+    "tour": {
+        "tour-workspace",
+        "tour-editor",
+        "tour-run-btn",
+        "tour-output-json",
+        "tour-output-trace",
+    },
 }
 
 
@@ -143,8 +161,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
     u = lambda target: link_to_page(slug, target, lang)
     a = lambda asset: link_to_asset(slug, lang, asset)
     mirror_href = link_to_mirror(slug, lang)
-    en_alt = link_to_asset(slug, lang, page_out_path(slug, "en"))
-    vi_alt = link_to_asset(slug, lang, page_out_path(slug, "vi"))
+    en_alt = f"https://vnknowledge2014.github.io/GraphProtocol/{page_out_path(slug, 'en')}"
+    vi_alt = f"https://vnknowledge2014.github.io/GraphProtocol/{page_out_path(slug, 'vi')}"
 
     # Inline data-URI favicon (zero external network fetches, passes offline --check)
     favicon_uri = (
@@ -155,9 +173,16 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
     )
 
     # Top-bar links (single compact horizontal row)
+    top_slugs = {t_slug for _, t_slug, _ in TOP_LINKS[lang]}
     top_nav_items = []
     for sec_id, target_slug, label in TOP_LINKS[lang]:
-        active = ' aria-current="true" class="top-link is-active"' if sec_id == section_id else ' class="top-link"'
+        if sec_id == "start-here":
+            is_act = (slug == target_slug) or (
+                slug not in top_slugs and section_id == "start-here" and target_slug == "what-is-gap"
+            )
+        else:
+            is_act = sec_id == section_id
+        active = ' aria-current="true" class="top-link is-active"' if is_act else ' class="top-link"'
         top_nav_items.append(f'<a href="{esc(u(target_slug))}"{active}>{esc(label)}</a>')
 
     # Breadcrumbs: each <li> holds an <a> per modern-web-guidance `breadcrumbs`
@@ -226,12 +251,15 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
 
     pager_html = f'<nav class="doc-pager" aria-label="{esc(c["pager_aria"])}">{"".join(pager_cards)}</nav>'
 
-    # Scripts: always search index + app.js; load full dataset only on 4 interactive pages
-    extra_data_script = (
-        f'  <script src="{esc(a(f"data.{lang}.js"))}"></script>\n'
-        if slug in INTERACTIVE_SLUGS
-        else ""
-    )
+    # Scripts: defer loading + route-scoped primer/tour scripts
+    extra_scripts = []
+    if slug in INTERACTIVE_SLUGS:
+        extra_scripts.append(f'  <script defer src="{esc(a(f"data.{lang}.js"))}"></script>')
+    if slug == "primers":
+        extra_scripts.append(f'  <script defer src="{esc(a("primers.js"))}"></script>')
+    if slug == "tour":
+        extra_scripts.append(f'  <script defer src="{esc(a("tour.js"))}"></script>')
+    extra_data_script = ("\n".join(extra_scripts) + "\n") if extra_scripts else ""
 
     desktop_nav_html = render_nav_tree(slug, lang, "side")
     drawer_nav_html = render_nav_tree(slug, lang, "drawer")
@@ -253,6 +281,10 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
   </script>
   <title>{esc(title)} — {esc(c['site_name'])}</title>
   <meta name="description" content="{esc(summary)}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="{esc(title)} — {esc(c['site_name'])}" />
+  <meta property="og:description" content="{esc(summary)}" />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/{esc(out_path)}" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/{esc(out_path)}" />
   <link rel="alternate" hreflang="en" href="{esc(en_alt)}" />
   <link rel="alternate" hreflang="vi" href="{esc(vi_alt)}" />
@@ -375,8 +407,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
     </aside>
   </div>
 
-  <script src="{esc(a(f'search-index.{lang}.js'))}"></script>
-{extra_data_script}  <script src="{esc(a('app.js'))}"></script>
+  <script defer src="{esc(a(f'search-index.{lang}.js'))}"></script>
+{extra_data_script}  <script defer src="{esc(a('app.js'))}"></script>
 </body>
 </html>
 """
@@ -401,7 +433,7 @@ def render_vi_redirect() -> str:
 <body class="redirect-body">
   <main class="redirect-main">
     <h1>Tài liệu GAP Tiếng Việt</h1>
-    <p>Cổng tài liệu tiếng Việt đã được chuyển sang <a href="./vi/index.html">vi/index.html</a> với đầy đủ 20 trang hướng dẫn, Kiến thức Nền &amp; Học viện GAP.</p>
+    <p>Cổng tài liệu tiếng Việt đã được chuyển sang <a href="./vi/index.html">vi/index.html</a> với đầy đủ {len(PAGES)} trang hướng dẫn, Hình động Khám phá, Tour of GAP &amp; Học viện GAP.</p>
     <p><a class="btn btn-primary" href="./vi/index.html">Mở Tài liệu GAP Tiếng Việt</a> <a class="btn" href="./index.html" hreflang="en" lang="en">English Docs</a></p>
   </main>
   <script>location.replace("./vi/index.html");</script>
@@ -452,7 +484,7 @@ def render_llms_txt() -> str:
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
-        "> Typed GraphQL-profile gateway, progressive discovery, static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node supergraph federation, and zero-trust governance runtime in Rust (GAP v1.2.3 / 38 crates).",
+        "> Typed GraphQL-profile gateway, progressive discovery (651 tokens), static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node federation, and zero-trust governance runtime in Rust (GAP v1.2.6 / 13 protocols / 38 crates).",
         "",
         "## English Documentation",
         "",
@@ -540,10 +572,35 @@ class HtmlAuditParser(HTMLParser):
             self.in_raw_tag -= 1
 
 
+def render_robots_txt() -> str:
+    """Render `web/robots.txt` pointing crawlers to the bilingual XML sitemap."""
+    return (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Sitemap: https://vnknowledge2014.github.io/GraphProtocol/sitemap.xml\n"
+    )
+
+
+def render_sitemap_xml() -> str:
+    """Render `web/sitemap.xml` covering all bilingual HTML pages."""
+    base = "https://vnknowledge2014.github.io/GraphProtocol"
+    urls = []
+    for lang in ("en", "vi"):
+        for p in PAGES:
+            rel = page_out_path(p[0], lang)
+            urls.append(f"  <url><loc>{esc(base)}/{esc(rel)}</loc></url>")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/sitemap/0.9">\n'
+        + "\n".join(urls)
+        + "\n</urlset>\n"
+    )
+
+
 def write_site() -> int:
     """Generate all static HTML pages, search indices, redirect, and `llms.txt`."""
-    data_en = build_en_part1() | build_academy_en() | build_en_part2()
-    data_vi = build_vi_part1() | build_academy_vi() | build_vi_part2()
+    data_en = build_en_part1() | build_academy_en() | build_en_part2() | build_primers_en() | build_tour_en()
+    data_vi = build_vi_part1() | build_academy_vi() | build_vi_part2() | build_primers_vi() | build_tour_vi()
 
     expected_slugs = [p[0] for p in PAGES]
     assert set(data_en.keys()) == set(expected_slugs), f"EN page keys mismatch: {set(data_en.keys()) ^ set(expected_slugs)}"
@@ -568,11 +625,13 @@ def write_site() -> int:
 
     (WEB_DIR / "vi.html").write_text(render_vi_redirect(), encoding="utf-8")
     (WEB_DIR / "llms.txt").write_text(render_llms_txt(), encoding="utf-8")
+    (WEB_DIR / "robots.txt").write_text(render_robots_txt(), encoding="utf-8")
+    (WEB_DIR / "sitemap.xml").write_text(render_sitemap_xml(), encoding="utf-8")
     design_src = REPO_ROOT / "DESIGN.md"
     if design_src.is_file():
         (WEB_DIR / "DESIGN.md").write_text(design_src.read_text(encoding="utf-8"), encoding="utf-8")
         written += 1
-    written += 2
+    written += 4
     return written
 
 
@@ -750,7 +809,7 @@ def validate_site() -> list[str]:
                         f"{rel_disp}: missing anchor #{frag} in {target_file.relative_to(WEB_DIR)}"
                     )
 
-    for aux in ("search-index.en.js", "search-index.vi.js", "llms.txt", "DESIGN.md"):
+    for aux in ("search-index.en.js", "search-index.vi.js", "llms.txt", "robots.txt", "sitemap.xml", "DESIGN.md"):
         if not (WEB_DIR / aux).is_file():
             errors.append(f"Missing generated asset: web/{aux}")
 
@@ -766,8 +825,8 @@ def validate_site() -> list[str]:
             errors.append(f"web/{style_rel} references banned font-family `Inter`")
 
     # Verify exported Markdown blocks do not contain broken relative *.md links (docs pages use *.html)
-    data_en = build_en_part1() | build_academy_en() | build_en_part2()
-    data_vi = build_vi_part1() | build_academy_vi() | build_vi_part2()
+    data_en = build_en_part1() | build_academy_en() | build_en_part2() | build_primers_en() | build_tour_en()
+    data_vi = build_vi_part1() | build_academy_vi() | build_vi_part2() | build_primers_vi() | build_tour_vi()
     for lcode, dset in (("en", data_en), ("vi", data_vi)):
         for slug, pdata in dset.items():
             md = pdata.get("markdown", "")

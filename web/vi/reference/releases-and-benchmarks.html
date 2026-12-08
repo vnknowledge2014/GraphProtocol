@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>Lịch sử Phiên bản (M8–M15) &amp; Đo đạc — Tài liệu GAP</title>
+  <meta name="description" content="Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Lịch sử Phiên bản (M8–M15) &amp; Đo đạc — Tài liệu GAP" />
+  <meta property="og:description" content="Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/reference/releases-and-benchmarks.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/reference/releases-and-benchmarks.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/reference/releases-and-benchmarks.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body data-slug="releases-and-benchmarks" data-lang="vi" data-section="reference" data-web-root="../../">
+  <a class="skip-link" href="#article-title">Chuyển tới nội dung bài viết</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Mở danh mục tài liệu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Nhóm tài liệu chính">
+        <a href="../getting-started/visual-primers.html" class="top-link">Hình động</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour GAP</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Nhập môn</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="../concepts/architecture.html" class="top-link">Kiến trúc</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="cli-and-ops.html" aria-current="true" class="top-link is-active">Tra cứu</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Tìm kiếm trên toàn bộ tài liệu và Học viện GAP</label>
+          <input id="global-search" type="search" placeholder="Tìm tài liệu, Học viện, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Ngôn ngữ">
+          <span class="lang-current" aria-current="true">VI</span>
+          <a class="lang-alt" href="../../reference/releases-and-benchmarks.html" hreflang="en" lang="en">EN</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Chuyển giao diện Sáng / Tối">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
+    <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Kiến thức Nền tảng</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">Nhập môn GraphQL &amp; GAP</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Tham số, Mutation &amp; Nối nhánh</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">Học viện GAP (Thực chiến)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">Học viện GAP — Khóa học Thực chiến</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Khóa 2: MCP, AG-UI &amp; Trợ lý AI</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Khóa 3: REST, SQL &amp; Gom lô N+1</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Khóa 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Kiến trúc Cốt lõi</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">Tích hợp AI Agent</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Bảo mật Zero-Trust</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Phòng Lab Thực hành</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link is-active" href="releases-and-benchmarks.html" aria-current="page">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Đóng danh mục tài liệu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Danh mục tài liệu">
+      <nav aria-label="Danh mục tài liệu">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Kiến thức Nền tảng</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">Nhập môn GraphQL &amp; GAP</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Tham số, Mutation &amp; Nối nhánh</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">Học viện GAP (Thực chiến)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">Học viện GAP — Khóa học Thực chiến</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Khóa 2: MCP, AG-UI &amp; Trợ lý AI</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Khóa 3: REST, SQL &amp; Gom lô N+1</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Khóa 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Kiến trúc Cốt lõi</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">Tích hợp AI Agent</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Bảo mật Zero-Trust</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Phòng Lab Thực hành</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link is-active" href="releases-and-benchmarks.html" aria-current="page">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Chế độ Tĩnh (HTML)</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
+  <ol>
+    <li><a href="../index.html">Tài liệu</a></li>
+    <li><a href="cli-and-ops.html">Vận hành &amp; Tra cứu</a></li>
+    <li><a href="releases-and-benchmarks.html" aria-current="page">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">8 phút</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Sao chép Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Lịch sử Phát hành (M8-M15) &amp; Benchmark Thực nghiệm
+
+- **v1.2.6 (M15):** `embed-minimal`, `EmbeddedGateway` v2 đăng ký nhánh động, `with_a2a_text_agent()`, SDK TS/Python trình duyệt sạch `node:*`.
+- **v1.2.5 (M14):** A2A v1.0 (`[branches.a2a]`), nguyên thủy `Query.gap.decide` không sinh token, `EmbeddedGatewayBuilder` fail-closed.
+- **v1.2.4 (M13):** `[embeddings]` 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) + dự phòng BM25 `INV-17`.
+- **v1.2.3 (M12):** Chống vét schema (`GQL-063`/`GQL-064`), cây gộp nhị phân hợp lưu (`FLOW-013`), làm mới `DESIGN.md`.
+- **v1.2.2 (M11):** Bộ làm giàu schema mặt phẳng điều khiển `[ingest.enricher]` (`ADR-042`).
+- **v1.2.1 (M10):** Hậu lượng tử thuần Rust `X25519MLKEM768` + `ML-DSA-65/87`, SurrealDB v4 `path_scoped_v4`, Agent Skill.
+- **v1.1 / v1.2a (M8/M9):** Biên nhận (`26.674,5 ops/s`), Vector (`11.043,6 ops/s`), Static Pipelines (`73.744,6 ops/s`), Liên kết Peer (`19.574,6 ops/s`), Columnar (`450,0k ops/s`), Live SSE (`72.373,6 ops/s`).</textarea>
+
+        <h1 id="article-title" tabindex="-1">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</h1>
+        <p class="article-lead">Lịch sử phát hành qua các cột mốc M8 đến M15 (GAP v1.1 đến v1.2.6) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/.</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
+  <ul><li>Theo dõi từng nâng cấp từ M8 (v1.1) đến M15 (v1.2.6) kèm mã ADR và bất biến tương ứng.</li><li>Tra cứu thông lượng và độ trễ p50/p95 qua toàn bộ bài đo M8, M9 và truyền tải QUIC.</li><li>Xem các cổng kiểm định egress, che bí mật, fuzzing và phục hồi hệ thống.</li></ul>
+</section>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#m8-m15-history">1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15)</a><a class="toc-inline-link" href="#m8-m9-benchmarks">2. Số liệu Benchmark Release (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</a><a class="toc-inline-link" href="#measured-benchmarks">3. Đo Đạt Ngưỡng Token, Truyền tải &amp; Phục hồi (<code>ADR-021</code>)</a></nav></details>
+
+        <section id="m8-m15-history" tabindex="-1" class="doc-section">
+  <h2>1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15)</h2>
+  <ul>
+  <li><strong>GAP v1.2.6 (Cột mốc M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Bổ sung feature Cargo mô-đun hóa (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 crate <code>adapter-*</code>, đồng bộ <code>rusqlite 0.43.0</code> giữ nguyên <code>rustls 0.23.46</code>), nâng cấp <a href="../getting-started/install-and-rust-sdk.html#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> với <code>InProcess</code> / <code>InProcessTaskTransport</code> không spawn tiến trình, <code>ConnectorRegistryHandle</code> không khóa (<code>ArcSwap</code>), <code>routes_explicit()</code> / <code>into_routes_explicit()</code> nhường fallback cho host SPA, gọi trực tiếp <code>execute()</code> / <code>decide()</code>, đăng ký nhánh nóng <code>register_branch()</code> / <code>unregister_branch()</code>, và hook <code>with_a2a_text_agent()</code>; loại bỏ import <code>node:*</code> / <code>process.*</code> khỏi <code>sdks/typescript/src/</code> bằng SHA-256 FIPS 180-4 + WebCrypto, đồng bộ Python SDK và đóng gọn toàn bộ <code>5</code> mục <code>LOW</code> tại <code>docs/known-issues.md</code>.</li>
+  <li><strong>GAP v1.2.5 (Cột mốc M14 · <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>):</strong> Hoàn thiện nối dây sản xuất <strong>A2A v1.0</strong> thành giao thức hợp nhất thứ 13 (<code>[branches.a2a]</code>, tương thích alias JSON-RPC v0.2/v0.3, <code>GapNetA2aTransport</code> không forward bearer client <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> trên <code>TaskEngine</code>, biên dịch <code>OpKind::Task</code> và <code>POST /gap/ngc/v1/{rpc}</code>), bổ sung nguyên thủy System-1 <code>Query.gap.decide</code> (<code>outputTokens == 0</code>) và phát hành <code>gap_server::embed::EmbeddedGatewayBuilder</code> mặc định fail-closed <code>403</code>.</li>
+  <li><strong>GAP v1.2.4 (Cột mốc M13 · <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>):</strong> Bổ sung kiến trúc <a href="../getting-started/production-config.html#universal-embeddings"><code>[embeddings]</code></a> qua <strong>5 dialect chuẩn</strong> (<code>in_process</code> SafeTensors thuần Rust + <code>tokenizer.json</code>, <code>openai_compatible</code>, <code>ollama</code> <code>/api/embed</code>, <code>gemini</code> <code>:batchEmbedContents</code>, <code>cohere</code> <code>/v2/embed</code>), 26+ preset có sẵn, cắt chiều Matryoshka <code>truncate_dimensions</code>, ghim <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code>, khóa riêng tư mặc định <code>allow_cloud_embeddings = false</code>, hạ cấp BM25 <code>INV-17</code> và <strong>0 crate ngoài mới</strong> trong <code>Cargo.lock</code>.</li>
+  <li><strong>GAP v1.2.3 (Cột mốc M12 · <code>ADR-043</code>, <code>ADR-044</code>):</strong> Cập nhật thư viện vendor/Dependabot (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), ghim SHA workflow CI (<code>SEC-114</code>), chống vét schema (<code>GQL-063</code>/<code>GQL-064</code>), triển khai cây gộp nhị phân hợp lưu không khóa trong <code>gap-exec</code> (<code>FLOW-013</code>) và làm mới giao diện web theo chuẩn <code>DESIGN.md</code>.</li>
+  <li><strong>GAP v1.2.2 (Cột mốc M11 · <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>):</strong> Bổ sung bộ làm giàu schema mặt phẳng điều khiển <a href="../getting-started/production-config.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> hỗ trợ <code>openai_compatible</code> và <code>anthropic</code> với phân loại cục bộ ghim DNS, ép cloud <code>https://</code> + PQC TLS 1.3 và lọc bí mật vô điều kiện.</li>
+  <li><strong>GAP v1.2.1 (Cột mốc M10 · <code>ADR-040</code>, <code>ADR-041</code>):</strong> Nâng cấp tầng mật mã lên hậu lượng tử thuần Rust <code>X25519MLKEM768</code> + <code>ML-DSA-65/87</code> (cấm RSA &lt; 4096-bit), bổ sung SurrealDB v4 (<code>path_scoped_v4</code>) và phát hành gói Agent Skill chuẩn <code>agentskills.io</code>.</li>
+  <li><strong>GAP v1.2a (Cột mốc M9 · <code>ADR-033</code>..<code>040</code>) &amp; GAP v1.1 (Cột mốc M8 · <code>ADR-029</code>..<code>032</code>):</strong> Hoàn thiện tầng mạng L2 <code>gap-net</code> (<code>0</code> vi phạm egress CI), bộ che <code>Arc&lt;Redactor&gt;</code> dùng chung, biên nhận W3C VC v2.0, Vector NGC, Static Dataflow Pipelines, Liên kết Peer đa nút, Columnar <code>@format</code>, NDC v0.2, OLAP, SurrealDB 3.x, Live SSE subscriptions, vượt qua kiểm định bảo mật vòng 2 với <strong>0 lỗi CRITICAL/HIGH/MEDIUM</strong> qua <strong>20 fuzz targets</strong>.</li>
+</ul>
+</section><section id="m8-m9-benchmarks" tabindex="-1" class="doc-section">
+  <h2>2. Số liệu Benchmark Release (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</h2>
+  <div tabindex="0" role="region" aria-labelledby="cap-e7d91c09" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Đặc tả &amp; ADR&quot;; --col-3: &quot;Độ trễ p50 (N=200 trừ khi ghi rõ)&quot;; --col-4: &quot;Thông lượng&quot;; --col-5: &quot;Gom lô / Cổng&quot;;">
+    <caption id="cap-e7d91c09">Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/)</caption>
+    <thead><tr><th scope="col">Bộ Năng lực</th><th scope="col">Đặc tả &amp; ADR</th><th scope="col">Độ trễ p50 (N=200 trừ khi ghi rõ)</th><th scope="col">Thông lượng</th><th scope="col">Gom lô / Cổng</th></tr></thead>
+    <tbody><tr><th scope="row"><strong>Biên nhận Thực thi (VC v2.0 + Merkle v2)</strong></th><td><code>REC-001..010</code> · <code>ADR-029</code></td><td>2,537 ms (đồng bộ) · <strong>0,035 ms</strong> (<code>BATCHED_ASYNC</code>)</td><td>390,2 ops/s · <strong>26.674,5 ops/s</strong></td><td>1 vs 200 flushes · <strong>PASS</strong></td></tr>
+<tr><th scope="row"><strong>Vector NGC (Qdrant / pgvector / Chroma)</strong></th><td><code>VEC-001..012</code> · <code>ADR-030</code></td><td>18,249 ms (tiền lọc Cedar trước ANN)</td><td><strong>11.043,6 ops/s</strong></td><td>8 vs 200 calls (1 RT) · <strong>PASS</strong></td></tr>
+<tr><th scope="row"><strong>Static Dataflow Pipelines (DAG)</strong></th><td><code>FLOW-001..012</code> · <code>ADR-031</code></td><td><strong>2,540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)</td><td><strong>73.744,6 ops/s</strong></td><td>8 vs 200 calls (1 RT) · <strong>PASS</strong></td></tr>
+<tr><th scope="row"><strong>Liên kết Siêu đồ thị Đa nút</strong></th><td><code>FED-001..012</code> · <code>ADR-032</code></td><td>9,889 ms (mTLS SPIFFE + <code>Sketch</code> + <code>INV-20</code>)</td><td><strong>19.574,6 ops/s</strong></td><td>8 vs 200 calls (1 RT) · <strong>PASS</strong></td></tr>
+<tr><th scope="row"><strong>M9 Columnar Analytics (<code>@format</code>)</strong></th><td><code>GQL-073</code> · <code>DATA-005</code> · <code>ADR-037</code></td><td>0,277 ms (N=200) · 1,398 ms (N=1000)</td><td><strong>431,5k–450,0k ops/s</strong></td><td>Tiết kiệm <strong>51,5%–52,2%</strong> · <strong>PASS</strong></td></tr>
+<tr><th scope="row"><strong>M9 Hasura / NDC / OLAP / Surreal <code>foreach</code></strong></th><td><code>ADR-037..040</code> · <code>INV-18</code></td><td>0,758 / 1,085 / 97,828 / 1,095 ms</td><td><strong>261,2k / 183,0k / 2,1k / 161,0k ops/s</strong></td><td>1–4 vs 200 calls (1 RT) · <strong>PASS</strong></td></tr>
+<tr><th scope="row"><strong>M9 Live GraphQL SSE Subscriptions</strong></th><td><code>GQLX-009</code> · <code>SEC-050</code> · <code>INV-12</code></td><td>0,247 ms (N=10) · <strong>2,626 ms</strong> (N=200)</td><td><strong>72.373,6 ops/s</strong></td><td>Cedar + @pii từng event · <strong>PASS</strong></td></tr></tbody>
+  </table>
+</div>
+</section><section id="measured-benchmarks" tabindex="-1" class="doc-section">
+  <h2>3. Đo Đạt Ngưỡng Token, Truyền tải &amp; Phục hồi (<code>ADR-021</code>)</h2>
+  <p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code> và <code>bench/results/ga_local/report.json</code>):</p>
+<div class="kpi-grid">
+  <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421)</div></div>
+  <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
+  <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 1.063,6 req/s HTTP/2</div></div>
+  <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
+  <div class="kpi"><div class="val">0 vi phạm</div><div class="lbl">Kiểm tra CI egress gap-net xuyên kho mã nguồn Rust + 0 cảnh báo RUSTSEC</div></div>
+</div>
+</section>
+
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="cli-and-ops.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 38 Crates</span></a><a class="pager-card pager-next" href="invariants-and-glossary.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">20 Bất biến, STE-100 &amp; Bài báo</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
+        <div class="footer-links">
+          <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
+          <a href="../../paper/gap-paper.pdf">PDF</a>
+          <a href="../../DESIGN.md">DESIGN.md</a>
+          <a href="../../llms.txt">llms.txt</a>
+          <a href="../../reference/releases-and-benchmarks.html" hreflang="en" lang="en">English</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="Mục lục bài viết">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">Trong trang này</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
+          <a class="toc-link" href="#m8-m15-history">1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15)</a><a class="toc-link" href="#m8-m9-benchmarks">2. Số liệu Benchmark Release (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</a><a class="toc-link" href="#measured-benchmarks">3. Đo Đạt Ngưỡng Token, Truyền tải &amp; Phục hồi (<code>ADR-021</code>)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../../search-index.vi.js"></script>
+  <script defer src="../../app.js"></script>
+</body>
+</html>

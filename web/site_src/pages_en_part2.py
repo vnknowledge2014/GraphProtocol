@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .diagrams import svg_facade_flow
 from .nav import link_to_asset, link_to_page
-from .render import callout, code_block, data_table, esc, metric_bar_chart
+from .render import callout, code_block, data_table, esc, glossary_term, going_deeper, metric_bar_chart, steps_list
 
 
 def _ctx(slug: str):
@@ -102,19 +102,19 @@ GAP simultaneously exposes:
     u, _ = _ctx("routers-and-http3")
     pages["routers-and-http3"] = {
         "lead": (
-            "GAP decouples optional System-1 neural decision models (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1` — 0-output-token routing classifiers, NOT generative LLM chat gateways) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with pure-Rust `X25519MLKEM768` post-quantum TLS 1.3 and `0-RTT` disabled."
+            "GAP separates small System-1 routing classifiers from the deterministic hot path, and serves dual-stack HTTP/2 and HTTP/3 QUIC with post-quantum TLS 1.3 and replay-safe 0-RTT disabled."
         ),
         "learn_bullets": [
-            "Why GAP ships in `BASELINE_FALLBACK` routing mode rather than uncalibrated neural weights (`G-S1`).",
-            "Configure optional `[router]` decision providers with egress allowlists and secret redaction.",
-            "Enable native HTTP/3 QUIC (`RFC 9114`) with fail-closed `prod` TLS verification.",
+            "Why GAP ships deterministic lexical + structural ranking by default (`G-S1`).",
+            "How optional `[router]` classifiers fail open cleanly to BM25 (`INV-17`).",
+            "How native HTTP/3 QUIC (`RFC 9114`) enforces fail-closed TLS secrets in `prod`.",
         ],
         "sections": [
             {
                 "id": "baseline-vs-s1",
-                "h2": "System-1 Decision Routing & Gate `G-S1`",
+                "h2": "System-1 Routing vs Baseline Fallback (`G-S1`)",
                 "subheadings": [],
-                "html": """<p>Small neural routers only help if they beat fast lexical+structural ranking cleanly. Evaluated via <code>routebench</code> on held-out and debiased splits (<code>docs/decisions/G-S1.md</code>):</p>"""
+                "html": f"""<p>Think of discovery as an elevator directory: a fast deterministic index handles almost every lookup reliably, so GAP only invokes a small non-generative {glossary_term('system-1', 'System-1', 'en', 'rt-s1')} classifier if it provably beats baseline accuracy without adding tail latency:</p>"""
                 + data_table(
                     "RouteBench Measured Accuracy and Latency (G-S1)",
                     ["Router Implementation", "Held-Out / Test Top-1", "Debiased Top-1", "p95 Latency", "Default Shipping Mode"],
@@ -125,15 +125,19 @@ GAP simultaneously exposes:
                 )
                 + callout(
                     "important",
-                    "INV-17 Fail-Open Safety & Why gap-s1 Has No Chat/Streaming LLM Adapters",
-                    f"<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) or discovery embedding provider (<a href=\"{esc(u('install-and-rust-sdk'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>) times out, returns invalid output, or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 / baseline routing with <code>GAP_DISCOVERY_DEGRADED</code> while authorization remains untouched. Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama generative chat/completion/streaming adapters and raw LLM API keys; agents run their reasoning loop externally, while optional schema enrichment (<a href=\"{esc(u('install-and-rust-sdk'))}#control-plane-llm-enricher\"><code>[ingest.enricher]</code></a>) stays strictly inside the ingestion control plane (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) and never touches execution.</p>",
+                    "INV-17 Fail-Open Safety & Plane Separation",
+                    f"<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) or discovery embedding provider (<a href=\"{esc(u('production-config'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>) times out or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 routing with <code>GAP_DISCOVERY_DEGRADED</code> while authorization stays untouched.</p>",
                 )
-                + code_block(
-                    '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
-                    "toml",
-                    "rt-s1-toml",
-                    "en",
-                    title="gap.toml — Optional [router] Config",
+                + going_deeper(
+                    "Spec details: [router] TOML & why gap-s1 omits chat LLM adapters (ADR-028, ADR-042)",
+                    f"""<p>Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama chat/streaming adapters and raw LLM keys. Agent reasoning loops stay external, while optional schema enrichment (<a href="{esc(u('production-config'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) runs strictly inside the ingestion control plane.</p>"""
+                    + code_block(
+                        '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
+                        "toml",
+                        "rt-s1-toml",
+                        "en",
+                        title="gap.toml — Optional [router] Config",
+                    ),
                 ),
             },
             {
@@ -190,25 +194,25 @@ GAP simultaneously exposes:
     u, _ = _ctx("zero-trust")
     pages["zero-trust"] = {
         "lead": (
-            "GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
+            "GAP assumes external tool descriptions and remote URLs may be hostile — enforcing deterministic Cedar policies, anti-rug-pull hash pinning, SSRF guards, and post-quantum TLS."
         ),
         "learn_bullets": [
-            "Classify backends into `T0`, `T1`, and `T2` trust tiers and inspect Cedar two-person mutation policies.",
-            "Prevent MCP rug pulls with `DriftMonitor` and prompt smuggling with `<gap:untrusted>` envelopes.",
-            "Stop DNS-rebinding / cloud-metadata SSRF (`169.254.169.254`) using `EgressGuard` and enforce DNS-pinned `[embeddings]` (`ING-039`) & `[ingest.enricher]` (`ING-037`) locality.",
+            "Classify backends into `T0`, `T1`, and `T2` trust tiers and enforce two-person approval for mutations.",
+            "Stop tool rug pulls with hash pinning and isolate untrusted text with `<gap:untrusted>` envelopes.",
+            "Prevent SSRF, token leaks, and schema harvesting with single-path network and redaction guards.",
         ],
         "sections": [
             {
                 "id": "trust-tiers-cedar",
-                "h2": "Trust Tiers & Cedar Access Rules (`INV-04`, `INV-11`)",
+                "h2": "Trust Tiers & Deterministic Access Rules",
                 "subheadings": [],
-                "html": """<p>Every upstream branch sits in an explicit trust tier:</p>
+                "html": f"""<p>Every backend sits in an explicit {glossary_term('trust-tier', 'trust tier', 'en', 'zt-tt')}, protected by anti-{glossary_term('rug-pull', 'rug-pull', 'en', 'zt-rp')} pinning, {glossary_term('egress-guard', 'SSRF guards', 'en', 'zt-eg')}, and {glossary_term('pqc', 'post-quantum TLS', 'en', 'zt-pqc')}:</p>
 <ul>
-  <li><strong><code>T0</code> (Platform Signed):</strong> Verified Ed25519 <code>branch.manifest.json</code> signature rooted in configured organization public keys. Any signature failure immediately demotes the branch to <code>T2</code>.</li>
-  <li><strong><code>T1</code> (Admin Approved):</strong> Reviewed upstream APIs pinned by canonical schema digest (<code>spec_hash</code>) and operation description hash (<code>desc_hash</code>).</li>
-  <li><strong><code>T2</code> (Untrusted / External):</strong> Sandboxed via OS namespaces (<code>Bubblewrap</code> / <code>nsjail</code> on Linux, <code>Seatbelt</code> on macOS)—failing closed if no OS sandbox is present—and blocked from joining across trust domains (<code>INV-07</code>).</li>
+  <li><strong><code>T0</code> (Platform Signed):</strong> Verified Ed25519 organization signature in <code>branch.manifest.json</code>. Signature failure immediately demotes the branch to <code>T2</code>.</li>
+  <li><strong><code>T1</code> (Admin Approved):</strong> Operator-reviewed backend pinned by schema digest (<code>spec_hash</code>) and tool description hash (<code>desc_hash</code>).</li>
+  <li><strong><code>T2</code> (Untrusted / External):</strong> Isolated inside OS sandboxes (<code>Bubblewrap</code>/<code>nsjail</code> on Linux, <code>Seatbelt</code> on macOS) and blocked from joining across trust domains.</li>
 </ul>
-<p>Access decisions are pure functions evaluated in Cedar (<code>policies/default.cedar</code>) where <code>forbid</code> always beats <code>permit</code>:</p>"""
+<p>Access decisions run as pure {glossary_term('cedar', 'Cedar', 'en', 'zt-cedar')} functions where <code>forbid</code> always beats <code>permit</code> — zero LLM judgment can bypass an irreversible mutation gate:</p>"""
                 + code_block(
                     '@id("forbid-mutate-irreversible-or-unknown-unapproved")\nforbid (\n    principal,\n    action == Action::"Mutate",\n    resource\n) when {\n    (resource.sideEffect == "IRREVERSIBLE" || resource.sideEffect == "UNKNOWN")\n        && !(context.approved && context.approverIsDifferent)\n};',
                     "cedar",
@@ -216,22 +220,24 @@ GAP simultaneously exposes:
                     "en",
                     title="policies/default.cedar — Two-Person Approval Rule",
                 )
-                + code_block(
-                    "./target/dist/gap policy check --dir policies\n./target/dist/gap audit verify --nightly",
-                    "terminal",
-                    "sec-cli-verify",
-                    "en",
-                    title="Terminal — Verify Cedar Policies & BLAKE3 Chain",
-                )
-                + """<ul>
-  <li><strong>Zero model involvement:</strong> No LLM confidence score can relax Cedar enforcement (<code>INV-04</code>), and spoofed MCP annotations like <code>readOnlyHint: true</code> are ignored.</li>
-</ul>""",
+                + going_deeper(
+                    "CLI verification & invariant rules (INV-04, INV-07, INV-11)",
+                    """<p>Spoofed MCP hints like <code>readOnlyHint: true</code> are ignored at admission (<code>INV-04</code>, <code>INV-11</code>). Verify policies and logs locally:</p>"""
+                    + code_block(
+                        "./target/dist/gap policy check --dir policies\n./target/dist/gap audit verify --nightly",
+                        "terminal",
+                        "sec-cli-verify",
+                        "en",
+                        title="Terminal — Verify Cedar Policies & BLAKE3 Chain",
+                    ),
+                ),
             },
             {
                 "id": "anti-rugpull-ssrf",
                 "h2": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense",
                 "subheadings": [],
-                "html": data_table(
+                "html": """<p>Because MCP descriptions and external API responses cross trust boundaries, GAP locks approved tool text by hash and validates every resolved IP before opening an outbound socket:</p>"""
+                + data_table(
                     "Protocol-level security mechanisms verified in tests/security/",
                     ["Threat Vector", "GAP Control", "Deterministic Failure / Isolation Behavior"],
                     [
@@ -248,59 +254,65 @@ GAP simultaneously exposes:
             },
             {
                 "id": "m8-receipts-hardening",
-                "h2": "Portable Execution Receipts & M8/M9 Hardening (`ADR-029`, `ADR-033`..`036`)",
+                "h2": "Portable Execution Receipts & Audit Verification",
                 "subheadings": [],
-                "html": """<p>Opt into portable W3C Verifiable Credentials v2.0 (<code>eddsa-jcs-2022</code>) execution receipts via <code>extensions.gap.features: ["executionReceipt"]</code>. Non-blocking <code>BATCHED_ASYNC</code> sequencing runs in <strong>0.035 ms</strong> p50 (<strong>26,674.5 ops/s</strong> at <code>N=200</code>, <code>bench/results/m8/m8_suites.json</code>), and third-party auditors verify receipts offline without <code>AuditLog</code> access:</p>"""
-                + code_block(
-                    "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json\npython3 tools/check_egress.py",
-                    "terminal",
-                    "sec-m8-receipt-cli",
-                    "en",
-                    title="Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification & Egress CI Gate",
-                )
-                + callout(
-                    "important",
-                    "Bounded M9 Hardening & M12 Security Gates: PASS (ADR-036, ADR-043)",
-                    "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all 12 protocols and data/SSE redaction paths (<code>M9-F-01</code>..<code>M9-F-12</code>), audited all <strong>20 parser/state-machine fuzz targets</strong> (<code>60</code> seed files), and M12 (<code>docs/audits/2026-12-06-m12-security-audit.md</code>) adds GraphQL anti-harvesting controls (<code>GQL-063</code>/<code>GQL-064</code>), SHA-pinned CI workflows (<code>SEC-114</code>), and Dependabot/offline vendor reconciliation.</p>",
+                "html": """<p>Opt into portable W3C Verifiable Credentials v2.0 execution receipts per request so third-party auditors can verify decisions offline without gateway database access. Asynchronous <code>BATCHED_ASYNC</code> signing adds only <strong>0.035 ms</strong> p50 latency.</p>"""
+                + going_deeper(
+                    "Offline receipt CLI commands & M9/M12 hardening gates (ADR-029, ADR-036, ADR-043)",
+                    code_block(
+                        "./target/dist/gap receipt pubkey export --config examples/walking-skeleton/gap.toml --out gateway.pub.pem\n./target/dist/gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\n./target/dist/gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc --anchor anchor-v2.json\npython3 tools/check_egress.py",
+                        "terminal",
+                        "sec-m8-receipt-cli",
+                        "en",
+                        title="Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification & Egress CI Gate",
+                    )
+                    + callout(
+                        "important",
+                        "Bounded M9 Hardening & M12 Security Gates: PASS (ADR-036, ADR-043)",
+                        "<p>Independent Round 2 verification (<code>docs/gates/M9-hardening.md</code> &amp; <code>docs/gates/M8-hardening.md</code>) confirmed <strong>0 open CRITICAL</strong>, <strong>0 open HIGH</strong>, and <strong>0 open MEDIUM</strong> findings across all protocol and redaction paths, plus <strong>20 fuzz targets</strong> (<code>60</code> seed files) and M12 GraphQL anti-harvesting controls.</p>",
+                    ),
                 ),
             },
             {
                 "id": "enricher-security-posture",
-                "h2": "Control-Plane LLM Enricher Security (`ING-033`..`ING-038`, `ADR-042`)",
+                "h2": "Control-Plane LLM Enricher Security (`ADR-042`)",
                 "subheadings": [],
-                "html": """<p>Optional LLM schema enrichment (<code>[ingest.enricher]</code>) runs strictly in the ingestion control plane (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) with zero coupling to <code>gap-s1</code>, <code>gap-route</code>, <code>gap-plan</code>, or <code>gap-exec</code> (<code>ARC-002</code>, <code>ING-038</code>):</p>
-<ul>
-  <li><strong>Privacy-by-Default (<code>ING-033</code>):</strong> <code>provider = "null"</code> and <code>allow_cloud_enrichment = false</code> ship by default. Prompts isolate untrusted branch data inside <code>&lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt;</code>, omit raw defaults/examples/URIs/auth (<code>ING-032</code>), and mask internal hostnames/RFC1918 literals when <code>redact_before_cloud = true</code>.</li>
-  <li><strong>DNS-Pinned Locality &amp; Strict <code>local_cidrs</code> (<code>ING-037</code>):</strong> <code>GapNetEnricherTransport</code> pins DNS once via <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>, bounded body &amp; timeout) and checks <em>every</em> resolved IP before dialing. <code>GapConfig::validate()</code> restricts <code>local_cidrs</code> to loopback/RFC1918/RFC4193/RFC6598 and rejects overlaps with cloud metadata (<code>169.254.169.254/32</code>, <code>169.254.170.2/32</code>, <code>100.100.100.200/32</code>, <code>fd00:ec2::254/128</code>), link-local, unspecified, multicast, or public ranges.</li>
-  <li><strong>Mandatory Cloud <code>https://</code> + PQC TLS 1.3 (<code>ING-037</code>, <code>SEC-112</code>):</strong> Cloud endpoints MUST use <code>https://</code> via <code>gap-net</code> TLS 1.3 (<code>pqc_tls_mode = "hybrid_preferred" | "hybrid_strict" | "classical_only"</code>); cleartext <code>http://</code> is allowed ONLY for <code>Local</code> endpoints with <code>allow_insecure_http = true</code>.</li>
-  <li><strong><code>SecretRef</code> + Unconditional <code>Redactor</code> (<code>INV-15</code>, <code>SEC-041</code>, <code>SEC-042</code>):</strong> Secrets resolve via <code>RedactingVault</code>, register into shared <code>Arc&lt;Redactor&gt;</code>, and scrub unconditionally from all prompts (even if <code>redact_before_cloud = false</code>) and warnings; <code>extra_headers</code> forbids reserved auth/framing headers.</li>
-  <li><strong>Degraded vs Fail-Closed Policy (<code>ING-035</code>, <code>ING-038</code>):</strong> Transient provider/schema errors retry up to <code>max_retries</code> and fall back to <code>NullEnricher</code> (<code>Degraded</code>, <code>auto_activate_allowed = false</code>), whereas <code>CloudEnrichmentDisabled</code> policy denials fail closed immediately (<code>gap ingest</code> exits with <code>EXIT_CONFIG_ERROR</code>).</li>
+                "html": """<p>Optional schema enrichment (<code>[ingest.enricher]</code>) runs strictly during offline/control-plane ingestion with privacy locked on by default (<code>allow_cloud_enrichment = false</code>) and secrets masked via <code>Redactor</code>.</p>"""
+                + going_deeper(
+                    "Spec posture: DNS-pinned locality, local_cidrs & fail-closed rules (ING-033..ING-038)",
+                    """<ul>
+  <li><strong>Privacy-by-Default (<code>ING-033</code>):</strong> <code>provider = "null"</code> and <code>allow_cloud_enrichment = false</code> ship by default. Prompts isolate untrusted branch data inside <code>&lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt;</code>, omit raw defaults/URIs (<code>ING-032</code>), and mask internal hostnames/RFC1918 literals when <code>redact_before_cloud = true</code>.</li>
+  <li><strong>DNS-Pinned Locality &amp; Strict <code>local_cidrs</code> (<code>ING-037</code>):</strong> <code>GapNetEnricherTransport</code> pins DNS once via <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>) and rejects overlaps with cloud metadata (<code>169.254.169.254/32</code>, <code>169.254.170.2/32</code>, <code>100.100.100.200/32</code>, <code>fd00:ec2::254/128</code>), link-local, or public ranges.</li>
+  <li><strong>Mandatory Cloud <code>https://</code> + PQC TLS 1.3 (<code>ING-037</code>, <code>SEC-112</code>):</strong> Cloud endpoints MUST use <code>https://</code> via <code>gap-net</code> TLS 1.3; cleartext <code>http://</code> is allowed ONLY for <code>Local</code> endpoints with <code>allow_insecure_http = true</code>.</li>
+  <li><strong><code>SecretRef</code> + Unconditional <code>Redactor</code> (<code>INV-15</code>, <code>SEC-041</code>):</strong> Secrets resolve via <code>RedactingVault</code> and scrub unconditionally from prompts and logs; <code>CloudEnrichmentDisabled</code> fails closed immediately.</li>
 </ul>""",
+                ),
             },
             {
                 "id": "embeddings-security-posture",
-                "h2": "Universal Embedding Provider Security (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`)",
+                "h2": "Universal Embedding Provider Security (`ADR-045`)",
                 "subheadings": [],
-                "html": """<p>Universal local &amp; cloud <code>[embeddings]</code> (<code>in_process</code>, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) run strictly in the Control and Discovery planes while keeping <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-exec</code>, <code>gap-balance</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, and <code>gap-ngc-*</code> 100% ML-free (<code>ARC-002</code>, <code>VEC-006</code>):</p>
-<ul>
-  <li><strong>Privacy Lock &amp; DNS-Pinned Locality (<code>ING-039</code>, <code>SEC-075</code>):</strong> Defaults to <code>provider = "disabled"</code> and <code>allow_cloud_embeddings = false</code>. <code>GapNetEmbeddingTransport</code> resolves DNS once via <code>EgressGuard::check_and_pin</code> (<code>max_redirects = 0</code>), enforces loopback-only <code>localhost</code>, unconditionally blocks cloud metadata/link-local/multicast/embedded-IPv6 tunnels, and fails closed with <code>CloudEmbeddingsDisabled</code> if any pinned IP is <code>Cloud</code> while opt-in is disabled.</li>
-  <li><strong>Mandatory Cloud <code>https://</code> + PQC TLS 1.3 (<code>ING-039</code>, <code>SEC-112</code>):</strong> Cloud endpoints MUST use <code>https://</code> (<code>CloudRequiresHttps</code> on cleartext <code>http://</code> even if <code>allow_insecure_http = true</code>) over <code>gap-net</code> TLS 1.3 (<code>X25519MLKEM768</code> via <code>pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"</code>).</li>
-  <li><strong><code>SecretRef</code> Hygiene &amp; <code>RTE-020</code> Sanitization (<code>INV-15</code>, <code>SEC-041</code>):</strong> Keys resolve only from <code>SecretRef</code> (Gemini uses <code>x-goog-api-key</code> header, never URL query strings), register into shared <code>Arc&lt;Redactor&gt;</code>, and mask sensitive headers in <code>Debug</code>/errors; <code>profile = "prod"</code> fails closed if <code>api_key_secret</code> is missing for cloud providers. All passages and queries pass <code>RTE-020</code> <code>sanitize()</code> before encoding.</li>
-  <li><strong>Model-Space Pinning, Matryoshka Bounds &amp; SafeTensors SHA-256 (<code>RTE-002</code>, <code>RTE-008</code>, <code>SEC-102</code>):</strong> Rejects non-finite <code>f32</code> values, enforces <code>truncate_dimensions &lt;= raw_dim</code> + L2 norm, pins canonical <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> per snapshot, and verifies in-process SafeTensors digests via <code>ModelManager</code>.</li>
-  <li><strong>Fail-Closed Policy vs <code>INV-17</code> BM25 Fallback (<code>RTE-009</code>):</strong> Policy violations fail closed and report in <code>gap doctor</code> (<code>"embeddings.provider"</code>); transient outages, timeouts (<code>discovery_timeout_ms</code>), breaker trips, or snapshot model mismatches degrade cleanly to BM25-only search with <code>GAP_DISCOVERY_DEGRADED</code>.</li>
+                "html": """<p>Discovery and ingestion embeddings (<code>[embeddings]</code>) stay confined to the Control and Discovery planes — keeping hot-path execution 100% ML-free — and degrade gracefully to deterministic BM25 on timeouts or mismatches.</p>"""
+                + going_deeper(
+                    "Spec posture: EgressGuard DNS pinning, model-space lock & INV-17 fallback (RTE-007..009, ING-039)",
+                    """<ul>
+  <li><strong>Privacy Lock &amp; DNS-Pinned Locality (<code>ING-039</code>, <code>SEC-075</code>):</strong> Defaults to <code>provider = "disabled"</code> and <code>allow_cloud_embeddings = false</code>. <code>GapNetEmbeddingTransport</code> resolves DNS once via <code>EgressGuard::check_and_pin</code> and fails closed with <code>CloudEmbeddingsDisabled</code> if any resolved IP is external without opt-in.</li>
+  <li><strong>Mandatory Cloud <code>https://</code> + PQC TLS 1.3:</strong> Cloud providers require <code>https://</code> over <code>gap-net</code> TLS 1.3 (<code>X25519MLKEM768</code>) and resolve keys only from <code>SecretRef</code> (Gemini uses <code>x-goog-api-key</code> header, never URL query strings).</li>
+  <li><strong>Model-Space Pinning, Matryoshka Bounds &amp; SafeTensors SHA-256 (<code>RTE-002</code>, <code>RTE-008</code>, <code>SEC-102</code>):</strong> Rejects non-finite <code>f32</code> values, checks <code>truncate_dimensions &lt;= raw_dim</code> + L2 norm, pins <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> per snapshot, and verifies in-process SafeTensors SHA-256 digests.</li>
+  <li><strong>Fail-Closed Policy vs <code>INV-17</code> BM25 Fallback (<code>RTE-009</code>):</strong> Policy violations fail closed in <code>gap doctor</code>; transient outages or timeouts (<code>discovery_timeout_ms</code>) degrade cleanly to BM25 with <code>GAP_DISCOVERY_DEGRADED</code>.</li>
 </ul>""",
+                ),
             },
         ],
         "markdown": """# Zero-Trust Governance & Cedar
 
-GAP enforces defense in depth across protocol attack vectors (`spec/07-security.md`, `spec/04-routing.md`, `spec/05-ingestion.md`):
+GAP enforces defense in depth across protocol attack vectors:
 - **Cedar Default-Deny (`INV-04`, `INV-11`):** `forbid` always wins; `IRREVERSIBLE` mutations require `approverIsDifferent == true`.
 - **Anti-Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` freezes modified upstream tools in `BranchStatus::Drift`.
 - **EgressGuard (`SEC-075`):** Resolves DNS once, pins socket to safe public IPs, and rejects cloud metadata (`169.254.169.254`) and redirects.
-- **Control-Plane LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** `allow_cloud_enrichment = false` default, DNS-pinned IP locality, strict private `local_cidrs`, mandatory cloud `https://` + PQC TLS 1.3, unconditional `Redactor` secret scrubbing (`SEC-041`/`SEC-042`), `NullEnricher` `Degraded` fallback on transient failures vs fail-closed `CloudEnrichmentDisabled`.
-- **Universal Embedding Providers (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`):** `allow_cloud_embeddings = false` privacy default, `GapNetEmbeddingTransport` DNS-pinned locality + mandatory cloud `https://` + PQC TLS 1.3, `SecretRef` + `Redactor` scrubbing, `RTE-020` sanitization, canonical `<model_id>@<effective_dim>` pinning, `SEC-102` SafeTensors SHA-256 verification, and `INV-17` BM25 fallback (`GAP_DISCOVERY_DEGRADED`).
-- **Audit Ledger (`INV-14`):** Tamper-evident BLAKE3 chain exportable as W3C PROV-O JSON-LD.
-- **Anti-Harvesting (`GQL-063`, `GQL-064`, `SEC-114`, `ADR-043`):** `prod` strips validation typo/template hints by default, rejects JSON array batching (`422`), optionally enforces `admin:schema` for `__schema`/`__type` while preserving `__typename`, and SHA-pins CI workflows.
+- **Control-Plane LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** `allow_cloud_enrichment = false` default, DNS-pinned IP locality, mandatory cloud `https://` + PQC TLS 1.3.
+- **Universal Embeddings (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`):** `allow_cloud_embeddings = false`, `GapNetEmbeddingTransport` DNS pinning, canonical `<model_id>@<effective_dim>`, and `INV-17` BM25 fallback.
+- **Anti-Harvesting (`GQL-063`, `GQL-064`, `ADR-043`):** Strips validation hints in `prod`, rejects JSON array batching (`422`), and optionally guards `__schema`/`__type`.
 """,
     }
 
@@ -553,6 +565,306 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 - **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
 - **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
 - **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`
+""",
+    }
+
+    # 14. PRODUCTION CONFIG & EMBEDDINGS
+    u, _ = _ctx("production-config")
+    pages["production-config"] = {
+        "lead": (
+            "Production-ready recipes for post-quantum TLS 1.3 + hybrid receipts, BSL-clean SurrealDB v4, control-plane schema enrichment ([ingest.enricher]), and Local/Cloud vector embeddings ([embeddings])."
+        ),
+        "learn_bullets": [
+            "Configure PQC `X25519MLKEM768`, offline `ML-DSA-65` receipts, and SurrealDB v4 `path_scoped_v4` branches.",
+            "Enable `[ingest.enricher]` in the ingestion control plane with zero execution-path ML (`ARC-002`).",
+            "Wire all 5 `[embeddings]` dialects (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) with `INV-17` BM25 fallback.",
+        ],
+        "sections": [
+            {
+                "id": "tutorials-pqc-surreal",
+                "h2": "1. Step-by-Step Production Recipes (PQC Gateway, Rust SDK, SurrealDB v4)",
+                "subheadings": [],
+                "html": steps_list([
+                    (
+                        "Recipe 1 — PQC Gateway & Offline Hybrid W3C VC v2.0 Receipt Verification",
+                        """<p>Enable <code>pqc_tls_mode = "hybrid_preferred"</code> (or <code>"strict_pqc_only"</code>) in <code>gap.toml</code>, export the <code>ML-DSA-65</code> JWK public key, and verify dual-signed receipts (<code>eddsa-jcs-2022</code> + <code>mldsa65-jcs-2026</code>) completely offline:</p>"""
+                        + code_block(
+                            "gap init my-pqc-gw && cd my-pqc-gw\ngap config check gap.toml\ngap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk\ngap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc",
+                            "terminal",
+                            "tut-pqc-cli",
+                            "en",
+                            title="Recipe 1 — PQC Gateway & Offline Receipt Verification",
+                        ),
+                    ),
+                    (
+                        "Recipe 2 — Pure-Rust X25519MLKEM768 Client in Rust SDK",
+                        """<p>Build an egress-guarded HTTP client enforcing <code>X25519MLKEM768</code> key exchange and 256-bit AEADs via <code>gap_net</code> without <code>aws-lc-rs</code>:</p>"""
+                        + code_block(
+                            'use gap_net::{GapNetError, HttpClient, PqcTlsMode, TlsClientConfig};\nuse gap_sec::egress::EgressPolicy;\n\nfn build_strict_pqc_client(ca_pem: &[u8]) -> Result<HttpClient, GapNetError> {\n    let policy = EgressPolicy::default();\n    let tls = TlsClientConfig::from_pem(ca_pem, None, None)?\n        .with_pqc_mode(PqcTlsMode::StrictPqcOnly)?;\n    Ok(HttpClient::new(policy).with_tls(tls))\n}',
+                            "rust",
+                            "tut-pqc-rust",
+                            "en",
+                            title="src/lib.rs — Strict PQC Client via gap-net",
+                        ),
+                    ),
+                    (
+                        "Recipe 3 — BSL-Clean SurrealDB v4 (`path_scoped_v4`) Connector",
+                        """<p>Mount SurrealDB <code>v4.0+</code> via <code>gap-ngc-surreal</code> using validated path-scoped SQL URLs (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict = true</code>, and bounded replica staleness (<code>&lt;= 60_000 ms</code>):</p>"""
+                        + code_block(
+                            '[[branches]]\nid = "graph"\nprotocol = "surreal"\ntrust = "T1"\n\n[branches.surreal]\nendpoint = "https://surreal.internal:8000"\nnamespace = "prod"\ndatabase = "agent_graph"\nsql_endpoint_mode = "path_scoped_v4"\ncompatibility_version = "v4"\ntenant_field = "tenant_id"\nread_only = true\nread_only_strict = true\nread_only_max_staleness_ms = 5000\ntls_ca_secret = "file:///etc/gap/secrets/surreal-ca.pem"',
+                            "toml",
+                            "tut-surreal-v4",
+                            "en",
+                            title="gap.toml — SurrealDB v4 path_scoped_v4 Branch",
+                        ),
+                    ),
+                ]),
+            },
+            {
+                "id": "control-plane-llm-enricher",
+                "h2": "2. Control-Plane LLM Schema Enricher (`[ingest.enricher]`, `ADR-042`)",
+                "subheadings": [],
+                "html": callout(
+                    "important",
+                    "Why gap-s1 and the Execution Hot Path Stay 100% Deterministic (ARC-002, ADR-042)",
+                    "<p><code>gap-s1</code> runs only 0-output-token routing classifiers with deterministic <code>INV-17</code> fallback. All <code>LlmEnricher</code> codecs (<code>openai_compatible</code>, <code>anthropic</code>) and <code>GapNetEnricherTransport</code> live strictly in the ingestion control plane (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) and add zero new crates to <code>Cargo.lock</code>.</p>",
+                )
+                + data_table(
+                    "[ingest.enricher] Configuration Reference (GAP_INGEST__ENRICHER__* env vars supported)",
+                    ["Field", "Default", "Purpose & Validation Constraint"],
+                    [
+                        ["<code>provider</code>", "<code>\"null\"</code>", "<code>\"null\"</code> | <code>\"heuristic\"</code> | <code>\"openai_compatible\"</code> | <code>\"anthropic\"</code>."],
+                        ["<code>endpoint</code> / <code>model</code>", "empty", "Required for LLM providers; valid <code>http(s)://</code> URL, no <code>user:pass@</code>."],
+                        ["<code>api_key_secret</code>", "empty", "<code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); required for cloud <code>anthropic</code>."],
+                        ["<code>auth_header</code> / <code>azure_api_version</code>", "<code>\"bearer\"</code> / empty", "<code>\"bearer\"</code> or <code>\"api_key\"</code> (Azure header) + <code>?api-version=...</code>."],
+                        ["<code>anthropic_version</code>", "<code>\"2023-06-01\"</code>", "Sent as the <code>anthropic-version</code> header to <code>/v1/messages</code>."],
+                        ["<code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code>", "<code>false</code> / <code>true</code>", "Privacy-by-default (<code>ING-033</code>); vault secrets scrub unconditionally (<code>SEC-041</code>/<code>SEC-042</code>)."],
+                        ["<code>allow_insecure_http</code> / <code>local_cidrs</code>", "<code>false</code> / <code>[]</code>", "Cleartext <code>http://</code> ONLY for DNS-pinned <code>Local</code> endpoints; only loopback/RFC1918/RFC4193/RFC6598 CIDRs."],
+                        ["<code>use_response_format</code>", "<code>true</code>", "Requests structured JSON object output for <code>openai_compatible</code>."],
+                        ["<code>pqc_tls_mode</code> / <code>tls_ca_secret</code>", "<code>\"hybrid_preferred\"</code> / empty", "<code>\"hybrid_preferred\"</code> | <code>\"hybrid_strict\"</code> | <code>\"classical_only\"</code> + optional CA PEM / mTLS <code>SecretRef</code>."],
+                    ],
+                )
+                + steps_list([
+                    (
+                        "Local Ollama (Loopback HTTP, Zero External Egress)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://127.0.0.1:11434/v1"\nmodel = "qwen2.5-coder:7b"\nallow_cloud_enrichment = false\nallow_insecure_http = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-ollama",
+                            "en",
+                            title="gap.toml — Local Ollama Enricher",
+                        ),
+                    ),
+                    (
+                        "Private LAN vLLM or llama.cpp (Strict local_cidrs)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "http://vllm.internal.lan:8000/v1"\nmodel = "Qwen/Qwen2.5-Coder-7B-Instruct"\nlocal_cidrs = ["10.20.0.0/16"]\nallow_cloud_enrichment = false\nallow_insecure_http = true\nredact_before_cloud = true\nuse_response_format = true',
+                            "toml",
+                            "enrich-lan-vllm",
+                            "en",
+                            title="gap.toml — Private LAN vLLM / llama.cpp Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud OpenAI / OpenRouter (https:// + PQC TLS 1.3)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://api.openai.com/v1"\nmodel = "gpt-4o-mini"\napi_key_secret = "env://OPENAI_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-openai",
+                            "en",
+                            title="gap.toml — Cloud OpenAI / OpenRouter Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Anthropic Claude (/v1/messages + tool_choice Schema)",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "anthropic"\nendpoint = "https://api.anthropic.com"\nmodel = "claude-sonnet-4-5"\napi_key_secret = "env://ANTHROPIC_API_KEY"\nanthropic_version = "2023-06-01"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "enrich-anthropic",
+                            "en",
+                            title="gap.toml — Cloud Anthropic Claude Enricher",
+                        ),
+                    ),
+                    (
+                        "Cloud Azure OpenAI / AWS Bedrock via LiteLLM",
+                        code_block(
+                            '[ingest.enricher]\nprovider = "openai_compatible"\nendpoint = "https://litellm.example.com/v1"\nmodel = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"\napi_key_secret = "env://LITELLM_API_KEY"\nauth_header = "bearer"\nallow_cloud_enrichment = true\nredact_before_cloud = true\nallow_insecure_http = false\nuse_response_format = false\npqc_tls_mode = "hybrid_preferred"\ntls_ca_secret = "file:///etc/gap/secrets/litellm-ca.pem"',
+                            "toml",
+                            "enrich-bedrock-litellm",
+                            "en",
+                            title="gap.toml — Cloud Proxy (LiteLLM / Azure)",
+                        )
+                        + code_block(
+                            "gap config check gap.toml\ngap doctor --json --config gap.toml\ngap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json",
+                            "terminal",
+                            "enrich-verify-cli",
+                            "en",
+                            title="Terminal — Validate [ingest.enricher] & Run Ingest",
+                        ),
+                    ),
+                ]),
+            },
+            {
+                "id": "universal-embeddings",
+                "h2": "3. Universal Local & Cloud Embeddings (`[embeddings]`, `ADR-045`)",
+                "subheadings": [],
+                "html": callout(
+                    "important",
+                    "3-Plane Isolation, Zero New Dependencies & INV-17 BM25 Fallback (ARC-002, RTE-007..009)",
+                    "<p><code>[embeddings]</code> runs only in the Control Plane (computing batch vectors over <code>RTE-020</code> sanitized text into ML-free <code>gap-snapshot</code>) and Discovery Plane (<code>__search</code> via <code>CachedResilientEmbedder</code>). All hot-path execution crates retain <strong>0% ML</strong> and <strong>0 new external crates</strong> in <code>Cargo.lock</code>. Defaults to <code>allow_cloud_embeddings = false</code> and degrades cleanly to BM25 (<code>GAP_DISCOVERY_DEGRADED</code>) on timeouts or mismatches.</p>",
+                )
+                + data_table(
+                    "5 Supported Embedding Dialects (26+ Presets + Custom Models)",
+                    ["provider", "Wire / Runtime Contract", "Supported Model Families", "Asymmetry &amp; Matryoshka"],
+                    [
+                        ["<code>in_process</code>", "Pure-Rust SafeTensors (<code>F32</code>/<code>F16</code>/<code>BF16</code>) + <code>tokenizer.json</code> (SHA-256 <code>SEC-102</code>) + zero-file <code>bge-small-en-v1.5</code>", "<code>bge-*</code>, <code>bge-m3</code>, <code>multilingual-e5-*</code>, <code>all-MiniLM-L6-v2</code>, <code>snowflake-arctic-embed-*</code>", "<code>query_prefix</code>/<code>passage_prefix</code>, <code>mean</code>/<code>cls</code>/<code>last_token</code>, L2 + <code>truncate_dimensions</code>"],
+                        ["<code>openai_compatible</code>", "<code>POST .../embeddings</code> (Bearer or Azure <code>api-key</code> + <code>?api-version=</code>), sorted by <code>data[].index</code>", "<strong>Local:</strong> Ollama <code>/v1</code>, vLLM, TEI, <code>llama.cpp</code> · <strong>Cloud:</strong> OpenAI <code>text-embedding-3-*</code>, Azure, Voyage, Jina v3, OpenRouter, LiteLLM", "Native <code>dimensions</code> + client-side Matryoshka slicing &amp; L2 normalization"],
+                        ["<code>ollama</code>", "Native <code>POST .../api/embed</code> (<code>{\"model\",\"input\":[...],\"truncate\":true}</code>)", "<code>nomic-embed-text-v1.5</code>, <code>mxbai-embed-large-v1</code>, <code>bge-m3</code>, <code>qwen3-embedding</code>", "Native <code>dimensions</code>, auto-batching, preset prefixes"],
+                        ["<code>gemini</code>", "Native <code>POST .../models/{model}:batchEmbedContents</code> (<code>x-goog-api-key</code> header, never in URL)", "<code>gemini-embedding-001</code>, <code>text-embedding-004</code>", "<code>RETRIEVAL_QUERY</code> vs <code>RETRIEVAL_DOCUMENT</code> &amp; <code>outputDimensionality</code>"],
+                        ["<code>cohere</code>", "Native <code>POST .../v2/embed</code> (Bearer, <code>embedding_types = [\"float\"]</code>)", "<code>embed-english-v3.0</code>, <code>embed-multilingual-v3.0</code>, <code>embed-v4.0</code>", "<code>search_query</code> vs <code>search_document</code> &amp; <code>output_dimension</code>"],
+                    ],
+                )
+                + data_table(
+                    "[embeddings] Configuration Reference (GAP_EMBEDDINGS__* env vars supported)",
+                    ["Field", "Default", "Purpose & Validation Constraint"],
+                    [
+                        ["<code>provider</code> / <code>model</code>", "<code>\"disabled\"</code> / <code>\"bge-small-en-v1.5\"</code>", "5 dialects + <code>disabled</code>; 26 built-in presets or any custom model identifier."],
+                        ["<code>dimension</code> / <code>truncate_dimensions</code>", "auto / none", "<code>&gt; 0</code> (required for custom models); Matryoshka truncation <code>truncate_dimensions &lt;= dimension</code> + L2 norm (<code>RTE-008</code>)."],
+                        ["<code>query_prefix</code> / <code>passage_prefix</code> / <code>pooling</code>", "auto / <code>\"model_default\"</code>", "Asymmetric retrieval prefixes; pooling: <code>model_default</code> | <code>mean</code> | <code>cls</code> | <code>last_token</code>."],
+                        ["<code>endpoint</code> / <code>api_key_secret</code> / <code>auth_header</code>", "none / <code>\"bearer\"</code>", "<code>http(s)://</code> (no <code>user:pass@</code>); <code>SecretRef</code> required in <code>prod</code> for cloud; <code>bearer</code> | <code>api_key</code> | <code>x_goog_api_key</code>."],
+                        ["<code>allow_cloud_embeddings</code> / <code>local_cidrs</code> / <code>allow_insecure_http</code>", "<code>false</code> / <code>[]</code> / <code>false</code>", "Privacy lock (<code>ING-039</code>); cleartext <code>http://</code> ONLY allowed for DNS-pinned <code>Local</code> endpoints."],
+                        ["<code>pqc_tls_mode</code> / <code>ca_cert_path</code>", "inherited / none", "PQC TLS 1.3 mode on <code>gap-net</code> (<code>hybrid_preferred</code> | <code>strict_pqc_only</code>) + optional CA PEM."],
+                        ["<code>timeout_ms</code> / <code>discovery_timeout_ms</code>", "<code>5000</code> / <code>150</code>", "<code>50..=120_000</code> ms (control plane) / <code>10..=10_000</code> ms (trips cleanly to BM25, <code>RTE-009</code>)."],
+                        ["<code>batch_size</code> / <code>max_concurrency</code> / <code>cache_entries</code> / <code>cache_ttl_secs</code>", "<code>64</code> / <code>4</code> / <code>4096</code> / <code>600</code>", "Batch sizing (<code>1..=512</code>), concurrency cap, and LRU+TTL query vector cache."],
+                        ["<code>weights_path</code> / <code>tokenizer_path</code>", "none", "Local SafeTensors + <code>tokenizer.json</code> paths for offline <code>in_process</code> encoding."],
+                    ],
+                )
+                + steps_list([
+                    (
+                        "Local Native Ollama (/api/embed, Zero Cloud + 512-d Matryoshka)",
+                        code_block(
+                            '[embeddings]\nprovider = "ollama"\nendpoint = "http://127.0.0.1:11434/api/embed"\nmodel = "bge-m3"\ntruncate_dimensions = 512\nallow_cloud_embeddings = false\nallow_insecure_http = true',
+                            "toml",
+                            "embed-ollama",
+                            "en",
+                            title="gap.toml — Local Ollama Native Embeddings",
+                        ),
+                    ),
+                    (
+                        "Offline In-Process SafeTensors (Zero Network)",
+                        code_block(
+                            '[embeddings]\nprovider = "in_process"\nmodel = "multilingual-e5-small"\nweights_path = "models/multilingual-e5-small/model.safetensors"\ntokenizer_path = "models/multilingual-e5-small/tokenizer.json"',
+                            "toml",
+                            "embed-inprocess",
+                            "en",
+                            title="gap.toml — Pure-Rust Offline SafeTensors",
+                        ),
+                    ),
+                    (
+                        "Cloud Google Gemini Opt-In (:batchEmbedContents + x-goog-api-key + PQC TLS 1.3)",
+                        code_block(
+                            '[embeddings]\nprovider = "gemini"\nendpoint = "https://generativelanguage.googleapis.com/v1beta"\nmodel = "gemini-embedding-001"\ntruncate_dimensions = 768\napi_key_secret = "env://GEMINI_API_KEY"\nauth_header = "x_goog_api_key"\nallow_cloud_embeddings = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "embed-gemini",
+                            "en",
+                            title="gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3)",
+                        ),
+                    ),
+                    (
+                        "Cloud OpenAI / Azure / Cohere + Doctor Check",
+                        code_block(
+                            '# OpenAI / Azure (add auth_header = "api_key" & api_version = "2024-10-21") or Cohere (provider = "cohere")\n[embeddings]\nprovider = "openai_compatible"\nendpoint = "https://api.openai.com/v1"\nmodel = "text-embedding-3-small"\ntruncate_dimensions = 512\napi_key_secret = "env://OPENAI_API_KEY"\nallow_cloud_embeddings = true\npqc_tls_mode = "hybrid_preferred"',
+                            "toml",
+                            "embed-openai",
+                            "en",
+                            title="gap.toml — Cloud OpenAI / Cohere / Custom Model",
+                        )
+                        + code_block(
+                            "gap config check gap.toml\ngap doctor --json --config gap.toml\ngap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json",
+                            "terminal",
+                            "embed-verify-cli",
+                            "en",
+                            title="Terminal — Check embeddings.provider & Ingest Stats",
+                        ),
+                    ),
+                ]),
+            },
+        ],
+        "markdown": """# Production Config, PQC & Embeddings (GAP v1.2.6)
+
+- **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc`, and SurrealDB v4 `path_scoped_v4` (`DATA-015`).
+- **`[ingest.enricher]` (`ADR-042`):** Control-plane-only schema enrichment supporting local Ollama/vLLM and cloud OpenAI/Anthropic/Azure/Bedrock over `gap-net` PQC TLS 1.3.
+- **`[embeddings]` (`ADR-045`):** 5 dialects (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), privacy lock (`allow_cloud_embeddings = false`), Matryoshka truncation, and deterministic `INV-17` BM25 fallback.
+""",
+    }
+
+    # 15. RELEASES & BENCHMARKS
+    u, _ = _ctx("releases-and-benchmarks")
+    pages["releases-and-benchmarks"] = {
+        "lead": (
+            "Chronological release notes across milestones M8 through M15 (v1.1 through v1.2.6) and verified local release benchmark tables from bench/results/."
+        ),
+        "learn_bullets": [
+            "Trace every capability shipped from M8 (v1.1) to M15 (v1.2.6) with exact ADR and invariant IDs.",
+            "Inspect measured throughput and p50/p95 latencies across all M8, M9, and local transport benchmarks.",
+            "Review egress, redaction, fuzzing, and recovery gates enforced before release.",
+        ],
+        "sections": [
+            {
+                "id": "m8-m15-history",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.2.6 (M15)",
+                "subheadings": [],
+                "html": f"""<ul>
+  <li><strong>GAP v1.2.6 (Milestone M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Added modular Cargo features (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 <code>adapter-*</code> features, synchronized <code>rusqlite 0.43.0</code> keeping <code>rustls 0.23.46</code>), upgraded <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> with lock-free <code>ConnectorRegistryHandle</code> (<code>ArcSwap</code>), <code>InProcess</code> / <code>InProcessTaskTransport</code>, <code>routes_explicit()</code> / <code>into_routes_explicit()</code> SPA compatibility, dynamic <code>register_branch()</code> / <code>unregister_branch()</code> with rollback, direct <code>execute()</code> / <code>decide()</code>, and dual-mode <code>with_a2a_text_agent()</code> hook; removed all <code>node:*</code> / <code>process.*</code> imports from <code>sdks/typescript/src/</code> using pure-JS FIPS 180-4 SHA-256 + WebCrypto <code>SubtleCrypto</code>, synced Python SDK APIs, and closed all <code>5</code> remaining <code>LOW</code> items in <code>docs/known-issues.md</code>.</li>
+  <li><strong>GAP v1.2.5 (Milestone M14 · <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>):</strong> Shipped production <strong>A2A v1.0</strong> as unified protocol #13 (<code>[branches.a2a]</code>, v0.2/v0.3 JSON-RPC alias normalization, <code>GapNetA2aTransport</code> with zero client bearer passthrough <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code>, <code>OpKind::Task</code> compilation, and <code>POST /gap/ngc/v1/{{rpc}}</code>), added 0-output-token System-1 decision primitive <code>Query.gap.decide</code> (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>), and released <code>gap_server::embed::EmbeddedGatewayBuilder</code> fail-closed <code>403</code> with Master&harr;Child E2E loopback tests.</li>
+  <li><strong>GAP v1.2.4 (Milestone M13 · <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>):</strong> Delivered <a href="{esc(u('production-config'))}#universal-embeddings"><code>[embeddings]</code></a> across <strong>5 standard dialects</strong> (<code>in_process</code> pure-Rust SafeTensors + <code>tokenizer.json</code>, <code>openai_compatible</code>, native <code>ollama</code> <code>/api/embed</code>, native <code>gemini</code> <code>:batchEmbedContents</code>, native <code>cohere</code> <code>/v2/embed</code>), 26+ presets + custom models, Matryoshka <code>truncate_dimensions</code>, snapshot-pinned <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code>, privacy lock <code>allow_cloud_embeddings = false</code>, PQC TLS 1.3 via <code>gap-net</code>, <code>INV-17</code> BM25 fallback, and <strong>0 new external crates</strong> in <code>Cargo.lock</code>.</li>
+  <li><strong>GAP v1.2.3 (Milestone M12 · <code>ADR-043</code>, <code>ADR-044</code>):</strong> Reconciled offline vendor/Dependabot crates (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), SHA-pinned CI workflows (<code>SEC-114</code>), added GraphQL anti-harvesting controls (<code>GQL-063</code>/<code>GQL-064</code>), implemented lock-free binary tree-fold reduction in <code>gap-exec</code> (<code>FLOW-013</code>, <code>INV-02</code>), and refreshed bilingual portal styling under <code>DESIGN.md</code>.</li>
+  <li><strong>GAP v1.2.2 (Milestone M11 · <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>):</strong> Shipped control-plane schema enricher <a href="{esc(u('production-config'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> supporting <code>openai_compatible</code> and <code>anthropic</code> with DNS-pinned locality, mandatory cloud <code>https://</code> + PQC TLS 1.3, and unconditional <code>Redactor</code> scrubbing while keeping <code>gap-s1</code> and execution 100% deterministic.</li>
+  <li><strong>GAP v1.2.1 (Milestone M10 · <code>ADR-040</code>, <code>ADR-041</code>):</strong> Upgraded crypto to pure-Rust post-quantum <code>X25519MLKEM768</code> + hybrid <code>ML-DSA-65/87</code> (banning RSA &lt; 4096-bit, zero <code>aws-lc-rs</code>), added BSL-clean SurrealDB v4 (<code>path_scoped_v4</code>), and released the <code>agentskills.io</code> skill bundle (<code>skills/gap-protocol/</code>).</li>
+  <li><strong>GAP v1.2a (Milestone M9 · <code>ADR-033</code>..<code>040</code>) &amp; GAP v1.1 (Milestone M8 · <code>ADR-029</code>..<code>032</code>):</strong> Shipped single-path <code>gap-net</code> egress guard (<code>0</code> CI violations), shared <code>Arc&lt;Redactor&gt;</code>, W3C VC v2.0 execution receipts, Vector NGC, Static Dataflow Pipelines, Cross-Node Federation, Columnar <code>@format</code>, NDC v0.2, OLAP, SurrealDB 3.x, Live SSE subscriptions, and passed Round 2 Security Hardening with <strong>0 CRITICAL/HIGH/MEDIUM</strong> findings across <strong>20 fuzz targets</strong>.</li>
+</ul>""",
+            },
+            {
+                "id": "m8-m9-benchmarks",
+                "h2": "2. Measured Release Benchmarks (`bench/results/m8/` & `m9/`)",
+                "subheadings": [],
+                "html": data_table(
+                    "GAP v1.1 (M8) & v1.2a (M9) Release Benchmarks (bench/results/m8/ & m9/)",
+                    ["Capability Suite", "Spec & ADR", "p50 Latency (N=200 unless noted)", "Throughput", "Batching / Gate"],
+                    [
+                        ["<strong>Execution Receipts (VC v2.0 + Merkle v2)</strong>", "<code>REC-001..010</code> · <code>ADR-029</code>", "2.537 ms (sync) · <strong>0.035 ms</strong> (<code>BATCHED_ASYNC</code>)", "390.2 ops/s · <strong>26,674.5 ops/s</strong>", "1 vs 200 flushes · <strong>PASS</strong>"],
+                        ["<strong>Vector NGC (Qdrant / pgvector / Chroma)</strong>", "<code>VEC-001..012</code> · <code>ADR-030</code>", "18.249 ms (Cedar pre-filter before ANN)", "<strong>11,043.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Static Dataflow Pipelines (DAG)</strong>", "<code>FLOW-001..012</code> · <code>ADR-031</code>", "<strong>2.540 ms</strong> (<code>FOREACH_ITEM</code> + Rule-of-Two)", "<strong>73,744.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>Cross-Node Supergraph Federation</strong>", "<code>FED-001..012</code> · <code>ADR-032</code>", "9.889 ms (SPIFFE mTLS + <code>Sketch</code> + <code>INV-20</code>)", "<strong>19,574.6 ops/s</strong>", "8 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>M9 Columnar Analytics (<code>@format</code>)</strong>", "<code>GQL-073</code> · <code>DATA-005</code> · <code>ADR-037</code>", "0.277 ms (N=200) · 1.398 ms (N=1000)", "<strong>431.5k–450.0k ops/s</strong>", "<strong>51.5%–52.2%</strong> byte savings · <strong>PASS</strong>"],
+                        ["<strong>M9 Hasura / NDC / OLAP / Surreal <code>foreach</code></strong>", "<code>ADR-037..040</code> · <code>INV-18</code>", "0.758 / 1.085 / 97.828 / 1.095 ms", "<strong>261.2k / 183.0k / 2.1k / 161.0k ops/s</strong>", "1–4 vs 200 calls (1 RT) · <strong>PASS</strong>"],
+                        ["<strong>M9 Live GraphQL SSE Subscriptions</strong>", "<code>GQLX-009</code> · <code>SEC-050</code> · <code>INV-12</code>", "0.247 ms (N=10) · <strong>2.626 ms</strong> (N=200)", "<strong>72,373.6 ops/s</strong>", "Cedar + @pii per event · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
+                "id": "measured-benchmarks",
+                "h2": "3. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
+                "subheadings": [],
+                "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code> and <code>bench/results/ga_local/report.json</code>):</p>
+<div class="kpi-grid">
+  <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421)</div></div>
+  <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch @join savings at N=1,000 &amp; Code Graph traversal (24 symbols)</div></div>
+  <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 1,063.6 req/s HTTP/2</div></div>
+  <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
+  <div class="kpi"><div class="val">0 violations</div><div class="lbl">Single-path gap-net egress CI check across Rust source files + 0 RUSTSEC advisories</div></div>
+</div>""",
+            },
+        ],
+        "markdown": """# Releases (M8-M15) & Measured Benchmarks
+
+- **v1.2.6 (M15):** `embed-minimal`, `EmbeddedGateway` v2 dynamic mesh, `with_a2a_text_agent()`, clean WebCrypto TS/Python SDKs.
+- **v1.2.5 (M14):** Production A2A v1.0 (`[branches.a2a]`), 0-output-token `Query.gap.decide`, fail-closed `EmbeddedGatewayBuilder`.
+- **v1.2.4 (M13):** 5-dialect `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) + `INV-17` BM25 fallback.
+- **v1.2.3 (M12):** Anti-harvesting (`GQL-063`/`GQL-064`), binary tree-fold (`FLOW-013`), `DESIGN.md` refresh.
+- **v1.2.2 (M11):** Control-plane `[ingest.enricher]` (`ADR-042`).
+- **v1.2.1 (M10):** Pure-Rust PQC `X25519MLKEM768` + `ML-DSA-65/87`, SurrealDB v4 `path_scoped_v4`, Agent Skill.
+- **v1.1 / v1.2a (M8/M9):** Receipts (`26,674.5 ops/s`), Vector (`11,043.6 ops/s`), Static Pipelines (`73,744.6 ops/s`), Federation (`19,574.6 ops/s`), Columnar (`450.0k ops/s`), Live SSE (`72,373.6 ops/s`).
 """,
     }
 

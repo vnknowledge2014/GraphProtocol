@@ -15,9 +15,13 @@
   </script>
   <title>Định tuyến System-1 &amp; HTTP/3 QUIC — Tài liệu GAP</title>
   <meta name="description" content="So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Định tuyến System-1 &amp; HTTP/3 QUIC — Tài liệu GAP" />
+  <meta property="og:description" content="So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html" />
-  <link rel="alternate" hreflang="en" href="../../agents/routers-and-http3.html" />
-  <link rel="alternate" hreflang="vi" href="routers-and-http3.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../styles.css" />
 </head>
@@ -40,7 +44,7 @@
       </div>
 
       <nav class="top-nav" aria-label="Nhóm tài liệu chính">
-        <a href="../getting-started/what-is-gap.html" class="top-link">Bắt đầu</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Kiến thức Nền</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="../concepts/architecture.html" class="top-link">Kiến trúc</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../lab/playground.html" class="top-link">Phòng Lab</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
+        <a href="../getting-started/visual-primers.html" class="top-link">Hình động</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour GAP</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Nhập môn</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="../concepts/architecture.html" class="top-link">Kiến trúc</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
       </nav>
 
       <div class="topbar-controls">
@@ -75,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -99,7 +103,7 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -123,7 +127,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -136,7 +140,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -160,7 +164,7 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
@@ -184,7 +188,7 @@
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -225,17 +229,17 @@
 - Tắt hoàn toàn `0-RTT` (`max_early_data_size = 0`) chống replay mutation.</textarea>
 
         <h1 id="article-title" tabindex="-1">Định tuyến System-1 &amp; HTTP/3 QUIC</h1>
-        <p class="article-lead">GAP tách biệt hoàn toàn các mô hình phân loại quyết định System-1 tùy chọn (<code>@receptron/laya</code>, TypeSafe <code>Jev</code>, Google <code>gemini-decision-1</code> — không sinh token, KHÔNG phải LLM chat gateway) khỏi đường thực thi nóng, đồng thời hỗ trợ HTTP/2 + HTTP/3 QUIC dùng trao đổi khóa hậu lượng tử thuần Rust <code>X25519MLKEM768</code> và tắt <code>0-RTT</code>.</p>
+        <p class="article-lead">GAP tách biệt các bộ phân loại quyết định System-1 khỏi đường thực thi nóng, đồng thời phục vụ song song HTTP/2 và HTTP/3 QUIC với TLS 1.3 hậu lượng tử và tắt 0-RTT chống phát lại.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Vì sao GAP vận hành mặc định với <code>BASELINE_FALLBACK</code> thay vì mô hình neural chưa tinh chỉnh (<code>G-S1</code>).</li><li>Cách bật nhà cung cấp <code>[router]</code> có kiểm soát egress và che bí mật.</li><li>Cấu hình HTTP/3 QUIC (<code>RFC 9114</code>) an toàn với chế độ <code>prod</code> fail-closed TLS.</li></ul>
+  <ul><li>Vì sao GAP vận hành mặc định bằng tìm kiếm từ vựng + cấu trúc tất định (<code>G-S1</code>).</li><li>Cách cấu hình <code>[router]</code> tùy chọn luôn tự động hạ cấp êm về BM25 (<code>INV-17</code>).</li><li>Cách bật HTTP/3 QUIC (<code>RFC 9114</code>) an toàn với chế độ <code>prod</code> fail-closed TLS.</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#baseline-vs-s1">Định tuyến System-1 &amp; Cổng Kiểm định <code>G-S1</code></a><a class="toc-inline-link" href="#http3-dual-stack">Dual-Stack HTTP/2 + HTTP/3 trên QUIC (<code>OPS-005</code>, <code>ADR-026</code>)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#baseline-vs-s1">Định tuyến System-1 &amp; Phương án Dự phòng (<code>G-S1</code>)</a><a class="toc-inline-link" href="#http3-dual-stack">Dual-Stack HTTP/2 + HTTP/3 trên QUIC (<code>OPS-005</code>, <code>ADR-026</code>)</a></nav></details>
 
         <section id="baseline-vs-s1" tabindex="-1" class="doc-section">
-  <h2>Định tuyến System-1 &amp; Cổng Kiểm định <code>G-S1</code></h2>
-  <p>Một mô hình neural nhỏ chỉ hữu ích khi vượt qua được bộ tìm kiếm từ vựng + cấu trúc cực nhanh. Kết quả đo trên bộ chuẩn <code>routebench</code> (<code>docs/decisions/G-S1.md</code>):</p><div tabindex="0" role="region" aria-labelledby="cap-7303ff8e" class="table-wrapper">
+  <h2>Định tuyến System-1 &amp; Phương án Dự phòng (<code>G-S1</code>)</h2>
+  <p>Hãy hình dung tầng tìm kiếm như bảng chỉ dẫn thang máy: bộ chỉ mục tất định xử lý nhanh gần như mọi yêu cầu, nên GAP chỉ bật bộ phân loại <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-rt-s1" popovertarget="gl-rt-s1" popovertargetaction="show" aria-label="Giải thích thuật ngữ System-1: Định tuyến Quyết định System-1">System-1</button><span id="gl-rt-s1" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Định tuyến Quyết định System-1</strong><span class="gloss-body">Mô hình phân loại cực nhanh (<code>Query.gap.decide</code>) chỉ trả về quyết định đúng/sai và điểm tin cậy mà không sinh một token văn bản nào.</span><span class="gloss-spec"><code>outputTokens == 0</code>, tự hạ cấp an toàn về BM25 nếu tắt (<code>INV-17</code>).</span></span></span> khi nó thực sự chính xác hơn bản mặc định trên dữ liệu kiểm định:</p><div tabindex="0" role="region" aria-labelledby="cap-7303ff8e" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Top-1 (Held-Out / Test)&quot;; --col-3: &quot;Top-1 Debiased&quot;; --col-4: &quot;Độ trễ p95&quot;; --col-5: &quot;Trạng thái Mặc định&quot;;">
     <caption id="cap-7303ff8e">So sánh Thực nghiệm trên RouteBench (G-S1)</caption>
     <thead><tr><th scope="col">Bộ định tuyến</th><th scope="col">Top-1 (Held-Out / Test)</th><th scope="col">Top-1 Debiased</th><th scope="col">Độ trễ p95</th><th scope="col">Trạng thái Mặc định</th></tr></thead>
@@ -243,9 +247,11 @@
 <tr><th scope="row"><code>laya-candle:f32</code> (zero-shot)</th><td>Không đạt cổng G-S1</td><td>14,29%</td><td>73,85 ms</td><td>Chỉ bật khi chọn trong <code>[router]</code> (<code>INV-17</code>)</td></tr></tbody>
   </table>
 </div><aside class="callout callout-important">
-  <p class="callout-title">An toàn Dự phòng INV-17 &amp; Vì sao gap-s1 Không có Adapter Chat OpenAI/Anthropic/Ollama</p>
-  <div class="callout-body"><p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding khám phá (<a href="../getting-started/install-and-rust-sdk.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>) bị tắt, quá hạn, trả dữ liệu lỗi hay lệch model đã ghim trên snapshot, hệ thống tự động rơi êm về tìm kiếm BM25 / bộ định tuyến nền tất định kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không làm sập request hay ảnh hưởng Cedar. Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals: <em>&ldquo;not an LLM gateway or agent loop&rdquo;</em>), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/completion/streaming tới OpenAI, Anthropic, Ollama, Bedrock, vLLM hay giữ API key LLM; vòng lặp suy luận agent chạy bên ngoài, còn bộ làm giàu schema tùy chọn (<a href="../getting-started/install-and-rust-sdk.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion (<code>gap-ingest</code> / <code>gap-server</code> / <code>gap-cli</code>) và tách biệt hoàn toàn khỏi đường thực thi.</p></div>
-</aside><figure class="code-figure">
+  <p class="callout-title">An toàn Dự phòng INV-17 &amp; Tách Biệt Mặt phẳng</p>
+  <div class="callout-body"><p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding (<a href="../getting-started/production-config.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>) quá hạn hay lệch model trên snapshot, GAP tự rơi êm về tìm kiếm BM25 tất định kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không ảnh hưởng Cedar.</p></div>
+</aside><details class="going-deeper">
+  <summary>Chi tiết đặc tả: cấu hình [router] &amp; lý do gap-s1 không chứa adapter chat LLM (ADR-028, ADR-042)</summary>
+  <div class="details-body"><p>Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/streaming tới OpenAI/Anthropic/Ollama; bộ làm giàu schema (<a href="../getting-started/production-config.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion.</p><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">toml</span>
@@ -265,7 +271,8 @@ endpoint = &quot;https://generativelanguage.googleapis.com&quot;
 model = &quot;gemini-decision-1&quot;
 api_key_secret = &quot;env://GEMINI_API_KEY&quot;
 timeout_ms = 400</code></pre>
-</figure>
+</figure></div>
+</details>
 </section><section id="http3-dual-stack" tabindex="-1" class="doc-section">
   <h2>Dual-Stack HTTP/2 + HTTP/3 trên QUIC (<code>OPS-005</code>, <code>ADR-026</code>)</h2>
   <p>Khi khai báo trong <code>gap.toml</code>, crate <code>gap-transport</code> mở song song TCP HTTPS (<code>HTTP/1.1</code> + <code>HTTP/2</code> kèm header <code>Alt-Svc: h3=":8443"; ma=86400</code>) và UDP QUIC (<code>quinn</code> + <code>h3</code>, TLS 1.3 ALPN <code>h3</code>):</p><figure class="code-figure">
@@ -343,13 +350,13 @@ tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#baseline-vs-s1">Định tuyến System-1 &amp; Cổng Kiểm định <code>G-S1</code></a><a class="toc-link" href="#http3-dual-stack">Dual-Stack HTTP/2 + HTTP/3 trên QUIC (<code>OPS-005</code>, <code>ADR-026</code>)</a>
+          <a class="toc-link" href="#baseline-vs-s1">Định tuyến System-1 &amp; Phương án Dự phòng (<code>G-S1</code>)</a><a class="toc-link" href="#http3-dual-stack">Dual-Stack HTTP/2 + HTTP/3 trên QUIC (<code>OPS-005</code>, <code>ADR-026</code>)</a>
         </nav>
       </div>
     </aside>
   </div>
 
-  <script src="../../search-index.vi.js"></script>
-  <script src="../../app.js"></script>
+  <script defer src="../../search-index.vi.js"></script>
+  <script defer src="../../app.js"></script>
 </body>
 </html>

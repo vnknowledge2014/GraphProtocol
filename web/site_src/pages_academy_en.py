@@ -14,6 +14,7 @@ from .render import (
     code_challenge,
     data_table,
     esc,
+    glossary_term,
     going_deeper,
     lesson_footer,
     practice_check,
@@ -66,7 +67,7 @@ def build_academy_en() -> dict[str, dict]:
                 + callout(
                     "note",
                     "Supergraph & Branch in Plain English",
-                    "<p>Think of the <strong>Supergraph</strong> as the combined menu compiled by GAP, and each backend kitchen (<code>shop</code>, <code>notes</code>, <code>billing_sql</code>) as one <strong>Branch</strong> inside that menu.</p>",
+                    f"<p>Think of the {glossary_term('supergraph', 'Supergraph', 'en', 'acad-sg')} as the combined menu compiled by GAP, and each backend kitchen (<code>shop</code>, <code>notes</code>, <code>billing_sql</code>) as one {glossary_term('branch', 'Branch', 'en', 'acad-br')} inside that menu. Prefer seeing this animated first? Try the <a href=\"{esc(u('primers'))}\">5 Visual Primers</a> or run a live query in the <a href=\"{esc(u('tour'))}\">Tour of GAP</a>.</p>",
                 ),
             },
             {
@@ -277,19 +278,19 @@ def build_academy_en() -> dict[str, dict]:
     u = _ctx("academy-hub")
     pages["academy-hub"] = {
         "lead": (
-            "Welcome to GAP Academy — structured, multi-lesson hands-on courses modeled on Apollo Odyssey. Combine protocol theory with real CLI commands, complete fill-in-the-blank challenges, pass knowledge checks, and track mastery across all 16 lessons."
+            "Welcome to GAP Academy — follow one end-to-end project (the ShopOps AI Assistant) across four structured courses modeled on Apollo Odyssey. Build a unified supergraph, wire 651-token MCP discovery, batch N+1 loops, and harden production security."
         ),
         "learn_bullets": [
-            "Work sequentially through 4 project-driven courses (`16` lessons total) from first supergraph to HTTP/3 production.",
-            "Test yourself interactively inside every lesson with Fill-in-the-Blank code challenges and Multiple-Choice checks.",
-            "Save lesson completions automatically in `localStorage` across both English and Vietnamese editions.",
+            "Follow the **ShopOps AI Assistant** scenario sequentially across 4 courses (`16` lessons total) from local setup to HTTP/3 production.",
+            "Test yourself inside every lesson with interactive Fill-in-the-Blank code challenges and Multiple-Choice checks.",
+            "Track lesson mastery automatically in `localStorage` across both English and Vietnamese editions.",
         ],
         "sections": [
             {
                 "id": "academy-progress",
                 "h2": "Your Academy Progress",
                 "subheadings": [],
-                "html": """<div class="academy-progress-banner" id="academy-hub-progress">
+                "html": f"""<div class="academy-progress-banner" id="academy-hub-progress">
   <div class="academy-prog-top">
     <div>
       <strong>Overall Academy Mastery:</strong> <span id="academy-total-count">0 / 16</span> lessons completed
@@ -299,7 +300,7 @@ def build_academy_en() -> dict[str, dict]:
   <div class="progress-track" aria-hidden="true">
     <div id="academy-total-fill" class="progress-fill"></div>
   </div>
-  <p class="section-lead" style="margin:0.45rem 0 0 0;">New to schemas and JSON mirroring? Complete <a href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a> first, then start Course 1 below.</p>
+  <p class="section-lead" style="margin:0.45rem 0 0 0;">New to GAP? Start with <a href="{esc(u('primers'))}">5 Visual Primers</a>, run the <a href="{esc(u('tour'))}">Interactive Tour of GAP</a>, or review <a href="{esc(u('learn-graphql-and-gap'))}">GraphQL &amp; GAP Basics</a> first.</p>
 </div>""",
             },
             {
@@ -406,7 +407,12 @@ def build_academy_en() -> dict[str, dict]:
                         ("liftoff-lesson-4", "Joined Query"),
                     ],
                 )
-                + """<p>In real production setups, you never hand-write TOML boilerplate from scratch. Running <code>gap init</code> creates a ready-to-edit 5-file starter layout containing <code>gap.toml</code>, a sample OpenAPI spec, fixture scripts, and a development bearer token hashed with <strong>BLAKE3-256</strong>:</p>"""
+                + f"""<p>In Course 1, we stand up the core backend for our <strong>ShopOps AI Assistant</strong>. Instead of writing TOML boilerplate by hand, running <code>gap init</code> creates a ready-to-edit 5-file workspace with <code>gap.toml</code>, a sample OpenAPI spec, fixture scripts, and a dev token hashed with <strong>BLAKE3-256</strong>:</p>"""
+                + callout(
+                    "tip",
+                    "Interactive Warm-Up (No Terminal Required)",
+                    f"""<p>Try Steps 1–2 of the <a href="{esc(u('tour'))}">Interactive Tour of GAP</a> right in your browser to run the same cross-branch <strong>ShopOps</strong> query across <code>shop</code> and <code>notes</code>.</p>""",
+                )
                 + code_block(
                     "./target/dist/gap init my-shop-gateway\nls -la my-shop-gateway",
                     "terminal",
@@ -532,6 +538,7 @@ def build_academy_en() -> dict[str, dict]:
     }
 
     # 5. COURSE 2: MCP, AG-UI & AI ASSISTANTS
+    u = _ctx("course-mcp-agents")
     pages["course-mcp-agents"] = {
         "lead": (
             "Course 2 shows you how AI assistants interact with hundreds of capabilities without overflowing their context window—using MCP 2026-07-28 progressive discovery (`L0 -> L1 -> L2`) and AG-UI v1.0 live SSE streaming."
@@ -557,7 +564,12 @@ def build_academy_en() -> dict[str, dict]:
                         ("mcp-lesson-4", "AG-UI SSE"),
                     ],
                 )
-                + """<p>In standard flat MCP integrations, connecting 100 microservices means <code>tools/list</code> returns ~1,000 raw JSON schemas totaling <strong>203,421 tokens</strong> on every cold turn. GAP exposes an invariant catalog of <strong>5 static tools costing 651 tokens</strong> from <code>N=10</code> to <code>N=1,000</code>:</p>"""
+                + f"""<p>Now our <strong>ShopOps AI Assistant</strong> needs access to hundreds of internal tools without dumping <code>203,421</code> raw tokens into its prompt on every conversation. GAP keeps the MCP catalog fixed at <strong>5 static tools costing {glossary_term('progressive-discovery', '651 tokens', 'en', 'c2-pd')}</strong> from <code>N=10</code> to <code>N=1,000</code>:</p>"""
+                + callout(
+                    "tip",
+                    "See Discovery Animated + Try Step 5",
+                    f"""<p>Step through <a href="{esc(u('primers'))}#primer-discovery">Primer 1: Why 1,000 Tools Take Only 651 Tokens</a> or jump to Step 5 in the <a href="{esc(u('tour'))}">Tour of GAP</a>.</p>""",
+                )
                 + svg_progressive_levels("en")
                 + lesson_footer(
                     "mcp-1",
@@ -664,6 +676,7 @@ def build_academy_en() -> dict[str, dict]:
     }
 
     # 6. COURSE 3: REST, SQL & N+1 BATCHING
+    u = _ctx("course-connectors-batching")
     pages["course-connectors-batching"] = {
         "lead": (
             "Course 3 teaches federated query orchestration in GAP: diagnosing agent N+1 round-trip explosions, enabling declarative `x-gap-in-param` batching (`INV-18`), adding SQL & Code AST branches, and rolling out schemas safely via Propose-Not-Activate."
@@ -689,7 +702,12 @@ def build_academy_en() -> dict[str, dict]:
                         ("batch-lesson-4", "Safe Rollouts"),
                     ],
                 )
-                + """<p>When an LLM uses flat tools to fetch 50 customers and then retrieve orders or notes for each customer, the model re-reads the entire conversation transcript across 4 round-trips while emitting dozens of serialized HTTP requests. In <code>GAP-Bench</code>, at <code>N=1,000</code> tools this consumes <strong>814,959.8 tokens</strong> uncached vs. <strong>8,547.9 tokens</strong> (-99.0%) in GAP:</p>"""
+                + f"""<p>When our <strong>ShopOps AI Assistant</strong> uses flat tools to fetch 50 customers and then retrieve orders and notes for each one, the agent loops across 4 expensive turns (<code>814,959.8 tokens</code> at <code>N=1,000</code>). With GAP {glossary_term('dataloader', 'DataLoader batching', 'en', 'c3-dl')}, cross-branch joins collapse into <strong>8,547.9 tokens (-99.0%)</strong>:</p>"""
+                + callout(
+                    "tip",
+                    "See N+1 Collapsing Live + Try Step 4",
+                    f"""<p>Play <a href="{esc(u('primers'))}#primer-batching">Primer 2: Killing N+1 Loops Automatically</a> or run a <code>@join</code> query in Step 4 of the <a href="{esc(u('tour'))}">Tour of GAP</a>.</p>""",
+                )
                 + svg_batch_join("en")
                 + lesson_footer(
                     "batch-1",
@@ -797,6 +815,7 @@ def build_academy_en() -> dict[str, dict]:
     }
 
     # 7. COURSE 4: ENTERPRISE ZERO-TRUST, CEDAR & HTTP/3
+    u = _ctx("course-enterprise-zero-trust")
     pages["course-enterprise-zero-trust"] = {
         "lead": (
             "Course 4 prepares you to deploy GAP in adversarial production environments: isolating untrusted `T2` tools, enforcing two-person Cedar rules on `IRREVERSIBLE` mutations, stopping MCP rug pulls & SSRF, and serving dual-stack HTTP/3 QUIC with BLAKE3 audit verification."
@@ -822,8 +841,13 @@ def build_academy_en() -> dict[str, dict]:
                         ("sec-lesson-4", "HTTP/3 & Audits"),
                     ],
                 )
-                + """<p>Every upstream branch sits in an explicit trust boundary: <code>T0</code> (Ed25519 organization-signed manifest; invalid signature demotes cleanly to <code>T2</code>), <code>T1</code> (admin-approved with JCS BLAKE3 hashes pinned), or <code>T2</code> (untrusted/external). All <code>T2</code> stdio processes require OS sandboxing (Bubblewrap/nsjail on Linux, Seatbelt on macOS—failing closed if absent) and cannot join across trust domains (<code>INV-07</code>).</p>
-<p>Moreover, every payload leaving <code>T1/T2</code> branches is wrapped in <code>&lt;gap:untrusted&gt;...&lt;/gap:untrusted&gt;</code> with fake closing tags escaped (<code>SEC-080</code>) so upstream web/tool text can never hijack AI host instructions.</p>"""
+                + f"""<p>In production, the <strong>ShopOps AI Assistant</strong> touches real customer refunds and third-party tools. Every upstream branch gets an explicit {glossary_term('trust-tier', 'trust tier', 'en', 'c4-tt')}: <code>T0</code> (Ed25519 organization-signed; invalid signatures demote cleanly to <code>T2</code>), <code>T1</code> (admin-approved with JCS BLAKE3 hashes pinned), or <code>T2</code> (untrusted/external). All <code>T2</code> stdio processes require OS sandboxing and cannot join across trust domains (<code>INV-07</code>).</p>
+<p>Every payload leaving <code>T1/T2</code> branches is wrapped in <code>&lt;gap:untrusted&gt;...&lt;/gap:untrusted&gt;</code> with fake closing tags escaped (<code>SEC-080</code>) so upstream text can never hijack AI host instructions.</p>"""
+                + callout(
+                    "tip",
+                    "Watch the Safety Checkpoints Live",
+                    f"""<p>Simulate Rug-Pull freezing, two-person {glossary_term('cedar', 'Cedar', 'en', 'c4-cedar')} approvals, and 0-ML gatekeeping in <a href="{esc(u('primers'))}#primer-checkpoints">Primer 3</a> &amp; <a href="{esc(u('primers'))}#primer-zero-ml">Primer 4</a>, plus <code>dry_run</code> refunds in Step 6 of the <a href="{esc(u('tour'))}">Tour of GAP</a>.</p>""",
+                )
                 + lesson_footer(
                     "sec-1",
                     [

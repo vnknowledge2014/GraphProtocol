@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://vnknowledge2014.github.io/GraphProtocol/sitemap.xml

@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>Tour of GAP (Interactive) — GAP Docs</title>
+  <meta name="description" content="Learn GAP hands-on in a split-pane ShopOps browser sandbox: run 1:1 queries, batched @join calls, dry-run mutations, and Packet Trace inspections." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Tour of GAP (Interactive) — GAP Docs" />
+  <meta property="og:description" content="Learn GAP hands-on in a split-pane ShopOps browser sandbox: run 1:1 queries, batched @join calls, dry-run mutations, and Packet Trace inspections." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/getting-started/tour-of-gap.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/tour-of-gap.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/tour-of-gap.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/tour-of-gap.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body data-slug="tour" data-lang="en" data-section="start-here" data-web-root="../">
+  <a class="skip-link" href="#article-title">Skip to article content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary sections">
+        <a href="visual-primers.html" class="top-link">Primers</a><a href="tour-of-gap.html" aria-current="true" class="top-link is-active">Tour</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
+          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Language">
+          <span class="lang-current" aria-current="true">EN</span>
+          <a class="lang-alt" href="../vi/getting-started/tour-of-gap.html" hreflang="vi" lang="vi">VI</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
+    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link is-active" href="tour-of-gap.html" aria-current="page">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Documentation sections">
+      <nav aria-label="Documentation sections">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Start Here</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link is-active" href="tour-of-gap.html" aria-current="page">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Learn Basics</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Static Docs Mode</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Breadcrumbs">
+  <ol>
+    <li><a href="../index.html">Docs</a></li>
+    <li><a href="../index.html">Start Here</a></li>
+    <li><a href="tour-of-gap.html" aria-current="page">Tour of GAP (Interactive)</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">15 min</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Copy as Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Interactive Tour of GAP (8 Steps)
+
+Browser-based interactive playground covering:
+1. 1:1 Typed Query (`shop_customer`)
+2. Cross-branch REST + MCP (`customer_notes`)
+3. Parameterized Variables + `PlanCache`
+4. `@join` + `INV-18` DataLoader Batching
+5. Progressive MCP Discovery (`gap_search` / `651` tokens)
+6. Guarded Mutations (`dry_run` + Two-Person Cedar)
+7. Zero-Token Decision (`Query.gap.decide`)
+8. Embedded Mesh v2 (`embed-minimal`, `register_branch`, `into_routes_explicit`)</textarea>
+
+        <h1 id="article-title" tabindex="-1">Tour of GAP (Interactive)</h1>
+        <p class="article-lead">Write and run GAP queries directly in your browser. Follow 8 quick interactive steps across the ShopOps AI Assistant scenario — from your first 1:1 query to batched @join lookups, dry_run safety checks, and zero-token System-1 routing.</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">What you&#x27;ll learn</h2>
+  <ul><li>Edit live GraphQL, MCP JSON-RPC, and Embedded Mesh v2 snippets and inspect simulated Gateway JSON + Packet Traces.</li><li>Test variables, DataLoader @join coalescing, Cedar two-person rules, and Query.gap.decide in seconds.</li><li>Earn 8 / 8 completion saved locally before moving on to the 16-lesson CLI labs in GAP Academy.</li></ul>
+</section>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#interactive-sandbox">Interactive ShopOps Sandbox (100% Client-Side)</a></nav></details>
+
+        <section id="interactive-sandbox" tabindex="-1" class="doc-section">
+  <h2>Interactive ShopOps Sandbox (100% Client-Side)</h2>
+  <p>Use the lesson list on the left to pick a step, edit the request in the sandbox (<span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-tour-sg" popovertarget="gl-tour-sg" popovertargetaction="show" aria-label="Explain ShopOps supergraph: Supergraph">ShopOps supergraph</button><span id="gl-tour-sg" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Supergraph</strong><span class="gloss-body">One shared API directory in front of all your services, databases, and agent tools so callers only talk to one endpoint.</span><span class="gloss-spec">Compiled by <code>gap-ingest</code> into a typed GraphQL profile.</span></span></span>, <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-tour-cedar" popovertarget="gl-tour-cedar" popovertargetaction="show" aria-label="Explain Cedar: Cedar Default-Deny Policy">Cedar</button><span id="gl-tour-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Cedar Default-Deny Policy</strong><span class="gloss-body">Strict deterministic code rules that block actions unless explicitly permitted—never letting an AI model guess permissions.</span><span class="gloss-spec">Evaluated before execution in <code>gap-sec</code> (<code>&lt; 0.1 ms</code>, <code>INV-04</code>).</span></span></span>, <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-tour-dl" popovertarget="gl-tour-dl" popovertargetaction="show" aria-label="Explain DataLoader: DataLoader Batching (@join)">DataLoader</button><span id="gl-tour-dl" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">DataLoader Batching (@join)</strong><span class="gloss-body">Collecting 50 repeated ID lookups and merging them into a single bulk call instead of 50 separate round trips.</span><span class="gloss-spec">Invariant <code>INV-18</code>: at most ceil(unique_keys / max_batch) calls.</span></span></span>), and inspect both the 1:1 <strong>Response JSON</strong> and the internal <strong>Packet Trace</strong>. Want visual animations first? Open the <a href="visual-primers.html">5 Visual Primers</a>.</p><div class="tour-progress-bar">
+  <div class="tour-progress-meta">
+    <strong>ShopOps Interactive Tour Progress:</strong>
+    <span id="tour-progress-count">0 / 8</span>
+  </div>
+  <div class="progress-track" aria-hidden="true">
+    <div id="tour-progress-fill" class="progress-fill"></div>
+  </div>
+</div>
+
+<div id="tour-workspace" class="tour-workspace" data-lang="en">
+  <aside class="tour-lesson-pane" aria-label="8 Tour lessons">
+    <nav id="tour-step-list" class="tour-step-list">
+      <button type="button" class="tour-step-item is-active" data-tour-step="0" aria-current="step"><span class="tour-step-num">1</span><span class="tour-step-label">1:1 GraphQL Query</span><span class="tour-step-status" data-step-badge="0" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="1" aria-current="false"><span class="tour-step-num">2</span><span class="tour-step-label">Two Backends, One Request</span><span class="tour-step-status" data-step-badge="1" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="2" aria-current="false"><span class="tour-step-num">3</span><span class="tour-step-label">Variables &amp; PlanCache</span><span class="tour-step-status" data-step-badge="2" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="3" aria-current="false"><span class="tour-step-num">4</span><span class="tour-step-label">DataLoader @join Batching</span><span class="tour-step-status" data-step-badge="3" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="4" aria-current="false"><span class="tour-step-num">5</span><span class="tour-step-label">651-Token Discovery</span><span class="tour-step-status" data-step-badge="4" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="5" aria-current="false"><span class="tour-step-num">6</span><span class="tour-step-label">Safe dry_run Refund</span><span class="tour-step-status" data-step-badge="5" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="6" aria-current="false"><span class="tour-step-num">7</span><span class="tour-step-label">Zero-Token decide</span><span class="tour-step-status" data-step-badge="6" aria-hidden="true"></span></button><button type="button" class="tour-step-item" data-tour-step="7" aria-current="false"><span class="tour-step-num">8</span><span class="tour-step-label">Embedded Mesh v2</span><span class="tour-step-status" data-step-badge="7" aria-hidden="true"></span></button>
+    </nav>
+    <div class="tour-lesson-copy">
+      <span class="pill" id="tour-step-pill">Step 1 / 8</span>
+      <h3 id="tour-step-title">1. Hello Supergraph (1:1 Typed Query)</h3>
+      <p id="tour-step-goal">Select only the exact customer fields your agent needs — GAP returns JSON matching your query shape 1:1.</p>
+      <div class="tour-task-box">
+        <strong>Try this task:</strong>
+        <p id="tour-step-task">Add <code>tier</code> inside <code>shop_customer(id: 1) { ... }</code> and press Run, then click Check Step.</p>
+      </div>
+      <div id="tour-hint-box" class="callout callout-note" hidden>
+        <div class="callout-title">Step Hint</div>
+        <p id="tour-hint-text">Edit line 2 to <code>shop_customer(id: 1) { id name tier }</code> so the response includes Alice&#x27;s customer tier.</p>
+      </div>
+      <div class="tour-lesson-nav">
+        <button type="button" id="tour-prev-step" class="btn btn-sm" disabled>Previous Lesson</button>
+        <button type="button" id="tour-next-step" class="btn btn-sm btn-primary">Next Lesson</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="tour-sandbox-pane">
+    <div class="tour-editor-card">
+      <div class="tour-toolbar">
+        <label for="tour-editor"><strong>Query / Request Editor</strong> <span class="tour-shortcut">Ctrl/Cmd + Enter</span></label>
+        <div class="tour-actions">
+          <button type="button" id="tour-run-btn" class="btn btn-sm btn-primary">Run in Sandbox</button>
+          <button type="button" id="tour-check-btn" class="btn btn-sm">Check Step</button>
+          <button type="button" id="tour-hint-btn" class="btn btn-sm">Show Hint</button>
+          <button type="button" id="tour-reset-btn" class="btn btn-sm">Reset</button>
+        </div>
+      </div>
+      <textarea id="tour-editor" class="tour-textarea" spellcheck="false" rows="8">query {
+  shop_customer(id: 1) {
+    id
+    name
+  }
+}</textarea>
+      <div id="tour-vars-wrap" class="tour-vars-wrap">
+        <label for="tour-vars-editor"><strong>Query Variables / Options (JSON)</strong></label>
+        <textarea id="tour-vars-editor" class="tour-vars-textarea" spellcheck="false" rows="3">{}</textarea>
+      </div>
+    </div>
+
+    <div class="tour-output-card">
+      <div class="tablist tour-output-tabs" role="tablist" aria-label="Gateway output inspector">
+        <button type="button" role="tab" id="tour-tab-json" data-tour-tab="json" aria-selected="true" aria-controls="tour-panel-json">Response JSON</button>
+        <button type="button" role="tab" id="tour-tab-trace" data-tour-tab="trace" aria-selected="false" aria-controls="tour-panel-trace" tabindex="-1">Packet Trace</button>
+        <button type="button" role="tab" id="tour-tab-check" data-tour-tab="check" aria-selected="false" aria-controls="tour-panel-check" tabindex="-1">Check Result</button>
+      </div>
+      <div id="tour-panel-json" class="tour-tabpanel" role="tabpanel" aria-labelledby="tour-tab-json">
+        <pre role="region" aria-label="Response JSON" tabindex="0"><code id="tour-output-json" class="language-json">{
+  &quot;data&quot;: {
+    &quot;shop_customer&quot;: {
+      &quot;id&quot;: 1,
+      &quot;name&quot;: &quot;Alice Nguyen&quot;
+    }
+  }
+}</code></pre>
+      </div>
+      <div id="tour-panel-trace" class="tour-tabpanel" role="tabpanel" aria-labelledby="tour-tab-trace" hidden>
+        <pre role="region" aria-label="Packet Trace" tabindex="0"><code id="tour-output-trace" class="language-json">{
+  &quot;snapshotGeneration&quot;: 1,
+  &quot;arcSwapPinNs&quot;: 15,
+  &quot;cedarDecision&quot;: &quot;PERMIT (Read, &lt;0.1ms)&quot;,
+  &quot;connectorCalls&quot;: [{ &quot;branch&quot;: &quot;shop&quot;, &quot;protocol&quot;: &quot;REST&quot;, &quot;call&quot;: &quot;GET /customers/1&quot; }],
+  &quot;mlInvokedOnHotPath&quot;: 0
+}</code></pre>
+      </div>
+      <div id="tour-panel-check" class="tour-tabpanel" role="tabpanel" aria-labelledby="tour-tab-check" hidden>
+        <div id="tour-check-result" class="tour-check-banner" aria-live="polite">Edit the snippet above and click Run or Check Step to validate your answer.</div>
+      </div>
+    </div>
+  </div>
+</div><div class="callout callout-tip" style="margin-top:1.25rem;"><div class="callout-title">Finished all 8 Tour steps?</div><p>Run the real Rust CLI and build the full ShopOps gateway in <a href="../academy/index.html">GAP Academy (16 Lessons)</a> or <a href="quickstart.html">10-Minute Quickstart</a>.</p></div>
+</section>
+
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="visual-primers.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Interactive Visual Primers</span></a><a class="pager-card pager-next" href="quickstart.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">10-Minute Quickstart</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
+        <div class="footer-links">
+          <a href="../paper/gap-paper.html">Paper (HTML)</a>
+          <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="../DESIGN.md">DESIGN.md</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../vi/getting-started/tour-of-gap.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="On this page">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">On this page</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
+          <a class="toc-link" href="#interactive-sandbox">Interactive ShopOps Sandbox (100% Client-Side)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../search-index.en.js"></script>
+  <script defer src="../tour.js"></script>
+  <script defer src="../app.js"></script>
+</body>
+</html>

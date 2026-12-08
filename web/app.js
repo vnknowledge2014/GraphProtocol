@@ -415,6 +415,8 @@
       }
       return;
     }
+    const isPlayground = document.body?.dataset?.slug === "playground";
+    if (!isPlayground && !demoBadge) return;
     try {
       const resp = await fetch("/api/status");
       if (!resp.ok) return;
@@ -1478,4 +1480,79 @@
 
     renderRunnerStep(0, false);
   }
+
+  // ------------------------------------------------------------------
+  // 16. Glossary Toggletips (popover="hint" + viewport-safe fallback)
+  // ------------------------------------------------------------------
+  function wireGlossaryToggletips() {
+    const wraps = Array.from(document.querySelectorAll(".gloss-wrap"));
+    if (!wraps.length) return;
+
+    function closeAll(except) {
+      for (const w of wraps) {
+        const pop = w.querySelector(".gloss-pop");
+        if (!pop || pop === except) continue;
+        pop.classList.remove("is-open");
+        try {
+          if (typeof pop.hidePopover === "function" && pop.matches(":popover-open")) {
+            pop.hidePopover();
+          }
+        } catch (_e) {}
+      }
+    }
+
+    function positionFallback(trigger, pop) {
+      pop.style.left = "0px";
+      pop.style.top = "0px";
+      const tRect = trigger.getBoundingClientRect();
+      const pRect = pop.getBoundingClientRect();
+      const pad = 12;
+      let left = Math.min(Math.max(pad, tRect.left), window.innerWidth - pRect.width - pad);
+      let top = tRect.top - pRect.height - 8;
+      if (top < pad) top = Math.min(window.innerHeight - pRect.height - pad, tRect.bottom + 8);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    }
+
+    for (const wrap of wraps) {
+      const trigger = wrap.querySelector(".gloss-trigger");
+      const pop = wrap.querySelector(".gloss-pop");
+      if (!trigger || !pop) continue;
+
+      trigger.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const isOpen = pop.classList.contains("is-open") || (pop.matches && (() => { try { return pop.matches(":popover-open"); } catch (_) { return false; } })());
+        closeAll(pop);
+        if (isOpen) {
+          pop.classList.remove("is-open");
+          try { if (typeof pop.hidePopover === "function") pop.hidePopover(); } catch (_e) {}
+          return;
+        }
+        const hasAnchor = typeof CSS !== "undefined" && CSS.supports && CSS.supports("position-area: top");
+        if (hasAnchor && typeof pop.showPopover === "function") {
+          try {
+            pop.showPopover({ source: trigger });
+            return;
+          } catch (_e) {
+            try {
+              pop.showPopover();
+              return;
+            } catch (_e2) {}
+          }
+        }
+        pop.classList.add("is-open");
+        positionFallback(trigger, pop);
+      });
+    }
+
+    document.addEventListener("click", (ev) => {
+      if (!ev.target.closest(".gloss-wrap")) closeAll(null);
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeAll(null);
+    });
+    window.addEventListener("resize", () => closeAll(null), { passive: true });
+  }
+
+  wireGlossaryToggletips();
 })();
