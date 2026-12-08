@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>Wiki — 49 Mã lỗi &amp; 38 Crates — Tài liệu GAP</title>
+  <meta name="description" content="Tra cứu bách khoa có bộ lọc cho toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm lỗi, 13 giao thức backend và ma trận 38 crate Rust phân tầng." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Wiki — 49 Mã lỗi &amp; 38 Crates — Tài liệu GAP" />
+  <meta property="og:description" content="Tra cứu bách khoa có bộ lọc cho toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm lỗi, 13 giao thức backend và ma trận 38 crate Rust phân tầng." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/errors-and-crates.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/errors-and-crates.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/wiki/errors-and-crates.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/errors-and-crates.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body data-slug="wiki-errors-and-crates" data-lang="vi" data-section="wiki" data-web-root="../../">
+  <a class="skip-link" href="#article-title">Chuyển tới nội dung bài viết</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Mở danh mục tài liệu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Nhóm tài liệu chính">
+        <a href="../getting-started/visual-primers.html" class="top-link">Hình động</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour GAP</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Nhập môn</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="../concepts/architecture.html" class="top-link">Kiến trúc</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="index.html" aria-current="true" class="top-link is-active">Wiki</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Tìm kiếm trên toàn bộ tài liệu và Học viện GAP</label>
+          <input id="global-search" type="search" placeholder="Tìm tài liệu, Học viện, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Ngôn ngữ">
+          <span class="lang-current" aria-current="true">VI</span>
+          <a class="lang-alt" href="../../wiki/errors-and-crates.html" hreflang="en" lang="en">EN</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Chuyển giao diện Sáng / Tối">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
+    <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Kiến thức Nền tảng</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">Nhập môn GraphQL &amp; GAP</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Tham số, Mutation &amp; Nối nhánh</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">Học viện GAP (Thực chiến)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">Học viện GAP — Khóa học Thực chiến</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Khóa 2: MCP, AG-UI &amp; Trợ lý AI</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Khóa 3: REST, SQL &amp; Gom lô N+1</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Khóa 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Kiến trúc Cốt lõi</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">Tích hợp AI Agent</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">Tải Skill cho AI Agent</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Bảo mật Zero-Trust</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Phòng Lab Thực hành</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Đóng danh mục tài liệu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Danh mục tài liệu">
+      <nav aria-label="Danh mục tài liệu">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Kiến thức Nền tảng</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">Nhập môn GraphQL &amp; GAP</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Tham số, Mutation &amp; Nối nhánh</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">Học viện GAP (Thực chiến)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">Học viện GAP — Khóa học Thực chiến</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Khóa 2: MCP, AG-UI &amp; Trợ lý AI</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Khóa 3: REST, SQL &amp; Gom lô N+1</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Khóa 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Kiến trúc Cốt lõi</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Kiến trúc 3 Mặt phẳng</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Khám phá Lũy tiến (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Gom Lô Join &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">Tích hợp AI Agent</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">Tải Skill cho AI Agent</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Bảo mật Zero-Trust</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Biên nhận &amp; Cứng hóa</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Phòng Lab Thực hành</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Chế độ Tĩnh (HTML)</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
+  <ol>
+    <li><a href="../index.html">Tài liệu</a></li>
+    <li><a href="index.html">Bách khoa Wiki</a></li>
+    <li><a href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">9 phút</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Sao chép Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Wiki — 49 Mã Lỗi, 13 Giao Thức &amp; 38 Crates
+
+1. **49 Mã Lỗi Chuẩn `GAP_*`:** Trích trực tiếp từ `crates/gap-core/src/error.rs` theo 12 nhóm `ErrorClass`.
+2. **13 Giao Thức Hợp Nhất:** Gồm 11 `gap-ngc-*` adapter kèm `gap-mcp` và `gap-a2a`.
+3. **38 Crates Rust (`tools/layers.toml`):** Phân tầng nghiêm ngặt `L0..L6` và cách ly `ARC-002` `0-ML`.</textarea>
+
+        <h1 id="article-title" tabindex="-1">Wiki — 49 Mã lỗi &amp; 38 Crates</h1>
+        <p class="article-lead">Bảng tra cứu bách khoa trích trực tiếp từ mã nguồn Rust: lọc nhanh toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm ErrorClass, 13 giao thức backend hợp nhất và ma trận 38 crate phân tầng.</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
+  <ul><li>Lọc 49 mã lỗi GAP_* theo nhóm ErrorClass, mã trạng thái HTTP tầng vận chuyển, cờ retry hay từ khóa.</li><li>Đối chiếu cả 13 biến thể BranchProtocol qua 11 adapter NGC, MCP và A2A v1.0.</li><li>Kiểm tra cấu trúc phân tầng L0..L6/Dev và nhãn 0-ML ARC-002 của toàn bộ 38 crate trích từ tools/layers.toml.</li></ul>
+</section>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#error-codes">1. Toàn Bộ 49 Mã Lỗi Chuẩn Wire (<code>ErrorCode</code>)</a><a class="toc-inline-link" href="#protocol-matrix">2. 13 Giao Thức Hợp Nhất Trên 11 Adapter NGC + MCP &amp; A2A</a><a class="toc-inline-link" href="#crate-matrix">3. Ma Trận Phân Tầng 38 Crate Rust (<code>ARC-001</code> &amp; <code>ARC-002</code>)</a></nav></details>
+
+        <section id="error-codes" tabindex="-1" class="doc-section">
+  <h2>1. Toàn Bộ 49 Mã Lỗi Chuẩn Wire (<code>ErrorCode</code>)</h2>
+  <p>Trích nguyên bản từ <code>crates/gap-core/src/error.rs</code> (<code>ADR-023</code>). Lưu ý: lỗi ở cấp trường GraphQL trả về HTTP 200 kèm <code>errors[].extensions.code</code>, còn lỗi chặn sớm ở cấp request trả thẳng mã HTTP tương ứng:</p><div class="wiki-toolbar">
+  <div class="wiki-search-box">
+    <label class="visually-hidden" for="wiki-error-filter">Lọc toàn bộ 49 mã lỗi GAP_* theo tên mã, nhóm ErrorClass, HTTP status hoặc mô tả</label>
+    <input id="wiki-error-filter" type="search" class="wiki-input" placeholder="Tìm nhanh ví dụ: GAP_LOOP_DETECTED, Security, 403, GAP_PARTIAL_RESULT..." autocomplete="off" />
+    <span id="wiki-error-count" class="wiki-count" role="status" aria-live="polite">49 / 49</span>
+  </div>
+  <div id="wiki-class-chips" class="wiki-chip-row" role="group" aria-label="Lọc toàn bộ 49 mã lỗi GAP_* theo tên mã, nhóm ErrorClass, HTTP status hoặc mô tả">
+    <button type="button" class="chip wiki-err-chip is-active" data-err-class="all" aria-pressed="true">Tất cả 49 Mã (12 Nhóm)</button><button type="button" class="chip wiki-err-chip" data-err-class="Request" aria-pressed="false" title="Client document syntax, validation, or directive errors.">Request</button><button type="button" class="chip wiki-err-chip" data-err-class="Limits" aria-pressed="false" title="Query complexity, depth, size, or budget caps.">Limits</button><button type="button" class="chip wiki-err-chip" data-err-class="Load" aria-pressed="false" title="Rate limiting and capacity shedding.">Load</button><button type="button" class="chip wiki-err-chip" data-err-class="Time" aria-pressed="false" title="Request deadline expiration or caller cancellation.">Time</button><button type="button" class="chip wiki-err-chip" data-err-class="Security" aria-pressed="false" title="Authentication, authorization, approval, or tenant isolation failures.">Security</button><button type="button" class="chip wiki-err-chip" data-err-class="Discovery" aria-pressed="false" title="Progressive-disclosure retrieval outcomes (__search).">Discovery</button><button type="button" class="chip wiki-err-chip" data-err-class="Execution" aria-pressed="false" title="Downstream branch connectivity, timeout, fault, quarantine, or drift.">Execution</button><button type="button" class="chip wiki-err-chip" data-err-class="Joins" aria-pressed="false" title="Cross-branch join key, cardinality, batchability, or pushdown warnings/errors.">Joins</button><button type="button" class="chip wiki-err-chip" data-err-class="Mutation" aria-pressed="false" title="Mutation idempotency, dry-run, or side-effect classification errors.">Mutation</button><button type="button" class="chip wiki-err-chip" data-err-class="TasksPeers" aria-pressed="false" title="Long-running task state and peer-to-peer loop/hop guards.">TasksPeers</button><button type="button" class="chip wiki-err-chip" data-err-class="Composition" aria-pressed="false" title="Supergraph composition errors.">Composition</button><button type="button" class="chip wiki-err-chip" data-err-class="Internal" aria-pressed="false" title="Unexpected internal gateway fault.">Internal</button>
+  </div>
+</div>
+<div tabindex="0" role="region" aria-labelledby="cap-err-49" class="table-wrapper">
+  <table id="wiki-error-table" class="data-table" style="--col-2: &quot;Nhóm Class&quot;; --col-3: &quot;HTTP Y/C&quot;; --col-4: &quot;Retry&quot;; --col-5: &quot;Ý nghĩa &amp; Cơ chế&quot;;">
+    <caption id="cap-err-49">Bảng 49 Mã Lỗi Chuẩn Tắc từ Mã Nguồn (crates/gap-core/src/error.rs)</caption>
+    <thead><tr><th scope="col">Mã Wire</th><th scope="col">Nhóm Class</th><th scope="col">HTTP Y/C</th><th scope="col">Retry</th><th scope="col">Ý nghĩa &amp; Cơ chế</th></tr></thead>
+    <tbody><tr data-err-class="Request"><th scope="row"><code>GAP_PARSE_ERROR</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>GraphQL syntax error (<code>GAP_PARSE_ERROR</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_VALIDATION_ERROR</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>GraphQL validation failure (<code>GAP_VALIDATION_ERROR</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_UNKNOWN_FIELD</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Selection references an unknown or invisible field (<code>GAP_UNKNOWN_FIELD</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_UNKNOWN_ARGUMENT</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Field call passes an unknown argument (<code>GAP_UNKNOWN_ARGUMENT</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_MISSING_ARGUMENT</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Required argument omitted (<code>GAP_MISSING_ARGUMENT</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_TYPE_MISMATCH</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Argument or variable value has incompatible type (<code>GAP_TYPE_MISMATCH</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_UNSUPPORTED_FEATURE</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Request uses an unsupported protocol or GraphQL feature (<code>GAP_UNSUPPORTED_FEATURE</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_PERSISTED_OPERATION_NOT_FOUND</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Persisted operation hash not registered (<code>GAP_PERSISTED_OPERATION_NOT_FOUND</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_OPERATION_NOT_ALLOWED</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Operation disallowed in current mode, e.g. persisted-only (<code>GAP_OPERATION_NOT_ALLOWED</code>).</td></tr><tr data-err-class="Request"><th scope="row"><code>GAP_PARTITION_KEY_REQUIRED</code></th><td><span class="wiki-spec-pill">Request</span></td><td><code>400</code></td><td><code>no</code></td><td>Analytical branch omitted required partition/cluster key filter (<code>GAP_PARTITION_KEY_REQUIRED</code>, <code>DATA-003</code>).</td></tr><tr data-err-class="Composition"><th scope="row"><code>GAP_DIRECTIVE_IGNORED</code></th><td><span class="wiki-spec-pill">Composition</span></td><td><code>200</code></td><td><code>no</code></td><td>Non-fatal warning that a composer-managed or optional directive was ignored (<code>GAP_DIRECTIVE_IGNORED</code>, <code>GQL-030</code>).</td></tr><tr data-err-class="Limits"><th scope="row"><code>GAP_COMPLEXITY_EXCEEDED</code></th><td><span class="wiki-spec-pill">Limits</span></td><td><code>200</code></td><td><code>no</code></td><td>Planned cost exceeds <code>max_cost_units</code> (<code>GAP_COMPLEXITY_EXCEEDED</code>).</td></tr><tr data-err-class="Limits"><th scope="row"><code>GAP_DEPTH_EXCEEDED</code></th><td><span class="wiki-spec-pill">Limits</span></td><td><code>200</code></td><td><code>no</code></td><td>Traversal or query depth exceeds cap (<code>GAP_DEPTH_EXCEEDED</code>).</td></tr><tr data-err-class="Limits"><th scope="row"><code>GAP_RESPONSE_TOO_LARGE</code></th><td><span class="wiki-spec-pill">Limits</span></td><td><code>200</code></td><td><code>no</code></td><td>Serialized response exceeds <code>max_response_bytes</code> (<code>GAP_RESPONSE_TOO_LARGE</code>).</td></tr><tr data-err-class="Limits"><th scope="row"><code>GAP_BUDGET_EXCEEDED</code></th><td><span class="wiki-spec-pill">Limits</span></td><td><code>200</code></td><td><code>no</code></td><td>Request cost or call budget exhausted (<code>GAP_BUDGET_EXCEEDED</code>).</td></tr><tr data-err-class="Load"><th scope="row"><code>GAP_RATE_LIMITED</code></th><td><span class="wiki-spec-pill">Load</span></td><td><code>429</code></td><td><code>yes</code></td><td>Tenant, principal, or branch rate limit exceeded (<code>GAP_RATE_LIMITED</code>).</td></tr><tr data-err-class="Load"><th scope="row"><code>GAP_OVERLOADED</code></th><td><span class="wiki-spec-pill">Load</span></td><td><code>503</code></td><td><code>yes</code></td><td>Gateway or pool shedding load (<code>GAP_OVERLOADED</code>).</td></tr><tr data-err-class="Time"><th scope="row"><code>GAP_DEADLINE_EXCEEDED</code></th><td><span class="wiki-spec-pill">Time</span></td><td><code>504</code></td><td><code>no</code></td><td>Overall request deadline elapsed (<code>GAP_DEADLINE_EXCEEDED</code>).</td></tr><tr data-err-class="Time"><th scope="row"><code>GAP_CANCELLED</code></th><td><span class="wiki-spec-pill">Time</span></td><td><code>200</code></td><td><code>no</code></td><td>Request cancelled by caller (<code>GAP_CANCELLED</code>).</td></tr><tr data-err-class="Security"><th scope="row"><code>GAP_UNAUTHENTICATED</code></th><td><span class="wiki-spec-pill">Security</span></td><td><code>401</code></td><td><code>no</code></td><td>Missing or invalid caller credentials (<code>GAP_UNAUTHENTICATED</code>).</td></tr><tr data-err-class="Security"><th scope="row"><code>GAP_FORBIDDEN</code></th><td><span class="wiki-spec-pill">Security</span></td><td><code>403</code></td><td><code>no</code></td><td>Caller lacks permission; reason redacted per policy (<code>GAP_FORBIDDEN</code>).</td></tr><tr data-err-class="Security"><th scope="row"><code>GAP_APPROVAL_REQUIRED</code></th><td><span class="wiki-spec-pill">Security</span></td><td><code>200</code></td><td><code>no</code></td><td>Operation requires human/policy approval before execution (<code>GAP_APPROVAL_REQUIRED</code>).</td></tr><tr data-err-class="Security"><th scope="row"><code>GAP_AUTH_REQUIRED</code></th><td><span class="wiki-spec-pill">Security</span></td><td><code>200</code></td><td><code>no</code></td><td>Downstream resource requires interactive or delegated auth (<code>GAP_AUTH_REQUIRED</code>).</td></tr><tr data-err-class="Security"><th scope="row"><code>GAP_TENANT_MISMATCH</code></th><td><span class="wiki-spec-pill">Security</span></td><td><code>403</code></td><td><code>no</code></td><td>Cross-tenant access or mismatched tenant binding (<code>GAP_TENANT_MISMATCH</code>).</td></tr><tr data-err-class="Discovery"><th scope="row"><code>GAP_INSUFFICIENT_EVIDENCE</code></th><td><span class="wiki-spec-pill">Discovery</span></td><td><code>200</code></td><td><code>no</code></td><td>Calibrated discovery abstained due to low confidence (<code>GAP_INSUFFICIENT_EVIDENCE</code>).</td></tr><tr data-err-class="Discovery"><th scope="row"><code>GAP_AMBIGUOUS</code></th><td><span class="wiki-spec-pill">Discovery</span></td><td><code>200</code></td><td><code>no</code></td><td>Multiple candidate branches/operations remain ambiguous (<code>GAP_AMBIGUOUS</code>).</td></tr><tr data-err-class="Discovery"><th scope="row"><code>GAP_DISCOVERY_DEGRADED</code></th><td><span class="wiki-spec-pill">Discovery</span></td><td><code>200</code></td><td><code>no</code></td><td>Warning that S1 was unavailable and baseline retrieval was used (<code>GAP_DISCOVERY_DEGRADED</code>).</td></tr><tr data-err-class="Execution"><th scope="row"><code>GAP_BRANCH_UNAVAILABLE</code></th><td><span class="wiki-spec-pill">Execution</span></td><td><code>200</code></td><td><code>no</code></td><td>Target branch is unreachable or circuit-open (<code>GAP_BRANCH_UNAVAILABLE</code>).</td></tr><tr data-err-class="Execution"><th scope="row"><code>GAP_BRANCH_TIMEOUT</code></th><td><span class="wiki-spec-pill">Execution</span></td><td><code>200</code></td><td><code>no</code></td><td>Downstream branch exceeded its per-call deadline (<code>GAP_BRANCH_TIMEOUT</code>).</td></tr><tr data-err-class="Execution"><th scope="row"><code>GAP_BRANCH_ERROR</code></th><td><span class="wiki-spec-pill">Execution</span></td><td><code>200</code></td><td><code>no</code></td><td>Downstream branch returned an upstream or execution fault (<code>GAP_BRANCH_ERROR</code>).</td></tr><tr data-err-class="Execution"><th scope="row"><code>GAP_BRANCH_QUARANTINED</code></th><td><span class="wiki-spec-pill">Execution</span></td><td><code>200</code></td><td><code>no</code></td><td>Target branch is quarantined (<code>GAP_BRANCH_QUARANTINED</code>).</td></tr><tr data-err-class="Execution"><th scope="row"><code>GAP_BRANCH_DRIFT</code></th><td><span class="wiki-spec-pill">Execution</span></td><td><code>200</code></td><td><code>no</code></td><td>Branch schema/descriptor drifted from pinned snapshot (<code>GAP_BRANCH_DRIFT</code>).</td></tr><tr data-err-class="Joins"><th scope="row"><code>GAP_JOIN_KEY_MISSING</code></th><td><span class="wiki-spec-pill">Joins</span></td><td><code>200</code></td><td><code>no</code></td><td>Required join key absent from parent row (<code>GAP_JOIN_KEY_MISSING</code>).</td></tr><tr data-err-class="Joins"><th scope="row"><code>GAP_JOIN_KEY_NOT_UNIQUE</code></th><td><span class="wiki-spec-pill">Joins</span></td><td><code>200</code></td><td><code>no</code></td><td>Join expected unique target key but found duplicates (<code>GAP_JOIN_KEY_NOT_UNIQUE</code>).</td></tr><tr data-err-class="Joins"><th scope="row"><code>GAP_JOIN_LIMIT_EXCEEDED</code></th><td><span class="wiki-spec-pill">Joins</span></td><td><code>200</code></td><td><code>no</code></td><td>Join fan-out or key count exceeded limit (<code>GAP_JOIN_LIMIT_EXCEEDED</code>).</td></tr><tr data-err-class="Joins"><th scope="row"><code>GAP_JOIN_NOT_BATCHABLE</code></th><td><span class="wiki-spec-pill">Joins</span></td><td><code>200</code></td><td><code>no</code></td><td>Join target lacks batching and <code>allow_per_key_fallback</code> is false (<code>GAP_JOIN_NOT_BATCHABLE</code>).</td></tr><tr data-err-class="Joins"><th scope="row"><code>GAP_PUSHDOWN_FALLBACK</code></th><td><span class="wiki-spec-pill">Joins</span></td><td><code>200</code></td><td><code>no</code></td><td>Warning that predicate pushdown fell back to gateway filter (<code>GAP_PUSHDOWN_FALLBACK</code>).</td></tr><tr data-err-class="Joins"><th scope="row"><code>GAP_PARTIAL_RESULT</code></th><td><span class="wiki-spec-pill">Joins</span></td><td><code>200</code></td><td><code>no</code></td><td>Warning that part of a response or stream is partial (<code>GAP_PARTIAL_RESULT</code>).</td></tr><tr data-err-class="Mutation"><th scope="row"><code>GAP_IDEMPOTENCY_CONFLICT</code></th><td><span class="wiki-spec-pill">Mutation</span></td><td><code>200</code></td><td><code>no</code></td><td>Idempotency key reused with different arguments/operation (<code>GAP_IDEMPOTENCY_CONFLICT</code>).</td></tr><tr data-err-class="Mutation"><th scope="row"><code>GAP_DRY_RUN_UNSUPPORTED</code></th><td><span class="wiki-spec-pill">Mutation</span></td><td><code>200</code></td><td><code>no</code></td><td>Mutation target does not support <code>dryRun</code> (<code>GAP_DRY_RUN_UNSUPPORTED</code>).</td></tr><tr data-err-class="Mutation"><th scope="row"><code>GAP_SIDE_EFFECT_UNCLASSIFIED</code></th><td><span class="wiki-spec-pill">Mutation</span></td><td><code>200</code></td><td><code>no</code></td><td>Mutation lacks verified side-effect classification (<code>GAP_SIDE_EFFECT_UNCLASSIFIED</code>).</td></tr><tr data-err-class="TasksPeers"><th scope="row"><code>GAP_TASK_NOT_FOUND</code></th><td><span class="wiki-spec-pill">TasksPeers</span></td><td><code>200</code></td><td><code>no</code></td><td>Referenced long-running task ID was not found (<code>GAP_TASK_NOT_FOUND</code>).</td></tr><tr data-err-class="TasksPeers"><th scope="row"><code>GAP_TASK_INVALID_STATE</code></th><td><span class="wiki-spec-pill">TasksPeers</span></td><td><code>200</code></td><td><code>no</code></td><td>Task transition invalid from its current state (<code>GAP_TASK_INVALID_STATE</code>).</td></tr><tr data-err-class="TasksPeers"><th scope="row"><code>GAP_LOOP_DETECTED</code></th><td><span class="wiki-spec-pill">TasksPeers</span></td><td><code>200</code></td><td><code>no</code></td><td>Peer-to-peer trace path contains a cycle (<code>GAP_LOOP_DETECTED</code>).</td></tr><tr data-err-class="TasksPeers"><th scope="row"><code>GAP_HOP_LIMIT</code></th><td><span class="wiki-spec-pill">TasksPeers</span></td><td><code>200</code></td><td><code>no</code></td><td>Peer-to-peer <code>hop_count</code> exceeded <code>max_hops</code> (<code>GAP_HOP_LIMIT</code>).</td></tr><tr data-err-class="Composition"><th scope="row"><code>GAP_CYCLE_UNBOUNDED</code></th><td><span class="wiki-spec-pill">Composition</span></td><td><code>200</code></td><td><code>no</code></td><td>Composition rejected an unbounded join cycle (<code>GAP_CYCLE_UNBOUNDED</code>).</td></tr><tr data-err-class="Composition"><th scope="row"><code>GAP_RESERVED_NAME</code></th><td><span class="wiki-spec-pill">Composition</span></td><td><code>200</code></td><td><code>no</code></td><td>Branch attempted to register a GAP reserved name (<code>GAP_RESERVED_NAME</code>).</td></tr><tr data-err-class="Composition"><th scope="row"><code>GAP_AMBIGUOUS_FIELD</code></th><td><span class="wiki-spec-pill">Composition</span></td><td><code>200</code></td><td><code>no</code></td><td>Two branches claimed the same root field or produced a colliding type name (<code>GAP_AMBIGUOUS_FIELD</code>, <code>RUN-009</code>, <code>RUN-011</code>).</td></tr><tr data-err-class="Internal"><th scope="row"><code>GAP_INTERNAL</code></th><td><span class="wiki-spec-pill">Internal</span></td><td><code>500</code></td><td><code>no</code></td><td>Unexpected internal error; details logged under <code>correlationId</code> (<code>GAP_INTERNAL</code>).</td></tr></tbody>
+  </table>
+</div>
+</section><section id="protocol-matrix" tabindex="-1" class="doc-section">
+  <h2>2. 13 Giao Thức Hợp Nhất Trên 11 Adapter NGC + MCP &amp; A2A</h2>
+  <p>11 crate adapter độc lập (<code>adapters/gap-ngc-*</code>) kết hợp cùng <code>gap-mcp</code> và <code>gap-a2a</code> cung cấp đầy đủ 13 giao thức <code>BranchProtocol</code> trong <code>gap-core</code>. Xem hướng dẫn tích hợp tại <a href="../connectors/overview.html">Tổng quan Kết nối Dữ liệu</a>.</p><div tabindex="0" role="region" aria-labelledby="cap-8f3e6c51" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Mã Cấu hình&quot;; --col-3: &quot;Crate Adapter&quot;; --col-4: &quot;Mức Tin cậy&quot;; --col-5: &quot;Năng lực Chính&quot;;">
+    <caption id="cap-8f3e6c51">13 Giao thức Hợp nhất Trên 11 Adapter NGC, MCP &amp; A2A</caption>
+    <thead><tr><th scope="col">Giao thức</th><th scope="col">Mã Cấu hình</th><th scope="col">Crate Adapter</th><th scope="col">Mức Tin cậy</th><th scope="col">Năng lực Chính</th></tr></thead>
+    <tbody><tr><th scope="row">OpenAPI 3.x REST</th><td><code>openapi</code></td><td><code>gap-ngc-openapi</code></td><td>T0 / T1 / T2</td><td><code>x-gap-in-param</code> batching, OAuth/API key</td></tr>
+<tr><th scope="row">GraphQL Subgraph</th><td><code>graphql</code></td><td><code>gap-ngc-graphql</code></td><td>T0 / T1 / T2</td><td>Federation v2 ingest + batched entity/root fetch</td></tr>
+<tr><th scope="row">Relational SQL</th><td><code>sql</code></td><td><code>gap-ngc-sql</code></td><td>T0 / T1</td><td>Foreign-key projector + bounded <code>IN (...)</code> joins</td></tr>
+<tr><th scope="row">gRPC / Protobuf</th><td><code>grpc</code></td><td><code>gap-ngc-grpc</code></td><td>T0 / T1</td><td>Server reflection + deadline propagation (<code>INV-12</code>)</td></tr>
+<tr><th scope="row">Sandboxed CLI</th><td><code>cli</code></td><td><code>gap-ngc-cli</code></td><td>T1 / T2</td><td>Argv allowlist, zero shell interpolation, timeout</td></tr>
+<tr><th scope="row">Code / Tree-Sitter AST</th><td><code>code</code></td><td><code>gap-ngc-code</code></td><td>T0 / T1</td><td>AST symbol graph + deterministic file slice read</td></tr>
+<tr><th scope="row">Vector Store</th><td><code>vector</code></td><td><code>gap-ngc-vector</code></td><td>T0 / T1</td><td>Qdrant/pgvector/Chroma + Cedar filter before ANN (<code>ADR-030</code>)</td></tr>
+<tr><th scope="row">Hasura NDC v0.2</th><td><code>ndc</code></td><td><code>gap-ngc-ndc</code></td><td>T0 / T1</td><td>Tenant injection + 1-RT <code>variables[]</code> foreach (<code>ADR-038</code>)</td></tr>
+<tr><th scope="row">Analytical OLAP</th><td><code>olap</code></td><td><code>gap-ngc-olap</code></td><td>T0 / T1</td><td>Read-only default + <code>GAP_PARTITION_KEY_REQUIRED</code> (<code>ADR-039</code>)</td></tr>
+<tr><th scope="row">SurrealDB 3.x &amp; 4.x</th><td><code>surreal</code></td><td><code>gap-ngc-surreal</code></td><td>T0 / T1</td><td>BSL-free HTTP REST + <code>INSIDE $ids</code> batching (<code>ADR-040</code>)</td></tr>
+<tr><th scope="row">Federated Peer GAP</th><td><code>peer</code></td><td><code>gap-ngc-peer</code></td><td>T2 default</td><td>mTLS/SPIFFE + zero token passthrough + <code>INV-20</code> (<code>ADR-032</code>)</td></tr>
+<tr><th scope="row">Model Context Protocol</th><td><code>mcp</code></td><td><code>gap-mcp</code></td><td>T1 / T2</td><td>Outbound MCP client + inbound 651-token 5-tool server</td></tr>
+<tr><th scope="row">Agent2Agent (A2A v1.0)</th><td><code>a2a</code></td><td><code>gap-a2a</code></td><td>T2 default</td><td>JSON-RPC v1.0 &amp; v0.2 slash aliases + AgentCard (<code>ADR-046</code>)</td></tr></tbody>
+  </table>
+</div>
+</section><section id="crate-matrix" tabindex="-1" class="doc-section">
+  <h2>3. Ma Trận Phân Tầng 38 Crate Rust (<code>ARC-001</code> &amp; <code>ARC-002</code>)</h2>
+  <p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="index.html">GAP Wiki Khái niệm &amp; 47 ADR</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="Ma trận Phân tầng 38 Crate Rust Trong Workspace (tools/layers.toml)">
+  <button type="button" class="chip wiki-layer-chip is-active" data-crate-filter="all" aria-pressed="true">Cả 38 Crates</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L0" aria-pressed="false">L0</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L1" aria-pressed="false">L1</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L2" aria-pressed="false">L2</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L3" aria-pressed="false">L3</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L4" aria-pressed="false">L4</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L5" aria-pressed="false">L5/L6</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="no_ml" aria-pressed="false">0-ML Hot-Path</button>
+</div>
+<div tabindex="0" role="region" aria-labelledby="cap-crates-38" class="table-wrapper">
+  <table id="wiki-crate-table" class="data-table" style="--col-2: &quot;Tầng&quot;; --col-3: &quot;ARC-002&quot;; --col-4: &quot;Đường dẫn&quot;; --col-5: &quot;Vai trò Cốt lõi&quot;;">
+    <caption id="cap-crates-38">Ma trận Phân tầng 38 Crate Rust Trong Workspace (tools/layers.toml)</caption>
+    <thead><tr><th scope="col">Crate</th><th scope="col">Tầng</th><th scope="col">ARC-002</th><th scope="col">Đường dẫn</th><th scope="col">Vai trò Cốt lõi</th></tr></thead>
+    <tbody><tr data-crate-layer="L0" data-crate-arc="infra / facade"><th scope="row"><code>gap-core</code></th><td><span class="wiki-spec-pill">L0</span></td><td><code>infra / facade</code></td><td><code>crates/gap-core</code></td><td>Kiểu lõi, 49 mã lỗi, TenantScope, Secret&lt;T&gt;, schema cấu hình</td></tr><tr data-crate-layer="L1" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-balance</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>0-ML (ARC-002)</code></td><td><code>crates/gap-balance</code></td><td>Cân bằng tải P2C, EWMA không khóa, Circuit Breaker &amp; hạn mức thử lại</td></tr><tr data-crate-layer="L1" data-crate-arc="infra / facade"><th scope="row"><code>gap-index</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>infra / facade</code></td><td><code>crates/gap-index</code></td><td>Chỉ mục lai BM25 + HNSW kèm visibility bitset Cedar (không ML)</td></tr><tr data-crate-layer="L1" data-crate-arc="ML / S1"><th scope="row"><code>gap-models</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>ML / S1</code></td><td><code>crates/gap-models</code></td><td>Quản lý mô hình SHA-256 &amp; 5 chuẩn provider [embeddings]</td></tr><tr data-crate-layer="L1" data-crate-arc="infra / facade"><th scope="row"><code>gap-proto</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>infra / facade</code></td><td><code>crates/gap-proto</code></td><td>Hợp đồng Protobuf thuần Rust cho NGC v1, Gateway v1 và A2A</td></tr><tr data-crate-layer="L1" data-crate-arc="infra / facade"><th scope="row"><code>gap-ql</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>infra / facade</code></td><td><code>crates/gap-ql</code></td><td>Trình phân tích/kiểm tra GAP-QL (apollo-compiler) và SDL nội tại</td></tr><tr data-crate-layer="L1" data-crate-arc="infra / facade"><th scope="row"><code>gap-sec</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>infra / facade</code></td><td><code>crates/gap-sec</code></td><td>Luật Cedar, chặn SSRF EgressGuard, che bí mật SEC-041 &amp; biên nhận PQC/W3C</td></tr><tr data-crate-layer="L1" data-crate-arc="infra / facade"><th scope="row"><code>gap-store</code></th><td><span class="wiki-spec-pill">L1</span></td><td><code>infra / facade</code></td><td><code>crates/gap-store</code></td><td>Kho SQLite theo tenant cho Context, Task, Idempotency &amp; Audit BLAKE3</td></tr><tr data-crate-layer="L2" data-crate-arc="infra / facade"><th scope="row"><code>gap-ingest</code></th><td><span class="wiki-spec-pill">L2</span></td><td><code>infra / facade</code></td><td><code>crates/gap-ingest</code></td><td>Luồng ingestion, kiểm tra CISG, chứng minh @join Sketch &amp; Enricher</td></tr><tr data-crate-layer="L2" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-net</code></th><td><span class="wiki-spec-pill">L2</span></td><td><code>0-ML (ARC-002)</code></td><td><code>crates/gap-net</code></td><td>Ngăn xếp mạng đi ra duy nhất (TLS 1.3 PQC + ghim SPIFFE/DNS)</td></tr><tr data-crate-layer="L2" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-sdk</code></th><td><span class="wiki-spec-pill">L2</span></td><td><code>infra / facade</code></td><td><code>crates/gap-ngc-sdk</code></td><td>SDK viết NGC connector: SlotRows, ForeachCollector &amp; luồng giới hạn</td></tr><tr data-crate-layer="L2" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-plan</code></th><td><span class="wiki-spec-pill">L2</span></td><td><code>0-ML (ARC-002)</code></td><td><code>crates/gap-plan</code></td><td>Bộ lập kế hoạch truy vấn tất định &amp; PlanCache khóa theo tenant</td></tr><tr data-crate-layer="L2" data-crate-arc="ML / S1"><th scope="row"><code>gap-route</code></th><td><span class="wiki-spec-pill">L2</span></td><td><code>ML / S1</code></td><td><code>crates/gap-route</code></td><td>Bộ định tuyến khám phá, ngưỡng từ chối split-conformal &amp; hiệu chuẩn</td></tr><tr data-crate-layer="L3" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-exec</code></th><td><span class="wiki-spec-pill">L3</span></td><td><code>0-ML (ARC-002)</code></td><td><code>crates/gap-exec</code></td><td>Bộ thực thi tất định, gom lô DataLoader INV-18 &amp; tree-fold bend_fold</td></tr><tr data-crate-layer="L3" data-crate-arc="ML / S1"><th scope="row"><code>gap-s1</code></th><td><span class="wiki-spec-pill">L3</span></td><td><code>ML / S1</code></td><td><code>crates/gap-s1</code></td><td>Mô hình System-1 1 lượt (Laya, Jev, Gemini Decision 1; không sinh văn bản)</td></tr><tr data-crate-layer="L3" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-snapshot</code></th><td><span class="wiki-spec-pill">L3</span></td><td><code>0-ML (ARC-002)</code></td><td><code>crates/gap-snapshot</code></td><td>ArcSwap SnapshotHandle không khóa, pre-warm top-100 &amp; hoàn tác tự động</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-a2a</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-a2a</code></td><td>A2A v1.0 (+ alias v0.2), AgentCard, task bền vững &amp; chặn vòng lặp INV-20</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-agui</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-agui</code></td><td>Luồng sự kiện AG-UI v1.0 /ag-ui SSE, chốt duyệt người dùng &amp; vỏ untrusted</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-mcp</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-mcp</code></td><td>Giao diện MCP 2026-07-28 cố định 5 tool &amp; adapter gọi MCP ngoài</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-cli</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-ngc-cli</code></td><td>Connector chạy lệnh CLI trong sandbox cách ly an toàn</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-code</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-ngc-code</code></td><td>Connector phân tích đồ thị ký hiệu &amp; cây AST đa ngôn ngữ</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-graphql</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-ngc-graphql</code></td><td>Connector siêu đồ thị nhánh GraphQL từ xa chạy qua gap-net</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-grpc</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-ngc-grpc</code></td><td>Connector gRPC/Protobuf reflection chạy qua gap-net</td></tr><tr data-crate-layer="L4" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-ngc-ndc</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>0-ML (ARC-002)</code></td><td><code>adapters/gap-ngc-ndc</code></td><td>Cầu nối Hasura OpenDD / NDC v0.2 có tiêm TenantId &amp; gom batch</td></tr><tr data-crate-layer="L4" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-ngc-olap</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>0-ML (ARC-002)</code></td><td><code>adapters/gap-ngc-olap</code></td><td>Connector phân tích OLAP mặc định chỉ đọc kèm ghi nối phân vùng</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-openapi</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-ngc-openapi</code></td><td>Connector OpenAPI 3.x REST hỗ trợ đẩy tìm kiếm theo lô</td></tr><tr data-crate-layer="L4" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-ngc-peer</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>0-ML (ARC-002)</code></td><td><code>adapters/gap-ngc-peer</code></td><td>Connector liên kết nhiều node GAP (NGC-042) với Sketch &amp; vết hop INV-20</td></tr><tr data-crate-layer="L4" data-crate-arc="infra / facade"><th scope="row"><code>gap-ngc-sql</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>infra / facade</code></td><td><code>adapters/gap-ngc-sql</code></td><td>Connector SQL ánh xạ khóa ngoại &amp; gom truy vấn @join</td></tr><tr data-crate-layer="L4" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-ngc-surreal</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>0-ML (ARC-002)</code></td><td><code>adapters/gap-ngc-surreal</code></td><td>Connector SurrealDB 3.x/4.x sạch BSL qua HTTP &amp; INSIDE $ids foreach</td></tr><tr data-crate-layer="L4" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-ngc-vector</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>0-ML (ARC-002)</code></td><td><code>adapters/gap-ngc-vector</code></td><td>Connector vector 0-ML (Qdrant/pgvector/Chroma) đẩy lọc Cedar trước ANN</td></tr><tr data-crate-layer="L4" data-crate-arc="0-ML (ARC-002)"><th scope="row"><code>gap-transport</code></th><td><span class="wiki-spec-pill">L4</span></td><td><code>0-ML (ARC-002)</code></td><td><code>crates/gap-transport</code></td><td>HTTP/1.1+2 + HTTP/3 QUIC tùy chọn, router_without_fallback &amp; gRPC</td></tr><tr data-crate-layer="L5" data-crate-arc="infra / facade"><th scope="row"><code>enrichment-bench</code></th><td><span class="wiki-spec-pill">L5</span></td><td><code>infra / facade</code></td><td><code>bench/enrichment</code></td><td>Bộ đo chất lượng trích xuất schema &amp; làm giàu metadata</td></tr><tr data-crate-layer="L5" data-crate-arc="infra / facade"><th scope="row"><code>gap-conformance</code></th><td><span class="wiki-spec-pill">L5</span></td><td><code>infra / facade</code></td><td><code>crates/gap-conformance</code></td><td>Bộ kiểm tra tuân thủ đa giao thức &amp; chứng nhận NGC</td></tr><tr data-crate-layer="L5" data-crate-arc="infra / facade"><th scope="row"><code>gap-server</code></th><td><span class="wiki-spec-pill">L5</span></td><td><code>infra / facade</code></td><td><code>crates/gap-server</code></td><td>Bộ lắp ráp gateway &amp; SDK nhúng gap_server::embed (từ embed-minimal tới full)</td></tr><tr data-crate-layer="L5" data-crate-arc="infra / facade"><th scope="row"><code>gapbench</code></th><td><span class="wiki-spec-pill">L5</span></td><td><code>infra / facade</code></td><td><code>bench/gapbench</code></td><td>Bộ đo tiết kiệm token GAP-Bench &amp; thông lượng M8/M9 xác thực</td></tr><tr data-crate-layer="L5" data-crate-arc="infra / facade"><th scope="row"><code>routebench</code></th><td><span class="wiki-spec-pill">L5</span></td><td><code>infra / facade</code></td><td><code>bench/routebench</code></td><td>Bộ đo chất lượng định tuyến khám phá &amp; độ hiệu chuẩn split-conformal</td></tr><tr data-crate-layer="L6" data-crate-arc="infra / facade"><th scope="row"><code>gap-cli</code></th><td><span class="wiki-spec-pill">L6</span></td><td><code>infra / facade</code></td><td><code>gap-cli</code></td><td>Binary <code>gap</code> hợp nhất (16 lệnh con gồm <code>gap receipt</code> &amp; <code>gap doctor</code>)</td></tr><tr data-crate-layer="Dev" data-crate-arc="dev-only"><th scope="row"><code>gap-testkit</code></th><td><span class="wiki-spec-pill">Dev</span></td><td><code>dev-only</code></td><td><code>crates/gap-testkit</code></td><td>Thư viện chaos test &amp; mock dùng chung (cấm nhúng vào bản production)</td></tr></tbody>
+  </table>
+</div>
+</section>
+
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">GAP Wiki — Khái niệm &amp; 47 ADR</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 38 Crates</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
+        <div class="footer-links">
+          <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
+          <a href="../../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Tải Agent Skill (.zip)</a>
+          <a href="index.html">Bách khoa Wiki</a>
+          <a href="../../DESIGN.md">DESIGN.md</a>
+          <a href="../../llms.txt">llms.txt</a>
+          <a href="../../wiki/errors-and-crates.html" hreflang="en" lang="en">English</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="Mục lục bài viết">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">Trong trang này</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
+          <a class="toc-link" href="#error-codes">1. Toàn Bộ 49 Mã Lỗi Chuẩn Wire (<code>ErrorCode</code>)</a><a class="toc-link" href="#protocol-matrix">2. 13 Giao Thức Hợp Nhất Trên 11 Adapter NGC + MCP &amp; A2A</a><a class="toc-link" href="#crate-matrix">3. Ma Trận Phân Tầng 38 Crate Rust (<code>ARC-001</code> &amp; <code>ARC-002</code>)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../../search-index.vi.js"></script>
+  <script defer src="../../wiki.js"></script>
+  <script defer src="../../app.js"></script>
+</body>
+</html>

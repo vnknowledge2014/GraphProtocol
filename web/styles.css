@@ -428,10 +428,10 @@
   }
 
   .top-link {
-    padding: 0.36rem 0.65rem;
+    padding: 0.34rem 0.48rem;
     border-radius: 7px;
     text-decoration: none;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     font-weight: 600;
     color: var(--muted);
     white-space: nowrap;
@@ -455,9 +455,17 @@
     flex: 0 0 auto;
   }
 
-  @media (width < 1200px) {
-    .brand-sub,
+  @media (width < 1380px) {
     .badge-ver {
+      display: none;
+    }
+    .search-wrap input {
+      inline-size: clamp(140px, 14vw, 180px);
+    }
+  }
+
+  @media (width < 1200px) {
+    .brand-sub {
       display: none;
     }
   }
@@ -3120,60 +3128,17 @@
     }
   }
 
-  @keyframes gap-df-dash {
-    from {
-      stroke-dashoffset: 0;
-    }
-    to {
-      stroke-dashoffset: -84;
-    }
-  }
-
-  @keyframes gap-df-stage-1 {
-    0%, 24% { stroke-width: 3; }
-    25%, 100% { stroke-width: 1.75; }
-  }
-  @keyframes gap-df-stage-2 {
-    0%, 24% { stroke-width: 2.25; }
-    25%, 49% { stroke-width: 3.5; }
-    50%, 100% { stroke-width: 2.25; }
-  }
-  @keyframes gap-df-stage-3 {
-    0%, 49% { stroke-width: 1.75; }
-    50%, 74% { stroke-width: 3; }
-    75%, 100% { stroke-width: 1.75; }
-  }
-  @keyframes gap-df-stage-4 {
-    0%, 74% { stroke-width: 1.75; }
-    75%, 96% { stroke-width: 3; }
-    100% { stroke-width: 1.75; }
-  }
-
   @media (prefers-reduced-motion: no-preference) {
     #home-dataflow-svg .df-packet {
       display: block;
+      will-change: transform, opacity;
       animation: gap-df-packet 3s linear infinite;
     }
     #home-dataflow-svg .df-flow-track {
       stroke-dasharray: 8 6;
       stroke-opacity: 0.45;
-      animation: gap-df-dash 3s linear infinite;
     }
-    #home-dataflow-svg .df-stage-1 .df-box {
-      animation: gap-df-stage-1 3s linear infinite;
-    }
-    #home-dataflow-svg .df-stage-2 .df-box {
-      animation: gap-df-stage-2 3s linear infinite;
-    }
-    #home-dataflow-svg .df-stage-3 .df-box {
-      animation: gap-df-stage-3 3s linear infinite;
-    }
-    #home-dataflow-svg .df-stage-4 .df-box {
-      animation: gap-df-stage-4 3s linear infinite;
-    }
-    #home-dataflow-svg.is-paused .df-packet,
-    #home-dataflow-svg.is-paused .df-flow-track,
-    #home-dataflow-svg.is-paused .df-box {
+    #home-dataflow-svg.is-paused .df-packet {
       animation-play-state: paused;
     }
   }
@@ -3697,9 +3662,223 @@
     color: var(--danger);
   }
 
+  /* AI Agent Skill Download Hub + Deep-Wiki Encyclopedia */
+  .skill-hub-box {
+    margin: 1rem 0 1.35rem;
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 1px 0 var(--border-refract);
+    display: grid;
+    gap: 1rem;
+  }
+
+  .skill-hub-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    gap: 1.2rem;
+    align-items: center;
+  }
+
+  .skill-hub-top h3 {
+    margin: 0.25rem 0 0.4rem;
+    font-size: 1.2rem;
+  }
+
+  .skill-hub-top p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.94rem;
+  }
+
+  .skill-hub-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .skill-stat {
+    padding: 0.7rem 0.75rem;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    display: grid;
+    gap: 0.15rem;
+    text-align: center;
+  }
+
+  .skill-stat strong {
+    font-variant-numeric: tabular-nums;
+    font-size: 1.15rem;
+    color: var(--accent);
+  }
+
+  .skill-stat span {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  .wiki-graph-node {
+    cursor: pointer;
+  }
+
+  .wiki-graph-node:hover .wiki-node-box,
+  .wiki-graph-node:focus-visible .wiki-node-box,
+  .wiki-graph-node.is-selected .wiki-node-box {
+    fill: var(--accent-soft);
+    stroke-width: 2.5px;
+  }
+
+  .wiki-graph-reset-wrap {
+    display: flex;
+    justify-content: flex-end;
+    margin-block: -0.55rem 1.25rem;
+  }
+
+  .wiki-toolbar {
+    margin: 1rem 0;
+    padding: 0.95rem 1.05rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .wiki-search-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .wiki-input {
+    flex: 1 1 260px;
+    min-block-size: 2.45rem;
+    padding: 0.45rem 0.78rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-alt);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 0.92rem;
+  }
+
+  .wiki-count {
+    font-variant-numeric: tabular-nums;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .wiki-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0.4rem 0 0.75rem;
+  }
+
+  .wiki-concept-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 0.9rem;
+    margin: 0.95rem 0 1.4rem;
+  }
+
+  .wiki-card {
+    padding: 1.05rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--surface);
+    box-shadow: inset 0 1px 0 var(--border-refract);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .wiki-card[hidden],
+  #wiki-adr-table tr[hidden],
+  #wiki-error-table tr[hidden],
+  #wiki-crate-table tr[hidden] {
+    display: none !important;
+  }
+
+  .wiki-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .wiki-spec-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .wiki-spec-pill,
+  .wiki-status-badge {
+    display: inline-block;
+    padding: 0.14rem 0.46rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .wiki-card h3 {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--text);
+  }
+
+  .wiki-card p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .wiki-backlinks {
+    margin-block-start: auto;
+    padding-block-start: 0.55rem;
+    border-block-start: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .wiki-back-lbl {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .wiki-backlink {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.55rem;
+    border-radius: 7px;
+    border: 1px solid color-mix(in oklab, var(--accent) 42%, var(--border));
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .wiki-backlink:hover {
+    border-color: var(--accent);
+  }
+
   @media (max-width: 960px) {
     .primer-wire-grid,
-    .tour-workspace {
+    .tour-workspace,
+    .skill-hub-top {
       grid-template-columns: 1fr;
     }
   }
@@ -3714,7 +3893,8 @@
     .quiz-opt,
     .node-btn,
     .primer-step-btn,
-    .tour-step-item {
+    .tour-step-item,
+    .wiki-backlink {
       min-block-size: 44px;
     }
   }

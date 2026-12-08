@@ -20,8 +20,11 @@
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/agents/facades-and-hosts.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html</loc></url>
+  <url><loc>https://vnknowledge2014.github.io/GraphProtocol/agents/agent-skill.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/lab/playground.html</loc></url>
+  <url><loc>https://vnknowledge2014.github.io/GraphProtocol/wiki/index.html</loc></url>
+  <url><loc>https://vnknowledge2014.github.io/GraphProtocol/wiki/errors-and-crates.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/reference/invariants-and-glossary.html</loc></url>
@@ -45,8 +48,11 @@
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/agents/facades-and-hosts.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html</loc></url>
+  <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/agents/agent-skill.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/lab/playground.html</loc></url>
+  <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/index.html</loc></url>
+  <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/errors-and-crates.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/reference/releases-and-benchmarks.html</loc></url>
   <url><loc>https://vnknowledge2014.github.io/GraphProtocol/vi/reference/invariants-and-glossary.html</loc></url>

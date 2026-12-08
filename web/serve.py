@@ -33,6 +33,7 @@ ALLOWED_CLI_SUBS = {
     "snapshot",
     "policy",
     "audit",
+    "receipt",
     "calibrate",
     "bench",
     "ingest",

@@ -47,7 +47,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
     "snippet": "Rust Embed SDK: embed-minimal , InProcess và đổi nhánh không khóa. A2A + 0-Token: Hook A2A hai chế độ và Query.gap.decide . SDK Đa Môi trường: TypeScript trình duyệt sạch node:* &amp; Python",
-    "keywords": "Bản Mới: GAP v1.2.6 Trang chủ Tài liệu GAP Rust Embed SDK: embed-minimal , InProcess và đổi nhánh không khóa. A2A + 0-Token: Hook A2A hai chế độ và Query.gap.decide . SDK Đa Môi trường: TypeScript trình duyệt sạch node:* &amp; Python. CLI &amp; SDK Production &amp; Embeddings Phát hành &amp; Benchmark GitHub terminal Thử nhanh 30 giây"
+    "keywords": "Bản Mới: GAP v1.2.6 Trang chủ Tài liệu GAP Rust Embed SDK: embed-minimal , InProcess và đổi nhánh không khóa. A2A + 0-Token: Hook A2A hai chế độ và Query.gap.decide . SDK Đa Môi trường: TypeScript trình duyệt sạch node:* &amp; Python. CLI &amp; SDK Tải Agent Skill (.zip) Bách khoa Wiki Production &amp; Embeddings Phát hành &amp; Benchmark GitHub terminal Thử nhanh 30 giây"
   },
   {
     "title": "Video Giới thiệu Dự án (1080p) — Trang chủ Tài liệu GAP",
@@ -207,8 +207,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "5. Cài đặt Agent Skill & Cấu hình Production Nâng cao — Cài đặt, SDK Nhúng & Đa Môi trường",
     "section": "Bắt đầu",
     "href": "vi/getting-started/install-and-rust-sdk.html#agent-skill-install",
-    "snippet": "Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở agentskills.io từ skills/gap-protocol/ : terminal Terminal — Cà",
-    "keywords": "5. Cài đặt Agent Skill & Cấu hình Production Nâng cao Cài đặt, SDK Nhúng & Đa Môi trường Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở agentskills.io từ skills/gap-protocol/ : terminal Terminal — Cài &amp; Kiểm tra Skill skills/gap-protocol/ Cần cấu hình Production [embeddings], [ingest.enricher], PQC hoặc SurrealDB v4? Các cấu hình vận hành mở rộng được tách riêng sang trang Cấu hình Production &amp; Hướng dẫn Thực hành nhằm giữ trang Cài đặt &amp; SDK "
+    "snippet": "Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở agentskills.io — mở Trung tâm Tải Agent Skill hoặc tải trực",
+    "keywords": "5. Cài đặt Agent Skill & Cấu hình Production Nâng cao Cài đặt, SDK Nhúng & Đa Môi trường Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở agentskills.io — mở Trung tâm Tải Agent Skill hoặc tải trực tiếp gap-protocol.zip : terminal Terminal — Cài &amp; Kiểm tra Skill skills/gap-protocol/ Cần cấu hình Production [embeddings], [ingest.enricher], PQC hoặc SurrealDB v4? Các cấu hình vận hành mở rộng được tách riêng sang trang Cấu hình Production &amp; Hướng "
   },
   {
     "title": "Cấu hình Embeddings, Enricher & PQC",
@@ -610,6 +610,41 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Dual-Stack HTTP/2 + HTTP/3 trên QUIC (OPS-005, ADR-026) Định tuyến System-1 & HTTP/3 QUIC Khi khai báo trong gap.toml , crate gap-transport mở song song TCP HTTPS ( HTTP/1.1 + HTTP/2 kèm header Alt-Svc: h3=\":8443\"; ma=86400 ) và UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ): toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 Kèm PQC X25519MLKEM768 Chống Replay Attack: Thiết lập max_early_data_size = 0 để tắt hoàn toàn TLS 1.3 0-RTT trên QUIC, ngăn chặn phát lại các thao tác thay đổi dữ liệu. Fail-Closed ở prod : Nếu chạy profile = \"prod\" có http3"
   },
   {
+    "title": "Tải Skill cho AI Agent",
+    "section": "Tích hợp AI Agent",
+    "href": "vi/agents/agent-skill.html",
+    "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.2.6 — từ nhúng embed-minimal trong Rust, cấu hình 13 giao thức trong gap.toml, luật Cedar default-deny, PQC TLS 1.3 tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+  },
+  {
+    "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
+    "section": "Tích hợp AI Agent",
+    "href": "vi/agents/agent-skill.html#download-bundle",
+    "snippet": "Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~77 dòng) và tự",
+    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~77 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 47 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
+  },
+  {
+    "title": "2. Cài Nhanh Theo Từng Công Cụ AI Coding — Tải Skill cho AI Agent",
+    "section": "Tích hợp AI Agent",
+    "href": "vi/agents/agent-skill.html#host-install",
+    "snippet": "Tải và giải nén trực tiếp từ GitHub Pages vào thư mục skill của dự án hoặc thư mục người dùng, hoặc sao chép từ repo cục bộ và chạy script kiểm tra đi kèm: 1 Cài qua curl &amp; unzip (Không ",
+    "keywords": "2. Cài Nhanh Theo Từng Công Cụ AI Coding Tải Skill cho AI Agent Tải và giải nén trực tiếp từ GitHub Pages vào thư mục skill của dự án hoặc thư mục người dùng, hoặc sao chép từ repo cục bộ và chạy script kiểm tra đi kèm: 1 Cài qua curl &amp; unzip (Không Cần Clone Repo) terminal Tải và cài đặt gap-protocol.zip từ GitHub Pages 2 Thư mục Đích Chuẩn Cho Từng AI Host terminal Thư mục đặt Skill cho các AI Coding Agent phổ biến 3 Phân biệt Skill Lập trình và Giao thức Khi Chạy Thật Khi ứng dụng đã nhúng GAP xong, ở "
+  },
+  {
+    "title": "3. Prompt Mẫu Kích Hoạt Agent Làm Việc Ngay — Tải Skill cho AI Agent",
+    "section": "Tích hợp AI Agent",
+    "href": "vi/agents/agent-skill.html#starter-prompt",
+    "snippet": "Sau khi cài gói skill (hoặc chép SKILL.md vào hướng dẫn hệ thống), bạn có thể giao việc ngay cho AI Agent bằng mẫu sau: text Prompt mẫu sao chép nhanh cho AI Coding Agent Tối ưu Ngữ cảnh Khi",
+    "keywords": "3. Prompt Mẫu Kích Hoạt Agent Làm Việc Ngay Tải Skill cho AI Agent Sau khi cài gói skill (hoặc chép SKILL.md vào hướng dẫn hệ thống), bạn có thể giao việc ngay cho AI Agent bằng mẫu sau: text Prompt mẫu sao chép nhanh cho AI Coding Agent Tối ưu Ngữ cảnh Khi Chạy Thật Gói skill này phục vụ lập trình viên &amp; AI Coding Agent khi tích hợp gap.toml , chính sách Cedar hoặc Rust EmbeddedGatewayBuilder . Khi vận hành thực tế, GAP phơi bày đúng 5 công cụ khám phá MCP ( 651 tokens) để Agent tự tìm schema từng bước."
+  },
+  {
+    "title": "4. Xem Toàn Văn SKILL.md Trực Tiếp — Tải Skill cho AI Agent",
+    "section": "Tích hợp AI Agent",
+    "href": "vi/agents/agent-skill.html#skill-md-source",
+    "snippet": "Tự động trích xuất nguyên văn từ skills/gap-protocol/SKILL.md lúc build trang web để luôn khớp hoàn toàn với CI: markdown SKILL.md — Toàn văn Chuẩn agentskills.io (Sao chép nhanh)",
+    "keywords": "4. Xem Toàn Văn SKILL.md Trực Tiếp Tải Skill cho AI Agent Tự động trích xuất nguyên văn từ skills/gap-protocol/SKILL.md lúc build trang web để luôn khớp hoàn toàn với CI: markdown SKILL.md — Toàn văn Chuẩn agentskills.io (Sao chép nhanh)"
+  },
+  {
     "title": "Zero-Trust, Biên nhận & Cứng hóa",
     "section": "Bảo mật Zero-Trust",
     "href": "vi/security/zero-trust.html",
@@ -678,6 +713,62 @@ window.GAP_SEARCH_INDEX = [
     "href": "vi/lab/playground.html#knowledge-quiz",
     "snippet": "Điểm hiện tại: 0 / 6",
     "keywords": "Tự kiểm tra Kiến thức (6 Câu hỏi Cốt lõi) Phòng Lab & Bộ tính Token Điểm hiện tại: 0 / 6"
+  },
+  {
+    "title": "GAP Wiki — Khái niệm & 47 ADR",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/index.html",
+    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 47 Quyết định Kiến trúc (ADR-001..047).",
+    "keywords": "GAP Wiki — Khái niệm & 47 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 47 Quyết định Kiến trúc (ADR-001..047). Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 47 Quyết định Kiến trúc (ADR-001 tới ADR-047)."
+  },
+  {
+    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 47 ADR",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/index.html#knowledge-graph",
+    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 47 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
+    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 47 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 47 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 13 Giao thức, Mesh Nhúng &amp; Peer, và 47 ADR / 49 Mã lỗi / 38 Crates. 1. Thực thi (0-ML) ArcSwap · Cedar · DataLoader 2. Khám phá (651 tok) L0/L1/L2 · BM25 + HNSW 3."
+  },
+  {
+    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 47 ADR",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/index.html#concepts-az",
+    "snippet": "Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 38 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 38 Crates . Lọc",
+    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 47 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 38 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 38 Crates . Lọc mục từ khái niệm &amp; 47 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 12 mục khái niệm &amp; 47 ADR Tất cả Miền Mặt phẳng Thực thi Khám phá &amp; S1 Bảo mật &amp; PQC 13 Giao thức Mesh Nhúng &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 A"
+  },
+  {
+    "title": "3. Bảng Tra Toàn Bộ 47 ADR (ADR-001..ADR-047) — GAP Wiki — Khái niệm & 47 ADR",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/index.html#adr-ledger",
+    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 47 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-047) ADR Ti",
+    "keywords": "3. Bảng Tra Toàn Bộ 47 ADR (ADR-001..ADR-047) GAP Wiki — Khái niệm & 47 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 47 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-047) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
+  },
+  {
+    "title": "Wiki — 49 Mã lỗi & 38 Crates",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/errors-and-crates.html",
+    "snippet": "Tra cứu bách khoa có bộ lọc cho toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm lỗi, 13 giao thức backend và ma trận 38 crate Rust phân tầng.",
+    "keywords": "Wiki — 49 Mã lỗi & 38 Crates Tra cứu bách khoa có bộ lọc cho toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm lỗi, 13 giao thức backend và ma trận 38 crate Rust phân tầng. Bảng tra cứu bách khoa trích trực tiếp từ mã nguồn Rust: lọc nhanh toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm ErrorClass, 13 giao thức backend hợp nhất và ma trận 38 crate phân tầng."
+  },
+  {
+    "title": "1. Toàn Bộ 49 Mã Lỗi Chuẩn Wire (ErrorCode) — Wiki — 49 Mã lỗi & 38 Crates",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/errors-and-crates.html#error-codes",
+    "snippet": "Trích nguyên bản từ crates/gap-core/src/error.rs ( ADR-023 ). Lưu ý: lỗi ở cấp trường GraphQL trả về HTTP 200 kèm errors[].extensions.code , còn lỗi chặn sớm ở cấp request trả thẳng mã HTTP ",
+    "keywords": "1. Toàn Bộ 49 Mã Lỗi Chuẩn Wire (ErrorCode) Wiki — 49 Mã lỗi & 38 Crates Trích nguyên bản từ crates/gap-core/src/error.rs ( ADR-023 ). Lưu ý: lỗi ở cấp trường GraphQL trả về HTTP 200 kèm errors[].extensions.code , còn lỗi chặn sớm ở cấp request trả thẳng mã HTTP tương ứng: Lọc toàn bộ 49 mã lỗi GAP_* theo tên mã, nhóm ErrorClass, HTTP status hoặc mô tả 49 / 49 Tất cả 49 Mã (12 Nhóm) Request Limits Load Time Security Discovery Execution Joins Mutation TasksPeers Composition Internal Bảng 49 Mã Lỗi Chuẩn Tắc từ Mã Nguồn"
+  },
+  {
+    "title": "2. 13 Giao Thức Hợp Nhất Trên 11 Adapter NGC + MCP & A2A — Wiki — 49 Mã lỗi & 38 Crates",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/errors-and-crates.html#protocol-matrix",
+    "snippet": "11 crate adapter độc lập ( adapters/gap-ngc-* ) kết hợp cùng gap-mcp và gap-a2a cung cấp đầy đủ 13 giao thức BranchProtocol trong gap-core . Xem hướng dẫn tích hợp tại Tổng quan Kết nối Dữ l",
+    "keywords": "2. 13 Giao Thức Hợp Nhất Trên 11 Adapter NGC + MCP & A2A Wiki — 49 Mã lỗi & 38 Crates 11 crate adapter độc lập ( adapters/gap-ngc-* ) kết hợp cùng gap-mcp và gap-a2a cung cấp đầy đủ 13 giao thức BranchProtocol trong gap-core . Xem hướng dẫn tích hợp tại Tổng quan Kết nối Dữ liệu . 13 Giao thức Hợp nhất Trên 11 Adapter NGC, MCP &amp; A2A Giao thức Mã Cấu hình Crate Adapter Mức Tin cậy Năng lực Chính OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API key GraphQL Subgraph graphql gap-ngc-graphql "
+  },
+  {
+    "title": "3. Ma Trận Phân Tầng 38 Crate Rust (ARC-001 & ARC-002) — Wiki — 49 Mã lỗi & 38 Crates",
+    "section": "Bách khoa Wiki",
+    "href": "vi/wiki/errors-and-crates.html#crate-matrix",
+    "snippet": "Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML ",
+    "keywords": "3. Ma Trận Phân Tầng 38 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 38 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 47 ADR . Cả 38 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 38 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
   },
   {
     "title": "Tra cứu CLI, Runbooks & 38 Crates",

@@ -41,11 +41,16 @@ from site_src.pages_en import build_en_part1  # noqa: E402
 from site_src.pages_en_part2 import build_en_part2  # noqa: E402
 from site_src.pages_primers_en import build_primers_en  # noqa: E402
 from site_src.pages_primers_vi import build_primers_vi  # noqa: E402
+from site_src.pages_skill_en import build_skill_en  # noqa: E402
+from site_src.pages_skill_vi import build_skill_vi  # noqa: E402
 from site_src.pages_tour_en import build_tour_en  # noqa: E402
 from site_src.pages_tour_vi import build_tour_vi  # noqa: E402
 from site_src.pages_vi import build_vi_part1  # noqa: E402
 from site_src.pages_vi_part2 import build_vi_part2  # noqa: E402
+from site_src.pages_wiki_en import build_wiki_en  # noqa: E402
+from site_src.pages_wiki_vi import build_wiki_vi  # noqa: E402
 from site_src.render import esc, inline_code  # noqa: E402
+from site_src.skill_shared import build_skill_zip_bytes, load_skill_files  # noqa: E402
 
 INTERACTIVE_SLUGS = {
     "home",
@@ -94,6 +99,9 @@ EXPECTED_PAGE_IDS = {
         "tour-output-json",
         "tour-output-trace",
     },
+    "agent-skill": {"skill-download-hub", "skill-md-preview"},
+    "wiki-hub": {"wiki-graph-svg", "wiki-filter-input", "wiki-concept-grid", "wiki-adr-table"},
+    "wiki-errors-and-crates": {"wiki-error-filter", "wiki-error-table"},
 }
 
 
@@ -180,6 +188,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
             is_act = (slug == target_slug) or (
                 slug not in top_slugs and section_id == "start-here" and target_slug == "what-is-gap"
             )
+        elif sec_id == "agents":
+            is_act = slug == target_slug
         else:
             is_act = sec_id == section_id
         active = ' aria-current="true" class="top-link is-active"' if is_act else ' class="top-link"'
@@ -259,6 +269,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
         extra_scripts.append(f'  <script defer src="{esc(a("primers.js"))}"></script>')
     if slug == "tour":
         extra_scripts.append(f'  <script defer src="{esc(a("tour.js"))}"></script>')
+    if slug in ("wiki-hub", "wiki-errors-and-crates"):
+        extra_scripts.append(f'  <script defer src="{esc(a("wiki.js"))}"></script>')
     extra_data_script = ("\n".join(extra_scripts) + "\n") if extra_scripts else ""
 
     desktop_nav_html = render_nav_tree(slug, lang, "side")
@@ -390,6 +402,8 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
         <div class="footer-links">
           <a href="{esc(a('paper/gap-paper.html'))}">{esc(c['footer_paper'])}</a>
           <a href="{esc(a('paper/gap-paper.pdf'))}">{esc(c['footer_pdf'])}</a>
+          <a href="{esc(u('agent-skill'))}">{esc(c['footer_skill'])}</a>
+          <a href="{esc(u('wiki-hub'))}">{esc(c['footer_wiki'])}</a>
           <a href="{esc(a('DESIGN.md'))}">DESIGN.md</a>
           <a href="{esc(a('llms.txt'))}">{esc(c['footer_llms'])}</a>
           <a href="{esc(mirror_href)}" hreflang="{esc(c['other_lang'])}" lang="{esc(c['other_lang'])}">{esc(c['footer_other_lang'])}</a>
@@ -416,7 +430,7 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
 
 def render_vi_redirect() -> str:
     """Render `web/vi.html` preserving direct `/vi.html` links with clean redirect to `vi/index.html`."""
-    return """<!DOCTYPE html>
+    return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
@@ -504,6 +518,13 @@ def render_llms_txt() -> str:
             f"- [GAP Academic Paper (HTML)]({base}/paper/gap-paper.html)",
             f"- [GAP Academic Paper (PDF)]({base}/paper/gap-paper.pdf)",
             f"- [CITATION.cff]({base}/CITATION.cff)",
+            "",
+            "## AI Agent Skill & Deep-Wiki",
+            "",
+            f"- [GAP AI Agent Skill (SKILL.md)]({base}/skills/gap-protocol/SKILL.md)",
+            f"- [GAP AI Agent Skill Archive (gap-protocol.zip)]({base}/skills/gap-protocol.zip)",
+            f"- [GAP Wiki (English)]({base}/wiki/index.html)",
+            f"- [GAP Wiki (Tiếng Việt)]({base}/vi/wiki/index.html)",
             "",
         ]
     )
@@ -597,10 +618,54 @@ def render_sitemap_xml() -> str:
     )
 
 
+def sync_skill_bundle() -> int:
+    """Copy `skills/gap-protocol/` into `web/skills/gap-protocol/` and write `web/skills/gap-protocol.zip`."""
+    skill_root = WEB_DIR / "skills" / "gap-protocol"
+    skill_root.parent.mkdir(parents=True, exist_ok=True)
+
+    # Remove stale files no longer present under repo `skills/gap-protocol/`
+    expected_files = load_skill_files()
+    expected_rels = {rel for rel, _ in expected_files}
+    if skill_root.is_dir():
+        for existing in list(skill_root.rglob("*")):
+            if existing.is_file():
+                rel = existing.relative_to(skill_root).as_posix()
+                if rel not in expected_rels:
+                    existing.unlink()
+
+    written = 0
+    for rel, payload in expected_files:
+        dst = skill_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(payload)
+        written += 1
+
+    zip_path = WEB_DIR / "skills" / "gap-protocol.zip"
+    zip_path.write_bytes(build_skill_zip_bytes())
+    written += 1
+    return written
+
+
 def write_site() -> int:
-    """Generate all static HTML pages, search indices, redirect, and `llms.txt`."""
-    data_en = build_en_part1() | build_academy_en() | build_en_part2() | build_primers_en() | build_tour_en()
-    data_vi = build_vi_part1() | build_academy_vi() | build_vi_part2() | build_primers_vi() | build_tour_vi()
+    """Generate all static HTML pages, search indices, skill bundle, redirect, and `llms.txt`."""
+    data_en = (
+        build_en_part1()
+        | build_academy_en()
+        | build_en_part2()
+        | build_primers_en()
+        | build_tour_en()
+        | build_skill_en()
+        | build_wiki_en()
+    )
+    data_vi = (
+        build_vi_part1()
+        | build_academy_vi()
+        | build_vi_part2()
+        | build_primers_vi()
+        | build_tour_vi()
+        | build_skill_vi()
+        | build_wiki_vi()
+    )
 
     expected_slugs = [p[0] for p in PAGES]
     assert set(data_en.keys()) == set(expected_slugs), f"EN page keys mismatch: {set(data_en.keys()) ^ set(expected_slugs)}"
@@ -631,6 +696,7 @@ def write_site() -> int:
     if design_src.is_file():
         (WEB_DIR / "DESIGN.md").write_text(design_src.read_text(encoding="utf-8"), encoding="utf-8")
         written += 1
+    written += sync_skill_bundle()
     written += 4
     return written
 
@@ -809,7 +875,17 @@ def validate_site() -> list[str]:
                         f"{rel_disp}: missing anchor #{frag} in {target_file.relative_to(WEB_DIR)}"
                     )
 
-    for aux in ("search-index.en.js", "search-index.vi.js", "llms.txt", "robots.txt", "sitemap.xml", "DESIGN.md"):
+    for aux in (
+        "search-index.en.js",
+        "search-index.vi.js",
+        "llms.txt",
+        "robots.txt",
+        "sitemap.xml",
+        "DESIGN.md",
+        "wiki.js",
+        "skills/gap-protocol.zip",
+        "skills/gap-protocol/SKILL.md",
+    ):
         if not (WEB_DIR / aux).is_file():
             errors.append(f"Missing generated asset: web/{aux}")
 
@@ -825,8 +901,24 @@ def validate_site() -> list[str]:
             errors.append(f"web/{style_rel} references banned font-family `Inter`")
 
     # Verify exported Markdown blocks do not contain broken relative *.md links (docs pages use *.html)
-    data_en = build_en_part1() | build_academy_en() | build_en_part2() | build_primers_en() | build_tour_en()
-    data_vi = build_vi_part1() | build_academy_vi() | build_vi_part2() | build_primers_vi() | build_tour_vi()
+    data_en = (
+        build_en_part1()
+        | build_academy_en()
+        | build_en_part2()
+        | build_primers_en()
+        | build_tour_en()
+        | build_skill_en()
+        | build_wiki_en()
+    )
+    data_vi = (
+        build_vi_part1()
+        | build_academy_vi()
+        | build_vi_part2()
+        | build_primers_vi()
+        | build_tour_vi()
+        | build_skill_vi()
+        | build_wiki_vi()
+    )
     for lcode, dset in (("en", data_en), ("vi", data_vi)):
         for slug, pdata in dset.items():
             md = pdata.get("markdown", "")

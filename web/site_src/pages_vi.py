@@ -342,6 +342,8 @@ $ gap doctor --config gap.toml
 </ul>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">CLI &amp; SDK</a>
+  <a class="btn" href="{esc(u('agent-skill'))}">Tải Agent Skill (.zip)</a>
+  <a class="btn" href="{esc(u('wiki-hub'))}">Bách khoa Wiki</a>
   <a class="btn" href="{esc(u('production-config'))}">Production &amp; Embeddings</a>
   <a class="btn" href="{esc(u('releases-and-benchmarks'))}">Phát hành &amp; Benchmark</a>
   <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -474,7 +476,7 @@ GAP v1.2.6 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 "id": "agent-skill-install",
                 "h2": "5. Cài đặt Agent Skill & Cấu hình Production Nâng cao",
                 "subheadings": [],
-                "html": f"""<p>Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>:</p>"""
+                "html": f"""<p>Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> — <a href="{esc(u('agent-skill'))}">mở Trung tâm Tải Agent Skill</a> hoặc <a href="{esc(a('skills/gap-protocol.zip'))}" download>tải trực tiếp <code>gap-protocol.zip</code></a>:</p>"""
                 + code_block(
                     "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py\ngap config check .agent/skills/gap-protocol/assets/gap.starter.toml",
                     "terminal",

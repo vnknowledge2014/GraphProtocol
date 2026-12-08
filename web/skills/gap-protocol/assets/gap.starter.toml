@@ -1,0 +1,79 @@
+# GAP v1.2.4 Starter Configuration (PQC Hybrid TLS + SurrealDB v4 + Universal Embeddings Ready)
+# Development key example (replace with Vault/env SecretRef before staging/prod).
+profile = "dev"
+
+[server]
+listen = "127.0.0.1:8080"
+admin_listen = "127.0.0.1:9090"
+grpc_listen = "127.0.0.1:8081"
+pqc_tls_mode = "hybrid_preferred"
+shutdown_grace_ms = 5000
+
+[gateway]
+default_tenant = "default"
+facade_spotlight = true
+
+[auth]
+allow_anonymous = false
+
+[telemetry]
+log_level = "info"
+log_json = false
+service_name = "gap-starter"
+
+[[branches]]
+id = "graph"
+protocol = "surreal"
+trust = "T1"
+
+[branches.surreal]
+endpoint = "http://127.0.0.1:8000"
+namespace = "app"
+database = "main"
+sql_endpoint_mode = "path_scoped_v4"
+compatibility_version = "v4"
+tenant_field = "tenant_id"
+read_only = true
+read_only_strict = true
+read_only_max_staleness_ms = 5000
+allow_insecure = true
+egress_allow = ["127.0.0.1/32"]
+max_rows = 100
+max_depth = 6
+
+[[api_keys]]
+id = "dev-agent"
+# blake3("gap_dev_skeleton_key_01")
+key_hash = "8a7d1134387be2f4aeb799122161c9868d94bdbec857230c917947a746ac8ba3"
+tenant = "default"
+scopes = ["read"]
+
+# Optional Universal Embedding Providers (ADR-045, RTE-007..RTE-009, ING-039)
+# Default: provider = "disabled", allow_cloud_embeddings = false (BM25 lexical discovery).
+#
+# Example A — Local Ollama native /api/embed (zero cloud egress, Matryoshka 512-d):
+# [embeddings]
+# provider = "ollama"
+# endpoint = "http://127.0.0.1:11434/api/embed"
+# model = "bge-m3"
+# truncate_dimensions = 512
+# allow_cloud_embeddings = false
+# allow_insecure_http = true
+#
+# Example B — Offline Pure-Rust SafeTensors in_process (zero network):
+# [embeddings]
+# provider = "in_process"
+# model = "multilingual-e5-small"
+# weights_path = "models/multilingual-e5-small/model.safetensors"
+# tokenizer_path = "models/multilingual-e5-small/tokenizer.json"
+#
+# Example C — Opt-in Cloud Gemini (mandatory https:// + PQC TLS 1.3 + SecretRef):
+# [embeddings]
+# provider = "gemini"
+# endpoint = "https://generativelanguage.googleapis.com/v1beta"
+# model = "gemini-embedding-001"
+# truncate_dimensions = 768
+# api_key_secret = "env://GEMINI_API_KEY"
+# auth_header = "x_goog_api_key"
+# allow_cloud_embeddings = true
+# pqc_tls_mode = "hybrid_preferred"

@@ -353,6 +353,8 @@ $ gap doctor --config gap.toml
 </ul>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI &amp; Embed SDK</a>
+  <a class="btn" href="{esc(u('agent-skill'))}">AI Agent Skill (.zip)</a>
+  <a class="btn" href="{esc(u('wiki-hub'))}">GAP Wiki</a>
   <a class="btn" href="{esc(u('production-config'))}">Production &amp; Embeddings</a>
   <a class="btn" href="{esc(u('releases-and-benchmarks'))}">Releases &amp; Benchmarks</a>
   <a class="btn" href="https://github.com/vnknowledge2014/GraphProtocol" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -496,7 +498,7 @@ Graph Agent Protocol (GAP v1.2.6) gives AI agents one safe, typed GraphQL-profil
                 "id": "agent-skill-install",
                 "h2": "5. Attach the Agent Skill & Configure Production Features",
                 "subheadings": [],
-                "html": f"""<p>Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode) GAP patterns automatically via <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a>:</p>"""
+                "html": f"""<p>Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) GAP patterns automatically via <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> — <a href="{esc(u('agent-skill'))}">open the AI Agent Skill Hub</a> or <a href="{esc(a('skills/gap-protocol.zip'))}" download>download <code>gap-protocol.zip</code> directly</a>:</p>"""
                 + code_block(
                     "mkdir -p .agent/skills\ncp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol\npython3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py",
                     "terminal",

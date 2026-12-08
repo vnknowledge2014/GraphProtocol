@@ -75,6 +75,11 @@
 - [M9 Hardening Gate Report](../../docs/gates/M9-hardening.md)
 - [M9 Release Gate Report](../../docs/gates/M9.md)
 - [M10 Release Gate Report](../../docs/gates/M10.md)
+- [M11 Release Gate Report](../../docs/gates/M11.md)
+- [M12 Release Gate Report](../../docs/gates/M12.md)
+- [M13 Release Gate Report](../../docs/gates/M13.md)
+- [M14 Release Gate Report](../../docs/gates/M14.md)
+- [M15 Release Gate Report](../../docs/gates/M15.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

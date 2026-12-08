@@ -24,8 +24,11 @@
 - [13 Protocols & 11 Connectors (NGC)](https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html): Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes.
 - [MCP, A2A & AG-UI Facades](https://vnknowledge2014.github.io/GraphProtocol/agents/facades-and-hosts.html): Expose one gateway simultaneously over MCP 2026-07-28, A2A v1.0 Agent Cards, and AG-UI v1.0 interactive SSE approvals.
 - [System-1 Routers & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html): Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.
+- [AI Agent Skill (Download)](https://vnknowledge2014.github.io/GraphProtocol/agents/agent-skill.html): Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.
 - [Zero-Trust, Receipts & Hardening](https://vnknowledge2014.github.io/GraphProtocol/security/zero-trust.html): Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction.
 - [Interactive Lab & Calculator](https://vnknowledge2014.github.io/GraphProtocol/lab/playground.html): Experiment with real GAP-Bench numbers, test live gap serve queries, track your 6-level checklist, and take the 6-question quiz.
+- [GAP Wiki — Concepts & 47 ADRs](https://vnknowledge2014.github.io/GraphProtocol/wiki/index.html): Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047).
+- [Wiki — 49 Error Codes & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/wiki/errors-and-crates.html): Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates.
 - [CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/reference/cli-and-ops.html): Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.
 - [Releases (M8–M15) & Benchmarks](https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html): Complete release history from GAP v1.1 (M8) through v1.2.6 (M15), full ADR-021 / M8 / M9 benchmark tables, and verification gate artifacts.
 - [20 Invariants, STE-100 & Paper](https://vnknowledge2014.github.io/GraphProtocol/reference/invariants-and-glossary.html): Audit INV-01..20 verification status, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.
@@ -52,8 +55,11 @@
 - [13 Giao thức & 11 Kết nối (NGC)](https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html): Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, Vector, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0 và peer GAP.
 - [Tích hợp MCP, A2A & AG-UI](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/facades-and-hosts.html): Phục vụ đồng thời giao diện MCP 2026-07-28, tác vụ ngang hàng A2A v1.0 và luồng duyệt AG-UI v1.0 SSE.
 - [Định tuyến System-1 & HTTP/3 QUIC](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html): So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC.
+- [Tải Skill cho AI Agent](https://vnknowledge2014.github.io/GraphProtocol/vi/agents/agent-skill.html): Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.
 - [Zero-Trust, Biên nhận & Cứng hóa](https://vnknowledge2014.github.io/GraphProtocol/vi/security/zero-trust.html): Thiết lập T0/T1/T2, luật Cedar duyệt 2 người, biên nhận W3C VC v2.0, gap-net SPIFFE/SSRF, chống vét schema, bảo mật [embeddings] & [ingest.enricher] ghim DNS và che bí mật SEC-041.
 - [Phòng Lab & Bộ tính Token](https://vnknowledge2014.github.io/GraphProtocol/vi/lab/playground.html): Thử nghiệm số liệu thật GAP-Bench, chạy truy vấn gap serve sống, theo dõi checklist 6 cấp và làm bài kiểm tra.
+- [GAP Wiki — Khái niệm & 47 ADR](https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/index.html): Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 47 Quyết định Kiến trúc (ADR-001..047).
+- [Wiki — 49 Mã lỗi & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/errors-and-crates.html): Tra cứu bách khoa có bộ lọc cho toàn bộ 49 mã lỗi chuẩn GAP_*, 12 nhóm lỗi, 13 giao thức backend và ma trận 38 crate Rust phân tầng.
 - [Tra cứu CLI, Runbooks & 38 Crates](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/cli-and-ops.html): Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.
 - [Lịch sử Phiên bản (M8–M15) & Đo đạc](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/releases-and-benchmarks.html): Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng.
 - [20 Bất biến, STE-100 & Bài báo](https://vnknowledge2014.github.io/GraphProtocol/vi/reference/invariants-and-glossary.html): Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.
@@ -63,3 +69,10 @@
 - [GAP Academic Paper (HTML)](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.html)
 - [GAP Academic Paper (PDF)](https://vnknowledge2014.github.io/GraphProtocol/paper/gap-paper.pdf)
 - [CITATION.cff](https://vnknowledge2014.github.io/GraphProtocol/CITATION.cff)
+
+## AI Agent Skill & Deep-Wiki
+
+- [GAP AI Agent Skill (SKILL.md)](https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol/SKILL.md)
+- [GAP AI Agent Skill Archive (gap-protocol.zip)](https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip)
+- [GAP Wiki (English)](https://vnknowledge2014.github.io/GraphProtocol/wiki/index.html)
+- [GAP Wiki (Tiếng Việt)](https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/index.html)

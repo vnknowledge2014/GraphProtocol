@@ -47,7 +47,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
     "snippet": "Rust Embed SDK: Minimal embed-minimal build, InProcess branches, explicit Axum routes, and lock-free swaps. A2A + 0-Token Routing: Dual-mode A2A hooks plus non-generative Query.gap.decide . ",
-    "keywords": "Latest Release: GAP v1.2.6 GAP Documentation Hub Rust Embed SDK: Minimal embed-minimal build, InProcess branches, explicit Axum routes, and lock-free swaps. A2A + 0-Token Routing: Dual-mode A2A hooks plus non-generative Query.gap.decide . Browser-Ready SDKs: Pure-JS + WebCrypto TypeScript SDK (zero node:* imports) and Python SDK parity. Install CLI &amp; Embed SDK Production &amp; Embeddings Releases &amp; Benchmarks GitHub terminal Try GAP in 30 seconds"
+    "keywords": "Latest Release: GAP v1.2.6 GAP Documentation Hub Rust Embed SDK: Minimal embed-minimal build, InProcess branches, explicit Axum routes, and lock-free swaps. A2A + 0-Token Routing: Dual-mode A2A hooks plus non-generative Query.gap.decide . Browser-Ready SDKs: Pure-JS + WebCrypto TypeScript SDK (zero node:* imports) and Python SDK parity. Install CLI &amp; Embed SDK AI Agent Skill (.zip) GAP Wiki Production &amp; Embeddings Releases &amp; Benchmarks GitHub terminal Try GAP in 30 seconds"
   },
   {
     "title": "Product Walkthrough Videos (1080p) — GAP Documentation Hub",
@@ -207,8 +207,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "5. Attach the Agent Skill & Configure Production Features — Install, Embed Mesh & SDKs",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html#agent-skill-install",
-    "snippet": "Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode) GAP patterns automatically via agentskills.io : terminal Terminal — Install &amp; Validate skills/gap-protocol/ Ne",
-    "keywords": "5. Attach the Agent Skill & Configure Production Features Install, Embed Mesh & SDKs Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode) GAP patterns automatically via agentskills.io : terminal Terminal — Install &amp; Validate skills/gap-protocol/ Next Step: Configure Embeddings, LLM Enricher &amp; Post-Quantum Security Need Ollama / OpenAI / Gemini [embeddings] , optional schema enrichment ( [ingest.enricher] ), pure-Rust PQC TLS 1.3, or BSL-free SurrealDB v4? Continue to Embeddings, Enricher &amp; PQC C"
+    "snippet": "Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) GAP patterns automatically via agentskills.io — open the AI Agent Skill Hub or download gap-protocol.zip direc",
+    "keywords": "5. Attach the Agent Skill & Configure Production Features Install, Embed Mesh & SDKs Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) GAP patterns automatically via agentskills.io — open the AI Agent Skill Hub or download gap-protocol.zip directly : terminal Terminal — Install &amp; Validate skills/gap-protocol/ Next Step: Configure Embeddings, LLM Enricher &amp; Post-Quantum Security Need Ollama / OpenAI / Gemini [embeddings] , optional schema enrichment ( [ingest.enricher] ), pure-Rust PQC TLS 1.3"
   },
   {
     "title": "Embeddings, Enricher & PQC Config",
@@ -610,6 +610,41 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (OPS-005, ADR-026) System-1 Routers & HTTP/3 QUIC Configured cleanly in gap.toml , gap-transport serves HTTPS/TCP ( HTTP/1.1 + HTTP/2 with Alt-Svc: h3=\":8443\"; ma=86400 ) and UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ) on the same runtime: toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768 Replay Immunity: max_early_data_size = 0 disables QUIC TLS 1.3 0-RTT early data everywhere so replayed packets can never trigger mutations twice. Fail-Closed prod Guard: Booting with profile = \"p"
   },
   {
+    "title": "AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html",
+    "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v1.2.6—including embed-minimal Rust setup, gap.toml schemas across 13 protocols, Cedar zero-trust rules, PQC TLS 1.3, and Query.gap.decide—in one validated agentskills.io bundle."
+  },
+  {
+    "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#download-bundle",
+    "snippet": "Rather than pasting ad-hoc docs into every chat, install the maintained skills/gap-protocol/ folder published alongside this repository. It obeys the open agentskills.io convention so coding",
+    "keywords": "1. Download the Validated AI Agent Skill (.zip & Raw Files) AI Agent Skill (Download) Rather than pasting ad-hoc docs into every chat, install the maintained skills/gap-protocol/ folder published alongside this repository. It obeys the open agentskills.io convention so coding agents load the short SKILL.md index upfront (~77 lines) and only hydrate reference sheets when editing config or Rust code. Pair it with the GAP Interactive Wiki for architecture lookup. agentskills.io · Verified Bundle Download gap-protocol Skill Bundle Pac"
+  },
+  {
+    "title": "2. One-Line Install per AI Coding Host — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#host-install",
+    "snippet": "Download and unpack directly from GitHub Pages into your agent's project-level or global skills folder, or copy from a local clone and run the bundled zero-dependency validator: 1 Install vi",
+    "keywords": "2. One-Line Install per AI Coding Host AI Agent Skill (Download) Download and unpack directly from GitHub Pages into your agent's project-level or global skills folder, or copy from a local clone and run the bundled zero-dependency validator: 1 Install via curl &amp; unzip (No Local Repo Needed) terminal Install gap-protocol.zip from GitHub Pages 2 Drop into Your Specific AI Host Path terminal Standard Drop-In Paths for Popular Coding Agents 3 Runtime Gateway Integration vs Coding Skill Once your coding agent "
+  },
+  {
+    "title": "3. Starter Prompt to Activate Your Agent Immediately — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#starter-prompt",
+    "snippet": "After installing the skill (or pasting SKILL.md into custom instructions), start with a focused prompt like this: text Copyable Starter Prompt for Coding Agents Keep Runtime Context Small Th",
+    "keywords": "3. Starter Prompt to Activate Your Agent Immediately AI Agent Skill (Download) After installing the skill (or pasting SKILL.md into custom instructions), start with a focused prompt like this: text Copyable Starter Prompt for Coding Agents Keep Runtime Context Small The coding skill is for developers &amp; coding assistants writing gap.toml , Cedar policies, or Rust EmbeddedGatewayBuilder integrations. At runtime, GAP exposes 5 tiny MCP discovery tools ( 651 tokens total) so the running agent discovers branches progressivel"
+  },
+  {
+    "title": "4. Live SKILL.md Preview — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#skill-md-source",
+    "snippet": "Embedded verbatim from skills/gap-protocol/SKILL.md at build time so it always stays in sync with repository CI checks: markdown SKILL.md — Full agentskills.io Definition (Copyable)",
+    "keywords": "4. Live SKILL.md Preview AI Agent Skill (Download) Embedded verbatim from skills/gap-protocol/SKILL.md at build time so it always stays in sync with repository CI checks: markdown SKILL.md — Full agentskills.io Definition (Copyable)"
+  },
+  {
     "title": "Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html",
@@ -678,6 +713,62 @@ window.GAP_SEARCH_INDEX = [
     "href": "lab/playground.html#knowledge-quiz",
     "snippet": "Current score: 0 / 6",
     "keywords": "6-Question Architecture & Security Quiz Interactive Lab & Calculator Current score: 0 / 6"
+  },
+  {
+    "title": "GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html",
+    "snippet": "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047).",
+    "keywords": "GAP Wiki — Concepts & 47 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047). Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 47 Architecture Decision Records (ADR-001 through ADR-047)."
+  },
+  {
+    "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html#knowledge-graph",
+    "snippet": "Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 47-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any nod",
+    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 47 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 47-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 13 Protocols, Embed Mesh &amp; Peer Federation, and 47 ADRs / 49 Errors / 38 Crates. 1. Execution Plane ArcSwap · Cedar · DataLoader 2. Discovery (651 tok) L"
+  },
+  {
+    "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html#concepts-az",
+    "snippet": "Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp",
+    "keywords": "2. A-Z Concept Explorer & Backlinks GAP Wiki — Concepts & 47 ADRs Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp; 38 Crates . Filter concepts &amp; 47 ADRs by keyword, spec ID, or crate Showing 12 concepts &amp; 47 ADRs All Domains Execution Plane Discovery &amp; S1 Security &amp; PQC 13 Protocols Embed Mesh &amp; Skill Errors &amp; Contracts Architecture Plane ARC-001 "
+  },
+  {
+    "title": "3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047) — GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html#adr-ledger",
+    "snippet": "Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-",
+    "keywords": "3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047) GAP Wiki — Concepts & 47 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-047) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
+  },
+  {
+    "title": "Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html",
+    "snippet": "Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates.",
+    "keywords": "Wiki — 49 Error Codes & 38 Crates Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates. Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 13 unified backend protocols, and the 38-crate layered workspace graph."
+  },
+  {
+    "title": "1. All 49 Canonical Wire Error Codes (ErrorCode) — Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html#error-codes",
+    "snippet": "Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failu",
+    "keywords": "1. All 49 Canonical Wire Error Codes (ErrorCode) Wiki — 49 Error Codes & 38 Crates Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failures return their mapped HTTP status code: Filter all 49 GAP_* error codes by code, ErrorClass, HTTP status, or description 49 / 49 All 49 Codes (12 Classes) Request Limits Load Time Security Discovery Execution Joins Mutation TasksPeers Composition Internal Ca"
+  },
+  {
+    "title": "2. 13 Unified Protocols across 11 NGC Adapters + MCP & A2A — Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html#protocol-matrix",
+    "snippet": "Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview ",
+    "keywords": "2. 13 Unified Protocols across 11 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 38 Crates Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 13 Unified Backend Protocols across 11 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API key G"
+  },
+  {
+    "title": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) — Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html#crate-matrix",
+    "snippet": "Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weig",
+    "keywords": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) Wiki — 49 Error Codes & 38 Crates Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weights transitively. Back to GAP Wiki Concepts &amp; 47 ADRs . All 38 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Execution 38 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml) Crate Layer ARC-002 Path Role gap-core L0 infra / facade crates/gap-core Shared"
   },
   {
     "title": "CLI, Runbooks & 38 Crates",
