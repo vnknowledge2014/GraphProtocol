@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>Embeddings, Enricher &amp; PQC Config — GAP Docs</title>
+  <meta name="description" content="Configure universal local &amp; cloud [embeddings], control-plane [ingest.enricher], post-quantum TLS/receipts, and BSL-free SurrealDB v4." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Embeddings, Enricher &amp; PQC Config — GAP Docs" />
+  <meta property="og:description" content="Configure universal local &amp; cloud [embeddings], control-plane [ingest.enricher], post-quantum TLS/receipts, and BSL-free SurrealDB v4." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/getting-started/production-config.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/production-config.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/production-config.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/production-config.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body data-slug="production-config" data-lang="en" data-section="start-here" data-web-root="../">
+  <a class="skip-link" href="#article-title">Skip to article content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary sections">
+        <a href="visual-primers.html" class="top-link">Primers</a><a href="tour-of-gap.html" class="top-link">Tour</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="../wiki/index.html" class="top-link">Wiki</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
+          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Language">
+          <span class="lang-current" aria-current="true">EN</span>
+          <a class="lang-alt" href="../vi/getting-started/production-config.html" hreflang="vi" lang="vi">VI</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
+    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link is-active" href="production-config.html" aria-current="page">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Documentation sections">
+      <nav aria-label="Documentation sections">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Start Here</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link is-active" href="production-config.html" aria-current="page">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Learn Basics</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Static Docs Mode</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Breadcrumbs">
+  <ol>
+    <li><a href="../index.html">Docs</a></li>
+    <li><a href="../index.html">Start Here</a></li>
+    <li><a href="production-config.html" aria-current="page">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">10 min</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Copy as Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Production Config, PQC &amp; Embeddings (GAP v1.2.6)
+
+- **PQC &amp; SurrealDB v4:** `pqc_tls_mode = &quot;hybrid_preferred&quot; | &quot;strict_pqc_only&quot;`, `gap receipt verify --require-pqc`, and SurrealDB v4 `path_scoped_v4` (`DATA-015`).
+- **`[ingest.enricher]` (`ADR-042`):** Control-plane-only schema enrichment supporting local Ollama/vLLM and cloud OpenAI/Anthropic/Azure/Bedrock over `gap-net` PQC TLS 1.3.
+- **`[embeddings]` (`ADR-045`):** 5 dialects (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), privacy lock (`allow_cloud_embeddings = false`), Matryoshka truncation, and deterministic `INV-17` BM25 fallback.</textarea>
+
+        <h1 id="article-title" tabindex="-1">Embeddings, Enricher &amp; PQC Config</h1>
+        <p class="article-lead">Production-ready recipes for post-quantum TLS 1.3 + hybrid receipts, BSL-clean SurrealDB v4, control-plane schema enrichment ([ingest.enricher]), and Local/Cloud vector embeddings ([embeddings]).</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">What you&#x27;ll learn</h2>
+  <ul><li>Configure PQC <code>X25519MLKEM768</code>, offline <code>ML-DSA-65</code> receipts, and SurrealDB v4 <code>path_scoped_v4</code> branches.</li><li>Enable <code>[ingest.enricher]</code> in the ingestion control plane with zero execution-path ML (<code>ARC-002</code>).</li><li>Wire all 5 <code>[embeddings]</code> dialects (<code>in_process</code>, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) with <code>INV-17</code> BM25 fallback.</li></ul>
+</section>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#tutorials-pqc-surreal">1. Step-by-Step Production Recipes (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">2. Control-Plane LLM Schema Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-inline-link" href="#universal-embeddings">3. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a></nav></details>
+
+        <section id="tutorials-pqc-surreal" tabindex="-1" class="doc-section">
+  <h2>1. Step-by-Step Production Recipes (PQC Gateway, Rust SDK, SurrealDB v4)</h2>
+  <ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Recipe 1 — PQC Gateway &amp; Offline Hybrid W3C VC v2.0 Receipt Verification</h3>
+    <p>Enable <code>pqc_tls_mode = "hybrid_preferred"</code> (or <code>"strict_pqc_only"</code>) in <code>gap.toml</code>, export the <code>ML-DSA-65</code> JWK public key, and verify dual-signed receipts (<code>eddsa-jcs-2022</code> + <code>mldsa65-jcs-2026</code>) completely offline:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Recipe 1 — PQC Gateway &amp; Offline Receipt Verification</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="tut-pqc-cli" aria-label="Copy terminal code snippet (Recipe 1 — PQC Gateway &amp; Offline Receipt Verification)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Recipe 1 — PQC Gateway &amp; Offline Receipt Verification" tabindex="0"><code id="tut-pqc-cli" class="language-terminal">gap init my-pqc-gw &amp;&amp; cd my-pqc-gw
+gap config check gap.toml
+gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc-1 --out pqc.jwk
+gap receipt verify receipt.json --pubkey gateway.pub.pem --pqc-pubkey pqc.jwk --require-pqc</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Recipe 2 — Pure-Rust X25519MLKEM768 Client in Rust SDK</h3>
+    <p>Build an egress-guarded HTTP client enforcing <code>X25519MLKEM768</code> key exchange and 256-bit AEADs via <code>gap_net</code> without <code>aws-lc-rs</code>:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">rust</span>
+      <span class="code-title">src/lib.rs — Strict PQC Client via gap-net</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="tut-pqc-rust" aria-label="Copy rust code snippet (src/lib.rs — Strict PQC Client via gap-net)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="src/lib.rs — Strict PQC Client via gap-net" tabindex="0"><code id="tut-pqc-rust" class="language-rust">use gap_net::{GapNetError, HttpClient, PqcTlsMode, TlsClientConfig};
+use gap_sec::egress::EgressPolicy;
+
+fn build_strict_pqc_client(ca_pem: &amp;[u8]) -&gt; Result&lt;HttpClient, GapNetError&gt; {
+    let policy = EgressPolicy::default();
+    let tls = TlsClientConfig::from_pem(ca_pem, None, None)?
+        .with_pqc_mode(PqcTlsMode::StrictPqcOnly)?;
+    Ok(HttpClient::new(policy).with_tls(tls))
+}</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Recipe 3 — BSL-Clean SurrealDB v4 (<code>path_scoped_v4</code>) Connector</h3>
+    <p>Mount SurrealDB <code>v4.0+</code> via <code>gap-ngc-surreal</code> using validated path-scoped SQL URLs (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict = true</code>, and bounded replica staleness (<code>&lt;= 60_000 ms</code>):</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — SurrealDB v4 path_scoped_v4 Branch</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="tut-surreal-v4" aria-label="Copy toml code snippet (gap.toml — SurrealDB v4 path_scoped_v4 Branch)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — SurrealDB v4 path_scoped_v4 Branch" tabindex="0"><code id="tut-surreal-v4" class="language-toml">[[branches]]
+id = &quot;graph&quot;
+protocol = &quot;surreal&quot;
+trust = &quot;T1&quot;
+
+[branches.surreal]
+endpoint = &quot;https://surreal.internal:8000&quot;
+namespace = &quot;prod&quot;
+database = &quot;agent_graph&quot;
+sql_endpoint_mode = &quot;path_scoped_v4&quot;
+compatibility_version = &quot;v4&quot;
+tenant_field = &quot;tenant_id&quot;
+read_only = true
+read_only_strict = true
+read_only_max_staleness_ms = 5000
+tls_ca_secret = &quot;file:///etc/gap/secrets/surreal-ca.pem&quot;</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
+</section><section id="control-plane-llm-enricher" tabindex="-1" class="doc-section">
+  <h2>2. Control-Plane LLM Schema Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</h2>
+  <aside class="callout callout-important">
+  <p class="callout-title">Why gap-s1 and the Execution Hot Path Stay 100% Deterministic (ARC-002, ADR-042)</p>
+  <div class="callout-body"><p><code>gap-s1</code> runs only 0-output-token routing classifiers with deterministic <code>INV-17</code> fallback. All <code>LlmEnricher</code> codecs (<code>openai_compatible</code>, <code>anthropic</code>) and <code>GapNetEnricherTransport</code> live strictly in the ingestion control plane (<code>gap-ingest</code>, <code>gap-server</code>, <code>gap-cli</code>) and add zero new crates to <code>Cargo.lock</code>.</p></div>
+</aside><div tabindex="0" role="region" aria-labelledby="cap-9f9924e5" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Default&quot;; --col-3: &quot;Purpose &amp; Validation Constraint&quot;;">
+    <caption id="cap-9f9924e5">[ingest.enricher] Configuration Reference (GAP_INGEST__ENRICHER__* env vars supported)</caption>
+    <thead><tr><th scope="col">Field</th><th scope="col">Default</th><th scope="col">Purpose &amp; Validation Constraint</th></tr></thead>
+    <tbody><tr><th scope="row"><code>provider</code></th><td><code>"null"</code></td><td><code>"null"</code> | <code>"heuristic"</code> | <code>"openai_compatible"</code> | <code>"anthropic"</code>.</td></tr>
+<tr><th scope="row"><code>endpoint</code> / <code>model</code></th><td>empty</td><td>Required for LLM providers; valid <code>http(s)://</code> URL, no <code>user:pass@</code>.</td></tr>
+<tr><th scope="row"><code>api_key_secret</code></th><td>empty</td><td><code>SecretRef</code> (<code>env://...</code>, <code>file://...</code>); required for cloud <code>anthropic</code>.</td></tr>
+<tr><th scope="row"><code>auth_header</code> / <code>azure_api_version</code></th><td><code>"bearer"</code> / empty</td><td><code>"bearer"</code> or <code>"api_key"</code> (Azure header) + <code>?api-version=...</code>.</td></tr>
+<tr><th scope="row"><code>anthropic_version</code></th><td><code>"2023-06-01"</code></td><td>Sent as the <code>anthropic-version</code> header to <code>/v1/messages</code>.</td></tr>
+<tr><th scope="row"><code>allow_cloud_enrichment</code> / <code>redact_before_cloud</code></th><td><code>false</code> / <code>true</code></td><td>Privacy-by-default (<code>ING-033</code>); vault secrets scrub unconditionally (<code>SEC-041</code>/<code>SEC-042</code>).</td></tr>
+<tr><th scope="row"><code>allow_insecure_http</code> / <code>local_cidrs</code></th><td><code>false</code> / <code>[]</code></td><td>Cleartext <code>http://</code> ONLY for DNS-pinned <code>Local</code> endpoints; only loopback/RFC1918/RFC4193/RFC6598 CIDRs.</td></tr>
+<tr><th scope="row"><code>use_response_format</code></th><td><code>true</code></td><td>Requests structured JSON object output for <code>openai_compatible</code>.</td></tr>
+<tr><th scope="row"><code>pqc_tls_mode</code> / <code>tls_ca_secret</code></th><td><code>"hybrid_preferred"</code> / empty</td><td><code>"hybrid_preferred"</code> | <code>"hybrid_strict"</code> | <code>"classical_only"</code> + optional CA PEM / mTLS <code>SecretRef</code>.</td></tr></tbody>
+  </table>
+</div><ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Local Ollama (Loopback HTTP, Zero External Egress)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Local Ollama Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-ollama" aria-label="Copy toml code snippet (gap.toml — Local Ollama Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Local Ollama Enricher" tabindex="0"><code id="enrich-ollama" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;http://127.0.0.1:11434/v1&quot;
+model = &quot;qwen2.5-coder:7b&quot;
+allow_cloud_enrichment = false
+allow_insecure_http = true
+use_response_format = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Private LAN vLLM or llama.cpp (Strict local_cidrs)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Private LAN vLLM / llama.cpp Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-lan-vllm" aria-label="Copy toml code snippet (gap.toml — Private LAN vLLM / llama.cpp Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Private LAN vLLM / llama.cpp Enricher" tabindex="0"><code id="enrich-lan-vllm" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;http://vllm.internal.lan:8000/v1&quot;
+model = &quot;Qwen/Qwen2.5-Coder-7B-Instruct&quot;
+local_cidrs = [&quot;10.20.0.0/16&quot;]
+allow_cloud_enrichment = false
+allow_insecure_http = true
+redact_before_cloud = true
+use_response_format = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Cloud OpenAI / OpenRouter (https:// + PQC TLS 1.3)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud OpenAI / OpenRouter Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-openai" aria-label="Copy toml code snippet (gap.toml — Cloud OpenAI / OpenRouter Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud OpenAI / OpenRouter Enricher" tabindex="0"><code id="enrich-openai" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://api.openai.com/v1&quot;
+model = &quot;gpt-4o-mini&quot;
+api_key_secret = &quot;env://OPENAI_API_KEY&quot;
+auth_header = &quot;bearer&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">4</div>
+  <div class="step-content">
+    <h3>Cloud Anthropic Claude (/v1/messages + tool_choice Schema)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Anthropic Claude Enricher</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-anthropic" aria-label="Copy toml code snippet (gap.toml — Cloud Anthropic Claude Enricher)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Anthropic Claude Enricher" tabindex="0"><code id="enrich-anthropic" class="language-toml">[ingest.enricher]
+provider = &quot;anthropic&quot;
+endpoint = &quot;https://api.anthropic.com&quot;
+model = &quot;claude-sonnet-4-5&quot;
+api_key_secret = &quot;env://ANTHROPIC_API_KEY&quot;
+anthropic_version = &quot;2023-06-01&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">5</div>
+  <div class="step-content">
+    <h3>Cloud Azure OpenAI / AWS Bedrock via LiteLLM</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Proxy (LiteLLM / Azure)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-bedrock-litellm" aria-label="Copy toml code snippet (gap.toml — Cloud Proxy (LiteLLM / Azure))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Proxy (LiteLLM / Azure)" tabindex="0"><code id="enrich-bedrock-litellm" class="language-toml">[ingest.enricher]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://litellm.example.com/v1&quot;
+model = &quot;bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0&quot;
+api_key_secret = &quot;env://LITELLM_API_KEY&quot;
+auth_header = &quot;bearer&quot;
+allow_cloud_enrichment = true
+redact_before_cloud = true
+allow_insecure_http = false
+use_response_format = false
+pqc_tls_mode = &quot;hybrid_preferred&quot;
+tls_ca_secret = &quot;file:///etc/gap/secrets/litellm-ca.pem&quot;</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Validate [ingest.enricher] &amp; Run Ingest</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="enrich-verify-cli" aria-label="Copy terminal code snippet (Terminal — Validate [ingest.enricher] &amp; Run Ingest)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Validate [ingest.enricher] &amp; Run Ingest" tabindex="0"><code id="enrich-verify-cli" class="language-terminal">gap config check gap.toml
+gap doctor --json --config gap.toml
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
+</section><section id="universal-embeddings" tabindex="-1" class="doc-section">
+  <h2>3. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</h2>
+  <aside class="callout callout-important">
+  <p class="callout-title">3-Plane Isolation, Zero New Dependencies &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009)</p>
+  <div class="callout-body"><p><code>[embeddings]</code> runs only in the Control Plane (computing batch vectors over <code>RTE-020</code> sanitized text into ML-free <code>gap-snapshot</code>) and Discovery Plane (<code>__search</code> via <code>CachedResilientEmbedder</code>). All hot-path execution crates retain <strong>0% ML</strong> and <strong>0 new external crates</strong> in <code>Cargo.lock</code>. Defaults to <code>allow_cloud_embeddings = false</code> and degrades cleanly to BM25 (<code>GAP_DISCOVERY_DEGRADED</code>) on timeouts or mismatches.</p></div>
+</aside><div tabindex="0" role="region" aria-labelledby="cap-4c072320" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Wire / Runtime Contract&quot;; --col-3: &quot;Supported Model Families&quot;; --col-4: &quot;Asymmetry &amp;amp; Matryoshka&quot;;">
+    <caption id="cap-4c072320">5 Supported Embedding Dialects (26+ Presets + Custom Models)</caption>
+    <thead><tr><th scope="col">provider</th><th scope="col">Wire / Runtime Contract</th><th scope="col">Supported Model Families</th><th scope="col">Asymmetry &amp;amp; Matryoshka</th></tr></thead>
+    <tbody><tr><th scope="row"><code>in_process</code></th><td>Pure-Rust SafeTensors (<code>F32</code>/<code>F16</code>/<code>BF16</code>) + <code>tokenizer.json</code> (SHA-256 <code>SEC-102</code>) + zero-file <code>bge-small-en-v1.5</code></td><td><code>bge-*</code>, <code>bge-m3</code>, <code>multilingual-e5-*</code>, <code>all-MiniLM-L6-v2</code>, <code>snowflake-arctic-embed-*</code></td><td><code>query_prefix</code>/<code>passage_prefix</code>, <code>mean</code>/<code>cls</code>/<code>last_token</code>, L2 + <code>truncate_dimensions</code></td></tr>
+<tr><th scope="row"><code>openai_compatible</code></th><td><code>POST .../embeddings</code> (Bearer or Azure <code>api-key</code> + <code>?api-version=</code>), sorted by <code>data[].index</code></td><td><strong>Local:</strong> Ollama <code>/v1</code>, vLLM, TEI, <code>llama.cpp</code> · <strong>Cloud:</strong> OpenAI <code>text-embedding-3-*</code>, Azure, Voyage, Jina v3, OpenRouter, LiteLLM</td><td>Native <code>dimensions</code> + client-side Matryoshka slicing &amp; L2 normalization</td></tr>
+<tr><th scope="row"><code>ollama</code></th><td>Native <code>POST .../api/embed</code> (<code>{"model","input":[...],"truncate":true}</code>)</td><td><code>nomic-embed-text-v1.5</code>, <code>mxbai-embed-large-v1</code>, <code>bge-m3</code>, <code>qwen3-embedding</code></td><td>Native <code>dimensions</code>, auto-batching, preset prefixes</td></tr>
+<tr><th scope="row"><code>gemini</code></th><td>Native <code>POST .../models/{model}:batchEmbedContents</code> (<code>x-goog-api-key</code> header, never in URL)</td><td><code>gemini-embedding-001</code>, <code>text-embedding-004</code></td><td><code>RETRIEVAL_QUERY</code> vs <code>RETRIEVAL_DOCUMENT</code> &amp; <code>outputDimensionality</code></td></tr>
+<tr><th scope="row"><code>cohere</code></th><td>Native <code>POST .../v2/embed</code> (Bearer, <code>embedding_types = ["float"]</code>)</td><td><code>embed-english-v3.0</code>, <code>embed-multilingual-v3.0</code>, <code>embed-v4.0</code></td><td><code>search_query</code> vs <code>search_document</code> &amp; <code>output_dimension</code></td></tr></tbody>
+  </table>
+</div><div tabindex="0" role="region" aria-labelledby="cap-e057d5f6" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Default&quot;; --col-3: &quot;Purpose &amp; Validation Constraint&quot;;">
+    <caption id="cap-e057d5f6">[embeddings] Configuration Reference (GAP_EMBEDDINGS__* env vars supported)</caption>
+    <thead><tr><th scope="col">Field</th><th scope="col">Default</th><th scope="col">Purpose &amp; Validation Constraint</th></tr></thead>
+    <tbody><tr><th scope="row"><code>provider</code> / <code>model</code></th><td><code>"disabled"</code> / <code>"bge-small-en-v1.5"</code></td><td>5 dialects + <code>disabled</code>; 26 built-in presets or any custom model identifier.</td></tr>
+<tr><th scope="row"><code>dimension</code> / <code>truncate_dimensions</code></th><td>auto / none</td><td><code>&gt; 0</code> (required for custom models); Matryoshka truncation <code>truncate_dimensions &lt;= dimension</code> + L2 norm (<code>RTE-008</code>).</td></tr>
+<tr><th scope="row"><code>query_prefix</code> / <code>passage_prefix</code> / <code>pooling</code></th><td>auto / <code>"model_default"</code></td><td>Asymmetric retrieval prefixes; pooling: <code>model_default</code> | <code>mean</code> | <code>cls</code> | <code>last_token</code>.</td></tr>
+<tr><th scope="row"><code>endpoint</code> / <code>api_key_secret</code> / <code>auth_header</code></th><td>none / <code>"bearer"</code></td><td><code>http(s)://</code> (no <code>user:pass@</code>); <code>SecretRef</code> required in <code>prod</code> for cloud; <code>bearer</code> | <code>api_key</code> | <code>x_goog_api_key</code>.</td></tr>
+<tr><th scope="row"><code>allow_cloud_embeddings</code> / <code>local_cidrs</code> / <code>allow_insecure_http</code></th><td><code>false</code> / <code>[]</code> / <code>false</code></td><td>Privacy lock (<code>ING-039</code>); cleartext <code>http://</code> ONLY allowed for DNS-pinned <code>Local</code> endpoints.</td></tr>
+<tr><th scope="row"><code>pqc_tls_mode</code> / <code>ca_cert_path</code></th><td>inherited / none</td><td>PQC TLS 1.3 mode on <code>gap-net</code> (<code>hybrid_preferred</code> | <code>strict_pqc_only</code>) + optional CA PEM.</td></tr>
+<tr><th scope="row"><code>timeout_ms</code> / <code>discovery_timeout_ms</code></th><td><code>5000</code> / <code>150</code></td><td><code>50..=120_000</code> ms (control plane) / <code>10..=10_000</code> ms (trips cleanly to BM25, <code>RTE-009</code>).</td></tr>
+<tr><th scope="row"><code>batch_size</code> / <code>max_concurrency</code> / <code>cache_entries</code> / <code>cache_ttl_secs</code></th><td><code>64</code> / <code>4</code> / <code>4096</code> / <code>600</code></td><td>Batch sizing (<code>1..=512</code>), concurrency cap, and LRU+TTL query vector cache.</td></tr>
+<tr><th scope="row"><code>weights_path</code> / <code>tokenizer_path</code></th><td>none</td><td>Local SafeTensors + <code>tokenizer.json</code> paths for offline <code>in_process</code> encoding.</td></tr></tbody>
+  </table>
+</div><ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Local Native Ollama (/api/embed, Zero Cloud + 512-d Matryoshka)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Local Ollama Native Embeddings</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-ollama" aria-label="Copy toml code snippet (gap.toml — Local Ollama Native Embeddings)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Local Ollama Native Embeddings" tabindex="0"><code id="embed-ollama" class="language-toml">[embeddings]
+provider = &quot;ollama&quot;
+endpoint = &quot;http://127.0.0.1:11434/api/embed&quot;
+model = &quot;bge-m3&quot;
+truncate_dimensions = 512
+allow_cloud_embeddings = false
+allow_insecure_http = true</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Offline In-Process SafeTensors (Zero Network)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Pure-Rust Offline SafeTensors</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-inprocess" aria-label="Copy toml code snippet (gap.toml — Pure-Rust Offline SafeTensors)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Pure-Rust Offline SafeTensors" tabindex="0"><code id="embed-inprocess" class="language-toml">[embeddings]
+provider = &quot;in_process&quot;
+model = &quot;multilingual-e5-small&quot;
+weights_path = &quot;models/multilingual-e5-small/model.safetensors&quot;
+tokenizer_path = &quot;models/multilingual-e5-small/tokenizer.json&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Cloud Google Gemini Opt-In (:batchEmbedContents + x-goog-api-key + PQC TLS 1.3)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-gemini" aria-label="Copy toml code snippet (gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud Gemini Embeddings (PQC TLS 1.3)" tabindex="0"><code id="embed-gemini" class="language-toml">[embeddings]
+provider = &quot;gemini&quot;
+endpoint = &quot;https://generativelanguage.googleapis.com/v1beta&quot;
+model = &quot;gemini-embedding-001&quot;
+truncate_dimensions = 768
+api_key_secret = &quot;env://GEMINI_API_KEY&quot;
+auth_header = &quot;x_goog_api_key&quot;
+allow_cloud_embeddings = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">4</div>
+  <div class="step-content">
+    <h3>Cloud OpenAI / Azure / Cohere + Doctor Check</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Cloud OpenAI / Cohere / Custom Model</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-openai" aria-label="Copy toml code snippet (gap.toml — Cloud OpenAI / Cohere / Custom Model)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Cloud OpenAI / Cohere / Custom Model" tabindex="0"><code id="embed-openai" class="language-toml"># OpenAI / Azure (add auth_header = &quot;api_key&quot; &amp; api_version = &quot;2024-10-21&quot;) or Cohere (provider = &quot;cohere&quot;)
+[embeddings]
+provider = &quot;openai_compatible&quot;
+endpoint = &quot;https://api.openai.com/v1&quot;
+model = &quot;text-embedding-3-small&quot;
+truncate_dimensions = 512
+api_key_secret = &quot;env://OPENAI_API_KEY&quot;
+allow_cloud_embeddings = true
+pqc_tls_mode = &quot;hybrid_preferred&quot;</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Check embeddings.provider &amp; Ingest Stats</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="embed-verify-cli" aria-label="Copy terminal code snippet (Terminal — Check embeddings.provider &amp; Ingest Stats)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Check embeddings.provider &amp; Ingest Stats" tabindex="0"><code id="embed-verify-cli" class="language-terminal">gap config check gap.toml
+gap doctor --json --config gap.toml
+gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.json --json</code></pre>
+</figure>
+  </div>
+</li>
+</ol>
+</section>
+
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="install-and-rust-sdk.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Install, Embed Mesh &amp; SDKs</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GraphQL &amp; GAP Basics</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
+        <div class="footer-links">
+          <a href="../paper/gap-paper.html">Paper (HTML)</a>
+          <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Agent Skill (.zip)</a>
+          <a href="../wiki/index.html">Wiki</a>
+          <a href="../DESIGN.md">DESIGN.md</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../vi/getting-started/production-config.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="On this page">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">On this page</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
+          <a class="toc-link" href="#tutorials-pqc-surreal">1. Step-by-Step Production Recipes (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">2. Control-Plane LLM Schema Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-link" href="#universal-embeddings">3. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../search-index.en.js"></script>
+  <script defer src="../app.js"></script>
+</body>
+</html>

@@ -13,11 +13,15 @@
       }
     } catch (_e) {}
   </script>
-  <title>Native Graph Connectors (8 NGC) — GAP Docs</title>
-  <meta name="description" content="Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate." />
+  <title>13 Protocols &amp; 11 Connectors (NGC) — GAP Docs</title>
+  <meta name="description" content="Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="13 Protocols &amp; 11 Connectors (NGC) — GAP Docs" />
+  <meta property="og:description" content="Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html" />
-  <link rel="alternate" hreflang="en" href="overview.html" />
-  <link rel="alternate" hreflang="vi" href="../vi/connectors/overview.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../styles.css" />
 </head>
@@ -35,12 +39,12 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2.4 (M13)</span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
         </a>
       </div>
 
       <nav class="top-nav" aria-label="Primary sections">
-        <a href="../getting-started/what-is-gap.html" class="top-link">Get Started</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../lab/playground.html" class="top-link">Lab</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+        <a href="../getting-started/visual-primers.html" class="top-link">Primers</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="../wiki/index.html" class="top-link">Wiki</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
       </nav>
 
       <div class="topbar-controls">
@@ -75,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Start Here</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -99,13 +103,13 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Native Graph Connectors (8 NGC)</a></li>
+    <li><a class="nav-link is-active" href="overview.html" aria-current="page">13 Protocols &amp; 11 Connectors (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
   <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
   <ul aria-labelledby="drawer-agents">
-    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li>
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="security">
@@ -120,10 +124,16 @@
     <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
   </ul>
 </div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -136,7 +146,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Start Here</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Rust SDK &amp; Tutorials</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -160,13 +170,13 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Native Graph Connectors (8 NGC)</a></li>
+    <li><a class="nav-link is-active" href="overview.html" aria-current="page">13 Protocols &amp; 11 Connectors (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
   <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
   <ul aria-labelledby="side-agents">
-    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li>
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="security">
@@ -181,10 +191,16 @@
     <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
   </ul>
 </div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -200,7 +216,7 @@
   <ol>
     <li><a href="../index.html">Docs</a></li>
     <li><a href="overview.html">Connect Data &amp; Tools (NGC)</a></li>
-    <li><a href="overview.html" aria-current="page">Native Graph Connectors (8 NGC)</a></li>
+    <li><a href="overview.html" aria-current="page">13 Protocols &amp; 11 Connectors (NGC)</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
@@ -220,14 +236,14 @@ All backends—OpenAPI, SQL, GraphQL, gRPC, CLI, and Code AST—implement `proto
 - **Batching**: OpenAPI `x-gap-in-param` and SQL `IN (...)` eliminate N+1 fanout (`INV-18`).
 - **Propose-Not-Activate**: `gap ingest` queues proposals and checks `@join` candidates against sampled data before an operator runs `gap proposals approve`.</textarea>
 
-        <h1 id="article-title" tabindex="-1">Native Graph Connectors (8 NGC)</h1>
+        <h1 id="article-title" tabindex="-1">13 Protocols &amp; 11 Connectors (NGC)</h1>
         <p class="article-lead">Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>Walk through connecting an OpenAPI REST endpoint declaratively using <code>x-gap-in-param</code>.</li><li>Compare all 6 shipped NGC adapters and their batching/sandbox behavior.</li><li>How Propose-Not-Activate validates joins before any live traffic sees a new schema.</li></ul>
+  <ul><li>Walk through connecting an OpenAPI REST endpoint declaratively using <code>x-gap-in-param</code>.</li><li>Compare all 11 shipped NGC adapters (covering 13 backend protocols) and their batching/sandbox rules.</li><li>How Propose-Not-Activate validates joins before any live traffic sees a new schema.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-inline-link" href="#six-connectors">All 11 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-inline-link" href="#six-connectors">All 11 Shipped NGC Adapters (13 Unified Protocols)</a><a class="toc-inline-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a></nav></details>
 
         <section id="rest-to-gap-walkthrough" tabindex="-1" class="doc-section">
   <h2>How a REST API Becomes a Graph Branch</h2>
@@ -281,10 +297,10 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
   <li><strong><code>trust = "T1"</code>:</strong> Admin-approved branch whose OpenAPI <code>spec_hash</code> and operation <code>desc_hash</code> are cryptographically pinned against silent mutations.</li>
 </ul>
 </section><section id="six-connectors" tabindex="-1" class="doc-section">
-  <h2>All 11 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</h2>
-  <div tabindex="0" role="region" aria-labelledby="cap-fd45a9ef" class="table-wrapper">
+  <h2>All 11 Shipped NGC Adapters (13 Unified Protocols)</h2>
+  <div tabindex="0" role="region" aria-labelledby="cap-063fc27d" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Backend Source&quot;; --col-3: &quot;Batching &amp; Safety Mechanism&quot;;">
-    <caption id="cap-fd45a9ef">Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP)</caption>
+    <caption id="cap-063fc27d">Capabilities of the 11 reference Native Graph Connectors (13 protocols with MCP &amp; A2A)</caption>
     <thead><tr><th scope="col">Adapter Crate</th><th scope="col">Backend Source</th><th scope="col">Batching &amp; Safety Mechanism</th></tr></thead>
     <tbody><tr><th scope="row"><code>gap-ngc-openapi</code></th><td>OpenAPI 3.0 / REST JSON</td><td>Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning.</td></tr>
 <tr><th scope="row"><code>gap-ngc-sql</code></th><td>SQLite / PostgreSQL schemas</td><td>Projects foreign keys into joinable graph edges with <code>IN (...)</code> parameterized batches.</td></tr>
@@ -326,10 +342,12 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..045, and measured M8/M9 benchmarks &amp; M8-M13 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Agent Skill (.zip)</a>
+          <a href="../wiki/index.html">Wiki</a>
           <a href="../DESIGN.md">DESIGN.md</a>
           <a href="../llms.txt">llms.txt</a>
           <a href="../vi/connectors/overview.html" hreflang="vi" lang="vi">Tiếng Việt</a>
@@ -341,13 +359,13 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-link" href="#six-connectors">All 11 Shipped NGC Adapters (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</a><a class="toc-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a>
+          <a class="toc-link" href="#rest-to-gap-walkthrough">How a REST API Becomes a Graph Branch</a><a class="toc-link" href="#six-connectors">All 11 Shipped NGC Adapters (13 Unified Protocols)</a><a class="toc-link" href="#propose-not-activate">Safe Activation: Propose-Not-Activate &amp; @join Verification</a>
         </nav>
       </div>
     </aside>
   </div>
 
-  <script src="../search-index.en.js"></script>
-  <script src="../app.js"></script>
+  <script defer src="../search-index.en.js"></script>
+  <script defer src="../app.js"></script>
 </body>
 </html>

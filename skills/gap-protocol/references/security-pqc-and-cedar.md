@@ -2,7 +2,7 @@
 
 ## 1. Post-Quantum Cryptography & Key Deprecations (`SEC-112`, `SEC-113`, `REC-011`)
 
-GAP `v1.2.1` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
+GAP `v1.2.6` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
 
 - **RSA-2048 Banned:** `MIN_RSA_MODULUS_BITS = 4096`. `RS256` JWT validation is **disabled by default** in `JwtValidationConfig::new()`; opt-in legacy `RS256` requires `>= 4096`-bit RSA modulus via `JwtValidationConfig::with_legacy_rsa4096_rs256(...)`.
 - **PQ & Hybrid JWT/JWKS (`gap-sec::authn`):** Supports `ML-DSA-65`, `ML-DSA-87`, and hybrid `Ed25519+ML-DSA-65` tokens with IETF `kty: "AKP"` and `kty: "GAP-HYBRID"` JWKs, or `JwtValidationConfig::strict_pqc(...)`.
@@ -26,3 +26,4 @@ GAP `v1.2.1` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero 
 - **Suggestion-Oracle Defense (`GQL-063`):** In `profile = "prod"` (`[gateway].graphql_field_suggestions` unset or `false`), the gateway strips `"Did you mean ...?"` suffixes and clears `didYouMean` / `template` / `alternative` from `extensions.suggestion`, stopping automated Caido/proxy schema reconstruction from typo probes.
 - **Batch & Introspection Defense (`GQL-064`):** `POST /graphql` rejects top-level JSON arrays (`[...]`) with `422 GAP_VALIDATION_ERROR`; setting `[gateway].graphql_disable_introspection = true` restricts `__schema` and `__type` to callers with `admin:schema` while keeping `__typename` intact.
 - **CI & Host Hygiene (`SEC-114`):** All workflow actions are pinned to 40-char commit SHAs with `persist-credentials: false`, job-scoped write permissions, `--ignore-scripts`, `spec_trace.py --strict`, and strict static CSP + `rel="noopener noreferrer"` on portal links.
+- **Embeddings Privacy Lock (`ING-039`, `ADR-045`):** `[embeddings]` ships with `provider = "disabled"` and `allow_cloud_embeddings = false`; `GapNetEmbeddingTransport` pins DNS via `EgressGuard`, requires `https://` + PQC TLS 1.3 for cloud endpoints, verifies SafeTensors SHA-256 (`SEC-102`), and degrades cleanly to BM25 (`INV-17`).

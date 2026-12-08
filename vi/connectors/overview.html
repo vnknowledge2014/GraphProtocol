@@ -13,11 +13,15 @@
       }
     } catch (_e) {}
   </script>
-  <title>Kết nối Dữ liệu (8 NGC) — Tài liệu GAP</title>
-  <meta name="description" content="Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, kho Vector và nút GAP liên kết qua gap-net kèm duyệt Proposal." />
+  <title>13 Giao thức &amp; 11 Kết nối (NGC) — Tài liệu GAP</title>
+  <meta name="description" content="Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, Vector, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0 và peer GAP." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="13 Giao thức &amp; 11 Kết nối (NGC) — Tài liệu GAP" />
+  <meta property="og:description" content="Ánh xạ OpenAPI, SQL, GraphQL, gRPC, CLI sandbox, Code AST, Vector, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0 và peer GAP." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html" />
-  <link rel="alternate" hreflang="en" href="../../connectors/overview.html" />
-  <link rel="alternate" hreflang="vi" href="overview.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/connectors/overview.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/connectors/overview.html" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../styles.css" />
 </head>
@@ -35,12 +39,12 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.4 (M13)</span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
         </a>
       </div>
 
       <nav class="top-nav" aria-label="Nhóm tài liệu chính">
-        <a href="../getting-started/what-is-gap.html" class="top-link">Bắt đầu</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Kiến thức Nền</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="../concepts/architecture.html" class="top-link">Kiến trúc</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../lab/playground.html" class="top-link">Phòng Lab</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
+        <a href="../getting-started/visual-primers.html" class="top-link">Hình động</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour GAP</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Nhập môn</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="../concepts/architecture.html" class="top-link">Kiến trúc</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="../wiki/index.html" class="top-link">Wiki</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
       </nav>
 
       <div class="topbar-controls">
@@ -75,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -99,13 +103,13 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a class="nav-link is-active" href="overview.html" aria-current="page">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
   <p class="nav-group-title" id="drawer-agents">Tích hợp AI Agent</p>
   <ul aria-labelledby="drawer-agents">
-    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li>
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">Tải Skill cho AI Agent</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="security">
@@ -120,10 +124,16 @@
     <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
   </ul>
 </div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ul>
+</div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -136,7 +146,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -160,13 +170,13 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link is-active" href="overview.html" aria-current="page">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a class="nav-link is-active" href="overview.html" aria-current="page">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
   <p class="nav-group-title" id="side-agents">Tích hợp AI Agent</p>
   <ul aria-labelledby="side-agents">
-    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li>
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">Tải Skill cho AI Agent</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="security">
@@ -181,10 +191,16 @@
     <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
   </ul>
 </div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ul>
+</div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -200,7 +216,7 @@
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
     <li><a href="overview.html">Kết nối Dữ liệu (NGC)</a></li>
-    <li><a href="overview.html" aria-current="page">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a href="overview.html" aria-current="page">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
@@ -216,16 +232,16 @@
 
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Kết nối Dữ liệu (NGC)
 
-Cả 6 adapter (`OpenAPI`, `SQL`, `GraphQL`, `gRPC`, `CLI`, `Code AST`) đều dùng chung hợp đồng `proto/gap/ngc/v1/ngc.proto` (`Describe`, `BatchQuery`, `Mutate`, `StreamEvents`, `Ping`) và đi qua cổng duyệt `gap proposals approve`.</textarea>
+11 adapter NGC (hợp nhất 13 giao thức tính cả MCP và A2A v1.0) dùng chung hợp đồng `proto/gap/ngc/v1/ngc.proto` (`Describe`, `BatchQuery`, `Mutate`, `StreamEvents`, `Ping`) và đi qua cổng duyệt `gap proposals approve`.</textarea>
 
-        <h1 id="article-title" tabindex="-1">Kết nối Dữ liệu (8 NGC)</h1>
-        <p class="article-lead">Native Graph Connectors (NGC) giúp đưa API REST, cơ sở dữ liệu SQL, gRPC, GraphQL subgraph, CLI và AST mã nguồn vào chung đồ thị mà không phải viết resolver thủ công.</p>
+        <h1 id="article-title" tabindex="-1">13 Giao thức &amp; 11 Kết nối (NGC)</h1>
+        <p class="article-lead">Native Graph Connectors (NGC) giúp đưa API REST, cơ sở dữ liệu SQL, gRPC, GraphQL subgraph, CLI, AST mã nguồn, Vector, NDC, OLAP, SurrealDB, MCP và A2A v1.0 vào chung siêu đồ thị mà không phải viết resolver thủ công.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Ví dụ trực quan đưa một endpoint OpenAPI REST vào <code>gap.toml</code> kèm gom batch <code>x-gap-in-param</code>.</li><li>So sánh 6 adapter NGC chính thức được đóng gói sẵn trong dự án.</li><li>Quy trình kiểm duyệt Propose-Not-Activate trước khi xuất bản snapshot mới.</li></ul>
+  <ul><li>Ví dụ trực quan đưa một endpoint OpenAPI REST vào <code>gap.toml</code> kèm gom batch <code>x-gap-in-param</code>.</li><li>So sánh toàn bộ 11 adapter NGC (hợp nhất 13 giao thức tính cả MCP và A2A v1.0).</li><li>Quy trình kiểm duyệt Propose-Not-Activate trước khi xuất bản snapshot mới.</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-inline-link" href="#six-connectors">Toàn bộ 11 Adapter NGC Đóng gói Sẵn (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-inline-link" href="#six-connectors">Toàn bộ 11 Adapter NGC &amp; 13 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>046</code>)</a><a class="toc-inline-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a></nav></details>
 
         <section id="rest-to-gap-walkthrough" tabindex="-1" class="doc-section">
   <h2>Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</h2>
@@ -279,10 +295,10 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
   <li><strong><code>trust = "T1"</code>:</strong> Nhánh đã được quản trị viên duyệt và ghim mã băm <code>spec_hash</code> / <code>desc_hash</code> chống sửa lén.</li>
 </ul>
 </section><section id="six-connectors" tabindex="-1" class="doc-section">
-  <h2>Toàn bộ 11 Adapter NGC Đóng gói Sẵn (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</h2>
-  <div tabindex="0" role="region" aria-labelledby="cap-056b2828" class="table-wrapper">
+  <h2>Toàn bộ 11 Adapter NGC &amp; 13 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>046</code>)</h2>
+  <div tabindex="0" role="region" aria-labelledby="cap-a329c7ee" class="table-wrapper">
   <table class="data-table" style="--col-2: &quot;Nguồn Dữ liệu&quot;; --col-3: &quot;Cơ chế Batch &amp; Bảo vệ&quot;;">
-    <caption id="cap-056b2828">11 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (12 giao thức tính cả MCP)</caption>
+    <caption id="cap-a329c7ee">11 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (13 giao thức tính cả MCP &amp; A2A v1.0)</caption>
     <thead><tr><th scope="col">Crate Adapter</th><th scope="col">Nguồn Dữ liệu</th><th scope="col">Cơ chế Batch &amp; Bảo vệ</th></tr></thead>
     <tbody><tr><th scope="row"><code>gap-ngc-openapi</code></th><td>OpenAPI 3.0 / REST JSON</td><td>Hỗ trợ gom lô qua <code>x-gap-in-param</code> + ghim IP qua <code>gap-net</code>.</td></tr>
 <tr><th scope="row"><code>gap-ngc-sql</code></th><td>SQLite / PostgreSQL</td><td>Ánh xạ bảng &amp; khóa ngoại thành cạnh đồ thị gom lô <code>IN (...)</code>.</td></tr>
@@ -291,12 +307,12 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
 <tr><th scope="row"><code>gap-ngc-cli</code></th><td>Công cụ dòng lệnh nội bộ</td><td>Cô lập bắt buộc trong OS sandbox Bubblewrap / Seatbelt với biến môi trường giới hạn.</td></tr>
 <tr><th scope="row"><code>gap-ngc-code</code></th><td>Kho mã nguồn đa ngôn ngữ</td><td>Phân tích AST qua <code>tree-sitter</code> giúp giảm tới 208x token đọc mã nguồn.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-vector</code></strong></th><td>Qdrant, <code>pgvector</code>, Chroma</td><td>Adapter Zero-ML đẩy tiền lọc Cedar <code>EmbeddingSpace</code> + <code>tenant_id</code> trước ANN + <code>foreach</code> (<strong>11.044 ops/s</strong>, <code>8/200</code> calls).</td></tr>
-<tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Nút GAP từ xa (<code>NGC-042</code>)</td><td>Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693 + Cedar kép + <code>INV-20</code> (<strong>19.575 ops/s</strong>).</td></tr>
+<tr><th scope="row"><strong><code>gap-ngc-peer</code></strong></th><td>Nút GAP từ xa &amp; A2A v1.0 (<code>[branches.a2a]</code>)</td><td>Liên kết siêu đồ thị tiền tố <code>&lt;peer_id&gt;_&lt;branch&gt;_*</code>, <code>Sketch</code> muối tenant, mTLS SPIFFE + RFC 8693, <code>GapNetA2aTransport</code> không forward bearer token.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-ndc</code></strong></th><td>Hasura NDC v0.2 / OpenDD</td><td>Gom lô 1-RT <code>variables[]</code> <code>foreach</code> (<strong>183,0k ops/s</strong>), chống trùng alias, ép tenant procedure mảng &amp; kiểm tra <code>verify_rows_tenant</code>.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-olap</code></strong></th><td>ClickHouse HTTP / SQL phân tích</td><td>Mặc định tuyệt đối <code>read_only = true</code> + tùy chọn <code>INSERT</code> nối đuôi bắt buộc <code>partition_keys</code> (cấm ghi/sửa OLTP) để bảo vệ merge-tree parts.</td></tr>
 <tr><th scope="row"><strong><code>gap-ngc-surreal</code></strong></th><td>SurrealDB 3.x &amp; 4.x HTTP/SQL</td><td>Không nhiễm BSL; hỗ trợ v3 <code>/sql</code> &amp; v4 <code>path_scoped_v4</code> (<code>/ns/{ns}/db/{db}/sql</code>), <code>read_only_strict</code> + staleness <code>&lt;= 60s</code>, gom lô <code>INSIDE $ids</code> (<strong>161,0k ops/s</strong>), cursor BLAKE3 &amp; kiểm tra tenant từng hàng.</td></tr></tbody>
   </table>
-</div><p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>).</p>
+</div><p>Toàn bộ adapter HTTP/gRPC đi ra đều đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm định qua <code>tools/check_egress.py</code>) và truyền khung <code>SlotRows</code> bị chặn biên qua <code>ForeachCollector</code> dùng chung (<code>ADR-035</code>). Kết nối thứ 12 là máy chủ MCP (gọi ra qua <code>gap_mcp_bridge</code>) và thứ 13 là Agent A2A v1.0 (<code>[branches.a2a]</code> / <code>InProcessTaskTransport</code>).</p>
 </section><section id="propose-not-activate" tabindex="-1" class="doc-section">
   <h2>Quy trình Duyệt An toàn: Propose-Not-Activate</h2>
   <p>Không một schema mới hay cạnh <code>@join</code> nào tự động lọt vào luồng phục vụ khách hàng. Lệnh <code>gap ingest once</code> trích xuất đồ thị trung gian (CISG), kiểm tra thực tế trên dữ liệu mẫu đối với cạnh nối đề xuất (tỷ lệ khớp tập khóa RHS, tỷ lệ null) rồi tạo Proposal chờ người vận hành duyệt:</p><figure class="code-figure">
@@ -324,10 +340,12 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..045 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M13.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Tải Agent Skill (.zip)</a>
+          <a href="../wiki/index.html">Bách khoa Wiki</a>
           <a href="../../DESIGN.md">DESIGN.md</a>
           <a href="../../llms.txt">llms.txt</a>
           <a href="../../connectors/overview.html" hreflang="en" lang="en">English</a>
@@ -339,13 +357,13 @@ base_url = &quot;http://127.0.0.1:9101&quot;</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-link" href="#six-connectors">Toàn bộ 11 Adapter NGC Đóng gói Sẵn (<code>ADR-030</code>, <code>ADR-032</code>..<code>040</code>)</a><a class="toc-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a>
+          <a class="toc-link" href="#rest-to-gap-walkthrough">Từ REST JSON đến Nhánh Đồ thị Chỉ với Khai báo</a><a class="toc-link" href="#six-connectors">Toàn bộ 11 Adapter NGC &amp; 13 Giao thức (<code>ADR-030</code>, <code>ADR-032</code>..<code>046</code>)</a><a class="toc-link" href="#propose-not-activate">Quy trình Duyệt An toàn: Propose-Not-Activate</a>
         </nav>
       </div>
     </aside>
   </div>
 
-  <script src="../../search-index.vi.js"></script>
-  <script src="../../app.js"></script>
+  <script defer src="../../search-index.vi.js"></script>
+  <script defer src="../../app.js"></script>
 </body>
 </html>

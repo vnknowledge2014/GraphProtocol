@@ -428,10 +428,10 @@
   }
 
   .top-link {
-    padding: 0.36rem 0.65rem;
+    padding: 0.34rem 0.48rem;
     border-radius: 7px;
     text-decoration: none;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     font-weight: 600;
     color: var(--muted);
     white-space: nowrap;
@@ -455,9 +455,17 @@
     flex: 0 0 auto;
   }
 
-  @media (width < 1200px) {
-    .brand-sub,
+  @media (width < 1380px) {
     .badge-ver {
+      display: none;
+    }
+    .search-wrap input {
+      inline-size: clamp(140px, 14vw, 180px);
+    }
+  }
+
+  @media (width < 1200px) {
+    .brand-sub {
       display: none;
     }
   }
@@ -3120,60 +3128,17 @@
     }
   }
 
-  @keyframes gap-df-dash {
-    from {
-      stroke-dashoffset: 0;
-    }
-    to {
-      stroke-dashoffset: -84;
-    }
-  }
-
-  @keyframes gap-df-stage-1 {
-    0%, 24% { stroke-width: 3; }
-    25%, 100% { stroke-width: 1.75; }
-  }
-  @keyframes gap-df-stage-2 {
-    0%, 24% { stroke-width: 2.25; }
-    25%, 49% { stroke-width: 3.5; }
-    50%, 100% { stroke-width: 2.25; }
-  }
-  @keyframes gap-df-stage-3 {
-    0%, 49% { stroke-width: 1.75; }
-    50%, 74% { stroke-width: 3; }
-    75%, 100% { stroke-width: 1.75; }
-  }
-  @keyframes gap-df-stage-4 {
-    0%, 74% { stroke-width: 1.75; }
-    75%, 96% { stroke-width: 3; }
-    100% { stroke-width: 1.75; }
-  }
-
   @media (prefers-reduced-motion: no-preference) {
     #home-dataflow-svg .df-packet {
       display: block;
+      will-change: transform, opacity;
       animation: gap-df-packet 3s linear infinite;
     }
     #home-dataflow-svg .df-flow-track {
       stroke-dasharray: 8 6;
       stroke-opacity: 0.45;
-      animation: gap-df-dash 3s linear infinite;
     }
-    #home-dataflow-svg .df-stage-1 .df-box {
-      animation: gap-df-stage-1 3s linear infinite;
-    }
-    #home-dataflow-svg .df-stage-2 .df-box {
-      animation: gap-df-stage-2 3s linear infinite;
-    }
-    #home-dataflow-svg .df-stage-3 .df-box {
-      animation: gap-df-stage-3 3s linear infinite;
-    }
-    #home-dataflow-svg .df-stage-4 .df-box {
-      animation: gap-df-stage-4 3s linear infinite;
-    }
-    #home-dataflow-svg.is-paused .df-packet,
-    #home-dataflow-svg.is-paused .df-flow-track,
-    #home-dataflow-svg.is-paused .df-box {
+    #home-dataflow-svg.is-paused .df-packet {
       animation-play-state: paused;
     }
   }
@@ -3260,6 +3225,664 @@
     padding: 1.5rem;
   }
 
+  /* Hero dual-CTA & deferred heavy sections */
+  .hero-cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-block-start: 1rem;
+  }
+
+  .heavy-section-deferred {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 340px;
+  }
+
+  .diagram-scroll {
+    max-inline-size: 100%;
+    overflow-x: auto;
+    scrollbar-gutter: stable;
+  }
+
+  /* Glossary Toggletips (Modern Web Guidance popover="hint" + safe fallback) */
+  .gloss-wrap {
+    position: relative;
+    display: inline-block;
+  }
+
+  .gloss-trigger {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: var(--accent);
+    font-weight: 600;
+    cursor: help;
+    text-decoration: underline dotted var(--accent) 1.5px;
+    text-underline-offset: 3px;
+  }
+
+  .gloss-pop {
+    margin: 0;
+    padding: 0.65rem 0.85rem;
+    max-inline-size: min(320px, calc(100vw - 2rem));
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.35);
+    font-size: 0.84rem;
+    line-height: 1.48;
+    text-align: start;
+    z-index: 95;
+  }
+
+  .gloss-pop:not(:popover-open):not(.is-open) {
+    display: none;
+  }
+
+  .gloss-pop:popover-open,
+  .gloss-pop.is-open {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .gloss-pop.is-open {
+    position: fixed;
+    inset: auto;
+  }
+
+  @supports (position-area: top) {
+    .gloss-pop:popover-open {
+      position-area: top span-right;
+      position-try-fallbacks: flip-block, flip-inline;
+      margin-block-end: 0.45rem;
+    }
+  }
+
+  .gloss-head {
+    display: block;
+    font-size: 0.86rem;
+    color: var(--accent);
+  }
+
+  .gloss-body {
+    display: block;
+    color: var(--text);
+  }
+
+  .gloss-spec {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+
+  /* Interactive Visual Primers */
+  .primer-intro {
+    margin-block: 0.25rem 0.85rem;
+  }
+
+  .primer-stage {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 620px;
+    display: grid;
+    gap: 0.9rem;
+    padding: 1rem;
+    margin-block: 0.75rem 1.75rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 1px 0 var(--border-refract);
+  }
+
+  .primer-topbar,
+  .primer-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .primer-badges,
+  .primer-playback,
+  .primer-timeline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .primer-step-pill,
+  .primer-metric-pill {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .primer-metric-pill.is-blocked {
+    border-color: var(--danger);
+    color: var(--danger);
+    background: color-mix(in oklab, var(--danger) 12%, transparent);
+  }
+
+  .primer-step-btn {
+    appearance: none;
+    min-block-size: 2.2rem;
+    padding: 0.35rem 0.7rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+  }
+
+  .primer-step-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .primer-step-btn.is-active {
+    border-color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    color: var(--accent);
+  }
+
+  .primer-canvas-wrap {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    padding: 0.5rem;
+  }
+
+  .primer-svg {
+    display: block;
+    inline-size: 100%;
+    min-inline-size: 620px;
+    block-size: auto;
+  }
+
+  .primer-node {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .primer-node-box {
+    transition: stroke 160ms ease, stroke-width 160ms ease, transform 160ms ease;
+  }
+
+  .primer-node:hover .primer-node-box,
+  .primer-node:focus-visible .primer-node-box {
+    stroke: var(--accent);
+    stroke-width: 2.4px;
+  }
+
+  .primer-node.is-active .primer-node-box {
+    stroke: var(--accent);
+    stroke-width: 2.8px;
+  }
+
+  .primer-node.is-blocked .primer-node-box {
+    stroke: var(--danger);
+    stroke-width: 2.8px;
+  }
+
+  .primer-edge path {
+    transition: stroke 160ms ease, stroke-width 160ms ease;
+  }
+
+  .primer-edge.is-active path {
+    stroke: var(--ok);
+    stroke-width: 2.8px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .primer-edge.is-active path {
+      stroke-dasharray: 7 4;
+      animation: df-dash 1.2s linear infinite;
+    }
+  }
+
+  .primer-inspector {
+    display: grid;
+    gap: 0.75rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .primer-inspector-head h3 {
+    margin: 0 0 0.25rem 0;
+    font-size: 1rem;
+  }
+
+  .primer-inspector-head p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .primer-wire-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  /* Interactive Tour of GAP Split-Pane */
+  .tour-progress-bar {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.85rem 1rem;
+    margin-block: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .tour-progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tour-workspace {
+    display: grid;
+    grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .tour-lesson-pane,
+  .tour-sandbox-pane {
+    display: grid;
+    gap: 0.85rem;
+    min-inline-size: 0;
+  }
+
+  .tour-step-list {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .tour-step-item {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.55rem;
+    min-block-size: 2.25rem;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.84rem;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .tour-step-item:hover {
+    background: var(--surface-alt);
+  }
+
+  .tour-step-item.is-active {
+    border-color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 14%, transparent);
+    font-weight: 700;
+  }
+
+  .tour-step-num {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.45rem;
+    block-size: 1.45rem;
+    border-radius: 50%;
+    background: var(--surface-alt);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tour-step-status.is-done {
+    padding: 0.1rem 0.4rem;
+    border-radius: 99px;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--ok);
+    background: color-mix(in oklab, var(--ok) 15%, transparent);
+  }
+
+  .tour-lesson-copy,
+  .tour-editor-card,
+  .tour-output-card {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .tour-lesson-copy h3 {
+    margin: 0;
+    font-size: 1.02rem;
+  }
+
+  .tour-lesson-copy p {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  .tour-task-box {
+    padding: 0.65rem 0.75rem;
+    border-radius: 8px;
+    border-inline-start: 3px solid var(--accent);
+    background: var(--surface-alt);
+    font-size: 0.88rem;
+  }
+
+  .tour-lesson-nav,
+  .tour-toolbar,
+  .tour-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .tour-shortcut {
+    margin-inline-start: 0.4rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .tour-textarea,
+  .tour-vars-textarea {
+    inline-size: 100%;
+    padding: 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  .tour-output-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .tour-vars-wrap {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .tour-tabpanel pre {
+    margin: 0;
+    max-block-size: 320px;
+    overflow: auto;
+  }
+
+  .tour-check-banner {
+    padding: 0.8rem 0.95rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    font-size: 0.9rem;
+  }
+
+  .tour-check-banner.is-pass {
+    border-color: var(--ok);
+    background: color-mix(in oklab, var(--ok) 12%, transparent);
+    color: var(--ok);
+  }
+
+  .tour-check-banner.is-fail {
+    border-color: var(--danger);
+    background: color-mix(in oklab, var(--danger) 12%, transparent);
+    color: var(--danger);
+  }
+
+  /* AI Agent Skill Download Hub + Deep-Wiki Encyclopedia */
+  .skill-hub-box {
+    margin: 1rem 0 1.35rem;
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 1px 0 var(--border-refract);
+    display: grid;
+    gap: 1rem;
+  }
+
+  .skill-hub-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    gap: 1.2rem;
+    align-items: center;
+  }
+
+  .skill-hub-top h3 {
+    margin: 0.25rem 0 0.4rem;
+    font-size: 1.2rem;
+  }
+
+  .skill-hub-top p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.94rem;
+  }
+
+  .skill-hub-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .skill-stat {
+    padding: 0.7rem 0.75rem;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    display: grid;
+    gap: 0.15rem;
+    text-align: center;
+  }
+
+  .skill-stat strong {
+    font-variant-numeric: tabular-nums;
+    font-size: 1.15rem;
+    color: var(--accent);
+  }
+
+  .skill-stat span {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  .wiki-graph-node {
+    cursor: pointer;
+  }
+
+  .wiki-graph-node:hover .wiki-node-box,
+  .wiki-graph-node:focus-visible .wiki-node-box,
+  .wiki-graph-node.is-selected .wiki-node-box {
+    fill: var(--accent-soft);
+    stroke-width: 2.5px;
+  }
+
+  .wiki-graph-reset-wrap {
+    display: flex;
+    justify-content: flex-end;
+    margin-block: -0.55rem 1.25rem;
+  }
+
+  .wiki-toolbar {
+    margin: 1rem 0;
+    padding: 0.95rem 1.05rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .wiki-search-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .wiki-input {
+    flex: 1 1 260px;
+    min-block-size: 2.45rem;
+    padding: 0.45rem 0.78rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-alt);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 0.92rem;
+  }
+
+  .wiki-count {
+    font-variant-numeric: tabular-nums;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .wiki-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0.4rem 0 0.75rem;
+  }
+
+  .wiki-concept-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 0.9rem;
+    margin: 0.95rem 0 1.4rem;
+  }
+
+  .wiki-card {
+    padding: 1.05rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--surface);
+    box-shadow: inset 0 1px 0 var(--border-refract);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .wiki-card[hidden],
+  #wiki-adr-table tr[hidden],
+  #wiki-error-table tr[hidden],
+  #wiki-crate-table tr[hidden] {
+    display: none !important;
+  }
+
+  .wiki-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .wiki-spec-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .wiki-spec-pill,
+  .wiki-status-badge {
+    display: inline-block;
+    padding: 0.14rem 0.46rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .wiki-card h3 {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--text);
+  }
+
+  .wiki-card p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .wiki-backlinks {
+    margin-block-start: auto;
+    padding-block-start: 0.55rem;
+    border-block-start: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .wiki-back-lbl {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .wiki-backlink {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.55rem;
+    border-radius: 7px;
+    border: 1px solid color-mix(in oklab, var(--accent) 42%, var(--border));
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .wiki-backlink:hover {
+    border-color: var(--accent);
+  }
+
+  @media (max-width: 960px) {
+    .primer-wire-grid,
+    .tour-workspace,
+    .skill-hub-top {
+      grid-template-columns: 1fr;
+    }
+  }
+
   /* Touch-target & High-Contrast Accessibility */
   @media (pointer: coarse) {
     .btn,
@@ -3268,7 +3891,10 @@
     .top-link,
     .practice-opt,
     .quiz-opt,
-    .node-btn {
+    .node-btn,
+    .primer-step-btn,
+    .tour-step-item,
+    .wiki-backlink {
       min-block-size: 44px;
     }
   }

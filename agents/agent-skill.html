@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>AI Agent Skill (Download) — GAP Docs</title>
+  <meta name="description" content="Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="AI Agent Skill (Download) — GAP Docs" />
+  <meta property="og:description" content="Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/agents/agent-skill.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/agents/agent-skill.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/agents/agent-skill.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/agents/agent-skill.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body data-slug="agent-skill" data-lang="en" data-section="agents" data-web-root="../">
+  <a class="skip-link" href="#article-title">Skip to article content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary sections">
+        <a href="../getting-started/visual-primers.html" class="top-link">Primers</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="agent-skill.html" aria-current="true" class="top-link is-active">Skill</a><a href="../wiki/index.html" class="top-link">Wiki</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
+          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Language">
+          <span class="lang-current" aria-current="true">EN</span>
+          <a class="lang-alt" href="../vi/agents/agent-skill.html" hreflang="vi" lang="vi">VI</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
+    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link is-active" href="agent-skill.html" aria-current="page">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Documentation sections">
+      <nav aria-label="Documentation sections">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Start Here</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Learn Basics</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link is-active" href="agent-skill.html" aria-current="page">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Static Docs Mode</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Breadcrumbs">
+  <ol>
+    <li><a href="../index.html">Docs</a></li>
+    <li><a href="facades-and-hosts.html">AI Agent Hosts &amp; Routers</a></li>
+    <li><a href="agent-skill.html" aria-current="page">AI Agent Skill (Download)</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">4 min</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Copy as Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># AI Agent Skill (`gap-protocol`)
+
+Download the validated `agentskills.io` bundle for AI coding assistants:
+
+- **Direct ZIP:** `skills/gap-protocol.zip`
+- **Core Entrypoint:** `skills/gap-protocol/SKILL.md`
+- **Assets &amp; References:** `gap.starter.toml`, `policy.starter.cedar`, `Cargo.snippet.toml`, 4 reference guides, and `scripts/validate-gap-skill.py`.
+- **Host Paths:** Antigravity (`.agent/skills/gap-protocol` or `~/.gemini/config/skills/gap-protocol`), Claude Code (`.claude/skills/gap-protocol`), Cursor (`.cursor/skills/gap-protocol`), OpenCode/Codex/Pi (`.agents/skills/gap-protocol`).</textarea>
+
+        <h1 id="article-title" tabindex="-1">AI Agent Skill (Download)</h1>
+        <p class="article-lead">Give any AI coding assistant instant mastery of GAP v1.2.6—including embed-minimal Rust setup, gap.toml schemas across 13 protocols, Cedar zero-trust rules, PQC TLS 1.3, and Query.gap.decide—in one validated agentskills.io bundle.</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">What you&#x27;ll learn</h2>
+  <ul><li>Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.</li><li>Install the skill across Antigravity IDE, Claude Code, Cursor, OpenCode, Codex CLI, or Pi with a single copy or curl command.</li><li>Give your agent a copy-pasteable starter prompt and preview the complete live SKILL.md file before downloading.</li></ul>
+</section>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#download-bundle">1. Download the Validated AI Agent Skill (.zip &amp; Raw Files)</a><a class="toc-inline-link" href="#host-install">2. One-Line Install per AI Coding Host</a><a class="toc-inline-link" href="#starter-prompt">3. Starter Prompt to Activate Your Agent Immediately</a><a class="toc-inline-link" href="#skill-md-source">4. Live SKILL.md Preview</a></nav></details>
+
+        <section id="download-bundle" tabindex="-1" class="doc-section">
+  <h2>1. Download the Validated AI Agent Skill (.zip &amp; Raw Files)</h2>
+  <p>Rather than pasting ad-hoc docs into every chat, install the maintained <code>skills/gap-protocol/</code> folder published alongside this repository. It obeys the open <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> convention so coding agents load the short <code>SKILL.md</code> index upfront (~77 lines) and only hydrate reference sheets when editing config or Rust code. Pair it with the <a href="../wiki/index.html">GAP Interactive Wiki</a> for architecture lookup.</p><div id="skill-download-hub" class="skill-hub-box">
+  <div class="skill-hub-top">
+    <div>
+      <span class="path-tag">agentskills.io · Verified Bundle</span>
+      <h3>Download gap-protocol Skill Bundle</h3>
+      <p>Package everything an AI coding assistant needs to configure, embed, secure, and query GAP v1.2.6 in one self-contained archive (9 files, 18.7 KB).</p>
+    </div>
+    <div class="skill-hub-stats">
+      <div class="skill-stat"><strong>9</strong><span>Files</span></div>
+      <div class="skill-stat"><strong>77</strong><span>SKILL.md lines</span></div>
+      <div class="skill-stat"><strong>0</strong><span>Secrets / network deps</span></div>
+    </div>
+  </div>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="../skills/gap-protocol.zip" download="gap-protocol.zip">Download gap-protocol.zip (18.7 KB)</a>
+    <a class="btn" href="../skills/gap-protocol/SKILL.md" download="SKILL.md">Download raw SKILL.md (77 lines)</a>
+  </div>
+</div>
+<div tabindex="0" role="region" aria-labelledby="cap-e2816ad1" class="table-wrapper">
+  <table class="data-table" style="--col-2: &quot;Size&quot;; --col-3: &quot;Role for AI Agents&quot;;">
+    <caption id="cap-e2816ad1">Included files inside skills/gap-protocol/</caption>
+    <thead><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">Role for AI Agents</th></tr></thead>
+    <tbody><tr><th scope="row"><a href="../skills/gap-protocol/SKILL.md" download="SKILL.md"><code>SKILL.md</code></a></th><td><code>7.4 KB</code></td><td>Core <code>agentskills.io</code> entrypoint: 3-step setup, golden path defaults, and progressive discovery rules.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/assets/Cargo.snippet.toml" download="Cargo.snippet.toml"><code>assets/Cargo.snippet.toml</code></a></th><td><code>1.7 KB</code></td><td>Ready-to-paste Cargo dependencies for <code>gap-core</code>, <code>gap-server</code> (<code>full</code> or <code>embed-minimal</code>), and SDK clients.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/assets/gap.starter.toml" download="gap.starter.toml"><code>assets/gap.starter.toml</code></a></th><td><code>2.2 KB</code></td><td>Baseline production/dev <code>gap.toml</code> wiring gateway ports, snapshot policy, REST/SQL/MCP/A2A branches, and telemetry.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/assets/policy.starter.cedar" download="policy.starter.cedar"><code>assets/policy.starter.cedar</code></a></th><td><code>1.2 KB</code></td><td>Default-deny Cedar policy template granting <code>read</code>/<code>search</code> queries and blocking mutating or P0 scopes by default.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/references/config-12-protocols.md" download="config-12-protocols.md"><code>references/config-12-protocols.md</code></a></th><td><code>11.7 KB</code></td><td>Complete field guide for all 13 unified backend protocols across the 11 shipped NGC adapters plus MCP and A2A v1.0.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/references/mcp-a2a-agui-integration.md" download="mcp-a2a-agui-integration.md"><code>references/mcp-a2a-agui-integration.md</code></a></th><td><code>2.5 KB</code></td><td>How hosts wire MCP 2026-07-28 stdio/HTTP, A2A v1.0 JSON-RPC + slash aliases, AG-UI SSE, and <code>Query.gap.decide</code>.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/references/rust-crates-and-sdk.md" download="rust-crates-and-sdk.md"><code>references/rust-crates-and-sdk.md</code></a></th><td><code>3.7 KB</code></td><td>Layer-by-layer guide to embedding <code>gap_server::embed::EmbeddedGatewayBuilder</code>, <code>routes_explicit</code>, and TS/Python SDKs.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/references/security-pqc-and-cedar.md" download="security-pqc-and-cedar.md"><code>references/security-pqc-and-cedar.md</code></a></th><td><code>3.8 KB</code></td><td>Pure-Rust PQC TLS 1.3 (<code>X25519MLKEM768</code>, <code>ML-DSA-65</code>), Cedar rules, <code>ING-039</code> embedding locks, and W3C VC v2.0 receipts.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/scripts/validate-gap-skill.py" download="validate-gap-skill.py"><code>scripts/validate-gap-skill.py</code></a></th><td><code>4.2 KB</code></td><td>Zero-dependency CI check enforcing frontmatter limits, relative links, TOML syntax, and secret hygiene.</td></tr></tbody>
+  </table>
+</div>
+</section><section id="host-install" tabindex="-1" class="doc-section">
+  <h2>2. One-Line Install per AI Coding Host</h2>
+  <p>Download and unpack directly from GitHub Pages into your agent's project-level or global skills folder, or copy from a local clone and run the bundled zero-dependency validator:</p><ol class="steps-list">
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">1</div>
+  <div class="step-content">
+    <h3>Install via curl &amp; unzip (No Local Repo Needed)</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Install gap-protocol.zip from GitHub Pages</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="skill-curl-install" aria-label="Copy terminal code snippet (Install gap-protocol.zip from GitHub Pages)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Install gap-protocol.zip from GitHub Pages" tabindex="0"><code id="skill-curl-install" class="language-terminal"># Project-scoped Antigravity / generic agentskills host:
+mkdir -p .agent/skills &amp;&amp; curl -fsSL https://vnknowledge2014.github.io/GraphProtocol/skills/gap-protocol.zip -o /tmp/gap-skill.zip
+unzip -o /tmp/gap-skill.zip -d .agent/skills &amp;&amp; rm /tmp/gap-skill.zip
+python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">2</div>
+  <div class="step-content">
+    <h3>Drop into Your Specific AI Host Path</h3>
+    <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Standard Drop-In Paths for Popular Coding Agents</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="skill-host-paths" aria-label="Copy terminal code snippet (Standard Drop-In Paths for Popular Coding Agents)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Standard Drop-In Paths for Popular Coding Agents" tabindex="0"><code id="skill-host-paths" class="language-terminal"># Antigravity IDE (global):   ~/.gemini/config/skills/gap-protocol
+# Antigravity (project):      .agent/skills/gap-protocol
+# Claude Code:                .claude/skills/gap-protocol
+# Cursor:                     .cursor/skills/gap-protocol
+# OpenCode / Codex CLI / Pi:  .agents/skills/gap-protocol
+
+# Example: copy directly from a cloned GraphProtocol repo
+cp -R /path/to/GraphProtocol/skills/gap-protocol .agent/skills/gap-protocol
+python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py</code></pre>
+</figure>
+  </div>
+</li>
+<li class="step-item">
+  <div class="step-badge" aria-hidden="true">3</div>
+  <div class="step-content">
+    <h3>Runtime Gateway Integration vs Coding Skill</h3>
+    <p>Once your coding agent helps build or wire your gateway, connect the <em>live</em> runtime host over <a href="facades-and-hosts.html">MCP, A2A v1.0 &amp; AG-UI facades</a> so runtime agents call tools at 651 tokens without shipping large prompt instructions.</p>
+  </div>
+</li>
+</ol>
+</section><section id="starter-prompt" tabindex="-1" class="doc-section">
+  <h2>3. Starter Prompt to Activate Your Agent Immediately</h2>
+  <p>After installing the skill (or pasting <code>SKILL.md</code> into custom instructions), start with a focused prompt like this:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">text</span>
+      <span class="code-title">Copyable Starter Prompt for Coding Agents</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="skill-starter-prompt" aria-label="Copy text code snippet (Copyable Starter Prompt for Coding Agents)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Copyable Starter Prompt for Coding Agents" tabindex="0"><code id="skill-starter-prompt" class="language-text">Read the gap-protocol skill and inspect our repository.
+Help me configure a production-hardened GAP gateway using assets/gap.starter.toml and assets/policy.starter.cedar (or embed gap_server::embed::EmbeddedGatewayBuilder with embed-minimal in Rust), run gap config check &amp;&amp; gap doctor, and verify Query.gap.decide + /a2a without leaking secrets or disabling Cedar default-deny.</code></pre>
+</figure><aside class="callout callout-tip">
+  <p class="callout-title">Keep Runtime Context Small</p>
+  <div class="callout-body"><p>The coding skill is for <strong>developers &amp; coding assistants</strong> writing <code>gap.toml</code>, Cedar policies, or Rust <code>EmbeddedGatewayBuilder</code> integrations. At runtime, GAP exposes 5 tiny MCP discovery tools (<code>651</code> tokens total) so the running agent discovers branches progressively.</p></div>
+</aside>
+</section><section id="skill-md-source" tabindex="-1" class="doc-section">
+  <h2>4. Live SKILL.md Preview</h2>
+  <p>Embedded verbatim from <code>skills/gap-protocol/SKILL.md</code> at build time so it always stays in sync with repository CI checks:</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">markdown</span>
+      <span class="code-title">SKILL.md — Full agentskills.io Definition (Copyable)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="skill-md-preview" aria-label="Copy markdown code snippet (SKILL.md — Full agentskills.io Definition (Copyable))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="SKILL.md — Full agentskills.io Definition (Copyable)" tabindex="0"><code id="skill-md-preview" class="language-markdown">---
+name: gap-protocol
+description: Use when installing, configuring, embedding, or integrating Graph Agent Protocol (GAP v1.2.6) — typed GAP-QL supergraphs, progressive discovery (651 tokens), zero-output-token Query.gap.decide System-1 decisions, modular embed-minimal &amp; wait-free dynamic mesh EmbeddedGatewayBuilder, dual-mode A2A text-agent hook, universal local/cloud [embeddings], 13 Native Graph Connectors, browser-isomorphic TS &amp; Python SDKs, pure-Rust PQC, anti-harvesting, Cedar policies, W3C VC v2.0 receipts, and MCP/A2A/AG-UI facades.
+license: Apache-2.0
+compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
+metadata:
+  author: Duy Duc Nguyen &lt;office@infiniteagentlabs.com&gt;
+  version: &quot;1.2.6&quot;
+  repository: https://github.com/vnknowledge2014/GraphProtocol
+---
+
+# Graph Agent Protocol (`GAP v1.2.6`) Integration Skill
+
+Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), zero-output-token System-1 `Query.gap.decide` (`CHOICE`/`SCORE`/`NOUL`), modular `embed-minimal` + wait-free `ArcSwap` dynamic branch mesh (`FED-014`), dual-mode A2A text-agent delegation (`CMP-029`), browser-isomorphic TypeScript/Python SDKs, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
+
+## 1. Quick Decision: CLI Gateway vs Embedded Rust SDK
+
+| Integration Need | Path | Starting Artifact |
+|---|---|---|
+| Stand up a gateway in front of REST, SQL, SurrealDB v3/v4, OLAP, MCP, or A2A | Install `gap` CLI (`cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked`) | [assets/gap.starter.toml](assets/gap.starter.toml), [assets/policy.starter.cedar](assets/policy.starter.cedar) |
+| Embed a full child/master GAP node (`gap_server::embed::EmbeddedGatewayBuilder`), PQC TLS 1.3 (`X25519MLKEM768`), or ML-DSA-65 W3C receipts in Rust | Add Git crate dependencies in `Cargo.toml` | [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml), [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md) |
+| Configure all 13 backend connectors (incl. `[branches.a2a]`), `[embeddings]`, `[ingest.enricher]`, or SurrealDB v4 | Write `[[branches]]`, `[embeddings]`, and `[ingest.enricher]` in `gap.toml` | [references/config-12-protocols.md](references/config-12-protocols.md) |
+| Connect Claude, Cursor, Antigravity, A2A peers, or AG-UI SSE frontends | Enable `/mcp` (or `gap serve --stdio`), `/ag-ui`, and A2A `AgentCard` | [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md) |
+| Enforce post-quantum suites, ban RSA-2048, verify offline receipts, write Cedar rules | Configure `pqc_tls_mode`, `ML-DSA-65`/`87`, and Cedar policies | [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md) |
+
+## 2. Step-by-Step Integration Workflow
+
+### Step 1 — Install the `gap` CLI or Rust Crates
+
+```bash
+# Install the unified `gap` CLI directly from GitHub (crates are not on crates.io yet)
+cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked
+gap --version
+```
+
+For library consumers embedding `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, or `gap-server` (`default-features = false, features = [&quot;embed-minimal&quot;]`, `routes_explicit`, direct `execute`/`decide`, hot `register_branch`/`unregister_branch`, `with_a2a_text_agent`, and browser-isomorphic TS + Python `decide`/A2A SDKs) in another application, copy dependencies from [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml) (`rust-version = &quot;1.98.1&quot;`, `edition = &quot;2024&quot;`).
+
+### Step 2 — Configure `gap.toml` with PQC Transport and Branches
+
+Start from [assets/gap.starter.toml](assets/gap.starter.toml) and [assets/policy.starter.cedar](assets/policy.starter.cedar):
+
+1. Set `profile = &quot;prod&quot;` for production (anonymous access disabled, fail-closed TLS secrets, strict `0600` key file permissions).
+2. Under `[server]`, choose post-quantum TLS 1.3 / HTTP/3 QUIC policy:
+   - `pqc_tls_mode = &quot;hybrid_preferred&quot;` (default): offers `X25519MLKEM768` (`0x11EC`) + 256-bit AEADs with `X25519` fallback.
+   - `pqc_tls_mode = &quot;strict_pqc_only&quot;`: mandates `X25519MLKEM768` + TLS 1.3 256-bit AEADs and rejects classical-only peers.
+3. Add `[[branches]]` for any of the `13` protocols (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), plus optional `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`; `allow_cloud_embeddings = false` default, `INV-17` BM25 fallback). Use `{ gap { decide(...) } }` for zero-output-token `CHOICE`/`SCORE`/`NOUL` S1 decisions (`GQL-025`, `RTE-050`) and `SecretRef` (`env://...`, `file://...`) for secrets.
+4. Validate before running (`gap doctor` verifies `gateway.anti_recon`, `ingest.enricher`, and `embeddings.provider`):
+
+```bash
+gap config check gap.toml
+gap doctor --json --config gap.toml
+gap serve --config gap.toml
+```
+
+### Step 3 — Use Progressive Discovery (`651` Tokens) and Batched Joins
+
+Avoid dumping full upstream OpenAPI/SQL schemas into agent prompts. Connect hosts to the 5 MCP meta-tools (`gap_search`, `gap_describe`, `gap_query`, `gap_mutate`, `gap_task`) or `/graphql`:
+
+1. **Search (`L1`)**: query matching capabilities via `gap_search` (filtered by Cedar visibility bitsets).
+2. **Hydrate (`L2`)**: fetch only needed SDL types via `gap_describe` (pinned to approved `desc_hash`).
+3. **Execute (`GAP-QL`)**: send batched root + joined child selections via `gap_query` (`INV-18` folds `K` join keys into bounded `foreach` round-trips).
+4. **Mutate safely**: route `@sideEffect` operations through `gap_mutate` + `dryRun` + two-person Cedar approval (`approverIsDifferent == true`) and verify signed W3C VC v2.0 execution receipts (`eddsa-jcs-2022` and/or `mldsa65-jcs-2026`).
+
+### Step 4 — Verify Security Invariants Before Shipping
+
+- **Zero RSA-2048:** RSA keys `&lt; 4096` bits are unconditionally rejected; `RS256` JWT validation is off by default (`ML-DSA-65`, `ML-DSA-87`, `Ed25519+ML-DSA-65`, and `EdDSA` supported).
+- **Zero Unpinned Egress:** All outbound adapter traffic MUST traverse `gap-net::HttpClient` (`EgressGuard` + `Redactor`); run `python3 tools/check_egress.py` in CI.
+- **No LLM Gateway in `gap-s1`:** `gap-s1` provides optional deterministic non-generative System-1 routing (`Laya`, `Jev`, `Gemini Decision 1`). Never wire OpenAI/Anthropic/Ollama chat completions into the execution plane (`ARC-002`).
+- **Schema Drift Freeze:** Inspect pending upstream schema changes with `gap proposals list` before approving snapshot swaps (`INV-01`, `INV-08`).
+
+## 3. References and Validation
+
+- **Detailed crate/SDK guide:** [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md)
+- **All 13 protocol branch configs (incl. `[branches.a2a]`), `[ingest.enricher]`, `[embeddings]` &amp; SurrealDB v4:** [references/config-12-protocols.md](references/config-12-protocols.md)
+- **PQC cryptography &amp; Cedar hardening:** [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md)
+- **MCP / A2A / AG-UI &amp; System-1 architecture:** [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md)
+- **Validate this skill bundle locally:** `python3 skills/gap-protocol/scripts/validate-gap-skill.py`</code></pre>
+</figure>
+</section>
+
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="routers-and-http3.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">System-1 Routers &amp; HTTP/3 QUIC</span></a><a class="pager-card pager-next" href="../security/zero-trust.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">Zero-Trust, Receipts &amp; Hardening</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
+        <div class="footer-links">
+          <a href="../paper/gap-paper.html">Paper (HTML)</a>
+          <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="agent-skill.html">Agent Skill (.zip)</a>
+          <a href="../wiki/index.html">Wiki</a>
+          <a href="../DESIGN.md">DESIGN.md</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../vi/agents/agent-skill.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="On this page">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">On this page</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
+          <a class="toc-link" href="#download-bundle">1. Download the Validated AI Agent Skill (.zip &amp; Raw Files)</a><a class="toc-link" href="#host-install">2. One-Line Install per AI Coding Host</a><a class="toc-link" href="#starter-prompt">3. Starter Prompt to Activate Your Agent Immediately</a><a class="toc-link" href="#skill-md-source">4. Live SKILL.md Preview</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../search-index.en.js"></script>
+  <script defer src="../app.js"></script>
+</body>
+</html>

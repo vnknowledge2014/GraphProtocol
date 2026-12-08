@@ -155,3 +155,28 @@ pqc_tls_mode = "hybrid_preferred"
 ```
 
 Verify active embedding configuration & security posture with `gap doctor --json --config gap.toml` (check `"embeddings.provider"`).
+
+---
+
+## 6. 13th Protocol: Outbound `A2A v1.0` Agent Branches (`[branches.a2a]`, `CMP-024`, `FED-002`)
+
+Mount remote `A2A v1.0` agents natively under `[[branches]]` (`protocol = "a2a"`, defaulting to `trust = "T2"`) so GAP's `TaskEngine` (`submitTask` `delegate` steps) and `ConnectorDelegatedStepClient` invoke remote agents over egress-guarded HTTP/HTTPS/mTLS via `GapNetA2aTransport` (never forwarding caller bearer tokens, `INV-15`):
+
+```toml
+[[branches]]
+id = "specialist_agent"
+protocol = "a2a"
+trust = "T1"
+
+[branches.a2a]
+url = "https://agent.internal.example/a2a" # requires https:// outside localhost unless allow_loopback = true
+max_hops = 4
+timeout_ms = 10000
+
+[branches.a2a.auth]
+kind = "bearer" # "none" | "bearer" | "api_key"
+secret = "env://SPECIALIST_AGENT_TOKEN"
+```
+
+- **Legacy v0.2/v0.3 & Canonical v1.0 Support:** Inbound `/a2a` (`A2aFacade`, backed by `ServerA2aTaskBackend` + `TaskEngine`) accepts both canonical `A2A v1.0` methods (`SendMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`) and legacy slash aliases (`message/send`, `message/stream`, `tasks/get`, `tasks/list`, `tasks/cancel`, `tasks/resubscribe`), listing all supported methods on unknown method calls.
+- **Federated Peer Endpoints (`FED-002`):** Inbound NGC peer endpoints mount at `POST /gap/ngc/v1/{rpc}` (HTTP/2 JSON) and `/gap.ngc.v1.Connector/{rpc}` (gRPC) and remain fail-closed (`403`) unless `[federation] inbound_enabled = true`.

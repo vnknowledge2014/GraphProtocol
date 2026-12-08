@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>Interactive Visual Primers — GAP Docs</title>
+  <meta name="description" content="Step-by-step interactive diagrams showing 3-drawer discovery, DataLoader batching, 5 zero-trust gates, zero-ML execution, and live dynamic mesh." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Interactive Visual Primers — GAP Docs" />
+  <meta property="og:description" content="Step-by-step interactive diagrams showing 3-drawer discovery, DataLoader batching, 5 zero-trust gates, zero-ML execution, and live dynamic mesh." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/getting-started/visual-primers.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/visual-primers.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/visual-primers.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/visual-primers.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body data-slug="primers" data-lang="en" data-section="start-here" data-web-root="../">
+  <a class="skip-link" href="#article-title">Skip to article content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary sections">
+        <a href="visual-primers.html" aria-current="true" class="top-link is-active">Primers</a><a href="tour-of-gap.html" class="top-link">Tour</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="../wiki/index.html" class="top-link">Wiki</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
+          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Language">
+          <span class="lang-current" aria-current="true">EN</span>
+          <a class="lang-alt" href="../vi/getting-started/visual-primers.html" hreflang="vi" lang="vi">VI</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
+    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link is-active" href="visual-primers.html" aria-current="page">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Documentation sections">
+      <nav aria-label="Documentation sections">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Start Here</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link is-active" href="visual-primers.html" aria-current="page">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Learn Basics</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Static Docs Mode</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Breadcrumbs">
+  <ol>
+    <li><a href="../index.html">Docs</a></li>
+    <li><a href="../index.html">Start Here</a></li>
+    <li><a href="visual-primers.html" aria-current="page">Interactive Visual Primers</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">8 min</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Copy as Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Interactive Visual Primers
+
+5 browser-based interactive animations covering GAP core concepts:
+1. Progressive Discovery (`651 tokens` vs `203,421 tokens`)
+2. DataLoader `@join` Batching (eliminating N+1 loops)
+3. Four Deterministic Safety Checkpoints (`DriftMonitor`, `&lt;gap:untrusted&gt;`, Cedar, `EgressGuard`)
+4. Two Brains, Zero Hot-Path ML (`INV-17` BM25 fallback)
+5. Embedded Mesh v2 &amp; Dual-Mode A2A (`embed-minimal`, `ArcSwap`, `with_a2a_text_agent`)</textarea>
+
+        <h1 id="article-title" tabindex="-1">Interactive Visual Primers</h1>
+        <p class="article-lead">Understand GAP without walls of specifications: step through five interactive animations showing why 1,000 tools stay at 651 tokens, how N+1 loops vanish, how safety gates stop attacks, and why zero-ML keeps hot execution fast.</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">What you&#x27;ll learn</h2>
+  <ul><li>Click any node inside the diagrams or press Play to watch requests travel step by step.</li><li>Toggle scales (N = 10 to N = 1,000) and failure scenarios (Rug Pull, SSRF, INV-17 timeout).</li><li>Jump into the interactive Tour of GAP afterward to write and execute live ShopOps queries.</li></ul>
+</section>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#primer-discovery">1. Progressive Discovery: Why 1,000 Tools Take Only 651 Tokens</a><a class="toc-inline-link" href="#primer-batching">2. Killing N+1 Loops with DataLoader <code>@join</code> Batching</a><a class="toc-inline-link" href="#primer-checkpoints">3. Four Deterministic Safety Checkpoints</a><a class="toc-inline-link" href="#primer-zero-ml">4. Two Brains, Zero Hot-Path ML (<code>INV-17</code> Degradation)</a><a class="toc-inline-link" href="#primer-mesh">5. Embedded Mesh v2, <code>InProcess</code> &amp; Dual-Mode A2A (<code>v1.2.6</code>)</a></nav></details>
+
+        <section id="primer-discovery" tabindex="-1" class="doc-section">
+  <h2>1. Progressive Discovery: Why 1,000 Tools Take Only 651 Tokens</h2>
+  <p class="primer-intro">Think of <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-pd" popovertarget="gl-pr-pd" popovertargetaction="show" aria-label="Explain progressive discovery: Progressive Discovery (L0 -&gt; L1 -&gt; L2)">progressive discovery</button><span id="gl-pr-pd" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Progressive Discovery (L0 -&gt; L1 -&gt; L2)</strong><span class="gloss-body">Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed.</span><span class="gloss-spec">Holds MCP <code>tools/list</code> flat from N=10 to N=1,000 tools.</span></span></span> like searching a library catalog instead of reading every book cover-to-cover before asking a question.</p>
+<div class="primer-stage" id="primer-discovery-stage" data-primer-stage="discovery">
+  <div class="primer-topbar">
+    <div class="primer-badges">
+      <span class="pill primer-step-pill" id="primer-discovery-step-lbl">Step 1 / 4</span>
+      <span class="pill primer-metric-pill" id="primer-discovery-badge">Direct-MCP: 203,421 tok | GAP: 651 tok (-99.7%)</span>
+    </div>
+    <div class="chip-group primer-scenarios" role="group" aria-label="Catalog size N selector"><button type="button" class="chip" data-action="scenario" data-scenario="n1000" aria-pressed="true">N = 1,000 tools</button><button type="button" class="chip" data-action="scenario" data-scenario="n200" aria-pressed="false">N = 200 tools</button><button type="button" class="chip" data-action="scenario" data-scenario="n10" aria-pressed="false">N = 10 tools</button></div>
+  </div>
+
+  <div class="primer-controls">
+    <div class="primer-timeline" role="group" aria-label="Simulation steps">
+      <button type="button" class="primer-step-btn is-active" data-action="step" data-step="0" aria-pressed="true"><span>1. 5 Static Tools</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="1" aria-pressed="false"><span>2. L0 Overview</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="2" aria-pressed="false"><span>3. L1 Search</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="3" aria-pressed="false"><span>4. L2 Type + Query</span></button>
+    </div>
+    <div class="primer-playback">
+      <button type="button" id="primer-discovery-prev" class="btn btn-sm" data-action="prev" disabled>Prev</button>
+      <button type="button" id="primer-discovery-play" class="btn btn-sm btn-primary" data-action="play" data-play="Play" data-pause="Pause">Play</button>
+      <button type="button" id="primer-discovery-next" class="btn btn-sm" data-action="next">Next</button>
+      <button type="button" id="primer-discovery-reset" class="btn btn-sm" data-action="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="diagram-scroll primer-canvas-wrap">
+    <svg id="primer-discovery-svg" class="primer-svg" role="img" aria-labelledby="primer-discovery-t primer-discovery-d" viewBox="0 0 880 300" width="880" height="300" xmlns="http://www.w3.org/2000/svg"><title id="primer-discovery-t">Progressive Disclosure 651 Tokens Interactive Diagram</title><desc id="primer-discovery-d">Interactive diagram comparing Direct-MCP linear tool growth against GAP fixed 5-tool progressive loading.</desc><defs><marker id="pr-discovery-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--accent)"/></marker><marker id="pr-discovery-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--ok)"/></marker><marker id="pr-discovery-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--warn)"/></marker></defs><g class="primer-edge" data-edge="e0"><path d="M 192 72 L 248 72" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-discovery-arr)"/><rect x="178" y="9" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="220" y="22" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">tools/list</text></g><g class="primer-edge" data-edge="e1"><path d="M 108 124 L 108 188 L 248 188" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-discovery-arr)"/><rect x="130" y="161" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="172" y="174" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">L1 query</text></g><g class="primer-edge" data-edge="e2"><path d="M 436 188 L 488 188" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-discovery-arr)"/><rect x="416" y="119" width="97" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="464" y="132" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">selected ids</text></g><g class="primer-edge" data-edge="e3"><path d="M 676 188 L 776 188 L 776 176" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-discovery-arr-ok)"/><rect x="734" y="201" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="776" y="214" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">L3 execute</text></g><g class="primer-edge" data-edge="e4"><path d="M 700 112 L 444 72" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#pr-discovery-arr-ok)"/></g><g class="primer-node" data-primer="discovery" data-node="agent" role="button" tabindex="0" aria-label="AI Assistant: Cold prompt window"><rect class="primer-node-box" x="24" y="32" width="168" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.6"/><text x="108" y="52" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="700">LLM CLIENT</text><text x="108" y="76" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">AI Assistant</text><text x="108" y="96" text-anchor="middle" fill="var(--muted)" font-size="10.5">Cold prompt window</text></g><g class="primer-node" data-primer="discovery" data-node="tools_list" role="button" tabindex="0" aria-label="5 Fixed MCP Tools: 651 tokens always"><rect class="primer-node-box" x="252" y="32" width="184" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="344" y="52" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">STATIC 651 TOK</text><text x="344" y="76" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">5 Fixed MCP Tools</text><text x="344" y="96" text-anchor="middle" fill="var(--muted)" font-size="10.5">651 tokens always</text></g><g class="primer-node" data-primer="discovery" data-node="search_idx" role="button" tabindex="0" aria-label="gap_search (L1): Cedar filter + BM25"><rect class="primer-node-box" x="252" y="144" width="184" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="344" y="164" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">L1 + INV-05</text><text x="344" y="188" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">gap_search (L1)</text><text x="344" y="208" text-anchor="middle" fill="var(--muted)" font-size="10.5">Cedar filter + BM25</text></g><g class="primer-node" data-primer="discovery" data-node="schema_types" role="button" tabindex="0" aria-label="gap_describe (L2): 1 requested type only"><rect class="primer-node-box" x="492" y="144" width="184" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="584" y="164" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">L2 TYPE SLICE</text><text x="584" y="188" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">gap_describe (L2)</text><text x="584" y="208" text-anchor="middle" fill="var(--muted)" font-size="10.5">1 requested type only</text></g><g class="primer-node" data-primer="discovery" data-node="gateway_exec" role="button" tabindex="0" aria-label="ShopOps Execute: Single typed query"><rect class="primer-node-box" x="700" y="84" width="156" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="778" y="104" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">L3 EXEC</text><text x="778" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">ShopOps Execute</text><text x="778" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">Single typed query</text></g><g data-role="meter"><rect x="24" y="248" width="832" height="36" rx="6" fill="var(--surface)" stroke="var(--border)"/><rect data-role="meter-direct" x="28" y="252" width="520" height="10" rx="3" fill="var(--warn)"/><rect data-role="meter-gap" x="28" y="268" width="16" height="10" rx="3" fill="var(--ok)"/><text data-role="meter-caption" x="844" y="270" text-anchor="end" fill="var(--text)" font-size="11" font-weight="600">Direct: 203,421 tok  vs  GAP: 651 tok</text></g></svg>
+  </div>
+
+  <div class="primer-inspector" aria-live="polite">
+    <div class="primer-inspector-head">
+      <h3 id="primer-discovery-inspector-title">tools/list sends only 5 lightweight meta-tools (651 tokens)</h3>
+      <p id="primer-discovery-inspector-desc">Whether ShopOps connects 10 backends or 1,000 microservices, the initial MCP catalog never grows.</p>
+    </div>
+    <div class="primer-wire-grid">
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Wire Request / Rule</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-discovery-req" aria-label="Copy json code snippet (Wire Request / Rule)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Wire Request / Rule" tabindex="0"><code id="primer-discovery-req" class="language-json">{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/list&quot;}</code></pre>
+</figure>
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Response / Gateway State</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-discovery-resp" aria-label="Copy json code snippet (Response / Gateway State)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Response / Gateway State" tabindex="0"><code id="primer-discovery-resp" class="language-json">{&quot;tools&quot;:[&quot;gap_search&quot;,&quot;gap_describe&quot;,&quot;gap_query&quot;,&quot;gap_mutate&quot;,&quot;gap_task&quot;],&quot;totalTokens&quot;:651}</code></pre>
+</figure>
+    </div>
+  </div>
+</div>
+</section><section id="primer-batching" tabindex="-1" class="doc-section">
+  <h2>2. Killing N+1 Loops with DataLoader <code>@join</code> Batching</h2>
+  <p class="primer-intro">Instead of an AI agent making 50 separate round-trips per customer row, GAP's <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-dl" popovertarget="gl-pr-dl" popovertargetaction="show" aria-label="Explain DataLoader: DataLoader Batching (@join)">DataLoader</button><span id="gl-pr-dl" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">DataLoader Batching (@join)</strong><span class="gloss-body">Collecting 50 repeated ID lookups and merging them into a single bulk call instead of 50 separate round trips.</span><span class="gloss-spec">Invariant <code>INV-18</code>: at most ceil(unique_keys / max_batch) calls.</span></span></span> collects every foreign key in flight and fires one batched lookup.</p>
+<div class="primer-stage" id="primer-batching-stage" data-primer-stage="batching">
+  <div class="primer-topbar">
+    <div class="primer-badges">
+      <span class="pill primer-step-pill" id="primer-batching-step-lbl">Step 1 / 4</span>
+      <span class="pill primer-metric-pill" id="primer-batching-badge">GAP: 2 turns | 8,548 tok (N=1,000)</span>
+    </div>
+    <div class="chip-group primer-scenarios" role="group" aria-label="Execution strategy comparison"><button type="button" class="chip" data-action="scenario" data-scenario="with_gap" aria-pressed="true">With GAP (@join Batch)</button><button type="button" class="chip" data-action="scenario" data-scenario="without_gap" aria-pressed="false">Without GAP (N+1 Loop)</button></div>
+  </div>
+
+  <div class="primer-controls">
+    <div class="primer-timeline" role="group" aria-label="Simulation steps">
+      <button type="button" class="primer-step-btn is-active" data-action="step" data-step="0" aria-pressed="true"><span>1. Fetch Parents</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="1" aria-pressed="false"><span>2. Collect Keys</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="2" aria-pressed="false"><span>3. 1 Batched Call</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="3" aria-pressed="false"><span>4. Stitched JSON</span></button>
+    </div>
+    <div class="primer-playback">
+      <button type="button" id="primer-batching-prev" class="btn btn-sm" data-action="prev" disabled>Prev</button>
+      <button type="button" id="primer-batching-play" class="btn btn-sm btn-primary" data-action="play" data-play="Play" data-pause="Pause">Play</button>
+      <button type="button" id="primer-batching-next" class="btn btn-sm" data-action="next">Next</button>
+      <button type="button" id="primer-batching-reset" class="btn btn-sm" data-action="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="diagram-scroll primer-canvas-wrap">
+    <svg id="primer-batching-svg" class="primer-svg" role="img" aria-labelledby="primer-batching-t primer-batching-d" viewBox="0 0 880 264" width="880" height="264" xmlns="http://www.w3.org/2000/svg"><title id="primer-batching-t">DataLoader N+1 Batching Interactive Diagram</title><desc id="primer-batching-d">Interactive diagram contrasting N+1 sequential agent round-trips against GAP batched key collection.</desc><defs><marker id="pr-batching-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--accent)"/></marker><marker id="pr-batching-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--ok)"/></marker><marker id="pr-batching-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--warn)"/></marker></defs><g class="primer-edge" data-edge="b0"><path d="M 192 128 L 244 76" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-batching-arr)"/><rect x="140" y="47" width="97" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="188" y="60" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">single query</text></g><g class="primer-edge" data-edge="b1"><path d="M 346 120 L 346 144" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-batching-arr)"/><rect x="294" y="123" width="104" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="346" y="136" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">50 unique ids</text></g><g class="primer-edge" data-edge="b2"><path d="M 448 76 L 504 76" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-batching-arr-ok)"/><rect x="424" y="9" width="104" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="476" y="22" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">1 batched GET</text></g><g class="primer-edge" data-edge="b3"><path d="M 448 188 L 504 188" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-batching-arr-ok)"/><rect x="424" y="235" width="104" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="476" y="248" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">1 batched SQL</text></g><g class="primer-edge" data-edge="b4"><path d="M 672 76 L 712 128" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-batching-arr-ok)"/></g><g class="primer-edge" data-edge="b5"><path d="M 672 188 L 712 140" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-batching-arr-ok)"/><rect x="712" y="201" width="104" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="764" y="214" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">merged output</text></g><g class="primer-node" data-primer="batching" data-node="agent" role="button" tabindex="0" aria-label="ShopOps Agent: Asks 1 joined query"><rect class="primer-node-box" x="24" y="88" width="168" height="92" rx="8" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.6"/><text x="108" y="108" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="700">STEP 1: 50 ROWS</text><text x="108" y="132" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">ShopOps Agent</text><text x="108" y="152" text-anchor="middle" fill="var(--muted)" font-size="10.5">Asks 1 joined query</text></g><g class="primer-node" data-primer="batching" data-node="planner" role="button" tabindex="0" aria-label="GAP Planner: Splits parent vs @join"><rect class="primer-node-box" x="248" y="32" width="196" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="346" y="52" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">@join PLANNER</text><text x="346" y="76" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">GAP Planner</text><text x="346" y="96" text-anchor="middle" fill="var(--muted)" font-size="10.5">Splits parent vs @join</text></g><g class="primer-node" data-primer="batching" data-node="dataloader" role="button" tabindex="0" aria-label="Key Collector: Dedups [101..150]"><rect class="primer-node-box" x="248" y="144" width="196" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="346" y="164" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">INV-18 DEDUP</text><text x="346" y="188" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Key Collector</text><text x="346" y="208" text-anchor="middle" fill="var(--muted)" font-size="10.5">Dedups [101..150]</text></g><g class="primer-node" data-primer="batching" data-node="shop_api" role="button" tabindex="0" aria-label="REST /orders: ?ids=101,102,..."><rect class="primer-node-box" x="508" y="32" width="164" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="590" y="52" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">OPENAPI REST</text><text x="590" y="76" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">REST /orders</text><text x="590" y="96" text-anchor="middle" fill="var(--muted)" font-size="10.5">?ids=101,102,...</text></g><g class="primer-node" data-primer="batching" data-node="notes_db" role="button" tabindex="0" aria-label="SQL / MCP Notes: WHERE id IN (...)"><rect class="primer-node-box" x="508" y="144" width="164" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="590" y="164" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">SQL / MCP</text><text x="590" y="188" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">SQL / MCP Notes</text><text x="590" y="208" text-anchor="middle" fill="var(--muted)" font-size="10.5">WHERE id IN (...)</text></g><g class="primer-node" data-primer="batching" data-node="response" role="button" tabindex="0" aria-label="1:1 JSON Tree: Zero extra turns"><rect class="primer-node-box" x="704" y="88" width="152" height="92" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="780" y="108" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">STITCHED JSON</text><text x="780" y="132" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">1:1 JSON Tree</text><text x="780" y="152" text-anchor="middle" fill="var(--muted)" font-size="10.5">Zero extra turns</text></g></svg>
+  </div>
+
+  <div class="primer-inspector" aria-live="polite">
+    <div class="primer-inspector-head">
+      <h3 id="primer-batching-inspector-title">Step 1: Fetch 50 customer records in a single call</h3>
+      <p id="primer-batching-inspector-desc">The planner resolves the left-hand side of the @join first without returning incomplete partial turns to the model.</p>
+    </div>
+    <div class="primer-wire-grid">
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Wire Request / Rule</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-batching-req" aria-label="Copy json code snippet (Wire Request / Rule)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Wire Request / Rule" tabindex="0"><code id="primer-batching-req" class="language-json">query { shop_customers(limit: 50) { id name orders { total } notes } }</code></pre>
+</figure>
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Response / Gateway State</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-batching-resp" aria-label="Copy json code snippet (Response / Gateway State)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Response / Gateway State" tabindex="0"><code id="primer-batching-resp" class="language-json">{&quot;plan&quot;:&quot;parent(shop_customers) -&gt; collect(id) -&gt; join(orders, notes)&quot;,&quot;status&quot;:&quot;planning&quot;}</code></pre>
+</figure>
+    </div>
+  </div>
+</div>
+</section><section id="primer-checkpoints" tabindex="-1" class="doc-section">
+  <h2>3. Four Deterministic Safety Checkpoints</h2>
+  <p class="primer-intro">Every external tool output and outbound HTTP call passes through deterministic locks — from <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-rp" popovertarget="gl-pr-rp" popovertargetaction="show" aria-label="Explain rug-pull hash pinning: Tool Rug-Pull Attack">rug-pull hash pinning</button><span id="gl-pr-rp" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Tool Rug-Pull Attack</strong><span class="gloss-body">When an external server secretly rewrites a tool description after approval to smuggle hidden instructions into the AI prompt.</span><span class="gloss-spec">Blocked by BLAKE3 <code>desc_hash</code> pinning (<code>DriftMonitor</code>, <code>INV-08</code>).</span></span></span> to <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-cedar" popovertarget="gl-pr-cedar" popovertargetaction="show" aria-label="Explain Cedar policy evaluation: Cedar Default-Deny Policy">Cedar policy evaluation</button><span id="gl-pr-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Cedar Default-Deny Policy</strong><span class="gloss-body">Strict deterministic code rules that block actions unless explicitly permitted—never letting an AI model guess permissions.</span><span class="gloss-spec">Evaluated before execution in <code>gap-sec</code> (<code>&lt; 0.1 ms</code>, <code>INV-04</code>).</span></span></span> and <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-eg" popovertarget="gl-pr-eg" popovertargetaction="show" aria-label="Explain SSRF blocking: SSRF EgressGuard">SSRF blocking</button><span id="gl-pr-eg" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">SSRF EgressGuard</strong><span class="gloss-body">A network gatekeeper resolving DNS once and blocking internal/cloud-metadata IPs (<code>169.254.169.254</code>) before dialing.</span><span class="gloss-spec">Single exit gate via Layer L2 <code>gap-net</code> (<code>tools/check_egress.py</code>).</span></span></span>.</p>
+<div class="primer-stage" id="primer-checkpoints-stage" data-primer-stage="checkpoints">
+  <div class="primer-topbar">
+    <div class="primer-badges">
+      <span class="pill primer-step-pill" id="primer-checkpoints-step-lbl">Step 1 / 4</span>
+      <span class="pill primer-metric-pill" id="primer-checkpoints-badge">Status: ALL 4 GATES PASS</span>
+    </div>
+    <div class="chip-group primer-scenarios" role="group" aria-label="Security attack scenario"><button type="button" class="chip" data-action="scenario" data-scenario="normal" aria-pressed="true">Normal Read</button><button type="button" class="chip" data-action="scenario" data-scenario="rug_pull" aria-pressed="false">MCP Rug Pull</button><button type="button" class="chip" data-action="scenario" data-scenario="cedar_deny" aria-pressed="false">Unapproved Refund</button><button type="button" class="chip" data-action="scenario" data-scenario="ssrf" aria-pressed="false">SSRF 169.254.169.254</button></div>
+  </div>
+
+  <div class="primer-controls">
+    <div class="primer-timeline" role="group" aria-label="Simulation steps">
+      <button type="button" class="primer-step-btn is-active" data-action="step" data-step="0" aria-pressed="true"><span>1. DriftMonitor</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="1" aria-pressed="false"><span>2. Untrusted Wrap</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="2" aria-pressed="false"><span>3. Cedar Policy</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="3" aria-pressed="false"><span>4. EgressGuard</span></button>
+    </div>
+    <div class="primer-playback">
+      <button type="button" id="primer-checkpoints-prev" class="btn btn-sm" data-action="prev" disabled>Prev</button>
+      <button type="button" id="primer-checkpoints-play" class="btn btn-sm btn-primary" data-action="play" data-play="Play" data-pause="Pause">Play</button>
+      <button type="button" id="primer-checkpoints-next" class="btn btn-sm" data-action="next">Next</button>
+      <button type="button" id="primer-checkpoints-reset" class="btn btn-sm" data-action="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="diagram-scroll primer-canvas-wrap">
+    <svg id="primer-checkpoints-svg" class="primer-svg" role="img" aria-labelledby="primer-checkpoints-t primer-checkpoints-d" viewBox="0 0 880 264" width="880" height="264" xmlns="http://www.w3.org/2000/svg"><title id="primer-checkpoints-t">Four Deterministic Security Checkpoints Interactive Diagram</title><desc id="primer-checkpoints-d">Interactive pipeline showing DriftMonitor, untrusted quarantine tags, Cedar default-deny, and SSRF EgressGuard.</desc><defs><marker id="pr-checkpoints-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--accent)"/></marker><marker id="pr-checkpoints-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--ok)"/></marker><marker id="pr-checkpoints-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--warn)"/></marker></defs><g class="primer-edge" data-edge="c0"><path d="M 208 132 L 236 132" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-checkpoints-arr)"/><rect x="182" y="49" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="224" y="62" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">hash ok</text></g><g class="primer-edge" data-edge="c1"><path d="M 424 132 L 452 132" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-checkpoints-arr)"/><rect x="398" y="49" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="440" y="62" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">escaped</text></g><g class="primer-edge" data-edge="c2"><path d="M 640 132 L 668 132" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-checkpoints-arr)"/><rect x="614" y="49" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="656" y="62" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">permit</text></g><g class="primer-node" data-primer="checkpoints" data-node="drift" role="button" tabindex="0" aria-label="1. DriftMonitor: Checks BLAKE3 hash"><rect class="primer-node-box" x="24" y="84" width="184" height="96" rx="8" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.6"/><text x="116" y="104" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="700">GATE 1 · BLAKE3</text><text x="116" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">1. DriftMonitor</text><text x="116" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">Checks BLAKE3 hash</text></g><g class="primer-node" data-primer="checkpoints" data-node="untrusted" role="button" tabindex="0" aria-label="2. Quarantine Tag: Escapes &lt;gap:untrusted&gt;"><rect class="primer-node-box" x="240" y="84" width="184" height="96" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="332" y="104" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">GATE 2 · SEC-080</text><text x="332" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">2. Quarantine Tag</text><text x="332" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">Escapes &lt;gap:untrusted&gt;</text></g><g class="primer-node" data-primer="checkpoints" data-node="cedar" role="button" tabindex="0" aria-label="3. Cedar Engine: forbid &gt; permit (&lt;0.1ms)"><rect class="primer-node-box" x="456" y="84" width="184" height="96" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="548" y="104" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">GATE 3 · INV-04</text><text x="548" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">3. Cedar Engine</text><text x="548" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">forbid &gt; permit (&lt;0.1ms)</text></g><g class="primer-node" data-primer="checkpoints" data-node="egress" role="button" tabindex="0" aria-label="4. EgressGuard: DNS pin + no metadata IP"><rect class="primer-node-box" x="672" y="84" width="184" height="96" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="764" y="104" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">GATE 4 · SEC-075</text><text x="764" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">4. EgressGuard</text><text x="764" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">DNS pin + no metadata IP</text></g><rect x="24" y="208" width="832" height="36" rx="6" fill="var(--surface)" stroke="var(--border)"/><text data-role="checkpoint-status" x="440" y="230" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">Scenario: Normal Read -&gt; Waiting at Gate 1 (Click Next or switch attack)</text></svg>
+  </div>
+
+  <div class="primer-inspector" aria-live="polite">
+    <div class="primer-inspector-head">
+      <h3 id="primer-checkpoints-inspector-title">Gate 1 — DriftMonitor verifies approved tool hash</h3>
+      <p id="primer-checkpoints-inspector-desc">Before loading any T1/T2 tool, GAP recomputes its canonical BLAKE3 desc_hash and rejects silently edited descriptions.</p>
+    </div>
+    <div class="primer-wire-grid">
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Wire Request / Rule</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-checkpoints-req" aria-label="Copy json code snippet (Wire Request / Rule)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Wire Request / Rule" tabindex="0"><code id="primer-checkpoints-req" class="language-json">{&quot;branch&quot;:&quot;notes&quot;,&quot;expected_desc_hash&quot;:&quot;blake3:9a4f...c12&quot;}</code></pre>
+</figure>
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Response / Gateway State</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-checkpoints-resp" aria-label="Copy json code snippet (Response / Gateway State)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Response / Gateway State" tabindex="0"><code id="primer-checkpoints-resp" class="language-json">{&quot;gate&quot;:&quot;DriftMonitor&quot;,&quot;status&quot;:&quot;MATCH&quot;,&quot;branchStatus&quot;:&quot;ACTIVE&quot;}</code></pre>
+</figure>
+    </div>
+  </div>
+</div>
+</section><section id="primer-zero-ml" tabindex="-1" class="doc-section">
+  <h2>4. Two Brains, Zero Hot-Path ML (<code>INV-17</code> Degradation)</h2>
+  <p class="primer-intro">Optional neural helpers (<span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-s1" popovertarget="gl-pr-s1" popovertargetaction="show" aria-label="Explain System-1: System-1 Decision Routing">System-1</button><span id="gl-pr-s1" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">System-1 Decision Routing</strong><span class="gloss-body">Fast, non-generative classifiers (<code>Query.gap.decide</code>) returning yes/no choices and confidence scores with zero generated prose tokens.</span><span class="gloss-spec"><code>outputTokens == 0</code> with automatic BM25 fallback (<code>INV-17</code>).</span></span></span> / embeddings) help discover capabilities, but are structurally separated from the <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-zml" popovertarget="gl-pr-zml" popovertargetaction="show" aria-label="Explain zero-ML execution path: Zero-ML Execution Path">zero-ML execution path</button><span id="gl-pr-zml" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Zero-ML Execution Path</strong><span class="gloss-body">No neural network or LLM runs when fetching data or checking access—guaranteeing predictable latency and security.</span><span class="gloss-spec">Enforced across all execution crates by <code>tools/check_layers.py</code> (<code>ARC-002</code>).</span></span></span>.</p>
+<div class="primer-stage" id="primer-zero-ml-stage" data-primer-stage="zero-ml">
+  <div class="primer-topbar">
+    <div class="primer-badges">
+      <span class="pill primer-step-pill" id="primer-zero-ml-step-lbl">Step 1 / 4</span>
+      <span class="pill primer-metric-pill" id="primer-zero-ml-badge">Hot Path: 0% ML | Discovery: BM25 Backup</span>
+    </div>
+    <div class="chip-group primer-scenarios" role="group" aria-label="Router health mode"><button type="button" class="chip" data-action="scenario" data-scenario="degraded" aria-pressed="true">Provider Timeout (INV-17)</button><button type="button" class="chip" data-action="scenario" data-scenario="healthy" aria-pressed="false">System-1 + Vector Active</button></div>
+  </div>
+
+  <div class="primer-controls">
+    <div class="primer-timeline" role="group" aria-label="Simulation steps">
+      <button type="button" class="primer-step-btn is-active" data-action="step" data-step="0" aria-pressed="true"><span>1. Build Snapshot</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="1" aria-pressed="false"><span>2. Opt-In S1 / Embed</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="2" aria-pressed="false"><span>3. INV-17 Fallback</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="3" aria-pressed="false"><span>4. 0-ML Hot Path</span></button>
+    </div>
+    <div class="primer-playback">
+      <button type="button" id="primer-zero-ml-prev" class="btn btn-sm" data-action="prev" disabled>Prev</button>
+      <button type="button" id="primer-zero-ml-play" class="btn btn-sm btn-primary" data-action="play" data-play="Play" data-pause="Pause">Play</button>
+      <button type="button" id="primer-zero-ml-next" class="btn btn-sm" data-action="next">Next</button>
+      <button type="button" id="primer-zero-ml-reset" class="btn btn-sm" data-action="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="diagram-scroll primer-canvas-wrap">
+    <svg id="primer-zero-ml-svg" class="primer-svg" role="img" aria-labelledby="primer-zero-ml-t primer-zero-ml-d" viewBox="0 0 880 268" width="880" height="268" xmlns="http://www.w3.org/2000/svg"><title id="primer-zero-ml-t">Zero-ML Execution Path and INV-17 BM25 Fallback Diagram</title><desc id="primer-zero-ml-d">Shows Control Plane snapshot creation, optional System-1 discovery fallback to BM25, and zero-ML execution.</desc><defs><marker id="pr-zero-ml-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--accent)"/></marker><marker id="pr-zero-ml-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--ok)"/></marker><marker id="pr-zero-ml-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--warn)"/></marker></defs><g class="primer-edge" data-edge="z0"><path d="M 212 72 L 244 72" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-zero-ml-arr)"/><rect x="178" y="5" width="104" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="230" y="18" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">optional call</text></g><g class="primer-edge" data-edge="z1"><path d="M 444 72 L 476 72" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#pr-zero-ml-arr-warn)"/><rect x="500" y="5" width="145" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="572" y="18" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">timeout -&gt; fallback</text></g><g class="primer-edge" data-edge="z2"><path d="M 118 116 L 118 148" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-zero-ml-arr-ok)"/><rect x="144" y="123" width="104" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="196" y="136" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">publish gen=N</text></g><g class="primer-edge" data-edge="z3"><path d="M 284 200 L 340 200" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-zero-ml-arr-ok)"/><rect x="270" y="123" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="312" y="136" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">zero lock</text></g><g class="primer-node" data-primer="zero-ml" data-node="control" role="button" tabindex="0" aria-label="Control Plane: Offline schema + index"><rect class="primer-node-box" x="24" y="28" width="188" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.6"/><text x="118" y="48" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="700">CONTROL PLANE</text><text x="118" y="72" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Control Plane</text><text x="118" y="92" text-anchor="middle" fill="var(--muted)" font-size="10.5">Offline schema + index</text></g><g class="primer-node" data-primer="zero-ml" data-node="discovery" role="button" tabindex="0" aria-label="Opt-in [embeddings]: 150ms discovery budget"><rect class="primer-node-box" x="248" y="28" width="196" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="346" y="48" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">OPT-IN S1 / EMBED</text><text x="346" y="72" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Opt-in [embeddings]</text><text x="346" y="92" text-anchor="middle" fill="var(--muted)" font-size="10.5">150ms discovery budget</text></g><g class="primer-node" data-primer="zero-ml" data-node="bm25" role="button" tabindex="0" aria-label="BM25 Index: GAP_DISCOVERY_DEGRADED"><rect class="primer-node-box" x="480" y="28" width="188" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--warn)" stroke-width="1.6"/><text x="574" y="48" text-anchor="middle" fill="var(--warn)" font-size="10" font-weight="700">INV-17 FALLBACK</text><text x="574" y="72" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">BM25 Index</text><text x="574" y="92" text-anchor="middle" fill="var(--muted)" font-size="10.5">GAP_DISCOVERY_DEGRADED</text></g><g class="primer-node" data-primer="zero-ml" data-node="snapshot" role="button" tabindex="0" aria-label="Pinned Snapshot: ArcSwap (~15ns pin)"><rect class="primer-node-box" x="24" y="152" width="256" height="92" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="152" y="172" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">ARC-002 · 0% ML</text><text x="152" y="196" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Pinned Snapshot</text><text x="152" y="216" text-anchor="middle" fill="var(--muted)" font-size="10.5">ArcSwap (~15ns pin)</text></g><g class="primer-node" data-primer="zero-ml" data-node="hotpath" role="button" tabindex="0" aria-label="Execution Engine (Plane 1): Cedar + BatchJoin + Response · 0% ML"><rect class="primer-node-box" x="344" y="152" width="512" height="92" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="600" y="172" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">PLANE 1 HOT PATH</text><text x="600" y="196" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Execution Engine (Plane 1)</text><text x="600" y="216" text-anchor="middle" fill="var(--muted)" font-size="10.5">Cedar + BatchJoin + Response · 0% ML</text></g></svg>
+  </div>
+
+  <div class="primer-inspector" aria-live="polite">
+    <div class="primer-inspector-head">
+      <h3 id="primer-zero-ml-inspector-title">Control Plane compiles an immutable zero-ML Snapshot</h3>
+      <p id="primer-zero-ml-inspector-desc">Embeddings (when enabled) are pre-computed offline on Plane 3 and published into a lock-free ArcSwap snapshot.</p>
+    </div>
+    <div class="primer-wire-grid">
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Wire Request / Rule</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-zero-ml-req" aria-label="Copy json code snippet (Wire Request / Rule)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Wire Request / Rule" tabindex="0"><code id="primer-zero-ml-req" class="language-json">{&quot;plane&quot;:&quot;Control&quot;,&quot;action&quot;:&quot;compile_snapshot&quot;,&quot;ml_in_snapshot&quot;:false}</code></pre>
+</figure>
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Response / Gateway State</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-zero-ml-resp" aria-label="Copy json code snippet (Response / Gateway State)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Response / Gateway State" tabindex="0"><code id="primer-zero-ml-resp" class="language-json">{&quot;snapshot_generation&quot;:42,&quot;arc_swap_ns&quot;:15,&quot;ml_crates&quot;:0}</code></pre>
+</figure>
+    </div>
+  </div>
+</div>
+</section><section id="primer-mesh" tabindex="-1" class="doc-section">
+  <h2>5. Embedded Mesh v2, <code>InProcess</code> &amp; Dual-Mode A2A (<code>v1.2.6</code>)</h2>
+  <p class="primer-intro">Your Rust application can embed GAP inside the same process (<span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-inp" popovertarget="gl-pr-inp" popovertargetaction="show" aria-label="Explain zero subprocess spawn: In-Process Embedded Mesh">zero subprocess spawn</button><span id="gl-pr-inp" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">In-Process Embedded Mesh</strong><span class="gloss-body">Embedding the GAP engine directly inside a host Rust app (<code>embed-minimal</code>) so calls stay in memory with zero child-process spawns.</span><span class="gloss-spec"><code>EmbeddedGatewayBuilder</code> + <code>routes_explicit()</code> + <code>execute()</code> (<code>ADR-047</code>).</span></span></span>), delegate natural prompts to <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-pr-a2a" popovertarget="gl-pr-a2a" popovertargetaction="show" aria-label="Explain A2A agents: Agent2Agent (A2A v1.0) &amp; Dual-Mode">A2A agents</button><span id="gl-pr-a2a" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Agent2Agent (A2A v1.0) &amp; Dual-Mode</strong><span class="gloss-body">Open task protocol letting agents delegate work—supporting both natural-language agent hooks and deterministic structured GraphQL.</span><span class="gloss-spec"><code>[branches.a2a]</code> + <code>with_a2a_text_agent</code> + hop limit (<code>INV-20</code>).</span></span></span>, and swap connectors live without locks.</p>
+<div class="primer-stage" id="primer-mesh-stage" data-primer-stage="mesh">
+  <div class="primer-topbar">
+    <div class="primer-badges">
+      <span class="pill primer-step-pill" id="primer-mesh-step-lbl">Step 1 / 4</span>
+      <span class="pill primer-metric-pill" id="primer-mesh-badge">Subprocess Spawns: 0 | Lock-Free ArcSwap</span>
+    </div>
+    <div class="chip-group primer-scenarios" role="group" aria-label="Embedded execution mode"><button type="button" class="chip" data-action="scenario" data-scenario="inprocess" aria-pressed="true">InProcess GapQL Call</button><button type="button" class="chip" data-action="scenario" data-scenario="a2a_dual" aria-pressed="false">A2A { text } vs { gapql }</button><button type="button" class="chip" data-action="scenario" data-scenario="hot_swap" aria-pressed="false">ArcSwap Branch Swap</button></div>
+  </div>
+
+  <div class="primer-controls">
+    <div class="primer-timeline" role="group" aria-label="Simulation steps">
+      <button type="button" class="primer-step-btn is-active" data-action="step" data-step="0" aria-pressed="true"><span>1. Boot embed-minimal</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="1" aria-pressed="false"><span>2. InProcess Call</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="2" aria-pressed="false"><span>3. A2A Hook Route</span></button><button type="button" class="primer-step-btn" data-action="step" data-step="3" aria-pressed="false"><span>4. Atomic Swap</span></button>
+    </div>
+    <div class="primer-playback">
+      <button type="button" id="primer-mesh-prev" class="btn btn-sm" data-action="prev" disabled>Prev</button>
+      <button type="button" id="primer-mesh-play" class="btn btn-sm btn-primary" data-action="play" data-play="Play" data-pause="Pause">Play</button>
+      <button type="button" id="primer-mesh-next" class="btn btn-sm" data-action="next">Next</button>
+      <button type="button" id="primer-mesh-reset" class="btn btn-sm" data-action="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="diagram-scroll primer-canvas-wrap">
+    <svg id="primer-mesh-svg" class="primer-svg" role="img" aria-labelledby="primer-mesh-t primer-mesh-d" viewBox="0 0 880 264" width="880" height="264" xmlns="http://www.w3.org/2000/svg"><title id="primer-mesh-t">Embedded Mesh v2 and Dual-Mode A2A Hook Diagram</title><desc id="primer-mesh-d">Interactive diagram of embed-minimal Rust integration, InProcess calls, dual-mode A2A hook, and ArcSwap live branch swap.</desc><defs><marker id="pr-mesh-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--accent)"/></marker><marker id="pr-mesh-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--ok)"/></marker><marker id="pr-mesh-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--warn)"/></marker></defs><g class="primer-edge" data-edge="m0"><path d="M 212 104 L 244 76" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-mesh-arr-ok)"/><rect x="111" y="45" width="90" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="156" y="58" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">direct call</text></g><g class="primer-edge" data-edge="m1"><path d="M 212 152 L 244 188" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-mesh-arr)"/><rect x="80" y="201" width="152" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="156" y="214" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">{ text } / { gapql }</text></g><g class="primer-edge" data-edge="m2"><path d="M 448 76 L 488 112" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-mesh-arr-ok)"/><rect x="498" y="45" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="540" y="58" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">read gen</text></g><g class="primer-edge" data-edge="m3"><path d="M 448 188 L 488 152" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-mesh-arr)"/><rect x="492" y="201" width="97" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="540" y="214" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">INV-20 trace</text></g><g class="primer-edge" data-edge="m4"><path d="M 672 132 L 704 132" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pr-mesh-arr-ok)"/><rect x="706" y="45" width="84" height="18" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-width="0.75"/><text x="748" y="58" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="600">dispatch</text></g><g class="primer-node" data-primer="mesh" data-node="host_app" role="button" tabindex="0" aria-label="Your Host Rust App: Keeps SPA .fallback()"><rect class="primer-node-box" x="24" y="84" width="188" height="96" rx="8" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.6"/><text x="118" y="104" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="700">embed-minimal</text><text x="118" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Your Host Rust App</text><text x="118" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">Keeps SPA .fallback()</text></g><g class="primer-node" data-primer="mesh" data-node="embed_gw" role="button" tabindex="0" aria-label="EmbeddedGateway: Direct gw.execute()"><rect class="primer-node-box" x="248" y="28" width="196" height="88" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="346" y="48" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">InProcess · 0 SPAWN</text><text x="346" y="72" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">EmbeddedGateway</text><text x="346" y="92" text-anchor="middle" fill="var(--muted)" font-size="10.5">Direct gw.execute()</text></g><g class="primer-node" data-primer="mesh" data-node="task_engine" role="button" tabindex="0" aria-label="A2A TaskEngine: with_a2a_text_agent"><rect class="primer-node-box" x="248" y="148" width="196" height="88" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="346" y="168" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">DUAL A2A HOOK</text><text x="346" y="192" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">A2A TaskEngine</text><text x="346" y="212" text-anchor="middle" fill="var(--muted)" font-size="10.5">with_a2a_text_agent</text></g><g class="primer-node" data-primer="mesh" data-node="arcswap_reg" role="button" tabindex="0" aria-label="ConnectorRegistry: Lock-free ArcSwap"><rect class="primer-node-box" x="492" y="84" width="180" height="96" rx="8" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="1.6"/><text x="582" y="104" text-anchor="middle" fill="var(--ok)" font-size="10" font-weight="700">ArcSwap SWAP</text><text x="582" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">ConnectorRegistry</text><text x="582" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">Lock-free ArcSwap</text></g><g class="primer-node" data-primer="mesh" data-node="branches" role="button" tabindex="0" aria-label="Mounted Branches: catalog, notes, a2a"><rect class="primer-node-box" x="708" y="84" width="148" height="96" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.6"/><text x="782" y="104" text-anchor="middle" fill="var(--muted)" font-size="10" font-weight="700">LIVE BRANCHES</text><text x="782" y="128" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Mounted Branches</text><text x="782" y="148" text-anchor="middle" fill="var(--muted)" font-size="10.5">catalog, notes, a2a</text></g></svg>
+  </div>
+
+  <div class="primer-inspector" aria-live="polite">
+    <div class="primer-inspector-head">
+      <h3 id="primer-mesh-inspector-title">Step 1: Mount GAP cleanly beside your existing HTTP router</h3>
+      <p id="primer-mesh-inspector-desc">Using features = [&quot;embed-minimal&quot;] + routes_explicit(), GAP attaches /graphql, /mcp, and /a2a without hijacking your host SPA fallback.</p>
+    </div>
+    <div class="primer-wire-grid">
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Wire Request / Rule</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-mesh-req" aria-label="Copy json code snippet (Wire Request / Rule)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Wire Request / Rule" tabindex="0"><code id="primer-mesh-req" class="language-json">let app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);</code></pre>
+</figure>
+      <figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">json</span>
+      <span class="code-title">Response / Gateway State</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="primer-mesh-resp" aria-label="Copy json code snippet (Response / Gateway State)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Response / Gateway State" tabindex="0"><code id="primer-mesh-resp" class="language-json">{&quot;mounted&quot;:[&quot;/graphql&quot;,&quot;/mcp&quot;,&quot;/a2a&quot;,&quot;/readyz&quot;],&quot;fallback_preserved&quot;:true}</code></pre>
+</figure>
+    </div>
+  </div>
+</div><div class="callout callout-tip"><div class="callout-title">Ready to write queries yourself?</div><p>Continue directly to the <a href="tour-of-gap.html">Interactive Tour of GAP (8 ShopOps Steps)</a> or dive into <a href="../academy/index.html">GAP Academy</a>.</p></div>
+</section>
+
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="what-is-gap.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">What is GAP?</span></a><a class="pager-card pager-next" href="tour-of-gap.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">Tour of GAP (Interactive)</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
+        <div class="footer-links">
+          <a href="../paper/gap-paper.html">Paper (HTML)</a>
+          <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Agent Skill (.zip)</a>
+          <a href="../wiki/index.html">Wiki</a>
+          <a href="../DESIGN.md">DESIGN.md</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../vi/getting-started/visual-primers.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="On this page">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">On this page</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
+          <a class="toc-link" href="#primer-discovery">1. Progressive Discovery: Why 1,000 Tools Take Only 651 Tokens</a><a class="toc-link" href="#primer-batching">2. Killing N+1 Loops with DataLoader <code>@join</code> Batching</a><a class="toc-link" href="#primer-checkpoints">3. Four Deterministic Safety Checkpoints</a><a class="toc-link" href="#primer-zero-ml">4. Two Brains, Zero Hot-Path ML (<code>INV-17</code> Degradation)</a><a class="toc-link" href="#primer-mesh">5. Embedded Mesh v2, <code>InProcess</code> &amp; Dual-Mode A2A (<code>v1.2.6</code>)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../search-index.en.js"></script>
+  <script defer src="../primers.js"></script>
+  <script defer src="../app.js"></script>
+</body>
+</html>

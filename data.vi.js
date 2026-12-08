@@ -118,12 +118,12 @@ window.GAP_DATA = {
     {
       id: "ngc-stores",
       plane: "Mặt phẳng 1 — Thực thi Tất định (Zero-ML)",
-      title: "8 NGC Adapters (Vector + Peer) + Biên nhận W3C VC v2.0",
+      title: "11 NGC Adapters (13 Giao thức) + Biên nhận W3C VC v2.0",
       crates: "adapters/gap-ngc-*, crates/gap-store, crates/gap-sec",
       invariants: "INV-13, INV-14, INV-19, REC-001..010, VEC-001..012, FED-001..012",
       latency: "26.675 ops/s biên nhận BATCHED_ASYNC · 28,86 ms SIGKILL",
       summary:
-        "8 adapter NGC chính thức ánh xạ OpenAPI, GraphQL, gRPC, SQL, CLI, Code AST, kho Vector (Qdrant/pgvector/Chroma đẩy tiền lọc Cedar trước ANN) và nút GAP liên kết (NGC-042) trên nền SQLite/BLAKE3.",
+        "11 adapter NGC cùng MCP và A2A v1.0 hợp nhất 13 giao thức: OpenAPI, GraphQL, gRPC, SQL, CLI, Code AST, Vector, Peer, NDC v0.2, OLAP, SurrealDB 3.x/4.x và AG-UI v1.0.",
       details:
         "Biên nhận thực thi tùy chọn W3C VC v2.0 eddsa-jcs-2022 + bằng chứng Merkle AuditAnchor v2 kiểm chứng offline qua `gap receipt verify` không cần đọc AuditLog; chế độ đọc bất đồng bộ BATCHED_ASYNC chạy p50 0,035 ms.",
       files: ["adapters/gap-ngc-vector/", "adapters/gap-ngc-peer/", "crates/gap-sec/src/audit/receipt.rs"]
@@ -246,13 +246,13 @@ window.GAP_DATA = {
     },
     {
       id: "level-3",
-      tabLabel: "3. Builder (8 NGC Connectors)",
+      tabLabel: "3. Builder (11 NGC · 13 Giao thức)",
       badge: "Mở rộng nguồn dữ liệu",
-      title: "Cấp độ 3 — Builder: 8 Native Graph Connectors (Vector & Peer) & Ingestion",
+      title: "Cấp độ 3 — Builder: 11 Native Graph Connectors (13 Giao thức) & Ingestion",
       goal:
-        "Đưa API REST, SQL, gRPC, GraphQL, CLI sandbox, kho mã nguồn, kho Vector và nút GAP liên kết thành nhánh đồ thị chuẩn NGC qua gap-net.",
+        "Đưa API REST, SQL, gRPC, GraphQL, CLI sandbox, mã nguồn, Vector, NDC, OLAP, SurrealDB 3/4, MCP và A2A v1.0 thành nhánh đồ thị qua gap-net.",
       concepts: [
-        "8 adapter mẫu nằm sẵn trong adapters/: OpenAPI, GraphQL, gRPC (protox), SQL, CLI (sandbox), Code (tree-sitter), Vector (Qdrant/pgvector/Chroma với tiền lọc Cedar trước ANN) và Peer (liên kết siêu đồ thị NGC-042).",
+        "11 adapter NGC cùng MCP và A2A v1.0 kết nối REST, GraphQL, gRPC, SQL, CLI, Code AST, Vector, Peer liên kết, NDC v0.2, OLAP và SurrealDB 3.x/4.x sạch BSL.",
         "Mọi adapter đều đi qua tầng mạng L2 gap-net (ADR-033) và dùng chung hợp đồng SlotRows / ForeachCollector (ADR-035).",
         "Quy trình Propose-Not-Activate: gap ingest sinh Proposal CISG và kiểm chứng cạnh @join liên nhánh / liên nút bằng dữ liệu Sketch có muối tenant."
       ],
@@ -323,9 +323,9 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Kiến trúc sư giao thức",
-      title: "Cấp độ 6 — Master: 38 Crates L0-L6, Truy vết Spec, M8/M9 & ASD-STE100",
+      title: "Cấp độ 6 — Master: 38 Crates L0-L6, Truy vết Spec, M8–M15 & ASD-STE100",
       goal:
-        "Làm chủ kiến trúc 38 crates Rust, ADR-001..040, GAP v1.1 (Biên nhận, Vector, Pipeline, Liên kết Siêu đồ thị), GAP v1.2a (GraphQL v2, NDC, OLAP, SurrealDB, Cứng hóa 2 vòng), benchmark tái lập và chuẩn ASD-STE100.",
+        "Làm chủ kiến trúc 38 crates Rust, ADR-001..047, GAP v1.2.6 (embed-minimal, mesh động, A2A v1.0, Query.gap.decide, [embeddings], PQC), benchmark tái lập và chuẩn ASD-STE100.",
       concepts: [
         "Mọi crate tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, gap-ngc-peer, gap-ngc-ndc, gap-ngc-olap và gap-ngc-surreal phụ thuộc ML). Supply chain sạch 0 RUSTSEC và 0/415 vi phạm egress.",
         "100% yêu cầu MUST trong spec/00..16 (148 MUST / 441 tổng yêu cầu) gắn thẻ // spec: <ID> kiểm tra qua tools/spec_trace.py --strict (4.805 markers), đi kèm 20 fuzz target kiểm thử parser & máy trạng thái.",
@@ -810,7 +810,7 @@ window.GAP_DATA = {
     { name: "gap-ngc-peer", layer: "L4", role: "Adapter liên kết siêu đồ thị NGC-042 Zero-ML (mTLS SPIFFE, RFC 8693, Sketch, INV-20, ADR-032)" },
     { name: "gap-ngc-ndc", layer: "L4", role: "Adapter cầu nối Hasura NDC v0.2 ép kiểm tra tenant & gom lô variables[] 1-RT (ADR-038)" },
     { name: "gap-ngc-olap", layer: "L4", role: "Adapter kho phân tích OLAP mặc định read_only = true + tùy chọn append INSERT có khóa phân vùng (ADR-039)" },
-    { name: "gap-ngc-surreal", layer: "L4", role: "Adapter SurrealDB 3.x HTTP/REST sạch BSL qua gap-net hỗ trợ INSIDE $ids & chữ ký Ed25519 (ADR-040)" },
+    { name: "gap-ngc-surreal", layer: "L4", role: "Adapter SurrealDB 3.x & 4.x (path_scoped_v4) sạch BSL qua gap-net hỗ trợ INSIDE $ids & chữ ký Ed25519 (ADR-040, ADR-041)" },
     { name: "gap-server", layer: "L5", role: "Lắp ráp runtime (HTTP/2+3 QUIC, NgcPeerService phía vào, RedactingVault, Arc<Redactor> dùng chung)" },
     { name: "gap-conformance", layer: "L5", role: "Bộ kiểm chuẩn conformance đa giao thức & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Harness đo chất lượng định tuyến & calibration G-S1" },

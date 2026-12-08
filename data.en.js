@@ -118,12 +118,12 @@ window.GAP_DATA = {
     {
       id: "ngc-stores",
       plane: "Plane 1 — Deterministic Execution (Zero-ML)",
-      title: "8 NGC Adapters (Vector + Peer) + W3C VC v2.0 Receipts",
+      title: "11 NGC Adapters (13 Protocols) + W3C VC v2.0 Receipts",
       crates: "adapters/gap-ngc-*, crates/gap-store, crates/gap-sec",
       invariants: "INV-13, INV-14, INV-19, REC-001..010, VEC-001..012, FED-001..012",
       latency: "26,675 ops/s BATCHED_ASYNC receipts · 28.86 ms SIGKILL",
       summary:
-        "Eight shipped NGC adapters project OpenAPI, GraphQL, gRPC, SQL, CLI, Tree-Sitter Code, Vector stores (Qdrant/pgvector/Chroma with Cedar pre-filters), and federated GAP peers (NGC-042) over SQLite/BLAKE3 stores.",
+        "11 shipped NGC adapters plus native MCP and A2A v1.0 unify OpenAPI, GraphQL, gRPC, SQL, CLI, Tree-Sitter Code, Vector stores, peer GAP nodes, NDC v0.2, OLAP, SurrealDB 3.x/4.x, and AG-UI v1.0.",
       details:
         "Opt-in W3C VC v2.0 eddsa-jcs-2022 Execution Receipts + AuditAnchor v2 BLAKE3 Merkle proofs verify offline via `gap receipt verify` without AuditLog access; non-blocking BATCHED_ASYNC read sequencing runs in 0.035 ms p50.",
       files: ["adapters/gap-ngc-vector/", "adapters/gap-ngc-peer/", "crates/gap-sec/src/audit/receipt.rs"]
@@ -246,13 +246,13 @@ window.GAP_DATA = {
     },
     {
       id: "level-3",
-      tabLabel: "3. Builder (8 NGC Connectors)",
+      tabLabel: "3. Builder (11 NGC · 13 Protocols)",
       badge: "Backend Integration",
-      title: "Level 3 — Builder: 8 Native Graph Connectors (Vector & Peer) & Ingestion",
+      title: "Level 3 — Builder: 11 Native Graph Connectors (13 Protocols) & Ingestion",
       goal:
-        "Expose REST APIs, SQL databases, gRPC services, GraphQL subgraphs, sandboxed CLIs, codebases, Vector stores, or federated GAP peers as typed NGC branches over gap-net.",
+        "Expose REST APIs, SQL databases, gRPC, GraphQL, sandboxed CLIs, codebases, Vector stores, NDC, OLAP, SurrealDB 3/4, MCP, and A2A v1.0 over gap-net.",
       concepts: [
-        "Eight shipped adapters live under adapters/: OpenAPI, GraphQL, gRPC (protox), SQL, CLI (OS sandboxed), Code (tree-sitter), Vector (Qdrant/pgvector/Chroma with Cedar pre-filters), and Peer (NGC-042 supergraph federation).",
+        "Eleven NGC adapters plus MCP & A2A v1.0 cover REST, GraphQL, gRPC, SQL, CLI, Code AST, Vector (Qdrant/pgvector/Chroma), Peer federation, NDC v0.2, OLAP, and BSL-free SurrealDB 3.x/4.x.",
         "All adapters dial through L2 gap-net (ADR-033) and stream bounded frames through shared SlotRows / ForeachCollector (ADR-035).",
         "Ingestion follows Propose-Not-Activate: `gap ingest` builds CISG proposals and verifies cross-branch or cross-node @join edges with tenant-salted Sketch data checks."
       ],
@@ -323,9 +323,9 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Protocol Architect",
-      title: "Level 6 — Master: 38 Layered Crates (L0-L6), Traceability, M8/M9 & ASD-STE100",
+      title: "Level 6 — Master: 38 Layered Crates (L0-L6), Traceability, M8–M15 & ASD-STE100",
       goal:
-        "Gain full command over the 38-crate Rust architecture, ADRs 001..040, GAP v1.1 (Receipts, Vector, Pipelines, Federation), GAP v1.2a (GraphQL v2, NDC, OLAP, SurrealDB, Two-Round Hardening), reproducible benchmarks, and ASD-STE100 specs.",
+        "Master the 38-crate Rust architecture, ADRs 001..047, v1.2.6 embed-minimal & dynamic mesh, A2A v1.0, Query.gap.decide, universal [embeddings], pure-Rust PQC, reproducible benchmarks, and ASD-STE100 specs.",
       concepts: [
         "Every crate obeys strict DAG layering L0 -> L6 and ARC-002 (banning ML dependencies from gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, gap-ngc-peer, gap-ngc-ndc, gap-ngc-olap, and gap-ngc-surreal). Zero RUSTSEC advisories and 0/415 egress violations.",
         "100% of MUST requirements across spec/00..16 (148 MUST out of 441 total requirements) map directly to verified tests enforced by `tools/spec_trace.py --strict` across 4,805 markers, alongside 20 parser/state-machine fuzz targets.",
@@ -810,7 +810,7 @@ window.GAP_DATA = {
     { name: "gap-ngc-peer", layer: "L4", role: "Zero-ML NGC-042 supergraph federation adapter (mTLS SPIFFE, RFC 8693, Sketch, INV-20, ADR-032)" },
     { name: "gap-ngc-ndc", layer: "L4", role: "Hasura NDC v0.2 bridge adapter with tenant-injected queries/procedures and 1-RT variables[] foreach (ADR-038)" },
     { name: "gap-ngc-olap", layer: "L4", role: "Guarded OLAP adapter defaulting to read_only = true + opt-in partition-keyed append INSERT (ADR-039)" },
-    { name: "gap-ngc-surreal", layer: "L4", role: "BSL-free SurrealDB 3.x HTTP/REST adapter over gap-net with INSIDE $ids foreach and Ed25519 approval (ADR-040)" },
+    { name: "gap-ngc-surreal", layer: "L4", role: "BSL-free SurrealDB 3.x & 4.x HTTP/REST adapter (path_scoped_v4) over gap-net with INSIDE $ids foreach and Ed25519 approval (ADR-040, ADR-041)" },
     { name: "gap-server", layer: "L5", role: "Gateway wiring (HTTP/2+3 QUIC, inbound NgcPeerService, RedactingVault, shared Arc<Redactor>)" },
     { name: "gap-conformance", layer: "L5", role: "Multi-protocol black-box conformance runner & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Discovery router quality & G-S1 calibration benchmark harness" },

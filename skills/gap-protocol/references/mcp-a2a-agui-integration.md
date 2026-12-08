@@ -5,8 +5,9 @@
 | Facade | Endpoint / Transport | Contract Highlights |
 |---|---|---|
 | **MCP `2026-07-28`** | `POST /mcp` or `gap serve --stdio` | Exposes 5 static tools (`gap_search`, `gap_describe`, `gap_query`, `gap_mutate`, `gap_task`) in **`651` constant tokens** (`L0`/`L1`/`L2` progressive disclosure pre-filtered by Cedar visibility bitset `INV-05`). |
-| **A2A `v1.0`** | `/.well-known/agent.json`, `/message:send`, `/tasks` | Durable SQLite lease state machine (`INV-13`), loop detection via monotonic hop counters (`GAP_LOOP_DETECTED`, `INV-20`), JWS-signed `AgentCard` (Ed25519 & `ML-DSA-65`). |
+| **A2A `v1.0`** | `/.well-known/agent.json`, `/message:send`, `/tasks`, `[branches.a2a]` | Durable SQLite lease state machine (`INV-13`), loop detection via monotonic hop counters (`GAP_LOOP_DETECTED`, `INV-20`), JWS-signed `AgentCard` (Ed25519 & `ML-DSA-65`), outbound protocol #13 over `GapNetA2aTransport` (zero bearer passthrough `INV-15`), plus dual-mode `with_a2a_text_agent` hook for natural `{ text }` prompts (`CMP-029`, `ADR-047`). |
 | **AG-UI `v1.0`** | `POST /ag-ui` (SSE) | Emits `RUN_STARTED`, `TOOL_CALL_*`, `STATE_SNAPSHOT`, `RUN_FINISHED`; pauses via interrupt when Cedar requires two-person approval on `@sideEffect(IRREVERSIBLE)` mutations. |
+| **System-1 `decide`** | `Query.gap.decide` | Zero-output-token (`outputTokens == 0`) `CHOICE` / `SCORE` / `NOUL` classification primitive (`GQL-025`, `RTE-050`) with deterministic `INV-17` fallback; never expands MCP `tools/list`. |
 
 ## 2. Why `gap-s1` Has No OpenAI / Anthropic / Ollama Chat Adapters
 

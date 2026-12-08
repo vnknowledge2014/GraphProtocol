@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      var s = localStorage.getItem("gap-color-scheme");
+      if (s === "light" || s === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_e) {}
+  </script>
+  <title>GAP Wiki — Concepts &amp; 47 ADRs — GAP Docs</title>
+  <meta name="description" content="Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047)." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="GAP Wiki — Concepts &amp; 47 ADRs — GAP Docs" />
+  <meta property="og:description" content="Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047)." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/wiki/index.html" />
+  <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/wiki/index.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/wiki/index.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/wiki/index.html" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body data-slug="wiki-hub" data-lang="en" data-section="wiki" data-web-root="../">
+  <a class="skip-link" href="#article-title">Skip to article content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" id="drawer-open" class="drawer-open-btn" aria-label="Open documentation menu" aria-controls="docs-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <a class="brand-link" href="../index.html">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
+        </a>
+      </div>
+
+      <nav class="top-nav" aria-label="Primary sections">
+        <a href="../getting-started/visual-primers.html" class="top-link">Primers</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Learn</a><a href="../academy/index.html" class="top-link">Academy</a><a href="../concepts/architecture.html" class="top-link">Architecture</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="index.html" aria-current="true" class="top-link is-active">Wiki</a><a href="../security/zero-trust.html" class="top-link">Security</a><a href="../reference/cli-and-ops.html" class="top-link">Reference</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="global-search">Search GAP documentation across all guides</label>
+          <input id="global-search" type="search" placeholder="Search docs, Academy, INV... [/]" autocomplete="off" />
+          <div id="search-results" class="search-results scroller" role="region" aria-live="polite" hidden></div>
+        </search>
+        <nav class="lang-switch" aria-label="Language">
+          <span class="lang-current" aria-current="true">EN</span>
+          <a class="lang-alt" href="../vi/wiki/index.html" hreflang="vi" lang="vi">VI</a>
+        </nav>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle Light / Dark theme">
+          <svg class="icon-to-dark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <svg class="icon-to-light" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
+    <nav class="Drawer-nav scroller" aria-label="Documentation sections">
+      <div class="Drawer-head">
+        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
+      </div>
+      <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="drawer-start-here">Start Here</p>
+  <ul aria-labelledby="drawer-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="drawer-learn">Learn Basics</p>
+  <ul aria-labelledby="drawer-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="drawer-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="drawer-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="drawer-concepts">Core Concepts</p>
+  <ul aria-labelledby="drawer-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="drawer-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="drawer-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="drawer-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="drawer-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="drawer-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="drawer-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="drawer-lab">Interactive Lab</p>
+  <ul aria-labelledby="drawer-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link is-active" href="index.html" aria-current="page">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="drawer-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+    </nav>
+    <button type="button" id="drawer-backdrop-close" class="Drawer-backdrop" aria-label="Close documentation menu"></button>
+  </dialog>
+
+  <div class="docs-shell">
+    <aside class="sidebar scroller" aria-label="Documentation sections">
+      <nav aria-label="Documentation sections">
+        <div class="nav-group" data-section-id="start-here">
+  <p class="nav-group-title" id="side-start-here">Start Here</p>
+  <ul aria-labelledby="side-start-here">
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="learn">
+  <p class="nav-group-title" id="side-learn">Learn Basics</p>
+  <ul aria-labelledby="side-learn">
+    <li><a class="nav-link" href="../learn/graphql-and-gap-basics.html">GraphQL &amp; GAP Basics</a></li><li><a class="nav-link" href="../learn/queries-mutations-joins.html">Arguments, Mutations &amp; Joins</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="academy">
+  <p class="nav-group-title" id="side-academy">GAP Academy (Courses)</p>
+  <ul aria-labelledby="side-academy">
+    <li><a class="nav-link" href="../academy/index.html">GAP Academy — Hands-On Courses</a></li><li><a class="nav-link" href="../academy/liftoff-first-supergraph.html">Course 1: Lift-Off — First Supergraph</a></li><li><a class="nav-link" href="../academy/mcp-and-ai-assistants.html">Course 2: MCP, AG-UI &amp; AI Assistants</a></li><li><a class="nav-link" href="../academy/connectors-and-batching.html">Course 3: REST, SQL &amp; N+1 Batching</a></li><li><a class="nav-link" href="../academy/enterprise-zero-trust.html">Course 4: Zero-Trust, Cedar &amp; HTTP/3</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="concepts">
+  <p class="nav-group-title" id="side-concepts">Core Concepts</p>
+  <ul aria-labelledby="side-concepts">
+    <li><a class="nav-link" href="../concepts/architecture.html">Three-Plane Architecture</a></li><li><a class="nav-link" href="../concepts/progressive-disclosure.html">Progressive Disclosure (651 Tokens)</a></li><li><a class="nav-link" href="../concepts/gap-ql-and-joins.html">GAP-QL, Joins &amp; Dataflow Pipelines</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="connectors">
+  <p class="nav-group-title" id="side-connectors">Connect Data &amp; Tools (NGC)</p>
+  <ul aria-labelledby="side-connectors">
+    <li><a class="nav-link" href="../connectors/overview.html">13 Protocols &amp; 11 Connectors (NGC)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="agents">
+  <p class="nav-group-title" id="side-agents">AI Agent Hosts &amp; Routers</p>
+  <ul aria-labelledby="side-agents">
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">MCP, A2A &amp; AG-UI Facades</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">System-1 Routers &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">AI Agent Skill (Download)</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="security">
+  <p class="nav-group-title" id="side-security">Zero-Trust Governance</p>
+  <ul aria-labelledby="side-security">
+    <li><a class="nav-link" href="../security/zero-trust.html">Zero-Trust, Receipts &amp; Hardening</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="lab">
+  <p class="nav-group-title" id="side-lab">Interactive Lab</p>
+  <ul aria-labelledby="side-lab">
+    <li><a class="nav-link" href="../lab/playground.html">Interactive Lab &amp; Calculator</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link is-active" href="index.html" aria-current="page">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+  </ul>
+</div>
+<div class="nav-group" data-section-id="reference">
+  <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
+  <ul aria-labelledby="side-reference">
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+  </ul>
+</div>
+      </nav>
+      <div class="sidebar-status" role="status" aria-live="polite">
+        <span id="server-status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Static Docs Mode</span>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <article class="doc-article">
+        <nav class="breadcrumb" aria-label="Breadcrumbs">
+  <ol>
+    <li><a href="../index.html">Docs</a></li>
+    <li><a href="index.html">Wiki &amp; Knowledge Base</a></li>
+    <li><a href="index.html" aria-current="page">GAP Wiki — Concepts &amp; 47 ADRs</a></li>
+  </ol>
+</nav>
+        <div class="article-meta-bar">
+          <span class="read-time">10 min</span>
+          <span class="copy copy-md-wrap">
+            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
+              <span class="icon" aria-hidden="true"></span>
+              <span class="btn-label">Copy as Markdown</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP Wiki — Concepts &amp; All 47 ADRs
+
+Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/00..16`, and `tools/layers.toml`:
+
+- **Section 1:** Interactive Knowledge Graph (`#wiki-graph-svg`).
+- **Section 2:** Filterable A-Z Concept Cards with backlinks across docs pages.
+- **Section 3:** Complete 47-row ADR Ledger (`ADR-001`..`ADR-047`).
+- **Companion Page:** `wiki/errors-and-crates.html` (49 `GAP_*` error codes, 13 protocols, 38 Rust crates).</textarea>
+
+        <h1 id="article-title" tabindex="-1">GAP Wiki — Concepts &amp; 47 ADRs</h1>
+        <p class="article-lead">Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 47 Architecture Decision Records (ADR-001 through ADR-047).</p>
+
+        <section class="learn-card" aria-labelledby="learn-heading">
+  <h2 id="learn-heading">What you&#x27;ll learn</h2>
+  <ul><li>Click any hub inside the interactive Knowledge Graph SVG to filter concepts and architecture decisions together.</li><li>Browse A-Z canonical GAP concepts linked directly to their deep-dive guides and runnable labs.</li><li>Search all 47 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.</li></ul>
+</section>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#knowledge-graph">1. Interactive Architecture Knowledge Graph</a><a class="toc-inline-link" href="#concepts-az">2. A-Z Concept Explorer &amp; Backlinks</a><a class="toc-inline-link" href="#adr-ledger">3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047)</a></nav></details>
+
+        <section id="knowledge-graph" tabindex="-1" class="doc-section">
+  <h2>1. Interactive Architecture Knowledge Graph</h2>
+  <p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 47-ADR ledger to that architectural pillar:</p><figure class="diagram-frame wiki-graph-figure-frame">
+  <div class="diagram-scroll">
+    <svg id="wiki-graph-svg" class="wiki-graph-figure" role="img" aria-labelledby="wiki-graph-title wiki-graph-desc" viewBox="0 0 920 308" width="920" height="308" xmlns="http://www.w3.org/2000/svg">
+      <title id="wiki-graph-title">GAP Interactive Knowledge Graph (Click any node to filter Wiki)</title>
+      <desc id="wiki-graph-desc">Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 13 Protocols, Embed Mesh &amp; Peer Federation, and 47 ADRs / 49 Errors / 38 Crates.</desc>
+      
+      <g stroke="var(--border)" stroke-width="2" fill="none">
+        <path d="M 288 64 L 328 64" />
+        <path d="M 592 64 L 632 64" />
+        <path d="M 156 108 L 156 196" />
+        <path d="M 460 108 L 460 196" />
+        <path d="M 764 108 L 764 196" />
+        <path d="M 288 240 L 328 240" />
+        <path d="M 592 240 L 632 240" />
+        <path d="M 288 88 L 328 212" stroke-dasharray="4 4" />
+        <path d="M 632 88 L 592 212" stroke-dasharray="4 4" />
+      </g>
+    <g class="wiki-graph-node" tabindex="0" role="button" data-wiki-topic="plane" aria-label="1. Execution Plane"><rect class="wiki-node-box" x="24" y="20" width="264" height="88" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" /><text x="156" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">1. Execution Plane</text><text x="156" y="82" text-anchor="middle" font-size="11" fill="var(--muted)">ArcSwap · Cedar · DataLoader</text></g><g class="wiki-graph-node" tabindex="0" role="button" data-wiki-topic="discovery" aria-label="2. Discovery (651 tok)"><rect class="wiki-node-box" x="328" y="20" width="264" height="88" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" /><text x="460" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">2. Discovery (651 tok)</text><text x="460" y="82" text-anchor="middle" font-size="11" fill="var(--muted)">L0/L1/L2 · BM25 + HNSW</text></g><g class="wiki-graph-node" tabindex="0" role="button" data-wiki-topic="security" aria-label="3. Zero-Trust &amp; PQC"><rect class="wiki-node-box" x="632" y="20" width="264" height="88" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" /><text x="764" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">3. Zero-Trust &amp; PQC</text><text x="764" y="82" text-anchor="middle" font-size="11" fill="var(--muted)">T0/T1/T2 · W3C VC v2.0</text></g><g class="wiki-graph-node" tabindex="0" role="button" data-wiki-topic="connectors" aria-label="4. 13 Protocols (11 NGC)"><rect class="wiki-node-box" x="24" y="196" width="264" height="88" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" /><text x="156" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">4. 13 Protocols (11 NGC)</text><text x="156" y="258" text-anchor="middle" font-size="11" fill="var(--muted)">REST, SQL, gRPC, Surreal, A2A</text></g><g class="wiki-graph-node" tabindex="0" role="button" data-wiki-topic="federation" aria-label="5. Embed Mesh &amp; Peer"><rect class="wiki-node-box" x="328" y="196" width="264" height="88" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" /><text x="460" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">5. Embed Mesh &amp; Peer</text><text x="460" y="258" text-anchor="middle" font-size="11" fill="var(--muted)">embed-minimal · Query.decide</text></g><g class="wiki-graph-node" tabindex="0" role="button" data-wiki-topic="decisions" aria-label="6. 47 ADRs · 49 Errors"><rect class="wiki-node-box" x="632" y="196" width="264" height="88" rx="12" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5" /><text x="764" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">6. 47 ADRs · 49 Errors</text><text x="764" y="258" text-anchor="middle" font-size="11" fill="var(--muted)">38 Crates · INV-01..20</text></g>
+    </svg>
+  </div>
+  <figcaption class="diagram-caption">Interactive Knowledge Graph: click any domain node (or press Enter) to filter both Concepts and Architecture Decision Records below.</figcaption>
+</figure><div class="wiki-graph-reset-wrap"><button type="button" class="btn btn-sm wiki-topic-reset" data-wiki-topic="all">Reset Filter (Show All)</button></div>
+</section><section id="concepts-az" tabindex="-1" class="doc-section">
+  <h2>2. A-Z Concept Explorer &amp; Backlinks</h2>
+  <p>Every concept summarizes the normative rule from <code>spec/</code> and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open <a href="errors-and-crates.html">Wiki: 49 Error Codes &amp; 38 Crates</a>.</p><div class="wiki-toolbar">
+  <div class="wiki-search-box">
+    <label class="visually-hidden" for="wiki-filter-input">Filter concepts &amp; 47 ADRs by keyword, spec ID, or crate</label>
+    <input id="wiki-filter-input" type="search" class="wiki-input" placeholder="Filter e.g. PQC, DataLoader, Surreal, INV-02, ADR-047..." autocomplete="off" />
+    <span id="wiki-filter-count" class="wiki-count" role="status" aria-live="polite">Showing 12 concepts &amp; 47 ADRs</span>
+  </div>
+  <div class="wiki-chip-row" role="group" aria-label="Filter concepts &amp; 47 ADRs by keyword, spec ID, or crate">
+    <button type="button" class="chip wiki-topic-chip is-active" data-wiki-topic="all" aria-pressed="true">All Domains</button><button type="button" class="chip wiki-topic-chip" data-wiki-topic="plane" aria-pressed="false">Execution Plane</button><button type="button" class="chip wiki-topic-chip" data-wiki-topic="discovery" aria-pressed="false">Discovery &amp; S1</button><button type="button" class="chip wiki-topic-chip" data-wiki-topic="security" aria-pressed="false">Security &amp; PQC</button><button type="button" class="chip wiki-topic-chip" data-wiki-topic="connectors" aria-pressed="false">13 Protocols</button><button type="button" class="chip wiki-topic-chip" data-wiki-topic="federation" aria-pressed="false">Embed Mesh &amp; Skill</button><button type="button" class="chip wiki-topic-chip" data-wiki-topic="decisions" aria-pressed="false">Errors &amp; Contracts</button>
+  </div>
+</div>
+<div id="wiki-concept-grid" class="wiki-concept-grid">
+  <article id="concept-three-planes" class="wiki-card" data-wiki-topic="plane"><div class="wiki-card-head"><span class="path-tag">Architecture Plane</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ARC-001</span><span class="wiki-spec-pill">ARC-002</span><span class="wiki-spec-pill">ADR-003</span><span class="wiki-spec-pill">INV-03</span></div></div><h3>Three-Plane Separation (Execution / Discovery / Control)</h3><p>Typed GAP-QL execution stays 100% deterministic with zero ML crates (ARC-002), while Discovery serves advisory L0/L1/L2 suggestions and Control compiles shadow snapshots offline before atomic swap (ADR-003).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../concepts/architecture.html#three-planes-diagram">Three-Plane Architecture &rarr;</a><a class="wiki-backlink" href="errors-and-crates.html#crate-matrix">38-Crate Layer Matrix &rarr;</a></div></article><article id="concept-arcswap-snapshot" class="wiki-card" data-wiki-topic="plane"><div class="wiki-card-head"><span class="path-tag">Runtime State</span><div class="wiki-spec-row"><span class="wiki-spec-pill">INV-01</span><span class="wiki-spec-pill">INV-02</span><span class="wiki-spec-pill">INV-16</span><span class="wiki-spec-pill">ADR-009</span></div></div><h3>Wait-Free ArcSwap Snapshots &amp; Generation Pinning</h3><p>Every incoming request pins one immutable SnapshotHandle generation (~15 ns) from AuthN to completion (INV-01). No Mutex or RwLock guard ever crosses .await on hot read paths (INV-02), and RollbackWatcher reverts unhealthy swaps automatically.</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../concepts/architecture.html#lock-free-snapshots">Lock-Free Snapshots &rarr;</a><a class="wiki-backlink" href="../reference/cli-and-ops.html#cli-and-runbooks">AutoRollback Runbook &rarr;</a></div></article><article id="concept-progressive-disclosure" class="wiki-card" data-wiki-topic="discovery"><div class="wiki-card-head"><span class="path-tag">Token Economics</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ADR-010</span><span class="wiki-spec-pill">GQL-022</span><span class="wiki-spec-pill">INV-05</span></div></div><h3>Progressive Disclosure (651-Token Ceiling: L0 / L1 / L2)</h3><p>Instead of dumping 200k+ tool tokens into LLM prompts, MCP tools/list exposes 5 fixed meta-tools (651 tokens) so agents inspect L0 __metaGraph, run L1 __search, and hydrate L2 __type SDL on demand.</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../concepts/progressive-disclosure.html#three-levels-walkthrough">L0 -&gt; L1 -&gt; L2 Walkthrough &rarr;</a><a class="wiki-backlink" href="../getting-started/what-is-gap.html#the-four-problems">Why Flat Tool Lists Break &rarr;</a></div></article><article id="concept-visibility-before-rank" class="wiki-card" data-wiki-topic="discovery"><div class="wiki-card-head"><span class="path-tag">Discovery Security</span><div class="wiki-spec-row"><span class="wiki-spec-pill">INV-05</span><span class="wiki-spec-pill">INV-17</span><span class="wiki-spec-pill">ADR-045</span><span class="wiki-spec-pill">ING-039</span></div></div><h3>Visibility-Before-Rank (Cedar Bitset + Universal [embeddings])</h3><p>Discovery never reveals unauthorized fields: caller visibility bitsets filter candidate operations before BM25 + HNSW scoring (INV-05). Local/cloud [embeddings] sanitize inputs, lock dimensions, and degrade to BM25 cleanly (INV-17).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../concepts/progressive-disclosure.html#visibility-before-rank">Visibility-Before-Rank &rarr;</a><a class="wiki-backlink" href="../security/zero-trust.html#embeddings-security-posture">Embeddings Security &rarr;</a></div></article><article id="concept-system1-decide" class="wiki-card" data-wiki-topic="discovery"><div class="wiki-card-head"><span class="path-tag">Zero-Prose AI</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ADR-007</span><span class="wiki-spec-pill">ADR-008</span><span class="wiki-spec-pill">ADR-028</span><span class="wiki-spec-pill">ADR-046</span></div></div><h3>System-1 Decision Models &amp; Query.gap.decide</h3><p>Single-pass non-generative classifiers (Laya, Jev, Gemini Decision 1) power routing abstention (ADR-008) and public Query.gap.decide(input) calls returning calibrated Choice/Score/Noul verdicts with 0 generative output tokens.</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../agents/routers-and-http3.html#baseline-vs-s1">System-1 Routers &rarr;</a><a class="wiki-backlink" href="../agents/facades-and-hosts.html#a2a-and-agui">A2A &amp; Decision Bridge &rarr;</a></div></article><article id="concept-gapql-joins-fold" class="wiki-card" data-wiki-topic="plane"><div class="wiki-card-head"><span class="path-tag">Query Planning</span><div class="wiki-spec-row"><span class="wiki-spec-pill">INV-18</span><span class="wiki-spec-pill">INV-06</span><span class="wiki-spec-pill">ADR-012</span><span class="wiki-spec-pill">ADR-044</span></div></div><h3>DataLoader @join Batching &amp; Confluent Tree-Fold (bend_fold)</h3><p>Every cross-branch @join dispatches at most ceil(unique_keys / max_batch) calls per RHS branch to eliminate N+1 waterfalls (INV-18), while pure-read foreach batches fold chunks concurrently without locks (ADR-044).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../concepts/gap-ql-and-joins.html#dataloader-batching">DataLoader Batching &rarr;</a><a class="wiki-backlink" href="../concepts/gap-ql-and-joins.html#static-dataflow-pipelines">Static Pipelines &amp; bend_fold &rarr;</a></div></article><article id="concept-cedar-trust-tiers" class="wiki-card" data-wiki-topic="security"><div class="wiki-card-head"><span class="path-tag">Authorization</span><div class="wiki-spec-row"><span class="wiki-spec-pill">INV-04</span><span class="wiki-spec-pill">INV-07</span><span class="wiki-spec-pill">ADR-013</span><span class="wiki-spec-pill">ADR-014</span></div></div><h3>Trust Tiers (T0/T1/T2) &amp; Deterministic Cedar Policies</h3><p>Authorization is a pure mathematical function of (principal, action, resource, context, policy_ver) evaluated after planning (INV-04). T2 peer/untrusted branches execute sandboxed and cannot cross-trust join (INV-07).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../security/zero-trust.html#trust-tiers-cedar">Trust Tiers &amp; Cedar &rarr;</a><a class="wiki-backlink" href="../agents/agent-skill.html#download-bundle">Starter Cedar Policy &rarr;</a></div></article><article id="concept-pqc-and-receipts" class="wiki-card" data-wiki-topic="security"><div class="wiki-card-head"><span class="path-tag">Post-Quantum Crypto</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ADR-041</span><span class="wiki-spec-pill">ADR-043</span><span class="wiki-spec-pill">SEC-112</span><span class="wiki-spec-pill">REC-011</span></div></div><h3>Pure-Rust PQC TLS 1.3 (X25519MLKEM768), W3C Receipts &amp; Anti-Harvesting</h3><p>gap-sec and gap-net enforce pure-Rust FIPS 203/204 cryptography, minimum 4096-bit RSA blocks, DNS-pinned EgressGuard SSRF checks, SEC-041 secret redaction, offline W3C VC v2.0 receipts (ADR-041), and production anti-typo recon (GQL-063/064).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../security/zero-trust.html#m8-receipts-hardening">PQC &amp; Receipts Hardening &rarr;</a><a class="wiki-backlink" href="../getting-started/production-config.html#tutorials-pqc-surreal">PQC Config Tutorial &rarr;</a></div></article><article id="concept-13-protocols-ngc" class="wiki-card" data-wiki-topic="connectors"><div class="wiki-card-head"><span class="path-tag">Connectivity</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ADR-030</span><span class="wiki-spec-pill">ADR-038</span><span class="wiki-spec-pill">ADR-039</span><span class="wiki-spec-pill">ADR-040</span></div></div><h3>13 Unified Protocols across 11 NGC Adapters + MCP &amp; A2A</h3><p>Every backend protocol—OpenAPI, GraphQL, SQL, gRPC, sandboxed CLI, Code AST, Vector, Hasura NDC v0.2, OLAP, BSL-free SurrealDB 3/4, Federated Peer, MCP, and A2A v1.0—streams bounded frames over L2 gap-net with deadline propagation (INV-12).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../connectors/overview.html#six-connectors">NGC Connectors Overview &rarr;</a><a class="wiki-backlink" href="errors-and-crates.html#protocol-matrix">13-Protocol Comparison Matrix &rarr;</a></div></article><article id="concept-embed-mesh" class="wiki-card" data-wiki-topic="federation"><div class="wiki-card-head"><span class="path-tag">App Embedding</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ADR-046</span><span class="wiki-spec-pill">ADR-047</span><span class="wiki-spec-pill">FED-013</span><span class="wiki-spec-pill">FED-014</span></div></div><h3>EmbeddedGatewayBuilder (embed-minimal), Direct InProcess &amp; Hot Registration</h3><p>Rust/Tauri hosts embed GAP with minimal crates (embed-minimal), compose Axum routers safely via routes_explicit(), invoke execute()/decide() in-process with zero gRPC duplex hop, swap branches atomically (INV-02), and wire text-agent handlers on /a2a (ADR-047).</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../getting-started/install-and-rust-sdk.html#embed-mesh-v2">Embed Mesh &amp; SDK Guide &rarr;</a><a class="wiki-backlink" href="../agents/facades-and-hosts.html#a2a-and-agui">A2A &amp; AG-UI Facades &rarr;</a></div></article><article id="concept-canonical-errors" class="wiki-card" data-wiki-topic="decisions"><div class="wiki-card-head"><span class="path-tag">Protocol Contract</span><div class="wiki-spec-row"><span class="wiki-spec-pill">ADR-023</span><span class="wiki-spec-pill">INV-20</span><span class="wiki-spec-pill">GQL-063</span><span class="wiki-spec-pill">DATA-003</span></div></div><h3>49 Canonical GAP_* Wire Error Codes &amp; 12 Error Classes</h3><p>All runtime errors map cleanly from gap_core::error::ErrorCode to extensions.code (GAP_*) across 12 ErrorClasses (Request, Limits, Load, Time, Security, Discovery, Execution, Joins, Mutation, TasksPeers, Composition, Internal) without leaking raw internal panics or stack traces.</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="errors-and-crates.html#error-codes">All 49 GAP_* Error Codes &rarr;</a><a class="wiki-backlink" href="../reference/invariants-and-glossary.html#invariants-matrix">20 Normative Invariants &rarr;</a></div></article><article id="concept-agent-skill-pack" class="wiki-card" data-wiki-topic="federation"><div class="wiki-card-head"><span class="path-tag">Developer DX</span><div class="wiki-spec-row"><span class="wiki-spec-pill">CMP-029</span><span class="wiki-spec-pill">SEC-114</span><span class="wiki-spec-pill">OPS-044</span></div></div><h3>agentskills.io Developer Skill Bundle (gap-protocol.zip)</h3><p>A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v1.2.6 starter configs, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.</p><div class="wiki-backlinks"><span class="wiki-back-lbl">Explore linked pages:</span><a class="wiki-backlink" href="../agents/agent-skill.html#download-bundle">Download AI Agent Skill &rarr;</a><a class="wiki-backlink" href="../getting-started/install-and-rust-sdk.html#agent-skill-install">CLI &amp; SDK Installation &rarr;</a></div></article>
+</div>
+</section><section id="adr-ledger" tabindex="-1" class="doc-section">
+  <h2>3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047)</h2>
+  <p>Parsed live from <code>docs/01-DECISIONS.md</code> during static site generation—zero manual summaries that can drift from repository truth:</p><div tabindex="0" role="region" aria-labelledby="cap-adr-all" class="table-wrapper">
+  <table id="wiki-adr-table" class="data-table" style="--col-2: &quot;Title&quot;; --col-3: &quot;Status&quot;; --col-4: &quot;Key Architecture Decision&quot;;">
+    <caption id="cap-adr-all">Complete Architecture Decision Records Ledger (ADR-001 to ADR-047)</caption>
+    <thead><tr><th scope="col">ADR</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Key Architecture Decision</th></tr></thead>
+    <tbody><tr data-wiki-topic="plane"><th scope="row"><code>ADR-001</code></th><td>GAP-QL is a profile of GraphQL, not a new language</td><td><span class="wiki-status-badge">Accepted</span></td><td>1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). Parsing/validation uses <code>apollo-compiler</code> (pinned), never a bespoke gramm...</td></tr><tr data-wiki-topic="decisions"><th scope="row"><code>ADR-002</code></th><td>Toolchain and dependency policy</td><td><span class="wiki-status-badge">Accepted</span></td><td>Rust edition 2024, <code>rust-toolchain.toml</code> pinned to <code>1.98.1</code>; <code>[workspace.dependencies]</code> as the only place versions appear; versions from <code>docs/evidence/crate-versions.md</code> (verified 2026-10-26). Pre-release crates (<code>ort</code>...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-003</code></th><td>Three planes; System-1 is off the typed execution path</td><td><span class="wiki-status-badge">Accepted</span></td><td>Three planes with strict contracts: - <strong>Execution plane (deterministic, no ML):</strong> transport → gateway (authn, limits, persisted-operation lookup) → parse/validate → authorize → plan → execute → connectors. Same input...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-004</code></th><td><code>open-jev</code> is out of the critical path</td><td><span class="wiki-status-badge">Accepted</span></td><td>No <code>open-jev</code> code or weights are dependencies. Borrowed *ideas that need no training*: (a) canonical JSON state serialization (keys sorted, stable path order) so identical states produce identical model inputs; (b) s...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-005</code></th><td>System-1 backends and default checkpoint</td><td><span class="wiki-status-badge">Default (D-002)</span></td><td>1. Two trait levels. <code>gap-route</code> defines <code>trait RoutingModel</code> (rerank candidate groups + abstain; implementations <code>BaselineRouter</code> — hybrid retrieval score, always compiled — and the <code>S1Router</code> adapter that formats op...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-006</code></th><td>Capability groups: System-1 chooses among groups, the balancer chooses among replicas</td><td><span class="wiki-status-badge">Accepted</span></td><td>Every operation in the snapshot has a <code>capability_group_id</code>. A group is a set of operations that are semantically and contractually interchangeable (same input/output signature after normalization, declared by ingesti...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-007</code></th><td>GAP-RouteBench, calibration pipeline, System-1 adoption gate</td><td><span class="wiki-status-badge">Accepted (Gate)</span></td><td><code>bench/routebench/</code> defines a dataset and harness: (a) synthetic queries generated per operation from schema/docs (paraphrase, hard negatives from sibling operations, out-of-domain negatives labelled <code>insufficient_evidence</code>...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-008</code></th><td>Abstention is split-conformal prediction</td><td><span class="wiki-status-badge">Accepted</span></td><td>Use split conformal prediction with the LAC score <code>s = 1 − p_true</code> (APS optional): from the calibration split compute <code>q̂ = ⌈(n+1)(1−α)⌉/n</code> empirical quantile; prediction set <code>C(x) = {g : 1 − p_g ≤ q̂}</code> over capabilit...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-009</code></th><td>Snapshot lifecycle, ArcSwap SLOs, reclamation, rollback, cache keys</td><td><span class="wiki-status-badge">Accepted</span></td><td>1. Readers use <code>ArcSwap::load_full()</code> once per request and pin that <code>Arc&lt;Snapshot&gt;</code> for the whole request (and for a Task&#x27;s lifetime if it needs schema stability). 2. Publish via a single <code>Publisher</code> actor: build → ve...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-010</code></th><td>Operation-level hybrid index and progressive disclosure</td><td><span class="wiki-status-badge">Accepted</span></td><td>The snapshot carries an <code>ElementIndex</code> over <strong>operations, types, fields, nodes&#x27; schema docs</strong> with: dense vectors (default <code>bge-small-en-v1.5</code>, 384-d, via candle; model id + sha256 pinned in the snapshot), BM25 over n...</td></tr><tr data-wiki-topic="decisions"><th scope="row"><code>ADR-011</code></th><td>Telemetry, load balancing, circuit breaker</td><td><span class="wiki-status-badge">Accepted</span></td><td>Normative algorithm in <code>spec/04-routing.md</code> §6–8. Summary: per-branch <code>TelemetrySlot</code> (<code>CachePadded</code> atomics) with <strong>time-decayed EWMA</strong> latency (half-life 10 s) and error rate (half-life 30 s) updated by CAS loops; <code>InFlightGuard</code>...</td></tr><tr data-wiki-topic="connectors"><th scope="row"><code>ADR-012</code></th><td>Cross-branch <code>@join</code> verification is data-driven</td><td><span class="wiki-status-badge">Accepted</span></td><td>Join lifecycle <code>PROPOSED → VERIFIED → ACTIVE → DEPRECATED</code>. A candidate (from deterministic name/type heuristics, declared keys, or LLM proposal) becomes VERIFIED only if all hold: type-coercible; RHS key unique (decl...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-013</code></th><td>Trust tiers; ingestion proposes, humans (or signed policy) activate</td><td><span class="wiki-status-badge">Accepted</span></td><td>Tiers — <strong>T0</strong> first-party, manifest signed with an org Ed25519 key; <strong>T1</strong> admin-approved with pinned content hashes; <strong>T2</strong> discovered/untrusted. Rules: discovery workers MAY only *propose* (create <code>Proposal</code> record...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-014</code></th><td>Description pinning, sandboxing, SSRF, injection posture</td><td><span class="wiki-status-badge">Accepted</span></td><td>(1) Every tool/operation description and schema is content-hashed (<code>desc_hash</code>) and pinned at approval; any change ⇒ branch enters <code>DRIFT</code> (descriptions frozen at the pinned version for agents; new version queued for...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-015</code></th><td>Mutations and side effects</td><td><span class="wiki-status-badge">Accepted</span></td><td><code>@sideEffect(level: NONE | REVERSIBLE | IRREVERSIBLE | UNKNOWN, idempotent: Boolean)</code> on every mutation field. Derivation is deterministic and conservative: OpenAPI <code>GET/HEAD/OPTIONS</code> ⇒ NONE only if the branch tier is...</td></tr><tr data-wiki-topic="federation"><th scope="row"><code>ADR-016</code></th><td>Task API compatible with A2A v1.0 semantics</td><td><span class="wiki-status-badge">Accepted</span></td><td><code>gap.submitTask / gap.task / gap.tasks / gap.cancelTask / gap.decideApproval</code> + <code>Subscription.gapTaskEvents</code>. States: <code>SUBMITTED, WORKING, INPUT_REQUIRED, AUTH_REQUIRED, COMPLETED, FAILED, CANCELED, REJECTED</code> (1:1 wit...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-017</code></th><td>MCP and A2A facades first; &quot;replace&quot; is the long-term outcome</td><td><span class="wiki-status-badge">Accepted (user goal preserved)</span></td><td>M1 ships an <strong>inbound MCP server</strong> exposing five static meta-tools — <code>gap_search</code>, <code>gap_describe</code>, <code>gap_query</code> (read-only, so hosts may auto-approve it), <code>gap_mutate</code> (destructive hint, approval pipeline), <code>gap_task</code>...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-018</code></th><td>Tenant dimension in every key from day one</td><td><span class="wiki-status-badge">Accepted</span></td><td><code>TenantId</code> is a mandatory field in <code>RequestContext</code>, plan-cache key, telemetry slot key, task/audit/store rows, policy evaluation and metrics labels (bounded cardinality). Single-tenant deployments use a constant tena...</td></tr><tr data-wiki-topic="decisions"><th scope="row"><code>ADR-019</code></th><td>Deferred scope (explicit non-goals for 1.0)</td><td><span class="wiki-status-badge">Accepted (partially superseded by <code>ADR-026</code> for QUIC/HTTP/3 trans...</span></td><td>Not in 1.0: ~~QUIC transport~~ (promoted to <code>1.0-RC</code> by <code>ADR-026</code> / <code>OPS-005</code>), Rhai/coprocessor plugin tiers (a compile-time <code>Plugin</code> trait with <code>tower::Layer</code> hooks is allowed), TOURNAMENT federation mode, field-lev...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-020</code></th><td><code>ContextStore</code> trait; SQLite default; SurrealDB optional</td><td><span class="wiki-status-badge">Default (D-003)</span></td><td><code>gap-store</code> defines <code>ContextStore</code> (nodes, typed edges, temporal validity, provenance, scoped memory, traversal) plus <code>TaskStore</code>, <code>AuditLog</code>, <code>IdempotencyStore</code>. Default implementation: embedded SQLite via <code>rusqlite</code>...</td></tr><tr data-wiki-topic="decisions"><th scope="row"><code>ADR-021</code></th><td>No unmeasured claims in normative documents</td><td><span class="wiki-status-badge">Accepted</span></td><td>The spec states *targets* and *gates*, never marketing figures. The &quot;45,000 → 500 tokens / 90× / $ saved&quot; statements are removed (review F-06). <code>bench/gapbench/</code> measures, for N ∈ {10, 50, 200, 1000} tools and 3 task...</td></tr><tr data-wiki-topic="decisions"><th scope="row"><code>ADR-022</code></th><td>Agent execution protocol and isolation</td><td><span class="wiki-status-badge">Accepted</span></td><td>The unit of work is a <strong>Work Package</strong> (<code>work/work-packages.toml</code>): id, milestone, dependencies, <code>owns</code> (path globs), deliverables, acceptance tests, commands, size. One WP = one branch/worktree (GitButler virtual bra...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-023</code></th><td>Error model and HTTP mapping</td><td><span class="wiki-status-badge">Accepted</span></td><td>Execution-phase failures (where a <code>data</code> entry is produced) return HTTP 200 with GraphQL <code>errors[]</code> (GraphQL-over-HTTP <code>application/graphql-response+json</code>); pre-execution GraphQL request errors (no <code>data</code> entry, Graph...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-024</code></th><td>Naming and versioning</td><td><span class="wiki-status-badge">Default (D-001)</span></td><td>Working name <strong>GAP</strong>; spec version <code>0.1.0-draft</code>, wire string <code>gap/0.1</code> (the old &quot;v2&quot; was a plan iteration, not a wire version). SemVer for spec and crates; breaking wire changes only on minor bumps before 1.0 with a...</td></tr><tr data-wiki-topic="decisions"><th scope="row"><code>ADR-025</code></th><td>Scope, capacity-hint and deferral clarifications</td><td><span class="wiki-status-badge">Default (D-007, D-008)</span></td><td>1. *Context scopes (D-007).* All five scopes of ADR-020 exist in <code>ContextStore</code> with the visibility and lifecycle rules ING-065/ING-066. GAP-QL exposes <code>GapNode.scope</code> (read-only) and a <code>TraverseInput.scopes</code> filter t...</td></tr><tr data-wiki-topic="federation"><th scope="row"><code>ADR-026</code></th><td>Dual-stack HTTP/3 (QUIC, RFC 9114) gateway transport</td><td><span class="wiki-status-badge">Accepted (supersedes QUIC deferral in <code>ADR-019</code>; memo:...</span></td><td>1. <code>gap-transport</code> and <code>gap-server</code> support optional dual-stack HTTP/3 over QUIC UDP via <code>quinn</code> (<code>0.11.12</code>), <code>h3</code> (<code>0.0.8</code>), and <code>h3-quinn</code> (<code>0.0.10</code>) backed by <code>rustls</code> (<code>0.23.46</code>, <code>ring</code> crypto provider, TLS 1.3 AL...</td></tr><tr data-wiki-topic="federation"><th scope="row"><code>ADR-027</code></th><td>Inbound AG-UI v1.0 (<code>ag-ui-protocol/ag-ui</code>) Event-Stream &amp; Interrupt Facade</td><td><span class="wiki-status-badge">Accepted (<code>WP-M7-13</code>; memo: <code>docs/decisions/2026-11-17-agui-and-decision-models.md</code>...</span></td><td>1. Add <code>adapters/gap-agui</code> (<code>Layer L4</code>) implementing <code>gap_core::traits::HttpModule</code> mounted by <code>gap-server</code> at <code>/ag-ui</code> (available on HTTP/1.1, HTTP/2, and HTTP/3 QUIC with zero transport edits). 2. <code>POST /ag-ui</code> pars...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-028</code></th><td>Multi-Provider System-1 Decision Models (<code>Laya</code>, <code>Jev</code>, <code>Gemini Decision 1</code>)</td><td><span class="wiki-status-badge">Accepted (extends <code>ADR-005</code>; memo: <code>docs/decisions/2026-11-17-agui-and-decision-models.md</code>...</span></td><td>1. Extend <code>gap-s1</code> (<code>Layer L3</code>) with multi-provider adapters implementing <code>gap_route::s1_adapter::DecisionBackend</code> plus multi-head <code>DecisionQuestion</code>/<code>DecisionAnswer</code> codecs (<code>RTE-047</code>..<code>RTE-049</code>): - <code>ReceptronLayaBackend</code>...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-029</code></th><td>Portable Execution Receipts (W3C VC v2.0 <code>eddsa-jcs-2022</code> and <code>AuditAnchor</code> v2)</td><td><span class="wiki-status-badge">Accepted (<code>WP-M8-01</code>; normative spec: <code>spec/10-receipts.md</code>; memo...</span></td><td>1. Emit opt-in portable Execution Receipts (<code>extensions.gap.features: [&quot;executionReceipt&quot;]</code>) serialized as W3C Verifiable Credentials v2.0 JSON-LD (<code>[&quot;VerifiableCredential&quot;, &quot;GapExecutionReceipt&quot;]</code>) signed strictly vi...</td></tr><tr data-wiki-topic="connectors"><th scope="row"><code>ADR-030</code></th><td>Typed Vector Store NGC Adapter (<code>adapters/gap-ngc-vector</code>)</td><td><span class="wiki-status-badge">Accepted (<code>WP-M8-01</code>; normative spec: <code>spec/11-vector.md</code>; memo:...</span></td><td>1. Add <code>adapters/gap-ngc-vector</code> (<code>Layer L4</code>, <code>#![forbid(unsafe_code)]</code>, zero ML dependencies per <code>ARC-002</code>) implementing <code>gap_ngc_sdk::Connector</code> over pluggable <code>VectorBackend</code> drivers (<code>QdrantBackend</code>, <code>PgVectorBackend</code>...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-031</code></th><td>GraphQL-Native Static Dataflow Pipelines (<code>GapQuery.pipeline</code>, <code>GapMutation.runPipeline</code>, <code>TaskStepInput.bindings</code>)</td><td><span class="wiki-status-badge">Accepted (<code>WP-M8-01</code>; normative spec: <code>spec/12-pipeline.md</code>; memo...</span></td><td>1. Extend <code>spec/02-gap-ql.md</code> §3 (<code>crates/gap-ql/schema/builtin.graphql</code>) with <code>GapQuery.pipeline(input: PipelineInput!)</code>, <code>GapMutation.runPipeline(input: MutatingPipelineInput!)</code>, <code>SubmitTaskInput.saga</code>, and...</td></tr><tr data-wiki-topic="federation"><th scope="row"><code>ADR-032</code></th><td>Multi-Node Supergraph Schema Federation via <code>NGC-042</code> (<code>adapters/gap-ngc-peer</code> &amp; <code>NgcPeerService</code>)</td><td><span class="wiki-status-badge">Accepted (<code>WP-M8-01</code>; normative spec: <code>spec/13-federation.md</code>; me...</span></td><td>1. Implement deterministic, zero-ML (<code>ARC-002</code>) hierarchical supergraph federation over <code>gap.ngc.v1.Connector</code> via outbound <code>adapters/gap-ngc-peer</code> (<code>Layer L4</code>, <code>#![forbid(unsafe_code)]</code>) and opt-in inbound <code>NgcPeerService</code>...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-033</code></th><td>One outbound network stack (<code>gap-net</code>) and one egress guard</td><td><span class="wiki-status-badge">Accepted (2026-12-03; human-approved licence gate for <code>tokio-rustls</code>...</span></td><td>1. <code>gap_sec::egress</code> is the only SSRF/egress guard (<code>SEC-075</code>, <code>SEC-076</code>). Blocked ranges are data tables (IANA IPv4/IPv6 special-purpose registries plus embedded-IPv4 forms: IPv4-mapped/-compatible, SIIT, NAT64 <code>64:ff9b::/96</code>...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-034</code></th><td>Redaction bounded to SEC-041; receipts verify by fixed point</td><td><span class="wiki-status-badge">Accepted (2026-12-03; human-approved security change; supersedes...</span></td><td>1. Secrets are protected by type (<code>Secret&lt;T&gt;</code> formats as <code>***</code>...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-035</code></th><td>One foreach contract and one response accumulator</td><td><span class="wiki-status-badge">Accepted (2026-12-03; <code>WP-M8-17</code>, <code>WP-M8-18</code>, <code>WP-M8-19</code>)</span></td><td>1. <code>gap-ngc-sdk</code> (L2) provides <code>SlotRows</code>, <code>partition_by_key</code>, <code>ForeachRun::into_bounded_query_stream</code> and <code>ForeachCollector</code>. Producers and consumers use them. An unknown index, a double close, a row after close or a...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-036</code></th><td>Bounded adversarial hardening</td><td><span class="wiki-status-badge">Accepted (2026-12-03; replaces the M7 Phase 2 Tier-5 exit rule &quot;b...</span></td><td>1. A finding is actionable only if it cites a violated <code>MUST</code>, invariant (<code>INV-*</code>) or threat (<code>TM-*</code>), or demonstrates a confirmed exploit with a reproducer. Other findings go to <code>docs/known-issues.md</code>. 2. Severity is...</td></tr><tr data-wiki-topic="connectors"><th scope="row"><code>ADR-037</code></th><td>GraphQL Ecosystem v2, Federation v2 Ingest, and Prisma PSL Extraction</td><td><span class="wiki-status-badge">Accepted (2026-12-04; <code>WP-M9-03</code>, <code>WP-M9-04</code>, <code>WP-M9-08</code>)</span></td><td>1. Extend <code>gap-ngc-graphql</code> with <code>GraphqlAuthStrategy</code> (<code>Static</code>, gateway-minted <code>HasuraClaims</code> EdDSA/HS256 JWT <code>&lt;= 60 s</code> using <code>gap-sec</code>, and RFC 8693 <code>TokenExchange</code> over <code>gap-net</code>), <code>_service { sdl }</code> fallback disc...</td></tr><tr data-wiki-topic="connectors"><th scope="row"><code>ADR-038</code></th><td>Hasura v3 OpenDD / Native Data Connector (NDC v0.2) Bridge</td><td><span class="wiki-status-badge">Accepted (2026-12-04; <code>WP-M9-05</code>)</span></td><td>Implement <code>adapters/gap-ngc-ndc</code> as a zero-new-crate <code>L4</code> adapter communicating exclusively over <code>gap_net::HttpClient</code> (<code>ADR-033</code>), mapping <code>/capabilities</code> and <code>/schema</code> to <code>BranchSchema</code>, compiling <code>foreach</code> joins to...</td></tr><tr data-wiki-topic="connectors"><th scope="row"><code>ADR-039</code></th><td>Guarded OLAP Adapter (Read-Only Default + Append-Only Opt-In) and Columnar Lists</td><td><span class="wiki-status-badge">Accepted (2026-12-04; <code>WP-M9-06</code>)</span></td><td>1. Implement <code>adapters/gap-ngc-olap</code> targeting ClickHouse HTTP over <code>gap_net::HttpClient</code> with <code>read_only = true</code> by default (<code>readonly=1</code>, <code>max_rows_to_read</code>, <code>max_bytes_to_read</code>), mandatory partition-key predicate e...</td></tr><tr data-wiki-topic="connectors"><th scope="row"><code>ADR-040</code></th><td>BSL-Free SurrealDB HTTP/SQL Adapter and 12-Protocol Branch Wiring</td><td><span class="wiki-status-badge">Accepted (2026-12-04; <code>WP-M9-07</code>, <code>WP-M9-09</code>)</span></td><td>1. Implement <code>adapters/gap-ngc-surreal</code> strictly over SurrealDB 3.x and 4.x HTTP <code>POST /sql</code> (plus SurrealDB 4.x scoped <code>/ns/{ns}/db/{db}/sql</code> endpoint mode and read-only freshness options) via <code>gap_net::HttpClient</code>...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-041</code></th><td>Post-Quantum Cryptography Transition (FIPS 203 X25519MLKEM768, FIPS 204 ML-DSA-65/87, Elimination of RSA-2048)</td><td><span class="wiki-status-badge">Accepted (2026-12-04; human-approved security upgrade; <code>WP-M10-01</code>...</span></td><td>1. **Pure-Rust NIST PQC Primitives (<code>gap-sec</code> L1):** Vendor and adopt pure-Rust, <code>#![forbid(unsafe_code)]</code>, <code>MIT OR Apache-2.0</code> implementations of **FIPS 203 (<code>fips203</code>: <code>ML-KEM-768</code>, <code>ML-KEM-1024</code>)** and...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-042</code></th><td>Local and Cloud Control-Plane LLM Enricher Providers</td><td><span class="wiki-status-badge">Accepted (<code>WP-M11-01</code>..<code>WP-M11-04</code>)</span></td><td>1. **Strict Control-Plane Isolation (<code>ARC-002</code>, <code>ADR-028</code>, <code>ING-038</code>):** <code>gap-s1</code> remains exclusively reserved for non-generative, single-pass System-1 decision models (<code>Laya</code>, <code>Jev</code>, <code>Gemini Decision 1</code>). Generative...</td></tr><tr data-wiki-topic="security"><th scope="row"><code>ADR-043</code></th><td>Defensive GraphQL Anti-Reconnaissance &amp; Software Supply-Chain Hardening</td><td><span class="wiki-status-badge">Accepted (2026-12-06; <code>WP-M12-02</code>)</span></td><td>1. **Default Anti-Harvesting in <code>prod</code> (<code>GQL-063</code>):** Add <code>[gateway].graphql_field_suggestions: Option&lt;bool&gt;</code> (default <code>None</code> -&gt; <code>true</code> in <code>profile = &quot;dev&quot;</code> to preserve <code>GQL-070</code> agent self-repair DX, <code>false</code> in <code>profile = &quot;prod&quot;</code>...</td></tr><tr data-wiki-topic="plane"><th scope="row"><code>ADR-044</code></th><td>Interaction-Net Confluent Tree-Fold Parallelism for Pure-Read Foreach Batches</td><td><span class="wiki-status-badge">Accepted (2026-12-06; <code>WP-M12-03</code>)</span></td><td>1. **Confluent Bounded Tree-Fold Engine (<code>crates/gap-exec/src/bend_fold.rs</code>, <code>FLOW-013</code>):** Implement a pure-Rust (<code>#![forbid(unsafe_code)]</code>), lock-free (<code>INV-02</code>: <code>Arc&lt;Semaphore&gt;</code> + child <code>CancellationToken</code> only, ze...</td></tr><tr data-wiki-topic="discovery"><th scope="row"><code>ADR-045</code></th><td>Universal Local &amp; Cloud Embedding Providers (<code>[embeddings]</code>)</td><td><span class="wiki-status-badge">Accepted (2026-12-06; <code>WP-M13-01</code>..<code>WP-M13-05</code>)</span></td><td>1. **Five Canonical Provider Dialects &amp; Preset Registry (<code>RTE-007</code>, <code>gap-core</code> L0 + <code>gap-models</code> L1):** Add <code>[embeddings]</code> (<code>EmbeddingsConfig</code>, <code>EmbeddingProviderKind</code>, <code>EmbeddingAuthHeaderKind</code>, <code>EmbeddingPoolingKind</code>...</td></tr><tr data-wiki-topic="federation"><th scope="row"><code>ADR-046</code></th><td>Native App Embedding (<code>gap_server::embed</code>), Production A2A Dual-Mode Wiring, and Public System-1 <code>Query.gap.decide</code></td><td><span class="wiki-status-badge">Accepted (2026-12-07; <code>WP-M14-01</code>..<code>WP-M14-04</code>)</span></td><td>1. **A2A Full Production Wiring (<code>CMP-024</code>):** Add <code>BranchProtocol::A2a</code> (<code>[[branches]]</code> <code>a2a</code> config table, default <code>TrustTier::T2</code>), wire <code>GapNetA2aTransport</code> over <code>gap-net</code> + <code>EgressGuard</code> with zero caller bearer p...</td></tr><tr data-wiki-topic="federation"><th scope="row"><code>ADR-047</code></th><td>Modular <code>embed-minimal</code> Runtime, Wait-Free Dynamic Branch Registration, Dual-Mode A2A Text-Agent Hook, and Browser/Python SDK Parity</td><td><span class="wiki-status-badge">Accepted (2026-12-08; <code>WP-M15-01</code>..<code>WP-M15-05</code>)</span></td><td>1. **Modular Feature Matrix &amp; <code>rusqlite 0.43.0</code> Sync (<code>FED-014</code>):** Upgrade workspace <code>rusqlite</code> to <code>0.43.0</code> (<code>libsqlite3-sys 0.40.0</code>, offline-vendored) while keeping <code>rustls = &quot;=0.23.46&quot;</code> (<code>SEC-112</code>). Gate <code>gap-transport</code>...</td></tr></tbody>
+  </table>
+</div><aside class="callout callout-note">
+  <p class="callout-title">Encyclopedic Companion Pages</p>
+  <div class="callout-body"><p>Looking for wire failure semantics or the Rust module dependency graph? Continue to <a href="errors-and-crates.html">49 Error Codes &amp; 38 Crates</a> or grab the coding guide on the <a href="../agents/agent-skill.html">AI Agent Skill Hub</a>.</p></div>
+</aside>
+</section>
+
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="../lab/playground.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">Interactive Lab &amp; Calculator</span></a><a class="pager-card pager-next" href="errors-and-crates.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">Wiki — 49 Error Codes &amp; 38 Crates</span></a></nav>
+      </article>
+
+      <footer class="doc-footer">
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
+        <div class="footer-links">
+          <a href="../paper/gap-paper.html">Paper (HTML)</a>
+          <a href="../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Agent Skill (.zip)</a>
+          <a href="index.html">Wiki</a>
+          <a href="../DESIGN.md">DESIGN.md</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../vi/wiki/index.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="toc-right" aria-label="On this page">
+      <div class="toc-sticky scroller">
+        <p class="toc-title">On this page</p>
+        <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
+          <a class="toc-link" href="#knowledge-graph">1. Interactive Architecture Knowledge Graph</a><a class="toc-link" href="#concepts-az">2. A-Z Concept Explorer &amp; Backlinks</a><a class="toc-link" href="#adr-ledger">3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047)</a>
+        </nav>
+      </div>
+    </aside>
+  </div>
+
+  <script defer src="../search-index.en.js"></script>
+  <script defer src="../wiki.js"></script>
+  <script defer src="../app.js"></script>
+</body>
+</html>

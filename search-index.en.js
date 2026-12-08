@@ -5,56 +5,49 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.4) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 12 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A—with universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. One typed gateway for APIs, SQL, gRPC, CLIs, codebases, MCP, and peer agents — fixed at 651 tokens."
   },
   {
-    "title": "Overview & Learning Tracks — GAP Documentation Hub",
+    "title": "Overview & Starting Paths — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "GAP v1.2.4 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/clo",
-    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.4 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0 egress guard violations gap-cli v1.2.4 · offline-ready prod ·"
+    "snippet": "GAP v1.2.6 · TYPED AI GATEWAY One typed gateway for every AI tool. Discover schemas via 3-drawer loading Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at first (",
+    "keywords": "Overview & Starting Paths GAP Documentation Hub GAP v1.2.6 · TYPED AI GATEWAY One typed gateway for every AI tool. Discover schemas via 3-drawer loading Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed. Holds MCP tools/list flat from N=10 to N=1,000 tools. , auto-batch nested joins, and enforce Cedar rules Cedar Default-Deny Policy Strict deterministic code rules that block actions "
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#token-calculator",
-    "snippet": "Drag the catalog scale slider from N=10 to N=1,000 tools to compare flat GAP token usage against Direct-MCP schema explosion using measured ADR-021 GAPBench anchors. Workload: Cross-Branch J",
-    "keywords": "Interactive Token Calculator (N = 10..1,000) GAP Documentation Hub Drag the catalog scale slider from N=10 to N=1,000 tools to compare flat GAP token usage against Direct-MCP schema explosion using measured ADR-021 GAPBench anchors. Workload: Cross-Branch Join (4 turns Direct vs 2 turns GAP) Schema-Only tools/list Prompt Tax Single-Step API Lookup (Honest Small-N Tradeoff) 0.10x Prompt Cache Tool Catalog Scale (N): 1,000 ADR-021 anchors: N = 10 N = 50 N = 200 N = 1,000 Measured ADR-021 anchor Cross-branch join ("
+    "snippet": "Drag from 10 to 1,000 tools to compare flat GAP discovery against full raw tool definitions: Workload: Cross-Branch Join (4 turns Direct vs 2 turns GAP) Schema-Only tools/list Prompt Tax Sin",
+    "keywords": "Interactive Token Calculator (N = 10..1,000) GAP Documentation Hub Drag from 10 to 1,000 tools to compare flat GAP discovery against full raw tool definitions: Workload: Cross-Branch Join (4 turns Direct vs 2 turns GAP) Schema-Only tools/list Prompt Tax Single-Step API Lookup (Honest Small-N Tradeoff) 0.10x Prompt Cache Tool Catalog Scale (N): 1,000 Measured points: N = 10 N = 50 N = 200 N = 1,000 Measured GAPBench anchor Cross-branch join (customer + orders + notes): GAP uses @join DataLoader batching (2 turns "
   },
   {
-    "title": "Zero-ML Hot-Path Execution Flow — GAP Documentation Hub",
+    "title": "How Every Request Flows Safely (Zero ML on Hot Path) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#execution-dataflow",
-    "snippet": "Every gateway request traverses four strictly deterministic stages on Plane 1: Request pinning via ArcSwap , Cedar Permit policy check ( &lt; 0.1 ms , INV-04 ), Execute Branch with BatchJoin",
-    "keywords": "Zero-ML Hot-Path Execution Flow GAP Documentation Hub Every gateway request traverses four strictly deterministic stages on Plane 1: Request pinning via ArcSwap , Cedar Permit policy check ( &lt; 0.1 ms , INV-04 ), Execute Branch with BatchJoin and EgressGuard , and 1:1 Response with BLAKE3 audit append. Zero ML runs on this hot path ( ARC-002 / INV-03 ). Pause animation 4-Stage Hot-Path Execution Flow: Request → Cedar Permit → Execute Branch → Response (Zero-ML) Plane 1 Zero-ML deterministic execut"
+    "snippet": "Once a request arrives, no AI model decides permissions or touches live backends. Every query passes four predictable Rust checks—pin a sealed snapshot Immutable Snapshot A sealed, read-only",
+    "keywords": "How Every Request Flows Safely (Zero ML on Hot Path) GAP Documentation Hub Once a request arrives, no AI model decides permissions or touches live backends. Every query passes four predictable Rust checks—pin a sealed snapshot Immutable Snapshot A sealed, read-only package of approved schemas, indexes, and access rules shared safely by every incoming request. Compiled in Plane 3; published atomically via gap-snapshot . , verify Cedar permissions, batch upstream calls cleanly, and return exact JSON. Pause animation 4-Sta"
   },
   {
-    "title": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3) — GAP Documentation Hub",
+    "title": "Try Progressive Discovery Inline (L0 → L1 → L2 → Execute) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#progressive-query-runner",
-    "snippet": "Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls). L0: __metaGraph L1: __search L2: ",
-    "keywords": "Try Progressive Discovery Inline (L0 → L1 → L2 → L3) GAP Documentation Hub Step through GAP's progressive disclosure lifecycle directly in your browser using verified Walking Skeleton payloads (100% client-side, zero server calls). L0: __metaGraph L1: __search L2: __type L3: Execute Previous Next Step Reset Level L0 — Compact Branch Directory (gap_describe { overview: true }) POST /mcp ~58 tokens (2 branches, &lt;= 24 tok/branch) Step 1 of 4 · GQL-022 · Fixed 651-token tools/list Start by listing registered branches wit"
+    "snippet": "Step through how an AI client discovers and calls tools without loading all schemas upfront. Want animated packet inspection? Open the full 5 Visual Primers . L0: Map L1: Search L2: One Type",
+    "keywords": "Try Progressive Discovery Inline (L0 → L1 → L2 → Execute) GAP Documentation Hub Step through how an AI client discovers and calls tools without loading all schemas upfront. Want animated packet inspection? Open the full 5 Visual Primers . L0: Map L1: Search L2: One Type L3: Execute Previous Next Step Reset Level L0 — Compact Branch Directory POST /mcp ~58 tokens (2 branches) Step 1 of 4 · Fixed 651-token tools/list Start by reading a tiny directory listing available branches without dumping full JSON schemas. json Request Pa"
   },
   {
-    "title": "The 4 Problems GAP Solves — GAP Documentation Hub",
+    "title": "Why Teams Adopt GAP — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#core-capabilities",
-    "snippet": "01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-",
-    "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 03 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 04 Probabili"
+    "snippet": "01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block",
+    "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 13 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v1.2.6 — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.4 (Milestone M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) ships a universal local &amp; cloud [embeddings] architecture across 5 canonical dialects ( in_process pure-Rust SafeTenso",
-    "keywords": "What's New in GAP v1.2.4 (M13 Embeddings), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.4 (Milestone M13, ADR-045 , RTE-007 .. RTE-009 , ING-039 ) ships a universal local &amp; cloud [embeddings] architecture across 5 canonical dialects ( in_process pure-Rust SafeTensors + tokenizer.json &amp; deterministic bge-small-en-v1.5 , openai_compatible , native ollama /api/embed , native gemini :batchEmbedContents , native cohere /v2/embed ) with 26+ built-in presets, arbitrary custom models, Matryoshka truncate_dimensions , canoni"
-  },
-  {
-    "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
-    "section": "Start Here",
-    "href": "index.html#measured-highlights",
-    "snippet": "Without GAP (Direct-MCP) 203,421 tokens just to list 1,000 tools Agent loops N+1 per customer/order/note Tool descriptions mutable after approval Neural classifier on the auth hot-path With ",
-    "keywords": "Measured Performance & Security Highlights GAP Documentation Hub Without GAP (Direct-MCP) 203,421 tokens just to list 1,000 tools Agent loops N+1 per customer/order/note Tool descriptions mutable after approval Neural classifier on the auth hot-path With GAP (Supergraph) 651 tokens constant (5 static tools) Declarative @join + DataLoader batching BLAKE3 desc_hash pinning freezes drift Deterministic Cedar default-deny policies Per ADR-021 , every metric below comes directly from committed workspace test suites,"
+    "snippet": "Rust Embed SDK: Minimal embed-minimal build, InProcess branches, explicit Axum routes, and lock-free swaps. A2A + 0-Token Routing: Dual-mode A2A hooks plus non-generative Query.gap.decide . ",
+    "keywords": "Latest Release: GAP v1.2.6 GAP Documentation Hub Rust Embed SDK: Minimal embed-minimal build, InProcess branches, explicit Axum routes, and lock-free swaps. A2A + 0-Token Routing: Dual-mode A2A hooks plus non-generative Query.gap.decide . Browser-Ready SDKs: Pure-JS + WebCrypto TypeScript SDK (zero node:* imports) and Python SDK parity. Install CLI &amp; Embed SDK AI Agent Skill (.zip) GAP Wiki Production &amp; Embeddings Releases &amp; Benchmarks GitHub terminal Try GAP in 30 seconds"
   },
   {
     "title": "Product Walkthrough Videos (1080p) — GAP Documentation Hub",
@@ -81,8 +74,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Five Terms You Need to Know — What is GAP?",
     "section": "Start Here",
     "href": "getting-started/what-is-gap.html#key-terminology",
-    "snippet": "Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo gateway Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call. gap-cli / gap-serve",
-    "keywords": "Five Terms You Need to Know What is GAP? Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo gateway Single HTTP/3 QUIC, HTTP/2, or stdio server binary that agents call. gap-cli / gap-server branch One upstream backend source (an API, DB, CLI, codebase, or MCP server). Configured via [[branches]] in gap.toml connector (NGC) Adapter projecting any backend into one typed protobuf + GraphQL schema. 8 shipped adapters under adapters/gap-ngc-* (incl."
+    "snippet": "Hover or tap any underlined term for a plain-language definition: Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo supergraph Supergraph One shar",
+    "keywords": "Five Terms You Need to Know What is GAP? Hover or tap any underlined term for a plain-language definition: Core Graph Agent Protocol concepts mapped cleanly Term Plain Meaning Real Counterpart in Repo supergraph Supergraph One shared API directory in front of all your services, databases, and agent tools so callers only talk to one endpoint. Compiled by gap-ingest into a typed GraphQL profile. Unified typed menu sitting in front of every backend. Compiled by gap-ingest branch Branch One"
   },
   {
     "title": "When Direct-MCP Is Still Simpler (Honest Crossover) — What is GAP?",
@@ -90,6 +83,62 @@ window.GAP_SEARCH_INDEX = [
     "href": "getting-started/what-is-gap.html#when-not-to-use",
     "snippet": "Transparent Benchmark Result (ADR-021) If your agent has 50 or fewer simple read tools and your LLM provider keeps 0.10x prompt prefix caching warm, Direct-MCP uses fewer tokens on single-st",
     "keywords": "When Direct-MCP Is Still Simpler (Honest Crossover) What is GAP? Transparent Benchmark Result (ADR-021) If your agent has 50 or fewer simple read tools and your LLM provider keeps 0.10x prompt prefix caching warm, Direct-MCP uses fewer tokens on single-step lookups ( 547.2 vs. 4,691.9 tokens at N=10 ). Adopt GAP immediately once you exceed ~200 tools, need cross-backend joins, navigate code ASTs, or require zero-trust security guarantees (Cedar approvals, SSRF EgressGuard, rug-pull freeze). Explore exact numbe"
+  },
+  {
+    "title": "Interactive Visual Primers",
+    "section": "Start Here",
+    "href": "getting-started/visual-primers.html",
+    "snippet": "Step-by-step interactive diagrams showing 3-drawer discovery, DataLoader batching, 5 zero-trust gates, zero-ML execution, and live dynamic mesh.",
+    "keywords": "Interactive Visual Primers Step-by-step interactive diagrams showing 3-drawer discovery, DataLoader batching, 5 zero-trust gates, zero-ML execution, and live dynamic mesh. Understand GAP without walls of specifications: step through five interactive animations showing why 1,000 tools stay at 651 tokens, how N+1 loops vanish, how safety gates stop attacks, and why zero-ML keeps hot execution fast."
+  },
+  {
+    "title": "1. Progressive Discovery: Why 1,000 Tools Take Only 651 Tokens — Interactive Visual Primers",
+    "section": "Start Here",
+    "href": "getting-started/visual-primers.html#primer-discovery",
+    "snippet": "Think of progressive discovery Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when need",
+    "keywords": "1. Progressive Discovery: Why 1,000 Tools Take Only 651 Tokens Interactive Visual Primers Think of progressive discovery Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed. Holds MCP tools/list flat from N=10 to N=1,000 tools. like searching a library catalog instead of reading every book cover-to-cover before asking a question. Step 1 / 4 Direct-MCP: 203,421 tok | GAP: 651 tok (-99.7%) N = 1,000 tools N = 200 tools N = 10 to"
+  },
+  {
+    "title": "2. Killing N+1 Loops with DataLoader @join Batching — Interactive Visual Primers",
+    "section": "Start Here",
+    "href": "getting-started/visual-primers.html#primer-batching",
+    "snippet": "Instead of an AI agent making 50 separate round-trips per customer row, GAP's DataLoader DataLoader Batching (@join) Collecting 50 repeated ID lookups and merging them into a single bulk cal",
+    "keywords": "2. Killing N+1 Loops with DataLoader @join Batching Interactive Visual Primers Instead of an AI agent making 50 separate round-trips per customer row, GAP's DataLoader DataLoader Batching (@join) Collecting 50 repeated ID lookups and merging them into a single bulk call instead of 50 separate round trips. Invariant INV-18 : at most ceil(unique_keys / max_batch) calls. collects every foreign key in flight and fires one batched lookup. Step 1 / 4 GAP: 2 turns | 8,548 tok (N=1,000) With GAP (@join Batch) Without GAP (N+1 Loop)"
+  },
+  {
+    "title": "3. Four Deterministic Safety Checkpoints — Interactive Visual Primers",
+    "section": "Start Here",
+    "href": "getting-started/visual-primers.html#primer-checkpoints",
+    "snippet": "Every external tool output and outbound HTTP call passes through deterministic locks — from rug-pull hash pinning Tool Rug-Pull Attack When an external server secretly rewrites a tool descri",
+    "keywords": "3. Four Deterministic Safety Checkpoints Interactive Visual Primers Every external tool output and outbound HTTP call passes through deterministic locks — from rug-pull hash pinning Tool Rug-Pull Attack When an external server secretly rewrites a tool description after approval to smuggle hidden instructions into the AI prompt. Blocked by BLAKE3 desc_hash pinning ( DriftMonitor , INV-08 ). to Cedar policy evaluation Cedar Default-Deny Policy Strict deterministic code rules that block actions unless explicitly per"
+  },
+  {
+    "title": "4. Two Brains, Zero Hot-Path ML (INV-17 Degradation) — Interactive Visual Primers",
+    "section": "Start Here",
+    "href": "getting-started/visual-primers.html#primer-zero-ml",
+    "snippet": "Optional neural helpers ( System-1 System-1 Decision Routing Fast, non-generative classifiers ( Query.gap.decide ) returning yes/no choices and confidence scores with zero generated prose to",
+    "keywords": "4. Two Brains, Zero Hot-Path ML (INV-17 Degradation) Interactive Visual Primers Optional neural helpers ( System-1 System-1 Decision Routing Fast, non-generative classifiers ( Query.gap.decide ) returning yes/no choices and confidence scores with zero generated prose tokens. outputTokens == 0 with automatic BM25 fallback ( INV-17 ). / embeddings) help discover capabilities, but are structurally separated from the zero-ML execution path Zero-ML Execution Path No neural network or LLM runs when fetching data or checking access"
+  },
+  {
+    "title": "5. Embedded Mesh v2, InProcess & Dual-Mode A2A (v1.2.6) — Interactive Visual Primers",
+    "section": "Start Here",
+    "href": "getting-started/visual-primers.html#primer-mesh",
+    "snippet": "Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process Embedded Mesh Embedding the GAP engine directly inside a host Rust app ( embed-minimal ) so cal",
+    "keywords": "5. Embedded Mesh v2, InProcess & Dual-Mode A2A (v1.2.6) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process Embedded Mesh Embedding the GAP engine directly inside a host Rust app ( embed-minimal ) so calls stay in memory with zero child-process spawns. EmbeddedGatewayBuilder + routes_explicit() + execute() ( ADR-047 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; Dual-Mode Open task protocol letting agents delegate work—supporting bo"
+  },
+  {
+    "title": "Tour of GAP (Interactive)",
+    "section": "Start Here",
+    "href": "getting-started/tour-of-gap.html",
+    "snippet": "Learn GAP hands-on in a split-pane ShopOps browser sandbox: run 1:1 queries, batched @join calls, dry-run mutations, and Packet Trace inspections.",
+    "keywords": "Tour of GAP (Interactive) Learn GAP hands-on in a split-pane ShopOps browser sandbox: run 1:1 queries, batched @join calls, dry-run mutations, and Packet Trace inspections. Write and run GAP queries directly in your browser. Follow 8 quick interactive steps across the ShopOps AI Assistant scenario — from your first 1:1 query to batched @join lookups, dry_run safety checks, and zero-token System-1 routing."
+  },
+  {
+    "title": "Interactive ShopOps Sandbox (100% Client-Side) — Tour of GAP (Interactive)",
+    "section": "Start Here",
+    "href": "getting-started/tour-of-gap.html#interactive-sandbox",
+    "snippet": "Use the lesson list on the left to pick a step, edit the request in the sandbox ( ShopOps supergraph Supergraph One shared API directory in front of all your services, databases, and agent t",
+    "keywords": "Interactive ShopOps Sandbox (100% Client-Side) Tour of GAP (Interactive) Use the lesson list on the left to pick a step, edit the request in the sandbox ( ShopOps supergraph Supergraph One shared API directory in front of all your services, databases, and agent tools so callers only talk to one endpoint. Compiled by gap-ingest into a typed GraphQL profile. , Cedar Cedar Default-Deny Policy Strict deterministic code rules that block actions unless explicitly permitted—never letting an AI model guess permissions. Evalua"
   },
   {
     "title": "10-Minute Quickstart",
@@ -120,53 +169,74 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Step 5: Connect MCP Hosts or Stream AG-UI Events 10-Minute Quickstart Rather than exposing every REST endpoint individually, attach your AI client to GAP's fixed 5-tool MCP 2026-07-28 server over stdio or HTTP, or stream AG-UI v1.0 events over SSE. Read full host details on MCP, A2A &amp; AG-UI Facades . json mcp_servers.json — Stdio Client Config terminal Terminal — Live AG-UI v1.0 SSE Stream"
   },
   {
-    "title": "Install, Rust SDK & Tutorials",
+    "title": "Install, Embed Mesh & SDKs",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html",
-    "snippet": "Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC & SurrealDB v4.",
-    "keywords": "Install, Rust SDK & Tutorials Install the gap CLI, pull GAP crates into your external Cargo.toml, attach the agentskills.io skill, and configure [embeddings], [ingest.enricher], PQC & SurrealDB v4. Install the `gap` CLI binary from Git, pull GAP workspace crates cleanly into your own Rust `Cargo.toml`, attach the `agentskills.io` Agent Skill (`skills/gap-protocol/`), configure universal local & cloud `[embeddings]` (`ADR-045`) and the control-plane LLM enricher (`[ingest.enricher]`), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials."
+    "snippet": "Install the gap CLI, embed GAP crates cleanly into Rust (embed-minimal), use browser-isomorphic TypeScript & Python SDKs, and attach the Agent Skill.",
+    "keywords": "Install, Embed Mesh & SDKs Install the gap CLI, embed GAP crates cleanly into Rust (embed-minimal), use browser-isomorphic TypeScript & Python SDKs, and attach the Agent Skill. Install the `gap` CLI binary, embed only the lightweight core engine (`embed-minimal`) directly inside Rust apps with dynamic branch hot-swap, or call a gateway from browsers, Edge runtimes, and Python."
   },
   {
-    "title": "1. Installing the gap CLI Binary (Git Distribution) — Install, Rust SDK & Tutorials",
+    "title": "1. Installing the gap CLI Binary — Install, Embed Mesh & SDKs",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html#install-cli",
-    "snippet": "GAP targets Rust 1.98.1+ ( edition = \"2024\" ) and distributes directly from the Git repository while crates are pre- crates.io : terminal Terminal — Install Unified gap CLI Or clone and buil",
-    "keywords": "1. Installing the gap CLI Binary (Git Distribution) Install, Rust SDK & Tutorials GAP targets Rust 1.98.1+ ( edition = \"2024\" ) and distributes directly from the Git repository while crates are pre- crates.io : terminal Terminal — Install Unified gap CLI Or clone and build offline using checked-in .local/vendor/ sources: terminal Terminal — Reproducible Offline Build"
+    "snippet": "Install the single static gateway binary straight from Git on Rust 1.98.1+ ( edition = \"2024\" ): terminal Terminal — Install Unified gap CLI Or build completely offline using the checked-in ",
+    "keywords": "1. Installing the gap CLI Binary Install, Embed Mesh & SDKs Install the single static gateway binary straight from Git on Rust 1.98.1+ ( edition = \"2024\" ): terminal Terminal — Install Unified gap CLI Or build completely offline using the checked-in vendor directory: terminal Terminal — Offline Build"
   },
   {
-    "title": "2. Pulling GAP Crates into Your Rust Cargo.toml — Install, Rust SDK & Tutorials",
+    "title": "2. Choosing GAP Crates for Your Rust Workspace — Install, Embed Mesh & SDKs",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html#cargo-toml-crates",
-    "snippet": "Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock",
-    "keywords": "2. Pulling GAP Crates into Your Rust Cargo.toml Install, Rust SDK & Tutorials Every non-test GAP crate enforces #![forbid(unsafe_code)] (outside optional gap-s1 ), compiles without aws-lc-rs or webpki-roots , and keeps BSL surrealdb crates completely out of Cargo.lock : toml Cargo.toml — External Rust Project Dependencies Recommended GAP Workspace Crates for External Consumers Crate Layer Primary Responsibility gap-core L0 ServerConfig , PqcTlsMode , 12-protocol gap.toml AST, TenantScope , persistent AVL OrdMap gap-sec L1 "
+    "snippet": "Every workspace crate cleanly separates layers with zero unsafe blocks outside optional gap-s1 , and zero BSL dependencies in Cargo.lock : Recommended GAP Crates by Use Case Crate Role When ",
+    "keywords": "2. Choosing GAP Crates for Your Rust Workspace Install, Embed Mesh & SDKs Every workspace crate cleanly separates layers with zero unsafe blocks outside optional gap-s1 , and zero BSL dependencies in Cargo.lock : Recommended GAP Crates by Use Case Crate Role When to Pull It gap-server ( embed-minimal ) Embeddable Engine Default choice to embed in-process mesh In-Process Embedded Mesh Embedding the GAP engine directly inside a host Rust app ( embed-minimal ) so calls stay in memory with zero child-process spawns. Embedd"
   },
   {
-    "title": "3. Installing the agentskills.io Agent Skill (skills/gap-protocol/) — Install, Rust SDK & Tutorials",
+    "title": "3. Embedding embed-minimal + Dynamic Mesh v2 in Rust — Install, Embed Mesh & SDKs",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#embed-mesh-v2",
+    "snippet": "Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, register or remove branches at runtime without locks, and attach custom natural-language A2A h",
+    "keywords": "3. Embedding embed-minimal + Dynamic Mesh v2 in Rust Install, Embed Mesh & SDKs Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, register or remove branches at runtime without locks, and attach custom natural-language A2A hooks: toml Cargo.toml — Lightweight embed-minimal Dependency rust Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook Going deeper: Modular feature flags &amp; architecture guarantees Enable only what your app uses: embed-minimal , http3 , s1"
+  },
+  {
+    "title": "4. Browser-Isomorphic TypeScript & Python SDKs — Install, Embed Mesh & SDKs",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#isomorphic-sdks",
+    "snippet": "Call your GAP gateway uniformly from browsers, Cloudflare Workers/Edge runtimes, Node.js, or Python services: typescript TypeScript SDK — Zero node:* Imports (Browser &amp; Edge Ready) pytho",
+    "keywords": "4. Browser-Isomorphic TypeScript & Python SDKs Install, Embed Mesh & SDKs Call your GAP gateway uniformly from browsers, Cloudflare Workers/Edge runtimes, Node.js, or Python services: typescript TypeScript SDK — Zero node:* Imports (Browser &amp; Edge Ready) python Python SDK — Sync Client Parity for decide &amp; A2A v1.0"
+  },
+  {
+    "title": "5. Attach the Agent Skill & Configure Production Features — Install, Embed Mesh & SDKs",
     "section": "Start Here",
     "href": "getting-started/install-and-rust-sdk.html#agent-skill-install",
-    "snippet": "Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from skills/gap-protocol/ following the open agentski",
-    "keywords": "3. Installing the agentskills.io Agent Skill (skills/gap-protocol/) Install, Rust SDK & Tutorials Coding agents (Antigravity, Claude Code, Cursor, Codex, OpenCode) load concise progressive-disclosure instructions and starter templates from skills/gap-protocol/ following the open agentskills.io specification: terminal Terminal — Install &amp; Validate skills/gap-protocol/"
+    "snippet": "Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) GAP patterns automatically via agentskills.io — open the AI Agent Skill Hub or download gap-protocol.zip direc",
+    "keywords": "5. Attach the Agent Skill & Configure Production Features Install, Embed Mesh & SDKs Teach coding assistants (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) GAP patterns automatically via agentskills.io — open the AI Agent Skill Hub or download gap-protocol.zip directly : terminal Terminal — Install &amp; Validate skills/gap-protocol/ Next Step: Configure Embeddings, LLM Enricher &amp; Post-Quantum Security Need Ollama / OpenAI / Gemini [embeddings] , optional schema enrichment ( [ingest.enricher] ), pure-Rust PQC TLS 1.3"
   },
   {
-    "title": "4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4) — Install, Rust SDK & Tutorials",
+    "title": "Embeddings, Enricher & PQC Config",
     "section": "Start Here",
-    "href": "getting-started/install-and-rust-sdk.html#tutorials-pqc-surreal",
-    "snippet": "1 Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification Scaffold a gateway, enforce pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export a post-quan",
-    "keywords": "4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4) Install, Rust SDK & Tutorials 1 Tutorial 1 — Zero-Trust PQC Gateway &amp; Hybrid Receipt Verification Scaffold a gateway, enforce pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export a post-quantum ML-DSA-65 JWK key, and verify W3C VC v2.0 dual-proof receipts ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) offline: terminal Tutorial 1 — PQC Gateway &amp; Offline Receipt Verification 2 Tutorial 2 — Configure Strict Pure-Rust X25519MLKEM768 in Rust SDK Build a z"
+    "href": "getting-started/production-config.html",
+    "snippet": "Configure universal local & cloud [embeddings], control-plane [ingest.enricher], post-quantum TLS/receipts, and BSL-free SurrealDB v4.",
+    "keywords": "Embeddings, Enricher & PQC Config Configure universal local & cloud [embeddings], control-plane [ingest.enricher], post-quantum TLS/receipts, and BSL-free SurrealDB v4. Production-ready recipes for post-quantum TLS 1.3 + hybrid receipts, BSL-clean SurrealDB v4, control-plane schema enrichment ([ingest.enricher]), and Local/Cloud vector embeddings ([embeddings])."
   },
   {
-    "title": "5. Control-Plane LLM Enricher ([ingest.enricher], ADR-042) — Install, Rust SDK & Tutorials",
+    "title": "1. Step-by-Step Production Recipes (PQC Gateway, Rust SDK, SurrealDB v4) — Embeddings, Enricher & PQC Config",
     "section": "Start Here",
-    "href": "getting-started/install-and-rust-sdk.html#control-plane-llm-enricher",
-    "snippet": "Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) hosts only non-generative, zero-output-token System-1 routing classifiers ( Lay",
-    "keywords": "5. Control-Plane LLM Enricher ([ingest.enricher], ADR-042) Install, Rust SDK & Tutorials Why gap-s1 and the Hot Execution Plane Stay 100% Deterministic (ARC-002, ADR-028, ADR-042) gap-s1 ( Layer L3 ) hosts only non-generative, zero-output-token System-1 routing classifiers ( Laya , Jev , Gemini Decision 1 ) with automatic INV-17 deterministic fallback. Generative LlmEnricher wire codecs ( openai_compatible , anthropic ) and GapNetEnricherTransport live strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) and "
+    "href": "getting-started/production-config.html#tutorials-pqc-surreal",
+    "snippet": "1 Recipe 1 — PQC Gateway &amp; Offline Hybrid W3C VC v2.0 Receipt Verification Enable pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export the ML-DSA-65 JWK public ",
+    "keywords": "1. Step-by-Step Production Recipes (PQC Gateway, Rust SDK, SurrealDB v4) Embeddings, Enricher & PQC Config 1 Recipe 1 — PQC Gateway &amp; Offline Hybrid W3C VC v2.0 Receipt Verification Enable pqc_tls_mode = \"hybrid_preferred\" (or \"strict_pqc_only\" ) in gap.toml , export the ML-DSA-65 JWK public key, and verify dual-signed receipts ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) completely offline: terminal Recipe 1 — PQC Gateway &amp; Offline Receipt Verification 2 Recipe 2 — Pure-Rust X25519MLKEM768 Client in Rust SDK Build an egress-guarded HTTP client enfor"
   },
   {
-    "title": "6. Universal Local & Cloud Embeddings ([embeddings], ADR-045) — Install, Rust SDK & Tutorials",
+    "title": "2. Control-Plane LLM Schema Enricher ([ingest.enricher], ADR-042) — Embeddings, Enricher & PQC Config",
     "section": "Start Here",
-    "href": "getting-started/install-and-rust-sdk.html#universal-embeddings",
-    "snippet": "Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039) Universal [embeddings] runs across the Control Plane (batch-embedding RTE-020 -san",
-    "keywords": "6. Universal Local & Cloud Embeddings ([embeddings], ADR-045) Install, Rust SDK & Tutorials Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039) Universal [embeddings] runs across the Control Plane (batch-embedding RTE-020 -sanitized descriptions into ML-free gap-snapshot ) and Discovery Plane ( gap-route __search / gap.resolve via CachedResilientEmbedder ). Execution-plane crates ( gap-ql , gap-plan , gap-exec , gap-balance , gap-transport , gap-snapshot , gap-ngc-* ) stay 100% ML-"
+    "href": "getting-started/production-config.html#control-plane-llm-enricher",
+    "snippet": "Why gap-s1 and the Execution Hot Path Stay 100% Deterministic (ARC-002, ADR-042) gap-s1 runs only 0-output-token routing classifiers with deterministic INV-17 fallback. All LlmEnricher codec",
+    "keywords": "2. Control-Plane LLM Schema Enricher ([ingest.enricher], ADR-042) Embeddings, Enricher & PQC Config Why gap-s1 and the Execution Hot Path Stay 100% Deterministic (ARC-002, ADR-042) gap-s1 runs only 0-output-token routing classifiers with deterministic INV-17 fallback. All LlmEnricher codecs ( openai_compatible , anthropic ) and GapNetEnricherTransport live strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) and add zero new crates to Cargo.lock . [ingest.enricher] Configuration Reference (GAP_INGEST__ENRICHER__* env va"
+  },
+  {
+    "title": "3. Universal Local & Cloud Embeddings ([embeddings], ADR-045) — Embeddings, Enricher & PQC Config",
+    "section": "Start Here",
+    "href": "getting-started/production-config.html#universal-embeddings",
+    "snippet": "3-Plane Isolation, Zero New Dependencies &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009) [embeddings] runs only in the Control Plane (computing batch vectors over RTE-020 sanitized text i",
+    "keywords": "3. Universal Local & Cloud Embeddings ([embeddings], ADR-045) Embeddings, Enricher & PQC Config 3-Plane Isolation, Zero New Dependencies &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009) [embeddings] runs only in the Control Plane (computing batch vectors over RTE-020 sanitized text into ML-free gap-snapshot ) and Discovery Plane ( __search via CachedResilientEmbedder ). All hot-path execution crates retain 0% ML and 0 new external crates in Cargo.lock . Defaults to allow_cloud_embeddings = false and degrades cleanly to BM25 ( GAP_DISCOVER"
   },
   {
     "title": "GraphQL & GAP Basics",
@@ -194,7 +264,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Learn Basics",
     "href": "learn/graphql-and-gap-basics.html#query-mirrors-json",
     "snippet": "Unlike REST URLs where the server guesses which 40 fields you want, a GAP-QL query acts like a fillable JSON template: every field you ask for comes back in the exact same nesting shape, and",
-    "keywords": "How a Query Mirrors Its JSON 1:1 (Interactive Builder) GraphQL & GAP Basics Unlike REST URLs where the server guesses which 40 fields you want, a GAP-QL query acts like a fillable JSON template: every field you ask for comes back in the exact same nesting shape, and unrequested fields stay off the wire . A GAP-QL Query Mirrors Its Returned JSON Shape 1:1 1. Query Shape You Ask For query { customer(id: 1) { id name tier } customer_notes(customer_id: 1) } Typed Execution 1 HTTP Request 2. Exact 1:1 JSON Returned { \"data\": "
+    "keywords": "How a Query Mirrors Its JSON 1:1 (Interactive Builder) GraphQL & GAP Basics Unlike REST URLs where the server guesses which 40 fields you want, a GAP-QL query acts like a fillable JSON template: every field you ask for comes back in the exact same nesting shape, and unrequested fields stay off the wire . A GAP-QL Query Mirrors Its Returned JSON Shape 1:1 Fields asked in the query return in the exact nested JSON structure. Parallel Fetch 1 HTTP Request 1. Query Shape query { customer(id: 1) { id name tier } customer_notes"
   },
   {
     "title": "Arguments, Mutations & Joins",
@@ -229,14 +299,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "GAP Academy (Courses)",
     "href": "academy/index.html",
     "snippet": "Structured Odyssey-style tracks combining theory, real CLI drills, fill-in-the-blank challenges, and persistent progress tracking.",
-    "keywords": "GAP Academy — Hands-On Courses Structured Odyssey-style tracks combining theory, real CLI drills, fill-in-the-blank challenges, and persistent progress tracking. Welcome to GAP Academy — structured, multi-lesson hands-on courses modeled on Apollo Odyssey. Combine protocol theory with real CLI commands, complete fill-in-the-blank challenges, pass knowledge checks, and track mastery across all 16 lessons."
+    "keywords": "GAP Academy — Hands-On Courses Structured Odyssey-style tracks combining theory, real CLI drills, fill-in-the-blank challenges, and persistent progress tracking. Welcome to GAP Academy — follow one end-to-end project (the ShopOps AI Assistant) across four structured courses modeled on Apollo Odyssey. Build a unified supergraph, wire 651-token MCP discovery, batch N+1 loops, and harden production security."
   },
   {
     "title": "Your Academy Progress — GAP Academy — Hands-On Courses",
     "section": "GAP Academy (Courses)",
     "href": "academy/index.html#academy-progress",
-    "snippet": "Overall Academy Mastery: 0 / 16 lessons completed Reset Progress New to schemas and JSON mirroring? Complete GraphQL &amp; GAP Basics first, then start Course 1 below.",
-    "keywords": "Your Academy Progress GAP Academy — Hands-On Courses Overall Academy Mastery: 0 / 16 lessons completed Reset Progress New to schemas and JSON mirroring? Complete GraphQL &amp; GAP Basics first, then start Course 1 below."
+    "snippet": "Overall Academy Mastery: 0 / 16 lessons completed Reset Progress New to GAP? Start with 5 Visual Primers , run the Interactive Tour of GAP , or review GraphQL &amp; GAP Basics first.",
+    "keywords": "Your Academy Progress GAP Academy — Hands-On Courses Overall Academy Mastery: 0 / 16 lessons completed Reset Progress New to GAP? Start with 5 Visual Primers , run the Interactive Tour of GAP , or review GraphQL &amp; GAP Basics first."
   },
   {
     "title": "Choose Your Hands-On Course (4 Tracks · 16 Lessons) — GAP Academy — Hands-On Courses",
@@ -256,8 +326,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lesson 1: Scaffolding a Workspace (gap init) — Course 1: Lift-Off — First Supergraph",
     "section": "GAP Academy (Courses)",
     "href": "academy/liftoff-first-supergraph.html#liftoff-lesson-1",
-    "snippet": "Course 1: Lift-Off · 20 min · 4 lessons 0 / 4 completed 1 Scaffold 2 Config &amp; Doctor 3 Boot &amp; Probe 4 Joined Query In real production setups, you never hand-write TOML boilerplate fr",
-    "keywords": "Lesson 1: Scaffolding a Workspace (gap init) Course 1: Lift-Off — First Supergraph Course 1: Lift-Off · 20 min · 4 lessons 0 / 4 completed 1 Scaffold 2 Config &amp; Doctor 3 Boot &amp; Probe 4 Joined Query In real production setups, you never hand-write TOML boilerplate from scratch. Running gap init creates a ready-to-edit 5-file starter layout containing gap.toml , a sample OpenAPI spec, fixture scripts, and a development bearer token hashed with BLAKE3-256 : terminal Terminal — Scaffold Starter Gateway Zero Raw Keys in Confi"
+    "snippet": "Course 1: Lift-Off · 20 min · 4 lessons 0 / 4 completed 1 Scaffold 2 Config &amp; Doctor 3 Boot &amp; Probe 4 Joined Query In Course 1, we stand up the core backend for our ShopOps AI Assist",
+    "keywords": "Lesson 1: Scaffolding a Workspace (gap init) Course 1: Lift-Off — First Supergraph Course 1: Lift-Off · 20 min · 4 lessons 0 / 4 completed 1 Scaffold 2 Config &amp; Doctor 3 Boot &amp; Probe 4 Joined Query In Course 1, we stand up the core backend for our ShopOps AI Assistant . Instead of writing TOML boilerplate by hand, running gap init creates a ready-to-edit 5-file workspace with gap.toml , a sample OpenAPI spec, fixture scripts, and a dev token hashed with BLAKE3-256 : Interactive Warm-Up (No Terminal Required) Try Steps 1"
   },
   {
     "title": "Lesson 2: Wiring OpenAPI & MCP Branches (gap config check & doctor) — Course 1: Lift-Off — First Supergraph",
@@ -291,8 +361,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lesson 1: Stopping 203,421-Token Prompt Bloat (tools/list = 651 Tokens) — Course 2: MCP, AG-UI & AI Assistants",
     "section": "GAP Academy (Courses)",
     "href": "academy/mcp-and-ai-assistants.html#mcp-lesson-1",
-    "snippet": "Course 2: MCP &amp; AI Assistants · 20 min · 4 lessons 0 / 4 completed 1 651-Token Surface 2 L0 -&gt; L1 -&gt; L2 3 --stdio Hosts 4 AG-UI SSE In standard flat MCP integrations, connecting 10",
-    "keywords": "Lesson 1: Stopping 203,421-Token Prompt Bloat (tools/list = 651 Tokens) Course 2: MCP, AG-UI & AI Assistants Course 2: MCP &amp; AI Assistants · 20 min · 4 lessons 0 / 4 completed 1 651-Token Surface 2 L0 -&gt; L1 -&gt; L2 3 --stdio Hosts 4 AG-UI SSE In standard flat MCP integrations, connecting 100 microservices means tools/list returns ~1,000 raw JSON schemas totaling 203,421 tokens on every cold turn. GAP exposes an invariant catalog of 5 static tools costing 651 tokens from N=10 to N=1,000 : Progressive Discovery L0 to L2 Flow (Fixed 651-Token tools"
+    "snippet": "Course 2: MCP &amp; AI Assistants · 20 min · 4 lessons 0 / 4 completed 1 651-Token Surface 2 L0 -&gt; L1 -&gt; L2 3 --stdio Hosts 4 AG-UI SSE Now our ShopOps AI Assistant needs access to hun",
+    "keywords": "Lesson 1: Stopping 203,421-Token Prompt Bloat (tools/list = 651 Tokens) Course 2: MCP, AG-UI & AI Assistants Course 2: MCP &amp; AI Assistants · 20 min · 4 lessons 0 / 4 completed 1 651-Token Surface 2 L0 -&gt; L1 -&gt; L2 3 --stdio Hosts 4 AG-UI SSE Now our ShopOps AI Assistant needs access to hundreds of internal tools without dumping 203,421 raw tokens into its prompt on every conversation. GAP keeps the MCP catalog fixed at 5 static tools costing 651 tokens Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at first (651 toke"
   },
   {
     "title": "Lesson 2: Driving Progressive Discovery (L0 -> L1 -> L2 -> gap_query) — Course 2: MCP, AG-UI & AI Assistants",
@@ -326,8 +396,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lesson 1: Spotting the Agent N+1 Waterfall — Course 3: REST, SQL & N+1 Batching",
     "section": "GAP Academy (Courses)",
     "href": "academy/connectors-and-batching.html#batch-lesson-1",
-    "snippet": "Course 3: REST, SQL &amp; N+1 Batching · 25 min · 4 lessons 0 / 4 completed 1 N+1 Waterfall 2 x-gap-in-param 3 SQL &amp; Code AST 4 Safe Rollouts When an LLM uses flat tools to fetch 50 cust",
-    "keywords": "Lesson 1: Spotting the Agent N+1 Waterfall Course 3: REST, SQL & N+1 Batching Course 3: REST, SQL &amp; N+1 Batching · 25 min · 4 lessons 0 / 4 completed 1 N+1 Waterfall 2 x-gap-in-param 3 SQL &amp; Code AST 4 Safe Rollouts When an LLM uses flat tools to fetch 50 customers and then retrieve orders or notes for each customer, the model re-reads the entire conversation transcript across 4 round-trips while emitting dozens of serialized HTTP requests. In GAP-Bench , at N=1,000 tools this consumes 814,959.8 tokens uncached vs."
+    "snippet": "Course 3: REST, SQL &amp; N+1 Batching · 25 min · 4 lessons 0 / 4 completed 1 N+1 Waterfall 2 x-gap-in-param 3 SQL &amp; Code AST 4 Safe Rollouts When our ShopOps AI Assistant uses flat tool",
+    "keywords": "Lesson 1: Spotting the Agent N+1 Waterfall Course 3: REST, SQL & N+1 Batching Course 3: REST, SQL &amp; N+1 Batching · 25 min · 4 lessons 0 / 4 completed 1 N+1 Waterfall 2 x-gap-in-param 3 SQL &amp; Code AST 4 Safe Rollouts When our ShopOps AI Assistant uses flat tools to fetch 50 customers and then retrieve orders and notes for each one, the agent loops across 4 expensive turns ( 814,959.8 tokens at N=1,000 ). With GAP DataLoader batching DataLoader Batching (@join) Collecting 50 repeated ID lookups and merging them into "
   },
   {
     "title": "Lesson 2: Declarative REST Batching with \"x-gap-in-param\" (INV-18) — Course 3: REST, SQL & N+1 Batching",
@@ -361,8 +431,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lesson 1: Trust Tiers (T0/T1/T2) & <gap:untrusted> Escaping — Course 4: Zero-Trust, Cedar & HTTP/3",
     "section": "GAP Academy (Courses)",
     "href": "academy/enterprise-zero-trust.html#sec-lesson-1",
-    "snippet": "Course 4: Zero-Trust, Cedar &amp; HTTP/3 · 25 min · 4 lessons 0 / 4 completed 1 T0/T1/T2 &amp; Escaping 2 Cedar Policies 3 Rug Pull &amp; SSRF 4 HTTP/3 &amp; Audits Every upstream branch sit",
-    "keywords": "Lesson 1: Trust Tiers (T0/T1/T2) & <gap:untrusted> Escaping Course 4: Zero-Trust, Cedar & HTTP/3 Course 4: Zero-Trust, Cedar &amp; HTTP/3 · 25 min · 4 lessons 0 / 4 completed 1 T0/T1/T2 &amp; Escaping 2 Cedar Policies 3 Rug Pull &amp; SSRF 4 HTTP/3 &amp; Audits Every upstream branch sits in an explicit trust boundary: T0 (Ed25519 organization-signed manifest; invalid signature demotes cleanly to T2 ), T1 (admin-approved with JCS BLAKE3 hashes pinned), or T2 (untrusted/external). All T2 stdio processes require OS sandboxing (Bubblewrap/nsjail"
+    "snippet": "Course 4: Zero-Trust, Cedar &amp; HTTP/3 · 25 min · 4 lessons 0 / 4 completed 1 T0/T1/T2 &amp; Escaping 2 Cedar Policies 3 Rug Pull &amp; SSRF 4 HTTP/3 &amp; Audits In production, the ShopOp",
+    "keywords": "Lesson 1: Trust Tiers (T0/T1/T2) & <gap:untrusted> Escaping Course 4: Zero-Trust, Cedar & HTTP/3 Course 4: Zero-Trust, Cedar &amp; HTTP/3 · 25 min · 4 lessons 0 / 4 completed 1 T0/T1/T2 &amp; Escaping 2 Cedar Policies 3 Rug Pull &amp; SSRF 4 HTTP/3 &amp; Audits In production, the ShopOps AI Assistant touches real customer refunds and third-party tools. Every upstream branch gets an explicit trust tier Trust Tiers (T0 / T1 / T2) T0 = signed platform code, T1 = admin-reviewed API, T2 = untrusted external tool locked in an OS sandbox. Cross-tru"
   },
   {
     "title": "Lesson 2: Two-Person Cedar Authorization Rules (INV-04, INV-11) — Course 4: Zero-Trust, Cedar & HTTP/3",
@@ -383,7 +453,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "GAP Academy (Courses)",
     "href": "academy/enterprise-zero-trust.html#sec-lesson-4",
     "snippet": "Ready for production deployment? Enable dual-stack HTTP/2 + HTTP/3 over UDP QUIC (which measured 5,013 req/s at 2.36 ms p95 with zero errors and recovered /readyz in 28.86 ms after SIGKILL )",
-    "keywords": "Lesson 4: HTTP/3 QUIC, BLAKE3 Audit Ledger & Crash Recovery (28.86 ms) Course 4: Zero-Trust, Cedar & HTTP/3 Ready for production deployment? Enable dual-stack HTTP/2 + HTTP/3 over UDP QUIC (which measured 5,013 req/s at 2.36 ms p95 with zero errors and recovered /readyz in 28.86 ms after SIGKILL ), with max_early_data_size = 0 disabling 0-RTT replay risks: AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A"
+    "keywords": "Lesson 4: HTTP/3 QUIC, BLAKE3 Audit Ledger & Crash Recovery (28.86 ms) Course 4: Zero-Trust, Cedar & HTTP/3 Ready for production deployment? Enable dual-stack HTTP/2 + HTTP/3 over UDP QUIC (which measured 5,013 req/s at 2.36 ms p95 with zero errors and recovered /readyz in 28.86 ms after SIGKILL ), with max_early_data_size = 0 disabling 0-RTT replay risks: AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols. AI Hosts &amp; UI Claude · Cursor Anti"
   },
   {
     "title": "Three-Plane Architecture",
@@ -396,8 +466,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Strict Plane Separation — Three-Plane Architecture",
     "section": "Core Concepts",
     "href": "concepts/architecture.html#three-planes-diagram",
-    "snippet": "GAP Three-Plane Strict Architectural Separation Plane 2: Progressive Intent Discovery L0/L1/L2 · Visibility Bitset (INV-05) · Baseline 95.24% / Optional S1 (INV-17) Selected query Plane 1: Z",
-    "keywords": "Strict Plane Separation Three-Plane Architecture GAP Three-Plane Strict Architectural Separation Plane 2: Progressive Intent Discovery L0/L1/L2 · Visibility Bitset (INV-05) · Baseline 95.24% / Optional S1 (INV-17) Selected query Plane 1: Zero-ML Deterministic Execution (ARC-002) AuthN + Cedar Policy -&gt; PlanCache (TenantId) -&gt; ArcSwap Snapshot -&gt; BatchJoin -&gt; EgressGuard Atomic ArcSwap publish Plane 3: Zero-Trust Control &amp; Ingestion Propose-Not-Activate · Sampled @join Gates · Dr"
+    "snippet": "GAP Three-Plane Strict Architectural Separation Layered diagram separating Intent Discovery, Zero-ML Deterministic Execution, and Zero-Trust Control. SELECTED QUERY ARCSWAP PUBLISH Plane 2: ",
+    "keywords": "Strict Plane Separation Three-Plane Architecture GAP Three-Plane Strict Architectural Separation Layered diagram separating Intent Discovery, Zero-ML Deterministic Execution, and Zero-Trust Control. SELECTED QUERY ARCSWAP PUBLISH Plane 2: Progressive Intent Discovery On-demand tool lookup (L0/L1/L2) · Visibility filter first · Optional System-1 Plane 1: Deterministic Execution (Zero-ML Hot Path) Cedar Policy -&gt; PlanCache -&gt; ArcSwap Snapshot (~15 ns) -&gt; BatchJoin -&gt; EgressGuard Plane"
   },
   {
     "title": "Interactive 10-Node Architecture Explorer — Three-Plane Architecture",
@@ -424,8 +494,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Walkthrough: From Intent to Typed Query — Progressive Disclosure (651 Tokens)",
     "section": "Core Concepts",
     "href": "concepts/progressive-disclosure.html#three-levels-walkthrough",
-    "snippet": "Progressive Discovery L0 to L2 Flow (Fixed 651-Token tools/list) 1 -> 2 --> 0. Static tools/list 5 static tools (651 tok) 1. L0: gap_describe overview: true (&lt;=24 tok/branch) 2. L1: gap_s",
-    "keywords": "Walkthrough: From Intent to Typed Query Progressive Disclosure (651 Tokens) Progressive Discovery L0 to L2 Flow (Fixed 651-Token tools/list) 1 -> 2 --> 0. Static tools/list 5 static tools (651 tok) 1. L0: gap_describe overview: true (&lt;=24 tok/branch) 2. L1: gap_search BM25 + Cedar Bitset (INV-05) 4 --> 3. L2: gap_describe types: [&quot;shop_CustomersResult&quot;] 4. gap_query / gap_mutate Typed batched GraphQL execution Progressive Discovery L0 to L2 Flow (Fixed 651-Token tools/list) 1 L0 — Branch Overview ( gap_descr"
+    "snippet": "Progressive Discovery L0 to L2 Flow (Fixed 651 Tokens) Four-step path from a 5-tool static surface to on-demand type hydration and typed execution. 0. Static tools/list 5 static tools (651 t",
+    "keywords": "Walkthrough: From Intent to Typed Query Progressive Disclosure (651 Tokens) Progressive Discovery L0 to L2 Flow (Fixed 651 Tokens) Four-step path from a 5-tool static surface to on-demand type hydration and typed execution. 0. Static tools/list 5 static tools (651 tok) 1. L0: gap_describe Branch map (&lt;=24 tok) 2. L1: gap_search BM25 + Cedar bitset first 3. L2: gap_describe Hydrate 1 exact return type 4. gap_query / mutate Typed batched execution Progressive Discovery L0 to L2 Flow (Fixed 651 Tokens) 1 L0 — Branch Over"
   },
   {
     "title": "Security Guarantee: Visibility Filtering Before Ranking (INV-05) & Scaling Curve — Progressive Disclosure (651 Tokens)",
@@ -453,7 +523,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Core Concepts",
     "href": "concepts/gap-ql-and-joins.html#dataloader-batching",
     "snippet": "Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforc",
-    "keywords": "Preventing N+1 Waterfalls (INV-18) GAP-QL, Joins & Dataflow Pipelines Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks via shared SlotRows + ForeachCollector ( ADR-035 ), and sends at most ceil(unique_keys / max_batch) BatchQuery frames—validated on every CI run ( VER-040 ). LLM N+1 Waterfall vs GAP DataLoader BatchJoin (INV-18) Direct-MCP: N+1 Loop (4 turns "
+    "keywords": "Preventing N+1 Waterfalls (INV-18) GAP-QL, Joins & Dataflow Pipelines Suppose a cross-branch query fetches 50 customers and joins their notes from an external MCP or SQL branch. Flat RPC loops fire 50 separate network requests. GAP extracts unique keys, enforces bounded chunks via shared SlotRows + ForeachCollector ( ADR-035 ), and sends at most ceil(unique_keys / max_batch) BatchQuery frames—validated on every CI run ( VER-040 ). LLM N+1 Waterfall vs GAP DataLoader BatchJoin Comparing 50 sequential HTTP lookups ag"
   },
   {
     "title": "GraphQL-Native Static Dataflow Pipelines (ADR-031, FLOW-001..012) — GAP-QL, Joins & Dataflow Pipelines",
@@ -463,32 +533,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "GraphQL-Native Static Dataflow Pipelines (ADR-031, FLOW-001..012) GAP-QL, Joins & Dataflow Pipelines GAP v1.1 extends builtin.graphql with bounded, acyclic static DAGs— GapQuery.pipeline , GapMutation.runPipeline , and TaskStepInput.bindings —using RFC 6901 JSON Pointer bindings with zero embedded scripting or loops ( ADR-019 ). All requests validate upfront before any side effect and fold every step through one ResponseAccumulator ( GQL-051 , ADR-035 ): FOREACH_ITEM Batching ( FLOW-006 , INV-18 ): Compresses 200 unbatched calls to 8 calls in 1 "
   },
   {
-    "title": "Native Graph Connectors (8 NGC)",
+    "title": "13 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html",
-    "snippet": "Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate.",
-    "keywords": "Native Graph Connectors (8 NGC) Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, and federated GAP peers over gap-net with Propose-Not-Activate. Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers."
+    "snippet": "Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes.",
+    "keywords": "13 Protocols & 11 Connectors (NGC) Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes. Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers."
   },
   {
-    "title": "How a REST API Becomes a Graph Branch — Native Graph Connectors (8 NGC)",
+    "title": "How a REST API Becomes a Graph Branch — 13 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#rest-to-gap-walkthrough",
     "snippet": "Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim f",
-    "keywords": "How a REST API Becomes a Graph Branch Native Graph Connectors (8 NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
+    "keywords": "How a REST API Becomes a Graph Branch 13 Protocols & 11 Connectors (NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
   },
   {
-    "title": "All 11 Shipped NGC Adapters (ADR-030, ADR-032..040) — Native Graph Connectors (8 NGC)",
+    "title": "All 11 Shipped NGC Adapters (13 Unified Protocols) — 13 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#six-connectors",
-    "snippet": "Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports",
-    "keywords": "All 11 Shipped NGC Adapters (ADR-030, ADR-032..040) Native Graph Connectors (8 NGC) Capabilities of the 11 reference Native Graph Connectors (12 protocols with MCP) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Hasura _in foreach , b"
+    "snippet": "Capabilities of the 11 reference Native Graph Connectors (13 protocols with MCP &amp; A2A) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSO",
+    "keywords": "All 11 Shipped NGC Adapters (13 Unified Protocols) 13 Protocols & 11 Connectors (NGC) Capabilities of the 11 reference Native Graph Connectors (13 protocols with MCP &amp; A2A) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Hasura _in f"
   },
   {
-    "title": "Safe Activation: Propose-Not-Activate & @join Verification — Native Graph Connectors (8 NGC)",
+    "title": "Safe Activation: Propose-Not-Activate & @join Verification — 13 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#propose-not-activate",
     "snippet": "Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on pr",
-    "keywords": "Safe Activation: Propose-Not-Activate & @join Verification Native Graph Connectors (8 NGC) Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed @join edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review: terminal Terminal — Ingest, Diff &amp; Proposal Approval"
+    "keywords": "Safe Activation: Propose-Not-Activate & @join Verification 13 Protocols & 11 Connectors (NGC) Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed @join edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review: terminal Terminal — Ingest, Diff &amp; Proposal Approval"
   },
   {
     "title": "MCP, A2A & AG-UI Facades",
@@ -501,8 +571,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Three-Axis Interoperability Stack — MCP, A2A & AG-UI Facades",
     "section": "AI Agent Hosts & Routers",
     "href": "agents/facades-and-hosts.html#three-axis-flow",
-    "snippet": "AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag",
-    "keywords": "Three-Axis Interoperability Stack MCP, A2A & AG-UI Facades AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A v1.0 GAP Gateway (gap-server) Cedar · ArcSwap DataLoader · BLAKE3 5,013 req/s H3 · 28.86ms 8 NGC Connectors OpenAPI · SQL · GraphQL gRPC · CLI · Code AST Vector · Peer Supergraph AI Host Integration via MCP 2026-07-28, A2A v1.0, AG-UI v1.0, and NGC T"
+    "snippet": "AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols. AI Hosts &amp; UI Claude · Cu",
+    "keywords": "Three-Axis Interoperability Stack MCP, A2A & AG-UI Facades AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols. AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A v1.0 GAP Gateway (gap-server) Cedar · ArcSwap DataLoader · BLAKE3 5,013 req/s · 28.86ms 11 NGC (13 Protocols) REST · SQL · GraphQL gRPC · CLI · Code AST Vector"
   },
   {
     "title": "Vertical Tool Facade: MCP 2026-07-28 (651 Tokens) — MCP, A2A & AG-UI Facades",
@@ -523,14 +593,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/routers-and-http3.html",
     "snippet": "Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.",
-    "keywords": "System-1 Routers & HTTP/3 QUIC Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport. GAP decouples optional System-1 neural decision models (`@receptron/laya`, TypeSafe `Jev`, Google `gemini-decision-1` — 0-output-token routing classifiers, NOT generative LLM chat gateways) from the deterministic runtime, and delivers dual-stack HTTP/2 + native HTTP/3 over QUIC with pure-Rust `X25519MLKEM768` post-quantum TLS 1.3 and `0-RTT` disabled."
+    "keywords": "System-1 Routers & HTTP/3 QUIC Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport. GAP separates small System-1 routing classifiers from the deterministic hot path, and serves dual-stack HTTP/2 and HTTP/3 QUIC with post-quantum TLS 1.3 and replay-safe 0-RTT disabled."
   },
   {
-    "title": "System-1 Decision Routing & Gate G-S1 — System-1 Routers & HTTP/3 QUIC",
+    "title": "System-1 Routing vs Baseline Fallback (G-S1) — System-1 Routers & HTTP/3 QUIC",
     "section": "AI Agent Hosts & Routers",
     "href": "agents/routers-and-http3.html#baseline-vs-s1",
-    "snippet": "Small neural routers only help if they beat fast lexical+structural ranking cleanly. Evaluated via routebench on held-out and debiased splits ( docs/decisions/G-S1.md ): RouteBench Measured ",
-    "keywords": "System-1 Decision Routing & Gate G-S1 System-1 Routers & HTTP/3 QUIC Small neural routers only help if they beat fast lexical+structural ranking cleanly. Evaluated via routebench on held-out and debiased splits ( docs/decisions/G-S1.md ): RouteBench Measured Accuracy and Latency (G-S1) Router Implementation Held-Out / Test Top-1 Debiased Top-1 p95 Latency Default Shipping Mode Baseline (BM25 + Structural) 97.22% / 95.24% Measured baseline 0.887 ms Enabled (Default) laya-candle:f32 (zero-shot) Below G-S1 gate 14.29"
+    "snippet": "Think of discovery as an elevator directory: a fast deterministic index handles almost every lookup reliably, so GAP only invokes a small non-generative System-1 System-1 Decision Routing Fa",
+    "keywords": "System-1 Routing vs Baseline Fallback (G-S1) System-1 Routers & HTTP/3 QUIC Think of discovery as an elevator directory: a fast deterministic index handles almost every lookup reliably, so GAP only invokes a small non-generative System-1 System-1 Decision Routing Fast, non-generative classifiers ( Query.gap.decide ) returning yes/no choices and confidence scores with zero generated prose tokens. outputTokens == 0 with automatic BM25 fallback ( INV-17 ). classifier if it provably beats baseline accuracy without adding tai"
   },
   {
     "title": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (OPS-005, ADR-026) — System-1 Routers & HTTP/3 QUIC",
@@ -540,46 +610,81 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (OPS-005, ADR-026) System-1 Routers & HTTP/3 QUIC Configured cleanly in gap.toml , gap-transport serves HTTPS/TCP ( HTTP/1.1 + HTTP/2 with Alt-Svc: h3=\":8443\"; ma=86400 ) and UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ) on the same runtime: toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 with PQC X25519MLKEM768 Replay Immunity: max_early_data_size = 0 disables QUIC TLS 1.3 0-RTT early data everywhere so replayed packets can never trigger mutations twice. Fail-Closed prod Guard: Booting with profile = \"p"
   },
   {
+    "title": "AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html",
+    "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v1.2.6—including embed-minimal Rust setup, gap.toml schemas across 13 protocols, Cedar zero-trust rules, PQC TLS 1.3, and Query.gap.decide—in one validated agentskills.io bundle."
+  },
+  {
+    "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#download-bundle",
+    "snippet": "Rather than pasting ad-hoc docs into every chat, install the maintained skills/gap-protocol/ folder published alongside this repository. It obeys the open agentskills.io convention so coding",
+    "keywords": "1. Download the Validated AI Agent Skill (.zip & Raw Files) AI Agent Skill (Download) Rather than pasting ad-hoc docs into every chat, install the maintained skills/gap-protocol/ folder published alongside this repository. It obeys the open agentskills.io convention so coding agents load the short SKILL.md index upfront (~77 lines) and only hydrate reference sheets when editing config or Rust code. Pair it with the GAP Interactive Wiki for architecture lookup. agentskills.io · Verified Bundle Download gap-protocol Skill Bundle Pac"
+  },
+  {
+    "title": "2. One-Line Install per AI Coding Host — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#host-install",
+    "snippet": "Download and unpack directly from GitHub Pages into your agent's project-level or global skills folder, or copy from a local clone and run the bundled zero-dependency validator: 1 Install vi",
+    "keywords": "2. One-Line Install per AI Coding Host AI Agent Skill (Download) Download and unpack directly from GitHub Pages into your agent's project-level or global skills folder, or copy from a local clone and run the bundled zero-dependency validator: 1 Install via curl &amp; unzip (No Local Repo Needed) terminal Install gap-protocol.zip from GitHub Pages 2 Drop into Your Specific AI Host Path terminal Standard Drop-In Paths for Popular Coding Agents 3 Runtime Gateway Integration vs Coding Skill Once your coding agent "
+  },
+  {
+    "title": "3. Starter Prompt to Activate Your Agent Immediately — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#starter-prompt",
+    "snippet": "After installing the skill (or pasting SKILL.md into custom instructions), start with a focused prompt like this: text Copyable Starter Prompt for Coding Agents Keep Runtime Context Small Th",
+    "keywords": "3. Starter Prompt to Activate Your Agent Immediately AI Agent Skill (Download) After installing the skill (or pasting SKILL.md into custom instructions), start with a focused prompt like this: text Copyable Starter Prompt for Coding Agents Keep Runtime Context Small The coding skill is for developers &amp; coding assistants writing gap.toml , Cedar policies, or Rust EmbeddedGatewayBuilder integrations. At runtime, GAP exposes 5 tiny MCP discovery tools ( 651 tokens total) so the running agent discovers branches progressivel"
+  },
+  {
+    "title": "4. Live SKILL.md Preview — AI Agent Skill (Download)",
+    "section": "AI Agent Hosts & Routers",
+    "href": "agents/agent-skill.html#skill-md-source",
+    "snippet": "Embedded verbatim from skills/gap-protocol/SKILL.md at build time so it always stays in sync with repository CI checks: markdown SKILL.md — Full agentskills.io Definition (Copyable)",
+    "keywords": "4. Live SKILL.md Preview AI Agent Skill (Download) Embedded verbatim from skills/gap-protocol/SKILL.md at build time so it always stays in sync with repository CI checks: markdown SKILL.md — Full agentskills.io Definition (Copyable)"
+  },
+  {
     "title": "Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html",
     "snippet": "Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction.",
-    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction. GAP treats every external upstream tool description, response payload, and network destination as potentially hostile—enforcing Cedar default-deny policies, desc_hash rug-pull pinning, SSRF egress guards, OS sandboxing, and tamper-evident BLAKE3 audit logs."
+    "keywords": "Zero-Trust, Receipts & Hardening Configure T0/T1/T2 tiers, Cedar two-person rules, W3C VC v2.0 receipts, gap-net SPIFFE/SSRF, anti-harvesting, DNS-pinned [embeddings] & [ingest.enricher] security, and SEC-041 redaction. GAP assumes external tool descriptions and remote URLs may be hostile — enforcing deterministic Cedar policies, anti-rug-pull hash pinning, SSRF guards, and post-quantum TLS."
   },
   {
-    "title": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) — Zero-Trust, Receipts & Hardening",
+    "title": "Trust Tiers & Deterministic Access Rules — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#trust-tiers-cedar",
-    "snippet": "Every upstream branch sits in an explicit trust tier: T0 (Platform Signed): Verified Ed25519 branch.manifest.json signature rooted in configured organization public keys. Any signature failu",
-    "keywords": "Trust Tiers & Cedar Access Rules (INV-04, INV-11) Zero-Trust, Receipts & Hardening Every upstream branch sits in an explicit trust tier: T0 (Platform Signed): Verified Ed25519 branch.manifest.json signature rooted in configured organization public keys. Any signature failure immediately demotes the branch to T2 . T1 (Admin Approved): Reviewed upstream APIs pinned by canonical schema digest ( spec_hash ) and operation description hash ( desc_hash ). T2 (Untrusted / External): Sandboxed via OS namespaces ( Bubblewrap / nsjail on "
+    "snippet": "Every backend sits in an explicit trust tier Trust Tiers (T0 / T1 / T2) T0 = signed platform code, T1 = admin-reviewed API, T2 = untrusted external tool locked in an OS sandbox. Cross-trust ",
+    "keywords": "Trust Tiers & Deterministic Access Rules Zero-Trust, Receipts & Hardening Every backend sits in an explicit trust tier Trust Tiers (T0 / T1 / T2) T0 = signed platform code, T1 = admin-reviewed API, T2 = untrusted external tool locked in an OS sandbox. Cross-trust joins blocked for T2 ( INV-07 ); payloads wrapped in &lt;gap:untrusted&gt; . , protected by anti- rug-pull Tool Rug-Pull Attack When an external server secretly rewrites a tool description after approval to smuggle hidden instructions into the AI prompt. Block"
   },
   {
     "title": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#anti-rugpull-ssrf",
-    "snippet": "Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomp",
-    "keywords": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense Zero-Trust, Receipts & Hardening Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomputes JCS BLAKE3 desc_hash ; mismatch freezes branch in BranchStatus::Drift while serving only pinned text. Indirect Prompt Injection &lt;gap:untrusted&gt; ( SEC-080 ) Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output. SSRF / DN"
+    "snippet": "Because MCP descriptions and external API responses cross trust boundaries, GAP locks approved tool text by hash and validates every resolved IP before opening an outbound socket: Protocol-l",
+    "keywords": "Anti-Rug-Pull Pinning, Untrusted Envelopes & SSRF Defense Zero-Trust, Receipts & Hardening Because MCP descriptions and external API responses cross trust boundaries, GAP locks approved tool text by hash and validates every resolved IP before opening an outbound socket: Protocol-level security mechanisms verified in tests/security/ Threat Vector GAP Control Deterministic Failure / Isolation Behavior MCP Tool Rug Pull DriftMonitor ( SEC-082 , INV-08 ) Recomputes JCS BLAKE3 desc_hash ; mismatch freezes branch in BranchStatus::Drift while"
   },
   {
-    "title": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) — Zero-Trust, Receipts & Hardening",
+    "title": "Portable Execution Receipts & Audit Verification — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#m8-receipts-hardening",
-    "snippet": "Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.03",
-    "keywords": "Portable Execution Receipts & M8/M9 Hardening (ADR-029, ADR-033..036) Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 ( eddsa-jcs-2022 ) execution receipts via extensions.gap.features: [\"executionReceipt\"] . Non-blocking BATCHED_ASYNC sequencing runs in 0.035 ms p50 ( 26,674.5 ops/s at N=200 , bench/results/m8/m8_suites.json ), and third-party auditors verify receipts offline without AuditLog access: terminal Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded M9 Hardening &amp"
+    "snippet": "Opt into portable W3C Verifiable Credentials v2.0 execution receipts per request so third-party auditors can verify decisions offline without gateway database access. Asynchronous BATCHED_AS",
+    "keywords": "Portable Execution Receipts & Audit Verification Zero-Trust, Receipts & Hardening Opt into portable W3C Verifiable Credentials v2.0 execution receipts per request so third-party auditors can verify decisions offline without gateway database access. Asynchronous BATCHED_ASYNC signing adds only 0.035 ms p50 latency. Offline receipt CLI commands &amp; M9/M12 hardening gates (ADR-029, ADR-036, ADR-043) terminal Terminal — Offline Hybrid PQC VC v2.0 Receipt Verification &amp; Egress CI Gate Bounded M9 Hardening &amp; M12 Security G"
   },
   {
-    "title": "Control-Plane LLM Enricher Security (ING-033..ING-038, ADR-042) — Zero-Trust, Receipts & Hardening",
+    "title": "Control-Plane LLM Enricher Security (ADR-042) — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#enricher-security-posture",
-    "snippet": "Optional LLM schema enrichment ( [ingest.enricher] ) runs strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) with zero coupling to gap-s1 , gap-route , gap-plan , ",
-    "keywords": "Control-Plane LLM Enricher Security (ING-033..ING-038, ADR-042) Zero-Trust, Receipts & Hardening Optional LLM schema enrichment ( [ingest.enricher] ) runs strictly in the ingestion control plane ( gap-ingest , gap-server , gap-cli ) with zero coupling to gap-s1 , gap-route , gap-plan , or gap-exec ( ARC-002 , ING-038 ): Privacy-by-Default ( ING-033 ): provider = \"null\" and allow_cloud_enrichment = false ship by default. Prompts isolate untrusted branch data inside &lt;untrusted_branch_data&gt;...&lt;/untrusted_branch_data&gt; , omit raw defa"
+    "snippet": "Optional schema enrichment ( [ingest.enricher] ) runs strictly during offline/control-plane ingestion with privacy locked on by default ( allow_cloud_enrichment = false ) and secrets masked ",
+    "keywords": "Control-Plane LLM Enricher Security (ADR-042) Zero-Trust, Receipts & Hardening Optional schema enrichment ( [ingest.enricher] ) runs strictly during offline/control-plane ingestion with privacy locked on by default ( allow_cloud_enrichment = false ) and secrets masked via Redactor . Spec posture: DNS-pinned locality, local_cidrs &amp; fail-closed rules (ING-033..ING-038) Privacy-by-Default ( ING-033 ): provider = \"null\" and allow_cloud_enrichment = false ship by default. Prompts isolate untrusted branch data inside &lt;untr"
   },
   {
-    "title": "Universal Embedding Provider Security (RTE-007..RTE-009, ING-039, ADR-045) — Zero-Trust, Receipts & Hardening",
+    "title": "Universal Embedding Provider Security (ADR-045) — Zero-Trust, Receipts & Hardening",
     "section": "Zero-Trust Governance",
     "href": "security/zero-trust.html#embeddings-security-posture",
-    "snippet": "Universal local &amp; cloud [embeddings] ( in_process , openai_compatible , ollama , gemini , cohere ) run strictly in the Control and Discovery planes while keeping gap-ql , gap-plan , gap-",
-    "keywords": "Universal Embedding Provider Security (RTE-007..RTE-009, ING-039, ADR-045) Zero-Trust, Receipts & Hardening Universal local &amp; cloud [embeddings] ( in_process , openai_compatible , ollama , gemini , cohere ) run strictly in the Control and Discovery planes while keeping gap-ql , gap-plan , gap-exec , gap-balance , gap-transport , gap-snapshot , and gap-ngc-* 100% ML-free ( ARC-002 , VEC-006 ): Privacy Lock &amp; DNS-Pinned Locality ( ING-039 , SEC-075 ): Defaults to provider = \"disabled\" and allow_cloud_embeddings = false . GapNetEmbeddingTransport "
+    "snippet": "Discovery and ingestion embeddings ( [embeddings] ) stay confined to the Control and Discovery planes — keeping hot-path execution 100% ML-free — and degrade gracefully to deterministic BM25",
+    "keywords": "Universal Embedding Provider Security (ADR-045) Zero-Trust, Receipts & Hardening Discovery and ingestion embeddings ( [embeddings] ) stay confined to the Control and Discovery planes — keeping hot-path execution 100% ML-free — and degrade gracefully to deterministic BM25 on timeouts or mismatches. Spec posture: EgressGuard DNS pinning, model-space lock &amp; INV-17 fallback (RTE-007..009, ING-039) Privacy Lock &amp; DNS-Pinned Locality ( ING-039 , SEC-075 ): Defaults to provider = \"disabled\" and allow_cloud_embeddings = false"
   },
   {
     "title": "Interactive Lab & Calculator",
@@ -610,6 +715,62 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "6-Question Architecture & Security Quiz Interactive Lab & Calculator Current score: 0 / 6"
   },
   {
+    "title": "GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html",
+    "snippet": "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047).",
+    "keywords": "GAP Wiki — Concepts & 47 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047). Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 47 Architecture Decision Records (ADR-001 through ADR-047)."
+  },
+  {
+    "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html#knowledge-graph",
+    "snippet": "Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 47-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any nod",
+    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 47 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 47-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 13 Protocols, Embed Mesh &amp; Peer Federation, and 47 ADRs / 49 Errors / 38 Crates. 1. Execution Plane ArcSwap · Cedar · DataLoader 2. Discovery (651 tok) L"
+  },
+  {
+    "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html#concepts-az",
+    "snippet": "Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp",
+    "keywords": "2. A-Z Concept Explorer & Backlinks GAP Wiki — Concepts & 47 ADRs Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp; 38 Crates . Filter concepts &amp; 47 ADRs by keyword, spec ID, or crate Showing 12 concepts &amp; 47 ADRs All Domains Execution Plane Discovery &amp; S1 Security &amp; PQC 13 Protocols Embed Mesh &amp; Skill Errors &amp; Contracts Architecture Plane ARC-001 "
+  },
+  {
+    "title": "3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047) — GAP Wiki — Concepts & 47 ADRs",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/index.html#adr-ledger",
+    "snippet": "Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-",
+    "keywords": "3. Complete Ledger: All 47 ADRs (ADR-001..ADR-047) GAP Wiki — Concepts & 47 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-047) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
+  },
+  {
+    "title": "Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html",
+    "snippet": "Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates.",
+    "keywords": "Wiki — 49 Error Codes & 38 Crates Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates. Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 13 unified backend protocols, and the 38-crate layered workspace graph."
+  },
+  {
+    "title": "1. All 49 Canonical Wire Error Codes (ErrorCode) — Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html#error-codes",
+    "snippet": "Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failu",
+    "keywords": "1. All 49 Canonical Wire Error Codes (ErrorCode) Wiki — 49 Error Codes & 38 Crates Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failures return their mapped HTTP status code: Filter all 49 GAP_* error codes by code, ErrorClass, HTTP status, or description 49 / 49 All 49 Codes (12 Classes) Request Limits Load Time Security Discovery Execution Joins Mutation TasksPeers Composition Internal Ca"
+  },
+  {
+    "title": "2. 13 Unified Protocols across 11 NGC Adapters + MCP & A2A — Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html#protocol-matrix",
+    "snippet": "Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview ",
+    "keywords": "2. 13 Unified Protocols across 11 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 38 Crates Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 13 Unified Backend Protocols across 11 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API key G"
+  },
+  {
+    "title": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) — Wiki — 49 Error Codes & 38 Crates",
+    "section": "Wiki & Knowledge Base",
+    "href": "wiki/errors-and-crates.html#crate-matrix",
+    "snippet": "Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weig",
+    "keywords": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) Wiki — 49 Error Codes & 38 Crates Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weights transitively. Back to GAP Wiki Concepts &amp; 47 ADRs . All 38 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Execution 38 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml) Crate Layer ARC-002 Path Role gap-core L0 infra / facade crates/gap-core Shared"
+  },
+  {
     "title": "CLI, Runbooks & 38 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html",
@@ -629,6 +790,34 @@ window.GAP_SEARCH_INDEX = [
     "href": "reference/cli-and-ops.html#crate-layer-map",
     "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py across 38 crates; outbound egress verified across 415 production files by tools/check_egress.py ). Select a layer ",
     "keywords": "38-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 38 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 38 crates; outbound egress verified across 415 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
+  },
+  {
+    "title": "Releases (M8–M15) & Benchmarks",
+    "section": "Operations & Reference",
+    "href": "reference/releases-and-benchmarks.html",
+    "snippet": "Complete release history from GAP v1.1 (M8) through v1.2.6 (M15), full ADR-021 / M8 / M9 benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M15) & Benchmarks Complete release history from GAP v1.1 (M8) through v1.2.6 (M15), full ADR-021 / M8 / M9 benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M15 (v1.1 through v1.2.6) and verified local release benchmark tables from bench/results/."
+  },
+  {
+    "title": "1. Release Changelog: GAP v1.1 (M8) to v1.2.6 (M15) — Releases (M8–M15) & Benchmarks",
+    "section": "Operations & Reference",
+    "href": "reference/releases-and-benchmarks.html#m8-m15-history",
+    "snippet": "GAP v1.2.6 (Milestone M15 · ADR-047 , FED-014 , CMP-029 ): Added modular Cargo features ( embed-minimal , http3 , s1 , 11 adapter-* features, synchronized rusqlite 0.43.0 keeping rustls 0.23",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v1.2.6 (M15) Releases (M8–M15) & Benchmarks GAP v1.2.6 (Milestone M15 · ADR-047 , FED-014 , CMP-029 ): Added modular Cargo features ( embed-minimal , http3 , s1 , 11 adapter-* features, synchronized rusqlite 0.43.0 keeping rustls 0.23.46 ), upgraded EmbeddedGateway v2 with lock-free ConnectorRegistryHandle ( ArcSwap ), InProcess / InProcessTaskTransport , routes_explicit() / into_routes_explicit() SPA compatibility, dynamic register_branch() / unregister_branch() with rollback, direct exec"
+  },
+  {
+    "title": "2. Measured Release Benchmarks (bench/results/m8/ & m9/) — Releases (M8–M15) & Benchmarks",
+    "section": "Operations & Reference",
+    "href": "reference/releases-and-benchmarks.html#m8-m9-benchmarks",
+    "snippet": "GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts",
+    "keywords": "2. Measured Release Benchmarks (bench/results/m8/ & m9/) Releases (M8–M15) & Benchmarks GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2.537 ms (sync) · 0.035 ms ( BATCHED_ASYNC ) 390.2 ops/s · 26,674.5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18.249 ms (Cedar pre-filter before ANN) 11,043.6 ops/"
+  },
+  {
+    "title": "3. Token Crossover, Transport & Recovery Telemetry (ADR-021) — Releases (M8–M15) & Benchmarks",
+    "section": "Operations & Reference",
+    "href": "reference/releases-and-benchmarks.html#measured-benchmarks",
+    "snippet": "Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json and bench/results/ga_local/report.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 to",
+    "keywords": "3. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M15) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json and bench/results/ga_local/report.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 99.0% / 208.7x Cross-branch @join savings at N=1,000 &amp; Code Graph traversal (24 symbols) 5,013 req/s Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 1,063.6 req/s HTTP/2 28.86 ms /readyz recovery after SIGKILL (ki"
   },
   {
     "title": "20 Invariants, STE-100 & Paper",

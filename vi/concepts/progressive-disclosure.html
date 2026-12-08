@@ -15,9 +15,13 @@
   </script>
   <title>Khám phá Lũy tiến (651 Tokens) — Tài liệu GAP</title>
   <meta name="description" content="Theo dõi từng bước L0 __metaGraph, L1 __search và L2 __type kèm visibility bitset ở quy mô 10 đến 1.000 tool." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Khám phá Lũy tiến (651 Tokens) — Tài liệu GAP" />
+  <meta property="og:description" content="Theo dõi từng bước L0 __metaGraph, L1 __search và L2 __type kèm visibility bitset ở quy mô 10 đến 1.000 tool." />
+  <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/progressive-disclosure.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/progressive-disclosure.html" />
-  <link rel="alternate" hreflang="en" href="../../concepts/progressive-disclosure.html" />
-  <link rel="alternate" hreflang="vi" href="progressive-disclosure.html" />
+  <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/concepts/progressive-disclosure.html" />
+  <link rel="alternate" hreflang="vi" href="https://vnknowledge2014.github.io/GraphProtocol/vi/concepts/progressive-disclosure.html" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 32 32&#x27;%3E%3Crect width=&#x27;32&#x27; height=&#x27;32&#x27; rx=&#x27;8&#x27; fill=&#x27;%230f766e&#x27;/%3E%3Ctext x=&#x27;16&#x27; y=&#x27;22&#x27; text-anchor=&#x27;middle&#x27; font-family=&#x27;system-ui,sans-serif&#x27; font-weight=&#x27;800&#x27; font-size=&#x27;18&#x27; fill=&#x27;%23ffffff&#x27;%3EG%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../styles.css" />
 </head>
@@ -35,12 +39,12 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.4 (M13)</span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
         </a>
       </div>
 
       <nav class="top-nav" aria-label="Nhóm tài liệu chính">
-        <a href="../getting-started/what-is-gap.html" class="top-link">Bắt đầu</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Kiến thức Nền</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="architecture.html" aria-current="true" class="top-link is-active">Kiến trúc</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../lab/playground.html" class="top-link">Phòng Lab</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
+        <a href="../getting-started/visual-primers.html" class="top-link">Hình động</a><a href="../getting-started/tour-of-gap.html" class="top-link">Tour GAP</a><a href="../learn/graphql-and-gap-basics.html" class="top-link">Nhập môn</a><a href="../academy/index.html" class="top-link">Học viện</a><a href="architecture.html" aria-current="true" class="top-link is-active">Kiến trúc</a><a href="../agents/agent-skill.html" class="top-link">Skill</a><a href="../wiki/index.html" class="top-link">Wiki</a><a href="../security/zero-trust.html" class="top-link">Bảo mật</a><a href="../reference/cli-and-ops.html" class="top-link">Tra cứu</a>
       </nav>
 
       <div class="topbar-controls">
@@ -75,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -99,13 +103,13 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="drawer-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="drawer-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
   <p class="nav-group-title" id="drawer-agents">Tích hợp AI Agent</p>
   <ul aria-labelledby="drawer-agents">
-    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li>
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">Tải Skill cho AI Agent</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="security">
@@ -120,10 +124,16 @@
     <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
   </ul>
 </div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
+  <ul aria-labelledby="drawer-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ul>
+</div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -136,7 +146,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, Rust SDK &amp; Hướng dẫn</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="../getting-started/what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="../getting-started/visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="../getting-started/tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="../getting-started/quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="../getting-started/install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="../getting-started/production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -160,13 +170,13 @@
 <div class="nav-group" data-section-id="connectors">
   <p class="nav-group-title" id="side-connectors">Kết nối Dữ liệu (NGC)</p>
   <ul aria-labelledby="side-connectors">
-    <li><a class="nav-link" href="../connectors/overview.html">Kết nối Dữ liệu (8 NGC)</a></li>
+    <li><a class="nav-link" href="../connectors/overview.html">13 Giao thức &amp; 11 Kết nối (NGC)</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="agents">
   <p class="nav-group-title" id="side-agents">Tích hợp AI Agent</p>
   <ul aria-labelledby="side-agents">
-    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li>
+    <li><a class="nav-link" href="../agents/facades-and-hosts.html">Tích hợp MCP, A2A &amp; AG-UI</a></li><li><a class="nav-link" href="../agents/routers-and-http3.html">Định tuyến System-1 &amp; HTTP/3 QUIC</a></li><li><a class="nav-link" href="../agents/agent-skill.html">Tải Skill cho AI Agent</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="security">
@@ -181,10 +191,16 @@
     <li><a class="nav-link" href="../lab/playground.html">Phòng Lab &amp; Bộ tính Token</a></li>
   </ul>
 </div>
+<div class="nav-group" data-section-id="wiki">
+  <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
+  <ul aria-labelledby="side-wiki">
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+  </ul>
+</div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -233,42 +249,52 @@ GAP giữ MCP `tools/list` cố định ở 651 tokens từ 10 đến 1.000 côn
         <section id="three-levels-walkthrough" tabindex="-1" class="doc-section">
   <h2>Quy trình 3 Tầng Từ Ý định Đến Truy vấn</h2>
   <figure class="diagram-frame">
-  <svg role="img" aria-label="Quy trình Khám phá Lũy tiến 3 tầng (giữ tools/list cố định ở 651 tokens)" viewBox="0 0 860 236" width="860" height="236" xmlns="http://www.w3.org/2000/svg">
-    <title>Quy trình Khám phá Lũy tiến 3 tầng (giữ tools/list cố định ở 651 tokens)</title>
-    <defs>
-      <marker id="pl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+  <div class="diagram-scroll">
+    <svg role="img" aria-labelledby="progressive-levels-vi-title progressive-levels-vi-desc" viewBox="0 0 860 240" width="860" height="240" xmlns="http://www.w3.org/2000/svg">
+      <title id="progressive-levels-vi-title">Quy trình Khám phá Lũy tiến 3 tầng (cố định 651 tokens)</title>
+      <desc id="progressive-levels-vi-desc">AI Agent đi qua 4 bước từ mục lục tĩnh 651 tokens đến khi thực thi truy vấn định kiểu.</desc>
+      <defs>
+      <marker id="pl-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)"/>
+      </marker>
+      <marker id="pl-arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)"/>
       </marker>
+      <marker id="pl-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ok)"/>
+      </marker>
+      <marker id="pl-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--warn)"/>
+      </marker>
     </defs>
-    <!-- Row 1: steps 0 -> 1 -> 2 -->
-    <rect x="14" y="14" width="256" height="82" rx="10" fill="var(--surface-alt)" stroke="var(--accent)" stroke-width="1.5"/>
-    <text x="142" y="46" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">0. tools/list tĩnh</text>
-    <text x="142" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">5 tool cố định (651 tok)</text>
-    <line x1="270" y1="55" x2="300" y2="55" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr)"/>
+    <!-- Orthogonal connectors before boxes -->
+    <line x1="272" y1="56" x2="300" y2="56" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr-accent)"/>
+    <line x1="560" y1="56" x2="588" y2="56" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr-accent)"/>
+    <path d="M 716 96 L 716 112 Q 716 120 708 120 L 220 120 Q 212 120 212 128 L 212 140" fill="none" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr-accent)"/>
+    <line x1="408" y1="184" x2="448" y2="184" stroke="var(--ok)" stroke-width="2" marker-end="url(#pl-arr-ok)"/>
 
-    <rect x="302" y="14" width="256" height="82" rx="10" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.5"/>
-    <text x="430" y="46" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">1. L0: gap_describe</text>
-    <text x="430" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">overview: true (&lt;=24 tok/nhánh)</text>
-    <line x1="558" y1="55" x2="588" y2="55" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr)"/>
+    <rect x="16" y="16" width="256" height="80" rx="6" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+    <text x="144" y="48" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">0. tools/list tĩnh</text>
+    <text x="144" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">Chỉ 5 công cụ (651 tok)</text>
 
-    <rect x="590" y="14" width="256" height="82" rx="10" fill="var(--surface-alt)" stroke="var(--warn)" stroke-width="1.5"/>
-    <text x="718" y="46" text-anchor="middle" fill="var(--warn)" font-size="13" font-weight="700">2. L1: gap_search</text>
-    <text x="718" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">BM25 + Cedar Bitset (INV-05)</text>
+    <rect x="304" y="16" width="256" height="80" rx="6" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="432" y="48" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">1. L0: gap_describe</text>
+    <text x="432" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">Mục lục nhánh (&lt;=24 tok)</text>
 
-    <!-- Connector from step 2 down to step 3 -->
-    <path d="M 718 96 L 718 117 L 212 117 L 212 138" fill="none" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr)"/>
+    <rect x="592" y="16" width="252" height="80" rx="6" fill="var(--surface-alt)" stroke="var(--warn)" stroke-width="1.5"/>
+    <text x="718" y="48" text-anchor="middle" fill="var(--warn)" font-size="13" font-weight="700">2. L1: gap_search</text>
+    <text x="718" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">Tìm kiếm lọc Cedar trước</text>
 
-    <!-- Row 2: steps 3 -> 4 -->
-    <rect x="14" y="140" width="396" height="82" rx="10" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.5"/>
-    <text x="212" y="172" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">3. L2: gap_describe</text>
-    <text x="212" y="198" text-anchor="middle" fill="var(--muted)" font-size="12">types: [&quot;shop_CustomersResult&quot;]</text>
-    <line x1="410" y1="181" x2="448" y2="181" stroke="var(--accent)" stroke-width="2" marker-end="url(#pl-arr)"/>
+    <rect x="16" y="144" width="392" height="80" rx="6" fill="var(--surface-alt)" stroke="var(--border)" stroke-width="1.5"/>
+    <text x="212" y="176" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">3. L2: gap_describe</text>
+    <text x="212" y="200" text-anchor="middle" fill="var(--muted)" font-size="12">Mở đúng kiểu dữ liệu cần</text>
 
-    <rect x="450" y="140" width="396" height="82" rx="10" fill="var(--surface-alt)" stroke="var(--ok)" stroke-width="2"/>
-    <text x="648" y="172" text-anchor="middle" fill="var(--ok)" font-size="13" font-weight="700">4. gap_query / gap_mutate</text>
-    <text x="648" y="198" text-anchor="middle" fill="var(--muted)" font-size="12">Thực thi GraphQL định kiểu &amp; batch</text>
-  </svg>
-  <figcaption class="diagram-caption">Quy trình Khám phá Lũy tiến 3 tầng (giữ tools/list cố định ở 651 tokens)</figcaption>
+    <rect x="452" y="144" width="392" height="80" rx="6" fill="var(--surface)" stroke="var(--ok)" stroke-width="2"/>
+    <text x="648" y="176" text-anchor="middle" fill="var(--ok)" font-size="13" font-weight="700">4. gap_query / mutate</text>
+    <text x="648" y="200" text-anchor="middle" fill="var(--muted)" font-size="12">Thực thi gộp lô an toàn</text>
+    </svg>
+  </div>
+  <figcaption class="diagram-caption">Quy trình Khám phá Lũy tiến 3 tầng (cố định 651 tokens)</figcaption>
 </figure><ol class="steps-list">
 <li class="step-item">
   <div class="step-badge" aria-hidden="true">1</div>
@@ -461,10 +487,12 @@ query { __metaGraph { generation groupCount tokensEstimate branches { id protoco
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..045 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M13.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
+          <a href="../agents/agent-skill.html">Tải Agent Skill (.zip)</a>
+          <a href="../wiki/index.html">Bách khoa Wiki</a>
           <a href="../../DESIGN.md">DESIGN.md</a>
           <a href="../../llms.txt">llms.txt</a>
           <a href="../../concepts/progressive-disclosure.html" hreflang="en" lang="en">English</a>
@@ -482,7 +510,7 @@ query { __metaGraph { generation groupCount tokensEstimate branches { id protoco
     </aside>
   </div>
 
-  <script src="../../search-index.vi.js"></script>
-  <script src="../../app.js"></script>
+  <script defer src="../../search-index.vi.js"></script>
+  <script defer src="../../app.js"></script>
 </body>
 </html>

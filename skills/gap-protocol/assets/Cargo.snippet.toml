@@ -9,6 +9,9 @@ gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch
 gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
 gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
 
+# Lightweight in-process embedding (zero child spawns, dynamic ArcSwap branches, minimal dep tree):
+# gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal"] }
+
 # Optional protocol adapters & discovery crates:
 # gap-a2a = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
 # gap-mcp = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
