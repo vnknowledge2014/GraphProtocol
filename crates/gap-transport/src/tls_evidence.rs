@@ -1,10 +1,13 @@
 //! Pure-Rust X.509 client-certificate verification & `PeerTlsEvidence` extraction backed by
 //! `gap-net` (`x509-parser` + `rustls` `ring`, `ADR-033`, `FED-008`, `SEC-001`, `INV-02`).
 
+#[cfg(feature = "http3")]
 use std::io;
+#[cfg(feature = "http3")]
 use std::sync::Arc;
 
 use gap_ngc_sdk::peer::PeerTlsEvidence;
+#[cfg(feature = "http3")]
 use rustls::server::danger::ClientCertVerifier;
 use rustls_pki_types::CertificateDer;
 
@@ -15,6 +18,7 @@ use rustls_pki_types::CertificateDer;
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] if PEM parsing fails, no roots exist, or verifier
 /// construction fails.
+#[cfg(feature = "http3")]
 pub(crate) fn build_client_cert_verifier_with_pqc(
     client_ca_pem: &[u8],
     require_client_cert: bool,

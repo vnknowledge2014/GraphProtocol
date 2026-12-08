@@ -1,6 +1,6 @@
-# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.5`)
+# Installation, Rust SDK Crates & Integration Tutorials (`v1.2.6`)
 
-Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [02 — GAP-QL](../../spec/02-gap-ql.md) (`GQL-025`, `GQL-063`, `GQL-064`), [04 — Discovery & Routing](../../spec/04-routing.md) (`RTE-002`, `RTE-007`..`RTE-009`, `RTE-020`, `RTE-050`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-039`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-102`, `SEC-112`, `SEC-113`, `SEC-114`), [09 — Compatibility](../../spec/09-compat.md) (`CMP-024`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [12 — Pipelines](../../spec/12-pipeline.md) (`FLOW-013`), [13 — Federation](../../spec/13-federation.md) (`FED-002`, `FED-013`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), [`ADR-042`](../01-DECISIONS.md), [`ADR-043`](../01-DECISIONS.md), [`ADR-044`](../01-DECISIONS.md), [`ADR-045`](../01-DECISIONS.md), and [`ADR-046`](../01-DECISIONS.md).
+Normative & architectural references: [00 — Conventions](../../spec/00-conventions.md), [01 — Architecture](../../spec/01-architecture.md) (`ARC-002`), [02 — GAP-QL](../../spec/02-gap-ql.md) (`GQL-025`, `GQL-063`, `GQL-064`), [04 — Discovery & Routing](../../spec/04-routing.md) (`RTE-002`, `RTE-007`..`RTE-009`, `RTE-020`, `RTE-050`), [05 — Ingestion](../../spec/05-ingestion.md) (`ING-030`..`ING-039`), [07 — Security](../../spec/07-security.md) (`SEC-041`, `SEC-042`, `SEC-075`, `SEC-102`, `SEC-112`, `SEC-113`, `SEC-114`), [09 — Compatibility](../../spec/09-compat.md) (`CMP-024`, `CMP-029`), [10 — Portable Execution Receipts](../../spec/10-receipts.md) (`REC-011`), [12 — Pipelines](../../spec/12-pipeline.md) (`FLOW-013`), [13 — Federation](../../spec/13-federation.md) (`FED-002`, `FED-013`, `FED-014`), [16 — Data Adapters](../../spec/16-data-adapters.md) (`DATA-015`), [`ADR-028`](../01-DECISIONS.md), [`ADR-040`](../01-DECISIONS.md), [`ADR-041`](../01-DECISIONS.md), [`ADR-042`](../01-DECISIONS.md), [`ADR-043`](../01-DECISIONS.md), [`ADR-044`](../01-DECISIONS.md), [`ADR-045`](../01-DECISIONS.md), [`ADR-046`](../01-DECISIONS.md), and [`ADR-047`](../01-DECISIONS.md).
 
 ## 1. Installing the `gap` CLI Binary
 
@@ -434,35 +434,66 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
 
 Next: continue with the [5-Minute Quickstart](quickstart.md), [Connector Authoring (NGC)](connector-authoring.md), or [Security Hardening](security-hardening.md).
 
-## 8. Embedding a GAP Child or Master Node in Rust (`gap_server::embed`, `FED-013`)
+## 8. Embedding a GAP Child or Master Node in Rust (`gap_server::embed`, `FED-013`, `FED-014`, `CMP-029`)
 
-Embed a complete GAP gateway directly inside your Rust application without spawning a child CLI process using `gap_server::embed::EmbeddedGatewayBuilder`:
+Embed a lightweight, modular GAP gateway inside any Rust host application (`Tauri` / desktop / daemon / master orchestrator) without spawning external CLI processes using `gap_server::embed::EmbeddedGatewayBuilder`:
+
+### Modular `embed-minimal` Feature Selection (`FED-014`, `ADR-047`)
+
+Disable unused adapters and HTTP/3/System-1 crates when embedding in-process Rust connectors:
+
+```toml
+[dependencies]
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal"] }
+# Opt in only to what you need:
+# features = ["embed-minimal", "s1", "adapter-peer", "adapter-mcp", "http3"]
+```
+
+### Explicit Router Mounting, Direct Execution, Dynamic Branches & Dual-Mode A2A Agent Hook
 
 ```rust,ignore
 use std::path::PathBuf;
+use std::sync::Arc;
+use axum::Router;
 use gap_core::config::GapConfig;
 use gap_core::snapshot::TrustTier;
-use gap_server::embed::EmbeddedGatewayBuilder;
+use gap_server::{EmbeddedGatewayBuilder, A2aTextAgentHandler};
 
 let gw = EmbeddedGatewayBuilder::from_config(GapConfig::default())
     .with_base_dir(PathBuf::from("/var/lib/my-child-node"))
     .with_sqlite_path(PathBuf::from("/var/lib/my-child-node/gap.db"))
-    .with_branch("catalog", TrustTier::T1, my_ngc_connector)?
+    .with_branch("catalog", TrustTier::T1, my_in_process_connector)? // zero-spawn InProcess transport
     .with_peer_inbound(true)
     .with_a2a_base_url("https://child.internal.example")
+    .with_a2a_text_agent(Arc::new(my_text_agent_handler)) // CMP-029 dual-mode { text } vs { gapql }
     .with_cedar_policy(include_str!("../../policies/default.cedar"))?
     .build()
     .await?;
 
-// Mount into any axum server while keeping background branch/publisher handles alive:
-let router = gw.into_router();
+// 1) Direct in-process calls without HTTP serialization (`FED-014`):
+let resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;
+let decision = gw.decide(&ctx, decide_req).await?;
+
+// 2) Wait-free dynamic branch hot-swap preserving unchanged circuit breakers + pinned snapshots (`INV-01`, `INV-02`):
+let next_gen = gw.register_branch("notes", my_notes_connector, TrustTier::T1).await?;
+let removed_gen = gw.unregister_branch("notes").await?;
+
+// 3) Explicit route mounting so host SPA `.fallback(...)` still works (`FED-014`):
+let app = Router::new()
+    .merge(gw.into_routes_explicit())
+    .fallback(my_spa_fallback);
 ```
 
-- **Fail-Closed & Loop-Safe by Default:** Inbound NGC federation (`/gap/ngc/v1/*`) stays disabled (`403`) unless explicitly enabled (`with_peer_inbound(true)`), mutating branches without `capabilities.idempotency = true` emit non-fatal `FED-013`/`NGC-030` composition warnings on `gw.warnings()`, and `INV-15` zero bearer passthrough + `INV-20` hop/loop limits apply uniformly.
+- **Fail-Closed & Loop-Safe by Default:** Inbound NGC federation (`/gap/ngc/v1/*`) stays disabled (`403`) unless explicitly enabled (`with_peer_inbound(true)`), mutating branches without `capabilities.idempotency = true` emit non-fatal `FED-013`/`NGC-030` composition warnings on `gw.warnings()`, `A2aTextAgentHandler` handles natural-language `{ text }` prompts while deterministic `{ gapql }` continues executing through `TaskEngine` (`CMP-029`), and `INV-15` zero bearer passthrough + `INV-20` hop/loop limits apply uniformly.
+
+### Browser / WebCrypto TypeScript & Python SDK Parity (`CMP-029`)
+
+- **TypeScript (`sdks/typescript/`):** Pure-JS FIPS 180-4 SHA-256 (`computePersistedSha256`) and async WebCrypto (`computePersistedSha256Async`) with zero `node:*` / `process.*` runtime imports in `src/` (CLI codegen runner lives at `bin/codegen.ts`), plus `decide()`, `agentCard()`, `sendA2aMessage()`, `getA2aTask()`, `listA2aTasks()`, and `cancelA2aTask()`.
+- **Python (`sdks/python/`):** Matching `decide()`, `agent_card()`, `send_a2a_message()`, `get_a2a_task()`, `list_a2a_tasks()`, and `cancel_a2a_task()` methods on `GapClient`.
 
 ## 9. Non-Generative System-1 Primitive (`Query.gap.decide`, `GQL-025`, `RTE-050`)
 
-Expose typed, zero-output-token classification and scoring decisions (`CHOICE`, `SCORE`, `NOUL`) through GraphQL (`Query.gap.decide`) and MCP `gap_query` without adding extra tools to MCP `tools/list` (`GQL-022`):
+Expose typed, zero-output-token classification and scoring decisions (`CHOICE`, `SCORE`, `NOUL`) through GraphQL (`Query.gap.decide`), `EmbeddedGateway::decide`, TS/Python SDK `decide()`, and MCP `gap_query` without adding extra tools to MCP `tools/list` (`GQL-022`):
 
 ```graphql
 {

@@ -30,7 +30,8 @@ use gap_exec::tasks::{
     TaskErrorView, TaskFuture, TaskListFilter, TaskStatus, TaskStepSpec, TaskStrategy, TaskView,
 };
 use gap_net::{HttpClient, HttpRequest, TlsClientConfig};
-use gap_ngc_sdk::connector::NgcResult;
+use gap_ngc_sdk::connector::{Connector, NgcResult};
+use gap_ngc_sdk::core::ServerCore;
 use gap_ngc_sdk::grpc::GrpcClient;
 use gap_ngc_sdk::json::{
     from_json_value as proto_from_json_value, to_json_value as proto_to_json_value,
@@ -822,20 +823,49 @@ impl A2aTaskBackend for DynA2aTaskBackend {
     ) -> BoxFuture<'a, GapResult<()>> {
         self.0.record_task(ctx, task)
     }
+
+    fn handle_text_message<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        intent: &'a str,
+        req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<Option<A2aTask>>> {
+        self.0.handle_text_message(ctx, intent, req)
+    }
+}
+
+/// Host-supplied dual-mode text-agent callback invoked for natural-language `{ text }`
+/// A2A requests while structured `{ gapql }` requests continue executing deterministically
+/// through [`TaskEngine`] (`CMP-029`, `ADR-047`).
+///
+/// Returning `Ok(None)` preserves the default `CMP-021` `gap.resolve` flow. Returning
+/// `Ok(Some(task))` instructs [`gap_a2a::inbound::A2aFacade`] to stamp `INV-20` trace
+/// metadata and persist `task` in [`ServerA2aTaskBackend`] for `GetTask`/`ListTasks` and
+/// continuation via `message.taskId`.
+pub trait A2aTextAgentHandler: Send + Sync + fmt::Debug {
+    /// Handles a natural-language `{ text }` A2A request, optionally producing an [`A2aTask`].
+    fn handle_text_message<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        intent: &'a str,
+        req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<Option<A2aTask>>>;
 }
 
 /// Production [`A2aTaskBackend`] delegating `data.gapql` tasks to [`TaskEngine`] and storing
-/// resolution/clarification tasks partitioned by `ctx.tenant_scope()` (`CMP-021`, `CMP-024`, `INV-09`).
+/// resolution/clarification tasks partitioned by `ctx.tenant_scope()` (`CMP-021`, `CMP-024`, `CMP-029`, `INV-09`).
 pub struct ServerA2aTaskBackend {
     task_engine: Arc<TaskEngine>,
     clock: Arc<dyn Clock>,
     recorded: Mutex<BTreeMap<(TenantId, String), A2aTask>>,
+    text_agent: Option<Arc<dyn A2aTextAgentHandler>>,
 }
 
 impl fmt::Debug for ServerA2aTaskBackend {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ServerA2aTaskBackend")
             .field("task_engine", &self.task_engine)
+            .field("has_text_agent", &self.text_agent.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -848,7 +878,16 @@ impl ServerA2aTaskBackend {
             task_engine,
             clock,
             recorded: Mutex::new(BTreeMap::new()),
+            text_agent: None,
         }
+    }
+
+    /// Attaches an optional [`A2aTextAgentHandler`] for natural-language `{ text }` A2A requests
+    /// (`CMP-029`, `ADR-047`).
+    #[must_use]
+    pub fn with_text_agent(mut self, handler: Arc<dyn A2aTextAgentHandler>) -> Self {
+        self.text_agent = Some(handler);
+        self
     }
 
     fn task_view_to_a2a(
@@ -1190,20 +1229,190 @@ impl A2aTaskBackend for ServerA2aTaskBackend {
             Ok(())
         })
     }
+
+    fn handle_text_message<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        intent: &'a str,
+        req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<Option<A2aTask>>> {
+        Box::pin(async move {
+            let Some(ref agent) = self.text_agent else {
+                return Ok(None);
+            };
+            agent.handle_text_message(ctx, intent, req).await
+        })
+    }
+}
+
+/// Object-safe transport for delegated branch task RPCs (`start_task`, `get_task`, `cancel_task`)
+/// supporting both gRPC [`GrpcClient`] and zero-spawn [`InProcessTaskTransport`] (`FED-014`, `CMP-024`).
+pub trait TaskStepTransport: Send + Sync + fmt::Debug {
+    /// Starts a remote or in-process long-running branch task.
+    fn start_task<'a>(
+        &'a self,
+        request: StartTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>>;
+
+    /// Polls the status of a delegated branch task.
+    fn get_task<'a>(
+        &'a self,
+        request: GetTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>>;
+
+    /// Requests cooperative cancellation of a delegated branch task.
+    fn cancel_task<'a>(
+        &'a self,
+        request: CancelTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>>;
+}
+
+impl TaskStepTransport for GrpcClient {
+    fn start_task<'a>(
+        &'a self,
+        request: StartTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>> {
+        Box::pin(self.start_task_with_metadata(request, metadata))
+    }
+
+    fn get_task<'a>(
+        &'a self,
+        request: GetTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>> {
+        Box::pin(self.get_task_with_metadata(request, metadata))
+    }
+
+    fn cancel_task<'a>(
+        &'a self,
+        request: CancelTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>> {
+        Box::pin(self.cancel_task_with_metadata(request, metadata))
+    }
+}
+
+/// Zero-spawn direct in-process [`TaskStepTransport`] dispatching task RPCs directly to
+/// [`ServerCore`] without tonic/HTTP2 framing (`FED-014`, `ADR-047`).
+pub struct InProcessTaskTransport<C: Connector> {
+    core: Arc<ServerCore<C>>,
+}
+
+impl<C: Connector> Clone for InProcessTaskTransport<C> {
+    fn clone(&self) -> Self {
+        Self {
+            core: Arc::clone(&self.core),
+        }
+    }
+}
+
+impl<C: Connector> fmt::Debug for InProcessTaskTransport<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InProcessTaskTransport")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C: Connector> InProcessTaskTransport<C> {
+    /// Wraps an initialized [`ServerCore`] for direct in-process delegated task execution.
+    #[must_use]
+    pub fn new(core: Arc<ServerCore<C>>) -> Self {
+        Self { core }
+    }
+}
+
+impl<C: Connector + 'static> TaskStepTransport for InProcessTaskTransport<C> {
+    fn start_task<'a>(
+        &'a self,
+        request: StartTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>> {
+        Box::pin(
+            self.core
+                .start_task(request, metadata.clone(), CancellationToken::new()),
+        )
+    }
+
+    fn get_task<'a>(
+        &'a self,
+        request: GetTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>> {
+        Box::pin(
+            self.core
+                .get_task(request, metadata.clone(), CancellationToken::new()),
+        )
+    }
+
+    fn cancel_task<'a>(
+        &'a self,
+        request: CancelTaskRequest,
+        metadata: &'a BTreeMap<String, String>,
+    ) -> BoxFuture<'a, NgcResult<ProtoTaskStatus>> {
+        Box::pin(
+            self.core
+                .cancel_task(request, metadata.clone(), CancellationToken::new()),
+        )
+    }
 }
 
 /// [`DelegatedStepClient`] dispatching `TaskStepKind::Delegate` steps to registered branch
-/// [`GrpcClient`] instances (`CMP-024`, `RUN-082`, `INV-15`, `INV-20`).
+/// [`TaskStepTransport`] instances (`CMP-024`, `RUN-082`, `INV-15`, `INV-20`, `FED-014`).
 #[derive(Debug, Clone, Default)]
 pub struct ConnectorDelegatedStepClient {
-    clients: BTreeMap<String, GrpcClient>,
+    clients: Arc<arc_swap::ArcSwap<BTreeMap<String, Arc<dyn TaskStepTransport>>>>,
 }
 
 impl ConnectorDelegatedStepClient {
-    /// Builds a [`ConnectorDelegatedStepClient`] keyed by branch ID.
+    /// Builds a [`ConnectorDelegatedStepClient`] keyed by branch ID from [`GrpcClient`] instances.
     #[must_use]
     pub fn new(clients: BTreeMap<String, GrpcClient>) -> Self {
-        Self { clients }
+        let wrapped = clients
+            .into_iter()
+            .map(|(k, v)| (k, Arc::new(v) as Arc<dyn TaskStepTransport>))
+            .collect();
+        Self {
+            clients: Arc::new(arc_swap::ArcSwap::from_pointee(wrapped)),
+        }
+    }
+
+    /// Builds a [`ConnectorDelegatedStepClient`] keyed by branch ID from erased [`TaskStepTransport`]s.
+    #[must_use]
+    pub fn from_transports(transports: BTreeMap<String, Arc<dyn TaskStepTransport>>) -> Self {
+        Self {
+            clients: Arc::new(arc_swap::ArcSwap::from_pointee(transports)),
+        }
+    }
+
+    /// Atomically inserts or replaces a branch delegated task transport (`FED-014`).
+    pub fn upsert(&self, branch_id: impl Into<String>, transport: Arc<dyn TaskStepTransport>) {
+        let key = branch_id.into();
+        self.clients.rcu(|current| {
+            let mut next = (**current).clone();
+            next.insert(key.clone(), Arc::clone(&transport));
+            next
+        });
+    }
+
+    /// Looks up the active [`TaskStepTransport`] for `branch_id` without locking (`FED-014`).
+    #[must_use]
+    pub fn get(&self, branch_id: &str) -> Option<Arc<dyn TaskStepTransport>> {
+        self.clients.load_full().get(branch_id).cloned()
+    }
+
+    /// Atomically removes a branch delegated task transport (`FED-014`).
+    pub fn remove(&self, branch_id: &str) -> Option<Arc<dyn TaskStepTransport>> {
+        let mut removed = None;
+        self.clients.rcu(|current| {
+            let mut next = (**current).clone();
+            removed = next.remove(branch_id);
+            next
+        });
+        removed
     }
 
     fn call_context(ctx: &RequestContext) -> CallContext {
@@ -1303,7 +1512,8 @@ impl DelegatedStepClient for ConnectorDelegatedStepClient {
         cancel: CancellationToken,
     ) -> TaskFuture<'a, DelegateStartResult> {
         Box::pin(async move {
-            let Some(client) = self.clients.get(branch) else {
+            let clients = self.clients.load_full();
+            let Some(client) = clients.get(branch).cloned() else {
                 return Err(GapError::new(
                     ErrorCode::BranchUnavailable,
                     format!("no task-capable connector registered for delegated branch `{branch}`"),
@@ -1335,7 +1545,7 @@ impl DelegatedStepClient for ConnectorDelegatedStepClient {
                 () = cancel.cancelled() => {
                     return Err(GapError::new(ErrorCode::Cancelled, "delegated step canceled"));
                 }
-                res = client.start_task_with_metadata(req, &meta) => res.map_err(ngc_info_to_gap_error)?,
+                res = client.start_task(req, &meta) => res.map_err(ngc_info_to_gap_error)?,
             };
             Ok(Self::proto_status_to_delegate(status))
         })
@@ -1348,7 +1558,8 @@ impl DelegatedStepClient for ConnectorDelegatedStepClient {
         remote_task_id: &'a str,
     ) -> TaskFuture<'a, DelegateStartResult> {
         Box::pin(async move {
-            let Some(client) = self.clients.get(branch) else {
+            let clients = self.clients.load_full();
+            let Some(client) = clients.get(branch).cloned() else {
                 return Err(GapError::new(
                     ErrorCode::BranchUnavailable,
                     format!("no task-capable connector registered for delegated branch `{branch}`"),
@@ -1360,7 +1571,7 @@ impl DelegatedStepClient for ConnectorDelegatedStepClient {
             };
             let meta = Self::trace_metadata(ctx);
             let status = client
-                .get_task_with_metadata(req, &meta)
+                .get_task(req, &meta)
                 .await
                 .map_err(ngc_info_to_gap_error)?;
             Ok(Self::proto_status_to_delegate(status))
@@ -1375,7 +1586,8 @@ impl DelegatedStepClient for ConnectorDelegatedStepClient {
         reason: Option<&'a str>,
     ) -> TaskFuture<'a, TaskStatus> {
         Box::pin(async move {
-            let Some(client) = self.clients.get(branch) else {
+            let clients = self.clients.load_full();
+            let Some(client) = clients.get(branch).cloned() else {
                 return Err(GapError::new(
                     ErrorCode::BranchUnavailable,
                     format!("no task-capable connector registered for delegated branch `{branch}`"),
@@ -1388,7 +1600,7 @@ impl DelegatedStepClient for ConnectorDelegatedStepClient {
             };
             let meta = Self::trace_metadata(ctx);
             let status = client
-                .cancel_task_with_metadata(req, &meta)
+                .cancel_task(req, &meta)
                 .await
                 .map_err(ngc_info_to_gap_error)?;
             Ok(Self::proto_status_to_delegate(status).status)

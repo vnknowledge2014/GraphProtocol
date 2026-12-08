@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use gap_core::clock::ManualClock;
+use gap_core::clock::{Clock, ManualClock};
 use gap_core::context::{Budget, Principal, PrincipalKind, RequestContext, TraceCtx};
 use gap_core::error::{ErrorCode, GapResult, NgcErrorCode};
 use gap_core::ids::{BranchUid, TenantId};
@@ -32,7 +32,9 @@ use crate::card::{
     AgentCard, AgentCardConfig, AgentInterface, AgentProtocolBinding, build_agent_card,
     sign_agent_card, verify_agent_card_signatures,
 };
-use crate::inbound::{A2aFacade, A2aFacadeConfig, InMemoryA2aBackend};
+use crate::inbound::{
+    A2aFacade, A2aFacadeConfig, A2aTaskBackend, InMemoryA2aBackend, InboundSendRequest,
+};
 use crate::outbound::{
     A2aOutboundEnvelope, A2aPeerConfig, A2aPeerConnector, A2aPeerTransport, SCOPE_HOP_HEADER,
     SCOPE_TRACE_PATH_HEADER,
@@ -844,4 +846,240 @@ fn inbound_jsonrpc_supports_legacy_slash_aliases_and_lists_supported_methods() {
     assert!(unk_str.contains("SendMessage"));
     assert!(unk_str.contains("message/send"));
     assert!(unk_str.contains("SubscribeToTask"));
+}
+
+#[derive(Debug)]
+struct DualModeTestBackend {
+    inner: InMemoryA2aBackend,
+    clock: Arc<ManualClock>,
+    text_calls: AtomicUsize,
+}
+
+impl DualModeTestBackend {
+    fn new(clock: Arc<ManualClock>) -> Self {
+        Self {
+            inner: InMemoryA2aBackend::new(clock.clone()),
+            clock,
+            text_calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl A2aTaskBackend for DualModeTestBackend {
+    fn submit_gapql<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        gapql: String,
+        variables: Option<JsonValue>,
+        req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<A2aTask>> {
+        self.inner.submit_gapql(ctx, gapql, variables, req)
+    }
+
+    fn resume_task<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        task_id: &'a str,
+        req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<A2aTask>> {
+        self.inner.resume_task(ctx, task_id, req)
+    }
+
+    fn get_task<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, GapResult<Option<A2aTask>>> {
+        self.inner.get_task(ctx, task_id)
+    }
+
+    fn list_tasks<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        context_id: Option<&'a str>,
+        limit: usize,
+    ) -> BoxFuture<'a, GapResult<Vec<A2aTask>>> {
+        self.inner.list_tasks(ctx, context_id, limit)
+    }
+
+    fn cancel_task<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, GapResult<A2aTask>> {
+        self.inner.cancel_task(ctx, task_id)
+    }
+
+    fn subscribe_task<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        task_id: &'a str,
+    ) -> BoxFuture<'a, GapResult<Vec<A2aStreamEvent>>> {
+        self.inner.subscribe_task(ctx, task_id)
+    }
+
+    fn record_task<'a>(
+        &'a self,
+        ctx: &'a RequestContext,
+        task: A2aTask,
+    ) -> BoxFuture<'a, GapResult<()>> {
+        self.inner.record_task(ctx, task)
+    }
+
+    fn handle_text_message<'a>(
+        &'a self,
+        _ctx: &'a RequestContext,
+        intent: &'a str,
+        req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<Option<A2aTask>>> {
+        Box::pin(async move {
+            let n = self.text_calls.fetch_add(1, Ordering::AcqRel) + 1;
+            if !intent.starts_with("agent:") {
+                return Ok(None);
+            }
+            Ok(Some(A2aTask {
+                id: format!("agent-task-{n}"),
+                context_id: req.message.context_id.clone().unwrap_or_default(),
+                status: A2aTaskStatus {
+                    state: A2aTaskState::Completed,
+                    message: None,
+                    timestamp: Some(self.clock.now_timestamp()),
+                },
+                artifacts: vec![A2aArtifact {
+                    artifact_id: format!("art-agent-{n}"),
+                    name: Some("agent_reply".to_owned()),
+                    description: None,
+                    parts: vec![A2aPart::Text {
+                        text: format!("handled {intent}"),
+                        metadata: BTreeMap::new(),
+                    }],
+                    metadata: BTreeMap::new(),
+                    extensions: Vec::new(),
+                }],
+                history: Vec::new(),
+                metadata: BTreeMap::new(),
+            }))
+        })
+    }
+}
+
+// spec: CMP-029, CMP-021, INV-20
+#[test]
+fn cmp_029_text_agent_hook_overrides_text_while_preserving_fallback_and_gapql() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let backend = Arc::new(DualModeTestBackend::new(clock.clone()));
+    let facade = A2aFacade::new(
+        A2aFacadeConfig::default(),
+        Arc::clone(&backend),
+        Arc::new(MockDiscovery::resolved()),
+        clock,
+    );
+    let ctx = make_ctx(build_snapshot(false), "t-cmp029", 0, Vec::new());
+
+    // 1) Text intercepted by agent hook stamps INV-20 trace and records task.
+    let agent_body = r#"{
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"SendMessage",
+        "params":{"message":{"messageId":"m-agent","role":"ROLE_USER","parts":[{"text":"agent: queue jazz"}]}}
+    }"#;
+    let agent_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: agent_body.as_bytes().to_vec(),
+        },
+    ))
+    .unwrap();
+    let agent_json = JsonValue::parse(&String::from_utf8_lossy(&agent_resp.body)).unwrap();
+    let task_id = agent_json
+        .get("result")
+        .and_then(|r| r.get("task"))
+        .and_then(|t| t.get_str("id"))
+        .unwrap()
+        .to_owned();
+    assert_eq!(task_id, "agent-task-1");
+    let trace_meta = agent_json
+        .get("result")
+        .and_then(|r| r.get("task"))
+        .and_then(|t| t.get("metadata"))
+        .and_then(|m| m.get(GAP_TRACE_EXT_URI));
+    assert!(
+        trace_meta.is_some(),
+        "expected INV-20 trace metadata: {agent_json:?}"
+    );
+
+    // Recorded task is queryable via GetTask.
+    let get_body =
+        format!(r#"{{"jsonrpc":"2.0","id":2,"method":"GetTask","params":{{"id":"{task_id}"}}}}"#);
+    let get_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: get_body.into_bytes(),
+        },
+    ))
+    .unwrap();
+    let get_json = JsonValue::parse(&String::from_utf8_lossy(&get_resp.body)).unwrap();
+    assert_eq!(
+        get_json.get("result").and_then(|t| t.get_str("id")),
+        Some("agent-task-1")
+    );
+
+    // 2) Text where hook returns Ok(None) falls back to deterministic gap.resolve (`CMP-021`).
+    let resolve_body = r#"{
+        "jsonrpc":"2.0",
+        "id":3,
+        "method":"SendMessage",
+        "params":{"message":{"messageId":"m-resolve","role":"ROLE_USER","parts":[{"text":"find catalog"}]}}
+    }"#;
+    let resolve_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: resolve_body.as_bytes().to_vec(),
+        },
+    ))
+    .unwrap();
+    let resolve_json = JsonValue::parse(&String::from_utf8_lossy(&resolve_resp.body)).unwrap();
+    assert!(
+        resolve_json
+            .get("result")
+            .and_then(|r| r.get("task"))
+            .and_then(|t| t.get_str("id"))
+            .is_some_and(|id| id.starts_with("a2a-resolve-")),
+        "expected deterministic fallback a2a-resolve-* task: {resolve_json:?}"
+    );
+    assert_eq!(backend.text_calls.load(Ordering::Acquire), 2);
+
+    // 3) Structured `{ data: { gapql } }` bypasses `handle_text_message`.
+    let gapql_body = r#"{
+        "jsonrpc":"2.0",
+        "id":4,
+        "method":"SendMessage",
+        "params":{"message":{"messageId":"m-gapql","role":"ROLE_USER","parts":[{"data":{"gapql":"{ ping }"}}]}}
+    }"#;
+    let gapql_resp = block_on(facade.handle(
+        &ctx,
+        HttpExchangeRequest {
+            method: "POST".to_owned(),
+            path: "/a2a".to_owned(),
+            query: None,
+            headers: vec![(A2A_VERSION_HEADER.to_owned(), "1.0".to_owned())],
+            body: gapql_body.as_bytes().to_vec(),
+        },
+    ))
+    .unwrap();
+    let gapql_json = JsonValue::parse(&String::from_utf8_lossy(&gapql_resp.body)).unwrap();
+    assert_eq!(gapql_resp.status, 200, "{gapql_json:?}");
+    assert_eq!(backend.text_calls.load(Ordering::Acquire), 2);
 }

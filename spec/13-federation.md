@@ -11,7 +11,7 @@ Normative IDs `FED-*`. Rationale: `ADR-032` (memo: `docs/decisions/2026-11-21-m8
 
 ---
 
-## 2. Normative Requirements (`FED-001`..`FED-013`)
+## 2. Normative Requirements (`FED-001`..`FED-014`)
 
 - **FED-001 (Scope & Explicit Separation from `TOURNAMENT` Task Voting).**
   - `spec/13-federation.md` governs hierarchical and multi-domain **Supergraph Schema Federation** over `gap.ngc.v1.Connector` (`NGC-042`, `spec/09-compat.md` §4).
@@ -64,6 +64,10 @@ Normative IDs `FED-*`. Rationale: `ADR-032` (memo: `docs/decisions/2026-11-21-m8
 - **FED-013 (Embeddable Child-Node Gateway Contract — `ADR-046`).**
   - `gap-server` (`L5`) MUST expose a programmatic `EmbeddedGatewayBuilder` allowing native Rust host applications to register in-process `Connector` branches, optional custom `A2aTaskBackend`, optional `DecisionEvaluationService`, and fail-closed `NgcPeerService` (`/gap/ngc/v1/*` + `/gap.ngc.v1.Connector/*`, disabled by default unless explicitly enabled via `peer_inbound = true` or `[federation].inbound_enabled = true`), returning a composable `axum::Router` serving `/graphql`, `/graphql/stream`, `/mcp`, `/.well-known/agent-card.json`, `/a2a`, `/message:send`, `/message:stream`, `/tasks`, `/ag-ui`, `/gap/ngc/v1/*`, `/gap.ngc.v1.Connector/*`, `/healthz`, `/readyz`, and `/metrics`.
   - When any registered branch advertises `OpKind::Mutation` operations while setting `capabilities.idempotency == false` (`NGC-030`), `EmbeddedGatewayBuilder::build` MUST record a structured composition warning so host operators detect disabled `wasReplayed` replay enforcement.
+- **FED-014 (Modular `embed-minimal`, Explicit Router Composition, Direct In-Process Connectors & Wait-Free Dynamic Registration — `ADR-047`, `INV-01`, `INV-02`).**
+  - `gap-server` (`L5`) MUST support building with `--no-default-features --features embed-minimal` (omitting `http3` QUIC and external protocol adapters while retaining `SEC-112` `rustls` settings whenever `http3` is enabled).
+  - Embedded in-process `Connector` branches MUST execute directly via in-memory `InProcess<C>` + `InProcessTaskTransport<C>` without loopback gRPC socket/duplex marshaling, and `EmbeddedGateway` MUST expose direct in-process `execute` / `decide` plus non-fallback `routes_explicit` (`gap_transport::router_without_fallback`) for conflict-free `.merge(...)` into host routers.
+  - Runtime hot-registration (`EmbeddedGateway::register_branch` / `unregister_branch`) MUST update a wait-free `ArcSwap<ConnectorRegistry>` handle on `AppState` (`INV-02` zero hot-path locks): `register_branch` MUST swap the new `ConnectorRegistry` before publishing the new `Snapshot` generation, and `unregister_branch` MUST publish the removed `Snapshot` generation before removing the client entry so in-flight requests pinned to the old generation (`INV-01`) never encounter missing clients.
 
 ---
 

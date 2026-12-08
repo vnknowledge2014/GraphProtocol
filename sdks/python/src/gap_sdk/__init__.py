@@ -18,7 +18,13 @@ from .generated import (
     WalkingSkeletonQuery,
 )
 from .types import (
+    A2A_PROTOCOL_VERSION,
     GAP_MCP_PROTOCOL_VERSION,
+    DecisionAnswer,
+    DecisionBatch,
+    DecisionCriterionInput,
+    DecisionProbability,
+    DecisionQuestionInput,
     GapBudget,
     GapSdkError,
     GraphqlErrorEntry,
@@ -29,6 +35,7 @@ from .types import (
 )
 
 __all__ = [
+    "A2A_PROTOCOL_VERSION",
     "GAP_MCP_PROTOCOL_VERSION",
     "GAP_TOOL_DEFINITIONS",
     "WALKING_SKELETON_SDL",
@@ -36,6 +43,11 @@ __all__ = [
     "CustomerNote",
     "CustomerNotesPayload",
     "CustomerTier",
+    "DecisionAnswer",
+    "DecisionBatch",
+    "DecisionCriterionInput",
+    "DecisionProbability",
+    "DecisionQuestionInput",
     "GapBudget",
     "GapClient",
     "GapSdkError",

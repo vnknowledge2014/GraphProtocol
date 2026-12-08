@@ -1,7 +1,17 @@
-import { createHash } from "node:crypto";
 import {
+  A2A_PROTOCOL_VERSION,
   GAP_MCP_PROTOCOL_VERSION,
   GapSdkError,
+  type A2aAgentCard,
+  type A2aListTasksOptions,
+  type A2aListTasksResult,
+  type A2aMessage,
+  type A2aRequestOptions,
+  type A2aSendMessageParams,
+  type A2aSendMessageResult,
+  type A2aTask,
+  type DecideInput,
+  type DecisionBatch,
   type ExecuteOptions,
   type GapClientOptions,
   type GapDescribeTypesOptions,
@@ -18,8 +28,115 @@ import {
 
 const TERMINAL_TASK_STATES = new Set(["completed", "failed", "canceled", "rejected"]);
 
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function rotr32(x: number, n: number): number {
+  return (x >>> n) | (x << (32 - n));
+}
+
+function sha256HexBytes(bytes: Uint8Array): string {
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes, 0);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  const bitLen = bytes.length * 8;
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x1_0000_0000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) | 0;
+      const S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) | 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) | 0;
+    }
+
+    h0 = (h0 + a) | 0;
+    h1 = (h1 + b) | 0;
+    h2 = (h2 + c) | 0;
+    h3 = (h3 + d) | 0;
+    h4 = (h4 + e) | 0;
+    h5 = (h5 + f) | 0;
+    h6 = (h6 + g) | 0;
+    h7 = (h7 + h) | 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((word) => (word >>> 0).toString(16).padStart(8, "0"))
+    .join("");
+}
+
+const UTF8_ENCODER = new TextEncoder();
+
+/**
+ * Computes lowercase hex SHA-256 of a GAP-QL document synchronously using pure JS (`FIPS 180-4`),
+ * with zero Node-only runtime imports so the SDK runs cleanly in browsers, Deno, Workers, and Node.
+ */
 export function computePersistedSha256(document: string): string {
-  return createHash("sha256").update(document, "utf8").digest("hex");
+  return sha256HexBytes(UTF8_ENCODER.encode(document));
+}
+
+/**
+ * Computes lowercase hex SHA-256 asynchronously via WebCrypto `SubtleCrypto` when present,
+ * falling back to pure-JS FIPS 180-4 SHA-256 when `crypto.subtle` is unavailable (`CMP-029`).
+ */
+export async function computePersistedSha256Async(document: string): Promise<string> {
+  const bytes = UTF8_ENCODER.encode(document);
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle) {
+    const digest = await subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return sha256HexBytes(bytes);
 }
 
 export function* parseSseBlock(rawBlock: string): Generator<SseEventFrame, void, void> {
@@ -462,6 +579,204 @@ export class GapClient {
     }
     if (envelope.result === undefined) {
       throw new GapSdkError(`MCP response missing result for ${method}`, { status: res.status });
+    }
+    return envelope.result;
+  }
+
+  /**
+   * Evaluates a bounded non-generative System-1 decision batch via `Query.gap.decide`
+   * (`GQL-025`, `CMP-029`).
+   */
+  async decide(input: DecideInput, options?: ExecuteOptions): Promise<DecisionBatch> {
+    const query = `query GapDecide($input: DecideInput!) {
+  gap {
+    decide(input: $input) {
+      status
+      model
+      router
+      inputTokens
+      outputTokens
+      warning
+      answers {
+        key
+        kind
+        choice
+        score
+        noul
+        yes
+        confidence
+        probabilities { key probability }
+      }
+    }
+  }
+}`;
+    const res = await this.execute<{ gap?: { decide?: DecisionBatch } }>(
+      query,
+      { input },
+      options,
+    );
+    if (res.errors?.length) {
+      const first = res.errors[0];
+      throw new GapSdkError(first.message || "Query.gap.decide returned GraphQL errors", {
+        code: typeof first.extensions?.code === "string" ? first.extensions.code : undefined,
+        details: res.errors,
+      });
+    }
+    const batch = res.data?.gap?.decide;
+    if (!batch) {
+      throw new GapSdkError("Query.gap.decide response missing data.gap.decide");
+    }
+    return batch;
+  }
+
+  /** Fetches the gateway's A2A v1.0 `AgentCard` (`/.well-known/agent-card.json`, `CMP-024`, `CMP-029`). */
+  async agentCard(signal?: AbortSignal): Promise<A2aAgentCard> {
+    const res = await this.fetchImpl(`${this.baseUrl}/.well-known/agent-card.json`, {
+      headers: this.buildHeaders({ Accept: "application/json" }),
+      signal,
+    });
+    const text = await res.text();
+    let parsed: A2aAgentCard;
+    try {
+      parsed = JSON.parse(text) as A2aAgentCard;
+    } catch {
+      throw new GapSdkError(`Invalid AgentCard JSON (HTTP ${res.status}): ${text}`, {
+        status: res.status,
+      });
+    }
+    if (!res.ok) {
+      throw new GapSdkError(`AgentCard returned HTTP ${res.status}`, {
+        status: res.status,
+        details: parsed,
+      });
+    }
+    return parsed;
+  }
+
+  /** Sends an A2A v1.0 `SendMessage` request (`POST /a2a`, `CMP-021`, `CMP-029`). */
+  async sendA2aMessage(
+    params: A2aSendMessageParams,
+    options?: A2aRequestOptions,
+  ): Promise<A2aSendMessageResult> {
+    const msgInput = params.message;
+    let normalizedMessage: A2aMessage;
+    if ("parts" in msgInput) {
+      normalizedMessage = msgInput;
+    } else if ("gapql" in msgInput) {
+      normalizedMessage = {
+        messageId: msgInput.messageId ?? `msg-${this.nextRpcId()}`,
+        contextId: msgInput.contextId,
+        taskId: msgInput.taskId,
+        role: msgInput.role ?? "ROLE_USER",
+        parts: [
+          {
+            data: {
+              gapql: msgInput.gapql,
+              ...(msgInput.variables ? { variables: msgInput.variables } : {}),
+            },
+            mediaType: "application/json",
+          },
+        ],
+        ...(msgInput.metadata ? { metadata: msgInput.metadata } : {}),
+      };
+    } else {
+      normalizedMessage = {
+        messageId: msgInput.messageId ?? `msg-${this.nextRpcId()}`,
+        contextId: msgInput.contextId,
+        taskId: msgInput.taskId,
+        role: msgInput.role ?? "ROLE_USER",
+        parts: [{ text: msgInput.text }],
+        ...(msgInput.metadata ? { metadata: msgInput.metadata } : {}),
+      };
+    }
+
+    const rpcParams: Record<string, unknown> = {
+      message: normalizedMessage,
+    };
+    if (params.returnImmediately !== undefined) {
+      rpcParams.configuration = { returnImmediately: params.returnImmediately };
+    }
+    if (params.tenant !== undefined) rpcParams.tenant = params.tenant;
+    if (params.metadata !== undefined) rpcParams.metadata = params.metadata;
+
+    return this.postA2a<A2aSendMessageResult>("SendMessage", rpcParams, options);
+  }
+
+  /** Retrieves an A2A task by `id` via `GetTask` (`POST /a2a`, `CMP-029`). */
+  async getA2aTask(
+    taskId: string,
+    opts?: { historyLength?: number } & A2aRequestOptions,
+  ): Promise<A2aTask> {
+    const params: Record<string, unknown> = { id: taskId };
+    if (opts?.historyLength !== undefined) params.historyLength = opts.historyLength;
+    return this.postA2a<A2aTask>("GetTask", params, opts);
+  }
+
+  /** Lists A2A tasks via `ListTasks` (`POST /a2a`, `CMP-029`). */
+  async listA2aTasks(opts?: A2aListTasksOptions): Promise<A2aListTasksResult> {
+    const params: Record<string, unknown> = {};
+    if (opts?.contextId !== undefined) params.contextId = opts.contextId;
+    if (opts?.pageSize !== undefined) params.pageSize = opts.pageSize;
+    return this.postA2a<A2aListTasksResult>("ListTasks", params, opts);
+  }
+
+  /** Requests idempotent cancellation of an A2A task via `CancelTask` (`POST /a2a`, `CMP-029`). */
+  async cancelA2aTask(taskId: string, options?: A2aRequestOptions): Promise<A2aTask> {
+    return this.postA2a<A2aTask>("CancelTask", { id: taskId }, options);
+  }
+
+  private async postA2a<TResult>(
+    method: string,
+    params: Record<string, unknown>,
+    options?: A2aRequestOptions,
+  ): Promise<TResult> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "A2A-Version": options?.version ?? A2A_PROTOCOL_VERSION,
+      ...(options?.headers ?? {}),
+    };
+    if (options?.extensions?.length) {
+      headers["A2A-Extensions"] = options.extensions.join(", ");
+    }
+    const res = await this.fetchImpl(`${this.baseUrl}/a2a`, {
+      method: "POST",
+      headers: this.buildHeaders(headers),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: this.nextRpcId(),
+        method,
+        params,
+      }),
+      signal: options?.signal,
+    });
+    const text = await res.text();
+    let envelope: { result?: TResult; error?: { code?: number; message?: string; data?: unknown } };
+    try {
+      envelope = JSON.parse(text);
+    } catch {
+      throw new GapSdkError(`Invalid A2A JSON response (HTTP ${res.status}): ${text}`, {
+        status: res.status,
+      });
+    }
+    if (!res.ok || envelope.error) {
+      const errData = envelope.error?.data as Record<string, unknown> | undefined;
+      const gapCode = typeof errData?.code === "string"
+        ? errData.code
+        : envelope.error?.code !== undefined
+          ? String(envelope.error.code)
+          : undefined;
+      throw new GapSdkError(
+        envelope.error?.message ?? `A2A call ${method} failed with HTTP ${res.status}`,
+        {
+          status: res.status,
+          code: gapCode,
+          details: envelope.error ?? envelope,
+        },
+      );
+    }
+    if (envelope.result === undefined) {
+      throw new GapSdkError(`A2A response missing result for ${method}`, { status: res.status });
     }
     return envelope.result;
   }

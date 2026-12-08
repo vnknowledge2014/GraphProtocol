@@ -388,7 +388,7 @@ where
 
         let target_invoked = Arc::new(AtomicBool::new(false));
         let target = RegistryMutationTarget {
-            registry: Arc::clone(&state.registry),
+            registry: state.current_registry(),
             branch_uid,
             invoked: Arc::clone(&target_invoked),
         };

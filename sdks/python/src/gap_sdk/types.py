@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 GAP_MCP_PROTOCOL_VERSION = "2026-07-28"
+A2A_PROTOCOL_VERSION = "1.0"
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,62 @@ class TaskRecord:
     id: str
     state: str
     raw: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DecisionCriterionInput:
+    key: str
+    description: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"key": self.key, "description": self.description}
+
+
+@dataclass(frozen=True)
+class DecisionQuestionInput:
+    key: str
+    kind: str
+    instructions: str
+    criteria: list[DecisionCriterionInput] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "key": self.key,
+            "kind": self.kind,
+            "instructions": self.instructions,
+        }
+        if self.criteria:
+            out["criteria"] = [c.to_dict() for c in self.criteria]
+        return out
+
+
+@dataclass(frozen=True)
+class DecisionProbability:
+    key: str
+    probability: float
+
+
+@dataclass(frozen=True)
+class DecisionAnswer:
+    key: str
+    kind: str
+    confidence: float
+    choice: str | None = None
+    score: float | None = None
+    noul: float | None = None
+    yes: bool | None = None
+    probabilities: list[DecisionProbability] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class DecisionBatch:
+    status: str
+    model: str
+    router: str
+    input_tokens: int
+    output_tokens: int
+    answers: list[DecisionAnswer] = field(default_factory=list)
+    warning: str | None = None
 
 
 class GapSdkError(RuntimeError):

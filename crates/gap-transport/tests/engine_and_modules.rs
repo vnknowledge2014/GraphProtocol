@@ -570,3 +570,58 @@ async fn module_requests_are_counted_under_one_bounded_route_label() {
     );
     let _ = build_gen1_snapshot_for_tenant;
 }
+
+// spec: FED-014, INV-02
+#[tokio::test(start_paused = true)]
+async fn fed_014_router_without_fallback_allows_host_fallback_and_wait_free_registry_swap() {
+    use gap_exec::ConnectorRegistryHandle;
+    use gap_transport::{AppState, TransportConfig, TransportMetrics, router_without_fallback};
+
+    let harness = TestHarness::new(TransportConfig::for_profile(Profile::Dev));
+    let reg_handle = Arc::new(ConnectorRegistryHandle::new(Arc::clone(
+        &harness.state.registry,
+    )));
+    let state = Arc::new(
+        AppState::try_new(
+            Arc::clone(&harness.snapshot_handle),
+            Arc::clone(&harness.state.registry),
+            Arc::clone(&harness.state.plan_cache),
+            harness.state.config.clone(),
+            Arc::new(TransportMetrics::new()),
+        )
+        .expect("app state")
+        .with_registry_handle(Arc::clone(&reg_handle)),
+    );
+
+    // Wait-free registry swap removes branch cleanly.
+    let shop_uid = common::shop_uid();
+    let crm_uid = common::crm_uid();
+    let reduced = state.current_registry().without_branch(&shop_uid);
+    reg_handle.swap(Arc::new(reduced));
+    assert!(state.current_registry().get(&shop_uid).is_none());
+    assert!(state.current_registry().get(&crm_uid).is_some());
+
+    // router_without_fallback preserves explicit GAP routes while letting host mount `.fallback`.
+    let combined =
+        router_without_fallback(state).fallback(|| async { (StatusCode::OK, "host-spa-fallback") });
+    let spa_resp = send_oneshot(
+        &combined,
+        Request::builder()
+            .uri("/ui/dashboard")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(spa_resp.status, StatusCode::OK);
+    assert_eq!(spa_resp.text(), "host-spa-fallback");
+
+    let health_resp = send_oneshot(
+        &combined,
+        Request::builder()
+            .uri("/healthz")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(health_resp.status, StatusCode::OK);
+}

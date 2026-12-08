@@ -500,33 +500,70 @@ pub fn parse_env_filter(config: &TelemetryConfig) -> GapResult<EnvFilter> {
 }
 
 #[cfg(feature = "otel")]
-fn build_sdk_provider_from_otlp_with_redactor(
-    config: &TelemetryConfig,
-    endpoint: &str,
-    redactor: Arc<dyn TextRedactor>,
-) -> GapResult<opentelemetry_sdk::trace::SdkTracerProvider> {
-    use opentelemetry_otlp::WithExportConfig as _;
-    use opentelemetry_sdk::Resource;
-    use opentelemetry_sdk::trace::{BatchSpanProcessor, Sampler, SdkTracerProvider};
-
-    // Validate URI scheme upfront before tonic constructs an endpoint.
-    if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
-        return Err(GapError::new(
-            ErrorCode::ValidationError,
-            "telemetry.otlp_endpoint must start with http:// or https://",
-        ));
-    }
-
-    let exporter = opentelemetry_otlp::SpanExporter::builder()
-        .with_tonic()
-        .with_endpoint(endpoint.to_owned())
-        .build()
-        .map_err(|e| {
+fn validate_otlp_endpoint(endpoint: &str) -> GapResult<()> {
+    let rest = endpoint
+        .strip_prefix("http://")
+        .or_else(|| endpoint.strip_prefix("https://"))
+        .ok_or_else(|| {
             GapError::new(
                 ErrorCode::ValidationError,
-                format!("failed to build OTLP gRPC span exporter: {e}"),
+                "telemetry.otlp_endpoint must start with http:// or https://",
             )
         })?;
+    if endpoint
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "telemetry.otlp_endpoint must not contain whitespace or control characters",
+        ));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "telemetry.otlp_endpoint must not contain embedded credentials (`@`)",
+        ));
+    }
+    let host = if authority.starts_with('[') {
+        authority
+            .split_once(']')
+            .map(|(h, _)| h.trim_start_matches('['))
+            .unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "telemetry.otlp_endpoint must include a non-empty host",
+        ));
+    }
+    Ok(())
+}
+
+/// Builds an [`opentelemetry_sdk::trace::SdkTracerProvider`] around a caller-injected
+/// [`opentelemetry_sdk::trace::SpanExporter`] wrapped in [`RedactingSpanProcessor`] and
+/// `BatchSpanProcessor` (`--features otel`, `OPS-010`, `SEC-041`, `ADR-034`, `INV-15`).
+///
+/// Allows L5 embedders or custom transports to supply an exporter/channel seam directly
+/// without coupling `gap-core` (`L0`) to `gap-net` (`L2`, `ARC-001`, `KI-M8-01`).
+///
+/// # Errors
+///
+/// Returns [`GapError`] if tracer configuration is invalid.
+#[cfg(feature = "otel")]
+pub fn build_sdk_provider_from_exporter_with_redactor<E>(
+    config: &TelemetryConfig,
+    exporter: E,
+    redactor: Arc<dyn TextRedactor>,
+) -> GapResult<opentelemetry_sdk::trace::SdkTracerProvider>
+where
+    E: opentelemetry_sdk::trace::SpanExporter + 'static,
+{
+    use opentelemetry_sdk::Resource;
+    use opentelemetry_sdk::trace::{BatchSpanProcessor, Sampler, SdkTracerProvider};
 
     let resource = Resource::builder()
         .with_service_name(config.service_name.clone())
@@ -541,6 +578,31 @@ fn build_sdk_provider_from_otlp_with_redactor(
         .with_sampler(sampler)
         .with_span_processor(RedactingSpanProcessor::new(batch, redactor))
         .build())
+}
+
+#[cfg(feature = "otel")]
+fn build_sdk_provider_from_otlp_with_redactor(
+    config: &TelemetryConfig,
+    endpoint: &str,
+    redactor: Arc<dyn TextRedactor>,
+) -> GapResult<opentelemetry_sdk::trace::SdkTracerProvider> {
+    use opentelemetry_otlp::WithExportConfig as _;
+
+    // Validate URI scheme, authority, and absence of embedded credentials before tonic builds an endpoint.
+    validate_otlp_endpoint(endpoint)?;
+
+    let exporter = opentelemetry_otlp::SpanExporter::builder()
+        .with_tonic()
+        .with_endpoint(endpoint.to_owned())
+        .build()
+        .map_err(|e| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("failed to build OTLP gRPC span exporter: {e}"),
+            )
+        })?;
+
+    build_sdk_provider_from_exporter_with_redactor(config, exporter, redactor)
 }
 
 /// Builds a boxed [`Subscriber`] writing formatted logs (`JSON` or compact) to `make_writer`.
@@ -1118,6 +1180,57 @@ mod tests {
                 }
                 other => panic!("expected Error status, got {other:?}"),
             }
+        }
+
+        // spec: OPS-010, SEC-041, INV-15
+        #[test]
+        fn ops_010_validates_otlp_endpoint_and_supports_injected_exporter_seam() {
+            use opentelemetry::KeyValue;
+            use opentelemetry::trace::{Span as _, Tracer as _, TracerProvider as _};
+
+            for bad in [
+                "ftp://127.0.0.1:4317",
+                "http://",
+                "https://:4317",
+                "http:///v1/traces",
+                "http://user:pass@collector.internal:4317",
+                "http://collector.internal:4317/with space",
+            ] {
+                let err = validate_otlp_endpoint(bad)
+                    .expect_err(&format!("expected `{bad}` to be rejected"));
+                assert_eq!(err.code(), ErrorCode::ValidationError);
+            }
+            validate_otlp_endpoint("http://127.0.0.1:4317").expect("valid v4");
+            validate_otlp_endpoint("https://[::1]:4317/v1").expect("valid v6");
+
+            let exporter = RecordingExporter::default();
+            let canary = "injected-exporter-canary-9012";
+            let redactor: Arc<dyn TextRedactor> = Arc::new(ReplaceCanaryRedactor {
+                needle: canary.to_owned(),
+            });
+            let cfg = TelemetryConfig {
+                head_sample_ratio: 1.0,
+                ..TelemetryConfig::default()
+            };
+            let provider =
+                build_sdk_provider_from_exporter_with_redactor(&cfg, exporter.clone(), redactor)
+                    .expect("injected exporter provider");
+            let tracer = provider.tracer("gap-core-test");
+            let mut span = tracer.start("ops_010.injected");
+            span.set_attribute(KeyValue::new("authorization", canary));
+            span.end();
+            let _ = provider.force_flush();
+            provider.shutdown().expect("shutdown provider");
+
+            let spans = exporter.spans.lock().expect("spans lock");
+            assert_eq!(spans.len(), 1);
+            assert!(
+                !spans[0]
+                    .attributes
+                    .iter()
+                    .any(|kv| kv.value.as_str().contains(canary)),
+                "injected exporter seam must scrub canary via RedactingSpanProcessor (INV-15)"
+            );
         }
     }
 }

@@ -48,12 +48,19 @@ pub mod wiring_s1;
 pub use assemble::{
     AssembleError, Assembled, BranchBuildError, BranchFactory, BranchKeepAlive, BranchRuntime,
     DefaultBranchFactory, ServerConfigError, ServerFile, assemble, assemble_default,
-    derive_branch_uid, wrap_connector, wrap_connector_with_redactor,
+    derive_branch_uid, wrap_connector, wrap_connector_with_redactor, wrap_in_process_connector,
+    wrap_in_process_connector_with_redactor,
 };
 pub use embed::{EmbeddedGateway, EmbeddedGatewayBuilder};
+pub use gap_a2a::inbound::{A2aTaskBackend, InboundSendRequest};
+pub use gap_a2a::wire::{
+    A2aArtifact, A2aMessage, A2aPart, A2aRole, A2aTask, A2aTaskState, A2aTaskStatus,
+};
 pub use run::{
     EXIT_CONFIG_ERROR, EXIT_OK, EXIT_RUNTIME_ERROR, FORCE_SHUTDOWN_EXIT_CODE, RunError, Shutdown,
     ShutdownTrigger, build_stdio_context_factory, init_tracing, make_tracing_dispatch,
-    run_server_from_path, serve_dual_stack, serve_dual_stack_with_shutdown, serve_http,
-    serve_stdio, serve_stdio_with_io, serve_stdio_with_streams,
+    run_server_from_path, serve_http, serve_stdio, serve_stdio_with_io, serve_stdio_with_streams,
 };
+#[cfg(feature = "http3")]
+pub use run::{serve_dual_stack, serve_dual_stack_with_shutdown};
+pub use runtime_m8::A2aTextAgentHandler;

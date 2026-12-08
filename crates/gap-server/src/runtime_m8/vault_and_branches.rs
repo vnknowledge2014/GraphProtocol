@@ -407,6 +407,7 @@ impl Vault for ServerFileVaultAdapter {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn extract_vector_space_arg(
     arguments: Option<&prost_types::Struct>,
     foreach: &[gap_proto::ngc::v1::VariableSet],
@@ -432,12 +433,14 @@ pub(super) fn extract_vector_space_arg(
     })
 }
 
+#[cfg(feature = "adapter-vector")]
 pub(super) struct ServerVectorConnector<B: VectorBackend> {
     pub(super) op_prefix: String,
     pub(super) inner: VectorConnector<B>,
     pub(super) has_spaces: AtomicBool,
 }
 
+#[cfg(feature = "adapter-vector")]
 impl<B: VectorBackend> ServerVectorConnector<B> {
     pub(super) fn new(branch_id: &str, inner: VectorConnector<B>, has_spaces: bool) -> Self {
         Self {
@@ -486,6 +489,7 @@ impl<B: VectorBackend> ServerVectorConnector<B> {
     }
 }
 
+#[cfg(feature = "adapter-vector")]
 impl<B: VectorBackend> Connector for ServerVectorConnector<B> {
     async fn describe(
         &self,
@@ -564,6 +568,7 @@ impl<B: VectorBackend> Connector for ServerVectorConnector<B> {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "adapter-vector")]
 pub(super) async fn finish_vector_branch<B: VectorBackend>(
     server_file: &ServerFile,
     branch_index: usize,
@@ -623,6 +628,7 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
 /// # Errors
 ///
 /// Returns [`BranchBuildError`] if config validation, vault/TLS setup, or `Describe` fails.
+#[cfg(feature = "adapter-vector")]
 pub async fn build_default_vector_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -703,6 +709,61 @@ pub async fn build_default_vector_branch(
     }
 }
 
+/// Stub error constructor when `adapter-vector` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-vector"))]
+pub async fn build_default_vector_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &VectorBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason:
+            "branch protocol `vector` requires `gap-server` feature `adapter-vector` (`FED-014`)"
+                .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-peer` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-peer"))]
+pub(super) type PeerConnectorParts = ();
+
+/// Stub error constructor when `adapter-peer` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-peer"))]
+#[allow(dead_code)]
+pub(super) fn build_peer_connector_parts(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &PeerBranchSpec,
+) -> Result<PeerConnectorParts, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `peer` requires `gap-server` feature `adapter-peer` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-peer` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-peer"))]
+pub async fn build_default_peer_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &PeerBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `peer` requires `gap-server` feature `adapter-peer` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+#[cfg(feature = "adapter-peer")]
 pub(super) type PeerConnectorParts = (
     PeerConnectorConfig,
     Arc<gap_sec::vault::Redactor>,
@@ -710,6 +771,7 @@ pub(super) type PeerConnectorParts = (
     Option<TlsClientConfig>,
 );
 
+#[cfg(feature = "adapter-peer")]
 pub(super) fn build_peer_tls_client_config(
     server_file: &ServerFile,
     branch_index: usize,
@@ -771,6 +833,7 @@ pub(super) fn build_peer_tls_client_config(
     Ok(Some(tls_cfg))
 }
 
+#[cfg(feature = "adapter-peer")]
 pub(super) async fn connect_pinned_grpc_channel(
     pcfg: &PeerConnectorConfig,
     endpoint_uri: &str,
@@ -787,6 +850,7 @@ pub(super) async fn connect_pinned_grpc_channel(
         .map_err(|e| redactor.redact_error_message(&e.to_string()))
 }
 
+#[cfg(feature = "adapter-peer")]
 pub(super) fn build_peer_connector_parts(
     server_file: &ServerFile,
     branch_index: usize,
@@ -872,6 +936,7 @@ pub(super) fn build_peer_connector_parts(
 ///
 /// Returns [`BranchBuildError`] if config validation, STS token exchange setup, transport init, or
 /// `Describe` fails.
+#[cfg(feature = "adapter-peer")]
 pub async fn build_default_peer_branch(
     server_file: &ServerFile,
     branch_index: usize,

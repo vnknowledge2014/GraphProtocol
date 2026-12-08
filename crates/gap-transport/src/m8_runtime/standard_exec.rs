@@ -1017,7 +1017,7 @@ pub(super) fn execute_join_edge_on_rows<'a>(
             protected_fields: collect_nested_rhs_join_keys(&join_node.rhs),
         });
         let fetcher = RegistryForeachFetcher {
-            registry: Arc::clone(&state.registry),
+            registry: state.current_registry(),
             snapshot: Arc::clone(&req.snapshot),
             branch_uid: rhs_fetch.branch_uid,
             branch_id: rhs_fetch.branch.as_str().to_owned(),

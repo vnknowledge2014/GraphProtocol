@@ -4,17 +4,23 @@
 //! (`DATA-012`, `DATA-013`, `DATA-014`, `SEC-041`, closes `KI-M8-08`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[allow(unused_imports)]
 use std::fs;
 use std::sync::Arc;
 
+#[allow(unused_imports)]
 use axum::Router;
+#[allow(unused_imports)]
 use axum::http::StatusCode;
+#[allow(unused_imports)]
 use axum::response::IntoResponse;
+#[allow(unused_imports)]
 use axum::routing::{get, post};
 use futures_util::stream;
 use gap_core::config::GapConfig;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::BranchId;
+#[allow(unused_imports)]
 use gap_core::snapshot::Protocol;
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_proto::ngc::v1::{
@@ -24,8 +30,11 @@ use gap_sec::vault::{RedactingVault, Vault};
 use gap_server::{
     BranchBuildError, DefaultBranchFactory, ServerFile, assemble, wrap_connector_with_redactor,
 };
+#[allow(unused_imports)]
 use serde_json::json;
+#[allow(unused_imports)]
 use tempfile::TempDir;
+#[allow(unused_imports)]
 use tokio::net::TcpListener;
 
 struct SecretLeakingDescribeConnector {
@@ -58,6 +67,14 @@ impl Connector for SecretLeakingDescribeConnector {
     }
 }
 
+#[cfg(all(
+    feature = "adapter-graphql",
+    feature = "adapter-sql",
+    feature = "adapter-code",
+    feature = "adapter-ndc",
+    feature = "adapter-olap",
+    feature = "adapter-surreal"
+))]
 async fn spawn_mock_v12_http_server() -> (String, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route(
@@ -177,7 +194,73 @@ async fn ki_m8_08_wrap_connector_with_redactor_scrubs_resolved_branch_secrets() 
     );
 }
 
+// spec: FED-014
+#[cfg(not(feature = "adapter-graphql"))]
+#[tokio::test]
+async fn embed_minimal_disabled_adapter_returns_clear_feature_error() {
+    use gap_core::config::{BranchProtocol, BranchSpec, GraphqlBranchSpec};
+    use gap_server::BranchFactory as _;
+
+    let sf = ServerFile::from_config_in_dir(GapConfig::default(), ".".into()).unwrap();
+    let spec = BranchSpec {
+        id: BranchId::new("gql-disabled").unwrap(),
+        protocol: BranchProtocol::Graphql,
+        trust: None,
+        uid: None,
+        openapi: None,
+        mcp: None,
+        a2a: None,
+        vector: None,
+        peer: None,
+        graphql: Some(GraphqlBranchSpec {
+            endpoint: "http://127.0.0.1:9999/graphql".to_owned(),
+            schema_sdl_path: None,
+            federation_v2_discovery: false,
+            prefer_federation_entities: false,
+            batch_strategy: Default::default(),
+            hasura_query_field: None,
+            hasura_filter_arg: None,
+            hasura_key_field: None,
+            auth: Default::default(),
+            read_only: true,
+            allow_insecure: true,
+            egress_allow: Vec::new(),
+            max_batch_size: None,
+            max_page_size: None,
+            max_in_flight: None,
+            default_timeout_ms: None,
+            tls_ca_secret: None,
+            tls_cert_secret: None,
+            tls_key_secret: None,
+        }),
+        sql: None,
+        grpc: None,
+        cli: None,
+        code: None,
+        ndc: None,
+        olap: None,
+        surreal: None,
+    };
+    let uid = gap_server::derive_branch_uid(&spec.id);
+    let err = DefaultBranchFactory
+        .build_branch(&sf, 0, &spec, uid)
+        .await
+        .expect_err("disabled adapter-graphql must fail deterministically");
+    assert!(
+        err.to_string().contains("adapter-graphql"),
+        "unexpected error: {err}"
+    );
+}
+
 // spec: DATA-012, DATA-013, DATA-014, SEC-041
+#[cfg(all(
+    feature = "adapter-graphql",
+    feature = "adapter-sql",
+    feature = "adapter-code",
+    feature = "adapter-ndc",
+    feature = "adapter-olap",
+    feature = "adapter-surreal"
+))]
 #[tokio::test]
 async fn v12_assemble_wires_graphql_sql_code_ndc_olap_and_surreal_branches() {
     let (mock_url, _mock_task) = spawn_mock_v12_http_server().await;

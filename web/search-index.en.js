@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html",
     "snippet": "Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents.",
-    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.5) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 13 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A v1.0 (`[branches.a2a]`)—with zero-output-token System-1 `Query.gap.decide` (`GQL-025`, `RTE-050`), embeddable `gap_server::embed::EmbeddedGatewayBuilder` (`FED-013`), universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
+    "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. Graph Agent Protocol (GAP v1.2.6) is an open-source, typed GraphQL-profile gateway and zero-trust governance runtime built in Rust across 38 layered crates. Unify 13 backend protocols—OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, codebases, Vector stores, GAP peer supergraphs, Hasura NDC v0.2, guarded OLAP, BSL-free SurrealDB 3.x & 4.x, MCP, and A2A v1.0 (`[branches.a2a]`)—with modular `embed-minimal` + wait-free dynamic mesh `EmbeddedGateway` v2 (`FED-014`), dual-mode `with_a2a_text_agent` (`CMP-029`, `ADR-047`), browser-isomorphic TS & Python SDKs, zero-output-token System-1 `Query.gap.decide` (`GQL-025`, `RTE-050`), universal local & cloud `[embeddings]` (`ADR-045`), pure-Rust post-quantum cryptography (X25519MLKEM768 + ML-DSA-65/87, zero RSA-2048), Caido/schema anti-harvesting defaults (`ADR-043`), Bend-inspired confluent tree-fold execution (`ADR-044`), and optional Local + Cloud control-plane `[ingest.enricher]` (`ADR-042`)."
   },
   {
     "title": "Overview & Learning Tracks — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "GAP v1.2.5 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/clo",
-    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.5 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0 egress guard violations gap-cli v1.2.5 · offline-ready prod ·"
+    "snippet": "GAP v1.2.6 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/clo",
+    "keywords": "Overview & Learning Tracks GAP Documentation Hub GAP v1.2.6 · RUST REFERENCE GATEWAY One deterministic typed supergraph. Zero ML on the execution path. Replace 200k-token tool dumps with 651-token progressive discovery, universal local/cloud embeddings, confluent binary tree-fold batching, post-quantum TLS/QUIC, and Cedar zero-trust enforcement. 651 tokens constant vs 203,421 99% token savings at N=1,000 5,013 req/s QUIC throughput 0 egress guard violations gap-cli v1.2.6 · offline-ready prod ·"
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "The 4 Problems GAP Solves GAP Documentation Hub 01 Context Explosion 1,000 flat JSON tools = 203,421 tokens before the user asks anything. GAP holds constant at 651 tokens . 02 N+1 Agent Waterfalls Without a join planner, agents loop per-row: fetch customer → loop orders → fetch notes. Each loop burns latency and tokens. 03 Mutable Descriptions (Rug Pulls) Upstream edits a tool description after approval to inject hidden instructions. Flat clients forward poisoned text to the LLM. 04 Probabili"
   },
   {
-    "title": "What's New in GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
+    "title": "What's New in GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.5 (Milestone M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) completes full production A2A v1.0 runtime wiring as the 13th unified protocol ( [branches.a2a] , legac",
-    "keywords": "What's New in GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.5 (Milestone M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) completes full production A2A v1.0 runtime wiring as the 13th unified protocol ( [branches.a2a] , legacy JSON-RPC v0.2/v0.3 aliases, GapNetA2aTransport with zero caller bearer passthrough INV-15 , ServerA2aTaskBackend &amp; ConnectorDelegatedStepClient on TaskEngine , OpKind::Task composition, and POST /gap/ngc/v1/{rpc} ), adds the non-generative Query.gap.deci"
+    "snippet": "GAP v1.2.6 (Milestone M15, ADR-047 , FED-014 , CMP-029 ) adds modular Cargo feature gates ( embed-minimal , http3 , s1 , 11 adapter-* crates, rusqlite 0.43.0 with rustls 0.23.46 preserved), ",
+    "keywords": "What's New in GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) GAP Documentation Hub GAP v1.2.6 (Milestone M15, ADR-047 , FED-014 , CMP-029 ) adds modular Cargo feature gates ( embed-minimal , http3 , s1 , 11 adapter-* crates, rusqlite 0.43.0 with rustls 0.23.46 preserved), upgrades EmbeddedGateway v2 with zero-spawn InProcess / InProcessTaskTransport , lock-free ConnectorRegistryHandle ( ArcSwap ), routes_explicit() / into_routes_explicit() preserving host SPA .fallback(...) , direct execute() / decide() , transactional control-"
   },
   {
     "title": "Measured Performance & Security Highlights — GAP Documentation Hub",
@@ -167,6 +167,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "getting-started/install-and-rust-sdk.html#universal-embeddings",
     "snippet": "Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039) Universal [embeddings] runs across the Control Plane (batch-embedding RTE-020 -san",
     "keywords": "6. Universal Local & Cloud Embeddings ([embeddings], ADR-045) Install, Rust SDK & Tutorials Three-Plane Isolation, Zero New External Crates &amp; INV-17 BM25 Fallback (ARC-002, RTE-007..009, ING-039) Universal [embeddings] runs across the Control Plane (batch-embedding RTE-020 -sanitized descriptions into ML-free gap-snapshot ) and Discovery Plane ( gap-route __search / gap.resolve via CachedResilientEmbedder ). Execution-plane crates ( gap-ql , gap-plan , gap-exec , gap-balance , gap-transport , gap-snapshot , gap-ngc-* ) stay 100% ML-"
+  },
+  {
+    "title": "8. Embedded Mesh v2 (embed-minimal), Dynamic Branches & Isomorphic SDKs (ADR-047) — Install, Rust SDK & Tutorials",
+    "section": "Start Here",
+    "href": "getting-started/install-and-rust-sdk.html#embed-mesh-v2",
+    "snippet": "GAP v1.2.6 lets Rust applications embed only the execution core with default-features = false, features = [\"embed-minimal\"] , mount explicit routes via routes_explicit() / into_routes_explic",
+    "keywords": "8. Embedded Mesh v2 (embed-minimal), Dynamic Branches & Isomorphic SDKs (ADR-047) Install, Rust SDK & Tutorials GAP v1.2.6 lets Rust applications embed only the execution core with default-features = false, features = [\"embed-minimal\"] , mount explicit routes via routes_explicit() / into_routes_explicit() without hijacking host SPA .fallback(...) routes, invoke execute() / decide() directly in process, hot-swap connectors atomically via wait-free ArcSwap ( register_branch() / unregister_branch() ), and delegate natural-language { text } A2A prompts via wit"
   },
   {
     "title": "GraphQL & GAP Basics",

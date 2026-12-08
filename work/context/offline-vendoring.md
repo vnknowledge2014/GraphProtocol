@@ -161,3 +161,13 @@ Revised 2026-12-06 for WP-M12-01 (PRs #1-#5 resolution): updated `rusqlite 0.41.
 - **`fuzz/Cargo.toml` sync**: Updated standalone `[dependencies]` to `prost = "0.14.6"`, `serde_json = "1.0.156"`, and `tokio = { version = "1.54.1", features = ["time"] }`.
 - **Verification**: `CARGO_INCREMENTAL=0 cargo update --offline`, `CARGO_INCREMENTAL=0 cargo metadata --offline --locked --format-version 1`, and `CARGO_INCREMENTAL=0 cargo deny --offline --locked check` (`advisories ok, bans ok, licenses ok, sources ok`) all exited 0; `Cargo.lock` SHA-256 `a0c096099b688ede3995433d5c5b62eace90ae7c7f59c3fba7476b0e638290e9` (454 packages; single-version `axum 0.8.9`, `hyper 1.12.0`, `prost 0.14.6`, `tower 0.5.3`; `0` `aws-lc-rs`, `0` `aws-lc-sys`, `0` `webpki-roots`, `0` `surrealdb*`).
 
+## M15 SQLite / `rusqlite 0.43.0` Sync Entry (2026-12-08)
+
+- **Branch**: `feat/m15-embed-dynamic-mesh` branched from `35b4b501ad` (`origin/main`).
+- **Offline-vendored & locked (3 crates)** (from local cargo cache, zero network access):
+  - `rusqlite 0.43.0`: `f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba`
+  - `libsqlite3-sys 0.40.0`: `b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215`
+  - `sqlite-wasm-rs 0.6.3`: `a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867`
+- **`rustls = "=0.23.46"` preserved (`SEC-112` / `ADR-041`):** Unchanged in `Cargo.toml` for HTTP/3 QUIC profiles while `embed-minimal` makes `http3` optional on `gap-transport` and `gap-server` (`ADR-047`).
+- **Verification**: `CARGO_INCREMENTAL=0 cargo update --offline` and `cargo deny --offline --locked check` (`advisories ok, bans ok, licenses ok, sources ok`) exited 0; `Cargo.lock` SHA-256 `d6b7392185ae34213aea6c5fb114983150bd18dde707378569c3463668f29b50` (`0` new `[[package]]` entries; `0` `aws-lc-rs`, `0` `webpki-roots`, `0` BSL `surrealdb*`).
+

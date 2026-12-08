@@ -642,6 +642,25 @@ impl fmt::Debug for ConnectorRegistryBuilder {
     }
 }
 
+fn sanitize_uid_label(
+    secret_redactor: &gap_sec::vault::Redactor,
+    uid: &BranchUid,
+    label: Option<&str>,
+) -> Arc<str> {
+    if let Some(l) = label {
+        let scrubbed = secret_redactor.redact_text(l);
+        if !scrubbed.is_empty() && scrubbed.len() <= 64 && !scrubbed.chars().any(char::is_control) {
+            return Arc::from(scrubbed.as_str());
+        }
+    }
+    let raw = uid.to_string();
+    let s: String = raw
+        .chars()
+        .map(|c| if c.is_control() { '_' } else { c })
+        .collect();
+    Arc::from(s.as_str())
+}
+
 impl ConnectorRegistryBuilder {
     /// Injects a custom [`Clock`] for `Now` computation (default: `SystemClock`).
     #[must_use]
@@ -673,21 +692,7 @@ impl ConnectorRegistryBuilder {
     }
 
     fn sanitize_label(&self, uid: &BranchUid, label: Option<&str>) -> Arc<str> {
-        if let Some(l) = label {
-            let scrubbed = self.secret_redactor.redact_text(l);
-            if !scrubbed.is_empty()
-                && scrubbed.len() <= 64
-                && !scrubbed.chars().any(char::is_control)
-            {
-                return Arc::from(scrubbed.as_str());
-            }
-        }
-        let raw = uid.to_string();
-        let s: String = raw
-            .chars()
-            .map(|c| if c.is_control() { '_' } else { c })
-            .collect();
-        Arc::from(s.as_str())
+        sanitize_uid_label(&self.secret_redactor, uid, label)
     }
 
     /// Registers `client` for `uid` (single replica, v0 compat).
@@ -781,6 +786,7 @@ impl ConnectorRegistryBuilder {
             epoch,
             rng_seed: self.rng_seed,
             resilience: self.resilience,
+            secret_redactor: self.secret_redactor,
         }
     }
 }
@@ -795,6 +801,38 @@ pub struct ConnectorRegistry {
     epoch: TokioInstant,
     rng_seed: Option<u64>,
     resilience: ResilienceConfig,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
+}
+
+/// Wait-free hot-swappable handle to the active [`ConnectorRegistry`] (`FED-014`, `INV-02`).
+///
+/// Request handlers call [`Self::current`] (`ArcSwap::load_full`) without locking, while the
+/// control plane atomically installs rebuilt registries via [`Self::swap`].
+#[derive(Debug)]
+pub struct ConnectorRegistryHandle {
+    inner: arc_swap::ArcSwap<ConnectorRegistry>,
+}
+
+impl ConnectorRegistryHandle {
+    /// Wraps `initial` in a wait-free [`ConnectorRegistryHandle`].
+    #[must_use]
+    pub fn new(initial: Arc<ConnectorRegistry>) -> Self {
+        Self {
+            inner: arc_swap::ArcSwap::new(initial),
+        }
+    }
+
+    /// Loads a pinned handle to the active [`ConnectorRegistry`] without locking (`INV-02`).
+    #[inline]
+    #[must_use]
+    pub fn current(&self) -> Arc<ConnectorRegistry> {
+        self.inner.load_full()
+    }
+
+    /// Atomically swaps in `next` and returns the previously active [`ConnectorRegistry`].
+    pub fn swap(&self, next: Arc<ConnectorRegistry>) -> Arc<ConnectorRegistry> {
+        self.inner.swap(next)
+    }
 }
 
 impl Default for ConnectorRegistry {
@@ -811,6 +849,7 @@ impl Clone for ConnectorRegistry {
             epoch: self.epoch,
             rng_seed: self.rng_seed,
             resilience: self.resilience.clone(),
+            secret_redactor: Arc::clone(&self.secret_redactor),
         }
     }
 }
@@ -895,6 +934,51 @@ impl ConnectorRegistry {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// Returns a new immutable [`ConnectorRegistry`] with `uid` inserted or replaced,
+    /// preserving live [`RegisteredBranch`] handles for all other branches (`FED-014`, `INV-02`).
+    #[must_use]
+    pub fn with_branch_upserted(
+        &self,
+        uid: BranchUid,
+        client: Arc<dyn BranchClient>,
+        max_in_flight: u32,
+    ) -> Self {
+        self.with_branch_upserted_with_metadata(uid, client, max_in_flight, BTreeMap::new())
+    }
+
+    /// Returns a new immutable [`ConnectorRegistry`] with `uid` inserted or replaced with static
+    /// call `metadata`, preserving live [`RegisteredBranch`] handles for all other branches
+    /// (`FED-014`, `INV-02`).
+    #[must_use]
+    pub fn with_branch_upserted_with_metadata(
+        &self,
+        uid: BranchUid,
+        client: Arc<dyn BranchClient>,
+        max_in_flight: u32,
+        metadata: BTreeMap<String, String>,
+    ) -> Self {
+        let mut next = self.clone();
+        let label = sanitize_uid_label(&next.secret_redactor, &uid, None);
+        let params = gap_balance::slot::SlotParams {
+            max_in_flight: max_in_flight.max(1),
+            default_timeout_ms: 5_000,
+            label,
+        };
+        let replica = Replica::new(uid, params, ReplicaSpec { client, metadata });
+        next.entries
+            .insert(uid, RegisteredBranch::new_single(replica));
+        next
+    }
+
+    /// Returns a new immutable [`ConnectorRegistry`] with `uid` removed, preserving live
+    /// [`RegisteredBranch`] handles for all remaining branches (`FED-014`, `INV-02`).
+    #[must_use]
+    pub fn without_branch(&self, uid: &BranchUid) -> Self {
+        let mut next = self.clone();
+        next.entries.remove(uid);
+        next
     }
 
     /// V0-compat: acquires a bulkhead permit for the first replica without queueing.

@@ -2944,3 +2944,162 @@ acceptance = [
   "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
   "python3 web/build_site.py --check",
 ]
+
+# ============================================================== M15 GAP v1.2.6 (Embed & Dynamic Mesh)
+[[wp]]
+id = "WP-M15-01"
+title = "ADR-047, FED-014, CMP-029, offline rusqlite 0.43.0 sync & modular embed-minimal features"
+milestone = "M15"
+role = "coder"
+size = "M"
+depends_on = ["WP-M14-04"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "spec/13-federation.md",
+  "spec/09-compat.md",
+  "Cargo.toml",
+  "Cargo.lock",
+  "work/context/offline-vendoring.md",
+  "crates/gap-exec/Cargo.toml",
+  "crates/gap-transport/Cargo.toml",
+  "crates/gap-transport/src/lib.rs",
+  "crates/gap-transport/tests/http3.rs",
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-server/src/run.rs",
+  "crates/gap-server/src/wiring_s1.rs",
+  "crates/gap-server/src/runtime_m8/vault_and_branches.rs",
+  "crates/gap-server/src/runtime_m8/sketch_and_drift.rs",
+  "work/work-packages.toml",
+]
+spec_refs = ["ADR-047", "FED-014", "CMP-029", "SEC-112", "ARC-001", "ARC-002"]
+deliverables = [
+  "ADR-047, FED-014, and CMP-029 added with strict SEC-112 rustls = \"=0.23.46\" retention",
+  "Offline-vendored rusqlite 0.43.0 + libsqlite3-sys 0.40.0 and refreshed Cargo.lock",
+  "Modular gap-transport/gap-server features (embed-minimal, http3, s1, adapter-*, full)",
+]
+acceptance = [
+  "cargo deny --offline --locked check",
+  "cargo check -p gap-transport --lib --no-default-features --offline --locked",
+  "cargo check -p gap-server --lib --no-default-features --features embed-minimal --offline --locked",
+  "cargo check -p gap-server --lib --no-default-features --features embed-minimal,s1,adapter-peer --offline --locked",
+  "cargo test -p gap-store --offline --locked",
+]
+
+[[wp]]
+id = "WP-M15-02"
+title = "EmbeddedGateway v2: direct InProcess connector, router_without_fallback, in-process execute/decide & ArcSwap hot-registration"
+milestone = "M15"
+role = "coder"
+size = "M"
+depends_on = ["WP-M15-01"]
+owns = [
+  "crates/gap-exec/src/connector_layer/mod.rs",
+  "crates/gap-exec/src/lib.rs",
+  "crates/gap-transport/src/app.rs",
+  "crates/gap-transport/src/lib.rs",
+  "crates/gap-transport/src/health.rs",
+  "crates/gap-transport/src/pipeline.rs",
+  "crates/gap-transport/src/m8_runtime/*",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/embed.rs",
+  "crates/gap-server/src/lib.rs",
+  "crates/gap-server/src/runtime_m8/a2a_wiring.rs",
+  "crates/gap-server/src/runtime_m8/mod.rs",
+  "crates/gap-server/src/runtime_m8/step_runner.rs",
+  "crates/gap-server/src/runtime_m8/peer_inbound.rs",
+]
+spec_refs = ["FED-014", "INV-01", "INV-02", "ARC-002"]
+deliverables = [
+  "Direct InProcess<C> + InProcessTaskTransport<C> wiring replacing in_memory_grpc for embedded Rust branches",
+  "Wait-free ArcSwap<ConnectorRegistry> handle + zero-lock gap-transport request path (INV-02)",
+  "gap_transport::router_without_fallback + EmbeddedGateway::{routes_explicit, into_routes_explicit, execute, decide, register_branch, unregister_branch}",
+]
+acceptance = [
+  "cargo test -p gap-transport --test gateway_and_security inv_02_gap_transport_source_contains_zero_locks_on_request_path --offline --locked",
+  "cargo test -p gap-server --test master_child_e2e --offline --locked",
+]
+
+[[wp]]
+id = "WP-M15-03"
+title = "Dual-mode A2A text-agent hook (CMP-029) & resolution of KI-M8-01 and KI-M9-01..04"
+milestone = "M15"
+role = "coder"
+size = "M"
+depends_on = ["WP-M15-02"]
+owns = [
+  "adapters/gap-a2a/src/inbound.rs",
+  "adapters/gap-a2a/src/tests.rs",
+  "crates/gap-core/src/telemetry.rs",
+  "crates/gap-ingest/src/extractors/graphql/federation.rs",
+  "adapters/gap-ngc-ndc/src/connector.rs",
+  "adapters/gap-ngc-ndc/src/query.rs",
+  "crates/gap-server/src/runtime_m8/branches_v12.rs",
+  "crates/gap-server/tests/master_child_e2e.rs",
+  "crates/gap-transport/tests/engine_and_modules.rs",
+  "docs/known-issues.md",
+]
+spec_refs = ["CMP-029", "FED-014", "INV-09", "INV-20", "OPS-010", "GQLX-004", "NDC-003", "SEC-075", "DATA-012"]
+deliverables = [
+  "A2aTaskBackend::handle_text_message + A2aTextAgentHandler + EmbeddedGatewayBuilder::with_a2a_text_agent",
+  "Fixes & unit tests for KI-M8-01, KI-M9-01, KI-M9-02, KI-M9-03, KI-M9-04 and updated docs/known-issues.md",
+]
+acceptance = [
+  "cargo test -p gap-core --features otel --offline --locked",
+  "cargo test -p gap-ingest -p gap-ngc-ndc -p gap-a2a --offline --locked",
+  "cargo test -p gap-transport --test engine_and_modules --offline --locked",
+  "cargo test -p gap-server --test master_child_e2e --offline --locked",
+]
+
+[[wp]]
+id = "WP-M15-04"
+title = "TypeScript WebCrypto/browser & Python SDK parity for Query.gap.decide and A2A v1.0"
+milestone = "M15"
+role = "coder"
+size = "S"
+depends_on = ["WP-M15-03"]
+owns = [
+  "sdks/typescript/**",
+  "sdks/python/**",
+]
+spec_refs = ["CMP-029", "GQL-025", "CMP-021", "CMP-024"]
+deliverables = [
+  "Pure-JS SHA-256 + WebCrypto computePersistedSha256Async removing node:crypto from sdks/typescript/src",
+  "decide() + A2A v1.0 client methods and tests in both sdks/typescript and sdks/python",
+]
+acceptance = [
+  "node --test sdks/typescript/test/sdk.test.ts",
+  "PYTHONPATH=sdks/python/src python3 -m unittest discover -s sdks/python/tests",
+]
+
+[[wp]]
+id = "WP-M15-05"
+title = "GAP v1.2.6 docs, skill, bilingual portal, traceability, full CI & M15 release gate"
+milestone = "M15"
+role = "coder"
+size = "M"
+depends_on = ["WP-M15-04"]
+owns = [
+  "docs/guides/install-and-rust-sdk.md",
+  "skills/gap-protocol/SKILL.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "web/**",
+  "docs/traceability.md",
+  "docs/gates/M15.md",
+  "work/status.toml",
+]
+spec_refs = ["ADR-047", "FED-014", "CMP-029", "ADR-021"]
+deliverables = [
+  "Updated guides, skills/gap-protocol/SKILL.md, README/README.vi/CHANGELOG, and bilingual web portal for v1.2.6",
+  "Regenerated docs/traceability.md and measured docs/gates/M15.md",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
+  "python3 web/build_site.py --check",
+]

@@ -1,17 +1,22 @@
+#[allow(unused_imports)]
 use super::*;
 use crate::assemble::derive_branch_uid;
 use gap_core::clock::Timestamp;
+#[allow(unused_imports)]
 use gap_core::config::{BranchAuthKind, BranchAuthSpec, VectorBackendKind, VectorBranchSpec};
 use gap_core::ids::TenantId;
 use gap_ngc_sdk::core::{ServerConfig as SdkServerConfig, ServerCore as SdkServerCore};
 use gap_ngc_sdk::error::json_map_to_prost_struct;
 use gap_ngc_sdk::mock::MockConnector;
 use gap_ngc_sdk::testing::in_memory_grpc;
+#[cfg(feature = "adapter-vector")]
 use gap_ngc_vector::backend::{
     BackendHit, BackendPoint, BatchSearchReq, DeleteOutcome, DeletePointsReq, GetPointsReq,
     SpaceIntrospection, TextSearchReq, UpsertOutcome, UpsertPointsReq,
 };
+#[cfg(feature = "adapter-vector")]
 use gap_ngc_vector::config::{BackendKind, DistanceMetric};
+#[allow(unused_imports)]
 use gap_proto::ngc::v1::{
     Capabilities, Complete, ConnectorDescription, DescribeResponse, Limits, MutationOutcome,
     OpKind, OperationDescriptor as ProtoOp, Protocol as ProtoProtocol, QueryResponse, RowSetChunk,
@@ -136,6 +141,7 @@ fn drift_monitor_signature_drift_quarantines_branch_in_publisher_snapshot() {
 }
 
 // spec: VEC-001, VEC-002
+#[cfg(feature = "adapter-vector")]
 #[tokio::test]
 async fn server_vector_connector_strips_branch_prefix_and_executes_query_mutate_explain() {
     #[derive(Debug)]
@@ -566,6 +572,7 @@ async fn startup_peer_join_sketch_uses_both_lhs_and_rhs_and_promotes_snapshot() 
 }
 
 // spec: ING-052, FED-005
+#[cfg(feature = "adapter-peer")]
 #[test]
 fn drift_monitor_normalize_peer_describe_matches_startup_baseline_zero_drift() {
     use gap_ingest::drift::{DriftKind, DriftMonitor, DriftPollConfig, MonitoredBranchConfig};
@@ -1198,7 +1205,7 @@ async fn server_peer_backend_execute_query_batch_propagates_truncated_and_chunk_
     let backend = ServerPeerBackend {
         node_id: "peer-1".to_owned(),
         snapshot_handle: snap_handle,
-        registry: Arc::new(registry),
+        registry_handle: Arc::new(ConnectorRegistryHandle::new(Arc::new(registry))),
         signing_key: None,
         policy_store: None,
         receipts_enabled: false,
@@ -1245,6 +1252,7 @@ async fn server_peer_backend_execute_query_batch_propagates_truncated_and_chunk_
 }
 
 // spec: FED-006, SEC-075
+#[cfg(feature = "adapter-peer")]
 #[tokio::test]
 async fn fetch_remote_sketch_blocks_ssrf_metadata_ip_via_egress_guard() {
     let bid = BranchId::new("ext").unwrap();
@@ -1276,6 +1284,7 @@ async fn fetch_remote_sketch_blocks_ssrf_metadata_ip_via_egress_guard() {
 }
 
 // spec: FED-005, SEC-075
+#[cfg(feature = "adapter-peer")]
 #[tokio::test]
 async fn fetch_remote_describe_grpc_blocks_ssrf_and_disallowed_insecure_loopback() {
     let bid = BranchId::new("ext").unwrap();
@@ -1333,6 +1342,7 @@ async fn fetch_remote_describe_grpc_blocks_ssrf_and_disallowed_insecure_loopback
 }
 
 // spec: FED-002, FED-005, ING-052
+#[cfg(feature = "adapter-peer")]
 #[test]
 fn normalize_polled_peer_description_grpc_normalizes_dotted_operation_names() {
     let pcfg = PeerConnectorConfig::new("crm", "gap-server", "https://crm.peer.local:9001");
@@ -1622,7 +1632,7 @@ async fn server_foreach_and_sketch_consumers_enforce_foreach_collector() {
             let backend = ServerPeerBackend {
                 node_id: "peer-1".to_owned(),
                 snapshot_handle: snap_handle,
-                registry: Arc::clone(&registry),
+                registry_handle: Arc::new(ConnectorRegistryHandle::new(Arc::clone(&registry))),
                 signing_key: None,
                 policy_store: None,
                 receipts_enabled: false,

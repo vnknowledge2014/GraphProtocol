@@ -1,17 +1,17 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or integrating Graph Agent Protocol (GAP v1.2.5) — typed GAP-QL supergraphs, progressive discovery (L0/L1/L2 in 651 tokens), zero-output-token Query.gap.decide System-1 decisions, universal local/cloud [embeddings], 13 Native Graph Connectors (incl. [branches.a2a] v1.0, SurrealDB v3/v4, Hasura NDC v0.2, ClickHouse OLAP), embeddable gap_server::embed::EmbeddedGatewayBuilder, pure-Rust PQC, GraphQL anti-harvesting, Cedar default-deny policies, W3C VC v2.0 receipts, and MCP/A2A/AG-UI facades.
+description: Use when installing, configuring, embedding, or integrating Graph Agent Protocol (GAP v1.2.6) — typed GAP-QL supergraphs, progressive discovery (651 tokens), zero-output-token Query.gap.decide System-1 decisions, modular embed-minimal & wait-free dynamic mesh EmbeddedGatewayBuilder, dual-mode A2A text-agent hook, universal local/cloud [embeddings], 13 Native Graph Connectors, browser-isomorphic TS & Python SDKs, pure-Rust PQC, anti-harvesting, Cedar policies, W3C VC v2.0 receipts, and MCP/A2A/AG-UI facades.
 license: Apache-2.0
 compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
-  version: "1.2.4"
+  version: "1.2.6"
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v1.2.5`) Integration Skill
+# Graph Agent Protocol (`GAP v1.2.6`) Integration Skill
 
-Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), zero-output-token System-1 `Query.gap.decide` (`CHOICE`/`SCORE`/`NOUL`), wait-free `ArcSwap` snapshots, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
+Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), zero-output-token System-1 `Query.gap.decide` (`CHOICE`/`SCORE`/`NOUL`), modular `embed-minimal` + wait-free `ArcSwap` dynamic branch mesh (`FED-014`), dual-mode A2A text-agent delegation (`CMP-029`), browser-isomorphic TypeScript/Python SDKs, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 
 ## 1. Quick Decision: CLI Gateway vs Embedded Rust SDK
 
@@ -33,7 +33,7 @@ cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --l
 gap --version
 ```
 
-For library consumers embedding `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, or `gap-server` in another Rust workspace, copy dependencies from [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml) (`rust-version = "1.98.1"`, `edition = "2024"`).
+For library consumers embedding `gap-sec`, `gap-net`, `gap-ngc-sdk`, `gap-transport`, or `gap-server` (`default-features = false, features = ["embed-minimal"]`, `routes_explicit`, direct `execute`/`decide`, hot `register_branch`/`unregister_branch`, `with_a2a_text_agent`, and browser-isomorphic TS + Python `decide`/A2A SDKs) in another application, copy dependencies from [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml) (`rust-version = "1.98.1"`, `edition = "2024"`).
 
 ### Step 2 — Configure `gap.toml` with PQC Transport and Branches
 

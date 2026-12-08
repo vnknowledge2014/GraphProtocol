@@ -2,13 +2,24 @@
 //! `Cli`, `Code`, `Ndc`, `Olap`, `Surreal`) wiring `RedactingVault` + shared `Arc<Redactor>` and
 //! `wrap_connector_with_redactor` (`DATA-012`, `DATA-013`, `SEC-041`, `SEC-075`, `INV-15`).
 
+#[allow(unused_imports)]
 use std::collections::{BTreeMap, BTreeSet};
+#[allow(unused_imports)]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[allow(unused_imports)]
 use std::time::Duration;
 
+#[allow(unused_imports)]
+use super::resolve_state_dir;
+#[allow(unused_imports)]
+use super::vault_and_branches::ServerFileVaultAdapter;
+#[allow(unused_imports)]
+use crate::assemble::{BranchBuildError, BranchRuntime, ServerFile, wrap_connector_with_redactor};
+#[allow(unused_imports)]
 use gap_core::clock::SystemClock;
+#[allow(unused_imports)]
 use gap_core::config::{
     BranchAuthKind, BranchAuthSpec, CliBranchSpec, CliOpKind, CliSideEffectKind, CodeBranchSpec,
     GraphqlAuthBranchKind, GraphqlBatchKind, GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec,
@@ -16,44 +27,58 @@ use gap_core::config::{
     SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SurrealAuthBranchKind, SurrealBranchSpec,
     SurrealSqlEndpointModeConfig,
 };
+#[allow(unused_imports)]
 use gap_core::ids::{BranchId, TenantId, TenantScope};
+#[allow(unused_imports)]
 use gap_core::secret::Secret;
 use gap_core::snapshot::TrustTier;
+#[allow(unused_imports)]
 use gap_net::TlsClientConfig;
+#[cfg(feature = "adapter-cli")]
 use gap_ngc_cli::{
     ArgConstraint, ArgvTemplate, CliConnector, CliConnectorConfig, CliGatewayAuth,
     CliOperationSpec, TemplateToken,
 };
+#[cfg(feature = "adapter-code")]
 use gap_ngc_code::{CodeGraphConnector, CodeIndexConfig, CodeIndexer};
+#[cfg(feature = "adapter-graphql")]
 use gap_ngc_graphql::{
     BatchStrategy, GraphqlAuthStrategy, GraphqlConfig, GraphqlConnector, HasuraJwtAlgorithm,
     UpstreamSchemaSource,
 };
+#[cfg(feature = "adapter-grpc")]
 use gap_ngc_grpc::{
     AdminClassificationPolicy, DescriptorSource, GrpcConfig, GrpcConnector, GrpcCredential,
     TrustTier as GrpcTrustTier,
 };
+#[cfg(feature = "adapter-ndc")]
 use gap_ngc_ndc::{NdcAuthConfig, NdcConfig, NdcConnector};
+#[cfg(feature = "adapter-olap")]
 use gap_ngc_olap::{
     DEFAULT_MAX_BYTES_TO_READ, DEFAULT_MAX_ROWS_TO_READ, GapNetOlapTransport, OlapAuthConfig,
     OlapColumnSpec, OlapConfig, OlapConnector, OlapEngine, OlapScalarType, OlapTableSpec,
 };
+#[cfg(feature = "adapter-sql")]
 use gap_ngc_sql::{
     ColumnDef, Dialect, OperationConfig, OperationKind, SqlConfig, SqlConnector, SqlType,
     SqliteDriver,
 };
+#[cfg(feature = "adapter-surreal")]
 use gap_ngc_surreal::{SurrealAuthConfig, SurrealConfig, SurrealConnector, SurrealSqlEndpointMode};
+#[allow(unused_imports)]
 use gap_proto::ngc::v1::{OpKind as ProtoOpKind, SideEffectHint};
+#[allow(unused_imports)]
 use gap_sec::egress::EgressPolicy;
+#[cfg(feature = "adapter-cli")]
 use gap_sec::manifest::ExecAllowList;
+#[cfg(feature = "adapter-cli")]
 use gap_sec::sandbox::{SandboxLauncher, SandboxProfile};
+#[allow(unused_imports)]
 use gap_sec::vault::{RedactingVault, Redactor, Vault};
+#[cfg(feature = "adapter-code")]
 use gap_store::{Caller, SqliteConfig, SqliteContextStore};
 
-use super::resolve_state_dir;
-use super::vault_and_branches::ServerFileVaultAdapter;
-use crate::assemble::{BranchBuildError, BranchRuntime, ServerFile, wrap_connector_with_redactor};
-
+#[allow(dead_code)]
 fn redacting_vault(server_file: &ServerFile) -> (Arc<Redactor>, Arc<dyn Vault>) {
     let redactor = Arc::clone(server_file.secret_redactor());
     let vault: Arc<dyn Vault> = Arc::new(RedactingVault::new(
@@ -63,6 +88,7 @@ fn redacting_vault(server_file: &ServerFile) -> (Arc<Redactor>, Arc<dyn Vault>) 
     (redactor, vault)
 }
 
+#[allow(dead_code)]
 fn init_err(branch_id: &BranchId, redactor: &Redactor, msg: impl AsRef<str>) -> BranchBuildError {
     BranchBuildError::ConnectorInit {
         branch_id: branch_id.clone(),
@@ -70,6 +96,7 @@ fn init_err(branch_id: &BranchId, redactor: &Redactor, msg: impl AsRef<str>) -> 
     }
 }
 
+#[allow(dead_code)]
 fn resolve_rel_path(base_dir: &Path, raw: &str) -> PathBuf {
     let p = Path::new(raw);
     if p.is_absolute() {
@@ -79,6 +106,7 @@ fn resolve_rel_path(base_dir: &Path, raw: &str) -> PathBuf {
     }
 }
 
+#[allow(dead_code)]
 fn build_optional_tls_from_refs(
     server_file: &ServerFile,
     field_prefix: &str,
@@ -89,8 +117,26 @@ fn build_optional_tls_from_refs(
     redactor: &Redactor,
 ) -> Result<Option<TlsClientConfig>, BranchBuildError> {
     let Some(ca) = ca_ref else {
+        if cert_ref.is_some() || key_ref.is_some() {
+            return Err(init_err(
+                branch_id,
+                redactor,
+                format!(
+                    "{field_prefix} client mTLS credentials (`tls_cert_secret`/`tls_key_secret`) require `tls_ca_secret` (SEC-075, DATA-012)"
+                ),
+            ));
+        }
         return Ok(None);
     };
+    if cert_ref.is_some() != key_ref.is_some() {
+        return Err(init_err(
+            branch_id,
+            redactor,
+            format!(
+                "{field_prefix} requires both `tls_cert_secret` and `tls_key_secret` when configuring client mTLS (SEC-075, DATA-012)"
+            ),
+        ));
+    }
     let ca_secret = server_file.resolve_secret(ca, &format!("{field_prefix}.tls_ca_secret"))?;
     let cert_secret = match cert_ref {
         Some(c) => Some(server_file.resolve_secret(c, &format!("{field_prefix}.tls_cert_secret"))?),
@@ -109,6 +155,7 @@ fn build_optional_tls_from_refs(
     Ok(Some(tls))
 }
 
+#[allow(dead_code)]
 fn require_tls_for_https(
     endpoint: &str,
     tls: &Option<TlsClientConfig>,
@@ -128,6 +175,7 @@ fn require_tls_for_https(
 
 /// Builds an upstream GraphQL branch (`protocol = "graphql"`) with shared [`Redactor`] and
 /// [`RedactingVault`] (`DATA-012`, `DATA-013`, `GQLX-001`..`GQLX-004`).
+#[cfg(feature = "adapter-graphql")]
 pub async fn build_default_graphql_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -322,6 +370,7 @@ pub async fn build_default_graphql_branch(
 }
 
 /// Builds a parameterized SQLite/SQL branch (`protocol = "sql"`) (`DATA-012`, `DATA-013`).
+#[cfg(feature = "adapter-sql")]
 pub async fn build_default_sql_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -403,6 +452,7 @@ pub async fn build_default_sql_branch(
     wrap_connector_with_redactor(branch_id, connector, redactor).await
 }
 
+#[cfg(feature = "adapter-grpc")]
 fn resolve_grpc_credentials(
     server_file: &ServerFile,
     field_prefix: &str,
@@ -450,6 +500,7 @@ fn resolve_grpc_credentials(
 }
 
 /// Builds a dynamic Protobuf/gRPC branch (`protocol = "grpc"`) (`DATA-012`, `DATA-013`).
+#[cfg(feature = "adapter-grpc")]
 pub async fn build_default_grpc_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -526,6 +577,7 @@ pub async fn build_default_grpc_branch(
     wrap_connector_with_redactor(branch_id, connector, redactor).await
 }
 
+#[cfg(feature = "adapter-cli")]
 fn parse_cli_argv_template(raw_args: &[String]) -> ArgvTemplate {
     let tokens = raw_args
         .iter()
@@ -551,6 +603,7 @@ fn parse_cli_argv_template(raw_args: &[String]) -> ArgvTemplate {
 }
 
 /// Builds a sandboxed sha256-pinned CLI branch (`protocol = "cli"`) (`DATA-012`, `DATA-013`).
+#[cfg(feature = "adapter-cli")]
 pub async fn build_default_cli_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -677,6 +730,7 @@ pub async fn build_default_cli_branch(
 }
 
 /// Builds a repository code/documentation graph branch (`protocol = "code"`) (`DATA-012`).
+#[cfg(feature = "adapter-code")]
 pub async fn build_default_code_branch(
     server_file: &ServerFile,
     branch_id: &BranchId,
@@ -720,6 +774,7 @@ pub async fn build_default_code_branch(
 
 /// Builds a Hasura v3 OpenDD / NDC v0.2 branch (`protocol = "ndc"`) with shared [`RedactingVault`]
 /// (`DATA-012`, `DATA-013`, `NDC-001`..`NDC-008`).
+#[cfg(feature = "adapter-ndc")]
 pub async fn build_default_ndc_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -812,6 +867,7 @@ pub async fn build_default_ndc_branch(
 
 /// Builds a guarded ClickHouse HTTP analytical OLAP branch (`protocol = "olap"`) (`DATA-001`..`DATA-006`,
 /// `DATA-012`, `DATA-013`, `ADR-039`).
+#[cfg(feature = "adapter-olap")]
 pub async fn build_default_olap_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -957,6 +1013,7 @@ pub async fn build_default_olap_branch(
 
 /// Builds a BSL-free SurrealDB 3.x HTTP `/sql` branch (`protocol = "surreal"`) (`DATA-007`..`DATA-013`,
 /// `ADR-040`).
+#[cfg(feature = "adapter-surreal")]
 pub async fn build_default_surreal_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -1090,4 +1147,184 @@ pub async fn build_default_surreal_branch(
     let connector = SurrealConnector::connect(scfg, &*vault, Arc::clone(&redactor))
         .map_err(|e| init_err(branch_id, &redactor, e.message()))?;
     wrap_connector_with_redactor(branch_id, connector, &redactor).await
+}
+
+/// Stub error constructor when `adapter-graphql` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-graphql"))]
+pub async fn build_default_graphql_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _spec: &GraphqlBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason:
+            "branch protocol `graphql` requires `gap-server` feature `adapter-graphql` (`FED-014`)"
+                .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-sql` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-sql"))]
+pub async fn build_default_sql_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _spec: &SqlBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `sql` requires `gap-server` feature `adapter-sql` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-grpc` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-grpc"))]
+pub async fn build_default_grpc_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &GrpcBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `grpc` requires `gap-server` feature `adapter-grpc` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-cli` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-cli"))]
+pub async fn build_default_cli_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &CliBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `cli` requires `gap-server` feature `adapter-cli` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-code` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-code"))]
+pub async fn build_default_code_branch(
+    _server_file: &ServerFile,
+    branch_id: &BranchId,
+    _spec: &CodeBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `code` requires `gap-server` feature `adapter-code` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-ndc` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-ndc"))]
+pub async fn build_default_ndc_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _spec: &NdcBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `ndc` requires `gap-server` feature `adapter-ndc` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-olap` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-olap"))]
+pub async fn build_default_olap_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _spec: &OlapBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `olap` requires `gap-server` feature `adapter-olap` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Stub error constructor when `adapter-surreal` feature is disabled (`FED-014`).
+#[cfg(not(feature = "adapter-surreal"))]
+pub async fn build_default_surreal_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &SurrealBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason:
+            "branch protocol `surreal` requires `gap-server` feature `adapter-surreal` (`FED-014`)"
+                .to_owned(),
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tls_tests {
+    use super::*;
+    use gap_core::config::{GapConfig, SecretRef};
+    use std::collections::BTreeMap;
+
+    // spec: SEC-075, DATA-012
+    #[test]
+    fn build_optional_tls_from_refs_fails_closed_on_incomplete_mtls() {
+        let sf = ServerFile::from_config_in_dir_with_env(
+            GapConfig::default(),
+            PathBuf::from("."),
+            BTreeMap::from([("CLIENT_CERT".to_owned(), "dummy-cert".to_owned())]),
+        )
+        .expect("server file");
+        let branch_id = BranchId::new("ndc_b").expect("branch id");
+        let redactor = Redactor::default();
+        let cert_ref: SecretRef = "env://CLIENT_CERT".parse().expect("secret ref");
+        let ca_ref: SecretRef = "env://CLIENT_CERT".parse().expect("ca ref");
+
+        assert!(
+            build_optional_tls_from_refs(&sf, "ndc", None, None, None, &branch_id, &redactor)
+                .expect("no tls configured")
+                .is_none()
+        );
+        let err_missing_ca = build_optional_tls_from_refs(
+            &sf,
+            "ndc",
+            None,
+            Some(&cert_ref),
+            None,
+            &branch_id,
+            &redactor,
+        )
+        .expect_err("cert without ca must fail closed");
+        assert!(err_missing_ca.to_string().contains("tls_ca_secret"));
+
+        let err_half_pair = build_optional_tls_from_refs(
+            &sf,
+            "ndc",
+            Some(&ca_ref),
+            Some(&cert_ref),
+            None,
+            &branch_id,
+            &redactor,
+        )
+        .expect_err("cert without key must fail closed");
+        assert!(
+            err_half_pair
+                .to_string()
+                .contains("both `tls_cert_secret` and `tls_key_secret`")
+        );
+    }
 }

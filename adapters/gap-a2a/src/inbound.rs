@@ -102,6 +102,22 @@ pub trait A2aTaskBackend: Send + Sync + std::fmt::Debug {
         ctx: &'a RequestContext,
         task: A2aTask,
     ) -> BoxFuture<'a, GapResult<()>>;
+
+    /// Optional hook invoked for natural-language `{ text }` `SendMessage` / `SendStreamingMessage`
+    /// requests when neither `message.taskId` nor a structured `{ gapql }` data part is present
+    /// (`CMP-029`, `ADR-047`).
+    ///
+    /// Returning `Ok(None)` preserves the default deterministic `CMP-021` `gap.resolve` flow.
+    /// Returning `Ok(Some(task))` instructs `A2aFacade` to stamp `INV-20` `TraceExtension`
+    /// metadata onto `task.metadata` and persist it via [`Self::record_task`].
+    fn handle_text_message<'a>(
+        &'a self,
+        _ctx: &'a RequestContext,
+        _intent: &'a str,
+        _req: &'a InboundSendRequest,
+    ) -> BoxFuture<'a, GapResult<Option<A2aTask>>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -657,8 +673,29 @@ where
             return Ok((task, events));
         }
 
-        // Text-only message => deterministic `gap.resolve` returned as artifact (`CMP-021`).
+        // Text-only message => optional dual-mode text-agent hook (`CMP-029`), else
+        // deterministic `gap.resolve` returned as artifact (`CMP-021`).
         let intent = collect_text_intent(&message)?;
+        if let Some(mut task) = self
+            .backend
+            .handle_text_message(ctx, &intent, &send_req)
+            .await?
+        {
+            trace.insert_into(&mut task.metadata);
+            if task.context_id.trim().is_empty() {
+                task.context_id = message
+                    .context_id
+                    .clone()
+                    .unwrap_or_else(|| format!("a2a-ctx-agent-{}", task.id));
+            }
+            if task.history.is_empty() {
+                task.history.push(message);
+            }
+            self.backend.record_task(ctx, task.clone()).await?;
+            let events = build_events_for_task(&task);
+            return Ok((task, events));
+        }
+
         let resolution = self
             .discovery
             .resolve(

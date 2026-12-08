@@ -669,7 +669,7 @@ pub(super) fn build_peer_connector_parts_map(
 pub(super) struct ServerPeerBackend {
     pub(super) node_id: String,
     pub(super) snapshot_handle: Arc<SnapshotHandle>,
-    pub(super) registry: Arc<ConnectorRegistry>,
+    pub(super) registry_handle: Arc<ConnectorRegistryHandle>,
     pub(super) signing_key: Option<Ed25519SigningKey>,
     pub(super) policy_store: Option<Arc<PolicyStore>>,
     pub(super) receipts_enabled: bool,
@@ -869,7 +869,7 @@ impl NgcPeerBackend for ServerPeerBackend {
         mut req: QueryRequest,
     ) -> BoxFuture<'a, NgcResult<gap_ngc_sdk::connector::BoxStream<QueryResponse>>> {
         let snap = pinned_snapshot_from_ctx(ctx, &self.snapshot_handle);
-        let registry = Arc::clone(&self.registry);
+        let registry = self.registry_handle.current();
         let op = req.operation.clone();
         let ctx_clone = ctx.clone();
 
@@ -918,7 +918,7 @@ impl NgcPeerBackend for ServerPeerBackend {
         inputs: Vec<Map<String, Value>>,
     ) -> BoxFuture<'a, NgcResult<PeerBatchQueryResult>> {
         let snap = pinned_snapshot_from_ctx(ctx, &self.snapshot_handle);
-        let registry = Arc::clone(&self.registry);
+        let registry = self.registry_handle.current();
         let op = operation.to_owned();
         let mut req = base_req.clone();
         let ctx_clone = ctx.clone();
@@ -1007,7 +1007,7 @@ impl NgcPeerBackend for ServerPeerBackend {
         req: QueryRequest,
     ) -> BoxFuture<'a, NgcResult<gap_ngc_sdk::connector::BoxStream<QueryResponse>>> {
         let snap = pinned_snapshot_from_ctx(ctx, &self.snapshot_handle);
-        let registry = Arc::clone(&self.registry);
+        let registry = self.registry_handle.current();
         let ctx_clone = ctx.clone();
 
         Box::pin(async move {
@@ -1239,7 +1239,7 @@ impl NgcPeerBackend for ServerPeerBackend {
         mut req: MutateRequest,
     ) -> BoxFuture<'a, NgcResult<MutateResponse>> {
         let snap = pinned_snapshot_from_ctx(ctx, &self.snapshot_handle);
-        let registry = Arc::clone(&self.registry);
+        let registry = self.registry_handle.current();
         let op = req.operation.clone();
         let ctx_clone = ctx.clone();
 
@@ -1286,7 +1286,7 @@ impl NgcPeerBackend for ServerPeerBackend {
         req: SketchRequest,
     ) -> BoxFuture<'a, NgcResult<SketchResponse>> {
         let snap = pinned_snapshot_from_ctx(ctx, &self.snapshot_handle);
-        let registry = Arc::clone(&self.registry);
+        let registry = self.registry_handle.current();
         let profile = self.profile;
         let branch_inputs = self.branch_inputs.clone();
         let peer_parts = self.peer_parts.clone();
@@ -1831,7 +1831,7 @@ pub fn build_peer_inbound_handler(
     build_peer_inbound_handler_with_parts(
         cfg,
         snapshot_handle,
-        registry,
+        Arc::new(ConnectorRegistryHandle::new(registry)),
         policy_store,
         signing_key,
         verifying_key,
@@ -1848,7 +1848,7 @@ pub fn build_peer_inbound_handler(
 pub(super) fn build_peer_inbound_handler_with_parts(
     cfg: &GapConfig,
     snapshot_handle: Arc<SnapshotHandle>,
-    registry: Arc<ConnectorRegistry>,
+    registry_handle: Arc<ConnectorRegistryHandle>,
     policy_store: Option<Arc<PolicyStore>>,
     signing_key: Option<Ed25519SigningKey>,
     verifying_key: Option<gap_sec::crypto::Ed25519VerifyingKey>,
@@ -1866,7 +1866,7 @@ pub(super) fn build_peer_inbound_handler_with_parts(
     let backend = Arc::new(ServerPeerBackend {
         node_id: cfg.federation.node_id.clone(),
         snapshot_handle: Arc::clone(&snapshot_handle),
-        registry,
+        registry_handle,
         signing_key,
         policy_store: policy_store.clone(),
         receipts_enabled: cfg.audit.receipts_enabled,

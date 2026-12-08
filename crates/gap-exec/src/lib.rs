@@ -71,7 +71,8 @@ pub mod traverse;
 
 pub use bend_fold::{BendFoldError, ConfluentMonoid, TreeFoldStats, bend_tree_map_reduce};
 pub use connector_layer::{
-    BranchClient, ConnectorRegistry, ConnectorRegistryBuilder, InProcess, RegisteredBranch,
+    BranchClient, ConnectorRegistry, ConnectorRegistryBuilder, ConnectorRegistryHandle, InProcess,
+    RegisteredBranch,
 };
 pub use exec::{
     CostSummary, DEFAULT_DEADLINE_MARGIN_FLOOR_MS, DEFAULT_DEADLINE_MARGIN_FRACTION,

@@ -10,17 +10,19 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gap_agui::{AgUiConfig, AgUiFacade, MAX_AGUI_REQUEST_BYTES};
+#[allow(unused_imports)]
 use gap_core::config::{
     BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec, ConfigError, GapConfig,
     McpBranchSpec, McpTransportKind, OpenApiBranchSpec, Profile, SecretRef,
 };
-use gap_core::error::ErrorCode;
+use gap_core::decision::DecisionEvaluationService;
+use gap_core::error::{ErrorCode, NgcErrorInfo};
 use gap_core::ids::{BranchId, BranchUid};
 use gap_core::joingraph::JoinGraph;
 use gap_core::secret::SecretString;
-use gap_core::snapshot::{BranchDescriptor, BranchStatus, Endpoint, Protocol, Snapshot};
-use gap_core::traits::BoxFuture;
-use gap_exec::{BranchClient, ConnectorRegistry, ExecLimits};
+use gap_core::snapshot::{BranchDescriptor, BranchStatus, Endpoint, Protocol, Snapshot, TrustTier};
+use gap_core::traits::{BoxFuture, Embedder};
+use gap_exec::{BranchClient, ConnectorRegistry, ConnectorRegistryHandle, ExecLimits};
 use gap_mcp::inbound::{
     AllVisible, DEFAULT_MAX_REQUEST_BYTES, FacadeConfig, FacadeConfigError, HARD_MAX_REQUEST_BYTES,
     HideT2, McpFacade, Visibility,
@@ -31,9 +33,13 @@ use gap_mcp::outbound::transport::http::{
     HttpPost, HttpReply, HttpRequest, HttpTransport, ReqwestPost,
 };
 use gap_mcp::outbound::{McpConfig, McpConnector};
+#[cfg(feature = "adapter-openapi")]
 use gap_ngc_openapi::auth::ValidatedBaseUrl;
+#[cfg(feature = "adapter-openapi")]
 use gap_ngc_openapi::connector::{DEFAULT_MAX_IN_FLIGHT, DEFAULT_MAX_PAGE_SIZE};
+#[cfg(feature = "adapter-openapi")]
 use gap_ngc_openapi::upstream::DEFAULT_MAX_UPSTREAM_BODY_BYTES;
+#[cfg(feature = "adapter-openapi")]
 use gap_ngc_openapi::{
     ApiKeyLocation, AuthConfig as OpenApiAuthConfig, HttpUpstream, OpenApiConfig, OpenApiConnector,
     StaticCredentialSource,
@@ -43,13 +49,16 @@ use gap_ngc_sdk::core::{ServerConfig as SdkServerConfig, ServerCore};
 use gap_ngc_sdk::testing::in_memory_grpc;
 use gap_plan::{PlanCache, PlanCacheConfig};
 use gap_proto::ngc::v1::{ConnectorDescription, DescribeRequest};
+use gap_snapshot::publisher::{PublishOptions, PublisherActor};
 use gap_snapshot::{
     BranchInput, CompositionWarning, PublishError, SnapshotHandle, compose_with_active_joins,
 };
+#[cfg(feature = "http3")]
+use gap_transport::Http3TlsConfig;
 use gap_transport::config::HARD_MAX_DEADLINE;
 use gap_transport::{
-    ApiKeyRecord, AppState, ConfigValidationError, DEFAULT_MAX_DEADLINE, Http3TlsConfig,
-    TcpTlsConfig, TransportConfig, TransportEngine, TransportMetrics,
+    ApiKeyRecord, AppState, ConfigValidationError, DEFAULT_MAX_DEADLINE, TcpTlsConfig,
+    TransportConfig, TransportEngine, TransportMetrics,
 };
 use http::header::{HeaderName, HeaderValue};
 use thiserror::Error;
@@ -506,6 +515,8 @@ pub struct BranchRuntime {
     pub client: Arc<dyn BranchClient>,
     /// Typed in-process [`gap_ngc_sdk::grpc::GrpcClient`] used by task delegation (`CMP-024`, `RUN-082`).
     pub task_client: Option<gap_ngc_sdk::grpc::GrpcClient>,
+    /// Object-safe delegated task transport (either gRPC or zero-spawn [`InProcessTaskTransport`](crate::runtime_m8::InProcessTaskTransport)) (`FED-014`).
+    pub task_transport: Option<Arc<dyn crate::runtime_m8::TaskStepTransport>>,
     /// Connector `Describe` payload supplied to `gap_snapshot::compose`.
     pub description: ConnectorDescription,
     /// Opaque keep-alive handle retained by [`Assembled`].
@@ -568,6 +579,7 @@ impl HttpPost for ApiKeyHttpPost {
     }
 }
 
+#[cfg(feature = "adapter-openapi")]
 fn resolve_openapi_auth(
     server_file: &ServerFile,
     branch_index: usize,
@@ -624,6 +636,7 @@ fn resolve_openapi_auth(
     }
 }
 
+#[cfg(feature = "adapter-openapi")]
 async fn build_default_openapi_branch(
     server_file: &ServerFile,
     branch_index: usize,
@@ -898,6 +911,7 @@ impl BranchFactory for DefaultBranchFactory {
                 reason: format!("missing `branches[{branch_index}].{tbl}` table"),
             };
             match branch.protocol {
+                #[cfg(feature = "adapter-openapi")]
                 BranchProtocol::Openapi => {
                     let spec = branch
                         .openapi
@@ -905,6 +919,11 @@ impl BranchFactory for DefaultBranchFactory {
                         .ok_or_else(|| missing_table("openapi"))?;
                     build_default_openapi_branch(server_file, branch_index, &branch.id, spec).await
                 }
+                #[cfg(not(feature = "adapter-openapi"))]
+                BranchProtocol::Openapi => Err(BranchBuildError::ConnectorInit {
+                    branch_id: branch.id.clone(),
+                    reason: "branch protocol `openapi` requires `gap-server` feature `adapter-openapi` (`FED-014`)".to_owned(),
+                }),
                 BranchProtocol::Mcp => {
                     let spec = branch.mcp.as_ref().ok_or_else(|| missing_table("mcp"))?;
                     build_default_mcp_branch(server_file, branch_index, &branch.id, spec).await
@@ -1050,6 +1069,31 @@ pub async fn wrap_connector<C: Connector>(
     wrap_connector_with_redactor(branch_id, connector, &default_redactor).await
 }
 
+fn describe_err_to_build_error(
+    branch_id: &BranchId,
+    redactor: &gap_sec::vault::Redactor,
+    err: &NgcErrorInfo,
+) -> BranchBuildError {
+    let gap_code = err
+        .details
+        .as_ref()
+        .and_then(|d| d.get("gap_code"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let raw_reason = match gap_code {
+        Some(code) if !err.message().contains(code) => {
+            format!("[{code}] {}", err.message())
+        }
+        _ => err.message().to_owned(),
+    };
+    let reason = redactor.redact_error_message(&raw_reason);
+    BranchBuildError::Describe {
+        branch_id: branch_id.clone(),
+        reason,
+    }
+}
+
 /// Wraps any [`Connector`] in [`ServerCore`] + [`in_memory_grpc`] and executes the startup
 /// `Describe` call, scrubbing failure messages with `redactor` (`SEC-041`, `ADR-034`, `DATA-013`).
 ///
@@ -1066,37 +1110,75 @@ pub async fn wrap_connector_with_redactor<C: Connector>(
     let response = grpc_client
         .describe(DescribeRequest::default())
         .await
-        .map_err(|err| {
-            let gap_code = err
-                .details
-                .as_ref()
-                .and_then(|d| d.get("gap_code"))
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
-            let raw_reason = match gap_code {
-                Some(code) if !err.message().contains(code) => {
-                    format!("[{code}] {}", err.message())
-                }
-                _ => err.message().to_owned(),
-            };
-            let reason = redactor.redact_error_message(&raw_reason);
-            BranchBuildError::Describe {
-                branch_id: branch_id.clone(),
-                reason,
-            }
-        })?;
+        .map_err(|err| describe_err_to_build_error(branch_id, redactor, &err))?;
     let description = response
         .description
         .ok_or_else(|| BranchBuildError::Describe {
             branch_id: branch_id.clone(),
             reason: "connector returned empty DescribeResponse".to_owned(),
         })?;
+    let task_transport: Arc<dyn crate::runtime_m8::TaskStepTransport> =
+        Arc::new(grpc_client.clone());
     Ok(BranchRuntime {
         client: Arc::new(grpc_client.clone()),
         task_client: Some(grpc_client),
+        task_transport: Some(task_transport),
         description,
         handle: Box::new(grpc_handle),
+    })
+}
+
+/// Wraps any [`Connector`] using [`wrap_in_process_connector_with_redactor`] and a default
+/// pattern-based [`gap_sec::vault::Redactor`] (`FED-014`, `ADR-047`).
+///
+/// # Errors
+///
+/// Returns [`BranchBuildError::Describe`] naming `branch_id` if `Describe` fails or omits `description`.
+pub async fn wrap_in_process_connector<C: Connector>(
+    branch_id: &BranchId,
+    connector: C,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let default_redactor = gap_sec::vault::Redactor::new();
+    wrap_in_process_connector_with_redactor(branch_id, connector, &default_redactor).await
+}
+
+/// Wraps any [`Connector`] in [`ServerCore`] + zero-spawn [`gap_exec::InProcess`] +
+/// [`InProcessTaskTransport`](crate::runtime_m8::InProcessTaskTransport) without spawning an
+/// `in_memory_grpc` server task, executing startup `Describe` directly in process (`FED-014`, `ADR-047`).
+///
+/// # Errors
+///
+/// Returns [`BranchBuildError::Describe`] naming `branch_id` if `Describe` fails or omits `description`.
+pub async fn wrap_in_process_connector_with_redactor<C: Connector>(
+    branch_id: &BranchId,
+    connector: C,
+    redactor: &gap_sec::vault::Redactor,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let core = Arc::new(ServerCore::new(connector, SdkServerConfig::default()));
+    let response = core
+        .describe(
+            DescribeRequest::default(),
+            BTreeMap::new(),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .map_err(|err| describe_err_to_build_error(branch_id, redactor, &err))?;
+    let description = response
+        .description
+        .ok_or_else(|| BranchBuildError::Describe {
+            branch_id: branch_id.clone(),
+            reason: "connector returned empty DescribeResponse".to_owned(),
+        })?;
+    let client: Arc<dyn BranchClient> = Arc::new(gap_exec::InProcess::new(Arc::clone(&core)));
+    let task_transport: Arc<dyn crate::runtime_m8::TaskStepTransport> = Arc::new(
+        crate::runtime_m8::InProcessTaskTransport::new(Arc::clone(&core)),
+    );
+    Ok(BranchRuntime {
+        client,
+        task_client: None,
+        task_transport: Some(task_transport),
+        description,
+        handle: Box::new(core),
     })
 }
 
@@ -1131,6 +1213,240 @@ pub enum AssembleError {
     /// Constructing HTTP/3 TLS 1.3 server credentials failed (`OPS-005`, `INV-15`).
     #[error("HTTP/3 TLS configuration failed: {0}")]
     Http3Tls(String),
+    /// Dynamic snapshot publisher rejected an update (`FED-014`, `INV-01`).
+    #[error("snapshot publisher rejected update: {0}")]
+    Publisher(String),
+}
+
+struct DynamicBranchState {
+    branch_inputs: Vec<BranchInput>,
+    config: GapConfig,
+    handles: BTreeMap<BranchId, BranchKeepAlive>,
+}
+
+/// Control-plane coordinator for wait-free hot-swappable branch registration (`FED-014`, `INV-01`, `INV-02`).
+pub(crate) struct DynamicBranchManager {
+    state: tokio::sync::Mutex<DynamicBranchState>,
+    publisher: Arc<PublisherActor>,
+    registry_handle: Arc<ConnectorRegistryHandle>,
+    delegated_clients: Arc<crate::runtime_m8::ConnectorDelegatedStepClient>,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
+    batch_embedder: Option<Arc<dyn Embedder>>,
+}
+
+impl DynamicBranchManager {
+    fn new(
+        branch_inputs: Vec<BranchInput>,
+        config: GapConfig,
+        publisher: Arc<PublisherActor>,
+        registry_handle: Arc<ConnectorRegistryHandle>,
+        delegated_clients: Arc<crate::runtime_m8::ConnectorDelegatedStepClient>,
+        secret_redactor: Arc<gap_sec::vault::Redactor>,
+        batch_embedder: Option<Arc<dyn Embedder>>,
+    ) -> Self {
+        Self {
+            state: tokio::sync::Mutex::new(DynamicBranchState {
+                branch_inputs,
+                config,
+                handles: BTreeMap::new(),
+            }),
+            publisher,
+            registry_handle,
+            delegated_clients,
+            secret_redactor,
+            batch_embedder,
+        }
+    }
+
+    pub(crate) async fn register_branch<C: Connector + 'static>(
+        &self,
+        branch_id: impl Into<String>,
+        connector: C,
+        trust: TrustTier,
+    ) -> Result<u64, AssembleError> {
+        let raw_id = branch_id.into();
+        let bid = BranchId::new(&raw_id).map_err(|err| {
+            ServerConfigError::Config(ConfigError::InvalidEntry {
+                path: "branches[].id".to_owned(),
+                reason: err.to_string(),
+            })
+        })?;
+        let mut guard = self.state.lock().await;
+        let runtime =
+            wrap_in_process_connector_with_redactor(&bid, connector, &self.secret_redactor).await?;
+        let uid = derive_branch_uid(&bid);
+        let new_input = BranchInput {
+            id: bid.clone(),
+            uid,
+            protocol: Protocol::Mcp,
+            trust,
+            endpoint: Endpoint {
+                uri: format!("embedded://{bid}"),
+                transport: "in-process".to_owned(),
+            },
+            description: runtime.description,
+            status: BranchStatus::Active,
+        };
+        let mut next_inputs = guard.branch_inputs.clone();
+        if let Some(existing) = next_inputs.iter_mut().find(|b| b.id == bid) {
+            *existing = new_input;
+        } else {
+            next_inputs.push(new_input);
+        }
+
+        let cur_snap = self.publisher.pin();
+        let fed_comp = compose_with_active_joins(&next_inputs, &cur_snap.joins).map_err(|err| {
+            let code = err.code();
+            let branch = err
+                .branch_id
+                .as_ref()
+                .map_or_else(|| "<supergraph>".to_owned(), ToString::to_string);
+            AssembleError::Composition {
+                branch,
+                code,
+                message: err.error.to_string(),
+            }
+        })?;
+
+        const FALLBACK_DEFAULT_MAX_IN_FLIGHT: u32 = 64;
+        let max_in_flight = fed_comp
+            .composition
+            .branches
+            .iter()
+            .find(|b| b.uid == uid)
+            .map_or(FALLBACK_DEFAULT_MAX_IN_FLIGHT, |b| b.limits.max_in_flight)
+            .max(1);
+
+        let (embedding_model_id, precomputed_vectors) =
+            if let Some(ref batch_embedder) = self.batch_embedder {
+                let precomputed = precompute_snapshot_embeddings(
+                    &fed_comp.composition.branches,
+                    batch_embedder.as_ref(),
+                    guard.config.embeddings.batch_size,
+                    &self.secret_redactor,
+                )
+                .await
+                .map_err(EmbedWiringError::into_assemble_error)?;
+                (precomputed.embedding_model_id, Some(precomputed.vectors))
+            } else {
+                (None, None)
+            };
+
+        let next_snapshot = crate::runtime_m8::build_indexed_snapshot_with_embeddings(
+            &cur_snap,
+            fed_comp.composition,
+            fed_comp.joins,
+            &next_inputs,
+            &guard.config,
+            embedding_model_id,
+            precomputed_vectors,
+        );
+
+        let prev_registry = self.registry_handle.current();
+        let next_registry =
+            Arc::new(prev_registry.with_branch_upserted(uid, runtime.client, max_in_flight));
+        let prev_transport = self.delegated_clients.get(bid.as_str());
+
+        // Swap execution registry BEFORE publishing snapshot so new snapshot requests never miss `uid`.
+        let _ = self.registry_handle.swap(next_registry);
+        if let Some(ref tt) = runtime.task_transport {
+            self.delegated_clients.upsert(bid.as_str(), Arc::clone(tt));
+        }
+
+        let publish_res =
+            self.publisher
+                .publish(next_snapshot, &PublishOptions::default(), Vec::new());
+        match publish_res {
+            Ok(record) => {
+                guard.branch_inputs = next_inputs;
+                guard.handles.insert(bid, runtime.handle);
+                Ok(record.generation)
+            }
+            Err(err) => {
+                let _ = self.registry_handle.swap(prev_registry);
+                match prev_transport {
+                    Some(old) => self.delegated_clients.upsert(bid.as_str(), old),
+                    None => {
+                        let _ = self.delegated_clients.remove(bid.as_str());
+                    }
+                }
+                Err(AssembleError::Publisher(err.to_string()))
+            }
+        }
+    }
+
+    pub(crate) async fn unregister_branch(&self, branch_id: &str) -> Result<u64, AssembleError> {
+        let bid = BranchId::new(branch_id).map_err(|err| {
+            ServerConfigError::Config(ConfigError::InvalidEntry {
+                path: "branches[].id".to_owned(),
+                reason: err.to_string(),
+            })
+        })?;
+        let mut guard = self.state.lock().await;
+        let Some(pos) = guard.branch_inputs.iter().position(|b| b.id == bid) else {
+            return Err(AssembleError::Composition {
+                branch: branch_id.to_owned(),
+                code: ErrorCode::ValidationError,
+                message: format!("branch `{branch_id}` is not registered"),
+            });
+        };
+        let mut next_inputs = guard.branch_inputs.clone();
+        let removed = next_inputs.remove(pos);
+
+        let cur_snap = self.publisher.pin();
+        let fed_comp = compose_with_active_joins(&next_inputs, &cur_snap.joins).map_err(|err| {
+            let code = err.code();
+            let branch = err
+                .branch_id
+                .as_ref()
+                .map_or_else(|| "<supergraph>".to_owned(), ToString::to_string);
+            AssembleError::Composition {
+                branch,
+                code,
+                message: err.error.to_string(),
+            }
+        })?;
+
+        let (embedding_model_id, precomputed_vectors) =
+            if let Some(ref batch_embedder) = self.batch_embedder {
+                let precomputed = precompute_snapshot_embeddings(
+                    &fed_comp.composition.branches,
+                    batch_embedder.as_ref(),
+                    guard.config.embeddings.batch_size,
+                    &self.secret_redactor,
+                )
+                .await
+                .map_err(EmbedWiringError::into_assemble_error)?;
+                (precomputed.embedding_model_id, Some(precomputed.vectors))
+            } else {
+                (None, None)
+            };
+
+        let next_snapshot = crate::runtime_m8::build_indexed_snapshot_with_embeddings(
+            &cur_snap,
+            fed_comp.composition,
+            fed_comp.joins,
+            &next_inputs,
+            &guard.config,
+            embedding_model_id,
+            precomputed_vectors,
+        );
+
+        // Publish snapshot FIRST so in-flight requests pinning `cur_snap` finish against the live client (`INV-01`).
+        let record = self
+            .publisher
+            .publish(next_snapshot, &PublishOptions::default(), Vec::new())
+            .map_err(|err| AssembleError::Publisher(err.to_string()))?;
+
+        let cur_reg = self.registry_handle.current();
+        let _ = self
+            .registry_handle
+            .swap(Arc::new(cur_reg.without_branch(&removed.uid)));
+        let _ = self.delegated_clients.remove(bid.as_str());
+        guard.handles.remove(&bid);
+        guard.branch_inputs = next_inputs;
+        Ok(record.generation)
+    }
 }
 
 /// Fully wired, ready-to-serve gateway runtime (`Brief §3.2`).
@@ -1139,6 +1455,14 @@ pub struct Assembled {
     pub app_state: Arc<AppState>,
     /// Wait-free `ArcSwap` handle pinned per request (`INV-01`).
     pub snapshot_handle: Arc<SnapshotHandle>,
+    /// Wait-free `ArcSwap` handle for hot-swapping branch clients (`FED-014`, `INV-02`).
+    pub registry_handle: Arc<ConnectorRegistryHandle>,
+    /// Serialized snapshot publisher coordinating monotonic generations (`INV-01`, `FED-014`).
+    pub publisher: Arc<PublisherActor>,
+    /// Hot-swappable delegated task step client map (`FED-014`, `CMP-024`).
+    pub delegated_clients: Arc<crate::runtime_m8::ConnectorDelegatedStepClient>,
+    /// Non-generative System-1 decision evaluation service (`GQL-025`, `INV-17`).
+    pub decision_service: Arc<dyn DecisionEvaluationService>,
     /// Inbound MCP `2026-07-28` / `2025-11-25` facade.
     pub facade: McpFacade,
     /// Wired discovery service and optional System-1 router handle (`RTE-044`, `INV-17`).
@@ -1151,15 +1475,19 @@ pub struct Assembled {
     pub config: GapConfig,
     /// Non-fatal composition warnings recorded at startup.
     pub warnings: Vec<CompositionWarning>,
+    pub(crate) dynamic_manager: Arc<DynamicBranchManager>,
     #[allow(dead_code)]
     branch_handles: Vec<BranchKeepAlive>,
+    #[cfg(feature = "http3")]
     http3_tls: Option<Http3TlsConfig>,
+    #[cfg(feature = "http3")]
     http3_dev_cert_der: Option<Vec<u8>>,
     tcp_tls: Option<TcpTlsConfig>,
 }
 
 impl Assembled {
     /// Resolved TLS 1.3 QUIC configuration when `[server].http3_listen` or TLS secrets are set (`OPS-005`).
+    #[cfg(feature = "http3")]
     #[must_use]
     pub const fn http3_tls(&self) -> Option<&Http3TlsConfig> {
         self.http3_tls.as_ref()
@@ -1174,6 +1502,7 @@ impl Assembled {
     /// Ephemeral self-signed DER certificate generated only in `profile = "dev"` when explicit TLS
     /// secrets were omitted (`OPS-005`).
     #[must_use]
+    #[cfg(feature = "http3")]
     pub fn http3_dev_cert_der(&self) -> Option<&[u8]> {
         self.http3_dev_cert_der.as_deref()
     }
@@ -1389,6 +1718,7 @@ pub async fn assemble_with_persisted_store(
 #[derive(Default)]
 pub(crate) struct AssembleExtras {
     pub(crate) a2a_backend_override: Option<Arc<dyn gap_a2a::inbound::A2aTaskBackend>>,
+    pub(crate) a2a_text_agent: Option<Arc<dyn crate::runtime_m8::A2aTextAgentHandler>>,
     pub(crate) a2a_base_url: Option<String>,
     pub(crate) s1_mode_override: Option<crate::wiring_s1::S1BackendMode>,
     pub(crate) decision_service_override:
@@ -1431,7 +1761,8 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     let mut branch_inputs = Vec::with_capacity(cfg.branches.len());
     let mut built_clients: Vec<(BranchUid, Arc<dyn BranchClient>)> =
         Vec::with_capacity(cfg.branches.len());
-    let mut task_clients: BTreeMap<String, gap_ngc_sdk::grpc::GrpcClient> = BTreeMap::new();
+    let mut task_transports: BTreeMap<String, Arc<dyn crate::runtime_m8::TaskStepTransport>> =
+        BTreeMap::new();
     let mut branch_handles = Vec::with_capacity(cfg.branches.len());
 
     for (idx, branch) in cfg.branches.iter().enumerate() {
@@ -1447,8 +1778,10 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
             description: runtime.description,
             status: BranchStatus::Active,
         });
-        if let Some(tc) = runtime.task_client {
-            task_clients.insert(branch.id.to_string(), tc);
+        if let Some(tt) = runtime.task_transport {
+            task_transports.insert(branch.id.to_string(), tt);
+        } else if let Some(tc) = runtime.task_client {
+            task_transports.insert(branch.id.to_string(), Arc::new(tc));
         }
         built_clients.push((uid, runtime.client));
         branch_handles.push(runtime.handle);
@@ -1475,17 +1808,20 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         .iter()
         .map(|d| (d.uid, d))
         .collect();
+    const FALLBACK_DEFAULT_MAX_IN_FLIGHT: u32 = 64;
     let mut registry_builder = ConnectorRegistry::builder()
         .with_secret_redactor(Arc::clone(server_file.secret_redactor()));
     for (uid, client) in built_clients {
         let max_in_flight = desc_by_uid
             .get(&uid)
-            .map_or(DEFAULT_MAX_IN_FLIGHT, |d| d.limits.max_in_flight)
+            .map_or(FALLBACK_DEFAULT_MAX_IN_FLIGHT, |d| d.limits.max_in_flight)
             .max(1);
         registry_builder = registry_builder.register(uid, client, max_in_flight);
     }
     let registry = Arc::new(registry_builder.build());
+    let registry_handle = Arc::new(ConnectorRegistryHandle::new(Arc::clone(&registry)));
 
+    let batch_embedder_for_dynamic = configured_embedders.batch.clone();
     let (embedding_model_id, precomputed_vectors) =
         if let Some(ref batch_embedder) = configured_embedders.batch {
             let precomputed = precompute_snapshot_embeddings(
@@ -1511,13 +1847,13 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         embedding_model_id,
         precomputed_vectors,
     );
-    let m8_bundle = crate::runtime_m8::init_m8_runtime_bundle_with_options(
+    let m8_bundle = crate::runtime_m8::init_m8_runtime_bundle_with_dynamic(
         server_file,
         initial_snapshot,
-        Arc::clone(&registry),
+        Arc::clone(&registry_handle),
         &branch_inputs,
         &fed_comp.pending_joins,
-        task_clients,
+        task_transports,
         extras.policy_store_override,
     )?;
     let snapshot_handle = m8_bundle.publisher.handle();
@@ -1591,13 +1927,16 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
                 as Arc<dyn gap_transport::BuiltinDispatcherHook>)
     };
 
-    let engine_state = Arc::new(attach_m8(AppState::try_new(
-        Arc::clone(&snapshot_handle),
-        Arc::clone(&registry),
-        Arc::clone(&plan_cache),
-        transport_config.clone(),
-        Arc::clone(&metrics),
-    )?));
+    let engine_state = Arc::new(
+        attach_m8(AppState::try_new(
+            Arc::clone(&snapshot_handle),
+            Arc::clone(&registry),
+            Arc::clone(&plan_cache),
+            transport_config.clone(),
+            Arc::clone(&metrics),
+        )?)
+        .with_registry_handle(Arc::clone(&registry_handle)),
+    );
     let engine = TransportEngine::new(engine_state);
     let _ = m8_bundle.engine_slot.set(Arc::new(engine.clone()));
 
@@ -1634,7 +1973,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         .unwrap_or_else(|| Arc::clone(&discovery.decision_service));
     m8_bundle
         .builtin_dispatcher
-        .set_decision_service(decision_service);
+        .set_decision_service(Arc::clone(&decision_service));
     if let Some(ref warn_msg) = discovery.degraded_startup_warning {
         tracing::warn!(
             warning = %warn_msg,
@@ -1653,10 +1992,14 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         .with_secret_redactor(Arc::clone(&secret_redactor));
 
     let a2a_backend = extras.a2a_backend_override.unwrap_or_else(|| {
-        Arc::new(crate::runtime_m8::ServerA2aTaskBackend::new(
+        let mut backend = crate::runtime_m8::ServerA2aTaskBackend::new(
             Arc::clone(&m8_bundle.task_engine),
             Arc::new(gap_core::clock::SystemClock),
-        ))
+        );
+        if let Some(text_agent) = extras.a2a_text_agent {
+            backend = backend.with_text_agent(text_agent);
+        }
+        Arc::new(backend)
     });
     let a2a_facade = gap_a2a::inbound::A2aFacade::new(
         crate::runtime_m8::build_a2a_facade_config(cfg, extras.a2a_base_url.as_deref()),
@@ -1673,11 +2016,23 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
             transport_config,
             metrics,
         )?)
+        .with_registry_handle(Arc::clone(&registry_handle))
         .with_peer_inbound(Arc::clone(&m8_bundle.peer_inbound))
         .with_http_module(Arc::new(facade.clone()))
         .with_http_module(Arc::new(a2a_facade))
         .with_http_module(Arc::new(agui_facade)),
     );
+    let publisher = Arc::clone(&m8_bundle.publisher);
+    let delegated_clients = Arc::clone(&m8_bundle.delegated_clients);
+    let dynamic_manager = Arc::new(DynamicBranchManager::new(
+        branch_inputs,
+        cfg.clone(),
+        Arc::clone(&publisher),
+        Arc::clone(&registry_handle),
+        Arc::clone(&delegated_clients),
+        Arc::clone(&secret_redactor),
+        batch_embedder_for_dynamic,
+    ));
     branch_handles.push(m8_bundle.drift_handle);
     branch_handles.push(Box::new(m8_bundle.publisher));
 
@@ -1695,6 +2050,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         None
     };
 
+    #[cfg(feature = "http3")]
     let (http3_tls, http3_dev_cert_der) = if let (Some(cert_ref), Some(key_ref)) =
         (&cfg.server.tls_cert_secret, &cfg.server.tls_key_secret)
     {
@@ -1731,6 +2087,12 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     } else {
         (None, None)
     };
+    #[cfg(not(feature = "http3"))]
+    if cfg.server.http3_listen.is_some() {
+        return Err(AssembleError::Http3Tls(
+            "`server.http3_listen` requires `gap-server` feature `http3` (`FED-014`)".to_owned(),
+        ));
+    }
 
     let has_server_pem =
         cfg.server.tls_cert_secret.is_some() && cfg.server.tls_key_secret.is_some();
@@ -1776,14 +2138,21 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     Ok(Assembled {
         app_state,
         snapshot_handle,
+        registry_handle,
+        publisher,
+        delegated_clients,
+        decision_service,
         facade,
         discovery,
         engine,
         draining,
         config: cfg.clone(),
         warnings,
+        dynamic_manager,
         branch_handles,
+        #[cfg(feature = "http3")]
         http3_tls,
+        #[cfg(feature = "http3")]
         http3_dev_cert_der,
         tcp_tls,
     })

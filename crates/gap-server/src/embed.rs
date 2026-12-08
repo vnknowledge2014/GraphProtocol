@@ -16,11 +16,12 @@ use gap_core::config::{
     BranchAuthSpec, BranchProtocol, BranchSpec, ConfigError, GapConfig, McpBranchSpec,
     McpTransportKind,
 };
-use gap_core::decision::DecisionEvaluationService;
-use gap_core::error::ErrorCode;
+use gap_core::context::RequestContext;
+use gap_core::decision::{DecideBatchRequest, DecisionBatchView, DecisionEvaluationService};
+use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::{BranchId, BranchUid};
 use gap_core::snapshot::{OpKind, TrustTier};
-use gap_core::traits::BoxFuture;
+use gap_core::traits::{BoxFuture, GraphqlEngine, GraphqlRequest, GraphqlResponse};
 use gap_ngc_sdk::connector::Connector;
 use gap_ql::EmptyPersistedStore;
 use gap_sec::authz::{CompiledPolicySet, DEFAULT_CEDAR_SCHEMA, PolicyStore};
@@ -31,10 +32,11 @@ use tokio::net::TcpListener;
 use crate::assemble::{
     AssembleError, AssembleExtras, Assembled, BranchBuildError, BranchFactory, BranchRuntime,
     DefaultBranchFactory, ServerConfigError, ServerFile,
-    assemble_with_embedders_persisted_store_and_extras, wrap_connector_with_redactor,
+    assemble_with_embedders_persisted_store_and_extras, wrap_in_process_connector_with_redactor,
 };
 use crate::embed_wiring::{EmbedWiringError, build_configured_embedders};
 use crate::run::{RunError, serve_http};
+use crate::runtime_m8::A2aTextAgentHandler;
 use crate::wiring_s1::S1BackendMode;
 
 type DynConnectorFactory = Box<
@@ -130,7 +132,9 @@ fn embedded_branch_spec(id: BranchId, trust: TrustTier) -> BranchSpec {
 
 fn make_connector_factory<C: Connector + 'static>(connector: C) -> DynConnectorFactory {
     Box::new(move |branch_id, redactor| {
-        Box::pin(wrap_connector_with_redactor(branch_id, connector, redactor))
+        Box::pin(wrap_in_process_connector_with_redactor(
+            branch_id, connector, redactor,
+        ))
     })
 }
 
@@ -145,6 +149,7 @@ pub struct EmbeddedGatewayBuilder {
     peer_inbound_enabled: Option<bool>,
     peer_inbound_require_mtls: Option<bool>,
     a2a_backend: Option<Arc<dyn A2aTaskBackend>>,
+    a2a_text_agent: Option<Arc<dyn A2aTextAgentHandler>>,
     a2a_base_url: Option<String>,
     decision_service: Option<Arc<dyn DecisionEvaluationService>>,
     s1_mode: Option<S1BackendMode>,
@@ -161,6 +166,7 @@ impl fmt::Debug for EmbeddedGatewayBuilder {
             .field("peer_inbound_enabled", &self.peer_inbound_enabled)
             .field("peer_inbound_require_mtls", &self.peer_inbound_require_mtls)
             .field("has_a2a_backend", &self.a2a_backend.is_some())
+            .field("has_a2a_text_agent", &self.a2a_text_agent.is_some())
             .field("a2a_base_url", &self.a2a_base_url)
             .field("has_decision_service", &self.decision_service.is_some())
             .field("has_policy_store", &self.policy_store.is_some())
@@ -182,6 +188,7 @@ impl EmbeddedGatewayBuilder {
             peer_inbound_enabled: None,
             peer_inbound_require_mtls: None,
             a2a_backend: None,
+            a2a_text_agent: None,
             a2a_base_url: None,
             decision_service: None,
             s1_mode: None,
@@ -203,6 +210,7 @@ impl EmbeddedGatewayBuilder {
             peer_inbound_enabled: None,
             peer_inbound_require_mtls: None,
             a2a_backend: None,
+            a2a_text_agent: None,
             a2a_base_url: None,
             decision_service: None,
             s1_mode: None,
@@ -290,6 +298,15 @@ impl EmbeddedGatewayBuilder {
     #[must_use]
     pub fn with_a2a_backend(mut self, backend: Arc<dyn A2aTaskBackend>) -> Self {
         self.a2a_backend = Some(backend);
+        self
+    }
+
+    /// Installs an [`A2aTextAgentHandler`] hook for natural-language `{ text }` A2A requests
+    /// while structured `{ gapql }` requests keep running deterministically via `TaskEngine`
+    /// (`CMP-029`, `ADR-047`).
+    #[must_use]
+    pub fn with_a2a_text_agent(mut self, handler: Arc<dyn A2aTextAgentHandler>) -> Self {
+        self.a2a_text_agent = Some(handler);
         self
     }
 
@@ -414,6 +431,7 @@ impl EmbeddedGatewayBuilder {
             let factory = CompositeBranchFactory::new(self.connectors);
             let extras = AssembleExtras {
                 a2a_backend_override: self.a2a_backend,
+                a2a_text_agent: self.a2a_text_agent,
                 a2a_base_url: self.a2a_base_url,
                 s1_mode_override: self.s1_mode,
                 decision_service_override: self.decision_service,
@@ -486,6 +504,100 @@ impl EmbeddedGateway {
         let state = Arc::clone(&self.assembled.app_state);
         let keep_alive = Arc::new(self.assembled);
         gap_transport::router(state).layer(Extension(keep_alive))
+    }
+
+    /// Builds an [`axum::Router`] with explicit core and protocol-facade routes and **no**
+    /// fallback handler so host routers can merge it with their own `.fallback(...)` (`FED-014`).
+    pub fn routes_explicit(&self) -> Router {
+        gap_transport::router_without_fallback(Arc::clone(&self.assembled.app_state))
+    }
+
+    /// Consumes `self` into an explicit [`axum::Router`] without `.fallback(...)` while keeping
+    /// the backing [`Assembled`] runtime alive via an `Extension<Arc<Assembled>>` layer (`FED-014`).
+    pub fn into_routes_explicit(self) -> Router {
+        let state = Arc::clone(&self.assembled.app_state);
+        let keep_alive = Arc::new(self.assembled);
+        gap_transport::router_without_fallback(state).layer(Extension(keep_alive))
+    }
+
+    /// Executes a GAP-QL document directly in process under `ctx` without HTTP serialization (`FED-014`, `INV-01`).
+    pub async fn execute(
+        &self,
+        ctx: RequestContext,
+        query: &str,
+        variables: serde_json::Value,
+        operation_name: Option<&str>,
+    ) -> GraphqlResponse {
+        let var_map = match variables {
+            serde_json::Value::Null => serde_json::Map::new(),
+            serde_json::Value::Object(map) => map,
+            _ => {
+                return GraphqlResponse {
+                    data: None,
+                    errors: vec![GapError::new(
+                        ErrorCode::ValidationError,
+                        "GraphQL variables must be a JSON object or null",
+                    )],
+                    extensions: serde_json::Map::new(),
+                };
+            }
+        };
+        let req = GraphqlRequest {
+            query: Some(query.to_owned()),
+            operation_name: operation_name.map(str::to_owned),
+            variables: var_map,
+            extensions: serde_json::Map::new(),
+        };
+        GraphqlEngine::execute(&self.assembled.engine, &ctx, req).await
+    }
+
+    /// Evaluates a bounded non-generative System-1 decision batch directly in process (`FED-014`, `GQL-025`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if the underlying decision service fails.
+    pub async fn decide(
+        &self,
+        ctx: &RequestContext,
+        req: DecideBatchRequest,
+    ) -> GapResult<DecisionBatchView> {
+        self.assembled
+            .decision_service
+            .evaluate_decisions(ctx, req)
+            .await
+    }
+
+    /// Hot-registers or updates an in-process NGC [`Connector`] and publishes a new monotonic
+    /// snapshot generation without dropping existing branches' live bulkheads/breakers (`FED-014`, `INV-01`, `INV-02`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssembleError`] if `branch_id`, connector `Describe`, composition, or snapshot
+    /// publication fails; on error, no partial swap persists.
+    pub async fn register_branch<C: Connector + 'static>(
+        &self,
+        branch_id: impl Into<String>,
+        connector: C,
+        trust: TrustTier,
+    ) -> Result<u64, AssembleError> {
+        self.assembled
+            .dynamic_manager
+            .register_branch(branch_id, connector, trust)
+            .await
+    }
+
+    /// Unregisters a mounted branch, publishes the reduced snapshot before retiring its client
+    /// handle so in-flight requests pinning the prior snapshot complete cleanly (`FED-014`, `INV-01`, `INV-02`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssembleError`] if `branch_id` is invalid/missing, recomposition violates active
+    /// constraints, or snapshot publication fails.
+    pub async fn unregister_branch(&self, branch_id: &str) -> Result<u64, AssembleError> {
+        self.assembled
+            .dynamic_manager
+            .unregister_branch(branch_id)
+            .await
     }
 
     /// Borrows the underlying [`Assembled`] gateway state and handles.

@@ -728,3 +728,165 @@ async fn embedded_gateway_warns_when_mutating_branch_lacks_idempotency() {
         non_idem_gw.warnings()
     );
 }
+
+#[derive(Debug)]
+struct LoopbackChildTextAgent;
+
+impl gap_server::A2aTextAgentHandler for LoopbackChildTextAgent {
+    fn handle_text_message<'a>(
+        &'a self,
+        _ctx: &'a gap_core::context::RequestContext,
+        intent: &'a str,
+        req: &'a gap_server::InboundSendRequest,
+    ) -> gap_core::traits::BoxFuture<'a, gap_core::error::GapResult<Option<gap_server::A2aTask>>>
+    {
+        Box::pin(async move {
+            Ok(Some(gap_server::A2aTask {
+                id: "child-nlp-1".to_owned(),
+                context_id: req.message.context_id.clone().unwrap_or_default(),
+                status: gap_server::A2aTaskStatus {
+                    state: gap_server::A2aTaskState::Completed,
+                    message: None,
+                    timestamp: None,
+                },
+                artifacts: vec![gap_server::A2aArtifact {
+                    artifact_id: "art-nlp-1".to_owned(),
+                    name: Some("agent".to_owned()),
+                    description: None,
+                    parts: vec![gap_server::A2aPart::Text {
+                        text: format!("child-agent-handled:{intent}"),
+                        metadata: std::collections::BTreeMap::new(),
+                    }],
+                    metadata: std::collections::BTreeMap::new(),
+                    extensions: Vec::new(),
+                }],
+                history: Vec::new(),
+                metadata: std::collections::BTreeMap::new(),
+            }))
+        })
+    }
+}
+
+// spec: FED-014, CMP-029, INV-20
+#[tokio::test]
+async fn cmp_029_fed_014_http_dual_mode_a2a_text_agent_and_hot_branch_registration() {
+    let dir = TempDir::new().unwrap();
+    let child_hash = hex_encode(&blake3_hash(CHILD_SERVICE_KEY.as_bytes()));
+    let cfg_toml = format!(
+        r#"
+profile = "dev"
+
+[auth]
+allow_anonymous = false
+
+[federation]
+node_id = "child-mesh-v2"
+max_hops = 4
+
+[[api_keys]]
+id = "child-key"
+key_hash = "{child_hash}"
+tenant = "default"
+scopes = ["read:all", "mutate:run", "tasks:decide", "admin:schema"]
+"#
+    );
+    let gw = EmbeddedGatewayBuilder::from_config(GapConfig::from_toml_str(&cfg_toml).unwrap())
+        .with_base_dir(dir.path())
+        .with_sqlite_path(dir.path().join("state/child-v2.db"))
+        .with_branch("catalog", TrustTier::T1, build_catalog_connector())
+        .unwrap()
+        .with_a2a_text_agent(Arc::new(LoopbackChildTextAgent))
+        .with_cedar_policy(permissive_dev_cedar_policy())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+
+    // Hot-register a dynamic branch while server stays live (`FED-014`).
+    let extra_desc = ConnectorDescription {
+        connector_id: "playlist".to_owned(),
+        connector_version: "1.0.0".to_owned(),
+        ngc_version: "gap/0.1".to_owned(),
+        protocol: ProtoProtocol::Mcp as i32,
+        spec_hash: "44".repeat(32),
+        capabilities: Some(ProtoCapabilities {
+            idempotency: true,
+            ..ProtoCapabilities::default()
+        }),
+        limits: Some(Limits {
+            max_batch_size: 8,
+            max_in_flight: 8,
+            max_page_size: 50,
+            default_timeout_ms: 5_000,
+            max_response_bytes: 1_048_576,
+        }),
+        schema_sdl:
+            "type Track { id: ID! } type Query { playlist_tracks: [Track!]! @cost(weight: 1) }"
+                .to_owned(),
+        operations: vec![OperationDescriptor {
+            name: "playlist_tracks".to_owned(),
+            kind: OpKind::Query as i32,
+            description: "List playlist tracks".to_owned(),
+            side_effect_hint: SideEffectHint::SeNone as i32,
+            idempotent_hint: true,
+            cost_weight: 1,
+            ..OperationDescriptor::default()
+        }],
+        meta: None,
+        auth: None,
+    };
+    let extra_conn = MockConnector::new().on_describe(move |_, _| {
+        Ok(DescribeResponse {
+            description: Some(extra_desc.clone()),
+            ..DescribeResponse::default()
+        })
+    });
+    let next_gen = gw
+        .register_branch("playlist", extra_conn, TrustTier::T1)
+        .await
+        .unwrap();
+    assert!(next_gen >= 2);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            gw.into_routes_explicit()
+                .fallback(|| async { (StatusCode::OK, "child-ui") }),
+        )
+        .await;
+    });
+
+    let http_client: Client<HttpConnector, Body> =
+        Client::builder(TokioExecutor::new()).build_http();
+
+    let (st_text, body_text) = http_post_json(
+        &http_client,
+        format!("http://{addr}/a2a"),
+        Some(CHILD_SERVICE_KEY),
+        "application/json",
+        &[("a2a-version", "1.0")],
+        json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "SendMessage",
+            "params": {
+                "message": {
+                    "messageId": "m-http-text",
+                    "role": "ROLE_USER",
+                    "parts": [{ "text": "summarize library" }]
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st_text, StatusCode::OK, "{body_text}");
+    assert_eq!(body_text["result"]["task"]["id"], "child-nlp-1");
+    assert_eq!(
+        body_text["result"]["task"]["artifacts"][0]["parts"][0]["text"],
+        "child-agent-handled:summarize library"
+    );
+
+    srv.abort();
+}

@@ -15,6 +15,7 @@ incremental = []
 # The dependency set of WP-M1-07 is fixed by work/context/m1-07-brief.md section 2; it was resolved offline before dispatch.
 [dependencies]
 apollo-compiler.workspace = true
+arc-swap.workspace = true
 futures-util.workspace = true
 gap-balance.workspace = true
 gap-core.workspace = true

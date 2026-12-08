@@ -5,14 +5,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html",
     "snippet": "Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent.",
-    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 13 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A v1.0 (`[branches.a2a]`) — kèm nguyên thủy System-1 không sinh token `Query.gap.decide` (`GQL-025`, `RTE-050`), SDK Rust nhúng `gap_server::embed::EmbeddedGatewayBuilder` (`FED-013`), kiến trúc `[embeddings]` đa nhà cung cấp Local & Cloud (`ADR-045`), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
+    "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Graph Agent Protocol (GAP v1.2.6) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 13 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x & 4.x sạch BSL, MCP và A2A v1.0 (`[branches.a2a]`) — kèm feature mô-đun hóa `embed-minimal` & `EmbeddedGateway` v2 đăng ký nhánh động không khóa (`FED-014`), hook A2A hai chế độ `with_a2a_text_agent` (`CMP-029`, `ADR-047`), SDK TypeScript WebCrypto sạch `node:*` & Python đồng bộ, nguyên thủy System-1 không sinh token `Query.gap.decide` (`GQL-025`, `RTE-050`), kiến trúc `[embeddings]` đa nhà cung cấp Local & Cloud (`ADR-045`), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA < 4096-bit), phòng vệ chống vét schema (`ADR-043`), cây gộp hợp lưu kiểu Bend (`ADR-044`) và `[ingest.enricher]` Local + Cloud (`ADR-042`)."
   },
   {
     "title": "Tổng quan & Chọn Lộ trình Học — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
-    "snippet": "GAP v1.2.5 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp",
-    "keywords": "Tổng quan & Chọn Lộ trình Học Trang chủ Tài liệu GAP GAP v1.2.5 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp Local/Cloud, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar. 651 tokens cố định vs 203.421 99% tiết kiệm ở N=1.000 5.013 req/s HTTP/3 QUIC 0 vi phạm egress CI gap-cli v1.2.5 · offline-ready prod · X25519MLKEM768 651 MCP tok"
+    "snippet": "GAP v1.2.6 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp",
+    "keywords": "Tổng quan & Chọn Lộ trình Học Trang chủ Tài liệu GAP GAP v1.2.6 · RUST REFERENCE GATEWAY Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi. Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp Local/Cloud, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar. 651 tokens cố định vs 203.421 99% tiết kiệm ở N=1.000 5.013 req/s HTTP/3 QUIC 0 vi phạm egress CI gap-cli v1.2.6 · offline-ready prod · X25519MLKEM768 651 MCP tok"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4 Vấn đề GAP Giải quyết Trang chủ Tài liệu GAP 01 Bùng nổ Ngữ cảnh Prompt 1.000 tools JSON = 203.421 tokens trước khi người dùng kịp đặt câu hỏi. GAP giữ cố định ở 651 tokens . 02 Vòng lặp N+1 Thác nước Không có bộ lập kế hoạch gom khóa, agent lặp từng hàng: lấy khách → lặp đơn hàng → lấy ghi chú. Lãng phí latency và tokens. 03 Mô tả Tool Biến đổi (Rug Pull) MCP server bên ngoài sửa mô tả sau khi admin duyệt để gài lệnh độc hại. Client phẳng chuyển thẳng cho LLM. 04 Phân quyền Xác suất Kém An"
   },
   {
-    "title": "Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
+    "title": "Điểm Mới ở GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "GAP v1.2.5 (Cột mốc M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) hoàn thiện nối dây sản xuất A2A v1.0 thành giao thức hợp nhất thứ 13 ( [branches.a2a] , tương thích alias",
-    "keywords": "Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.5 (Cột mốc M14, ADR-046 , FED-002 , FED-013 , CMP-024 , GQL-025 , RTE-050 ) hoàn thiện nối dây sản xuất A2A v1.0 thành giao thức hợp nhất thứ 13 ( [branches.a2a] , tương thích alias JSON-RPC v0.2/v0.3, GapNetA2aTransport không forward bearer client INV-15 , ServerA2aTaskBackend &amp; ConnectorDelegatedStepClient trên TaskEngine , biên dịch OpKind::Task và POST /gap/ngc/v1/{rpc} ), bổ sung nguyên thủy System-1 Query.gap.decide không sinh "
+    "snippet": "GAP v1.2.6 (Cột mốc M15, ADR-047 , FED-014 , CMP-029 ) bổ sung feature Cargo mô-đun hóa ( embed-minimal , http3 , s1 , 11 crate adapter-* , đồng bộ rusqlite 0.43.0 giữ nguyên rustls 0.23.46 ",
+    "keywords": "Điểm Mới ở GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) & v1.1 (M8) Trang chủ Tài liệu GAP GAP v1.2.6 (Cột mốc M15, ADR-047 , FED-014 , CMP-029 ) bổ sung feature Cargo mô-đun hóa ( embed-minimal , http3 , s1 , 11 crate adapter-* , đồng bộ rusqlite 0.43.0 giữ nguyên rustls 0.23.46 ), nâng cấp EmbeddedGateway v2 với truyền tải InProcess / InProcessTaskTransport không spawn tiến trình, ConnectorRegistryHandle không khóa ( ArcSwap ), routes_explicit() / into_routes_explicit() nhường .fallback(...) cho host SPA, gọi trực tiếp execute() / de"
   },
   {
     "title": "Số liệu Thực nghiệm Đã Kiểm chứng (ADR-021) — Trang chủ Tài liệu GAP",
@@ -167,6 +167,13 @@ window.GAP_SEARCH_INDEX = [
     "href": "vi/getting-started/install-and-rust-sdk.html#universal-embeddings",
     "snippet": "Tách Biệt 3 Mặt Phẳng, 0 Crate Ngoài Mới &amp; Hạ Cấp BM25 INV-17 (ARC-002, RTE-007..009, ING-039) Khối [embeddings] chạy trên Mặt phẳng Điều khiển (tính vector theo lô cho mô tả đã lọc RTE-",
     "keywords": "6. Mô hình Embedding Local & Cloud Toàn diện ([embeddings], ADR-045) Cài đặt, Rust SDK & Hướng dẫn Tách Biệt 3 Mặt Phẳng, 0 Crate Ngoài Mới &amp; Hạ Cấp BM25 INV-17 (ARC-002, RTE-007..009, ING-039) Khối [embeddings] chạy trên Mặt phẳng Điều khiển (tính vector theo lô cho mô tả đã lọc RTE-020 rồi bơm vào gap-snapshot hoàn toàn không ML) và Mặt phẳng Khám phá ( gap-route __search / gap.resolve qua CachedResilientEmbedder ). Toàn bộ các crate đường thực thi ( gap-ql , gap-plan , gap-exec , gap-balance , gap-transport , gap-snapshot , gap-ngc-* ) "
+  },
+  {
+    "title": "8. Mesh Nhúng v2 (embed-minimal), Nhánh Động & SDK Đa Môi trường (ADR-047) — Cài đặt, Rust SDK & Hướng dẫn",
+    "section": "Bắt đầu",
+    "href": "vi/getting-started/install-and-rust-sdk.html#embed-mesh-v2",
+    "snippet": "GAP v1.2.6 cho phép ứng dụng Rust chỉ nhúng phần lõi qua default-features = false, features = [\"embed-minimal\"] , gắn tuyến tường minh bằng routes_explicit() / into_routes_explicit() mà khôn",
+    "keywords": "8. Mesh Nhúng v2 (embed-minimal), Nhánh Động & SDK Đa Môi trường (ADR-047) Cài đặt, Rust SDK & Hướng dẫn GAP v1.2.6 cho phép ứng dụng Rust chỉ nhúng phần lõi qua default-features = false, features = [\"embed-minimal\"] , gắn tuyến tường minh bằng routes_explicit() / into_routes_explicit() mà không đè .fallback(...) SPA của host, gọi thẳng execute() / decide() trong tiến trình, hoán đổi connector nguyên tử không khóa qua ArcSwap ( register_branch() / unregister_branch() ), và ủy quyền prompt tự nhiên { text } qua with_a2a_text_agent() trong khi vẫn chạ"
   },
   {
     "title": "Nhập môn GraphQL & GAP",

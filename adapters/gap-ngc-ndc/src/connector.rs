@@ -902,7 +902,7 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
 
     async fn sketch(&self, request: SketchRequest, scope: CallScope) -> NgcResult<SketchResponse> {
         check_scope(&scope)?;
-        let _tenant_id = validate_tenant_scope(&scope)?;
+        let tenant_id = validate_tenant_scope(&scope)?;
         if request.field_path.trim().is_empty() {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::InvalidArgument,
@@ -1002,6 +1002,9 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
             .next()
             .and_then(|rs| rs.rows)
             .unwrap_or_default();
+        if compiled.enforce_row_tenant {
+            verify_rows_tenant(&rows, &self.shared.config.tenant_column, &tenant_id)?;
+        }
         let sample_usize = sample_cap as usize;
         let exact = if sample_cap < max_rows {
             rows.len() <= sample_usize

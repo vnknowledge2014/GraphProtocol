@@ -1904,22 +1904,50 @@ fn enum_value_in_graph(
     !has_any
 }
 
+fn format_cisg_value(val: &CisgValue) -> String {
+    match val {
+        CisgValue::Null => "null".to_owned(),
+        CisgValue::Bool(b) => {
+            if *b {
+                "true".to_owned()
+            } else {
+                "false".to_owned()
+            }
+        }
+        CisgValue::Int(i) => i.to_string(),
+        CisgValue::Float(f) => {
+            if f.is_finite() {
+                f.to_string()
+            } else {
+                "null".to_owned()
+            }
+        }
+        CisgValue::String(s) => format!("\"{}\"", escape_gql_str(s)),
+        CisgValue::Array(items) => {
+            let rendered: Vec<String> = items.iter().map(format_cisg_value).collect();
+            format!("[{}]", rendered.join(", "))
+        }
+        CisgValue::Object(map) => {
+            let rendered: Vec<String> = map
+                .iter()
+                .map(|(k, v)| format!("{k}: {}", format_cisg_value(v)))
+                .collect();
+            format!("{{{}}}", rendered.join(", "))
+        }
+    }
+}
+
 fn render_passthrough_directive(out: &mut String, cname: &str, dir: &ParsedDirective) {
     if dir.args.is_empty() {
         let _ = write!(out, " @{cname}");
-    } else if cname == "tag"
-        && let Some(CisgValue::String(name)) = dir.args.get("name")
-    {
-        let _ = write!(out, " @tag(name: \"{}\")", escape_gql_str(name));
-    } else if cname == "deprecated" {
-        if let Some(CisgValue::String(reason)) = dir.args.get("reason") {
-            let _ = write!(out, " @deprecated(reason: \"{}\")", escape_gql_str(reason));
-        } else {
-            out.push_str(" @deprecated");
-        }
-    } else {
-        let _ = write!(out, " @{cname}");
+        return;
     }
+    let rendered_args: Vec<String> = dir
+        .args
+        .iter()
+        .map(|(k, v)| format!("{k}: {}", format_cisg_value(v)))
+        .collect();
+    let _ = write!(out, " @{cname}({})", rendered_args.join(", "));
 }
 
 fn format_args_sdl(

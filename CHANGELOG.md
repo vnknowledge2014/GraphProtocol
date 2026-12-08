@@ -10,6 +10,24 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-08
+
+### Added & Changed — GAP `v1.2.6` (`Milestone M15`, `WP-M15-01`..`WP-M15-05`, `ADR-047`, `FED-014`, `CMP-029`)
+
+- **Specs, Offline SQLite Sync & Modular `embed-minimal` Feature Matrix (`WP-M15-01`, `ADR-047`, `FED-014`, `CMP-029`, `SEC-112`):**
+  - Added `ADR-047`, `FED-014`, and `CMP-029`; vendored `rusqlite 0.43.0` + `libsqlite3-sys 0.40.0` + `sqlite-wasm-rs 0.6.3` offline while preserving `rustls = "=0.23.46"` (`SEC-112`), `0` `aws-lc-rs`, `0` `webpki-roots`, and `0` BSL `surrealdb` crates.
+  - Added modular feature gates (`embed-minimal`, `http3`, `s1`, 11 `adapter-*`, `adapters-all`, `full`) on `gap-exec`, `gap-transport`, and `gap-server`.
+- **`EmbeddedGateway` v2: In-Process Mesh, Explicit Routes, Direct `execute`/`decide` & Wait-Free Hot Registration (`WP-M15-02`, `FED-014`, `INV-01`, `INV-02`):**
+  - Implemented zero-spawn `InProcess<C>` + `InProcessTaskTransport<C>`, lock-free `ConnectorRegistryHandle` (`ArcSwap<ConnectorRegistry>`) in `gap-exec`/`gap-transport`/`gap-server`, `router_without_fallback` / `routes_explicit` / `into_routes_explicit` for host SPA `.fallback(...)` merging, direct `EmbeddedGateway::execute` / `decide`, and control-plane `DynamicBranchManager::register_branch` / `unregister_branch` with transactional rollback.
+- **Dual-Mode A2A Text-Agent Hook & Resolution of All `5` Open `LOW` Known Issues (`WP-M15-03`, `CMP-029`, `INV-20`):**
+  - Extended `A2aTaskBackend` with `handle_text_message(ctx, intent, req) -> Option<A2aTask>` (stamping `INV-20` `TraceExtension` and persisting via `record_task`, while falling back to deterministic `CMP-021` `gap.resolve` on `None` and keeping `{ data: { gapql } }` on `TaskEngine`) plus `A2aTextAgentHandler` and `EmbeddedGatewayBuilder::with_a2a_text_agent`.
+  - Resolved and verified all 5 remaining `LOW` items in `docs/known-issues.md` (`KI-M8-01` OTLP endpoint hygiene + L0 injected exporter seam; `KI-M9-01` `@pii`/passthrough directive argument preservation; `KI-M9-02` `NdcConnector::sketch` `verify_rows_tenant`; `KI-M9-03` trimmed `tenant_id` normalization in `compile_foreach_batch`; `KI-M9-04` fail-closed incomplete mTLS ref validation).
+- **Isomorphic Browser/WebCrypto TypeScript & Python SDK Parity (`WP-M15-04`, `CMP-029`, `GQL-025`):**
+  - Replaced `node:crypto` in `sdks/typescript/src/` with pure-JS FIPS 180-4 SHA-256 (`computePersistedSha256`) + async `SubtleCrypto` (`computePersistedSha256Async`) and extracted CLI execution to `sdks/typescript/bin/codegen.ts` (zero `node:`/`process.` imports in `src/`).
+  - Added `decide()` + A2A v1.0 methods (`agentCard`, `sendA2aMessage`, `getA2aTask`, `listA2aTasks`, `cancelA2aTask` and Python snake_case equivalents) across both SDKs.
+- **Docs, Skill, Bilingual Portal, Traceability & Release Gate (`WP-M15-05`):**
+  - Updated `docs/guides/install-and-rust-sdk.md`, `skills/gap-protocol/`, `README.md`, `README.vi.md`, `web/site_src/`, regenerated `docs/traceability.md`, and published `docs/gates/M15.md`.
+
 ## [1.2.5] - 2026-12-07
 
 ### Added & Changed — GAP `v1.2.5` (`Milestone M14`, `WP-M14-01`..`WP-M14-04`, `ADR-046`, `FED-002`, `FED-013`, `CMP-024`, `GQL-025`, `RTE-050`)

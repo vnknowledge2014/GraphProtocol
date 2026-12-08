@@ -17,10 +17,10 @@ use gap_core::config::{Profile, TelemetryConfig};
 use gap_core::context::{Budget, Principal, PrincipalKind, RequestContext, TraceCtx};
 use gap_core::error::GapError;
 use gap_mcp::inbound::{ContextFactory, StdioServer};
+use gap_transport::ServeOptions;
 use gap_transport::config::HARD_MAX_DEADLINE;
-use gap_transport::{
-    DEFAULT_HTTP3_MAX_BODY_BYTES, Http3ServeOptions, Http3TlsConfig, ServeOptions,
-};
+#[cfg(feature = "http3")]
+use gap_transport::{DEFAULT_HTTP3_MAX_BODY_BYTES, Http3ServeOptions, Http3TlsConfig};
 use thiserror::Error;
 use tokio::io::{AsyncBufRead, AsyncWrite};
 use tokio::net::TcpListener;
@@ -381,8 +381,40 @@ fn serve_options(config: &gap_core::config::GapConfig) -> ServeOptions {
 /// # Errors
 ///
 /// Returns [`RunError`] if signal setup, listener options, or forced shutdown fails.
+#[cfg(feature = "http3")]
 pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(), RunError> {
     serve_dual_stack(assembled, listener, None).await
+}
+
+/// Serves `assembled` over TCP HTTP/1.1+HTTP/2 (`listener`) with OS `SIGTERM`/`SIGINT`
+/// graceful shutdown (`OPS-002`, `RUN-090`).
+///
+/// # Errors
+///
+/// Returns [`RunError`] if signal setup, transport setup, or forced shutdown fails.
+#[cfg(not(feature = "http3"))]
+pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(), RunError> {
+    let shutdown = Shutdown::os(Arc::clone(&assembled.draining))?;
+    let app = gap_transport::router(Arc::clone(&assembled.app_state));
+    let tcp_options = serve_options(&assembled.config);
+    let generation = assembled.snapshot_handle.generation();
+    let shutdown_grace_ms = assembled.config.server.shutdown_grace_ms;
+    tracing::info!(
+        generation,
+        shutdown_grace_ms,
+        http3_port = Option::<u16>::None,
+        "starting GAP gateway listener"
+    );
+    let tcp_tls = assembled.tcp_tls().cloned();
+    let _keep_alive = assembled;
+    shutdown
+        .drive(|trigger| async move {
+            match tcp_tls {
+                Some(t) => gap_transport::serve_tls(listener, app, trigger, tcp_options, t).await,
+                None => gap_transport::serve(listener, app, trigger, tcp_options).await,
+            }
+        })
+        .await
 }
 
 /// Serves `assembled` concurrently on TCP HTTP/1.1+HTTP/2 (`listener`) and optional QUIC HTTP/3
@@ -395,6 +427,7 @@ pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(
 ///
 /// Returns [`RunError`] if signal setup, socket inspection, listener options, or forced shutdown
 /// fails.
+#[cfg(feature = "http3")]
 pub async fn serve_dual_stack(
     assembled: Assembled,
     listener: TcpListener,
@@ -410,6 +443,7 @@ pub async fn serve_dual_stack(
 /// # Errors
 ///
 /// Returns [`RunError`] if socket inspection, transport setup, or forced shutdown fails.
+#[cfg(feature = "http3")]
 pub async fn serve_dual_stack_with_shutdown(
     assembled: Assembled,
     listener: TcpListener,
@@ -578,7 +612,8 @@ const fn classify_assemble_exit_code(err: &AssembleError) -> i32 {
         | AssembleError::Branch(BranchBuildError::SecretResolution { .. }) => EXIT_CONFIG_ERROR,
         AssembleError::Branch(BranchBuildError::Describe { .. })
         | AssembleError::Branch(BranchBuildError::ConnectorInit { .. })
-        | AssembleError::SnapshotPublish(_) => EXIT_RUNTIME_ERROR,
+        | AssembleError::SnapshotPublish(_)
+        | AssembleError::Publisher(_) => EXIT_RUNTIME_ERROR,
     }
 }
 
@@ -657,34 +692,60 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
                 return EXIT_RUNTIME_ERROR;
             }
         };
-        let http3_udp = if let Some(h3_addr) = h3_listen_addr {
-            let Some(tls) = assembled.http3_tls().cloned() else {
-                tracing::error!("missing resolved HTTP/3 TLS configuration");
-                return EXIT_CONFIG_ERROR;
+        #[cfg(feature = "http3")]
+        {
+            let http3_udp = if let Some(h3_addr) = h3_listen_addr {
+                let Some(tls) = assembled.http3_tls().cloned() else {
+                    tracing::error!("missing resolved HTTP/3 TLS configuration");
+                    return EXIT_CONFIG_ERROR;
+                };
+                match std::net::UdpSocket::bind(h3_addr) {
+                    Ok(udp_socket) => Some((udp_socket, tls)),
+                    Err(err) => {
+                        let scrubbed = redactor.redact_error_message(&err.to_string());
+                        tracing::error!(%h3_addr, error = %scrubbed, "failed to bind HTTP/3 UDP listener");
+                        let _ = io::Write::write_fmt(
+                            &mut io::stderr(),
+                            format_args!("error: failed to bind HTTP/3 `{h3_addr}`: {scrubbed}\n"),
+                        );
+                        return EXIT_RUNTIME_ERROR;
+                    }
+                }
+            } else {
+                None
             };
-            match std::net::UdpSocket::bind(h3_addr) {
-                Ok(udp_socket) => Some((udp_socket, tls)),
+            match serve_dual_stack(assembled, listener, http3_udp).await {
+                Ok(()) => EXIT_OK,
+                Err(RunError::ForcedShutdown { exit_code }) => exit_code,
                 Err(err) => {
                     let scrubbed = redactor.redact_error_message(&err.to_string());
-                    tracing::error!(%h3_addr, error = %scrubbed, "failed to bind HTTP/3 UDP listener");
                     let _ = io::Write::write_fmt(
                         &mut io::stderr(),
-                        format_args!("error: failed to bind HTTP/3 `{h3_addr}`: {scrubbed}\n"),
+                        format_args!("error: {scrubbed}\n"),
                     );
-                    return EXIT_RUNTIME_ERROR;
+                    EXIT_RUNTIME_ERROR
                 }
             }
-        } else {
-            None
-        };
-        match serve_dual_stack(assembled, listener, http3_udp).await {
-            Ok(()) => EXIT_OK,
-            Err(RunError::ForcedShutdown { exit_code }) => exit_code,
-            Err(err) => {
-                let scrubbed = redactor.redact_error_message(&err.to_string());
-                let _ =
-                    io::Write::write_fmt(&mut io::stderr(), format_args!("error: {scrubbed}\n"));
-                EXIT_RUNTIME_ERROR
+        }
+        #[cfg(not(feature = "http3"))]
+        {
+            if h3_listen_addr.is_some() {
+                tracing::error!(
+                    "`server.http3_listen` requires `gap-server` feature `http3` (`FED-014`)"
+                );
+                return EXIT_CONFIG_ERROR;
+            }
+            match serve_http(assembled, listener).await {
+                Ok(()) => EXIT_OK,
+                Err(RunError::ForcedShutdown { exit_code }) => exit_code,
+                Err(err) => {
+                    let scrubbed = redactor.redact_error_message(&err.to_string());
+                    let _ = io::Write::write_fmt(
+                        &mut io::stderr(),
+                        format_args!("error: {scrubbed}\n"),
+                    );
+                    EXIT_RUNTIME_ERROR
+                }
             }
         }
     } else {

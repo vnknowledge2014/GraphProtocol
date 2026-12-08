@@ -6,12 +6,45 @@ rust-version.workspace = true
 license.workspace = true
 description = "GAP gateway server binary wiring execution, discovery, control planes, and protocol facades (L5)."
 
+[features]
+default = ["full"]
+full = ["embed-minimal", "http3", "s1", "adapters-all"]
+embed-minimal = []
+http3 = ["gap-transport/http3"]
+s1 = ["dep:gap-s1"]
+adapter-openapi = ["dep:gap-ngc-openapi"]
+adapter-grpc = ["dep:gap-ngc-grpc"]
+adapter-graphql = ["dep:gap-ngc-graphql"]
+adapter-sql = ["dep:gap-ngc-sql"]
+adapter-cli = ["dep:gap-ngc-cli"]
+adapter-code = ["dep:gap-ngc-code"]
+adapter-ndc = ["dep:gap-ngc-ndc"]
+adapter-olap = ["dep:gap-ngc-olap"]
+adapter-surreal = ["dep:gap-ngc-surreal"]
+adapter-vector = ["dep:gap-ngc-vector"]
+adapter-peer = ["dep:gap-ngc-peer"]
+adapters-all = [
+    "adapter-openapi",
+    "adapter-grpc",
+    "adapter-graphql",
+    "adapter-sql",
+    "adapter-cli",
+    "adapter-code",
+    "adapter-ndc",
+    "adapter-olap",
+    "adapter-surreal",
+    "adapter-vector",
+    "adapter-peer",
+]
+
 [[bin]]
 name = "gap-server"
 path = "src/main.rs"
+required-features = ["full"]
 
 [dependencies]
 apollo-compiler.workspace = true
+arc-swap.workspace = true
 axum.workspace = true
 blake3.workspace = true
 futures-util.workspace = true
@@ -25,28 +58,28 @@ gap-ingest.workspace = true
 gap-mcp.workspace = true
 gap-models.workspace = true
 gap-net.workspace = true
-gap-ngc-cli.workspace = true
-gap-ngc-code.workspace = true
-gap-ngc-graphql.workspace = true
-gap-ngc-grpc.workspace = true
-gap-ngc-ndc.workspace = true
-gap-ngc-olap.workspace = true
-gap-ngc-openapi.workspace = true
-gap-ngc-peer.workspace = true
+gap-ngc-cli = { workspace = true, optional = true }
+gap-ngc-code = { workspace = true, optional = true }
+gap-ngc-graphql = { workspace = true, optional = true }
+gap-ngc-grpc = { workspace = true, optional = true }
+gap-ngc-ndc = { workspace = true, optional = true }
+gap-ngc-olap = { workspace = true, optional = true }
+gap-ngc-openapi = { workspace = true, optional = true }
+gap-ngc-peer = { workspace = true, optional = true }
 gap-ngc-sdk.workspace = true
-gap-ngc-sql.workspace = true
-gap-ngc-surreal.workspace = true
-gap-ngc-vector.workspace = true
+gap-ngc-sql = { workspace = true, optional = true }
+gap-ngc-surreal = { workspace = true, optional = true }
+gap-ngc-vector = { workspace = true, optional = true }
 gap-plan.workspace = true
 gap-proto.workspace = true
 gap-ql.workspace = true
 prost-types.workspace = true
 gap-route.workspace = true
-gap-s1.workspace = true
+gap-s1 = { workspace = true, optional = true }
 gap-sec.workspace = true
 gap-snapshot.workspace = true
 gap-store.workspace = true
-gap-transport.workspace = true
+gap-transport = { workspace = true, default-features = false }
 http.workspace = true
 schemars.workspace = true
 serde = { workspace = true, features = ["derive"] }
@@ -67,3 +100,55 @@ gap-testkit.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "http2", "tokio"] }
 proptest.workspace = true
 tempfile.workspace = true
+
+[[test]]
+name = "assemble"
+required-features = ["full"]
+
+[[test]]
+name = "e2e"
+required-features = ["full"]
+
+[[test]]
+name = "embedding_providers"
+required-features = ["full"]
+
+[[test]]
+name = "enrich_providers"
+required-features = ["full"]
+
+[[test]]
+name = "http3_dual_stack"
+required-features = ["full"]
+
+[[test]]
+name = "m8_adversarial"
+required-features = ["full"]
+
+[[test]]
+name = "m8_runtime"
+required-features = ["full"]
+
+[[test]]
+name = "master_child_e2e"
+required-features = ["full"]
+
+[[test]]
+name = "sandbox_smoke"
+required-features = ["full"]
+
+[[test]]
+name = "shutdown_and_stdio"
+required-features = ["full"]
+
+[[test]]
+name = "soak"
+required-features = ["full"]
+
+[[test]]
+name = "upgrade"
+required-features = ["full"]
+
+[[example]]
+name = "http3_live_drill"
+required-features = ["full"]

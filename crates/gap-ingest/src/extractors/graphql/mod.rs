@@ -2694,4 +2694,46 @@ type RootSub {
             .expect_err("invalid Federation FieldSet must fail with ExtractError::Malformed");
         assert!(matches!(err, ExtractError::Malformed { .. }));
     }
+
+    // spec: GQLX-004, ING-012
+    #[test]
+    fn supergraph_import_preserves_passthrough_directive_arguments() {
+        let supergraph_sdl = r#"
+            schema
+              @link(url: "https://specs.apollo.dev/link/v1.0")
+              @link(url: "https://specs.apollo.dev/join/v0.3", for: EXECUTION)
+              @link(url: "https://specs.apollo.dev/tag/v0.3")
+            {
+              query: Query
+            }
+            enum join__Graph {
+              USERS @join__graph(name: "users", url: "https://users.example/graphql")
+            }
+            type Query @join__type(graph: USERS) {
+              user(id: ID!): User
+            }
+            type User @join__type(graph: USERS, key: "id") {
+              id: ID!
+              email: String @pii(kind: "email") @tag(name: "contact") @deprecated(reason: "use contactEmail")
+            }
+        "#;
+        let imported = import_apollo_supergraph_sdl(supergraph_sdl, &ExtractLimits::default())
+            .expect("import supergraph");
+        let users_sg = imported
+            .subgraphs
+            .iter()
+            .find(|sg| sg.branch_id.as_str() == "users")
+            .expect("users subgraph");
+        assert!(
+            users_sg.subgraph_sdl.contains("@pii(kind: \"email\")"),
+            "expected preserved @pii(kind: \"email\") in:\n{}",
+            users_sg.subgraph_sdl
+        );
+        assert!(users_sg.subgraph_sdl.contains("@tag(name: \"contact\")"));
+        assert!(
+            users_sg
+                .subgraph_sdl
+                .contains("@deprecated(reason: \"use contactEmail\")")
+        );
+    }
 }

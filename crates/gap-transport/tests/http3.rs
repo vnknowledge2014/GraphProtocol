@@ -1,5 +1,6 @@
 //! End-to-end integration tests for dual-stack HTTP/3 over QUIC (`OPS-005`, `OPS-002`, `RUN-090`).
 
+#![cfg(feature = "http3")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;

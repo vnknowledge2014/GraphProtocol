@@ -14,7 +14,7 @@
   },
   "scripts": {
     "test": "node --test test/sdk.test.ts",
-    "codegen": "node src/codegen.ts"
+    "codegen": "node bin/codegen.ts"
   },
   "engines": {
     "node": ">=22.0.0"

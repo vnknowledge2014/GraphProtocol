@@ -1,6 +1,7 @@
 //! `axum` application state, outer telemetry/correlation layer, and HTTP router assembly
 //! (`Brief §3.2`, `OPS-002`, `OPS-010`, `OPS-020`, `INV-02`, `INV-15`).
 
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::fmt;
 use std::future::Future;
@@ -21,7 +22,8 @@ use gap_core::snapshot::Snapshot;
 use gap_core::traits::{BoxFuture, HttpModule};
 use gap_exec::pipeline::{PipelineExecContext, PipelineRuntimeDeps};
 use gap_exec::{
-    ConnectorRegistry, ExecLimits, ExecResponse, NoopResponseRedactor, ResponseRedactor,
+    ConnectorRegistry, ConnectorRegistryHandle, ExecLimits, ExecResponse, NoopResponseRedactor,
+    ResponseRedactor,
 };
 use gap_plan::PlanCache;
 use gap_proto::ngc::v1::ApprovalProof;
@@ -256,8 +258,10 @@ pub trait PeerInboundHandler: Send + Sync + fmt::Debug {
 pub struct AppState {
     /// Wait-free `ArcSwap` supergraph snapshot handle (`INV-01`, `INV-02`).
     pub snapshot: Arc<SnapshotHandle>,
-    /// Lock-free branch client and bulkhead registry (`INV-02`).
+    /// Initial immutable branch client and bulkhead registry snapshot (`INV-02`).
     pub registry: Arc<ConnectorRegistry>,
+    /// Wait-free `ArcSwap` hot-swappable branch client registry handle (`FED-014`, `INV-02`).
+    pub registry_handle: Arc<ConnectorRegistryHandle>,
     /// Lock-free `moka` execution plan cache (`RUN-014`, `INV-02`).
     pub plan_cache: Arc<PlanCache>,
     /// Transport profile, limits, deadlines, API keys, and drain flag.
@@ -301,7 +305,7 @@ impl fmt::Debug for AppState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppState")
             .field("snapshot_generation", &self.snapshot.generation())
-            .field("registered_branches", &self.registry.len())
+            .field("registered_branches", &self.current_registry().len())
             .field("plan_cache_entries", &self.plan_cache.entry_count())
             .field("config", &self.config)
             .field("metrics", &self.metrics)
@@ -338,9 +342,11 @@ impl AppState {
             SessionRiskConfig::default(),
             Arc::clone(&clock),
         ));
+        let registry_handle = Arc::new(ConnectorRegistryHandle::new(Arc::clone(&registry)));
         Self {
             snapshot,
             registry,
+            registry_handle,
             plan_cache,
             config,
             metrics,
@@ -488,6 +494,28 @@ impl AppState {
     pub fn with_peer_inbound(mut self, handler: Arc<dyn PeerInboundHandler>) -> Self {
         self.peer_inbound = Some(handler);
         self
+    }
+
+    /// Installs a shared wait-free [`ConnectorRegistryHandle`] for dynamic branch hot-swap
+    /// (`FED-014`, `INV-02`).
+    #[must_use]
+    pub fn with_registry_handle(mut self, handle: Arc<ConnectorRegistryHandle>) -> Self {
+        self.registry = handle.current();
+        self.registry_handle = handle;
+        self
+    }
+
+    /// Loads a pinned reference to the currently active [`ConnectorRegistry`] (`INV-02`).
+    #[inline]
+    #[must_use]
+    pub fn current_registry(&self) -> Arc<ConnectorRegistry> {
+        self.registry_handle.current()
+    }
+
+    /// Returns a handle to the shared wait-free [`ConnectorRegistryHandle`] (`FED-014`).
+    #[must_use]
+    pub fn registry_handle(&self) -> Arc<ConnectorRegistryHandle> {
+        Arc::clone(&self.registry_handle)
     }
 }
 
@@ -679,18 +707,51 @@ async fn peer_ngc_endpoint(
     handler.handle(req).await
 }
 
-/// Builds the `axum::Router` serving `/graphql`, `/graphql/stream`, `/healthz`, `/readyz`,
-/// `/metrics`, and fail-closed `/gap/ngc/v1/*` + `/gap.ngc.v1.Connector/*` (`Brief §3.2`, `OPS-002`, `FED-002`).
-pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+fn build_router_routes(state: &AppState) -> Router<Arc<AppState>> {
+    let mut r = Router::new()
         .route("/graphql", any(graphql_endpoint))
         .route("/graphql/stream", any(graphql_stream_endpoint))
         .route("/healthz", any(guarded_healthz))
         .route("/readyz", any(guarded_readyz))
         .route("/metrics", any(guarded_metrics))
         .route("/gap/ngc/v1/{*rpc}", any(peer_ngc_endpoint))
-        .route("/gap.ngc.v1.Connector/{*rpc}", any(peer_ngc_endpoint))
+        .route("/gap.ngc.v1.Connector/{*rpc}", any(peer_ngc_endpoint));
+
+    let mut prefixes = BTreeSet::new();
+    for module in &state.modules {
+        for raw in module.mount_prefixes() {
+            let norm = raw.trim_end_matches('/');
+            if !norm.is_empty() {
+                prefixes.insert(norm.to_owned());
+            }
+        }
+    }
+    for prefix in prefixes {
+        r = r.route(&prefix, any(crate::modules::module_or_not_found));
+        if !prefix.contains(':') && !prefix.ends_with(".json") {
+            let wildcard = format!("{prefix}/{{*rest}}");
+            r = r.route(&wildcard, any(crate::modules::module_or_not_found));
+        }
+    }
+    r
+}
+
+/// Builds the `axum::Router` serving `/graphql`, `/graphql/stream`, `/healthz`, `/readyz`,
+/// `/metrics`, and fail-closed `/gap/ngc/v1/*` + `/gap.ngc.v1.Connector/*` (`Brief §3.2`, `OPS-002`, `FED-002`).
+pub fn router(state: Arc<AppState>) -> Router {
+    build_router_routes(&state)
         .fallback(crate::modules::module_or_not_found)
+        .with_state(Arc::clone(&state))
+        .layer(RouterTelemetryLayer { state })
+}
+
+/// Builds the `axum::Router` with explicit core and mounted protocol-facade routes and **no**
+/// router-level `.fallback(...)` (`FED-014`).
+///
+/// Safe to merge into a host application router alongside a SPA/UI fallback handler without
+/// shadowing host routes or causing fall-through conflicts.
+pub fn router_without_fallback(state: Arc<AppState>) -> Router {
+    build_router_routes(&state)
         .with_state(Arc::clone(&state))
         .layer(RouterTelemetryLayer { state })
 }

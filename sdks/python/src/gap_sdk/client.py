@@ -10,7 +10,12 @@ import urllib.error
 import urllib.request
 
 from .types import (
+    A2A_PROTOCOL_VERSION,
     GAP_MCP_PROTOCOL_VERSION,
+    DecisionAnswer,
+    DecisionBatch,
+    DecisionProbability,
+    DecisionQuestionInput,
     GapBudget,
     GapSdkError,
     GraphqlResponse,
@@ -477,3 +482,210 @@ class GapClient:
                     details=current,
                 )
             time.sleep(interval_seconds)
+
+    def decide(
+        self,
+        *,
+        state: Any,
+        questions: list[DecisionQuestionInput | dict[str, Any]],
+        operation_name: str | None = None,
+        deadline_ms: int | None = None,
+        budget: GapBudget | None = None,
+        include_tokens_estimate: bool | None = None,
+    ) -> DecisionBatch:
+        serialized_questions = [
+            q.to_dict() if isinstance(q, DecisionQuestionInput) else q for q in questions
+        ]
+        query = """query GapDecide($input: DecideInput!) {
+  gap {
+    decide(input: $input) {
+      status
+      model
+      router
+      inputTokens
+      outputTokens
+      warning
+      answers {
+        key
+        kind
+        choice
+        score
+        noul
+        yes
+        confidence
+        probabilities { key probability }
+      }
+    }
+  }
+}"""
+        resp = self.execute(
+            query,
+            variables={"input": {"state": state, "questions": serialized_questions}},
+            operation_name=operation_name,
+            deadline_ms=deadline_ms,
+            budget=budget,
+            include_tokens_estimate=include_tokens_estimate,
+        )
+        if resp.errors:
+            first = resp.errors[0]
+            ext = first.get("extensions") if isinstance(first, dict) else None
+            code = ext.get("code") if isinstance(ext, dict) else None
+            msg = first.get("message") if isinstance(first, dict) else str(first)
+            raise GapSdkError(
+                str(msg or "Query.gap.decide returned GraphQL errors"),
+                code=str(code) if code is not None else None,
+                details=resp.errors,
+            )
+        gap_obj = (resp.data or {}).get("gap")
+        raw = gap_obj.get("decide") if isinstance(gap_obj, dict) else None
+        if not isinstance(raw, dict):
+            raise GapSdkError("Query.gap.decide response missing data.gap.decide", details=resp.data)
+        answers: list[DecisionAnswer] = []
+        for item in raw.get("answers") or []:
+            probs = [
+                DecisionProbability(
+                    key=str(p["key"]),
+                    probability=float(p["probability"]),
+                )
+                for p in (item.get("probabilities") or [])
+            ]
+            answers.append(
+                DecisionAnswer(
+                    key=str(item["key"]),
+                    kind=str(item["kind"]),
+                    confidence=float(item.get("confidence", 0.0)),
+                    choice=item.get("choice"),
+                    score=float(item["score"]) if item.get("score") is not None else None,
+                    noul=float(item["noul"]) if item.get("noul") is not None else None,
+                    yes=bool(item["yes"]) if item.get("yes") is not None else None,
+                    probabilities=probs,
+                )
+            )
+        return DecisionBatch(
+            status=str(raw["status"]),
+            model=str(raw.get("model", "")),
+            router=str(raw.get("router", "")),
+            input_tokens=int(raw.get("inputTokens", 0)),
+            output_tokens=int(raw.get("outputTokens", 0)),
+            answers=answers,
+            warning=raw.get("warning"),
+        )
+
+    def agent_card(self) -> dict[str, Any]:
+        _, payload = self._request_json(
+            "/.well-known/agent-card.json",
+            headers={"Accept": "application/json"},
+        )
+        return payload
+
+    def _post_a2a(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        extensions: list[str] | None = None,
+        version: str = A2A_PROTOCOL_VERSION,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        self._rpc_counter += 1
+        req_headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "A2A-Version": version,
+        }
+        if extensions:
+            req_headers["A2A-Extensions"] = ", ".join(extensions)
+        if headers:
+            req_headers.update(headers)
+        status, envelope = self._request_json(
+            "/a2a",
+            method="POST",
+            body={
+                "jsonrpc": "2.0",
+                "id": self._rpc_counter,
+                "method": method,
+                "params": params,
+            },
+            headers=req_headers,
+            allow_error_status=True,
+        )
+        if status >= 400 or "error" in envelope:
+            err = envelope.get("error") or {}
+            err_data = err.get("data") if isinstance(err, dict) else None
+            gap_code = err_data.get("code") if isinstance(err_data, dict) else None
+            raise GapSdkError(
+                str(err.get("message") or f"A2A {method} HTTP {status}"),
+                status=status,
+                code=str(gap_code) if gap_code is not None else (str(err["code"]) if "code" in err else None),
+                details=err or envelope,
+            )
+        result = envelope.get("result")
+        if not isinstance(result, dict):
+            raise GapSdkError(f"A2A response missing result for {method}", status=status)
+        return result
+
+    def send_a2a_message(
+        self,
+        message: dict[str, Any] | str,
+        *,
+        gapql: str | None = None,
+        variables: dict[str, Any] | None = None,
+        message_id: str | None = None,
+        context_id: str | None = None,
+        task_id: str | None = None,
+        role: str = "ROLE_USER",
+        return_immediately: bool | None = None,
+        tenant: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        extensions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        if isinstance(message, dict) and "parts" in message:
+            normalized_msg = message
+        else:
+            mid = message_id or f"msg-{self._rpc_counter + 1}"
+            if gapql is not None:
+                data_part: dict[str, Any] = {"gapql": gapql}
+                if variables is not None:
+                    data_part["variables"] = variables
+                parts = [{"data": data_part, "mediaType": "application/json"}]
+            else:
+                parts = [{"text": str(message)}]
+            normalized_msg = {
+                "messageId": mid,
+                "role": role,
+                "parts": parts,
+            }
+            if context_id is not None:
+                normalized_msg["contextId"] = context_id
+            if task_id is not None:
+                normalized_msg["taskId"] = task_id
+
+        params: dict[str, Any] = {"message": normalized_msg}
+        if return_immediately is not None:
+            params["configuration"] = {"returnImmediately": return_immediately}
+        if tenant is not None:
+            params["tenant"] = tenant
+        if metadata is not None:
+            params["metadata"] = metadata
+        return self._post_a2a("SendMessage", params, extensions=extensions)
+
+    def get_a2a_task(
+        self, task_id: str, *, history_length: int | None = None
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": task_id}
+        if history_length is not None:
+            params["historyLength"] = history_length
+        return self._post_a2a("GetTask", params)
+
+    def list_a2a_tasks(
+        self, *, context_id: str | None = None, page_size: int | None = None
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if context_id is not None:
+            params["contextId"] = context_id
+        if page_size is not None:
+            params["pageSize"] = page_size
+        return self._post_a2a("ListTasks", params)
+
+    def cancel_a2a_task(self, task_id: str) -> dict[str, Any]:
+        return self._post_a2a("CancelTask", {"id": task_id})

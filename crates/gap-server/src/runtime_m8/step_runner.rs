@@ -412,10 +412,12 @@ impl GatewayGapqlStepRunner {
                 );
             }
 
+            let current_registry = state.current_registry();
             let mut deps = state
                 .pipeline_deps
                 .clone()
-                .unwrap_or_else(|| PipelineRuntimeDeps::new(Arc::clone(&state.registry)));
+                .unwrap_or_else(|| PipelineRuntimeDeps::new(Arc::clone(&current_registry)));
+            deps.registry = current_registry;
             deps.clock = Arc::clone(&state.clock);
             deps.redactor = Arc::clone(&state.redactor);
             deps.secret_redactor = Arc::clone(&state.secret_redactor);
@@ -1066,7 +1068,7 @@ impl GatewayGapqlStepRunner {
                     cancel: cancel.clone(),
                 };
                 let target = StepRunnerMutationTarget {
-                    registry: Arc::clone(&state.registry),
+                    registry: state.current_registry(),
                     branch_uid: bd.uid,
                 };
                 return match mut_pipeline.execute(comp_req, &target).await {

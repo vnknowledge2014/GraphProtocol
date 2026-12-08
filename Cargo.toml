@@ -109,7 +109,7 @@ prost-types = "0.14.6"
 protox = "0.10.0"
 redb = "4.4.0"
 rmcp = "3.7.0"
-rusqlite = "0.41.1"
+rusqlite = "0.43.0"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 secrecy = "0.10.3"
 sha2 = "0.11.3"

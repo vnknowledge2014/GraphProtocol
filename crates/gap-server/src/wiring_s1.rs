@@ -1,18 +1,24 @@
 //! Optional System-1 (`Laya`) discovery backend wiring and graceful `BaselineRouter` fallback
 //! (`spec/04-routing.md` §6, `RTE-041`, `RTE-042`, `RTE-044`, `RTE-045`, `INV-17`, `WP-M5-03`).
 
+#[allow(unused_imports)]
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[allow(unused_imports)]
 use std::time::Duration;
 
+#[allow(unused_imports)]
 use gap_core::config::{Profile, RouterProviderConfig};
+#[allow(unused_imports)]
 use gap_core::context::RequestContext;
+#[allow(unused_imports)]
 use gap_core::decision::{
     DecideBatchRequest, DecisionAnswerView, DecisionBatchView, DecisionEvaluationService,
     DecisionProbabilityView, DecisionQuestionKind, DecisionStatus, DisabledDecisionService,
 };
+#[allow(unused_imports)]
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::secret::SecretString;
 use gap_core::traits::{BoxFuture, DiscoveryService, Embedder};
@@ -20,14 +26,28 @@ use gap_route::s1_adapter::{
     BaselineRouter, DecisionBackend, RoutingModel, S1AdapterConfig, S1RouterAdapter,
 };
 use gap_route::{DiscoveryConfig, GroupOption, RouteDiscoveryService, VisibilityFactory};
+#[cfg(feature = "s1")]
+pub use gap_s1::Precision;
+#[cfg(feature = "s1")]
 use gap_s1::sidecar::{HttpSidecar, SidecarConfig};
+#[cfg(feature = "s1")]
 use gap_s1::{
     DecisionAnswer, DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL, GeminiDecisionBackend,
     GeminiDecisionConfig, JEV_DEFAULT_MODEL, JevBackend, JevConfig, LayaCandle, LayaTokenizer,
-    MultiHeadDecisionBackend, Precision, RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend,
+    MultiHeadDecisionBackend, RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend,
     ReceptronLayaConfig,
 };
+#[cfg(not(feature = "s1"))]
+/// Quantization precision selector for System-1 weights (`RTE-044`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Precision {
+    /// 32-bit IEEE 754 floating point.
+    F32,
+    /// 16-bit IEEE 754 half precision.
+    F16,
+}
 
+#[allow(unused_imports)]
 use crate::assemble::{BranchBuildError, ServerFile};
 
 /// Configuration selecting which System-1 (`Laya`) backend `gap-server` wires into discovery
@@ -329,6 +349,7 @@ impl<B: DecisionBackend> DecisionBackend for TokioTimeoutBackend<B> {
 /// Non-generative System-1 decision evaluator implementing [`DecisionEvaluationService`] over any
 /// [`MultiHeadDecisionBackend`] with bounded blocking offload, timeout preemption, and fail-open
 /// `DEGRADED` fallback (`GQL-025`, `RTE-050`, `INV-15`, `INV-17`).
+#[cfg(feature = "s1")]
 #[derive(Debug, Clone)]
 pub struct S1DecisionService<B> {
     backend: Arc<B>,
@@ -336,6 +357,7 @@ pub struct S1DecisionService<B> {
     timeout: Duration,
 }
 
+#[cfg(feature = "s1")]
 impl<B: MultiHeadDecisionBackend + 'static> S1DecisionService<B> {
     /// Creates an [`S1DecisionService`] wrapping `backend` with configured timeout budget.
     #[must_use]
@@ -361,6 +383,7 @@ impl<B: MultiHeadDecisionBackend + 'static> S1DecisionService<B> {
     }
 }
 
+#[cfg(feature = "s1")]
 impl<B: MultiHeadDecisionBackend + 'static> DecisionEvaluationService for S1DecisionService<B> {
     fn evaluate_decisions<'a>(
         &'a self,
@@ -519,9 +542,11 @@ impl<B: MultiHeadDecisionBackend + 'static> DecisionEvaluationService for S1Deci
     }
 }
 
+#[cfg(feature = "s1")]
 #[derive(Debug)]
 struct SharedDecisionBackend<B>(Arc<B>);
 
+#[cfg(feature = "s1")]
 impl<B: DecisionBackend> DecisionBackend for SharedDecisionBackend<B> {
     fn model_id(&self) -> &str {
         self.0.model_id()
@@ -606,6 +631,7 @@ fn baseline_fallback(cfg: &S1WiringConfig, warning: Option<String>) -> WiredS1Di
     }
 }
 
+#[cfg(feature = "s1")]
 fn wire_s1_with_multihead<B>(backend: B, cfg: &S1WiringConfig) -> WiredS1Discovery
 where
     B: DecisionBackend + MultiHeadDecisionBackend + 'static,
@@ -625,6 +651,7 @@ where
 ///
 /// Missing, corrupt, or precision-mismatched weight/tokenizer files never fail gateway startup:
 /// a `GAP_DISCOVERY_DEGRADED` warning is recorded and [`BaselineRouter`] serves discovery cleanly.
+#[cfg(feature = "s1")]
 #[must_use]
 pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
     match &cfg.mode {
@@ -736,6 +763,23 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
     }
 }
 
+/// Wires GAP discovery from `cfg`, falling back cleanly to [`BaselineRouter`] when the `s1`
+/// crate feature is disabled (`INV-17`, `FED-014`).
+#[cfg(not(feature = "s1"))]
+#[must_use]
+pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
+    match &cfg.mode {
+        S1BackendMode::Disabled => baseline_fallback(cfg, None),
+        other => {
+            let msg = format!(
+                "GAP_DISCOVERY_DEGRADED: router mode {other:?} requires `gap-server` feature `s1` (`INV-17`); falling back to baseline router"
+            );
+            tracing::warn!(mode = ?other, "s1 feature disabled; falling back to BaselineRouter");
+            baseline_fallback(cfg, Some(msg))
+        }
+    }
+}
+
 /// Wires an arbitrary [`DecisionBackend`] wrapped in [`TokioTimeoutBackend`] and
 /// [`S1RouterAdapter`] into [`RouteDiscoveryService`].
 #[must_use]
@@ -758,6 +802,40 @@ pub fn wire_s1_with_backend<B: DecisionBackend + 'static>(
 }
 
 #[cfg(test)]
+mod minimal_tests {
+    use super::*;
+
+    // spec: FED-014, INV-17
+    #[test]
+    fn wire_s1_discovery_falls_back_cleanly_to_baseline_when_disabled() {
+        let cfg = S1WiringConfig::default();
+        let wired = wire_s1_discovery(&cfg);
+        assert!(!wired.using_s1);
+        assert_eq!(wired.router_id(), "baseline");
+        assert!(wired.degraded_startup_warning.is_none());
+    }
+
+    // spec: FED-014, INV-17
+    #[cfg(not(feature = "s1"))]
+    #[test]
+    fn wire_s1_discovery_records_degraded_warning_when_s1_feature_disabled() {
+        let mut cfg = S1WiringConfig::default();
+        cfg.mode = S1BackendMode::CalibratedInMemory {
+            precision: Precision::F16,
+        };
+        let wired = wire_s1_discovery(&cfg);
+        assert!(!wired.using_s1);
+        assert_eq!(wired.router_id(), "baseline");
+        let warning = wired
+            .degraded_startup_warning
+            .as_deref()
+            .expect("missing s1 feature must emit degraded startup warning");
+        assert!(warning.contains("GAP_DISCOVERY_DEGRADED"));
+        assert!(warning.contains("feature `s1`"));
+    }
+}
+
+#[cfg(all(test, feature = "s1", feature = "adapter-openapi"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use std::path::Path;

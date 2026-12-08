@@ -708,7 +708,7 @@ pub fn compile_foreach_batch(
         base_arguments.insert(
             config.tenant_column.clone(),
             NdcArgument::Literal {
-                value: Value::String(tenant_id),
+                value: Value::String(tenant_id.clone()),
             },
         );
     }
@@ -725,9 +725,7 @@ pub fn compile_foreach_batch(
                 continue;
             }
         };
-        if let Err(err) =
-            reject_conflicting_tenant_in_map(map, &config.tenant_column, &scope.tenant_id)
-        {
+        if let Err(err) = reject_conflicting_tenant_in_map(map, &config.tenant_column, &tenant_id) {
             slot_plan.push(Err(err));
             continue;
         }

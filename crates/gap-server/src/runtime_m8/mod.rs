@@ -11,6 +11,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+#[allow(unused_imports)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -24,6 +25,7 @@ use axum::body::Body;
 use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode};
 use futures_util::StreamExt as _;
 use gap_core::clock::{Clock, SystemClock};
+#[allow(unused_imports)]
 use gap_core::config::{
     BranchProtocol, GapConfig, PeerBranchSpec, PeerTransportKind, Profile, VectorBackendKind,
     VectorBranchSpec,
@@ -54,7 +56,7 @@ use gap_exec::tasks::{
     TaskStepBranchBindingRecord, TaskStepExecutionOutcome, TaskStepRuntimeRecord, TaskStepSnapshot,
     TaskStepSpec, TaskStepTaintRecord, TaskStrategy,
 };
-use gap_exec::{ConnectorRegistry, ExecResponse};
+use gap_exec::{ConnectorRegistry, ConnectorRegistryHandle, ExecResponse};
 use gap_ingest::drift::{
     DescribePoller, DriftError, DriftKind, DriftMonitor, DriftPollConfig, MonitoredBranchConfig,
     ProposalEmissionContext, SignatureProbeResult, SignatureProber,
@@ -73,15 +75,22 @@ use gap_ingest::proposals::types::{
     ProposeSourceInput,
 };
 use gap_mcp::inbound::{TaskBackend, TaskBackendResponse, TaskDecision};
+#[allow(unused_imports)]
 use gap_net::TlsClientConfig;
+#[cfg(feature = "adapter-peer")]
 use gap_ngc_peer::config::PeerConnectorConfig;
+#[cfg(feature = "adapter-peer")]
 use gap_ngc_peer::connector::PeerConnector;
+#[cfg(feature = "adapter-peer")]
 use gap_ngc_peer::security::{EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger};
+#[cfg(feature = "adapter-peer")]
 use gap_ngc_peer::transport::{GrpcPeerTransport, HttpPeerTransport, PeerTransport as _};
+#[allow(unused_imports)]
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_ngc_sdk::core::ServerConfig as SdkServerConfig;
 use gap_ngc_sdk::error::prost_struct_to_json_map_strict;
 use gap_ngc_sdk::foreach::ForeachCollector;
+#[allow(unused_imports)]
 use gap_ngc_sdk::grpc::GrpcClient;
 use gap_ngc_sdk::peer::{
     AuthenticatedPeer, GapPeerReceipt, HDR_PEER_RECEIPT, HDR_REQUEST_PEER_RECEIPT,
@@ -89,9 +98,13 @@ use gap_ngc_sdk::peer::{
     PeerAuthzDecision, PeerBatchQueryResult, PeerIdentityVerifier, PeerPolicyAuthorizer,
     PeerReceiptHook,
 };
+#[cfg(feature = "adapter-vector")]
 use gap_ngc_vector::backend::{ChromaBackend, PgVectorBackend, QdrantBackend, VectorBackend};
+#[cfg(feature = "adapter-vector")]
 use gap_ngc_vector::config::VectorConfig;
+#[cfg(feature = "adapter-vector")]
 use gap_ngc_vector::connector::VectorConnector;
+#[allow(unused_imports)]
 use gap_proto::ngc::v1::{
     ApprovalProof, DescribeRequest, DescribeResponse, ExplainResponse, HealthRequest,
     HealthResponse, MutateRequest, MutateResponse, QueryRequest, QueryResponse, SketchRequest,
@@ -139,11 +152,13 @@ use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+#[allow(unused_imports)]
 use tonic::transport::Channel;
 use tower::ServiceExt as _;
 
 #[cfg(test)]
 use crate::assemble::wrap_connector;
+#[allow(unused_imports)]
 use crate::assemble::{
     AssembleError, BranchBuildError, BranchRuntime, ServerConfigError, ServerFile,
     wrap_connector_with_redactor,
@@ -166,8 +181,9 @@ mod tests;
 mod vault_and_branches;
 
 pub use a2a_wiring::{
-    ConnectorDelegatedStepClient, DynA2aTaskBackend, GapNetA2aTransport, ServerA2aTaskBackend,
-    build_a2a_facade_config, build_default_a2a_branch,
+    A2aTextAgentHandler, ConnectorDelegatedStepClient, DynA2aTaskBackend, GapNetA2aTransport,
+    InProcessTaskTransport, ServerA2aTaskBackend, TaskStepTransport, build_a2a_facade_config,
+    build_default_a2a_branch,
 };
 pub use audit_and_policy::{
     ServerAuditSequencerHook, TracingDecisionLogger, load_auto_approve_policies, load_policy_store,
@@ -234,6 +250,10 @@ pub struct M8RuntimeBundle {
     pub proposal_service: Arc<ProposalService>,
     /// Shared [`BuiltinDispatcherHook`] + [`TaskBackend`].
     pub builtin_dispatcher: Arc<ServerBuiltinDispatcher>,
+    /// Wait-free `ArcSwap` handle for hot-swapping branch clients (`FED-014`, `INV-02`).
+    pub registry_handle: Arc<ConnectorRegistryHandle>,
+    /// Hot-swappable delegated task step client map (`FED-014`, `CMP-024`).
+    pub delegated_clients: Arc<ConnectorDelegatedStepClient>,
     /// Shared durable [`TaskEngine`] coordinating GAP-QL and delegated steps (`RUN-080`..`CMP-024`).
     pub task_engine: Arc<TaskEngine>,
     /// Shared [`PeerInboundHandler`].
@@ -307,6 +327,36 @@ pub fn init_m8_runtime_bundle_with_options(
     branch_inputs: &[BranchInput],
     pending_joins: &[ComposedJoinDirective],
     task_clients: BTreeMap<String, gap_ngc_sdk::grpc::GrpcClient>,
+    policy_store_override: Option<Arc<PolicyStore>>,
+) -> Result<M8RuntimeBundle, AssembleError> {
+    let task_transports: BTreeMap<String, Arc<dyn TaskStepTransport>> = task_clients
+        .into_iter()
+        .map(|(k, v)| (k, Arc::new(v) as Arc<dyn TaskStepTransport>))
+        .collect();
+    init_m8_runtime_bundle_with_dynamic(
+        server_file,
+        initial_snapshot,
+        Arc::new(ConnectorRegistryHandle::new(registry)),
+        branch_inputs,
+        pending_joins,
+        task_transports,
+        policy_store_override,
+    )
+}
+
+/// Initializes all M8 persistent stores, keys, policy store, `PublisherActor`, `TaskEngine`,
+/// and wait-free dynamic mesh handles (`FED-013`, `FED-014`).
+///
+/// # Errors
+///
+/// Returns [`AssembleError`] if signing key creation, policy compilation, or SQLite store opening fails.
+pub fn init_m8_runtime_bundle_with_dynamic(
+    server_file: &ServerFile,
+    initial_snapshot: Snapshot,
+    registry_handle: Arc<ConnectorRegistryHandle>,
+    branch_inputs: &[BranchInput],
+    pending_joins: &[ComposedJoinDirective],
+    task_transports: BTreeMap<String, Arc<dyn TaskStepTransport>>,
     policy_store_override: Option<Arc<PolicyStore>>,
 ) -> Result<M8RuntimeBundle, AssembleError> {
     let cfg = server_file.config();
@@ -405,11 +455,16 @@ pub fn init_m8_runtime_bundle_with_options(
         GatewayGapqlStepRunner::new(Arc::clone(&engine_slot), publisher.handle())
             .with_runtime_tracker(Arc::clone(&task_runtime_tracker)),
     );
+    let delegated_clients = Arc::new(ConnectorDelegatedStepClient::from_transports(
+        task_transports,
+    ));
     let task_engine = Arc::new(
         TaskEngine::new(Arc::clone(&task_store), TaskEngineConfig::default())
             .with_clock(Arc::clone(&clock))
             .with_gapql_runner(gapql_runner)
-            .with_delegated_client(Arc::new(ConnectorDelegatedStepClient::new(task_clients)))
+            .with_delegated_client(
+                Arc::clone(&delegated_clients) as Arc<dyn gap_exec::tasks::DelegatedStepClient>
+            )
             .with_idempotency_store(Arc::clone(&idempotency_store)),
     );
 
@@ -441,7 +496,8 @@ pub fn init_m8_runtime_bundle_with_options(
         allow_per_key_fallback: cfg.limits.allow_per_key_fallback,
     };
 
-    let mut pipeline_deps = PipelineRuntimeDeps::new(Arc::clone(&registry));
+    let initial_registry = registry_handle.current();
+    let mut pipeline_deps = PipelineRuntimeDeps::new(Arc::clone(&initial_registry));
     pipeline_deps.clock = Arc::clone(&clock);
     pipeline_deps.secret_redactor = Arc::clone(&secret_redactor);
     pipeline_deps.policy = policy_store.as_ref().map(|ps| ps.pin());
@@ -479,7 +535,7 @@ pub fn init_m8_runtime_bundle_with_options(
     let peer_inbound = build_peer_inbound_handler_with_parts(
         cfg,
         publisher.handle(),
-        Arc::clone(&registry),
+        Arc::clone(&registry_handle),
         policy_store.clone(),
         receipts_enabled.then_some(signing_key),
         verifying_key,
@@ -495,7 +551,7 @@ pub fn init_m8_runtime_bundle_with_options(
         Some(server_file),
         &initial_snapshot,
         branch_inputs,
-        registry,
+        initial_registry,
         Arc::clone(&publisher),
         Arc::clone(&proposal_service),
         cfg.gateway.default_tenant.scope(),
@@ -517,6 +573,8 @@ pub fn init_m8_runtime_bundle_with_options(
         audit_sequencer: audit_hook,
         proposal_service,
         builtin_dispatcher,
+        registry_handle,
+        delegated_clients,
         task_engine,
         peer_inbound,
         drift_handle,

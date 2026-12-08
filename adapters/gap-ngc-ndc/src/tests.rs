@@ -1299,10 +1299,10 @@ async fn ndc_006_sketch_computes_salted_blake3_bottom_k_without_raw_values() -> 
     mock.push_query_result(Ok(vec![NdcRowSet {
         aggregates: None,
         rows: Some(vec![
-            serde_json::from_value(json!({ "email": "alice@example.com" }))?,
-            serde_json::from_value(json!({ "email": "bob@example.com" }))?,
-            serde_json::from_value(json!({ "email": "alice@example.com" }))?,
-            serde_json::from_value(json!({ "email": Value::Null }))?,
+            serde_json::from_value(json!({ "tenant_id": "t1", "email": "alice@example.com" }))?,
+            serde_json::from_value(json!({ "tenant_id": "t1", "email": "bob@example.com" }))?,
+            serde_json::from_value(json!({ "tenant_id": "t1", "email": "alice@example.com" }))?,
+            serde_json::from_value(json!({ "tenant_id": "t1", "email": Value::Null }))?,
         ]),
     }]));
 
@@ -1633,5 +1633,78 @@ async fn ndc_002_supports_double_equals_operator_from_scalar_capabilities() -> T
         .into());
     };
     assert_eq!(operator, "==");
+    Ok(())
+}
+
+// spec: NDC-003, INV-09
+#[tokio::test]
+async fn inv_09_ndc_sketch_rejects_cross_tenant_upstream_rows() -> TestResult {
+    let cfg = NdcConfig::new("ndc_sales", "https://ndc.example.com").with_max_rows(100);
+    let mock = MockNdcTransport::new(sample_capabilities(), sample_schema());
+    mock.push_query_result(Ok(vec![NdcRowSet {
+        aggregates: None,
+        rows: Some(vec![serde_json::from_value(json!({
+            "tenant_id": "other-tenant",
+            "email": "leak@example.com"
+        }))?]),
+    }]));
+
+    let connector =
+        NdcConnector::with_preloaded_schema(cfg, mock, sample_capabilities(), sample_schema())
+            .map_err(|e| format!("{e:?}"))?;
+
+    let err = connector
+        .sketch(
+            SketchRequest {
+                operation: "orders".to_owned(),
+                field_path: "email".to_owned(),
+                sample_size: 10,
+                salt: b"salt-1".to_vec(),
+                bottom_k: 4,
+                ..SketchRequest::default()
+            },
+            test_scope("tenant-a"),
+        )
+        .await
+        .expect_err("sketch must fail closed on cross-tenant upstream rows");
+    assert_eq!(err.code, NgcErrorCode::PermissionDenied);
+    Ok(())
+}
+
+// spec: NDC-003, INV-09
+#[tokio::test]
+async fn inv_09_ndc_foreach_batch_normalizes_trimmed_tenant_id_check() -> TestResult {
+    let cfg = NdcConfig::new("ndc_sales", "https://ndc.example.com");
+    let schema = build_ndc_schema(&cfg, sample_capabilities(), sample_schema())
+        .map_err(|e| format!("{e:?}"))?;
+    let trimmed_var: Map<String, Value> =
+        serde_json::from_value(json!({ "tenant_id": "tenant-trim", "id": "ord-1" }))?;
+    let conflicting_var: Map<String, Value> =
+        serde_json::from_value(json!({ "tenant_id": "other-tenant", "id": "ord-2" }))?;
+
+    let compiled = crate::query::compile_foreach_batch(
+        &schema,
+        &cfg,
+        "orders",
+        &Map::new(),
+        None,
+        None,
+        &[],
+        None,
+        &[Ok(trimmed_var), Ok(conflicting_var)],
+        &test_scope("  tenant-trim  "),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+
+    assert!(
+        matches!(compiled.slot_plan.first(), Some(Ok(_))),
+        "trimmed tenant_id var must match trimmed CallScope.tenant_id: {:?}",
+        compiled.slot_plan
+    );
+    assert!(
+        matches!(compiled.slot_plan.get(1), Some(Err(e)) if e.code == NgcErrorCode::PermissionDenied),
+        "conflicting tenant_id var must be rejected: {:?}",
+        compiled.slot_plan
+    );
     Ok(())
 }

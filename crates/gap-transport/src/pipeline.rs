@@ -687,7 +687,7 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                     extra_sub_receipts,
                 ) = if has_branch_plan {
                         let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
-                        let exec_layer = ExecLayer::new(Arc::clone(&state.registry))
+                        let exec_layer = ExecLayer::new(state.current_registry())
                             .with_clock(Arc::clone(&state.clock))
                             .with_redactor(redactor)
                             .with_secret_redactor(Arc::clone(&state.secret_redactor));
@@ -853,7 +853,7 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
             ),
             OperationDispatchKind::StandardQuery => {
                 let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
-                let mut exec_layer = ExecLayer::new(Arc::clone(&state.registry))
+                let mut exec_layer = ExecLayer::new(state.current_registry())
                     .with_clock(Arc::clone(&state.clock))
                     .with_redactor(redactor)
                     .with_secret_redactor(Arc::clone(&state.secret_redactor));

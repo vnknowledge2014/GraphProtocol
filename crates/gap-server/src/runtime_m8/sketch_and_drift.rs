@@ -26,6 +26,25 @@ impl SketchClient for CachedSketchClient {
     }
 }
 
+#[cfg(not(feature = "adapter-peer"))]
+#[allow(clippy::unused_async)]
+pub(super) async fn fetch_remote_sketch(
+    _branch_id: &BranchId,
+    _ep: &gap_core::snapshot::Endpoint,
+    _request: SketchRequest,
+    _profile: Profile,
+    _peer_parts: Option<&PeerConnectorParts>,
+    _default_redactor: Option<&Arc<gap_sec::vault::Redactor>>,
+) -> Result<SketchResponse, gap_ingest::gates::join_verify::JoinVerifyError> {
+    Err(
+        gap_ingest::gates::join_verify::JoinVerifyError::SketchTransport(
+            "remote peer sketch requires `gap-server` feature `adapter-peer` (`FED-014`)"
+                .to_owned(),
+        ),
+    )
+}
+
+#[cfg(feature = "adapter-peer")]
 pub(super) async fn fetch_remote_sketch(
     branch_id: &BranchId,
     ep: &gap_core::snapshot::Endpoint,
@@ -718,6 +737,7 @@ impl DescribePoller for CachedDriftPoller {
     }
 }
 
+#[cfg(feature = "adapter-peer")]
 pub(super) fn normalize_polled_peer_description(
     desc: &mut gap_proto::ngc::v1::ConnectorDescription,
     pcfg: &PeerConnectorConfig,
@@ -791,6 +811,23 @@ pub(super) fn normalize_polled_peer_description(
     Ok(())
 }
 
+#[cfg(not(feature = "adapter-peer"))]
+#[allow(clippy::unused_async)]
+pub(super) async fn fetch_remote_describe(
+    _branch_id: &BranchId,
+    _ep: &gap_core::snapshot::Endpoint,
+    _known_spec_hash: String,
+    _profile: Profile,
+    _peer_parts: Option<&PeerConnectorParts>,
+    _default_redactor: Option<&Arc<gap_sec::vault::Redactor>>,
+) -> Result<DescribeResponse, DriftError> {
+    Err(DriftError::PollTransport(
+        "remote peer describe polling requires `gap-server` feature `adapter-peer` (`FED-014`)"
+            .to_owned(),
+    ))
+}
+
+#[cfg(feature = "adapter-peer")]
 pub(super) async fn fetch_remote_describe(
     branch_id: &BranchId,
     ep: &gap_core::snapshot::Endpoint,

@@ -624,10 +624,12 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         };
     }
 
+    let current_registry = state.current_registry();
     let mut deps = state
         .pipeline_deps
         .clone()
-        .unwrap_or_else(|| PipelineRuntimeDeps::new(Arc::clone(&state.registry)));
+        .unwrap_or_else(|| PipelineRuntimeDeps::new(Arc::clone(&current_registry)));
+    deps.registry = Arc::clone(&current_registry);
     deps.clock = Arc::clone(&state.clock);
     deps.redactor = Arc::clone(&state.redactor);
     deps.secret_redactor = Arc::clone(&state.secret_redactor);
@@ -640,7 +642,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         deps.receipt_signing_key = state.receipt_config.signing_key.clone();
     }
 
-    let exec_layer = ExecLayer::new(Arc::clone(&state.registry))
+    let exec_layer = ExecLayer::new(current_registry)
         .with_clock(Arc::clone(&state.clock))
         .with_redactor(Arc::clone(&state.redactor))
         .with_pipeline_deps(deps)
@@ -869,7 +871,7 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
         }) {
             Ok(branch_plan) => {
                 let redactor = build_transport_redactor(state, req);
-                let branch_exec = ExecLayer::new(Arc::clone(&state.registry))
+                let branch_exec = ExecLayer::new(state.current_registry())
                     .with_clock(Arc::clone(&state.clock))
                     .with_redactor(redactor)
                     .with_secret_redactor(Arc::clone(&state.secret_redactor));

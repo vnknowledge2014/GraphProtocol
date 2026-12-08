@@ -41,7 +41,7 @@ pub async fn readyz_handler(State(state): State<Arc<AppState>>) -> Response<Body
     if state.config.draining.load(Ordering::Acquire) {
         failing.push("draining");
     }
-    if state.registry.is_empty() {
+    if state.current_registry().is_empty() {
         failing.push("no_branches_registered");
     }
 

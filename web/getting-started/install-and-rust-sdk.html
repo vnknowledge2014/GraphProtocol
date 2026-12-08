@@ -35,7 +35,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2.5 (M14)</span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
         </a>
       </div>
 
@@ -214,12 +214,13 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.5)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Rust SDK &amp; Tutorials (GAP v1.2.6)
 
 1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
-2. **Rust Crates &amp; Embed SDK:** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and optional `gap-transport` / `gap-server` (`gap_server::embed::EmbeddedGatewayBuilder`, `FED-013`) from Git with zero `aws-lc-rs` and zero BSL `surrealdb`.
-3. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-4. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), `[branches.a2a]` v1.0 &amp; `EmbeddedGatewayBuilder` (`CMP-024`, `FED-013`), `Query.gap.decide` (`GQL-025`, `RTE-050`), Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`), and Universal Local &amp; Cloud `[embeddings]` (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ presets, Matryoshka `truncate_dimensions`, `allow_cloud_embeddings = false`, `INV-17` BM25 fallback, `gap doctor` `embeddings.provider`) while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
+2. **Rust Crates &amp; Modular Embed Mesh v2 (`FED-014`, `CMP-029`):** Add `gap-core`, `gap-sec`, `gap-net`, `gap-ngc-sdk`, and `gap-server` (`default-features = false, features = [&quot;embed-minimal&quot;]`) using `EmbeddedGatewayBuilder::with_branch` / `with_a2a_text_agent`, `routes_explicit` / `into_routes_explicit`, direct `execute` / `decide`, and hot `register_branch` / `unregister_branch`.
+3. **Browser-Isomorphic TypeScript &amp; Python SDKs (`CMP-029`):** `sdks/typescript/` removes all `node:*`/`process.*` imports via pure-JS FIPS 180-4 + WebCrypto SHA-256 and ships `decide` + A2A v1.0 methods alongside `sdks/python/`.
+4. **Agent Skill (`agentskills.io`):** Copy `skills/gap-protocol/` and verify via `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
+5. **Tutorials:** PQC Gateway + `ML-DSA-65` Receipt verification (`SEC-112`, `REC-011`), Strict `X25519MLKEM768` Rust client, SurrealDB v4 `path_scoped_v4` (`DATA-015`), `[branches.a2a]` v1.0 &amp; `EmbeddedGatewayBuilder` (`CMP-024`, `CMP-029`, `FED-013`, `FED-014`), `Query.gap.decide` (`GQL-025`, `RTE-050`), Control-Plane `[ingest.enricher]` (`ADR-042`, `ING-036`..`ING-038`), and Universal Local &amp; Cloud `[embeddings]` (`ADR-045`, `RTE-007`..`RTE-009`, `ING-039`: `in_process` SafeTensors, `openai_compatible`, `ollama`, `gemini`, `cohere`, 26+ presets, Matryoshka `truncate_dimensions`, `allow_cloud_embeddings = false`, `INV-17` BM25 fallback, `gap doctor` `embeddings.provider`) while keeping `gap-s1` and the hot execution plane 100% deterministic (`ARC-002`). Full markdown guide in `docs/guides/install-and-rust-sdk.md`.</textarea>
 
         <h1 id="article-title" tabindex="-1">Install, Rust SDK &amp; Tutorials</h1>
         <p class="article-lead">Install the <code>gap</code> CLI binary from Git, pull GAP workspace crates cleanly into your own Rust <code>Cargo.toml</code>, attach the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>), configure universal local &amp; cloud <code>[embeddings]</code> (<code>ADR-045</code>) and the control-plane LLM enricher (<code>[ingest.enricher]</code>), and work through PQC TLS 1.3 + ML-DSA Receipts and BSL-free SurrealDB v4 tutorials.</p>
@@ -228,7 +229,7 @@
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Install <code>gap</code> directly via <code>cargo install --git ... gap-cli --locked</code> on Rust 1.98.1+ (Edition 2024).</li><li>Choose the right <code>L0</code>–<code>L5</code> GAP crates (<code>gap-core</code>, <code>gap-sec</code>, <code>gap-net</code>, <code>gap-ngc-sdk</code>, <code>gap-transport</code>, <code>gap-server</code>) for your Rust workspace.</li><li>Configure <code>[embeddings]</code> (5 dialects: <code>in_process</code> SafeTensors, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) and <code>[ingest.enricher]</code> while keeping <code>gap-s1</code> and hot execution 100% deterministic (<code>ARC-002</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-inline-link" href="#universal-embeddings">6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-inline-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-inline-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-inline-link" href="#universal-embeddings">6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a><a class="toc-inline-link" href="#embed-mesh-v2">8. Embedded Mesh v2 (<code>embed-minimal</code>), Dynamic Branches &amp; Isomorphic SDKs (<code>ADR-047</code>)</a></nav></details>
 
         <section id="install-cli" tabindex="-1" class="doc-section">
   <h2>1. Installing the <code>gap</code> CLI Binary (Git Distribution)</h2>
@@ -797,13 +798,38 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
   </div>
 </li>
 </ol>
+</section><section id="embed-mesh-v2" tabindex="-1" class="doc-section">
+  <h2>8. Embedded Mesh v2 (<code>embed-minimal</code>), Dynamic Branches &amp; Isomorphic SDKs (<code>ADR-047</code>)</h2>
+  <p>GAP v1.2.6 lets Rust applications embed only the execution core with <code>default-features = false, features = ["embed-minimal"]</code>, mount explicit routes via <code>routes_explicit()</code> / <code>into_routes_explicit()</code> without hijacking host SPA <code>.fallback(...)</code> routes, invoke <code>execute()</code> / <code>decide()</code> directly in process, hot-swap connectors atomically via wait-free <code>ArcSwap</code> (<code>register_branch()</code> / <code>unregister_branch()</code>), and delegate natural-language <code>{ text }</code> A2A prompts via <code>with_a2a_text_agent()</code> while keeping structured <code>{ gapql }</code> on <code>TaskEngine</code>.</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">rust</span>
+      <span class="code-title">Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-embed-mesh-v2" aria-label="Copy rust code snippet (Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;] }
+
+let gw = EmbeddedGatewayBuilder::from_config(cfg)
+    .with_branch(&quot;catalog&quot;, TrustTier::T1, catalog_connector)?
+    .with_a2a_text_agent(agent_handler)
+    .build().await?;
+let next_gen = gw.register_branch(&quot;notes&quot;, notes_connector, TrustTier::T1).await?;
+let resp = gw.execute(ctx.clone(), &quot;{ catalog_items { id } }&quot;, serde_json::Value::Null, None).await;
+let app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);</code></pre>
+</figure><p><strong>Isomorphic TypeScript &amp; Python SDK Parity (<code>CMP-029</code>):</strong> <code>sdks/typescript/src/</code> uses pure-JS FIPS 180-4 SHA-256 (<code>computePersistedSha256</code>) and WebCrypto <code>SubtleCrypto</code> (<code>computePersistedSha256Async</code>) with zero <code>node:*</code> imports alongside <code>decide()</code>, <code>agentCard()</code>, <code>sendA2aMessage()</code>, <code>getA2aTask()</code>, <code>listA2aTasks()</code>, and <code>cancelA2aTask()</code> (plus matching methods in <code>sdks/python/</code>).</p>
 </section>
 
         <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">10-Minute Quickstart</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">GraphQL &amp; GAP Basics</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..046, and measured M8/M9 benchmarks &amp; M8-M14 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -818,7 +844,7 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-link" href="#universal-embeddings">6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a>
+          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary (Git Distribution)</a><a class="toc-link" href="#cargo-toml-crates">2. Pulling GAP Crates into Your Rust <code>Cargo.toml</code></a><a class="toc-link" href="#agent-skill-install">3. Installing the <code>agentskills.io</code> Agent Skill (<code>skills/gap-protocol/</code>)</a><a class="toc-link" href="#tutorials-pqc-surreal">4. Step-by-Step Tutorials (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">5. Control-Plane LLM Enricher (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-link" href="#universal-embeddings">6. Universal Local &amp; Cloud Embeddings (<code>[embeddings]</code>, <code>ADR-045</code>)</a><a class="toc-link" href="#embed-mesh-v2">8. Embedded Mesh v2 (<code>embed-minimal</code>), Dynamic Branches &amp; Isomorphic SDKs (<code>ADR-047</code>)</a>
         </nav>
       </div>
     </aside>

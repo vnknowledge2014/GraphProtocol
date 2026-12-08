@@ -264,8 +264,9 @@ pub(crate) fn spawn_branch_subscription_sse(
                     req.request_id.clone(),
                 ));
 
+            let current_registry = state.current_registry();
             let mut handle = match start_branch_subscription(
-                &state.registry,
+                &current_registry,
                 Arc::clone(&req.snapshot),
                 spec.clone(),
                 scope,

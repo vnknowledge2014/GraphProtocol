@@ -35,7 +35,7 @@
         <a class="brand-link" href="index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.5 (M14)</span>
+          <span class="badge-ver">v1.2.6 (M15)</span>
         </a>
       </div>
 
@@ -216,7 +216,7 @@
 
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Trang chủ Tài liệu GAP
 
-Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, 11 adapter NGC, 13 giao thức thống nhất trong `gap.toml` gồm `[branches.a2a]`, nguyên thủy `Query.gap.decide` theo `GQL-025`/`RTE-050`, SDK nhúng `gap_server::embed::EmbeddedGatewayBuilder` theo `FED-013`, kiến trúc `[embeddings]` 5 dialect theo `ADR-045`, `[ingest.enricher]` Local + Cloud theo `ADR-042`, chống vét schema `ADR-043`, cây gộp hợp lưu kiểu Bend `ADR-044`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `&lt; 4096`-bit, SurrealDB 3.x &amp; 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, và 16 lệnh CLI).
+Graph Agent Protocol (GAP v1.2.6) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng, feature mô-đun hóa `embed-minimal`, 11 adapter NGC, 13 giao thức thống nhất trong `gap.toml` gồm `[branches.a2a]`, đăng ký nhánh nóng không khóa `register_branch`/`unregister_branch`, hook `with_a2a_text_agent`, SDK TS WebCrypto/Python, nguyên thủy `Query.gap.decide` theo `GQL-025`/`RTE-050`, kiến trúc `[embeddings]` 5 dialect theo `ADR-045`, `[ingest.enricher]` Local + Cloud theo `ADR-042`, chống vét schema `ADR-043`, cây gộp hợp lưu kiểu Bend `ADR-044`, mật mã hậu lượng tử `X25519MLKEM768` + `ML-DSA-65/87`, cấm RSA `&lt; 4096`-bit, SurrealDB 3.x &amp; 4.x sạch BSL, Agent Skill `skills/gap-protocol/`, và 16 lệnh CLI).
 
 ## Số liệu Thực nghiệm (ADR-021, M8 &amp; M9 Release)
 - Chi phí schema MCP tĩnh: cố định **651 tokens** cho N=10..1.000 tools (Direct-MCP: 203.421 tokens)
@@ -233,20 +233,20 @@ Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu ch�
 - [Khởi chạy Nhanh (10 phút)](getting-started/quickstart.html)</textarea>
 
         <h1 id="article-title" tabindex="-1">Trang chủ Tài liệu GAP</h1>
-        <p class="article-lead">Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 13 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x &amp; 4.x sạch BSL, MCP và A2A v1.0 (<code>[branches.a2a]</code>) — kèm nguyên thủy System-1 không sinh token <code>Query.gap.decide</code> (<code>GQL-025</code>, <code>RTE-050</code>), SDK Rust nhúng <code>gap_server::embed::EmbeddedGatewayBuilder</code> (<code>FED-013</code>), kiến trúc <code>[embeddings]</code> đa nhà cung cấp Local &amp; Cloud (<code>ADR-045</code>), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA &lt; 4096-bit), phòng vệ chống vét schema (<code>ADR-043</code>), cây gộp hợp lưu kiểu Bend (<code>ADR-044</code>) và <code>[ingest.enricher]</code> Local + Cloud (<code>ADR-042</code>).</p>
+        <p class="article-lead">Graph Agent Protocol (GAP v1.2.6) là cổng gateway GraphQL định kiểu chặt chẽ kèm tầng quản trị zero-trust viết bằng Rust (38 crates phân tầng). Hợp nhất 13 giao thức backend — OpenAPI REST, SQL, GraphQL/Fed v2/Prisma/Hasura, gRPC, CLI, đồ thị AST, kho Vector, siêu đồ thị GAP liên kết, Hasura NDC v0.2, kho OLAP có chốt chặn, SurrealDB 3.x &amp; 4.x sạch BSL, MCP và A2A v1.0 (<code>[branches.a2a]</code>) — kèm feature mô-đun hóa <code>embed-minimal</code> &amp; <code>EmbeddedGateway</code> v2 đăng ký nhánh động không khóa (<code>FED-014</code>), hook A2A hai chế độ <code>with_a2a_text_agent</code> (<code>CMP-029</code>, <code>ADR-047</code>), SDK TypeScript WebCrypto sạch <code>node:*</code> &amp; Python đồng bộ, nguyên thủy System-1 không sinh token <code>Query.gap.decide</code> (<code>GQL-025</code>, <code>RTE-050</code>), kiến trúc <code>[embeddings]</code> đa nhà cung cấp Local &amp; Cloud (<code>ADR-045</code>), mật mã hậu lượng tử thuần Rust (X25519MLKEM768 + ML-DSA-65/87, cấm RSA &lt; 4096-bit), phòng vệ chống vét schema (<code>ADR-043</code>), cây gộp hợp lưu kiểu Bend (<code>ADR-044</code>) và <code>[ingest.enricher]</code> Local + Cloud (<code>ADR-042</code>).</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Kết nối hàng trăm công cụ mà không làm phình ngữ cảnh LLM (chỉ 651 tokens thay vì 203.421 tokens).</li><li>Dập tắt lỗi vòng lặp N+1 qua gom lô DataLoader (INV-18), static pipeline (<code>ADR-031</code>), cây gộp nhị phân hợp lưu kiểu Bend (<code>FLOW-013</code>) và snapshot bất biến ArcSwap.</li><li>Cưỡng chế bảo mật mặc định từ chối Cedar, biên nhận W3C VC v2.0 (<code>ADR-029</code>), chống vét lược đồ (<code>GQL-063</code>/<code>GQL-064</code>), tầng mạng <code>gap-net</code> SPIFFE/SSRF (<code>ADR-033</code>) và <code>Arc&lt;Redactor&gt;</code> (<code>ADR-034</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#get-started-paths">Tổng quan &amp; Chọn Lộ trình Học</a><a class="toc-inline-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-inline-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-inline-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-inline-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-inline-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) &amp; v1.1 (M8)</a><a class="toc-inline-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-inline-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#get-started-paths">Tổng quan &amp; Chọn Lộ trình Học</a><a class="toc-inline-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-inline-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-inline-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-inline-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-inline-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) &amp; v1.1 (M8)</a><a class="toc-inline-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-inline-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a></nav></details>
 
         <section id="get-started-paths" tabindex="-1" class="doc-section">
   <h2>Tổng quan &amp; Chọn Lộ trình Học</h2>
   <div class="hero-split">
   <div class="hero-manifesto">
     <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.2.5 · RUST REFERENCE GATEWAY</span>
+      <span class="hero-eyebrow">GAP v1.2.6 · RUST REFERENCE GATEWAY</span>
       <h3>Một siêu đồ thị định kiểu chặt. Không ML trên đường thực thi.</h3>
       <p>Thay thế khối mô tả 200k+ token bằng khám phá lũy tiến 651 tokens, embedding đa nhà cung cấp Local/Cloud, gộp lô cây nhị phân hợp lưu, HTTP/3 QUIC hậu lượng tử và phân quyền tất định Cedar.</p>
     </div>
@@ -259,7 +259,7 @@ Graph Agent Protocol (GAP v1.2.5) là cổng gateway GraphQL định kiểu ch�
   </div>
   <div class="hero-console" aria-label="Xem nhanh lệnh CLI kiểm tra GAP">
     <div class="hero-console-bar">
-      <span>gap-cli v1.2.5 · offline-ready</span>
+      <span>gap-cli v1.2.6 · offline-ready</span>
       <span>prod · X25519MLKEM768</span>
     </div>
     <pre><code>$ gap init my-gw &amp;&amp; cd my-gw
@@ -283,7 +283,7 @@ $ gap doctor --config gap.toml
     <p>Trực giác từ gốc: ẩn dụ Supergraph, Kiểu &amp; Scalar, quy tắc <code>!</code> và Bộ dựng Truy vấn tương tác 1:1.</p>
   </a>
   <a class="track-card bento-card bento-span-4 track-card--expert" href="getting-started/install-and-rust-sdk.html#universal-embeddings">
-    <span class="track-badge track-badge--expert">v1.2.5 · M14 A2A, Decide &amp; SDK</span>
+    <span class="track-badge track-badge--expert">v1.2.6 · M15 Embed Mesh &amp; SDK</span>
     <h3>Embeddings, Query.gap.decide &amp; SDK Nhúng</h3>
     <p>5 dialect embedding (fallback BM25 <code>INV-17</code>), <code>Query.gap.decide</code> 0 output token, <code>[branches.a2a]</code> &amp; <code>EmbeddedGatewayBuilder</code>.</p>
   </a>
@@ -595,8 +595,9 @@ $ gap doctor --config gap.toml
   </a>
 </div>
 </section><section id="gap-v11-m8" tabindex="-1" class="doc-section">
-  <h2>Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) &amp; v1.1 (M8)</h2>
-  <p><strong>GAP v1.2.5 (Cột mốc M14, <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>)</strong> hoàn thiện nối dây sản xuất <strong>A2A v1.0</strong> thành giao thức hợp nhất thứ 13 (<code>[branches.a2a]</code>, tương thích alias JSON-RPC v0.2/v0.3, <code>GapNetA2aTransport</code> không forward bearer client <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> trên <code>TaskEngine</code>, biên dịch <code>OpKind::Task</code> và <code>POST /gap/ngc/v1/{rpc}</code>), bổ sung nguyên thủy System-1 <code>Query.gap.decide</code> không sinh token (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>, <code>outputTokens == 0</code>, giữ nguyên <code>tools/list</code> MCP), và phát hành SDK Rust <a href="getting-started/install-and-rust-sdk.html"><code>gap_server::embed::EmbeddedGatewayBuilder</code></a> mặc định fail-closed <code>403</code> kèm kiểm chứng loopback Master↔Child E2E.</p>
+  <h2>Điểm Mới ở GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) &amp; v1.1 (M8)</h2>
+  <p><strong>GAP v1.2.6 (Cột mốc M15, <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>)</strong> bổ sung feature Cargo mô-đun hóa (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 crate <code>adapter-*</code>, đồng bộ <code>rusqlite 0.43.0</code> giữ nguyên <code>rustls 0.23.46</code>), nâng cấp <a href="getting-started/install-and-rust-sdk.html#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> với truyền tải <code>InProcess</code> / <code>InProcessTaskTransport</code> không spawn tiến trình, <code>ConnectorRegistryHandle</code> không khóa (<code>ArcSwap</code>), <code>routes_explicit()</code> / <code>into_routes_explicit()</code> nhường <code>.fallback(...)</code> cho host SPA, gọi trực tiếp <code>execute()</code> / <code>decide()</code>, đăng ký/gỡ nhánh nóng <code>register_branch()</code> / <code>unregister_branch()</code> kèm rollback, và hook <code>with_a2a_text_agent()</code> (gắn <code>INV-20</code> trace và lưu qua <code>record_task</code> trong khi giữ <code>{ gapql }</code> trên <code>TaskEngine</code>); loại bỏ hoàn toàn import <code>node:*</code> / <code>process.*</code> khỏi <code>sdks/typescript/src/</code> bằng SHA-256 FIPS 180-4 thuần JS + WebCrypto <code>computePersistedSha256Async</code> cùng API <code>decide</code> &amp; A2A v1.0 trên TS/Python SDK, và đóng gọn toàn bộ <code>5</code> mục <code>LOW</code> tại <code>docs/known-issues.md</code>.</p>
+<p><strong>GAP v1.2.5 (Cột mốc M14, <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>)</strong> hoàn thiện nối dây sản xuất <strong>A2A v1.0</strong> thành giao thức hợp nhất thứ 13 (<code>[branches.a2a]</code>, tương thích alias JSON-RPC v0.2/v0.3, <code>GapNetA2aTransport</code> không forward bearer client <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> trên <code>TaskEngine</code>, biên dịch <code>OpKind::Task</code> và <code>POST /gap/ngc/v1/{rpc}</code>), bổ sung nguyên thủy System-1 <code>Query.gap.decide</code> không sinh token (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>, <code>outputTokens == 0</code>, giữ nguyên <code>tools/list</code> MCP), và phát hành SDK Rust <a href="getting-started/install-and-rust-sdk.html"><code>gap_server::embed::EmbeddedGatewayBuilder</code></a> mặc định fail-closed <code>403</code> kèm kiểm chứng loopback Master↔Child E2E.</p>
 <p><strong>GAP v1.2.4 (Cột mốc M13, <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>)</strong> bổ sung kiến trúc <a href="getting-started/install-and-rust-sdk.html#universal-embeddings"><code>[embeddings]</code></a> toàn diện Local &amp; Cloud qua <strong>5 dialect chuẩn</strong> (<code>in_process</code> SafeTensors thuần Rust + <code>tokenizer.json</code> &amp; <code>bge-small-en-v1.5</code> tất định, <code>openai_compatible</code>, <code>ollama</code> bản địa <code>/api/embed</code>, <code>gemini</code> bản địa <code>:batchEmbedContents</code>, <code>cohere</code> bản địa <code>/v2/embed</code>) kèm 26+ preset có sẵn, cấu hình mô hình tùy biến bất kỳ, cắt chiều Matryoshka <code>truncate_dimensions</code>, ghim định danh chuẩn <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> vào <code>gap-snapshot</code> không ML, khóa riêng tư mặc định <code>allow_cloud_embeddings = false</code> + PQC TLS 1.3 qua <code>gap-net</code>, <code>CachedResilientEmbedder</code> + hạ cấp BM25 <code>INV-17</code>, kiểm tra <code>embeddings.provider</code> trong <code>gap doctor</code> và <strong>0 crate ngoài mới</strong> trong <code>Cargo.lock</code>.</p>
 <p><strong>GAP v1.2.3 (Cột mốc M12, <code>ADR-043</code> &amp; <code>ADR-044</code>)</strong> cập nhật đồng bộ toàn bộ thư viện Dependabot/offline vendor (<code>rusqlite 0.41.1</code>, <code>tonic 0.14.9</code>, <code>prost 0.14.6</code>, <code>uuid 1.29.3</code>, <code>0</code> RUSTSEC), ghim SHA toàn bộ workflow CI (<code>SEC-114</code>), bổ sung phòng vệ chống vét lược đồ GraphQL / Caido MCP (<code>GQL-063</code> tắt gợi ý <em>Did-you-mean</em> ở <code>prod</code>, <code>GQL-064</code> chặn array batch &amp; khóa tùy chọn <code>__schema</code>/<code>__type</code>, kiểm tra qua <code>gap doctor</code>), triển khai bộ gộp cây nhị phân hợp lưu không khóa kiểu Bend trong <code>gap-exec</code> (<code>FLOW-013</code>, <code>INV-02</code>) và tái thiết kế cổng web song ngữ theo chuẩn <a href="../DESIGN.md"><code>DESIGN.md</code></a>.</p>
 <p><strong>GAP v1.2.2 (Cột mốc M11, <code>ADR-042</code>, <code>ING-036</code>..<code>ING-038</code>)</strong> bổ sung bộ làm giàu schema mặt phẳng điều khiển Local + Cloud qua <a href="getting-started/install-and-rust-sdk.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a> (<code>openai_compatible</code> cho Ollama, vLLM/<code>llama.cpp</code> nội bộ, OpenAI/OpenRouter, Azure OpenAI, AWS Bedrock qua LiteLLM, và <code>anthropic</code> <code>/v1/messages</code> ép schema JSON qua <code>tool_choice</code>) mà không thêm crate nào vào <code>Cargo.lock</code>, phân loại cục bộ ghim DNS qua <code>gap-net</code>, TLS 1.3 hậu lượng tử <code>X25519MLKEM768</code>, lọc bí mật vô điều kiện qua <code>Redactor</code> và giữ <code>gap-s1</code> cùng đường thực thi nóng 100% tất định (<code>ARC-002</code>).</p>
@@ -644,7 +645,7 @@ $ gap doctor --config gap.toml
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
   <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,36 ms p95, 0 lỗi, tắt 0-RTT) kèm 1.064 req/s TCP HTTP/2</div></div>
   <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">M0–M14</div><div class="lbl">38 crates · A2A v1.0 [branches.a2a] · Query.gap.decide · SDK Nhúng · Universal [embeddings] · PQC · 0 RUSTSEC</div></div>
+  <div class="kpi"><div class="val">M0–M15</div><div class="lbl">38 crates · embed-minimal · Mesh Động · A2A Hai Chế độ · SDK Trình duyệt · Query.gap.decide · [embeddings] · PQC · 0 RUSTSEC</div></div>
 </div>
 <div class="hero-actions">
   <a class="btn btn-primary" href="getting-started/install-and-rust-sdk.html">Cài đặt CLI, Rust SDK &amp; Thực hành</a>
@@ -693,7 +694,7 @@ $ gap doctor --config gap.toml
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..046 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M14.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -708,7 +709,7 @@ $ gap doctor --config gap.toml
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#get-started-paths">Tổng quan &amp; Chọn Lộ trình Học</a><a class="toc-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) &amp; v1.1 (M8)</a><a class="toc-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a>
+          <a class="toc-link" href="#get-started-paths">Tổng quan &amp; Chọn Lộ trình Học</a><a class="toc-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Zero-ML</a><a class="toc-link" href="#progressive-query-runner">Thử Truy vấn Lũy tiến Trực tiếp (L0 → L1 → L2 → L3)</a><a class="toc-link" href="#core-capabilities">4 Vấn đề GAP Giải quyết</a><a class="toc-link" href="#gap-v11-m8">Điểm Mới ở GAP v1.2.6 (M15), v1.2.5 (M14), v1.2.4 (M13), v1.2.3 (M12), v1.2.2 (M11), v1.2.1 (M10), v1.2a (M9) &amp; v1.1 (M8)</a><a class="toc-link" href="#measured-highlights">Số liệu Thực nghiệm Đã Kiểm chứng (<code>ADR-021</code>)</a><a class="toc-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a>
         </nav>
       </div>
     </aside>
