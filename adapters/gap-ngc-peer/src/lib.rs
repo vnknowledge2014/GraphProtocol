@@ -15,6 +15,7 @@ pub mod error;
 pub mod namespace;
 pub mod provenance;
 pub mod security;
+pub mod stdio_transport;
 pub mod transport;
 
 pub use config::{
@@ -42,6 +43,10 @@ pub use security::{
     EgressStsTransport, PeerMtlsMaterial, PeerTokenExchanger, build_egress_policy,
     egress_allows_localhost, resolve_vault_secret_bytes, resolve_vault_secret_str,
     sanitize_outbound_metadata, verify_peer_cert,
+};
+pub use stdio_transport::{
+    SshPeerConfig, SshPeerTransport, StdioPeerConfig, StdioPeerTransport, UdsPeerConfig,
+    UdsPeerTransport, app_socket_path_in_home, default_app_socket_path,
 };
 pub use transport::{GrpcPeerTransport, HttpPeerTransport, PeerTransport};
 

@@ -175,7 +175,7 @@ impl GrpcPeerTransport {
     }
 }
 
-async fn run_grpc_scoped<T, F>(
+pub(crate) async fn run_grpc_scoped<T, F>(
     scope: &CallScope,
     redactor: &Redactor,
     hint: Option<&str>,
@@ -201,7 +201,7 @@ where
     }
 }
 
-fn wrap_scoped_stream<T: Send + 'static>(
+pub(crate) fn wrap_scoped_stream<T: Send + 'static>(
     inner: BoxStream<T>,
     scope: CallScope,
     redactor: Arc<Redactor>,

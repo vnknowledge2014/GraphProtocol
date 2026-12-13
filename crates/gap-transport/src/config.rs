@@ -10,6 +10,8 @@ use std::time::Duration;
 pub use gap_core::config::{LimitsConfig, OperationMode, Profile};
 use gap_core::ids::TenantId;
 use gap_core::secret::REDACTED_MARKER;
+pub use gap_core::transport_mode::LocalIpcModeConfig;
+use gap_core::transport_mode::{EndpointScheme, EndpointUri};
 use gap_exec::ExecLimits;
 use gap_sec::crypto::Ed25519SigningKey;
 use thiserror::Error;
@@ -297,6 +299,8 @@ pub struct TransportConfig {
     /// When `true`, reject `__schema` and `__type` introspection queries with `403` for principals
     /// lacking `admin:schema` scope (`GQL-064`; default `false`).
     pub graphql_disable_introspection: bool,
+    /// Local IPC (`unix://`, `npipe://`, `stdio`) transport settings (`OPS-050`, `FED-020`, `FED-021`).
+    pub local_ipc: LocalIpcModeConfig,
 }
 
 impl fmt::Debug for TransportConfig {
@@ -319,6 +323,7 @@ impl fmt::Debug for TransportConfig {
                 "graphql_disable_introspection",
                 &self.graphql_disable_introspection,
             )
+            .field("local_ipc", &self.local_ipc)
             .finish()
     }
 }
@@ -349,6 +354,7 @@ impl TransportConfig {
             allow_columnar_format: true,
             graphql_field_suggestions: None,
             graphql_disable_introspection: false,
+            local_ipc: LocalIpcModeConfig::default(),
         }
     }
 
@@ -384,6 +390,7 @@ impl TransportConfig {
             allow_columnar_format: true,
             graphql_field_suggestions: None,
             graphql_disable_introspection: false,
+            local_ipc: LocalIpcModeConfig::default(),
         };
         cfg.validated()
     }
@@ -465,6 +472,43 @@ impl TransportConfig {
                 return Err(ConfigValidationError::new(
                     "api_keys.id",
                     format!("duplicate API key id `{}`", record.id),
+                ));
+            }
+        }
+
+        if !(1_000..=86_400_000).contains(&self.local_ipc.stdio_idle_ttl_ms) {
+            return Err(ConfigValidationError::new(
+                "local_ipc.stdio_idle_ttl_ms",
+                "stdio_idle_ttl_ms must lie within 1_000..=86_400_000",
+            ));
+        }
+        if let Some(sock) = &self.local_ipc.unix_socket {
+            let candidate = if sock.starts_with("unix://") {
+                sock.clone()
+            } else {
+                format!("unix://{sock}")
+            };
+            let parsed = EndpointUri::parse(&candidate)
+                .map_err(|err| ConfigValidationError::new("local_ipc.unix_socket", err.reason))?;
+            if parsed.scheme() != EndpointScheme::Unix {
+                return Err(ConfigValidationError::new(
+                    "local_ipc.unix_socket",
+                    "must use unix:// socket path",
+                ));
+            }
+        }
+        if let Some(pipe) = &self.local_ipc.named_pipe {
+            let candidate = if pipe.starts_with("npipe://") {
+                pipe.clone()
+            } else {
+                format!("npipe://{pipe}")
+            };
+            let parsed = EndpointUri::parse(&candidate)
+                .map_err(|err| ConfigValidationError::new("local_ipc.named_pipe", err.reason))?;
+            if parsed.scheme() != EndpointScheme::Npipe {
+                return Err(ConfigValidationError::new(
+                    "local_ipc.named_pipe",
+                    "must use npipe:// pipe path",
                 ));
             }
         }

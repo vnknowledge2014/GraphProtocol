@@ -7,8 +7,9 @@ license.workspace = true
 description = "HTTP/2 GraphQL-over-HTTP, graphql-sse, gRPC, and stdio transport stack with rate limiting and load shedding (L4)."
 
 [features]
-default = ["http3"]
+default = ["http3", "embed-ipc"]
 http3 = ["dep:h3", "dep:h3-quinn", "dep:quinn", "dep:rcgen"]
+embed-ipc = []
 
 # The dependency set of WP-M1-08 is fixed by work/context/m1-08-brief.md section 2; it was resolved offline before dispatch.
 [dependencies]
@@ -42,7 +43,7 @@ rustls-pki-types.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true

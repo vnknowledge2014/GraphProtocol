@@ -257,7 +257,7 @@ impl PeerConnectorConfig {
             ));
         }
 
-        validate_http_endpoint("endpoint", &self.endpoint)?;
+        validate_peer_endpoint("endpoint", &self.endpoint)?;
 
         if !(1..=MAX_ALLOWED_HOPS).contains(&self.max_hops) {
             return Err(invalid(
@@ -354,6 +354,21 @@ impl PeerConnectorConfig {
 
         Ok(())
     }
+}
+
+fn validate_peer_endpoint(field: &'static str, endpoint: &str) -> Result<(), PeerConfigError> {
+    if endpoint.is_empty() || endpoint.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+        return Err(invalid(
+            field,
+            "must be a valid endpoint URI without whitespace or control characters",
+        ));
+    }
+    if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
+        return validate_http_endpoint(field, endpoint);
+    }
+    gap_core::transport_mode::EndpointUri::parse(endpoint)
+        .map(|_| ())
+        .map_err(|err| invalid(field, err.reason))
 }
 
 fn validate_http_endpoint(field: &'static str, endpoint: &str) -> Result<(), PeerConfigError> {

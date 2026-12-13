@@ -351,3 +351,10 @@ pub async fn serve_tls(
     }
     Ok(())
 }
+
+#[cfg(feature = "embed-ipc")]
+pub use crate::local_ipc::{LocalIpcServeOptions, serve_ndjson_stream as serve_local_ipc_ndjson};
+#[cfg(all(feature = "embed-ipc", unix))]
+pub use crate::local_ipc::{
+    serve_unix as serve_local_ipc_unix, serve_unix_listener as serve_local_ipc_unix_listener,
+};

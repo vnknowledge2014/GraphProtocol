@@ -19,6 +19,7 @@ pub mod mock;
 pub mod peer;
 pub mod stdio;
 pub mod testing;
+pub mod uds;
 
 pub use foreach::{
     CanonicalKey, CollectedForeach, ForeachCollector, ForeachConfig, ForeachProtocolError,
