@@ -14,10 +14,10 @@
     } catch (_e) {}
   </script>
   <title>Install, Embed Mesh &amp; SDKs — GAP Docs</title>
-  <meta name="description" content="Install the gap CLI, embed GAP crates cleanly into Rust (embed-minimal), use browser-isomorphic TypeScript &amp; Python SDKs, and attach the Agent Skill." />
+  <meta name="description" content="Install the gap CLI (22 subcommands incl. exec &amp; hub), embed GAP in Rust (embed-minimal / embed-ipc), use browser-isomorphic TypeScript &amp; Python SDKs, and attach the Agent Skill." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Install, Embed Mesh &amp; SDKs — GAP Docs" />
-  <meta property="og:description" content="Install the gap CLI, embed GAP crates cleanly into Rust (embed-minimal), use browser-isomorphic TypeScript &amp; Python SDKs, and attach the Agent Skill." />
+  <meta property="og:description" content="Install the gap CLI (22 subcommands incl. exec &amp; hub), embed GAP in Rust (embed-minimal / embed-ipc), use browser-isomorphic TypeScript &amp; Python SDKs, and attach the Agent Skill." />
   <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.2.6 (M15)</span>
+          <span class="badge-ver">v1.3.0 (M16)</span>
         </a>
       </div>
 
@@ -79,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Start Here</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Multi-Mode, Cache, Embeddings &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 50 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M16) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -146,7 +146,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Start Here</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Embeddings, Enricher &amp; PQC Config</a></li>
+    <li><a class="nav-link" href="../index.html">GAP Documentation Hub</a></li><li><a class="nav-link" href="what-is-gap.html">What is GAP?</a></li><li><a class="nav-link" href="visual-primers.html">Interactive Visual Primers</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour of GAP (Interactive)</a></li><li><a class="nav-link" href="quickstart.html">10-Minute Quickstart</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Install, Embed Mesh &amp; SDKs</a></li><li><a class="nav-link" href="production-config.html">Multi-Mode, Cache, Embeddings &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 47 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 50 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M15) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M16) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -230,12 +230,12 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Embed Mesh &amp; SDKs (GAP v1.2.6)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Install, Embed Mesh &amp; SDKs (GAP v1.3.0)
 
-1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked`.
-2. **Rust Embed Mesh (`embed-minimal`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()` / `unregister_branch()`, and `with_a2a_text_agent()`.
-3. **Isomorphic SDKs:** Browser/Edge TypeScript SDK (WebCrypto + pure-JS SHA-256, CLI isolated to `bin/codegen.ts`) and Python SDK with `decide` and A2A v1.0 methods.
-4. **Next:** See `getting-started/production-config.html` for `[embeddings]`, `[ingest.enricher]`, PQC, and SurrealDB v4 configuration.</textarea>
+1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
+3. **Isomorphic SDKs:** Browser/Edge TypeScript SDK (WebCrypto + pure-JS SHA-256) and Python SDK with `decide` and A2A v1.0 methods.
+4. **Next:** See `getting-started/production-config.html` for `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, PQC, and SurrealDB v4.</textarea>
 
         <h1 id="article-title" tabindex="-1">Install, Embed Mesh &amp; SDKs</h1>
         <p class="article-lead">Install the <code>gap</code> CLI binary, embed only the lightweight core engine (<code>embed-minimal</code>) directly inside Rust apps with dynamic branch hot-swap, or call a gateway from browsers, Edge runtimes, and Python.</p>
@@ -244,7 +244,7 @@
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Install the standalone <code>gap</code> CLI binary on Rust <code>1.98.1+</code> or build offline from <code>.local/vendor/</code>.</li><li>Embed <code>EmbeddedGatewayBuilder</code> (<code>embed-minimal</code>) in process with explicit routing and zero child spawns.</li><li>Call <code>execute</code>, <code>decide</code>, and A2A v1.0 from browser-isomorphic TypeScript (<code>WebCrypto</code> / zero <code>node:*</code>) and Python.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Choosing GAP Crates for Your Rust Workspace</a><a class="toc-inline-link" href="#embed-mesh-v2">3. Embedding <code>embed-minimal</code> + Dynamic Mesh v2 in Rust</a><a class="toc-inline-link" href="#isomorphic-sdks">4. Browser-Isomorphic TypeScript &amp; Python SDKs</a><a class="toc-inline-link" href="#agent-skill-install">5. Attach the Agent Skill &amp; Configure Production Features</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Choosing GAP Crates for Your Rust Workspace</a><a class="toc-inline-link" href="#embed-mesh-v2">3. Embedding <code>embed-minimal</code> / <code>embed-ipc</code> &amp; Multi-Mode Hub in Rust</a><a class="toc-inline-link" href="#isomorphic-sdks">4. Browser-Isomorphic TypeScript &amp; Python SDKs</a><a class="toc-inline-link" href="#agent-skill-install">5. Attach the Agent Skill &amp; Configure Production Features</a></nav></details>
 
         <section id="install-cli" tabindex="-1" class="doc-section">
   <h2>1. Installing the <code>gap</code> CLI Binary</h2>
@@ -287,7 +287,7 @@ cargo build --release --offline --locked -p gap-cli
   <table class="data-table" style="--col-2: &quot;Role&quot;; --col-3: &quot;When to Pull It&quot;;">
     <caption id="cap-de4b2cbe">Recommended GAP Crates by Use Case</caption>
     <thead><tr><th scope="col">Crate</th><th scope="col">Role</th><th scope="col">When to Pull It</th></tr></thead>
-    <tbody><tr><th scope="row"><code>gap-server</code> (<code>embed-minimal</code>)</th><td>Embeddable Engine</td><td>Default choice to embed <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-inst-inproc" popovertarget="gl-inst-inproc" popovertargetaction="show" aria-label="Explain in-process mesh: In-Process Embedded Mesh">in-process mesh</button><span id="gl-inst-inproc" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">In-Process Embedded Mesh</strong><span class="gloss-body">Embedding the GAP engine directly inside a host Rust app (<code>embed-minimal</code>) so calls stay in memory with zero child-process spawns.</span><span class="gloss-spec"><code>EmbeddedGatewayBuilder</code> + <code>routes_explicit()</code> + <code>execute()</code> (<code>ADR-047</code>).</span></span></span> inside an existing Rust/Axum service (<code>790</code> normal deps vs <code>1,069</code> full).</td></tr>
+    <tbody><tr><th scope="row"><code>gap-server</code> (<code>embed-minimal</code> / <code>embed-ipc</code>)</th><td>Embeddable Engine</td><td>Embed pure in-process <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-inst-inproc" popovertarget="gl-inst-inproc" popovertargetaction="show" aria-label="Explain mesh: In-Process &amp; IPC Embedded Mesh">mesh</button><span id="gl-inst-inproc" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">In-Process &amp; IPC Embedded Mesh</strong><span class="gloss-body">Embedding the GAP engine inside a host Rust app (<code>embed-minimal</code>) or adding local <code>unix://</code>/<code>npipe://</code>/<code>stdio://</code> IPC (<code>embed-ipc</code>) without compiling HTTP/3 or WAN adapters.</span><span class="gloss-spec"><code>EmbeddedGatewayBuilder</code> + <code>routes_explicit()</code> + <code>enable_local_ipc()</code> (<code>ADR-047</code>, <code>ADR-048</code>).</span></span></span> (<code>790</code> normal deps vs <code>1,069</code> full) or add <code>embed-ipc</code> for local UDS/npipe/stdio IPC without HTTP/3 or WAN adapters (<code>OPS-055</code>).</td></tr>
 <tr><th scope="row"><code>gap-core</code></th><td>Types & Config</td><td>Shared AST, branch specs, and persistent AVL snapshots.</td></tr>
 <tr><th scope="row"><code>gap-sec</code></th><td>Cedar & PQC Security</td><td>Default-deny rules, secret redactor, and hybrid Ed25519 + ML-DSA-65 receipts.</td></tr>
 <tr><th scope="row"><code>gap-net</code></th><td>Hardened HTTP/TLS</td><td><span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-inst-eg" popovertarget="gl-inst-eg" popovertargetaction="show" aria-label="Explain SSRF-safe client: SSRF EgressGuard">SSRF-safe client</button><span id="gl-inst-eg" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">SSRF EgressGuard</strong><span class="gloss-body">A network gatekeeper resolving DNS once and blocking internal/cloud-metadata IPs (<code>169.254.169.254</code>) before dialing.</span><span class="gloss-spec">Single exit gate via Layer L2 <code>gap-net</code> (<code>tools/check_egress.py</code>).</span></span></span> with post-quantum X25519MLKEM768 TLS 1.3.</td></tr>
@@ -295,41 +295,45 @@ cargo build --release --offline --locked -p gap-cli
   </table>
 </div>
 </section><section id="embed-mesh-v2" tabindex="-1" class="doc-section">
-  <h2>3. Embedding <code>embed-minimal</code> + Dynamic Mesh v2 in Rust</h2>
-  <p>Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, register or remove branches at runtime without locks, and attach custom natural-language A2A hooks:</p><figure class="code-figure">
+  <h2>3. Embedding <code>embed-minimal</code> / <code>embed-ipc</code> &amp; Multi-Mode Hub in Rust</h2>
+  <p>Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, toggle <code>0</code>–<code>3</code> transport modes at runtime via <code>TransportModeController</code>, warm-start from <code>SnapshotCache</code>, or drive the local IPC hub via <code>gap {exec, ls, search, schema, decide, hub}</code>:</p><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">toml</span>
-      <span class="code-title">Cargo.toml — Lightweight embed-minimal Dependency</span>
+      <span class="code-title">Cargo.toml — Lightweight embed-minimal &amp; embed-ipc Dependencies</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="sdk-cargo-toml" aria-label="Copy toml code snippet (Cargo.toml — Lightweight embed-minimal Dependency)">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-cargo-toml" aria-label="Copy toml code snippet (Cargo.toml — Lightweight embed-minimal &amp; embed-ipc Dependencies)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Cargo.toml — Lightweight embed-minimal Dependency" tabindex="0"><code id="sdk-cargo-toml" class="language-toml">[dependencies]
+  <pre role="region" aria-label="Cargo.toml — Lightweight embed-minimal &amp; embed-ipc Dependencies" tabindex="0"><code id="sdk-cargo-toml" class="language-toml">[dependencies]
 gap-core = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
 gap-ngc-sdk = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot; }
-gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;] }</code></pre>
+# Add &quot;embed-ipc&quot; to include unix://, npipe://, and stdio:// IPC without HTTP/3 or WAN adapters:
+gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;, &quot;embed-ipc&quot;] }</code></pre>
 </figure><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">rust</span>
-      <span class="code-title">Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook</span>
+      <span class="code-title">Rust Embed SDK — embed-minimal, embed-ipc, Dynamic Mesh &amp; Hot-Toggle Modes</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="sdk-embed-mesh-v2" aria-label="Copy rust code snippet (Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook)">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-embed-mesh-v2" aria-label="Copy rust code snippet (Rust Embed SDK — embed-minimal, embed-ipc, Dynamic Mesh &amp; Hot-Toggle Modes)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, Dynamic Mesh &amp; Dual-Mode A2A Hook" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">let gw = EmbeddedGatewayBuilder::from_config(cfg)
+  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, embed-ipc, Dynamic Mesh &amp; Hot-Toggle Modes" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">let gw = EmbeddedGatewayBuilder::from_config(cfg)
     .with_branch(&quot;catalog&quot;, TrustTier::T1, catalog_connector)?
     .with_a2a_text_agent(agent_handler)
     .build().await?;
+
+// Toggle local IPC or offline PQC LAN hot without dropping in-flight requests (OPS-050)
+let _mode = gw.enable_local_ipc(local_ipc_cfg).await?;
 
 // Add or swap branches dynamically at runtime (lock-free ArcSwap)
 let next_gen = gw.register_branch(&quot;notes&quot;, notes_connector, TrustTier::T1).await?;
@@ -339,9 +343,30 @@ let resp = gw.execute(ctx.clone(), &quot;{ catalog_items { id } }&quot;, serde_j
 
 // Mount routes without hijacking your host .fallback(...) route
 let app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Local IPC Hub &amp; Single-Shot CLI Commands (OPS-053)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-cli-hub-exec" aria-label="Copy terminal code snippet (Terminal — Local IPC Hub &amp; Single-Shot CLI Commands (OPS-053))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Local IPC Hub &amp; Single-Shot CLI Commands (OPS-053)" tabindex="0"><code id="sdk-cli-hub-exec" class="language-terminal"># Start auto-hibernating local hub socket (~/.gap/run/hub.sock)
+gap hub start --config gap.toml --idle-timeout 300
+# Ergonomic single-shot queries (auto-connects to hub.sock or runs --no-daemon over SnapshotCache)
+gap ls --operations --json
+gap search &quot;catalog&quot; --first 5 --json
+gap schema --type-name shop_CustomersResult --json
+gap decide --question &quot;Approve?&quot; --candidate yes --candidate no --kind choice --json
+gap exec &#x27;{ customer(id: 1) { id name } }&#x27; --json</code></pre>
 </figure><details class="going-deeper">
   <summary>Going deeper: Modular feature flags &amp; architecture guarantees</summary>
-  <div class="details-body"><p>Enable only what your app uses: <code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, per-adapter <code>adapter-*</code> flags, or <code>full</code>. Requests hold zero locks across <code>.await</code> points (<code>INV-02</code>), stamp <code>INV-20</code> hop traces automatically on A2A prompts, and run deterministic GraphQL queries without spawning subprocesses (<code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>).</p></div>
+  <div class="details-body"><p>Enable only what your app uses: <code>embed-minimal</code>, <code>embed-ipc</code>, <code>http3</code>, <code>s1</code>, per-adapter <code>adapter-*</code> flags, or <code>full</code>. Requests hold zero locks across <code>.await</code> points (<code>INV-02</code>), stamp <code>TransportOrigin</code> provenance (<code>OPS-056</code>), and run identical GAP-QL semantics across all 0–3 active modes (<code>OPS-051</code>, <code>ADR-047</code>, <code>ADR-048</code>).</p></div>
 </details>
 </section><section id="isomorphic-sdks" tabindex="-1" class="doc-section">
   <h2>4. Browser-Isomorphic TypeScript &amp; Python SDKs</h2>
@@ -408,11 +433,11 @@ python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py</code></pre>
 </aside>
 </section>
 
-        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">10-Minute Quickstart</span></a><a class="pager-card pager-next" href="production-config.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">Embeddings, Enricher &amp; PQC Config</span></a></nav>
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">10-Minute Quickstart</span></a><a class="pager-card pager-next" href="production-config.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">Multi-Mode, Cache, Embeddings &amp; PQC</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks &amp; M8-M15 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-17, ADR-021..050, and measured M8/M9/M16 benchmarks &amp; M8-M16 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -429,7 +454,7 @@ python3 .agent/skills/gap-protocol/scripts/validate-gap-skill.py</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary</a><a class="toc-link" href="#cargo-toml-crates">2. Choosing GAP Crates for Your Rust Workspace</a><a class="toc-link" href="#embed-mesh-v2">3. Embedding <code>embed-minimal</code> + Dynamic Mesh v2 in Rust</a><a class="toc-link" href="#isomorphic-sdks">4. Browser-Isomorphic TypeScript &amp; Python SDKs</a><a class="toc-link" href="#agent-skill-install">5. Attach the Agent Skill &amp; Configure Production Features</a>
+          <a class="toc-link" href="#install-cli">1. Installing the <code>gap</code> CLI Binary</a><a class="toc-link" href="#cargo-toml-crates">2. Choosing GAP Crates for Your Rust Workspace</a><a class="toc-link" href="#embed-mesh-v2">3. Embedding <code>embed-minimal</code> / <code>embed-ipc</code> &amp; Multi-Mode Hub in Rust</a><a class="toc-link" href="#isomorphic-sdks">4. Browser-Isomorphic TypeScript &amp; Python SDKs</a><a class="toc-link" href="#agent-skill-install">5. Attach the Agent Skill &amp; Configure Production Features</a>
         </nav>
       </div>
     </aside>

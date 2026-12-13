@@ -277,7 +277,7 @@ window.GAP_DATA = {
       goal:
         "Làm chủ phòng vệ Zero-Trust GAP v1.1: phân tầng T0/T1/T2, Cedar, ghim SPIFFE/SSRF trong gap-net, bộ che SEC-041 và kiểm chứng biên nhận offline.",
       concepts: [
-        "Tầng L2 gap-net + bộ chặn IANA/embedded-IPv4 gap_sec::egress chặn DNS rebinding, IP riêng/metadata (169.254.169.254) và sai lệch SPIFFE (0 vi phạm egress trên 387 tệp Rust).",
+        "Tầng L2 gap-net + bộ chặn IANA/embedded-IPv4 gap_sec::egress chặn DNS rebinding, IP riêng/metadata (169.254.169.254) và sai lệch SPIFFE (0 vi phạm egress trên 455 tệp Rust).",
         "Bộ che bí mật tuyến tính SEC-041 Redactor + RedactingVault lọc sạch log, trace OTel, lỗi, metrics, Enricher và biên nhận (điểm bất động REC-005); SEC-040 ép quyền 0600 và chặn symlink.",
         "Biên nhận thực thi tùy chọn W3C VC v2.0 eddsa-jcs-2022 + AuditAnchor v2 BLAKE3 Merkle được kiểm chứng offline qua `gap receipt verify` (ADR-029)."
       ],
@@ -290,7 +290,7 @@ window.GAP_DATA = {
       ],
       checklist: [
         "Đọc báo cáo cổng cứng hóa docs/gates/M8-hardening.md (0 CRITICAL/HIGH, 16 fuzz targets)",
-        "Chạy python3 tools/check_egress.py (0 vi phạm trên 387 tệp Rust sản xuất)",
+        "Chạy python3 tools/check_egress.py (0 vi phạm trên 455 tệp Rust sản xuất)",
         "Thử các kịch bản Bảo mật & Biên nhận M8 trong Phòng Lab Tương tác"
       ]
     },
@@ -323,25 +323,27 @@ window.GAP_DATA = {
       id: "level-6",
       tabLabel: "6. Master (Protocol Architect)",
       badge: "Kiến trúc sư giao thức",
-      title: "Cấp độ 6 — Master: 38 Crates L0-L6, Truy vết Spec, M8–M15 & ASD-STE100",
+      title: "Cấp độ 6 — Master: 38 Crates L0-L6, Truy vết Spec, M8–M16 & ASD-STE100",
       goal:
-        "Làm chủ kiến trúc 38 crates Rust, ADR-001..047, GAP v1.2.6 (embed-minimal, mesh động, A2A v1.0, Query.gap.decide, [embeddings], PQC), benchmark tái lập và chuẩn ASD-STE100.",
+        "Làm chủ kiến trúc 38 crates Rust, ADR-001..050, GAP v1.3.0 (0-3 chế độ truyền tải động, IPC cục bộ, LAN PQC, SnapshotCache, ResponseCache, DistributedStore 4-trait, CLI Hub), benchmark tái lập và chuẩn ASD-STE100.",
       concepts: [
-        "Mọi crate tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, gap-ngc-peer, gap-ngc-ndc, gap-ngc-olap và gap-ngc-surreal phụ thuộc ML). Supply chain sạch 0 RUSTSEC và 0/415 vi phạm egress.",
-        "100% yêu cầu MUST trong spec/00..16 (148 MUST / 441 tổng yêu cầu) gắn thẻ // spec: <ID> kiểm tra qua tools/spec_trace.py --strict (4.805 markers), đi kèm 20 fuzz target kiểm thử parser & máy trạng thái.",
-        "Theo ADR-021, toàn bộ số liệu đều kèm script tái lập (./bench/results/gapbench/reproduce.sh, bench/results/m8/, bench/results/m9/, python3 dist/verify-ga-local.py) và công khai vùng đối chứng trung thực."
+        "Mọi crate tuân thủ phân tầng L0 -> L6 và luật ARC-002 (cấm tuyệt đối gap-exec, gap-plan, gap-net, gap-transport, gap-snapshot, gap-balance, gap-ngc-vector, gap-ngc-peer, gap-ngc-ndc, gap-ngc-olap và gap-ngc-surreal phụ thuộc ML). Supply chain sạch 0 RUSTSEC và 0/455 vi phạm egress.",
+        "100% yêu cầu MUST trong spec/00..17 gắn thẻ // spec: <ID> kiểm tra qua tools/spec_trace.py --strict, đi kèm 20 fuzz target kiểm thử parser & máy trạng thái.",
+        "Theo ADR-021, toàn bộ số liệu đều kèm script tái lập (./bench/results/gapbench/reproduce.sh, bench/results/m8/, bench/results/m9/, bench/results/m16/, python3 dist/verify-ga-local.py) và công khai vùng đối chứng trung thực."
       ],
       commands: `# Toàn bộ cổng kiểm chứng kiến trúc, egress & truy vết chuẩn Master\npython3 tools/check_layers.py\npython3 tools/check_egress.py\npython3 tools/spec_trace.py --strict\npython3 tools/check_refs.py\npython3 dist/check-ste100.py`,
       files: [
         "spec/01-architecture.md",
+        "spec/17-local-lan-and-scale.md",
         "docs/01-DECISIONS.md",
+        "docs/gates/M16.md",
         "docs/gates/M9-hardening.md",
         "docs/benchmarks/REPORT.md",
         "docs/paper/GAP-PAPER.md"
       ],
       checklist: [
-        "Chạy check_layers.py (38 crates), check_egress.py (0/415) và spec_trace.py --strict (148 MUST / 4.805 markers)",
-        "Kiểm tra số liệu M9 release trong bench/results/m9/ và docs/gates/M9-hardening.md",
+        "Chạy check_layers.py (38 crates), check_egress.py (0/455) và spec_trace.py --strict",
+        "Kiểm tra số liệu M9 và M16 trong bench/results/m9/, bench/results/m16/ (docs/gates/M9-hardening.md, docs/gates/M16.md)",
         "Hoàn thành Quiz 6 câu ở cuối trang với điểm tối đa"
       ]
     }
@@ -780,12 +782,12 @@ window.GAP_DATA = {
   ],
 
   crates: [
-    { name: "gap-core", layer: "L0", role: "Kiểu cốt lõi (TenantScope, Snapshot, AVL OrdMap, TextRedactor/OTel, Config HTTP/3 & [router], Secret<T>)" },
+    { name: "gap-core", layer: "L0", role: "Kiểu cốt lõi (TenantScope, Snapshot, AVL OrdMap, EndpointUri, TransportModesConfig, ResponseCacheConfig, ClusterQuotaConfig, Secret<T>)" },
     { name: "gap-proto", layer: "L1", role: "Biên dịch .proto thuần Rust bằng protox (NGC v1, Gateway v1, A2A)" },
     { name: "gap-ql", layer: "L1", role: "Lexer/Parser/Validator GAP-QL (apollo-compiler), AST pipeline tĩnh và builtin SDL" },
     { name: "gap-index", layer: "L1", role: "Chỉ mục lai BM25 + HNSW + visibility bitset (0 phụ thuộc ML)" },
-    { name: "gap-store", layer: "L1", role: "SQLite Context/Tasks/Idempotency/BLAKE3 AuditLog + opt-in store-surreal" },
-    { name: "gap-sec", layer: "L1", role: "Cedar RBAC/ABAC, bộ chặn IANA egress, bộ che SEC-041, Vault 0600, biên nhận W3C VC v2.0 & AuditAnchor v2" },
+    { name: "gap-store", layer: "L1", role: "SQLite theo tenant + DistributedStore 4-trait CAS + opt-in store-surreal" },
+    { name: "gap-sec", layer: "L1", role: "Cedar RBAC/ABAC, EgressGuard LAN giới hạn, ghép cặp RFC 10073 SAS/QR TOFU, bộ che SEC-041 & biên nhận W3C VC v2.0" },
     { name: "gap-balance", layer: "L1", role: "EWMA atomic CAS, P2C, Circuit Breaker, Retry Budget (0 lock)" },
     { name: "gap-models", layer: "L1", role: "Quản lý manifest model, kiểm tra SHA-256 fail-closed (SEC-102)" },
     { name: "gap-net", layer: "L2", role: "Tầng mạng outbound HTTP/gRPC thống nhất (hyper + tokio-rustls ring + x509-parser SPIFFE + Limited, ADR-033)" },
@@ -793,10 +795,10 @@ window.GAP_DATA = {
     { name: "gap-plan", layer: "L2", role: "Query & Pipeline Planner + PlanCache khóa theo tenant/policy/branch_set" },
     { name: "gap-ingest", layer: "L2", role: "Worker pool, CISG linter, xác minh @join theo dữ liệu, Enricher che bí mật & DriftMonitor" },
     { name: "gap-ngc-sdk", layer: "L2", role: "SDK chuẩn NGC (SlotRows, into_bounded_query_stream, ForeachCollector, ADR-035)" },
-    { name: "gap-snapshot", layer: "L3", role: "ArcSwap SnapshotHandle, pre-warm publisher & RollbackWatcher" },
+    { name: "gap-snapshot", layer: "L3", role: "ArcSwap SnapshotHandle, SnapshotCache BLAKE3 khởi động ấm & RollbackWatcher" },
     { name: "gap-exec", layer: "L3", role: "Bộ thực thi truy vấn & static dataflow pipeline, gom batch FOREACH (INV-18) & ResponseAccumulator (GQL-051)" },
     { name: "gap-s1", layer: "L3", role: "Adapter Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 qua gap-net (INV-17)" },
-    { name: "gap-transport", layer: "L4", role: "Dual-stack HTTP/1.1+2 (Alt-Svc) + HTTP/3 QUIC (quinn/h3, 0-RTT off) & gRPC" },
+    { name: "gap-transport", layer: "L4", role: "HTTP/1.1+2, HTTP/3 QUIC, embed-ipc (UDS/npipe/stdio), ResponseCache Cedar & chia hạn mức cluster_replicas" },
     { name: "gap-mcp", layer: "L4", role: "Facade MCP 2026-07-28 phía vào (5 tools) & outbound MCP client" },
     { name: "gap-a2a", layer: "L4", role: "Facade A2A v1.0, Agent Card & chống vòng lặp hop (INV-20)" },
     { name: "gap-agui", layer: "L4", role: "Facade AG-UI v1.0 (/ag-ui SSE, StateSnapshot, Interrupt/Resume & <gap:untrusted>)" },
@@ -811,12 +813,12 @@ window.GAP_DATA = {
     { name: "gap-ngc-ndc", layer: "L4", role: "Adapter cầu nối Hasura NDC v0.2 ép kiểm tra tenant & gom lô variables[] 1-RT (ADR-038)" },
     { name: "gap-ngc-olap", layer: "L4", role: "Adapter kho phân tích OLAP mặc định read_only = true + tùy chọn append INSERT có khóa phân vùng (ADR-039)" },
     { name: "gap-ngc-surreal", layer: "L4", role: "Adapter SurrealDB 3.x & 4.x (path_scoped_v4) sạch BSL qua gap-net hỗ trợ INSIDE $ids & chữ ký Ed25519 (ADR-040, ADR-041)" },
-    { name: "gap-server", layer: "L5", role: "Lắp ráp runtime (HTTP/2+3 QUIC, NgcPeerService phía vào, RedactingVault, Arc<Redactor> dùng chung)" },
+    { name: "gap-server", layer: "L5", role: "Lắp ráp runtime (TransportModeController 0-3 chế độ, embed-minimal & embed-ipc, NgcPeerService, Arc<Redactor>)" },
     { name: "gap-conformance", layer: "L5", role: "Bộ kiểm chuẩn conformance đa giao thức & NGC Kit" },
     { name: "routebench", layer: "L5", role: "Harness đo chất lượng định tuyến & calibration G-S1" },
-    { name: "gapbench", layer: "L5", role: "Harness đo hiệu quả token Direct-MCP vs GAP & các suite tất định M8" },
+    { name: "gapbench", layer: "L5", role: "Harness đo hiệu quả token Direct-MCP vs GAP & các suite tất định M8/M9/M16" },
     { name: "enrichment-bench", layer: "L5", role: "Benchmark trích xuất & làm giàu metadata" },
-    { name: "gap-cli", layer: "L6", role: "Binary `gap` hoàn chỉnh với 16 lệnh con gồm `gap receipt` (OPS-044)" },
+    { name: "gap-cli", layer: "L6", role: "Binary `gap` hoàn chỉnh với 22 lệnh con gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub` & `receipt` (OPS-053)" },
     { name: "gap-testkit", layer: "Dev", role: "Crate hỗ trợ test (chaos suite, test doubles; cấm dùng ở runtime)" }
   ],
 
@@ -836,6 +838,12 @@ window.GAP_DATA = {
     { sub: "ingest", summary: "Chạy trích xuất schema (`once` hoặc worker pool `run`)" },
     { sub: "tasks", summary: "Liệt kê, xem chi tiết hoặc hủy các tác vụ A2A dài hạn (`list`, `show`, `cancel`)" },
     { sub: "purge", summary: "Xóa cứng dữ liệu ngữ cảnh quá hạn lưu trữ theo chính sách (`ING-066`)" },
+    { sub: "exec", summary: "Thực thi câu truy vấn/mutation GAP-QL qua `unix://`, `lan+pqc://`, `https://` hoặc `--no-daemon` (`OPS-053`)" },
+    { sub: "ls", summary: "Liệt kê các nhánh L0 và số thao tác hiển thị theo quyền Cedar (`--branch`, `--operations`, `--json`, `OPS-053`)" },
+    { sub: "search", summary: "Tìm kiếm lũy tiến L1 `Query.__search` theo quyền (`--first`, `--json`, `OPS-053`)" },
+    { sub: "schema", summary: "Tra cứu SDL GraphQL L2 hoặc chi tiết từng `__type` (`--type-name`, `--json`, `OPS-053`)" },
+    { sub: "decide", summary: "Đánh giá phân loại System-1 0-token qua `Query.gap.decide` (`choice`/`score`/`noul`, `--json`, `OPS-053`)" },
+    { sub: "hub", summary: "Quản lý hub IPC cục bộ (`start`/`serve` kèm `--idle-timeout`, `status`, `pair`, `unpair`/`revoke`, `peers`, `FED-024`)" },
     { sub: "completions", summary: "Sinh script tự hoàn thiện shell cho `bash`, `zsh`, `fish`, `powershell`" }
   ],
 

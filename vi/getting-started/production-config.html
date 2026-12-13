@@ -13,11 +13,11 @@
       }
     } catch (_e) {}
   </script>
-  <title>Cấu hình Embeddings, Enricher &amp; PQC — Tài liệu GAP</title>
-  <meta name="description" content="Cấu hình [embeddings] Local &amp; Cloud, [ingest.enricher], TLS hậu lượng tử và SurrealDB v4 sạch BSL." />
+  <title>Đa Chế độ, Cache, Embeddings &amp; PQC — Tài liệu GAP</title>
+  <meta name="description" content="Cấu hình 0-3 chế độ truyền tải động, ghép cặp lan+pqc:// SAS/QR, SnapshotCache &amp; ResponseCache, cluster quotas, [embeddings], [ingest.enricher] và PQC." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Cấu hình Embeddings, Enricher &amp; PQC — Tài liệu GAP" />
-  <meta property="og:description" content="Cấu hình [embeddings] Local &amp; Cloud, [ingest.enricher], TLS hậu lượng tử và SurrealDB v4 sạch BSL." />
+  <meta property="og:title" content="Đa Chế độ, Cache, Embeddings &amp; PQC — Tài liệu GAP" />
+  <meta property="og:description" content="Cấu hình 0-3 chế độ truyền tải động, ghép cặp lan+pqc:// SAS/QR, SnapshotCache &amp; ResponseCache, cluster quotas, [embeddings], [ingest.enricher] và PQC." />
   <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/production-config.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/production-config.html" />
   <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/production-config.html" />
@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.6 (M15)</span>
+          <span class="badge-ver">v1.3.0 (M16)</span>
         </a>
       </div>
 
@@ -79,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link is-active" href="production-config.html" aria-current="page">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link is-active" href="production-config.html" aria-current="page">Đa Chế độ, Cache, Embeddings &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -146,7 +146,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link is-active" href="production-config.html" aria-current="page">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link" href="install-and-rust-sdk.html">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link is-active" href="production-config.html" aria-current="page">Đa Chế độ, Cache, Embeddings &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -216,11 +216,11 @@
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
     <li><a href="../index.html">Bắt đầu</a></li>
-    <li><a href="production-config.html" aria-current="page">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+    <li><a href="production-config.html" aria-current="page">Đa Chế độ, Cache, Embeddings &amp; PQC</a></li>
   </ol>
 </nav>
         <div class="article-meta-bar">
-          <span class="read-time">10 phút</span>
+          <span class="read-time">11 phút</span>
           <span class="copy copy-md-wrap">
             <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
               <span class="icon" aria-hidden="true"></span>
@@ -230,20 +230,21 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Cấu hình Production, PQC &amp; Embeddings (GAP v1.2.6)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Đa Chế độ, Cache, Embeddings &amp; PQC (GAP v1.3.0)
 
+- **Đa Chế độ &amp; Scale Cụm (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 scheme `EndpointUri`, `SnapshotCache` khởi động ấm, `[gateway.response_cache]` (Moka theo quyền Cedar, tự xóa khi mutate nhánh), `[limits.cluster_quota]` (`cluster_replicas`), và `DistributedStore` 4 trait CAS / `store-surreal`.
 - **PQC &amp; SurrealDB v4:** `pqc_tls_mode = &quot;hybrid_preferred&quot; | &quot;strict_pqc_only&quot;`, `gap receipt verify --require-pqc` và SurrealDB v4 `path_scoped_v4` (`DATA-015`).
 - **`[ingest.enricher]` (`ADR-042`):** Bộ làm giàu schema chỉ chạy ở mặt phẳng điều khiển cho Ollama/vLLM cục bộ và OpenAI/Anthropic/Azure/Bedrock cloud qua PQC TLS 1.3.
 - **`[embeddings]` (`ADR-045`):** 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), khóa `allow_cloud_embeddings = false`, cắt chiều Matryoshka và dự phòng BM25 `INV-17`.</textarea>
 
-        <h1 id="article-title" tabindex="-1">Cấu hình Embeddings, Enricher &amp; PQC</h1>
-        <p class="article-lead">Hướng dẫn cấu hình production hoàn chỉnh cho PQC TLS 1.3 + biên nhận lai, SurrealDB v4 sạch BSL, bộ làm giàu LLM mặt phẳng điều khiển ([ingest.enricher]) và Embedding Local/Cloud ([embeddings]).</p>
+        <h1 id="article-title" tabindex="-1">Đa Chế độ, Cache, Embeddings &amp; PQC</h1>
+        <p class="article-lead">Hướng dẫn cấu hình production hoàn chỉnh cho 0-3 chế độ truyền tải (<code>[transport_modes]</code>), ghép cặp LAN PQC <code>lan+pqc://</code>, <code>SnapshotCache</code> &amp; <code>ResponseCache</code> theo quyền Cedar, hạn mức cụm, PQC TLS 1.3, SurrealDB v4, <code>[ingest.enricher]</code> và <code>[embeddings]</code>.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Thực hành PQC <code>X25519MLKEM768</code>, biên nhận <code>ML-DSA-65</code> offline và SurrealDB v4 <code>path_scoped_v4</code>.</li><li>Bật <code>[ingest.enricher]</code> trên mặt phẳng điều khiển mà vẫn giữ đường thực thi nóng 100% không ML.</li><li>Cấu hình đủ 5 dialect <code>[embeddings]</code> (<code>in_process</code>, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>) kèm dự phòng BM25 <code>INV-17</code>.</li></ul>
+  <ul><li>Cấu hình <code>[transport_modes]</code> (<code>local_ipc</code>, <code>offline_lan</code>, <code>http_server</code>), <code>[gateway.response_cache]</code> và <code>[limits.cluster_quota]</code> (<code>ADR-048</code>..<code>050</code>).</li><li>Ghép cặp peer LAN ngoại tuyến qua <code>gap hub pair</code> (RFC 10073 SAS / QR mặc định <code>T2</code>) và dùng <code>gap {exec,ls,search,schema,decide}</code>.</li><li>Thiết lập PQC <code>X25519MLKEM768</code>, SurrealDB v4 <code>path_scoped_v4</code>, <code>[ingest.enricher]</code> và 5 dialect <code>[embeddings]</code> (<code>INV-17</code>).</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#tutorials-pqc-surreal">1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">2. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-inline-link" href="#universal-embeddings">3. Mô hình Embedding Local &amp; Cloud Toàn diện (<code>[embeddings]</code>, <code>ADR-045</code>)</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#tutorials-pqc-surreal">1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-inline-link" href="#control-plane-llm-enricher">2. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-inline-link" href="#universal-embeddings">3. Mô hình Embedding Local &amp; Cloud Toàn diện (<code>[embeddings]</code>, <code>ADR-045</code>)</a><a class="toc-inline-link" href="#multimode-and-scale">4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến &amp; Scale Cụm (<code>ADR-048</code>..<code>ADR-050</code>)</a></nav></details>
 
         <section id="tutorials-pqc-surreal" tabindex="-1" class="doc-section">
   <h2>1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</h2>
@@ -681,13 +682,74 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
   </div>
 </li>
 </ol>
+</section><section id="multimode-and-scale" tabindex="-1" class="doc-section">
+  <h2>4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến &amp; Scale Cụm (<code>ADR-048</code>..<code>ADR-050</code>)</h2>
+  <p>Bật đồng thời <code>0</code>, <code>1</code>, <code>2</code> hoặc <code>3</code> cổng truyền tải trên cùng <code>AppState</code> và quy tắc GAP-QL/Cedar thống nhất (<code>OPS-050</code>, <code>OPS-051</code>), tăng tốc khởi động bằng <code>SnapshotCache</code> xác minh BLAKE3 (<code>OPS-054</code>), và mở rộng cụm không khóa với <code>ResponseCache</code> Moka + hạn mức <code>cluster_replicas</code> (<code>RUN-096</code>..<code>099</code>):</p><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">toml</span>
+      <span class="code-title">gap.toml — Đa Chế độ Truyền tải, ResponseCache &amp; Hạn mức Cụm</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="prod-m16-toml" aria-label="Sao chép đoạn mã toml (gap.toml — Đa Chế độ Truyền tải, ResponseCache &amp; Hạn mức Cụm)">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="gap.toml — Đa Chế độ Truyền tải, ResponseCache &amp; Hạn mức Cụm" tabindex="0"><code id="prod-m16-toml" class="language-toml">[transport_modes.local_ipc]
+enabled = true
+unix_socket = &quot;/run/user/1000/gap/hub.sock&quot;
+stdio_idle_ttl_ms = 300000
+
+[transport_modes.offline_lan]
+enabled = true
+listen = &quot;192.168.10.5:9444&quot;
+pqc_tls_mode = &quot;hybrid_preferred&quot;
+default_peer_trust = &quot;T2&quot;
+lan_allow_cidrs = [&quot;192.168.10.0/24&quot;]
+require_sas_pairing = true
+
+[transport_modes.http_server]
+enabled = true
+
+[gateway.response_cache]
+enabled = true
+max_entries = 10000
+ttl_secs = 60
+max_entry_bytes = 262144
+
+[limits.cluster_quota]
+cluster_replicas = 4</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Vòng đời Hub Cục bộ &amp; Ghép cặp LAN PQC (FED-024)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="prod-m16-hub" aria-label="Sao chép đoạn mã terminal (Terminal — Vòng đời Hub Cục bộ &amp; Ghép cặp LAN PQC (FED-024))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Vòng đời Hub Cục bộ &amp; Ghép cặp LAN PQC (FED-024)" tabindex="0"><code id="prod-m16-hub" class="language-terminal"># Khởi chạy hub tự ngủ đông kèm IPC cục bộ + LAN PQC ngoại tuyến
+gap hub start --config gap.toml --idle-timeout 300 --lan
+
+# Ghép cặp peer qua RFC 10073 BLAKE3 SAS hoặc mã QR (mặc định mức T2)
+gap hub pair --peer-id edge-1 --endpoint lan+pqc://192.168.10.12:9444 \
+  --peer-public-key &lt;b64url_1984B&gt; --confirm 482-913 --nonce &lt;64_hex&gt;
+gap hub peers --json
+gap hub unpair edge-1</code></pre>
+</figure>
 </section>
 
         <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="install-and-rust-sdk.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Cài đặt, SDK Nhúng &amp; Đa Môi trường</span></a><a class="pager-card pager-next" href="../learn/graphql-and-gap-basics.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Nhập môn GraphQL &amp; GAP</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-17, ADR-021..050 và số liệu thực nghiệm M8/M9/M16 cùng cổng kiểm chứng M8-M16.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -704,7 +766,7 @@ gap ingest once --config gap.toml --spec examples/walking-skeleton/shop.openapi.
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#tutorials-pqc-surreal">1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">2. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-link" href="#universal-embeddings">3. Mô hình Embedding Local &amp; Cloud Toàn diện (<code>[embeddings]</code>, <code>ADR-045</code>)</a>
+          <a class="toc-link" href="#tutorials-pqc-surreal">1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4)</a><a class="toc-link" href="#control-plane-llm-enricher">2. Bộ Làm giàu LLM Mặt phẳng Điều khiển (<code>[ingest.enricher]</code>, <code>ADR-042</code>)</a><a class="toc-link" href="#universal-embeddings">3. Mô hình Embedding Local &amp; Cloud Toàn diện (<code>[embeddings]</code>, <code>ADR-045</code>)</a><a class="toc-link" href="#multimode-and-scale">4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến &amp; Scale Cụm (<code>ADR-048</code>..<code>ADR-050</code>)</a>
         </nav>
       </div>
     </aside>
