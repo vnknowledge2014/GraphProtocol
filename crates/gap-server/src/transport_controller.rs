@@ -882,21 +882,32 @@ impl TransportModeController {
         let lan_changed = prev_modes.offline_lan != next.offline_lan;
         let http_changed = prev_modes.http_server != next.http_server;
 
-        // 1. Drain disabled or changed modes cleanly outside the slots mutex (`INV-02`, `RUN-090`).
-        let old_ipc = if ipc_changed {
-            self.take_slot(TransportModeKind::LocalIpc)
-        } else {
-            None
-        };
-        let old_lan = if lan_changed {
-            self.take_slot(TransportModeKind::OfflineLan)
-        } else {
-            None
-        };
-        let old_http = if http_changed {
-            self.take_slot(TransportModeKind::HttpServer)
-        } else {
-            None
+        // 1. Drain disabled or changed modes cleanly outside the slots mutex (`INV-02`, `RUN-090`)
+        //    and keep `active_modes` enabled flags aligned with currently live slots.
+        let (old_ipc, old_lan, old_http) = {
+            let mut guard = self
+                .slots
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let old_ipc = if ipc_changed {
+                guard.active_modes.local_ipc.enabled = false;
+                guard.local_ipc.take()
+            } else {
+                None
+            };
+            let old_lan = if lan_changed {
+                guard.active_modes.offline_lan.enabled = false;
+                guard.offline_lan.take()
+            } else {
+                None
+            };
+            let old_http = if http_changed {
+                guard.active_modes.http_server.enabled = false;
+                guard.http_server.take()
+            } else {
+                None
+            };
+            (old_ipc, old_lan, old_http)
         };
 
         if let Some(handle) = old_ipc {
@@ -909,18 +920,39 @@ impl TransportModeController {
             handle.stop_and_drain(self.shutdown_grace).await;
         }
 
-        // 2. Bind & spawn newly enabled / changed modes.
-        if ipc_changed && next.local_ipc.enabled {
-            let handle = self.start_local_ipc(&next.local_ipc)?;
-            self.put_slot(TransportModeKind::LocalIpc, handle);
+        // 2. Stage newly enabled / changed listeners locally BEFORE committing to `self.slots`.
+        //    If a later mode fails on bind/start, cleanly roll back earlier staged listeners so
+        //    `slots`, `active_modes`, and `status_snapshot` never drift out of sync (`OPS-050`, `RUN-090`).
+        let mut staged_ipc: Option<RunningModeHandle> = None;
+        let mut staged_lan: Option<RunningModeHandle> = None;
+        let mut staged_http: Option<RunningModeHandle> = None;
+
+        let stage_res: Result<(), TransportControllerError> = async {
+            if ipc_changed && next.local_ipc.enabled {
+                staged_ipc = Some(self.start_local_ipc(&next.local_ipc)?);
+            }
+            if lan_changed && next.offline_lan.enabled {
+                staged_lan = Some(self.start_offline_lan(&next.offline_lan).await?);
+            }
+            if http_changed && next.http_server.enabled {
+                staged_http = Some(self.start_http_server(&next.http_server).await?);
+            }
+            Ok(())
         }
-        if lan_changed && next.offline_lan.enabled {
-            let handle = self.start_offline_lan(&next.offline_lan).await?;
-            self.put_slot(TransportModeKind::OfflineLan, handle);
-        }
-        if http_changed && next.http_server.enabled {
-            let handle = self.start_http_server(&next.http_server).await?;
-            self.put_slot(TransportModeKind::HttpServer, handle);
+        .await;
+
+        if let Err(err) = stage_res {
+            if let Some(handle) = staged_ipc {
+                handle.stop_and_drain(self.shutdown_grace).await;
+            }
+            if let Some(handle) = staged_lan {
+                handle.stop_and_drain(self.shutdown_grace).await;
+            }
+            if let Some(handle) = staged_http {
+                handle.stop_and_drain(self.shutdown_grace).await;
+            }
+            self.refresh_status_snapshot();
+            return Err(err);
         }
 
         {
@@ -928,6 +960,15 @@ impl TransportModeController {
                 .slots
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(handle) = staged_ipc {
+                guard.local_ipc = Some(handle);
+            }
+            if let Some(handle) = staged_lan {
+                guard.offline_lan = Some(handle);
+            }
+            if let Some(handle) = staged_http {
+                guard.http_server = Some(handle);
+            }
             guard.active_modes = next;
         }
         self.refresh_status_snapshot();
@@ -1028,18 +1069,6 @@ impl TransportModeController {
             TransportModeKind::LocalIpc => guard.local_ipc.take(),
             TransportModeKind::OfflineLan => guard.offline_lan.take(),
             TransportModeKind::HttpServer => guard.http_server.take(),
-        }
-    }
-
-    fn put_slot(&self, kind: TransportModeKind, handle: RunningModeHandle) {
-        let mut guard = self
-            .slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match kind {
-            TransportModeKind::LocalIpc => guard.local_ipc = Some(handle),
-            TransportModeKind::OfflineLan => guard.offline_lan = Some(handle),
-            TransportModeKind::HttpServer => guard.http_server = Some(handle),
         }
     }
 

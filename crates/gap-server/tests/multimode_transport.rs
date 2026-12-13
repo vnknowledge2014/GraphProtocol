@@ -322,6 +322,43 @@ async fn ops_050_051_multimode_hot_toggle_identical_graphql_and_graceful_drain()
     ));
     assert_eq!(gateway.transport_controller().status().active_mode_count, 0);
 
+    // Partial-bind failure rollback: starting `local_ipc` + `offline_lan` against an already-occupied
+    // port must fail, roll back/stop the staged `local_ipc` listener, remove its socket file, and
+    // leave `status()` + `active_modes()` consistent at 0/3 (`OPS-050`, `RUN-090`).
+    let occupied_tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let occupied_addr = occupied_tcp.local_addr().unwrap();
+    let rollback_sock = dir.path().join("run").join("rollback.sock");
+    let partial_fail = TransportModesConfig {
+        local_ipc: LocalIpcModeConfig {
+            enabled: true,
+            unix_socket: Some(rollback_sock.display().to_string()),
+            ..LocalIpcModeConfig::default()
+        },
+        offline_lan: OfflineLanModeConfig {
+            enabled: true,
+            listen: occupied_addr.to_string(),
+            ..OfflineLanModeConfig::default()
+        },
+        http_server: HttpServerModeConfig::default(),
+    };
+    assert!(
+        gateway.set_transport_modes(partial_fail).await.is_err(),
+        "occupied offline_lan port must fail"
+    );
+    assert_eq!(gateway.transport_controller().status().active_mode_count, 0);
+    assert!(
+        !gateway
+            .transport_controller()
+            .active_modes()
+            .local_ipc
+            .enabled
+    );
+    assert!(
+        !rollback_sock.exists(),
+        "staged UDS socket must be cleaned up on rollback"
+    );
+    drop(occupied_tcp);
+
     // 0/3 -> 1/3 (`local_ipc` unix://).
     #[cfg(all(feature = "embed-ipc", unix))]
     let st_1 = gateway

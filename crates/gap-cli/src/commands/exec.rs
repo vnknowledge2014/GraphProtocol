@@ -157,9 +157,8 @@ pub async fn handle_exec(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> i32 {
-    let stdin = io::stdin();
-    let mut locked = stdin.lock();
-    handle_exec_with_reader(cmd, json_mode, &mut locked, stdout, stderr).await
+    let mut stdin_reader = io::BufReader::new(io::stdin());
+    handle_exec_with_reader(cmd, json_mode, &mut stdin_reader, stdout, stderr).await
 }
 
 /// Executes `gap exec` reading `--stdin` / `--ndjson` from `reader` (deterministic test entrypoint).
