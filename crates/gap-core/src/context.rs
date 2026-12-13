@@ -13,6 +13,9 @@ use uuid::Uuid;
 use crate::error::{ErrorCode, GapError, GapResult};
 use crate::ids::{IdempotencyKey, TenantId, TenantScope};
 use crate::snapshot::Snapshot;
+use crate::transport_mode::{
+    ATTR_TRANSPORT_FINGERPRINT, ATTR_TRANSPORT_ORIGIN, ATTR_TRANSPORT_UID, TransportOrigin,
+};
 
 /// Default peer-to-peer hop ceiling (`INV-20`).
 pub const DEFAULT_MAX_HOPS: u8 = 4;
@@ -100,6 +103,50 @@ impl Principal {
             scopes: BTreeSet::new(),
             attrs: BTreeMap::new(),
             delegation: Vec::new(),
+        }
+    }
+
+    /// Stamps server-verified transport provenance attributes (`OPS-056`, `FED-020`, `FED-023`)
+    /// onto [`Self::attrs`] (`SEC-010`).
+    ///
+    /// Overwrites any prior or untrusted transport provenance entries so client-supplied claims
+    /// cannot spoof transport origin, OS peer UID, or peer cryptographic fingerprint.
+    #[must_use]
+    pub fn with_transport_origin(
+        mut self,
+        origin: TransportOrigin,
+        uid: Option<u32>,
+        fingerprint: Option<&str>,
+    ) -> Self {
+        self.attrs.insert(
+            ATTR_TRANSPORT_ORIGIN.to_owned(),
+            AttrValue::Text(origin.as_str().to_owned()),
+        );
+        if let Some(peer_uid) = uid {
+            self.attrs.insert(
+                ATTR_TRANSPORT_UID.to_owned(),
+                AttrValue::Int(i64::from(peer_uid)),
+            );
+        } else {
+            self.attrs.remove(ATTR_TRANSPORT_UID);
+        }
+        if let Some(fp) = fingerprint.map(str::trim).filter(|s| !s.is_empty()) {
+            self.attrs.insert(
+                ATTR_TRANSPORT_FINGERPRINT.to_owned(),
+                AttrValue::Text(fp.to_owned()),
+            );
+        } else {
+            self.attrs.remove(ATTR_TRANSPORT_FINGERPRINT);
+        }
+        self
+    }
+
+    /// Returns the server-stamped [`TransportOrigin`] from [`Self::attrs`], if set (`OPS-056`).
+    #[must_use]
+    pub fn transport_origin(&self) -> Option<TransportOrigin> {
+        match self.attrs.get(ATTR_TRANSPORT_ORIGIN) {
+            Some(AttrValue::Text(raw)) => raw.parse().ok(),
+            _ => None,
         }
     }
 }
@@ -542,5 +589,50 @@ mod tests {
             .advance_peer_hop("node-c", 2)
             .expect_err("hop 3 > max_hops 2 must fail with GAP_HOP_LIMIT");
         assert_eq!(hop_limit_err.code(), ErrorCode::HopLimit);
+    }
+
+    // spec: OPS-056, FED-020, FED-023
+    #[test]
+    fn principal_with_transport_origin_stamps_and_overwrites_provenance_attrs() {
+        let tenant = TenantId::default_tenant();
+        let mut p = Principal::new("local-user", PrincipalKind::Human, tenant);
+        // Simulate untrusted claim pre-populated before server boundary stamping.
+        p.attrs.insert(
+            ATTR_TRANSPORT_ORIGIN.to_owned(),
+            AttrValue::Text("spoofed".to_owned()),
+        );
+        p.attrs
+            .insert(ATTR_TRANSPORT_UID.to_owned(), AttrValue::Int(0));
+        p.attrs.insert(
+            ATTR_TRANSPORT_FINGERPRINT.to_owned(),
+            AttrValue::Text("stale-fp".to_owned()),
+        );
+
+        let local = p.with_transport_origin(TransportOrigin::LocalUnixSocket, Some(501), None);
+        assert_eq!(
+            local.transport_origin(),
+            Some(TransportOrigin::LocalUnixSocket)
+        );
+        assert_eq!(
+            local.attrs.get(ATTR_TRANSPORT_ORIGIN),
+            Some(&AttrValue::Text("local_unix_socket".to_owned()))
+        );
+        assert_eq!(
+            local.attrs.get(ATTR_TRANSPORT_UID),
+            Some(&AttrValue::Int(501))
+        );
+        assert!(!local.attrs.contains_key(ATTR_TRANSPORT_FINGERPRINT));
+
+        let lan = local.with_transport_origin(
+            TransportOrigin::OfflineLanPqc,
+            None,
+            Some("blake3:deadbeef"),
+        );
+        assert_eq!(lan.transport_origin(), Some(TransportOrigin::OfflineLanPqc));
+        assert!(!lan.attrs.contains_key(ATTR_TRANSPORT_UID));
+        assert_eq!(
+            lan.attrs.get(ATTR_TRANSPORT_FINGERPRINT),
+            Some(&AttrValue::Text("blake3:deadbeef".to_owned()))
+        );
     }
 }

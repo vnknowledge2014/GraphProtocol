@@ -19,6 +19,10 @@ use crate::snapshot::TrustTier;
 
 mod branches;
 mod embeddings;
+pub use crate::transport_mode::{
+    ClusterQuotaConfig, HttpServerModeConfig, LocalIpcModeConfig, OfflineLanModeConfig,
+    ResponseCacheConfig, TransportModesConfig,
+};
 pub use branches::{
     A2aBranchSpec, ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec,
     CliBranchSpec, CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec,
@@ -354,6 +358,9 @@ pub struct GatewayConfig {
     /// hardened).
     #[serde(default)]
     pub graphql_disable_introspection: bool,
+    /// Opt-in Cedar-scoped GraphQL response cache settings (`RUN-097`, `RUN-098`, `RUN-099`).
+    #[serde(default)]
+    pub response_cache: ResponseCacheConfig,
 }
 
 impl Default for GatewayConfig {
@@ -365,6 +372,7 @@ impl Default for GatewayConfig {
             facade_spotlight: true,
             graphql_field_suggestions: None,
             graphql_disable_introspection: false,
+            response_cache: ResponseCacheConfig::default(),
         }
     }
 }
@@ -401,6 +409,9 @@ pub struct LimitsConfig {
     pub max_pipeline_fanout: u32,
     /// Allow bounded per-key fallback when `max_batch_size == 0` (`false` default, `FLOW-006`).
     pub allow_per_key_fallback: bool,
+    /// Horizontal cluster replica quota divisor (`RUN-096`).
+    #[serde(default)]
+    pub cluster_quota: ClusterQuotaConfig,
 }
 
 impl Default for LimitsConfig {
@@ -420,6 +431,7 @@ impl Default for LimitsConfig {
             max_pipeline_steps: 16,
             max_pipeline_fanout: 1_000,
             allow_per_key_fallback: false,
+            cluster_quota: ClusterQuotaConfig::default(),
         }
     }
 }
@@ -908,6 +920,9 @@ pub struct GapConfig {
     pub federation: FederationConfig,
     /// Execution receipt and audit anchor settings (`REC-001`..`REC-010`).
     pub audit: AuditConfig,
+    /// Multi-mode transport activation settings (`OPS-050`, `FED-020`..`FED-026`).
+    #[serde(default)]
+    pub transport_modes: TransportModesConfig,
     /// Branch inventory the gateway is assembled from (`[[branches]]`).
     pub branches: Vec<BranchSpec>,
     /// API keys the gateway accepts, as `blake3` digests (`[[api_keys]]`, `SEC-001`).
@@ -935,7 +950,19 @@ fn is_bool_leaf(path: &[String]) -> bool {
                         | "use_response_format"
                         | "use_system_ca_bundle"
                 )
-            )
+            ) | (
+                Some("transport_modes"),
+                Some("local_ipc"),
+                Some("enabled" | "stdio_enabled")
+            ) | (
+                Some("transport_modes"),
+                Some("offline_lan"),
+                Some("enabled" | "require_sas_pairing")
+            ) | (
+                Some("transport_modes"),
+                Some("http_server"),
+                Some("enabled")
+            ) | (Some("gateway"), Some("response_cache"), Some("enabled"))
         );
     }
     matches!(
@@ -990,6 +1017,18 @@ fn is_int_leaf(path: &[String]) -> bool {
                         | "max_response_bytes"
                         | "max_tokens"
                 )
+            ) | (
+                Some("transport_modes"),
+                Some("local_ipc"),
+                Some("stdio_idle_ttl_ms")
+            ) | (
+                Some("gateway"),
+                Some("response_cache"),
+                Some("max_entries" | "ttl_secs" | "max_entry_bytes")
+            ) | (
+                Some("limits"),
+                Some("cluster_quota"),
+                Some("cluster_replicas")
             )
         );
     }
@@ -1413,6 +1452,9 @@ impl GapConfig {
         }
         validate_enricher_config(&self.ingest.enricher)?;
         embeddings::validate_embeddings_config(&self.embeddings)?;
+        self.transport_modes.validate_against_server(&self.server)?;
+        self.gateway.response_cache.validate()?;
+        self.limits.cluster_quota.validate()?;
         Ok(())
     }
 
@@ -1436,7 +1478,7 @@ impl GapConfig {
     }
 }
 
-fn check_range<T: PartialOrd + fmt::Display>(
+pub(crate) fn check_range<T: PartialOrd + fmt::Display>(
     field: &'static str,
     val: T,
     min: T,
@@ -1708,7 +1750,7 @@ fn validate_local_cidr(raw: &str) -> Result<(), ConfigError> {
     validate_local_cidr_for("ingest.enricher.local_cidrs", raw)
 }
 
-fn validate_local_cidr_for(field: &'static str, raw: &str) -> Result<(), ConfigError> {
+pub(crate) fn validate_local_cidr_for(field: &'static str, raw: &str) -> Result<(), ConfigError> {
     const ALLOWED_V4: &[(u32, u8)] = &[
         v4_bits([127, 0, 0, 0], 8),    // loopback
         v4_bits([10, 0, 0, 0], 8),     // RFC 1918
@@ -1979,6 +2021,20 @@ max_cost_units = 10000
             assert!(
                 committed.contains(embed_tok),
                 "docs/config.schema.json missing M13 embeddings schema token {embed_tok}"
+            );
+        }
+        for m16_tok in [
+            "\"transport_modes\"",
+            "\"local_ipc\"",
+            "\"offline_lan\"",
+            "\"http_server\"",
+            "\"response_cache\"",
+            "\"cluster_quota\"",
+            "\"cluster_replicas\"",
+        ] {
+            assert!(
+                committed.contains(m16_tok),
+                "docs/config.schema.json missing M16 schema token {m16_tok}"
             );
         }
     }
@@ -2492,5 +2548,21 @@ x-org-id = "acme"
         .expect("env boolean overrides");
         assert!(prod_overridden.effective_graphql_field_suggestions());
         assert!(prod_overridden.gateway.graphql_disable_introspection);
+    }
+
+    // spec: OPS-050, OPS-051, RUN-096, RUN-097
+    #[test]
+    fn walking_skeleton_example_remains_backwards_compatible_with_m16_defaults() {
+        let example_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/walking-skeleton/gap.toml");
+        let raw = fs::read_to_string(&example_path).expect("walking-skeleton gap.toml must exist");
+        let cfg =
+            GapConfig::from_toml_str(&raw).expect("existing example config must parse cleanly");
+        assert!(cfg.transport_modes.http_server.enabled);
+        assert!(!cfg.transport_modes.local_ipc.enabled);
+        assert!(!cfg.transport_modes.offline_lan.enabled);
+        assert_eq!(cfg.transport_modes.active_mode_count(), 1);
+        assert!(!cfg.gateway.response_cache.enabled);
+        assert_eq!(cfg.limits.cluster_quota.cluster_replicas, 1);
     }
 }

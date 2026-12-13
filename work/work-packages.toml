@@ -3103,3 +3103,187 @@ acceptance = [
   "python3 skills/gap-protocol/scripts/validate-gap-skill.py",
   "python3 web/build_site.py --check",
 ]
+
+# ============================================================== M16 GAP v1.3 (Local IPC, Offline PQC LAN & Scale)
+[[wp]]
+id = "WP-M16-01"
+title = "ADR-048..050, spec/17-local-lan-and-scale.md, WP-M16 plan & L0 gap-core transport/URI/config/provenance"
+milestone = "M16"
+role = "coder"
+size = "M"
+depends_on = ["WP-M15-05"]
+owns = [
+  "docs/01-DECISIONS.md",
+  "spec/17-local-lan-and-scale.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/src/**",
+  "docs/config.schema.json",
+]
+spec_refs = ["ADR-048", "ADR-049", "ADR-050", "OPS-050", "OPS-051", "OPS-052", "OPS-056", "RUN-096", "RUN-097", "INV-09", "INV-15"]
+deliverables = [
+  "spec/17-local-lan-and-scale.md (OPS-050..056, FED-020..027, RUN-092..099) and ADR-048..050 in docs/01-DECISIONS.md",
+  "WP-M16-01..WP-M16-07 registered with non-overlapping owns globs in work/work-packages.toml and work/status.toml",
+  "crates/gap-core/src/transport_mode.rs (TransportOrigin, ATTR_TRANSPORT_*, EndpointUri, TransportModesConfig, ResponseCacheConfig, ClusterQuotaConfig), Principal::with_transport_origin, GapConfig/GatewayConfig/LimitsConfig extensions, and regenerated docs/config.schema.json",
+]
+acceptance = [
+  "cargo nextest run -p gap-core --offline --locked",
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M16-02"
+title = "Distributed 4-trait gap-store parity (DistributedStore & store-surreal), cluster_replicas divisor & Cedar-scoped ResponseCache"
+milestone = "M16"
+role = "coder"
+size = "L"
+depends_on = ["WP-M15-05"]
+owns = [
+  "crates/gap-store/**",
+  "crates/gap-transport/Cargo.toml",
+  "crates/gap-transport/src/response_cache.rs",
+  "crates/gap-transport/src/ratelimit/mod.rs",
+  "crates/gap-transport/src/lib.rs",
+  "crates/gap-transport/src/app.rs",
+  "crates/gap-transport/src/operation.rs",
+  "crates/gap-transport/src/metrics.rs",
+  "crates/gap-transport/src/pipeline.rs",
+  "crates/gap-transport/src/m8_runtime/**",
+]
+spec_refs = ["ADR-050", "RUN-092", "RUN-093", "RUN-094", "RUN-095", "RUN-096", "RUN-097", "RUN-098", "RUN-099", "INV-01", "INV-02", "INV-04", "INV-09", "SEC-083", "OPS-020"]
+deliverables = [
+  "crates/gap-store/src/distributed/ (DistributedStoreTransport, InMemoryClusterEngine, DistributedStore<T> for all 4 traits) + store-surreal SurrealIdempotencyStore & SurrealAuditLog",
+  "Opt-in moka ResponseCache in crates/gap-transport/src/response_cache.rs wired into AppState, operation.rs, and gap_response_cache_total",
+  "RateLimitConfig::cluster_replicas divisor scaling per-replica RPS and cost-unit budgets",
+]
+acceptance = [
+  "cargo nextest run -p gap-store -p gap-transport --offline --locked",
+  "cargo test -p gap-store --features store-surreal --offline --locked",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M16-03"
+title = "RFC 10073 hybrid TOFU + BLAKE3 SAS/QR pairing ledger, offline PQC LAN identity & scoped LAN EgressGuard"
+milestone = "M16"
+role = "coder"
+size = "M"
+depends_on = ["WP-M16-01"]
+owns = [
+  "crates/gap-sec/src/egress/**",
+  "crates/gap-sec/src/pairing/**",
+  "crates/gap-sec/src/lib.rs",
+  "crates/gap-net/src/**",
+]
+spec_refs = ["ADR-049", "FED-023", "FED-024", "FED-025", "FED-026", "FED-027", "SEC-075", "SEC-112", "SEC-113", "INV-08"]
+deliverables = [
+  "RFC 10073 hybrid ML-DSA-65 + Ed25519 TOFU fingerprint ledger and BLAKE3 SAS/QR pairing verifier defaulting new peers to T2",
+  "Scoped LAN EgressGuard allow-listing paired lan_allow_cidrs peers when offline_lan is enabled while keeping IMDS/multicast/unspecified blocked",
+]
+acceptance = [
+  "cargo nextest run -p gap-sec -p gap-net --offline --locked",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M16-04"
+title = "Local IPC transports (0700/0600 UDS + peercred, npipe, idle-TTL StdioPeerTransport, fixed-argv SshPeerTransport) & embed-ipc"
+milestone = "M16"
+role = "coder"
+size = "L"
+depends_on = ["WP-M16-01", "WP-M16-02"]
+owns = [
+  "crates/gap-transport/src/local_ipc/**",
+  "crates/gap-transport/src/serve.rs",
+  "crates/gap-transport/src/config.rs",
+  "adapters/gap-ngc-peer/src/**",
+]
+spec_refs = ["ADR-048", "OPS-050", "OPS-051", "OPS-052", "OPS-055", "OPS-056", "FED-020", "FED-021", "FED-022", "FED-027", "SEC-011", "INV-20"]
+deliverables = [
+  "0700/0600 UDS listener + SO_PEERCRED/LOCAL_PEERCRED and owner-only npipe transport stamping TransportOrigin provenance",
+  "Sandboxed idle-TTL StdioPeerTransport, fixed-argv SshPeerTransport, and embed-ipc modular Cargo feature",
+]
+acceptance = [
+  "cargo nextest run -p gap-transport -p gap-ngc-peer --offline --locked",
+  "cargo check -p gap-transport --no-default-features --features embed-ipc --offline --locked",
+]
+
+[[wp]]
+id = "WP-M16-05"
+title = "Atomic BLAKE3 SnapshotCache disk persistence & gap-server 0-3 hot-toggle TransportModes orchestration"
+milestone = "M16"
+role = "coder"
+size = "M"
+depends_on = ["WP-M16-01", "WP-M16-03"]
+owns = [
+  "crates/gap-snapshot/src/cache/**",
+  "crates/gap-snapshot/src/lib.rs",
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-server/src/run.rs",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/embed.rs",
+  "crates/gap-server/src/runtime_m8/**",
+]
+spec_refs = ["ADR-048", "OPS-050", "OPS-054", "OPS-055", "OPS-056", "FED-023", "FED-025", "FED-026", "INV-01", "INV-02"]
+deliverables = [
+  "Atomic BLAKE3-verified SnapshotCache disk store keyed by tenant, format_version, branch_set_hash, and embedding_model_id",
+  "gap-server 0-3 mode orchestration (local_ipc, offline_lan, http_server) and embed-ipc feature profile",
+]
+acceptance = [
+  "cargo nextest run -p gap-snapshot --offline --locked",
+  "cargo check -p gap-server --lib --no-default-features --features embed-ipc --offline --locked",
+]
+
+[[wp]]
+id = "WP-M16-06"
+title = "gap local-IPC & peer hub CLI (exec, ls, search, schema, decide, hub) + multi-mode & cluster E2E tests"
+milestone = "M16"
+role = "coder"
+size = "M"
+depends_on = ["WP-M16-03", "WP-M16-04", "WP-M16-05"]
+owns = [
+  "crates/gap-cli/src/**",
+  "crates/gap-server/tests/**",
+  "crates/gap-transport/tests/**",
+  "tests/e2e/**",
+]
+spec_refs = ["ADR-048", "ADR-049", "OPS-050", "OPS-051", "OPS-052", "OPS-053", "FED-020", "FED-021", "FED-022", "FED-024", "FED-027", "RUN-096", "RUN-097", "RUN-098", "RUN-099"]
+deliverables = [
+  "gap {exec, ls, search, schema, decide, hub} subcommands with deterministic --json output and EndpointUri validation",
+  "Multi-mode hot-toggle, local IPC peercred, offline PQC LAN pairing, and cluster quota/cache E2E suites",
+]
+acceptance = [
+  "cargo nextest run -p gap-cli -p gap-server -p gap-transport --offline --locked",
+]
+
+[[wp]]
+id = "WP-M16-07"
+title = "GAP v1.3 multi-mode & scale docs, skill, traceability, full CI & M16 release gate"
+milestone = "M16"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M16-02", "WP-M16-04", "WP-M16-05", "WP-M16-06"]
+owns = [
+  "docs/traceability.md",
+  "docs/gates/M16.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "web/**",
+  "skills/gap-protocol/SKILL.md",
+  "work/status.toml",
+]
+spec_refs = ["ADR-048", "ADR-049", "ADR-050", "ADR-021", "OPS-050", "FED-020", "RUN-092"]
+deliverables = [
+  "Regenerated docs/traceability.md, measured docs/gates/M16.md, updated README/CHANGELOG/web/skill",
+  "Full offline verification including spec_trace --strict, check_layers, check_egress, check_refs, wp validate, and workspace nextest",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+  "python3 tools/spec_trace.py --strict",
+]

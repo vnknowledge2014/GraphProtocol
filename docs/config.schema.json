@@ -78,7 +78,13 @@
         "default_tenant": "default",
         "facade_spotlight": true,
         "graphql_disable_introspection": false,
-        "max_hops": 4
+        "max_hops": 4,
+        "response_cache": {
+          "enabled": false,
+          "max_entries": 10000,
+          "max_entry_bytes": 262144,
+          "ttl_secs": 60
+        }
       }
     },
     "ingest": {
@@ -108,6 +114,9 @@
       "$ref": "#/$defs/LimitsConfig",
       "default": {
         "allow_per_key_fallback": false,
+        "cluster_quota": {
+          "cluster_replicas": 1
+        },
         "default_list_size": 100,
         "max_aliases": 50,
         "max_branches": 1000,
@@ -176,6 +185,27 @@
         "log_level": "info",
         "service_name": "gap-server",
         "slow_ms": 500
+      }
+    },
+    "transport_modes": {
+      "description": "Multi-mode transport activation settings (`OPS-050`, `FED-020`..`FED-026`).",
+      "$ref": "#/$defs/TransportModesConfig",
+      "default": {
+        "http_server": {
+          "enabled": true
+        },
+        "local_ipc": {
+          "enabled": false,
+          "stdio_enabled": false,
+          "stdio_idle_ttl_ms": 300000
+        },
+        "offline_lan": {
+          "default_peer_trust": "T2",
+          "enabled": false,
+          "listen": "127.0.0.1:9444",
+          "pqc_tls_mode": "hybrid_preferred",
+          "require_sas_pairing": true
+        }
       }
     }
   },
@@ -888,6 +918,20 @@
         }
       ]
     },
+    "ClusterQuotaConfig": {
+      "description": "`[limits.cluster_quota]` horizontal replica quota divisor settings (`RUN-096`).",
+      "type": "object",
+      "properties": {
+        "cluster_replicas": {
+          "description": "Number of stateless gateway replicas sharing the cluster budget (`1..=10_000`, default `1`, `RUN-096`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "CodeBranchSpec": {
       "description": "`[branches.code]`: native repository source/documentation graph branch (`ING-060`).",
       "type": "object",
@@ -1489,6 +1533,16 @@
               "type": "null"
             }
           ]
+        },
+        "response_cache": {
+          "description": "Opt-in Cedar-scoped GraphQL response cache settings (`RUN-097`, `RUN-098`, `RUN-099`).",
+          "$ref": "#/$defs/ResponseCacheConfig",
+          "default": {
+            "enabled": false,
+            "max_entries": 10000,
+            "max_entry_bytes": 262144,
+            "ttl_secs": 60
+          }
         }
       },
       "additionalProperties": false
@@ -1916,6 +1970,25 @@
         }
       ]
     },
+    "HttpServerModeConfig": {
+      "description": "`[transport_modes.http_server]` settings (`OPS-050`, `OPS-002`).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Enable the HTTP/gRPC server listeners defined in `[server]` (`true` default for backwards compatibility).",
+          "type": "boolean",
+          "default": true
+        },
+        "listen_override": {
+          "description": "Optional bind address override when toggling HTTP server listeners (`OPS-050`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "IngestConfig": {
       "description": "`[ingest]` control-plane schema extraction and enrichment settings (`spec/05-ingestion.md`).",
       "type": "object",
@@ -1951,6 +2024,13 @@
           "description": "Allow bounded per-key fallback when `max_batch_size == 0` (`false` default, `FLOW-006`).",
           "type": "boolean",
           "default": false
+        },
+        "cluster_quota": {
+          "description": "Horizontal cluster replica quota divisor (`RUN-096`).",
+          "$ref": "#/$defs/ClusterQuotaConfig",
+          "default": {
+            "cluster_replicas": 1
+          }
         },
         "default_list_size": {
           "description": "Default list multiplier when caller omits `first`/`limit` (`1..=1_000`, default `100`).",
@@ -2043,6 +2123,53 @@
           "default": 16,
           "maximum": 255,
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "LocalIpcModeConfig": {
+      "description": "`[transport_modes.local_ipc]` settings (`OPS-050`, `FED-020`, `FED-021`).",
+      "type": "object",
+      "properties": {
+        "allowed_peer_uids": {
+          "description": "Additional local OS UIDs allowed to connect alongside the server process UID (`FED-020`).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "enabled": {
+          "description": "Enable local IPC listener(s) (`false` by default).",
+          "type": "boolean",
+          "default": false
+        },
+        "named_pipe": {
+          "description": "Optional Windows Named Pipe path (`npipe://./pipe/<name>`, `FED-020`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stdio_enabled": {
+          "description": "Enable stdio JSON-RPC / GAP-QL pipe transport (`FED-021`).",
+          "type": "boolean",
+          "default": false
+        },
+        "stdio_idle_ttl_ms": {
+          "description": "Idle reap timeout in milliseconds for spawned `StdioPeerTransport` workers (`1_000..=86_400_000`, `FED-021`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 300000,
+          "minimum": 0
+        },
+        "unix_socket": {
+          "description": "Optional Unix domain socket path (`0700` dir / `0600` socket, `FED-020`).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -2234,6 +2361,45 @@
       "required": [
         "endpoint"
       ]
+    },
+    "OfflineLanModeConfig": {
+      "description": "`[transport_modes.offline_lan]` settings (`OPS-050`, `FED-023`..`FED-026`).",
+      "type": "object",
+      "properties": {
+        "default_peer_trust": {
+          "description": "Default trust tier assigned to newly paired TOFU LAN peers (`T2` default, `FED-025`).",
+          "$ref": "#/$defs/TrustTier",
+          "default": "T2"
+        },
+        "enabled": {
+          "description": "Enable offline hybrid-PQC LAN mesh listener & scoped LAN egress (`false` by default).",
+          "type": "boolean",
+          "default": false
+        },
+        "lan_allow_cidrs": {
+          "description": "Private/RFC1918/RFC4193/RFC6598 CIDR ranges allowed for pinned LAN peers (`FED-026`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "listen": {
+          "description": "Bind address for the offline LAN `lan+pqc://` listener (`FED-023`).",
+          "type": "string",
+          "default": "127.0.0.1:9444"
+        },
+        "pqc_tls_mode": {
+          "description": "Post-quantum TLS 1.3 / QUIC key-exchange policy (`SEC-112`, `FED-023`).",
+          "$ref": "#/$defs/PqcTlsMode",
+          "default": "hybrid_preferred"
+        },
+        "require_sas_pairing": {
+          "description": "Require BLAKE3 SAS / QR confirmation before pinning a TOFU peer (`true` default, `FED-024`).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
     },
     "OlapAuthBranchKind": {
       "description": "Authentication scheme for `[branches.olap.auth]`.",
@@ -2885,6 +3051,39 @@
           "const": "prod"
         }
       ]
+    },
+    "ResponseCacheConfig": {
+      "description": "`[gateway.response_cache]` opt-in Cedar-scoped GraphQL query response cache settings\n(`RUN-097`, `RUN-098`, `RUN-099`).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Enable Cedar-scoped query response caching (`false` default per `RUN-097`).",
+          "type": "boolean",
+          "default": false
+        },
+        "max_entries": {
+          "description": "Maximum cached response entries (`1..=1_000_000`, default `10_000`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 10000,
+          "minimum": 0
+        },
+        "max_entry_bytes": {
+          "description": "Maximum serialized GraphQL response payload cached per entry (`1_024..=16_777_216`, default `262_144`, `RUN-098`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 262144,
+          "minimum": 0
+        },
+        "ttl_secs": {
+          "description": "Entry time-to-live in seconds (`1..=86_400`, default `60`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 60,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "RouterProviderConfig": {
       "description": "Optional System-1 decision model provider configured under `[router]` (`ADR-028`, `RTE-047`..`049`).",
@@ -3661,6 +3860,40 @@
             "string",
             "null"
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TransportModesConfig": {
+      "description": "`[transport_modes]` 0/1/2/3 hot-toggle runtime mode configuration (`OPS-050`).",
+      "type": "object",
+      "properties": {
+        "http_server": {
+          "description": "Standard HTTP/1.1, HTTP/2, HTTP/3 QUIC, and gRPC server mode (`[server]`).",
+          "$ref": "#/$defs/HttpServerModeConfig",
+          "default": {
+            "enabled": true
+          }
+        },
+        "local_ipc": {
+          "description": "Local IPC transport mode (`unix://`, `npipe://`, `stdio://`, `exec://`, `ssh://`).",
+          "$ref": "#/$defs/LocalIpcModeConfig",
+          "default": {
+            "enabled": false,
+            "stdio_enabled": false,
+            "stdio_idle_ttl_ms": 300000
+          }
+        },
+        "offline_lan": {
+          "description": "Offline hybrid-PQC LAN mesh mode (`lan+pqc://`).",
+          "$ref": "#/$defs/OfflineLanModeConfig",
+          "default": {
+            "default_peer_trust": "T2",
+            "enabled": false,
+            "listen": "127.0.0.1:9444",
+            "pqc_tls_mode": "hybrid_preferred",
+            "require_sas_pairing": true
+          }
         }
       },
       "additionalProperties": false
