@@ -3195,6 +3195,9 @@ role = "coder"
 size = "L"
 depends_on = ["WP-M16-01", "WP-M16-02"]
 owns = [
+  "crates/gap-ngc-sdk/src/**",
+  "crates/gap-transport/Cargo.toml",
+  "crates/gap-transport/src/lib.rs",
   "crates/gap-transport/src/local_ipc/**",
   "crates/gap-transport/src/serve.rs",
   "crates/gap-transport/src/config.rs",
@@ -3266,14 +3269,17 @@ role = "reviewer"
 size = "M"
 depends_on = ["WP-M16-02", "WP-M16-04", "WP-M16-05", "WP-M16-06"]
 owns = [
+  "bench/**",
   "docs/traceability.md",
   "docs/gates/M16.md",
   "README.md",
   "README.vi.md",
   "CHANGELOG.md",
+  "book/src/**",
   "web/**",
-  "skills/gap-protocol/SKILL.md",
+  "skills/gap-protocol/**",
   "work/status.toml",
+  "work/handoffs/**",
 ]
 spec_refs = ["ADR-048", "ADR-049", "ADR-050", "ADR-021", "OPS-050", "FED-020", "RUN-092"]
 deliverables = [
