@@ -1,0 +1,363 @@
+{
+  "schema_version": "gapbench-m16/v1",
+  "environment": {
+    "git_commit": "45528bf",
+    "os": "macos",
+    "arch": "x86_64",
+    "build_profile": "release",
+    "seed": 5134473342647402497
+  },
+  "transport_matrix": [
+    {
+      "suite": "transport_matrix",
+      "mode": "in_process",
+      "workload": "transport_engine_execute",
+      "ops_count": 500,
+      "p50_us": 1345.184,
+      "p95_us": 2334.947,
+      "p99_us": 2764.735,
+      "mean_us": 1440.0952479999999,
+      "throughput_ops_per_sec": 690.651645560631,
+      "relative_to_in_process": 1.0,
+      "invariants_verified": [
+        "OPS-050",
+        "OPS-051"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "transport_matrix",
+      "mode": "local_uds_ipc",
+      "workload": "local_ipc_uds_ndjson",
+      "ops_count": 500,
+      "p50_us": 1385.8500000000001,
+      "p95_us": 2325.794,
+      "p99_us": 2754.913,
+      "mean_us": 1479.0268880000003,
+      "throughput_ops_per_sec": 672.5940596527627,
+      "relative_to_in_process": 1.0302308085733998,
+      "invariants_verified": [
+        "OPS-050",
+        "OPS-051",
+        "OPS-055",
+        "FED-020"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "transport_matrix",
+      "mode": "persistent_stdio",
+      "workload": "stdio_jsonrpc_duplex",
+      "ops_count": 500,
+      "p50_us": 319.875,
+      "p95_us": 539.931,
+      "p99_us": 647.0319999999999,
+      "mean_us": 338.207854,
+      "throughput_ops_per_sec": 2894.796249418609,
+      "relative_to_in_process": 0.23779274805528464,
+      "invariants_verified": [
+        "OPS-050",
+        "FED-021"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "transport_matrix",
+      "mode": "loopback_http1_keepalive",
+      "workload": "router_http1_keepalive",
+      "ops_count": 500,
+      "p50_us": 1614.228,
+      "p95_us": 2647.406,
+      "p99_us": 3583.277,
+      "mean_us": 1691.8291100000008,
+      "throughput_ops_per_sec": 588.2198709926296,
+      "relative_to_in_process": 1.2000053524276233,
+      "invariants_verified": [
+        "OPS-050",
+        "OPS-051"
+      ],
+      "passed": true
+    }
+  ],
+  "snapshot_cache_rows": [
+    {
+      "suite": "snapshot_cache_warm_startup",
+      "operations": 16,
+      "branches": 4,
+      "active_joins": 1,
+      "iterations_live": 40,
+      "iterations_warm": 200,
+      "live_compose_p50_us": 4790.938,
+      "live_compose_p95_us": 6126.826,
+      "live_compose_p99_us": 6314.133000000001,
+      "live_compose_ops_per_sec": 194.24957731534786,
+      "warm_cache_load_p50_us": 1373.333,
+      "warm_cache_load_p95_us": 2249.551,
+      "warm_cache_load_p99_us": 2925.539,
+      "warm_cache_load_ops_per_sec": 668.3642316112515,
+      "speedup_ratio": 3.488547934113576,
+      "cache_entry_bytes": 14231,
+      "fail_closed_checks_passed": true,
+      "invariants_verified": [
+        "OPS-054",
+        "INV-09",
+        "ADR-024",
+        "ADR-045"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "snapshot_cache_warm_startup",
+      "operations": 64,
+      "branches": 16,
+      "active_joins": 1,
+      "iterations_live": 40,
+      "iterations_warm": 200,
+      "live_compose_p50_us": 7424.436000000001,
+      "live_compose_p95_us": 9399.483,
+      "live_compose_p99_us": 9457.271999999999,
+      "live_compose_ops_per_sec": 122.21672155312692,
+      "warm_cache_load_p50_us": 4864.496999999999,
+      "warm_cache_load_p95_us": 6723.869000000001,
+      "warm_cache_load_p99_us": 7993.906,
+      "warm_cache_load_ops_per_sec": 193.0922340382108,
+      "speedup_ratio": 1.5262494765645866,
+      "cache_entry_bytes": 53442,
+      "fail_closed_checks_passed": true,
+      "invariants_verified": [
+        "OPS-054",
+        "INV-09",
+        "ADR-024",
+        "ADR-045"
+      ],
+      "passed": true
+    }
+  ],
+  "response_cache_rows": [
+    {
+      "suite": "response_cache_offload",
+      "workload": "read_heavy_agent_zipf_workload",
+      "total_queries": 1000,
+      "distinct_queries": 8,
+      "uncached_p50_us": 1445.4489999999998,
+      "uncached_p95_us": 2302.012,
+      "uncached_p99_us": 2941.05,
+      "uncached_ops_per_sec": 655.1586846943572,
+      "cached_p50_us": 468.89000000000004,
+      "cached_p95_us": 977.356,
+      "cached_p99_us": 1463.962,
+      "cached_ops_per_sec": 1758.0237509325195,
+      "p95_speedup_ratio": 2.355346465361649,
+      "throughput_speedup_ratio": 2.6833556388749815,
+      "upstream_calls_uncached": 1000,
+      "upstream_calls_cached": 8,
+      "db_offload_pct": 99.2,
+      "cache_hits": 992,
+      "cache_misses": 8,
+      "origin_isolation_verified": true,
+      "branch_invalidation_verified": true,
+      "invariants_verified": [
+        "RUN-097",
+        "RUN-098",
+        "RUN-099",
+        "OPS-056",
+        "INV-04",
+        "INV-09"
+      ],
+      "passed": true
+    }
+  ],
+  "distributed_store_rows": [
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 4,
+      "workload": "idempotency_cas_dedup",
+      "ops_count": 1000,
+      "p50_us": 17.8,
+      "p95_us": 136.5,
+      "p99_us": 210.67,
+      "throughput_ops_per_sec": 90534.16424382153,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 189,
+      "audit_appends": 0,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "RUN-094",
+        "INV-09"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 4,
+      "workload": "task_cas_lease",
+      "ops_count": 1000,
+      "p50_us": 21.345,
+      "p95_us": 150.21800000000002,
+      "p99_us": 343.88399999999996,
+      "throughput_ops_per_sec": 79549.27381456667,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 0,
+      "audit_appends": 0,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "RUN-093",
+        "INV-02"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 4,
+      "workload": "audit_hash_chain",
+      "ops_count": 1000,
+      "p50_us": 14.548,
+      "p95_us": 347.90999999999997,
+      "p99_us": 806.8720000000001,
+      "throughput_ops_per_sec": 49478.680255161555,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 0,
+      "audit_appends": 1000,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "RUN-095",
+        "INV-14"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 4,
+      "workload": "context_store_ops",
+      "ops_count": 1000,
+      "p50_us": 2301.0370000000003,
+      "p95_us": 8964.662999999999,
+      "p99_us": 15009.761999999999,
+      "throughput_ops_per_sec": 1180.9055108351492,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 0,
+      "audit_appends": 0,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "INV-09"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 8,
+      "workload": "idempotency_cas_dedup",
+      "ops_count": 2000,
+      "p50_us": 73.994,
+      "p95_us": 274.54999999999995,
+      "p99_us": 424.75100000000003,
+      "throughput_ops_per_sec": 77838.85100515255,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 441,
+      "audit_appends": 0,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "RUN-094",
+        "INV-09"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 8,
+      "workload": "task_cas_lease",
+      "ops_count": 2000,
+      "p50_us": 109.639,
+      "p95_us": 311.25,
+      "p99_us": 543.591,
+      "throughput_ops_per_sec": 58058.047713380896,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 0,
+      "audit_appends": 0,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "RUN-093",
+        "INV-02"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 8,
+      "workload": "audit_hash_chain",
+      "ops_count": 2000,
+      "p50_us": 14.485,
+      "p95_us": 611.309,
+      "p99_us": 1963.0860000000002,
+      "throughput_ops_per_sec": 55825.08682824661,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 0,
+      "audit_appends": 2000,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "RUN-095",
+        "INV-14"
+      ],
+      "passed": true
+    },
+    {
+      "suite": "distributed_store_cas",
+      "replicas": 8,
+      "workload": "context_store_ops",
+      "ops_count": 2000,
+      "p50_us": 8991.391,
+      "p95_us": 36374.887,
+      "p99_us": 57395.574,
+      "throughput_ops_per_sec": 618.29369578427,
+      "cas_conflicts": 0,
+      "idempotency_dedup_hits": 0,
+      "audit_appends": 0,
+      "chain_verified": true,
+      "invariants_verified": [
+        "RUN-092",
+        "INV-09"
+      ],
+      "passed": true
+    }
+  ],
+  "multidoor_drain_rows": [
+    {
+      "suite": "multidoor_hot_toggle_drain",
+      "toggle_cycles": 3,
+      "total_requests": 300,
+      "succeeded_requests": 300,
+      "failed_or_torn_requests": 0,
+      "in_process_requests": 126,
+      "uds_requests": 100,
+      "http_requests": 74,
+      "p50_us": 2091.02,
+      "p95_us": 3432.671,
+      "p99_us": 4054.792,
+      "throughput_ops_per_sec": 2516.2373424769376,
+      "max_drain_ms": 1.870507,
+      "invariants_verified": [
+        "OPS-050",
+        "OPS-051",
+        "RUN-090",
+        "INV-01",
+        "INV-02"
+      ],
+      "passed": true
+    }
+  ],
+  "m16_gates": {
+    "transport_matrix_pass": true,
+    "snapshot_cache_warm_pass": true,
+    "response_cache_offload_pass": true,
+    "distributed_store_cas_pass": true,
+    "multidoor_hot_toggle_drain_pass": true,
+    "all_m16_gates_pass": true
+  }
+}
