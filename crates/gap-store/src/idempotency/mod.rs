@@ -40,6 +40,12 @@ pub fn validate_idempotency_key(key: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Computes the 32-byte BLAKE3 request fingerprint for an idempotent mutation payload (`RUN-072`).
+#[must_use]
+pub fn request_fingerprint(payload_bytes: &[u8]) -> [u8; 32] {
+    *blake3::hash(payload_bytes).as_bytes()
+}
+
 /// Execution state of a reserved idempotency key (`RUN-072`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -48,6 +54,8 @@ pub enum IdempotencyStatus {
     InProgress,
     /// Mutation finished; `result_ref` holds the replayable serialized outcome/reference.
     Completed,
+    /// Mutation failed and recorded failure metadata; same `request_hash` may retry via CAS.
+    Failed,
 }
 
 impl IdempotencyStatus {
@@ -57,6 +65,7 @@ impl IdempotencyStatus {
         match self {
             Self::InProgress => "IN_PROGRESS",
             Self::Completed => "COMPLETED",
+            Self::Failed => "FAILED",
         }
     }
 
@@ -66,6 +75,7 @@ impl IdempotencyStatus {
         match raw {
             "IN_PROGRESS" => Some(Self::InProgress),
             "COMPLETED" => Some(Self::Completed),
+            "FAILED" => Some(Self::Failed),
             _ => None,
         }
     }
@@ -128,6 +138,22 @@ pub trait IdempotencyStore: Send + Sync {
     /// Looks up a non-expired [`IdempotencyRecord`] for `(tenant, key)`.
     fn get(&self, tenant: &TenantScope, key: &str)
     -> Result<Option<IdempotencyRecord>, StoreError>;
+
+    /// Marks an `InProgress` reservation as [`IdempotencyStatus::Failed`] with optional `result_ref`.
+    ///
+    /// A subsequent [`Self::check_or_reserve`] with the identical `(tenant, key, request_hash)`
+    /// transitions `Failed -> InProgress` via CAS (`IdempotencyOutcome::Reserved`), while any
+    /// differing `request_hash` still rejects with [`IdempotencyOutcome::Conflict`].
+    fn mark_failed(
+        &self,
+        tenant: &TenantScope,
+        key: &str,
+        request_hash: [u8; 32],
+        result_ref: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let _ = result_ref;
+        self.release_in_progress(tenant, key, request_hash)
+    }
 
     /// Releases an `InProgress` reservation matching `(tenant, key, request_hash)` when a request
     /// fails *prior* to side-effecting dispatch, allowing safe subsequent retry.

@@ -2,21 +2,17 @@
 //! client, and transactional in-memory SurrealQL engine (`ADR-020`, `ADR-002`, `ADR-033`,
 //! `SEC-075`, `ARC-007`).
 
-use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
-use gap_core::ids::TaskId;
 use gap_core::net::{OutboundHttpError, OutboundHttpRequest, OutboundHttpTransport};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 use crate::error::StoreError;
-use crate::tasks::{TaskEventRecord, TaskRecord};
-use crate::types::{
-    DEFAULT_MAX_EDGES_PER_TENANT, DEFAULT_MAX_NODES_PER_TENANT, EdgeResolution, Scope,
-};
+use crate::state_model::CoreState;
+use crate::types::{DEFAULT_MAX_EDGES_PER_TENANT, DEFAULT_MAX_NODES_PER_TENANT};
 
 /// Default hard cap on a single SurrealDB `/sql` HTTP response body (`16 MiB`, `ADR-033`).
 pub const DEFAULT_SURREAL_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
@@ -453,72 +449,10 @@ fn encode_base64(input: &[u8]) -> String {
     out
 }
 
-/// Stored bi-temporal node version inside the SurrealDB state model.
-#[derive(Debug, Clone)]
-pub(crate) struct StoredNodeVersion {
-    pub id: String,
-    pub node_type: String,
-    pub label: String,
-    pub summary: Option<String>,
-    pub props_json: String,
-    pub scope: Scope,
-    pub base_scope: Scope,
-    pub owner_principal: String,
-    pub task_id: Option<TaskId>,
-    pub group_name: Option<String>,
-    pub expires_at_us: Option<i64>,
-    pub prov_source: String,
-    pub prov_desc_hash: Option<String>,
-    pub prov_confidence: Option<f32>,
-    pub prov_extracted_at_us: Option<i64>,
-    pub prov_agent: Option<String>,
-    pub valid_from_us: i64,
-    pub valid_to_us: Option<i64>,
-    pub content_hash: [u8; 32],
-}
-
-/// Stored bi-temporal edge version inside the SurrealDB state model.
-#[derive(Debug, Clone)]
-pub(crate) struct StoredEdgeVersion {
-    pub id: String,
-    pub edge_type: String,
-    pub from_id: String,
-    pub to_id: String,
-    pub props_json: String,
-    pub confidence: Option<f32>,
-    pub resolution: EdgeResolution,
-    pub prov_source: String,
-    pub prov_desc_hash: Option<String>,
-    pub prov_confidence: Option<f32>,
-    pub prov_extracted_at_us: Option<i64>,
-    pub prov_agent: Option<String>,
-    pub valid_from_us: i64,
-    pub valid_to_us: Option<i64>,
-    pub content_hash: [u8; 32],
-}
-
-/// Per-tenant active counters (`tenant_stats` table).
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct TenantStats {
-    pub active_nodes: u64,
-    pub active_edges: u64,
-}
-
-/// Per-tenant task row matching `tasks` table.
-#[derive(Debug, Clone)]
-pub(crate) struct StoredTask {
-    pub record: TaskRecord,
-    pub last_seq: u64,
-}
-
 /// Full tenant-partitioned Surreal state snapshot (allows deterministic atomic batch rollback).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct EngineState {
-    pub nodes_by_tenant: BTreeMap<String, Vec<StoredNodeVersion>>,
-    pub edges_by_tenant: BTreeMap<String, Vec<StoredEdgeVersion>>,
-    pub stats_by_tenant: BTreeMap<String, TenantStats>,
-    pub tasks_by_tenant: BTreeMap<String, HashMap<TaskId, StoredTask>>,
-    pub task_events_by_tenant: BTreeMap<String, HashMap<TaskId, Vec<TaskEventRecord>>>,
+    pub core: CoreState,
     pub executed_ddl: Vec<String>,
 }
 
@@ -562,3 +496,61 @@ impl SurrealTransport for InMemorySurrealEngine {
 
 /// Shared handle to an [`InMemorySurrealEngine`].
 pub(crate) type SharedEngine = Arc<InMemorySurrealEngine>;
+
+/// Encodes a string slice as a SurrealQL/JSON double-quoted literal.
+pub(crate) fn surreal_literal_str(value: &str) -> Result<String, StoreError> {
+    serde_json::to_string(value).map_err(|_| StoreError::Backend)
+}
+
+/// Encodes an `Option<&str>` as a SurrealQL literal (`NONE` or quoted string).
+pub(crate) fn surreal_opt_str(value: Option<&str>) -> Result<String, StoreError> {
+    match value {
+        Some(s) => surreal_literal_str(s),
+        None => Ok("NONE".to_owned()),
+    }
+}
+
+/// Decodes a 64-character lowercase/uppercase hex digest into `[u8; 32]`.
+pub(crate) fn decode_hex_32(raw: &str) -> Result<[u8; 32], StoreError> {
+    if raw.len() != 64 {
+        return Err(StoreError::Corrupt);
+    }
+    let mut out = [0u8; 32];
+    let (chunks, _) = raw.as_bytes().as_chunks::<2>();
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let pair = std::str::from_utf8(chunk).map_err(|_| StoreError::Corrupt)?;
+        out[idx] = u8::from_str_radix(pair, 16).map_err(|_| StoreError::Corrupt)?;
+    }
+    Ok(out)
+}
+
+/// Validates and extracts statement `idx`'s `"result"` field from a SurrealDB `/sql` JSON array.
+pub(crate) fn surreal_statement_result(
+    responses: &[JsonValue],
+    idx: usize,
+) -> Result<&JsonValue, StoreError> {
+    let item = responses.get(idx).ok_or(StoreError::Backend)?;
+    let status = item.get("status").and_then(JsonValue::as_str);
+    if status == Some("OK") {
+        return item.get("result").ok_or(StoreError::Backend);
+    }
+    let msg = item
+        .get("detail")
+        .or_else(|| item.get("result"))
+        .and_then(JsonValue::as_str)
+        .unwrap_or_default();
+    if msg.contains("already contains") || msg.contains("already exists") {
+        Err(StoreError::Conflict)
+    } else {
+        Err(StoreError::Backend)
+    }
+}
+
+/// Extracts an array of JSON rows from a SurrealDB statement `"result"` value.
+pub(crate) fn surreal_result_rows(result: &JsonValue) -> Result<&[JsonValue], StoreError> {
+    match result {
+        JsonValue::Array(rows) => Ok(rows.as_slice()),
+        JsonValue::Null => Ok(&[]),
+        _ => Err(StoreError::Corrupt),
+    }
+}

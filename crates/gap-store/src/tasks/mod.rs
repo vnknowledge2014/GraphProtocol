@@ -168,7 +168,7 @@ pub struct TaskEventRecord {
 }
 
 /// Atomic state-transition request passed to [`TaskStore::transition_task`] (`RUN-080`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskTransitionRequest {
     /// Target task identifier.
     pub task_id: TaskId,
@@ -187,7 +187,7 @@ pub struct TaskTransitionRequest {
 }
 
 /// Filter options for [`TaskStore::list_tasks`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskQueryFilter {
     /// Optional status filter.
     pub status: Option<TaskStatus>,

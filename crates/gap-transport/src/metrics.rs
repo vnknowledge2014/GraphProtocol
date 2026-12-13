@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use gap_plan::PlanCacheStatus;
 
+use crate::response_cache::ResponseCacheStatus;
+
 /// Fixed Prometheus histogram upper bounds in seconds for `gap_http_request_duration_seconds`.
 pub const DURATION_BUCKETS_SECS: [f64; 12] = [
     0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
@@ -217,6 +219,8 @@ pub struct TransportMetrics {
     sse_producers_in_flight: AtomicU64,
     plan_cache_hits: AtomicU64,
     plan_cache_misses: AtomicU64,
+    response_cache_hits: AtomicU64,
+    response_cache_misses: AtomicU64,
     request_counts: [[AtomicU64; StatusSlot::COUNT]; RouteLabel::COUNT],
     histograms: [RouteHistogram; RouteLabel::COUNT],
 }
@@ -274,6 +278,18 @@ impl TransportMetrics {
             }
             PlanCacheStatus::Miss => {
                 self.plan_cache_misses.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Records a [`ResponseCacheStatus`] outcome (`hit` or `miss`) in `gap_response_cache_total`.
+    pub fn record_response_cache(&self, status: ResponseCacheStatus) {
+        match status {
+            ResponseCacheStatus::Hit => {
+                self.response_cache_hits.fetch_add(1, Ordering::Relaxed);
+            }
+            ResponseCacheStatus::Miss => {
+                self.response_cache_misses.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -367,6 +383,19 @@ impl TransportMetrics {
         );
         let _ = writeln!(out, "# TYPE gap_snapshot_generation gauge");
         let _ = writeln!(out, "gap_snapshot_generation {snapshot_generation}");
+
+        let rc_hits = self.response_cache_hits.load(Ordering::Relaxed);
+        let rc_misses = self.response_cache_misses.load(Ordering::Relaxed);
+        let _ = writeln!(
+            out,
+            "# HELP gap_response_cache_total ResponseCache lookups partitioned by hit or miss."
+        );
+        let _ = writeln!(out, "# TYPE gap_response_cache_total counter");
+        let _ = writeln!(out, "gap_response_cache_total{{result=\"hit\"}} {rc_hits}");
+        let _ = writeln!(
+            out,
+            "gap_response_cache_total{{result=\"miss\"}} {rc_misses}"
+        );
 
         out
     }

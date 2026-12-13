@@ -2069,3 +2069,530 @@ async fn registry_foreach_fetcher_enforces_foreach_collector_and_missing_complet
     .expect_err("missing Complete must fail as ResponseTooLarge");
     assert_eq!(err_no_complete.code(), ErrorCode::ResponseTooLarge);
 }
+
+// spec: INV-01, INV-04, INV-09, SEC-021, OPS-020
+#[tokio::test]
+async fn end_to_end_router_response_cache_isolates_authz_skips_t2_and_invalidates_on_mutation() {
+    use std::sync::atomic::AtomicUsize;
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use futures_util::stream;
+    use gap_core::clock::ManualClock;
+    use gap_core::ids::BranchId;
+    use gap_core::snapshot::{BranchStatus, Endpoint, Protocol, Snapshot, TrustTier};
+    use gap_exec::{ConnectorRegistry, InProcess};
+    use gap_ngc_sdk::core::ServerConfig as SdkServerConfig;
+    use gap_ngc_sdk::error::json_map_to_prost_struct;
+    use gap_ngc_sdk::mock::MockConnector;
+    use gap_plan::PlanCache;
+    use gap_proto::ngc::v1::{
+        Capabilities as ProtoCapabilities, Complete, ConnectorDescription, Limits as ProtoLimits,
+        MutateResponse, MutationOutcome, OpKind as ProtoOpKind, OperationDescriptor as ProtoOp,
+        QueryResponse, RowSetChunk, SideEffectHint, query_response,
+    };
+    use gap_snapshot::{BranchInput, SnapshotBuilder, SnapshotHandle, compose};
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
+
+    use crate::response_cache::{ResponseCache, ResponseCacheConfig};
+
+    let shop_uid = BranchUid::from_unix_ms(10, [0x10; 10]);
+    let crm_uid = BranchUid::from_unix_ms(11, [0x11; 10]);
+    let untrusted_uid = BranchUid::from_unix_ms(12, [0x12; 10]);
+
+    let mk_op = |name: &str, kind: ProtoOpKind, se: SideEffectHint| ProtoOp {
+        name: name.to_owned(),
+        kind: kind as i32,
+        description: format!("op.{name}"),
+        input_schema: None,
+        output_schema: None,
+        side_effect_hint: se as i32,
+        idempotent_hint: kind == ProtoOpKind::Query,
+        supports_dry_run: false,
+        compensation_operation: String::new(),
+        examples: Vec::new(),
+        cost_weight: 1,
+        pagination: 0,
+        key_fields: Vec::new(),
+        annotations: std::collections::HashMap::new(),
+    };
+
+    let shop_sdl = r#"
+        type Order {
+            id: ID!
+            sku: String!
+            customerEmail: String! @pii(kind: "EMAIL")
+        }
+        type Query {
+            orderByFilter(a: Int!, b: Int!): Order!
+        }
+        type Mutation {
+            createOrder(sku: String!): Order! @compensate(with: "cancelOrder")
+            cancelOrder(sku: String!): Boolean!
+        }
+    "#;
+    let crm_sdl = r#"
+        type Query {
+            crmStatus: String!
+        }
+    "#;
+    let t2_sdl = r#"
+        type Query {
+            externalTip: String!
+        }
+    "#;
+
+    let shop_in = BranchInput {
+        id: BranchId::new("shop").expect("shop"),
+        uid: shop_uid,
+        protocol: Protocol::Grpc,
+        trust: TrustTier::T0,
+        endpoint: Endpoint {
+            uri: "https://shop.internal:8443".to_owned(),
+            transport: "grpc".to_owned(),
+        },
+        description: ConnectorDescription {
+            connector_id: "shop".to_owned(),
+            connector_version: "1.0.0".to_owned(),
+            ngc_version: "gap/0.1".to_owned(),
+            protocol: gap_proto::ngc::v1::Protocol::Grpc as i32,
+            spec_hash: "11".repeat(32),
+            capabilities: Some(ProtoCapabilities {
+                idempotency: true,
+                ..ProtoCapabilities::default()
+            }),
+            limits: Some(ProtoLimits {
+                max_batch_size: 64,
+                max_in_flight: 64,
+                max_page_size: 100,
+                default_timeout_ms: 10_000,
+                max_response_bytes: 1_048_576,
+            }),
+            schema_sdl: shop_sdl.to_owned(),
+            operations: vec![
+                mk_op("orderByFilter", ProtoOpKind::Query, SideEffectHint::SeNone),
+                ProtoOp {
+                    name: "createOrder".to_owned(),
+                    kind: ProtoOpKind::Mutation as i32,
+                    description: "op.createOrder".to_owned(),
+                    input_schema: None,
+                    output_schema: None,
+                    side_effect_hint: SideEffectHint::SeReversible as i32,
+                    idempotent_hint: false,
+                    supports_dry_run: false,
+                    compensation_operation: "cancelOrder".to_owned(),
+                    examples: Vec::new(),
+                    cost_weight: 1,
+                    pagination: 0,
+                    key_fields: Vec::new(),
+                    annotations: std::collections::HashMap::new(),
+                },
+                mk_op(
+                    "cancelOrder",
+                    ProtoOpKind::Mutation,
+                    SideEffectHint::SeReversible,
+                ),
+            ],
+            meta: None,
+            auth: None,
+        },
+        status: BranchStatus::Active,
+    };
+
+    let crm_in = BranchInput {
+        id: BranchId::new("crm").expect("crm"),
+        uid: crm_uid,
+        protocol: Protocol::Grpc,
+        trust: TrustTier::T0,
+        endpoint: Endpoint {
+            uri: "https://crm.internal:8443".to_owned(),
+            transport: "grpc".to_owned(),
+        },
+        description: ConnectorDescription {
+            connector_id: "crm".to_owned(),
+            connector_version: "1.0.0".to_owned(),
+            ngc_version: "gap/0.1".to_owned(),
+            protocol: gap_proto::ngc::v1::Protocol::Grpc as i32,
+            spec_hash: "22".repeat(32),
+            capabilities: Some(ProtoCapabilities::default()),
+            limits: Some(ProtoLimits {
+                max_batch_size: 64,
+                max_in_flight: 64,
+                max_page_size: 100,
+                default_timeout_ms: 10_000,
+                max_response_bytes: 1_048_576,
+            }),
+            schema_sdl: crm_sdl.to_owned(),
+            operations: vec![mk_op(
+                "crmStatus",
+                ProtoOpKind::Query,
+                SideEffectHint::SeNone,
+            )],
+            meta: None,
+            auth: None,
+        },
+        status: BranchStatus::Active,
+    };
+
+    let t2_in = BranchInput {
+        id: BranchId::new("untrusted").expect("untrusted"),
+        uid: untrusted_uid,
+        protocol: Protocol::Grpc,
+        trust: TrustTier::T2,
+        endpoint: Endpoint {
+            uri: "https://untrusted.internal:8443".to_owned(),
+            transport: "grpc".to_owned(),
+        },
+        description: ConnectorDescription {
+            connector_id: "untrusted".to_owned(),
+            connector_version: "1.0.0".to_owned(),
+            ngc_version: "gap/0.1".to_owned(),
+            protocol: gap_proto::ngc::v1::Protocol::Grpc as i32,
+            spec_hash: "33".repeat(32),
+            capabilities: Some(ProtoCapabilities::default()),
+            limits: Some(ProtoLimits {
+                max_batch_size: 64,
+                max_in_flight: 64,
+                max_page_size: 100,
+                default_timeout_ms: 10_000,
+                max_response_bytes: 1_048_576,
+            }),
+            schema_sdl: t2_sdl.to_owned(),
+            operations: vec![mk_op(
+                "externalTip",
+                ProtoOpKind::Query,
+                SideEffectHint::SeNone,
+            )],
+            meta: None,
+            auth: None,
+        },
+        status: BranchStatus::Active,
+    };
+
+    let comp = compose(&[shop_in, crm_in, t2_in]).expect("compose");
+    let tenant = TenantId::default_tenant();
+    let clock: Arc<dyn gap_core::clock::Clock> = Arc::new(ManualClock::new(1_700_000_000_000));
+    let built_at = Timestamp::from_unix_millis(1_700_000_000_000).expect("ts");
+    let snap1 = SnapshotBuilder::new(&Snapshot::empty_for_tenant(0, tenant.clone()), comp.clone())
+        .built_at(built_at)
+        .builder("test")
+        .build();
+    let snap2 = SnapshotBuilder::new(&snap1, comp)
+        .built_at(built_at)
+        .builder("test")
+        .build();
+    let snap_handle = Arc::new(SnapshotHandle::new(snap1));
+
+    let shop_calls = Arc::new(AtomicUsize::new(0));
+    let crm_calls = Arc::new(AtomicUsize::new(0));
+    let t2_calls = Arc::new(AtomicUsize::new(0));
+    let shop_calls_q = Arc::clone(&shop_calls);
+    let shop_calls_m = Arc::clone(&shop_calls);
+    let crm_calls_q = Arc::clone(&crm_calls);
+    let t2_calls_q = Arc::clone(&t2_calls);
+
+    let shop_mock = MockConnector::new()
+        .on_query(move |_req, _scope| {
+            let n = shop_calls_q.fetch_add(1, Ordering::SeqCst) + 1;
+            let mut row = Map::new();
+            row.insert("id".to_owned(), Value::String(format!("ord-{n}")));
+            row.insert("sku".to_owned(), Value::String("SKU-1".to_owned()));
+            row.insert(
+                "customerEmail".to_owned(),
+                Value::String("vip@example.com".to_owned()),
+            );
+            let st = json_map_to_prost_struct(&row);
+            let s: gap_ngc_sdk::connector::BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+                Ok(QueryResponse {
+                    chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                        foreach_index: 0,
+                        rows: vec![st],
+                        last_for_index: true,
+                        error: None,
+                    })),
+                }),
+                Ok(QueryResponse {
+                    chunk: Some(query_response::Chunk::Complete(Complete {
+                        upstream_calls: 1,
+                        ..Complete::default()
+                    })),
+                }),
+            ]));
+            Ok(s)
+        })
+        .on_mutate(move |_req, _scope| {
+            let _ = &shop_calls_m;
+            let mut row = Map::new();
+            row.insert("id".to_owned(), Value::String("ord-new".to_owned()));
+            row.insert("sku".to_owned(), Value::String("SKU-NEW".to_owned()));
+            row.insert(
+                "customerEmail".to_owned(),
+                Value::String("new@example.com".to_owned()),
+            );
+            Ok(MutateResponse {
+                outcome: MutationOutcome::OutcomeApplied as i32,
+                was_replayed: false,
+                result: Some(json_map_to_prost_struct(&row)),
+                dry_run_report: None,
+                compensation_token: String::new(),
+                error: None,
+            })
+        });
+    let crm_mock = MockConnector::new().on_query(move |_req, _scope| {
+        let n = crm_calls_q.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut row = Map::new();
+        row.insert("crmStatus".to_owned(), Value::String(format!("ok-{n}")));
+        let st = json_map_to_prost_struct(&row);
+        let s: gap_ngc_sdk::connector::BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![st],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        Ok(s)
+    });
+    let t2_mock = MockConnector::new().on_query(move |_req, _scope| {
+        let n = t2_calls_q.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut row = Map::new();
+        row.insert("externalTip".to_owned(), Value::String(format!("t2-{n}")));
+        let st = json_map_to_prost_struct(&row);
+        let s: gap_ngc_sdk::connector::BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                    foreach_index: 0,
+                    rows: vec![st],
+                    last_for_index: true,
+                    error: None,
+                })),
+            }),
+            Ok(QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    upstream_calls: 1,
+                    ..Complete::default()
+                })),
+            }),
+        ]));
+        Ok(s)
+    });
+
+    let registry = Arc::new(
+        ConnectorRegistry::builder()
+            .register(
+                shop_uid,
+                Arc::new(InProcess::from_connector(
+                    shop_mock,
+                    SdkServerConfig::default().with_clock(Arc::clone(&clock)),
+                )),
+                16,
+            )
+            .register(
+                crm_uid,
+                Arc::new(InProcess::from_connector(
+                    crm_mock,
+                    SdkServerConfig::default().with_clock(Arc::clone(&clock)),
+                )),
+                16,
+            )
+            .register(
+                untrusted_uid,
+                Arc::new(InProcess::from_connector(
+                    t2_mock,
+                    SdkServerConfig::default().with_clock(Arc::clone(&clock)),
+                )),
+                16,
+            )
+            .build(),
+    );
+
+    let mut cfg = crate::config::TransportConfig::for_profile(crate::config::Profile::Dev);
+    cfg.operation_mode = Some(gap_core::config::OperationMode::Open);
+    cfg.api_keys = vec![
+        crate::config::ApiKeyRecord::from_raw_key(
+            "k-basic",
+            "tok-basic",
+            tenant.clone(),
+            BTreeSet::from([
+                "read:all".to_owned(),
+                "read:t2".to_owned(),
+                "mutate:run".to_owned(),
+            ]),
+        ),
+        crate::config::ApiKeyRecord::from_raw_key(
+            "k-pii",
+            "tok-pii",
+            tenant.clone(),
+            BTreeSet::from(["read:all".to_owned(), "pii:read".to_owned()]),
+        ),
+        crate::config::ApiKeyRecord::from_raw_key(
+            "k-mut",
+            "tok-mut",
+            tenant,
+            BTreeSet::from(["read:all".to_owned(), "mutate:run".to_owned()]),
+        ),
+    ];
+    let allow_t2_cedar = r#"
+        @id("allow-t2-read-for-test")
+        permit (
+            principal,
+            action in [Action::"Discover", Action::"Execute"],
+            resource
+        ) when {
+            principal.scopes.contains("read:t2") && principal.tenant == resource.tenant
+        };
+    "#;
+    let compiled_policy = gap_sec::authz::CompiledPolicySet::compile(
+        gap_sec::authz::DEFAULT_CEDAR_SCHEMA,
+        &[gap_sec::authz::DEFAULT_CEDAR_POLICIES, allow_t2_cedar],
+    )
+    .expect("compile policy");
+    let policy = Arc::new(gap_sec::authz::PolicyStore::new(compiled_policy));
+    let response_cache = Arc::new(
+        ResponseCache::try_new(ResponseCacheConfig::enabled_default()).expect("enabled cache"),
+    );
+    let metrics = Arc::new(crate::metrics::TransportMetrics::new());
+    let state = Arc::new(
+        AppState::new(
+            Arc::clone(&snap_handle),
+            registry,
+            Arc::new(PlanCache::default()),
+            cfg,
+            Arc::clone(&metrics),
+        )
+        .with_clock(clock)
+        .with_policy_store(policy)
+        .with_response_cache(Arc::clone(&response_cache)),
+    );
+    let app = crate::app::router(Arc::clone(&state));
+
+    let post_gql = |token: &str, body_str: String| {
+        let app_c = app.clone();
+        let tok = token.to_owned();
+        async move {
+            let req = Request::builder()
+                .method("POST")
+                .uri("/graphql")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {tok}"))
+                .body(Body::from(body_str))
+                .expect("req");
+            let resp = app_c.oneshot(req).await.expect("oneshot");
+            let status = resp.status();
+            let bytes = resp.into_body().collect().await.expect("body").to_bytes();
+            let val: Value = serde_json::from_slice(&bytes).expect("json");
+            (status, val)
+        }
+    };
+
+    let q_shop =
+        r#"query Q($a: Int!, $b: Int!) { orderByFilter(a: $a, b: $b) { id sku customerEmail } }"#;
+
+    // 1. tok-basic (no pii:read) -> MISS, returns masked "***".
+    let body_basic_ab = format!(
+        "{{\"query\":{},\"variables\":{{\"a\":1,\"b\":2}}}}",
+        serde_json::to_string(q_shop).unwrap()
+    );
+    let (st, v1) = post_gql("tok-basic", body_basic_ab).await;
+    assert_eq!(st, StatusCode::OK, "v1={v1}");
+    assert_eq!(v1["data"]["orderByFilter"]["id"], "ord-1");
+    assert_eq!(v1["data"]["orderByFilter"]["customerEmail"], "***");
+    assert_eq!(shop_calls.load(Ordering::SeqCst), 1);
+
+    // 2. Same principal, reversed variable key order (`b` before `a`) -> HIT! (`shop_calls` stays 1).
+    let body_basic_ba = format!(
+        "{{\"query\":{},\"variables\":{{\"b\":2,\"a\":1}}}}",
+        serde_json::to_string(q_shop).unwrap()
+    );
+    let (st, v2) = post_gql("tok-basic", body_basic_ba.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v2["data"]["orderByFilter"]["id"], "ord-1");
+    assert_eq!(shop_calls.load(Ordering::SeqCst), 1);
+
+    // 3. Principal WITH `pii:read` scope MUST miss cache and see unmasked email (INV-04)!
+    let (st, v_pii) = post_gql("tok-pii", body_basic_ba.clone()).await;
+    assert_eq!(st, StatusCode::OK, "v_pii={v_pii}");
+    assert_eq!(v_pii["data"]["orderByFilter"]["id"], "ord-2");
+    assert_eq!(
+        v_pii["data"]["orderByFilter"]["customerEmail"],
+        "vip@example.com"
+    );
+    assert_eq!(shop_calls.load(Ordering::SeqCst), 2);
+
+    // 4. ExecutionReceipt opt-in MUST bypass cache (per-request VC).
+    let body_receipt = format!(
+        "{{\"query\":{},\"variables\":{{\"a\":1,\"b\":2}},\"extensions\":{{\"gap\":{{\"features\":[\"executionReceipt\"]}}}}}}",
+        serde_json::to_string(q_shop).unwrap()
+    );
+    let (st, v_rcpt) = post_gql("tok-basic", body_receipt).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v_rcpt["data"]["orderByFilter"]["id"], "ord-3");
+    assert_eq!(shop_calls.load(Ordering::SeqCst), 3);
+
+    // 5. Warm CRM query with tok-pii (which does not query T2) -> miss once, then hit.
+    let (st, vc1) = post_gql("tok-pii", r#"{"query":"{ crmStatus }"}"#.to_owned()).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(vc1["data"]["crmStatus"], "ok-1");
+    let (_, vc2) = post_gql("tok-pii", r#"{"query":"{ crmStatus }"}"#.to_owned()).await;
+    assert_eq!(vc2["data"]["crmStatus"], "ok-1");
+    assert_eq!(crm_calls.load(Ordering::SeqCst), 1);
+
+    // 6. T2 untrusted branch NEVER caches across repeated calls (even when authorized via policy).
+    let (st, vt1) = post_gql("tok-basic", r#"{"query":"{ externalTip }"}"#.to_owned()).await;
+    assert_eq!(st, StatusCode::OK, "vt1={vt1}");
+    let (_, vt2) = post_gql("tok-basic", r#"{"query":"{ externalTip }"}"#.to_owned()).await;
+    assert_eq!(vt1["data"]["externalTip"], "t2-1", "vt1={vt1}");
+    assert_eq!(vt2["data"]["externalTip"], "t2-2", "vt2={vt2}");
+    assert_eq!(t2_calls.load(Ordering::SeqCst), 2);
+
+    // 7. Mutation targeting `shop` via `gap.runPipeline` (using a non-T2-tainted mutator principal)
+    // invalidates `shop` entries while leaving `crm` cached!
+    let pipe_mut = r#"mutation { gap { runPipeline(input: { saga: false, steps: [{ id: "m0", gapql: "mutation { createOrder(sku: \"SKU-NEW\") { id } }" }] }) { state steps { id status errors { code message } } } } }"#;
+    let mut_body = format!("{{\"query\":{}}}", serde_json::to_string(pipe_mut).unwrap());
+    let (st, vm) = post_gql("tok-mut", mut_body).await;
+    assert_eq!(st, StatusCode::OK, "vm={vm}");
+    assert_eq!(
+        vm["data"]["gap"]["runPipeline"]["state"], "COMPLETED",
+        "vm={vm}"
+    );
+
+    // Shop query now misses and hits connector again (`ord-4`); tok-pii CRM query STILL hits (`ok-1`, `crm_calls == 1`).
+    let (_, v_after_mut) = post_gql("tok-pii", body_basic_ba.clone()).await;
+    assert_eq!(v_after_mut["data"]["orderByFilter"]["id"], "ord-4");
+    assert_eq!(
+        v_after_mut["data"]["orderByFilter"]["customerEmail"],
+        "vip@example.com"
+    );
+    assert_eq!(shop_calls.load(Ordering::SeqCst), 4);
+    let (_, vc_after_mut) = post_gql("tok-pii", r#"{"query":"{ crmStatus }"}"#.to_owned()).await;
+    assert_eq!(vc_after_mut["data"]["crmStatus"], "ok-1");
+    assert_eq!(crm_calls.load(Ordering::SeqCst), 1);
+
+    // 8. Snapshot generation swap invalidates `crm` (`snapshot_gen` = 2) cleanly (`INV-01`).
+    snap_handle.publish(snap2).expect("publish snap2");
+    let (_, vc_gen2) = post_gql("tok-pii", r#"{"query":"{ crmStatus }"}"#.to_owned()).await;
+    assert_eq!(vc_gen2["data"]["crmStatus"], "ok-2");
+    assert_eq!(crm_calls.load(Ordering::SeqCst), 2);
+
+    // 9. Verify Prometheus exposition emits `gap_response_cache_total` counters.
+    let m_req = Request::builder()
+        .method("GET")
+        .uri("/metrics")
+        .body(Body::empty())
+        .expect("metrics req");
+    let m_resp = app.oneshot(m_req).await.expect("metrics");
+    assert_eq!(m_resp.status(), StatusCode::OK);
+    let m_bytes = m_resp.into_body().collect().await.expect("body").to_bytes();
+    let m_text = String::from_utf8(m_bytes.to_vec()).expect("utf8");
+    assert!(m_text.contains(r#"gap_response_cache_total{result="hit"}"#));
+    assert!(m_text.contains(r#"gap_response_cache_total{result="miss"}"#));
+}

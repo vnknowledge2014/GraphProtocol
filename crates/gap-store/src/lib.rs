@@ -11,14 +11,21 @@
 pub mod audit;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
+pub mod distributed;
 pub mod error;
 pub mod feedback;
 pub mod idempotency;
 pub mod sqlite;
+pub(crate) mod state_model;
 pub mod store;
 pub mod surreal;
 pub mod tasks;
 pub mod types;
+
+pub use distributed::{
+    ClusterStats, ClusterStatsSnapshot, DistributedStore, DistributedStoreConfig,
+    DistributedStoreTransport, InMemoryClusterEngine,
+};
 
 pub use audit::{AuditChain, AuditLog};
 pub use error::StoreError;

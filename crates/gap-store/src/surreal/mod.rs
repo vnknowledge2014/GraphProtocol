@@ -22,7 +22,11 @@ pub const fn feature_enabled() -> bool {
 }
 
 #[cfg(feature = "store-surreal")]
+pub mod audit;
+#[cfg(feature = "store-surreal")]
 pub mod context;
+#[cfg(feature = "store-surreal")]
+pub mod idempotency;
 #[cfg(feature = "store-surreal")]
 pub mod schema;
 #[cfg(feature = "store-surreal")]
@@ -31,7 +35,11 @@ pub mod tasks;
 pub mod transport;
 
 #[cfg(feature = "store-surreal")]
+pub use audit::SurrealAuditLog;
+#[cfg(feature = "store-surreal")]
 pub use context::SurrealContextStore;
+#[cfg(feature = "store-surreal")]
+pub use idempotency::SurrealIdempotencyStore;
 #[cfg(feature = "store-surreal")]
 pub use schema::{SURREAL_SCHEMA_SURREALQL, tenant_record_key, tokenize_alphanumeric};
 #[cfg(feature = "store-surreal")]

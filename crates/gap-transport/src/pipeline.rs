@@ -852,54 +852,130 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                 None,
             ),
             OperationDispatchKind::StandardQuery => {
-                let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
-                let mut exec_layer = ExecLayer::new(state.current_registry())
-                    .with_clock(Arc::clone(&state.clock))
-                    .with_redactor(redactor)
-                    .with_secret_redactor(Arc::clone(&state.secret_redactor));
-                let (mut resp, peer_receipts, executed_branches) =
-                    if req.request_receipt && state.receipt_config.receipts_enabled {
-                        let collector = gap_ngc_sdk::peer::PeerReceiptCollector::new();
-                        let collector_inner = collector.clone();
-                        let (resp, branches) = gap_ngc_sdk::peer::scope_peer_receipt_collection(
-                            collector,
-                            crate::m8_runtime::execute_standard_plan_with_executed_branches(
-                                &state,
-                                &exec_layer,
-                                &req,
-                            ),
-                        )
-                        .await;
-                        (resp, collector_inner.drain(), branches)
-                    } else {
-                        let (resp, branches) =
-                            crate::m8_runtime::execute_standard_plan_with_executed_branches(
-                                &state,
-                                &exec_layer,
-                                &req,
+                let is_query_op = req
+                    .validated
+                    .operation()
+                    .is_some_and(|op| op.operation_type.is_query());
+                let planned_branches = crate::m8_runtime::collect_executed_branches_from_plan(
+                    &req.snapshot,
+                    &req.cached_plan.plan.root,
+                    &req.variables,
+                    &req.authz_outcome,
+                );
+                let planned_has_t2 = planned_branches.iter().any(|b| b.trust_tier == "T2");
+                let cache_eligible_pre = state.response_cache.is_enabled()
+                    && is_query_op
+                    && !req.request_receipt
+                    && !req.authz_context.tainted_dataflow
+                    && req.dry_run != Some(true)
+                    && !planned_has_t2;
+                let planned_branch_ids: std::collections::BTreeSet<gap_core::ids::BranchId> =
+                    planned_branches
+                        .iter()
+                        .filter_map(|b| gap_core::ids::BranchId::new(&b.branch_id).ok())
+                        .collect();
+                let cache_key =
+                    cache_eligible_pre.then(|| crate::operation::build_response_cache_key(&req));
+                let pre_exec_epochs = cache_key.as_ref().map(|_| {
+                    state
+                        .response_cache
+                        .capture_branch_epochs(&req.principal.tenant, &planned_branch_ids)
+                });
+
+                if let Some(ref key) = cache_key
+                    && let Some(mut cached_resp) = state.response_cache.get(key)
+                {
+                    state
+                        .metrics
+                        .record_response_cache(crate::response_cache::ResponseCacheStatus::Hit);
+                    cached_resp.extensions.generation = req.snapshot.generation;
+                    let attr =
+                        standard_query_runtime_attribution(&req, &cached_resp, &planned_branches);
+                    (cached_resp, Some(attr))
+                } else {
+                    if cache_key.is_some() {
+                        state
+                            .metrics
+                            .record_response_cache(crate::response_cache::ResponseCacheStatus::Miss);
+                    }
+                    let redactor = crate::m8_runtime::build_transport_redactor(&state, &req);
+                    let mut exec_layer = ExecLayer::new(state.current_registry())
+                        .with_clock(Arc::clone(&state.clock))
+                        .with_redactor(redactor)
+                        .with_secret_redactor(Arc::clone(&state.secret_redactor));
+                    let (mut resp, peer_receipts, executed_branches) =
+                        if req.request_receipt && state.receipt_config.receipts_enabled {
+                            let collector = gap_ngc_sdk::peer::PeerReceiptCollector::new();
+                            let collector_inner = collector.clone();
+                            let (resp, branches) = gap_ngc_sdk::peer::scope_peer_receipt_collection(
+                                collector,
+                                crate::m8_runtime::execute_standard_plan_with_executed_branches(
+                                    &state,
+                                    &exec_layer,
+                                    &req,
+                                ),
                             )
                             .await;
-                        (resp, Vec::new(), branches)
-                    };
-                apply_authz_outcome_to_response(
-                    &req.authz_outcome,
-                    &req.snapshot.schema,
-                    &mut resp,
-                );
-                let attr = standard_query_runtime_attribution(&req, &resp, &executed_branches);
-                crate::m8_runtime::attach_standard_receipt_with_extra(
-                    &state,
-                    &req,
-                    &mut resp,
-                    false,
-                    &peer_receipts,
-                    Some(&executed_branches),
-                    &[],
-                    gap_sec::audit::receipt::TaintSummary::default(),
-                    &[],
-                );
-                let _ = &mut exec_layer;
-                (resp, Some(attr))
+                            (resp, collector_inner.drain(), branches)
+                        } else {
+                            let (resp, branches) =
+                                crate::m8_runtime::execute_standard_plan_with_executed_branches(
+                                    &state,
+                                    &exec_layer,
+                                    &req,
+                                )
+                                .await;
+                            (resp, Vec::new(), branches)
+                        };
+                    apply_authz_outcome_to_response(
+                        &req.authz_outcome,
+                        &req.snapshot.schema,
+                        &mut resp,
+                    );
+                    if let Some(key) = cache_key {
+                        let mut executed_ids = planned_branch_ids;
+                        let mut trust_tiers: Vec<gap_core::snapshot::TrustTier> = Vec::new();
+                        for b in &executed_branches {
+                            if let Ok(bid) = gap_core::ids::BranchId::new(&b.branch_id) {
+                                executed_ids.insert(bid);
+                            }
+                            let tier = match b.trust_tier.as_str() {
+                                "T2" => gap_core::snapshot::TrustTier::T2,
+                                "T1" => gap_core::snapshot::TrustTier::T1,
+                                _ => gap_core::snapshot::TrustTier::T0,
+                            };
+                            trust_tiers.push(tier);
+                        }
+                        let meta = crate::response_cache::ResponseCacheEntryMeta {
+                            op_kind: gap_core::snapshot::OpKind::Query,
+                            branches: executed_ids,
+                            branch_trust_tiers: trust_tiers,
+                            tainted: req.authz_context.tainted_dataflow,
+                            request_receipt: req.request_receipt,
+                            byte_len: None,
+                        };
+                        let _ = state.response_cache.insert_if_cacheable(
+                            key,
+                            &resp,
+                            &meta,
+                            pre_exec_epochs.as_ref(),
+                        );
+                    }
+                    let attr = standard_query_runtime_attribution(&req, &resp, &executed_branches);
+                    crate::m8_runtime::attach_standard_receipt_with_extra(
+                        &state,
+                        &req,
+                        &mut resp,
+                        false,
+                        &peer_receipts,
+                        Some(&executed_branches),
+                        &[],
+                        gap_sec::audit::receipt::TaintSummary::default(),
+                        &[],
+                    );
+                    let _ = &mut exec_layer;
+                    (resp, Some(attr))
+                }
             }
         }
     }

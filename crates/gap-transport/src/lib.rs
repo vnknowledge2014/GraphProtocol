@@ -22,6 +22,7 @@ pub mod modules;
 pub mod operation;
 pub mod pipeline;
 pub mod ratelimit;
+pub mod response_cache;
 pub mod serve;
 pub mod shed;
 pub mod sse;
@@ -52,6 +53,12 @@ pub use pipeline::{
     OperationService, PipelineError, PipelineOutput, PlanLayer, PlanService, PlanStageRequest,
     TransportExecService, TransportMuxLayer, TransportMuxRequest, TransportMuxService,
     build_graphql_pipeline,
+};
+pub use response_cache::{
+    BranchEpochSnapshot, DEFAULT_RESPONSE_CACHE_MAX_ENTRIES,
+    DEFAULT_RESPONSE_CACHE_MAX_ENTRY_BYTES, DEFAULT_RESPONSE_CACHE_MAX_WEIGHT_BYTES,
+    DEFAULT_RESPONSE_CACHE_TTL, ResponseCache, ResponseCacheConfig, ResponseCacheEntryMeta,
+    ResponseCacheKey, ResponseCacheStats, ResponseCacheStatus,
 };
 pub use serve::{ServeOptions, TcpTlsConfig, serve, serve_tls};
 pub use sse::{SseBodyStream, SseStreamHandle, format_sse_complete, format_sse_next};

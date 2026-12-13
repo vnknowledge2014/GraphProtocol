@@ -57,18 +57,30 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
         let composite = (tenant.tenant().as_str().to_owned(), key.to_owned());
 
         let mut guard = lock_unpoisoned(&self.rows);
-        if let Some(existing) = guard.get(&composite)
+        if let Some(existing) = guard.get_mut(&composite)
             && existing.expires_at > now
         {
             if existing.request_hash != request_hash {
                 return Ok(IdempotencyOutcome::Conflict);
             }
-            return Ok(match existing.status {
-                IdempotencyStatus::InProgress => IdempotencyOutcome::InProgress,
-                IdempotencyStatus::Completed => IdempotencyOutcome::Replay {
+            return match existing.status {
+                IdempotencyStatus::InProgress => Ok(IdempotencyOutcome::InProgress),
+                IdempotencyStatus::Completed => Ok(IdempotencyOutcome::Replay {
                     result_ref: existing.result_ref.clone(),
-                },
-            });
+                }),
+                IdempotencyStatus::Failed => {
+                    if expires_at <= now {
+                        return Err(StoreError::Invalid {
+                            field: "expires_at",
+                            reason: "must be in the future",
+                        });
+                    }
+                    existing.status = IdempotencyStatus::InProgress;
+                    existing.result_ref = None;
+                    existing.expires_at = expires_at;
+                    Ok(IdempotencyOutcome::Reserved)
+                }
+            };
         }
 
         if expires_at <= now {
@@ -112,7 +124,39 @@ impl IdempotencyStore for InMemoryIdempotencyStore {
         if existing.request_hash != request_hash {
             return Err(StoreError::Conflict);
         }
+        if existing.status != IdempotencyStatus::InProgress {
+            return Err(StoreError::Conflict);
+        }
         existing.status = IdempotencyStatus::Completed;
+        existing.result_ref = result_ref.map(ToOwned::to_owned);
+        Ok(())
+    }
+
+    fn mark_failed(
+        &self,
+        tenant: &TenantScope,
+        key: &str,
+        request_hash: [u8; 32],
+        result_ref: Option<&str>,
+    ) -> Result<(), StoreError> {
+        validate_idempotency_key(key)?;
+        let now = self.clock.now_timestamp();
+        let composite = (tenant.tenant().as_str().to_owned(), key.to_owned());
+        let mut guard = lock_unpoisoned(&self.rows);
+        let Some(existing) = guard.get_mut(&composite) else {
+            return Err(StoreError::NotFound);
+        };
+        if existing.expires_at <= now {
+            guard.remove(&composite);
+            return Err(StoreError::NotFound);
+        }
+        if existing.request_hash != request_hash {
+            return Err(StoreError::Conflict);
+        }
+        if existing.status != IdempotencyStatus::InProgress {
+            return Err(StoreError::Conflict);
+        }
+        existing.status = IdempotencyStatus::Failed;
         existing.result_ref = result_ref.map(ToOwned::to_owned);
         Ok(())
     }

@@ -1160,6 +1160,23 @@ pub async fn execute_pipeline_stage(state: &AppState, req: &ExecStageRequest) ->
     }
     partial = pipeline_result_partial(&pipe_res, non_pipeline_populated, !errors.is_empty());
 
+    if pipe.is_mutation
+        && !matches!(req.dry_run, Some(true))
+        && (!pipe_res.completed_mutations.is_empty()
+            || pipe_res
+                .steps
+                .iter()
+                .any(|s| s.status == gap_ql::PipelineStepStatus::Completed))
+    {
+        for prov in &provenance {
+            if let Ok(branch_id) = gap_core::ids::BranchId::new(&prov.branch) {
+                state
+                    .response_cache
+                    .invalidate_branch(&req.principal.tenant, &branch_id);
+            }
+        }
+    }
+
     ExecResponse {
         data: Some(Value::Object(root)),
         errors,

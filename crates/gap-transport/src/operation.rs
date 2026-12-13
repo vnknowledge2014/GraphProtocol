@@ -4,10 +4,11 @@
 use apollo_compiler::schema::ExtendedType;
 use axum::http::{HeaderMap, StatusCode};
 use bytes::Bytes;
-use gap_core::context::Principal;
+use gap_core::context::{AttrValue, Principal};
 use gap_core::error::{ErrorCode, GapError};
 use gap_core::snapshot::Snapshot;
 use gap_exec::ExecResponse;
+use gap_plan::CachedPlan;
 use gap_ql::{
     AllowAllVisibility, DocumentMetrics, ExecutableDirectives, PersistedOperationId,
     PersistedOperationStore, Valid, ValidatedOperation, Visibility,
@@ -17,14 +18,18 @@ use gap_ql::{
     resolve_persisted_operation, scrub_gap_error_suggestions, sha256_bytes,
     validate_executable_reserved_names,
 };
-use gap_sec::authz::{AuthzContext, CompiledPolicySet, GENERIC_FORBIDDEN_MESSAGE};
+use gap_sec::authz::{
+    AuthzContext, CompiledPolicySet, FieldDecisionOutcome, GENERIC_FORBIDDEN_MESSAGE,
+};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::config::{Profile, TransportConfig};
 use crate::gateway::check_json_depth;
+use crate::m8_runtime::AuthzOutcome;
 use crate::metrics::RouteLabel;
-use crate::pipeline::PipelineError;
+use crate::pipeline::{ExecStageRequest, PipelineError};
+use crate::response_cache::ResponseCacheKey;
 
 /// Canonical `Content-Type` header for `application/graphql-response+json` responses.
 pub const CONTENT_TYPE_GRAPHQL_RESPONSE_JSON: &str =
@@ -1534,6 +1539,258 @@ pub fn serialize_exec_response_envelope_with_extra_and_redactor(
     let vec =
         serde_json::to_vec(&Value::Object(root)).unwrap_or_else(|_| br#"{"data":null}"#.to_vec());
     Bytes::from(vec)
+}
+
+fn hash_canonical_json_value(val: &Value, hasher: &mut blake3::Hasher) {
+    match val {
+        Value::Null => {
+            hasher.update(b"n");
+        }
+        Value::Bool(b) => {
+            hasher.update(if *b { b"bt" } else { b"bf" });
+        }
+        Value::Number(num) => {
+            hasher.update(b"d");
+            let s = num
+                .as_f64()
+                .and_then(|f| gap_core::jcs::format_es6_f64(f).ok())
+                .unwrap_or_else(|| num.to_string());
+            hasher.update(&(s.len() as u64).to_le_bytes());
+            hasher.update(s.as_bytes());
+        }
+        Value::String(s) => {
+            hasher.update(b"s");
+            hasher.update(&(s.len() as u64).to_le_bytes());
+            hasher.update(s.as_bytes());
+        }
+        Value::Array(items) => {
+            hasher.update(b"[");
+            hasher.update(&(items.len() as u64).to_le_bytes());
+            for item in items {
+                hash_canonical_json_value(item, hasher);
+            }
+        }
+        Value::Object(map) => {
+            let sorted: std::collections::BTreeMap<&str, &Value> =
+                map.iter().map(|(k, v)| (k.as_str(), v)).collect();
+            hasher.update(b"{");
+            hasher.update(&(sorted.len() as u64).to_le_bytes());
+            for (k, v) in sorted {
+                hasher.update(&(k.len() as u64).to_le_bytes());
+                hasher.update(k.as_bytes());
+                hash_canonical_json_value(v, hasher);
+            }
+        }
+    }
+}
+
+fn hash_attr_value(val: &AttrValue, hasher: &mut blake3::Hasher) {
+    match val {
+        AttrValue::Bool(b) => {
+            hasher.update(if *b { b"ab1" } else { b"ab0" });
+        }
+        AttrValue::Int(i) => {
+            hasher.update(b"ai");
+            hasher.update(&i.to_le_bytes());
+        }
+        AttrValue::Text(s) => {
+            hasher.update(b"at");
+            hasher.update(&(s.len() as u64).to_le_bytes());
+            hasher.update(s.as_bytes());
+        }
+        AttrValue::List(items) => {
+            hasher.update(b"al");
+            hasher.update(&(items.len() as u64).to_le_bytes());
+            for item in items {
+                hasher.update(&(item.len() as u64).to_le_bytes());
+                hasher.update(item.as_bytes());
+            }
+        }
+    }
+}
+
+/// Computes a deterministic RFC-8785 / sorted-key BLAKE3 digest of GraphQL variables (`INV-04`).
+#[must_use]
+pub fn canonical_variables_hash(variables: &Map<String, Value>) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"gap.response_cache.vars.v1\0");
+    let sorted: std::collections::BTreeMap<&str, &Value> =
+        variables.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    hasher.update(&(sorted.len() as u64).to_le_bytes());
+    for (k, v) in sorted {
+        hasher.update(&(k.len() as u64).to_le_bytes());
+        hasher.update(k.as_bytes());
+        hash_canonical_json_value(v, &mut hasher);
+    }
+    *hasher.finalize().as_bytes()
+}
+
+/// Computes a canonical BLAKE3 digest of a validated operation, directives, and compiled plan hash.
+#[must_use]
+pub fn compute_operation_hash(
+    validated: &ValidatedOperation,
+    directives: &ExecutableDirectives,
+    cached_plan: &CachedPlan,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"gap.response_cache.op.v1\0");
+    let doc_str = validated.document.to_string();
+    hasher.update(&(doc_str.len() as u64).to_le_bytes());
+    hasher.update(doc_str.as_bytes());
+    if let Some(ref op_name) = validated.operation_name {
+        hasher.update(&[1]);
+        hasher.update(&(op_name.len() as u64).to_le_bytes());
+        hasher.update(op_name.as_bytes());
+    } else {
+        hasher.update(&[0]);
+    }
+    hasher.update(&[u8::from(directives.uses_columnar_format)]);
+    hasher.update(&(directives.field_format_paths.len() as u64).to_le_bytes());
+    for (path, fmt) in &directives.field_format_paths {
+        hasher.update(&(path.len() as u64).to_le_bytes());
+        for seg in path {
+            hasher.update(&(seg.len() as u64).to_le_bytes());
+            hasher.update(seg.as_bytes());
+        }
+        hasher.update(&[match fmt {
+            gap_ql::OutputFormat::Json => 0,
+            gap_ql::OutputFormat::Columnar => 1,
+        }]);
+    }
+    let plan_digest = gap_plan::plan_hash(&cached_plan.plan);
+    hasher.update(plan_digest.as_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+/// Computes a deterministic BLAKE3 digest capturing the caller's authorization identity, scopes,
+/// Cedar attributes, delegation chain, risk context, and field visibility outcome (`INV-04`, `INV-09`).
+#[must_use]
+pub fn compute_principal_visibility_hash(
+    principal: &Principal,
+    authz_context: &AuthzContext,
+    authz_outcome: &AuthzOutcome,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"gap.response_cache.vis.v1\0");
+    hasher.update(&(principal.tenant.as_str().len() as u64).to_le_bytes());
+    hasher.update(principal.tenant.as_str().as_bytes());
+    hasher.update(&(principal.id.len() as u64).to_le_bytes());
+    hasher.update(principal.id.as_bytes());
+    hasher.update(principal.kind.as_str().as_bytes());
+
+    hasher.update(&(principal.scopes.len() as u64).to_le_bytes());
+    for s in &principal.scopes {
+        hasher.update(&(s.len() as u64).to_le_bytes());
+        hasher.update(s.as_bytes());
+    }
+
+    hasher.update(&(principal.attrs.len() as u64).to_le_bytes());
+    for (k, v) in &principal.attrs {
+        hasher.update(&(k.len() as u64).to_le_bytes());
+        hasher.update(k.as_bytes());
+        hash_attr_value(v, &mut hasher);
+    }
+
+    hasher.update(&(principal.delegation.len() as u64).to_le_bytes());
+    for actor in &principal.delegation {
+        hasher.update(actor.kind.as_str().as_bytes());
+        hasher.update(&(actor.id.len() as u64).to_le_bytes());
+        hasher.update(actor.id.as_bytes());
+    }
+
+    hasher.update(&[
+        u8::from(authz_context.tainted_dataflow),
+        u8::from(authz_context.approved),
+    ]);
+    hasher.update(&authz_context.risk_score.to_le_bytes());
+    hasher.update(&authz_context.hop.to_le_bytes());
+    hasher.update(&(authz_context.scopes.len() as u64).to_le_bytes());
+    for s in &authz_context.scopes {
+        hasher.update(&(s.len() as u64).to_le_bytes());
+        hasher.update(s.as_bytes());
+    }
+
+    if let Some(ref report) = authz_outcome.report {
+        hasher.update(&[1, u8::from(report.allowed_execution)]);
+        hasher.update(&report.policy_version_u64.to_le_bytes());
+        hasher.update(&(report.field_decisions.len() as u64).to_le_bytes());
+        for fd in &report.field_decisions {
+            hasher.update(&(fd.path.len() as u64).to_le_bytes());
+            hasher.update(fd.path.as_bytes());
+            let code = match fd.outcome {
+                FieldDecisionOutcome::Allowed => 0u8,
+                FieldDecisionOutcome::NullWithError => 1u8,
+                FieldDecisionOutcome::RedactedPii => 2u8,
+                FieldDecisionOutcome::FailWhole => 3u8,
+            };
+            hasher.update(&[code]);
+        }
+        hasher.update(&(report.redaction_map.len() as u64).to_le_bytes());
+        for (coord, outcome) in &report.redaction_map {
+            hasher.update(&(coord.len() as u64).to_le_bytes());
+            hasher.update(coord.as_bytes());
+            let code = match outcome {
+                FieldDecisionOutcome::Allowed => 0u8,
+                FieldDecisionOutcome::NullWithError => 1u8,
+                FieldDecisionOutcome::RedactedPii => 2u8,
+                FieldDecisionOutcome::FailWhole => 3u8,
+            };
+            hasher.update(&[code]);
+        }
+    } else {
+        hasher.update(&[0]);
+    }
+    *hasher.finalize().as_bytes()
+}
+
+/// Derives a normalized `transport_origin` key component from caller attributes & request mode.
+#[must_use]
+pub fn transport_origin_label(
+    principal: &Principal,
+    sse_mode: bool,
+    include_tokens_estimate: bool,
+) -> String {
+    let base = principal
+        .attrs
+        .get("transport_origin")
+        .or_else(|| principal.attrs.get("gap.transport_origin"))
+        .and_then(|v| match v {
+            AttrValue::Text(s) if !s.trim().is_empty() => Some(s.as_str()),
+            _ => None,
+        })
+        .unwrap_or(if sse_mode { "http:sse" } else { "http:graphql" });
+    if include_tokens_estimate {
+        format!("{base}:tokens")
+    } else {
+        base.to_owned()
+    }
+}
+
+/// Builds a full [`ResponseCacheKey`] from an authorized/planned [`ExecStageRequest`].
+#[must_use]
+pub fn build_response_cache_key(req: &ExecStageRequest) -> ResponseCacheKey {
+    let policy_version = req
+        .authz_outcome
+        .report
+        .as_ref()
+        .map_or(req.snapshot.policy_version, |r| r.policy_version_u64);
+    ResponseCacheKey {
+        tenant: req.principal.tenant.clone(),
+        snapshot_gen: req.snapshot.generation,
+        policy_version,
+        principal_visibility_hash: compute_principal_visibility_hash(
+            &req.principal,
+            &req.authz_context,
+            &req.authz_outcome,
+        ),
+        operation_hash: compute_operation_hash(&req.validated, &req.directives, &req.cached_plan),
+        canonical_variables_hash: canonical_variables_hash(&req.variables),
+        transport_origin: transport_origin_label(
+            &req.principal,
+            req.sse_mode,
+            req.include_tokens_estimate,
+        ),
+    }
 }
 
 #[cfg(test)]

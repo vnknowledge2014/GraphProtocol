@@ -33,6 +33,7 @@ h3-quinn = { workspace = true, optional = true }
 http.workspace = true
 http-body-util.workspace = true
 hyper-util = { workspace = true, features = ["http1", "http2", "server-auto", "server-graceful", "service", "tokio"] }
+moka = { workspace = true, features = ["sync"] }
 prost-types.workspace = true
 quinn = { workspace = true, optional = true }
 rcgen = { workspace = true, optional = true }

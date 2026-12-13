@@ -51,6 +51,7 @@ use crate::metrics::{RouteLabel, TransportMetrics};
 use crate::pipeline::{
     TransportMuxRequest, build_graphql_pipeline, build_transport_error_response,
 };
+use crate::response_cache::ResponseCache;
 
 /// Per-request correlation metadata injected by the outer router telemetry layer into
 /// `Request::extensions`.
@@ -299,6 +300,8 @@ pub struct AppState {
     pub builtin_dispatcher: Option<Arc<dyn BuiltinDispatcherHook>>,
     /// Optional inbound `/gap/ngc/v1/*` handler (`FED-002`; fails closed when `None`).
     pub peer_inbound: Option<Arc<dyn PeerInboundHandler>>,
+    /// Opt-in authorization-safe GraphQL read response cache (disabled by default).
+    pub response_cache: Arc<ResponseCache>,
 }
 
 impl fmt::Debug for AppState {
@@ -307,6 +310,7 @@ impl fmt::Debug for AppState {
             .field("snapshot_generation", &self.snapshot.generation())
             .field("registered_branches", &self.current_registry().len())
             .field("plan_cache_entries", &self.plan_cache.entry_count())
+            .field("response_cache_enabled", &self.response_cache.is_enabled())
             .field("config", &self.config)
             .field("metrics", &self.metrics)
             .field("api_key_verifier", &self.api_key_verifier)
@@ -365,7 +369,15 @@ impl AppState {
             audit_sequencer: None,
             builtin_dispatcher: None,
             peer_inbound: None,
+            response_cache: Arc::new(ResponseCache::default()),
         }
+    }
+
+    /// Attaches an opt-in [`ResponseCache`] builder-style without changing existing constructors.
+    #[must_use]
+    pub fn with_response_cache(mut self, response_cache: Arc<ResponseCache>) -> Self {
+        self.response_cache = response_cache;
+        self
     }
 
     /// Creates an [`AppState`] after validating `config` (`Brief §3.1`).

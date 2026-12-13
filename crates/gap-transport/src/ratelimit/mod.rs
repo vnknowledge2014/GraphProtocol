@@ -50,6 +50,8 @@ pub struct RateLimitConfig {
     pub max_subjects: usize,
     /// A subject idle (bucket full) for this long is forgotten (default 10 minutes).
     pub idle_ttl: Duration,
+    /// Number of gateway replicas sharing the cluster-wide quota (default 1, must be >= 1).
+    pub cluster_replicas: u32,
 }
 
 impl Default for RateLimitConfig {
@@ -60,6 +62,7 @@ impl Default for RateLimitConfig {
             cost_units_per_min: 600_000,
             max_subjects: 100_000,
             idle_ttl: Duration::from_secs(600),
+            cluster_replicas: 1,
         }
     }
 }
@@ -87,7 +90,35 @@ impl RateLimitConfig {
         if self.idle_ttl.is_zero() {
             return bad("idle_ttl must be positive");
         }
+        if self.cluster_replicas == 0 {
+            return bad("cluster_replicas must be at least 1");
+        }
         Ok(())
+    }
+
+    /// Effective per-replica sustained request rate (`max(1, rate_per_sec / cluster_replicas)`).
+    #[must_use]
+    pub const fn effective_rate_per_sec(&self) -> u32 {
+        let replicas = if self.cluster_replicas == 0 {
+            1
+        } else {
+            self.cluster_replicas
+        };
+        let divided = self.rate_per_sec / replicas;
+        if divided == 0 { 1 } else { divided }
+    }
+
+    /// Effective per-replica planned cost units per minute
+    /// (`max(1, cost_units_per_min / cluster_replicas)`).
+    #[must_use]
+    pub const fn effective_cost_units_per_min(&self) -> u64 {
+        let replicas = if self.cluster_replicas == 0 {
+            1
+        } else {
+            self.cluster_replicas as u64
+        };
+        let divided = self.cost_units_per_min / replicas;
+        if divided == 0 { 1 } else { divided }
     }
 }
 
@@ -179,7 +210,7 @@ impl SubjectRateLimiter {
     }
 
     fn cost_capacity(&self) -> u128 {
-        u128::from(self.cfg.cost_units_per_min) * TOKEN
+        u128::from(self.cfg.effective_cost_units_per_min()) * TOKEN
     }
 
     /// Nano-tokens of request budget added per elapsed nanosecond: `rate x 1e9 / 1e9 = rate`.
@@ -188,10 +219,12 @@ impl SubjectRateLimiter {
         if elapsed == 0 {
             return;
         }
-        bucket.requests = (bucket.requests + elapsed * u128::from(self.cfg.rate_per_sec))
-            .min(self.request_capacity());
+        bucket.requests = (bucket.requests
+            + elapsed * u128::from(self.cfg.effective_rate_per_sec()))
+        .min(self.request_capacity());
         // cost units per minute -> per nanosecond: units x 1e9 / 60e9 = units / 60 nano-units per ns.
-        bucket.cost = (bucket.cost + elapsed * u128::from(self.cfg.cost_units_per_min) / 60)
+        bucket.cost = (bucket.cost
+            + elapsed * u128::from(self.cfg.effective_cost_units_per_min()) / 60)
             .min(self.cost_capacity());
         bucket.refilled_at = now;
     }
@@ -275,7 +308,7 @@ impl SubjectRateLimiter {
         outcome.map_err(|missing| {
             Self::limited(
                 "request rate",
-                self.wait_for(missing, u128::from(self.cfg.rate_per_sec)),
+                self.wait_for(missing, u128::from(self.cfg.effective_rate_per_sec())),
             )
         })
     }
@@ -302,7 +335,10 @@ impl SubjectRateLimiter {
         outcome.map_err(|missing| {
             Self::limited(
                 "planned cost",
-                self.wait_for(missing * 60, u128::from(self.cfg.cost_units_per_min)),
+                self.wait_for(
+                    missing * 60,
+                    u128::from(self.cfg.effective_cost_units_per_min()),
+                ),
             )
         })
     }
@@ -336,8 +372,13 @@ mod tests {
     fn defaults_are_the_specified_ones() {
         let cfg = RateLimitConfig::default();
         assert_eq!(
-            (cfg.rate_per_sec, cfg.burst, cfg.cost_units_per_min),
-            (50, 100, 600_000)
+            (
+                cfg.rate_per_sec,
+                cfg.burst,
+                cfg.cost_units_per_min,
+                cfg.cluster_replicas
+            ),
+            (50, 100, 600_000, 1)
         );
         assert!(cfg.validate().is_ok());
         for bad in [
@@ -359,6 +400,10 @@ mod tests {
             },
             RateLimitConfig {
                 idle_ttl: Duration::ZERO,
+                ..RateLimitConfig::default()
+            },
+            RateLimitConfig {
+                cluster_replicas: 0,
                 ..RateLimitConfig::default()
             },
         ] {
@@ -558,5 +603,48 @@ mod tests {
             l.check_request(a).is_err(),
             "the recently used subject kept its state"
         );
+    }
+
+    // spec: RUN-050
+    #[test]
+    fn cluster_replicas_divides_rps_and_cost_budgets_with_floor_of_one() {
+        let cfg = RateLimitConfig {
+            rate_per_sec: 50,
+            burst: 2,
+            cost_units_per_min: 60_000,
+            cluster_replicas: 5,
+            ..RateLimitConfig::default()
+        };
+        assert_eq!(cfg.effective_rate_per_sec(), 10);
+        assert_eq!(cfg.effective_cost_units_per_min(), 12_000);
+
+        let (l, clock) = limiter(cfg);
+        let s = subject("acme", "agent-1");
+        l.check_request(&s).unwrap();
+        l.check_request(&s).unwrap();
+        let err = l.check_request(&s).expect_err("burst exhausted");
+        // Effective rate = 50 / 5 = 10 rps -> 100 ms per token.
+        assert_eq!(err.extensions.retry.after_ms, Some(100));
+
+        clock.advance(Duration::from_millis(99));
+        assert!(l.check_request(&s).is_err());
+        clock.advance(Duration::from_millis(1));
+        l.check_request(&s).expect("100 ms later 1 token refilled");
+
+        // Effective cost = 60_000 / 5 = 12_000 per min = 200 units/s.
+        l.charge_cost(&s, 12_000).expect("full per-replica budget");
+        let cost_err = l.charge_cost(&s, 400).expect_err("cost exhausted");
+        assert_eq!(cost_err.extensions.retry.after_ms, Some(2_000));
+
+        // Floor of 1 when cluster_replicas exceeds global quota.
+        let floor_cfg = RateLimitConfig {
+            rate_per_sec: 3,
+            burst: 1,
+            cost_units_per_min: 4,
+            cluster_replicas: 100,
+            ..RateLimitConfig::default()
+        };
+        assert_eq!(floor_cfg.effective_rate_per_sec(), 1);
+        assert_eq!(floor_cfg.effective_cost_units_per_min(), 1);
     }
 }

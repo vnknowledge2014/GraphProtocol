@@ -82,6 +82,34 @@ DEFINE FIELD OVERWRITE status ON TABLE task_events TYPE string;
 DEFINE FIELD OVERWRITE payload_json ON TABLE task_events TYPE string;
 DEFINE FIELD OVERWRITE emitted_at_rfc3339 ON TABLE task_events TYPE string;
 DEFINE INDEX OVERWRITE idx_task_events_tenant_task_seq ON TABLE task_events FIELDS tenant, task_id, seq UNIQUE;
+
+DEFINE TABLE OVERWRITE idempotency_keys SCHEMAFULL;
+DEFINE FIELD OVERWRITE tenant ON TABLE idempotency_keys TYPE string;
+DEFINE FIELD OVERWRITE idempotency_key ON TABLE idempotency_keys TYPE string;
+DEFINE FIELD OVERWRITE request_hash ON TABLE idempotency_keys TYPE string;
+DEFINE FIELD OVERWRITE status ON TABLE idempotency_keys TYPE string;
+DEFINE FIELD OVERWRITE result_ref ON TABLE idempotency_keys TYPE option<string>;
+DEFINE FIELD OVERWRITE owner_replica ON TABLE idempotency_keys TYPE option<string>;
+DEFINE FIELD OVERWRITE lease_expires_at_ms ON TABLE idempotency_keys TYPE option<int>;
+DEFINE FIELD OVERWRITE expires_at_rfc3339 ON TABLE idempotency_keys TYPE string;
+DEFINE FIELD OVERWRITE expires_at_ms ON TABLE idempotency_keys TYPE int;
+DEFINE FIELD OVERWRITE cas_version ON TABLE idempotency_keys TYPE int;
+DEFINE INDEX OVERWRITE idx_idempotency_tenant_key ON TABLE idempotency_keys FIELDS tenant, idempotency_key UNIQUE;
+DEFINE INDEX OVERWRITE idx_idempotency_tenant_expiry ON TABLE idempotency_keys FIELDS tenant, expires_at_ms;
+
+DEFINE TABLE OVERWRITE audit SCHEMAFULL;
+DEFINE FIELD OVERWRITE tenant_chain_key ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE seq ON TABLE audit TYPE int;
+DEFINE FIELD OVERWRITE ts_unix_nanos ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE actor_chain_json ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE action ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE resource ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE decision ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE details_json ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE prev_hash ON TABLE audit TYPE string;
+DEFINE FIELD OVERWRITE hash ON TABLE audit TYPE string;
+DEFINE INDEX OVERWRITE idx_audit_chain_seq ON TABLE audit FIELDS tenant_chain_key, seq UNIQUE;
+DEFINE INDEX OVERWRITE idx_audit_chain_ts ON TABLE audit FIELDS tenant_chain_key, ts_unix_nanos;
 ";
 
 /// Builds a tenant-prefixed SurrealDB record identifier (`<table>:<len-prefixed hex tenant>_<id>`)

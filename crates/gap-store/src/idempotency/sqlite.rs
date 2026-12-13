@@ -174,11 +174,45 @@ impl IdempotencyStore for SqliteIdempotencyStore {
             }
             let status =
                 IdempotencyStatus::from_storage_str(&status_raw).ok_or(StoreError::Corrupt)?;
-            tx.commit().map_err(map_sqlite_err)?;
-            return Ok(match status {
-                IdempotencyStatus::InProgress => IdempotencyOutcome::InProgress,
-                IdempotencyStatus::Completed => IdempotencyOutcome::Replay { result_ref },
-            });
+            match status {
+                IdempotencyStatus::InProgress => {
+                    tx.commit().map_err(map_sqlite_err)?;
+                    return Ok(IdempotencyOutcome::InProgress);
+                }
+                IdempotencyStatus::Completed => {
+                    tx.commit().map_err(map_sqlite_err)?;
+                    return Ok(IdempotencyOutcome::Replay { result_ref });
+                }
+                IdempotencyStatus::Failed => {
+                    if expires_at <= now {
+                        return Err(StoreError::Invalid {
+                            field: "expires_at",
+                            reason: "must be in the future",
+                        });
+                    }
+                    let changed = tx
+                        .execute(
+                            "UPDATE idempotency_keys
+                             SET status = ?1, result_ref = NULL, expires_at_rfc3339 = ?2, expires_at_ms = ?3
+                             WHERE tenant = ?4 AND idempotency_key = ?5 AND status = ?6 AND request_hash = ?7",
+                            params![
+                                IdempotencyStatus::InProgress.as_str(),
+                                expires_at.to_string(),
+                                expires_at.unix_millis(),
+                                tenant_str,
+                                key,
+                                IdempotencyStatus::Failed.as_str(),
+                                request_hash.as_slice(),
+                            ],
+                        )
+                        .map_err(map_sqlite_err)?;
+                    if changed != 1 {
+                        return Err(StoreError::Conflict);
+                    }
+                    tx.commit().map_err(map_sqlite_err)?;
+                    return Ok(IdempotencyOutcome::Reserved);
+                }
+            }
         }
 
         if expires_at <= now {
@@ -231,18 +265,18 @@ impl IdempotencyStore for SqliteIdempotencyStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_err)?;
 
-        let existing: Option<(Vec<u8>, i64)> = tx
+        let existing: Option<(Vec<u8>, String, i64)> = tx
             .query_row(
-                "SELECT request_hash, expires_at_ms
+                "SELECT request_hash, status, expires_at_ms
                  FROM idempotency_keys
                  WHERE tenant = ?1 AND idempotency_key = ?2",
                 params![tenant_str, key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()
             .map_err(map_sqlite_err)?;
 
-        let Some((hash_blob, expires_ms)) = existing else {
+        let Some((hash_blob, status_raw, expires_ms)) = existing else {
             return Err(StoreError::NotFound);
         };
         if expires_ms <= now_ms {
@@ -259,19 +293,100 @@ impl IdempotencyStore for SqliteIdempotencyStore {
         if stored_hash != request_hash {
             return Err(StoreError::Conflict);
         }
+        let status = IdempotencyStatus::from_storage_str(&status_raw).ok_or(StoreError::Corrupt)?;
+        if status != IdempotencyStatus::InProgress {
+            return Err(StoreError::Conflict);
+        }
 
-        tx.execute(
-            "UPDATE idempotency_keys
-             SET status = ?1, result_ref = ?2
-             WHERE tenant = ?3 AND idempotency_key = ?4",
-            params![
-                IdempotencyStatus::Completed.as_str(),
-                result_ref,
-                tenant_str,
-                key,
-            ],
-        )
-        .map_err(map_sqlite_err)?;
+        let changed = tx
+            .execute(
+                "UPDATE idempotency_keys
+                 SET status = ?1, result_ref = ?2
+                 WHERE tenant = ?3 AND idempotency_key = ?4 AND status = ?5 AND request_hash = ?6",
+                params![
+                    IdempotencyStatus::Completed.as_str(),
+                    result_ref,
+                    tenant_str,
+                    key,
+                    IdempotencyStatus::InProgress.as_str(),
+                    request_hash.as_slice(),
+                ],
+            )
+            .map_err(map_sqlite_err)?;
+        if changed != 1 {
+            return Err(StoreError::Conflict);
+        }
+        tx.commit().map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    fn mark_failed(
+        &self,
+        tenant: &TenantScope,
+        key: &str,
+        request_hash: [u8; 32],
+        result_ref: Option<&str>,
+    ) -> Result<(), StoreError> {
+        validate_idempotency_key(key)?;
+        let now_ms = self.clock.now_timestamp().unix_millis();
+        let tenant_str = tenant.tenant().as_str();
+
+        let mut conn = lock_unpoisoned(&self.conn);
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_err)?;
+
+        let existing: Option<(Vec<u8>, String, i64)> = tx
+            .query_row(
+                "SELECT request_hash, status, expires_at_ms
+                 FROM idempotency_keys
+                 WHERE tenant = ?1 AND idempotency_key = ?2",
+                params![tenant_str, key],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(map_sqlite_err)?;
+
+        let Some((hash_blob, status_raw, expires_ms)) = existing else {
+            return Err(StoreError::NotFound);
+        };
+        if expires_ms <= now_ms {
+            tx.execute(
+                "DELETE FROM idempotency_keys WHERE tenant = ?1 AND idempotency_key = ?2",
+                params![tenant_str, key],
+            )
+            .map_err(map_sqlite_err)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            return Err(StoreError::NotFound);
+        }
+
+        let stored_hash = decode_hash(hash_blob)?;
+        if stored_hash != request_hash {
+            return Err(StoreError::Conflict);
+        }
+        let status = IdempotencyStatus::from_storage_str(&status_raw).ok_or(StoreError::Corrupt)?;
+        if status != IdempotencyStatus::InProgress {
+            return Err(StoreError::Conflict);
+        }
+
+        let changed = tx
+            .execute(
+                "UPDATE idempotency_keys
+                 SET status = ?1, result_ref = ?2
+                 WHERE tenant = ?3 AND idempotency_key = ?4 AND status = ?5 AND request_hash = ?6",
+                params![
+                    IdempotencyStatus::Failed.as_str(),
+                    result_ref,
+                    tenant_str,
+                    key,
+                    IdempotencyStatus::InProgress.as_str(),
+                    request_hash.as_slice(),
+                ],
+            )
+            .map_err(map_sqlite_err)?;
+        if changed != 1 {
+            return Err(StoreError::Conflict);
+        }
         tx.commit().map_err(map_sqlite_err)?;
         Ok(())
     }

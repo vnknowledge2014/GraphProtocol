@@ -106,6 +106,46 @@ fn verify_store_lifecycle(store: &dyn IdempotencyStore, clock: &ManualClock) {
         .release_in_progress(&acme, "key-1", h2)
         .expect("release");
     assert!(store.get(&acme, "key-1").expect("released").is_none());
+
+    // 9. 3-state CAS lifecycle: InProgress -> Failed -> Conflict on mismatch / Reserved on retry -> Completed.
+    let exp3 = ttl_after(clock, DEFAULT_IDEMPOTENCY_TTL_MS);
+    assert_eq!(
+        store
+            .check_or_reserve(&acme, "key-fail", h1, exp3)
+            .expect("reserve fail-key"),
+        IdempotencyOutcome::Reserved
+    );
+    store
+        .mark_failed(&acme, "key-fail", h1, Some("{\"err\":\"upstream\"}"))
+        .expect("mark_failed");
+    let failed_rec = store
+        .get(&acme, "key-fail")
+        .expect("get failed")
+        .expect("failed record");
+    assert_eq!(failed_rec.status, IdempotencyStatus::Failed);
+    assert_eq!(
+        failed_rec.result_ref.as_deref(),
+        Some("{\"err\":\"upstream\"}")
+    );
+    assert_eq!(
+        store
+            .check_or_reserve(&acme, "key-fail", h2, exp3)
+            .expect("mismatch after failed"),
+        IdempotencyOutcome::Conflict
+    );
+    assert_eq!(
+        store
+            .check_or_reserve(&acme, "key-fail", h1, exp3)
+            .expect("retry after failed"),
+        IdempotencyOutcome::Reserved
+    );
+    store
+        .complete(&acme, "key-fail", h1, Some("{\"ok\":true}"))
+        .expect("complete after retry");
+    assert_eq!(
+        store.complete(&acme, "key-fail", h1, Some("{\"overwrite\":true}")),
+        Err(StoreError::Conflict)
+    );
 }
 
 // spec: RUN-072, INV-09

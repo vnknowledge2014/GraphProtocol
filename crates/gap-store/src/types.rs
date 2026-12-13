@@ -719,7 +719,7 @@ pub struct TraverseResult {
 }
 
 /// Retention policy passed to [`crate::ContextMaintenance::purge_expired`] (`ING-066`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurgePolicy {
     /// Minimum age since `valid_to` before tombstoned `Task` nodes are hard-deleted (default `7 d`).
     pub task_retention: Duration,

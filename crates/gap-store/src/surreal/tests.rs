@@ -8,12 +8,18 @@ use std::thread;
 use gap_core::clock::{Clock, ManualClock, Timestamp};
 use gap_core::ids::{TaskId, TenantId};
 
+use crate::audit::{AuditChain, AuditEntry, AuditLog, AuditVerifyReport};
 use crate::conformance::run_context_store_suite;
 use crate::error::StoreError;
+use crate::idempotency::{
+    DEFAULT_IDEMPOTENCY_TTL_MS, IdempotencyOutcome, IdempotencyStatus, IdempotencyStore,
+    request_fingerprint,
+};
 use crate::store::ContextStore;
 use crate::surreal::{
-    HttpSurrealTransport, SURREAL_SCHEMA_SURREALQL, SurrealConfig, SurrealContextStore,
-    SurrealTaskStore, SurrealTransport, tenant_record_key, tokenize_alphanumeric,
+    HttpSurrealTransport, SURREAL_SCHEMA_SURREALQL, SurrealAuditLog, SurrealConfig,
+    SurrealContextStore, SurrealIdempotencyStore, SurrealTaskStore, SurrealTransport,
+    tenant_record_key, tokenize_alphanumeric,
 };
 use crate::tasks::{
     TaskEventRecord, TaskQueryFilter, TaskRecord, TaskStatus, TaskStore, TaskTransitionRequest,
@@ -477,4 +483,354 @@ fn surreal_http_transport_enforces_egress_guard_fail_closed_open_and_blocks_clea
             "expected egress denial for `{blocked_url}`, got {err:?}"
         );
     }
+}
+
+// spec: INV-09, RUN-072
+#[test]
+fn surreal_context_store_implements_all_4_traits_including_idempotency_and_audit() {
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let clock_dyn: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let ctx = SurrealContextStore::open(SurrealConfig::in_memory(), clock_dyn).expect("open");
+    let idem_handle = SurrealIdempotencyStore::from_context_store(&ctx);
+    let audit_handle = SurrealAuditLog::from_context_store(&ctx);
+
+    let tenant_a = TenantId::new("acme").expect("tenant").scope();
+    let tenant_b = TenantId::new("beta").expect("tenant").scope();
+    let h1 = request_fingerprint(br#"{"mutation":"a"}"#);
+    let h2 = request_fingerprint(br#"{"mutation":"b"}"#);
+    let exp = Timestamp::from_unix_millis(
+        clock.now_timestamp().unix_millis() + DEFAULT_IDEMPOTENCY_TTL_MS,
+    )
+    .expect("exp");
+
+    // Writes through SurrealContextStore IdempotencyStore trait are immediately visible via SurrealIdempotencyStore.
+    assert_eq!(
+        ctx.check_or_reserve(&tenant_a, "op-1", h1, exp)
+            .expect("reserve"),
+        IdempotencyOutcome::Reserved
+    );
+    assert_eq!(
+        idem_handle
+            .check_or_reserve(&tenant_a, "op-1", h1, exp)
+            .expect("peer sees in progress"),
+        IdempotencyOutcome::InProgress
+    );
+    assert_eq!(
+        idem_handle
+            .check_or_reserve(&tenant_a, "op-1", h2, exp)
+            .expect("payload mismatch conflict"),
+        IdempotencyOutcome::Conflict
+    );
+    assert_eq!(
+        ctx.check_or_reserve(&tenant_b, "op-1", h2, exp)
+            .expect("cross tenant isolated"),
+        IdempotencyOutcome::Reserved
+    );
+
+    // 3-state CAS: mark_failed -> retry re-reserves -> complete -> replay.
+    idem_handle
+        .mark_failed(&tenant_a, "op-1", h1, Some("err://retry"))
+        .expect("mark_failed");
+    assert_eq!(
+        ctx.get(&tenant_a, "op-1")
+            .expect("get")
+            .expect("row")
+            .status,
+        IdempotencyStatus::Failed
+    );
+    assert_eq!(
+        ctx.check_or_reserve(&tenant_a, "op-1", h1, exp)
+            .expect("retry after fail"),
+        IdempotencyOutcome::Reserved
+    );
+    ctx.complete(&tenant_a, "op-1", h1, Some("res://done"))
+        .expect("complete");
+    assert_eq!(
+        idem_handle
+            .check_or_reserve(&tenant_a, "op-1", h1, exp)
+            .expect("replay"),
+        IdempotencyOutcome::Replay {
+            result_ref: Some("res://done".to_owned()),
+        }
+    );
+
+    // Shared AuditLog trait works cleanly across SurrealContextStore and SurrealAuditLog.
+    let e1 = AuditEntry {
+        ts: clock.now_timestamp(),
+        actor_chain: vec!["alice".to_owned()],
+        action: "create".to_owned(),
+        resource: "branch:main".to_owned(),
+        decision: "ALLOW".to_owned(),
+        details_json: "{}".to_owned(),
+    };
+    let e2 = AuditEntry {
+        ts: clock.now_timestamp(),
+        actor_chain: vec!["bob".to_owned()],
+        action: "merge".to_owned(),
+        resource: "branch:main".to_owned(),
+        decision: "ALLOW".to_owned(),
+        details_json: r#"{"ok":true}"#.to_owned(),
+    };
+    let r1 = ctx.append(&tenant_a, &e1).expect("append e1");
+    let r2 = audit_handle.append(&tenant_a, &e2).expect("append e2");
+    assert_eq!(r1.seq, 1);
+    assert_eq!(r2.seq, 2);
+    assert_eq!(r2.prev_hash, r1.hash);
+    assert_eq!(ctx.head(&tenant_a).expect("head"), Some((2, r2.hash)));
+    assert_eq!(
+        audit_handle.verify(&tenant_a, None).expect("verify"),
+        AuditVerifyReport::Intact {
+            head_seq: 2,
+            head_hash: r2.hash,
+        }
+    );
+}
+
+// spec: INV-09, RUN-072, INV-14
+#[test]
+fn surreal_transport_mode_executes_idempotency_and_audit_surrealql_wire_protocol() {
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct MockSurrealSqlState {
+        idem: BTreeMap<String, serde_json::Value>,
+        audit: BTreeMap<String, serde_json::Value>,
+    }
+
+    struct MockSurrealSqlTransport {
+        state: Mutex<MockSurrealSqlState>,
+    }
+
+    impl MockSurrealSqlTransport {
+        fn new() -> Self {
+            Self {
+                state: Mutex::new(MockSurrealSqlState::default()),
+            }
+        }
+    }
+
+    impl SurrealTransport for MockSurrealSqlTransport {
+        fn execute_surrealql(&self, surrealql: &str) -> Result<Vec<serde_json::Value>, StoreError> {
+            let mut st = self.state.lock().map_err(|_| StoreError::Backend)?;
+            if let Some(rest) = surrealql.strip_prefix("SELECT * FROM idempotency_keys:") {
+                let id = format!("idempotency_keys:{}", rest.trim_end_matches(';'));
+                let rows = st.idem.get(&id).cloned().into_iter().collect::<Vec<_>>();
+                return Ok(vec![serde_json::json!({ "status": "OK", "result": rows })]);
+            }
+            if let Some(rest) = surrealql.strip_prefix("CREATE idempotency_keys:") {
+                let (key_suffix, content_part) = rest.split_once(" CONTENT ").expect("content");
+                let id = format!("idempotency_keys:{key_suffix}");
+                if st.idem.contains_key(&id) {
+                    return Ok(vec![serde_json::json!({
+                        "status": "ERR",
+                        "detail": "Database index already contains record"
+                    })]);
+                }
+                let json_str = content_part.trim_end_matches(';').replace("NONE", "null");
+                let obj: serde_json::Value = serde_json::from_str(&json_str).expect("json obj");
+                st.idem.insert(id, obj.clone());
+                return Ok(vec![serde_json::json!({ "status": "OK", "result": [obj] })]);
+            }
+            if let Some(rest) = surrealql.strip_prefix("UPDATE idempotency_keys:") {
+                let (key_suffix, set_part) = rest.split_once(" SET ").expect("set");
+                let id = format!("idempotency_keys:{key_suffix}");
+                let (assignments, where_part) = set_part.split_once(" WHERE ").expect("where");
+                let cond_ver = where_part
+                    .split("cas_version = ")
+                    .nth(1)
+                    .and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .expect("cas_version cond");
+                let Some(row) = st.idem.get_mut(&id) else {
+                    return Ok(vec![serde_json::json!({ "status": "OK", "result": [] })]);
+                };
+                if row["cas_version"].as_u64() != Some(cond_ver) {
+                    return Ok(vec![serde_json::json!({ "status": "OK", "result": [] })]);
+                }
+                if where_part.contains("status = \"IN_PROGRESS\"")
+                    && row["status"].as_str() != Some("IN_PROGRESS")
+                {
+                    return Ok(vec![serde_json::json!({ "status": "OK", "result": [] })]);
+                }
+                if where_part.contains("status = \"FAILED\"")
+                    && row["status"].as_str() != Some("FAILED")
+                {
+                    return Ok(vec![serde_json::json!({ "status": "OK", "result": [] })]);
+                }
+                for kv in assignments.split(", ") {
+                    if let Some((k, v)) = kv.split_once(" = ") {
+                        let parsed: serde_json::Value = if v == "NONE" {
+                            serde_json::Value::Null
+                        } else {
+                            serde_json::from_str(v).expect("val")
+                        };
+                        row.as_object_mut()
+                            .expect("obj")
+                            .insert(k.to_owned(), parsed);
+                    }
+                }
+                let updated = row.clone();
+                return Ok(vec![
+                    serde_json::json!({ "status": "OK", "result": [updated] }),
+                ]);
+            }
+            if let Some(rest) =
+                surrealql.strip_prefix("SELECT seq, hash FROM audit WHERE tenant_chain_key = ")
+            {
+                let chain_json = rest.split(" ORDER BY").next().expect("chain");
+                let chain_key: String = serde_json::from_str(chain_json).expect("str");
+                let latest = st
+                    .audit
+                    .values()
+                    .filter(|r| r["tenant_chain_key"].as_str() == Some(chain_key.as_str()))
+                    .max_by_key(|r| r["seq"].as_u64().unwrap_or(0))
+                    .cloned()
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                return Ok(vec![
+                    serde_json::json!({ "status": "OK", "result": latest }),
+                ]);
+            }
+            if let Some(rest) = surrealql.strip_prefix("CREATE audit:") {
+                let (key_suffix, content_part) = rest.split_once(" CONTENT ").expect("content");
+                let id = format!("audit:{key_suffix}");
+                if st.audit.contains_key(&id) {
+                    return Ok(vec![serde_json::json!({
+                        "status": "ERR",
+                        "detail": "Database index already contains record"
+                    })]);
+                }
+                let json_str = content_part.trim_end_matches(';');
+                let obj: serde_json::Value = serde_json::from_str(json_str).expect("audit json");
+                st.audit.insert(id, obj.clone());
+                return Ok(vec![serde_json::json!({ "status": "OK", "result": [obj] })]);
+            }
+            if let Some(rest) =
+                surrealql.strip_prefix("SELECT * FROM audit WHERE tenant_chain_key = ")
+            {
+                let (chain_json, after_seq) = rest.split_once(" AND seq >= ").expect("and seq");
+                let chain_key: String = serde_json::from_str(chain_json).expect("str");
+                let min_seq = after_seq
+                    .split(" ORDER BY")
+                    .next()
+                    .expect("min seq")
+                    .parse::<u64>()
+                    .expect("u64");
+                let mut rows: Vec<_> = st
+                    .audit
+                    .values()
+                    .filter(|r| {
+                        r["tenant_chain_key"].as_str() == Some(chain_key.as_str())
+                            && r["seq"].as_u64().unwrap_or(0) >= min_seq
+                    })
+                    .cloned()
+                    .collect();
+                rows.sort_by_key(|r| r["seq"].as_u64().unwrap_or(0));
+                return Ok(vec![serde_json::json!({ "status": "OK", "result": rows })]);
+            }
+            panic!("unexpected SurrealQL statement in mock: {surrealql}");
+        }
+    }
+
+    let transport: Arc<dyn SurrealTransport> = Arc::new(MockSurrealSqlTransport::new());
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let clock_dyn: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let rep_a =
+        SurrealIdempotencyStore::with_transport(Arc::clone(&transport), Arc::clone(&clock_dyn))
+            .with_replica_lease("surreal-rep-a", std::time::Duration::from_secs(10))
+            .expect("rep a");
+    let rep_b =
+        SurrealIdempotencyStore::with_transport(Arc::clone(&transport), Arc::clone(&clock_dyn))
+            .with_replica_lease("surreal-rep-b", std::time::Duration::from_secs(10))
+            .expect("rep b");
+
+    let tenant = TenantId::new("acme").expect("tenant").scope();
+    let hash = request_fingerprint(br#"{"tx":"transfer"}"#);
+    let other_hash = request_fingerprint(br#"{"tx":"other"}"#);
+    let exp = Timestamp::from_unix_millis(
+        clock.now_timestamp().unix_millis() + DEFAULT_IDEMPOTENCY_TTL_MS,
+    )
+    .expect("exp");
+
+    assert_eq!(
+        rep_a
+            .check_or_reserve(&tenant, "sql-k1", hash, exp)
+            .expect("reserve"),
+        IdempotencyOutcome::Reserved
+    );
+    assert_eq!(
+        rep_b
+            .check_or_reserve(&tenant, "sql-k1", hash, exp)
+            .expect("in progress"),
+        IdempotencyOutcome::InProgress
+    );
+    assert_eq!(
+        rep_b
+            .check_or_reserve(&tenant, "sql-k1", other_hash, exp)
+            .expect("mismatch"),
+        IdempotencyOutcome::Conflict
+    );
+
+    // Advance past 10s lease TTL so rep_b can take over, then fence stale rep_a.
+    clock.advance(std::time::Duration::from_secs(11));
+    assert_eq!(
+        rep_b
+            .check_or_reserve(&tenant, "sql-k1", hash, exp)
+            .expect("takeover"),
+        IdempotencyOutcome::Reserved
+    );
+    assert_eq!(
+        rep_a.complete(&tenant, "sql-k1", hash, Some("stale")),
+        Err(StoreError::Conflict)
+    );
+    rep_b
+        .mark_failed(&tenant, "sql-k1", hash, Some("err://timeout"))
+        .expect("mark_failed");
+    assert_eq!(
+        rep_a
+            .check_or_reserve(&tenant, "sql-k1", hash, exp)
+            .expect("retry after fail"),
+        IdempotencyOutcome::Reserved
+    );
+    rep_a
+        .complete(&tenant, "sql-k1", hash, Some("ok://sql-done"))
+        .expect("complete");
+    assert_eq!(
+        rep_b
+            .check_or_reserve(&tenant, "sql-k1", hash, exp)
+            .expect("replay"),
+        IdempotencyOutcome::Replay {
+            result_ref: Some("ok://sql-done".to_owned()),
+        }
+    );
+
+    // AuditLog over SurrealTransport round-trips timestamps, actor chains, and BLAKE3 digests.
+    let audit = SurrealAuditLog::with_transport(Arc::clone(&transport));
+    for i in 1..=3u64 {
+        let rec = audit
+            .append(
+                &tenant,
+                &AuditEntry {
+                    ts: clock.now_timestamp(),
+                    actor_chain: vec!["svc-gw".to_owned(), format!("op-{i}")],
+                    action: format!("verb_{i}"),
+                    resource: "branch:main".to_owned(),
+                    decision: "ALLOW".to_owned(),
+                    details_json: format!(r#"{{"i":{i}}}"#),
+                },
+            )
+            .expect("append");
+        assert_eq!(rec.seq, i);
+    }
+    let head = audit.head(&tenant).expect("head").expect("some head");
+    assert_eq!(head.0, 3);
+    assert_eq!(
+        audit.verify(&tenant, Some(2)).expect("verify last 2"),
+        AuditVerifyReport::Intact {
+            head_seq: 3,
+            head_hash: head.1,
+        }
+    );
+    let _ = AuditChain::System;
 }

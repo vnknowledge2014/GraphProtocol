@@ -279,6 +279,7 @@ where
     let mut mut_idx: usize = 0;
     let mut executed_count: usize = 0;
     let mut has_side_effect = false;
+    let mut mutated_branch_ids: BTreeSet<gap_core::ids::BranchId> = BTreeSet::new();
 
     let deadline_ms = u64::try_from(
         req.deadline
@@ -464,6 +465,7 @@ where
                 if !matches!(side_effect, SideEffectLevel::None) {
                     has_side_effect = true;
                 }
+                mutated_branch_ids.insert(bd.id.clone());
                 if approval_verified && approval_proof.is_some() {
                     applied_with_approval = true;
                 }
@@ -514,6 +516,7 @@ where
             }
             Err(gap_err) => {
                 if target_invoked.load(Ordering::Acquire) {
+                    mutated_branch_ids.insert(bd.id.clone());
                     let mut bmap = BTreeMap::new();
                     insert_branch_binding(&req.snapshot, branch_uid, &bd.id, fname, &mut bmap);
                     touched_bindings.extend(bmap.into_values());
@@ -590,6 +593,12 @@ where
 
     merge_root(&mut resp);
     refresh_response_partial(&mut resp, false);
+
+    for branch_id in &mutated_branch_ids {
+        state
+            .response_cache
+            .invalidate_branch(&req.principal.tenant, branch_id);
+    }
 
     if req.request_receipt
         && state.receipt_config.receipts_enabled
