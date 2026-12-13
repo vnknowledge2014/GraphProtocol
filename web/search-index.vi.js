@@ -46,8 +46,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Bản Mới: GAP v1.3.0 (M16) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "0–3 Chế độ Động &amp; embed-ipc : Bật/tắt nóng IPC ( unix:// , npipe:// , stdio:// , ssh:// ), LAN PQC ( lan+pqc:// SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy ( 3.370,7 ops/s , max 2,",
-    "keywords": "Bản Mới: GAP v1.3.0 (M16) Trang chủ Tài liệu GAP 0–3 Chế độ Động &amp; embed-ipc : Bật/tắt nóng IPC ( unix:// , npipe:// , stdio:// , ssh:// ), LAN PQC ( lan+pqc:// SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy ( 3.370,7 ops/s , max 2,099 ms ; stdio đạt 3.920,3 ops/s / 233,7 us p50). Cache Khởi động &amp; Scale Cụm: SnapshotCache BLAKE3 ( 3,7x khởi động ấm ở 16 ops), ResponseCache Moka theo quyền Cedar (giảm tải DB 99,2% , nhanh 2,22x ) và store phân tán 4 trait CAS (tới 141.183,6 ops/s ). "
+    "snippet": "0–3 Chế độ Động &amp; embed-ipc : Bật/tắt nóng IPC ( unix:// , npipe:// , stdio:// , ssh:// ), LAN PQC ( lan+pqc:// SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy ( 2.516,2 ops/s , max 1,",
+    "keywords": "Bản Mới: GAP v1.3.0 (M16) Trang chủ Tài liệu GAP 0–3 Chế độ Động &amp; embed-ipc : Bật/tắt nóng IPC ( unix:// , npipe:// , stdio:// , ssh:// ), LAN PQC ( lan+pqc:// SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy ( 2.516,2 ops/s , max 1,871 ms ; stdio đạt 2.894,8 ops/s / 319,9 us p50). Cache Khởi động &amp; Scale Cụm: SnapshotCache BLAKE3 ( 3,5x khởi động ấm ở 16 ops), ResponseCache Moka theo quyền Cedar (giảm tải DB 99,2% , nhanh 2,68x ) và store phân tán 4 trait CAS (tới 90.534,2 ops/s ). C"
   },
   {
     "title": "Video Giới thiệu Dự án (1080p) — Trang chủ Tài liệu GAP",
@@ -831,7 +831,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#measured-benchmarks",
     "snippet": "Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json và bench/results/m16/m16_suites.json ): 651 tokens Chi phí schema M",
-    "keywords": "4. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M16) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json và bench/results/m16/m16_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 99,0% / 208,7x Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols) 5.013 req/s HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 3.920,3 ops/s stdio 99,2% / 3,7x Giảm t"
+    "keywords": "4. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M16) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json và bench/results/m16/m16_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 99,0% / 208,7x Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols) 5.013 req/s HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 2.894,8 ops/s stdio 99,2% / 3,5x Giảm t"
   },
   {
     "title": "20 Bất biến, STE-100 & Bài báo",

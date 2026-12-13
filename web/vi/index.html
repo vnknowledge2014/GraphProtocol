@@ -604,8 +604,8 @@ $ gap doctor --config gap.toml
 </section><section id="gap-v11-m8" tabindex="-1" class="doc-section">
   <h2>Bản Mới: GAP v1.3.0 (M16)</h2>
   <ul>
-  <li><strong>0–3 Chế độ Động &amp; <code>embed-ipc</code>:</strong> Bật/tắt nóng IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), LAN PQC (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy (<strong>3.370,7 ops/s</strong>, max <code>2,099 ms</code>; stdio đạt <strong>3.920,3 ops/s</strong> / <code>233,7 us</code> p50).</li>
-  <li><strong>Cache Khởi động &amp; Scale Cụm:</strong> <code>SnapshotCache</code> BLAKE3 (<strong>3,7x</strong> khởi động ấm ở 16 ops), <code>ResponseCache</code> Moka theo quyền Cedar (giảm tải DB <strong>99,2%</strong>, nhanh <strong>2,22x</strong>) và store phân tán 4 trait CAS (tới <strong>141.183,6 ops/s</strong>).</li>
+  <li><strong>0–3 Chế độ Động &amp; <code>embed-ipc</code>:</strong> Bật/tắt nóng IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), LAN PQC (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy (<strong>2.516,2 ops/s</strong>, max <code>1,871 ms</code>; stdio đạt <strong>2.894,8 ops/s</strong> / <code>319,9 us</code> p50).</li>
+  <li><strong>Cache Khởi động &amp; Scale Cụm:</strong> <code>SnapshotCache</code> BLAKE3 (<strong>3,5x</strong> khởi động ấm ở 16 ops), <code>ResponseCache</code> Moka theo quyền Cedar (giảm tải DB <strong>99,2%</strong>, nhanh <strong>2,68x</strong>) và store phân tán 4 trait CAS (tới <strong>90.534,2 ops/s</strong>).</li>
   <li><strong>CLI Hub Cục bộ:</strong> Lệnh gọn <code>gap exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code> và <code>hub</code> tự ngủ đông qua <code>hub.sock</code>.</li>
 </ul>
 <div class="hero-actions">

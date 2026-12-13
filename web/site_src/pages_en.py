@@ -347,8 +347,8 @@ $ gap doctor --config gap.toml
                 "h2": "Latest Release: GAP v1.3.0 (M16)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>0–3 Hot-Toggle Transports &amp; <code>embed-ipc</code>:</strong> Local IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), offline PQC LAN (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain (<strong>3,370.7 ops/s</strong>, <code>2.099 ms</code> max, persistent stdio at <strong>3,920.3 ops/s</strong> / <code>233.7 us</code> p50).</li>
-  <li><strong>Warm Caches &amp; Cluster Scale:</strong> Atomic BLAKE3 <code>SnapshotCache</code> (<strong>3.7x</strong> warm startup at 16 ops), Cedar-scoped <code>ResponseCache</code> (<strong>99.2%</strong> DB offload, <strong>2.22x</strong> throughput), and 4-trait distributed CAS stores (up to <strong>141,183.6 ops/s</strong>).</li>
+  <li><strong>0–3 Hot-Toggle Transports &amp; <code>embed-ipc</code>:</strong> Local IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), offline PQC LAN (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain (<strong>2,516.2 ops/s</strong>, <code>1.871 ms</code> max, persistent stdio at <strong>2,894.8 ops/s</strong> / <code>319.9 us</code> p50).</li>
+  <li><strong>Warm Caches &amp; Cluster Scale:</strong> Atomic BLAKE3 <code>SnapshotCache</code> (<strong>3.5x</strong> warm startup at 16 ops), Cedar-scoped <code>ResponseCache</code> (<strong>99.2%</strong> DB offload, <strong>2.68x</strong> throughput), and 4-trait distributed CAS stores (up to <strong>90,534.2 ops/s</strong>).</li>
   <li><strong>Local Hub CLI:</strong> Single-shot <code>gap exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code>, and auto-hibernating <code>hub</code> over <code>hub.sock</code>.</li>
 </ul>
 <div class="hero-actions">

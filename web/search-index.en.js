@@ -46,8 +46,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Latest Release: GAP v1.3.0 (M16) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "0–3 Hot-Toggle Transports &amp; embed-ipc : Local IPC ( unix:// , npipe:// , stdio:// , ssh:// ), offline PQC LAN ( lan+pqc:// SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain ( 3,370.7 ",
-    "keywords": "Latest Release: GAP v1.3.0 (M16) GAP Documentation Hub 0–3 Hot-Toggle Transports &amp; embed-ipc : Local IPC ( unix:// , npipe:// , stdio:// , ssh:// ), offline PQC LAN ( lan+pqc:// SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain ( 3,370.7 ops/s , 2.099 ms max, persistent stdio at 3,920.3 ops/s / 233.7 us p50). Warm Caches &amp; Cluster Scale: Atomic BLAKE3 SnapshotCache ( 3.7x warm startup at 16 ops), Cedar-scoped ResponseCache ( 99.2% DB offload, 2.22x throughput), and 4-trait distributed CAS "
+    "snippet": "0–3 Hot-Toggle Transports &amp; embed-ipc : Local IPC ( unix:// , npipe:// , stdio:// , ssh:// ), offline PQC LAN ( lan+pqc:// SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain ( 2,516.2 ",
+    "keywords": "Latest Release: GAP v1.3.0 (M16) GAP Documentation Hub 0–3 Hot-Toggle Transports &amp; embed-ipc : Local IPC ( unix:// , npipe:// , stdio:// , ssh:// ), offline PQC LAN ( lan+pqc:// SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain ( 2,516.2 ops/s , 1.871 ms max, persistent stdio at 2,894.8 ops/s / 319.9 us p50). Warm Caches &amp; Cluster Scale: Atomic BLAKE3 SnapshotCache ( 3.5x warm startup at 16 ops), Cedar-scoped ResponseCache ( 99.2% DB offload, 2.68x throughput), and 4-trait distributed CAS "
   },
   {
     "title": "Product Walkthrough Videos (1080p) — GAP Documentation Hub",
@@ -831,7 +831,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#measured-benchmarks",
     "snippet": "Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , and bench/results/m16/m16_suites.json ): 651 tokens Constant",
-    "keywords": "4. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M16) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , and bench/results/m16/m16_suites.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 99.0% / 208.7x Cross-branch @join savings at N=1,000 &amp; Code Graph traversal (24 symbols) 5,013 req/s Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 3,920.3 ops/s persistent s"
+    "keywords": "4. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M16) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , and bench/results/m16/m16_suites.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 99.0% / 208.7x Cross-branch @join savings at N=1,000 &amp; Code Graph traversal (24 symbols) 5,013 req/s Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 2,894.8 ops/s persistent s"
   },
   {
     "title": "20 Invariants, STE-100 & Paper",
