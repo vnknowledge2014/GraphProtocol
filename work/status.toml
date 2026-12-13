@@ -110,11 +110,11 @@ state = "done"
 ["WP-M16-04"]
 state = "done"
 ["WP-M16-05"]
-state = "doing"
+state = "done"
 ["WP-M16-06"]
-state = "doing"
+state = "done"
 ["WP-M16-07"]
-state = "todo"
+state = "doing"
 ["WP-M2-01"]
 state = "done"
 ["WP-M2-02"]
