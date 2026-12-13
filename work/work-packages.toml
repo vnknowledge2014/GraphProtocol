@@ -3224,10 +3224,7 @@ owns = [
   "crates/gap-snapshot/src/cache/**",
   "crates/gap-snapshot/src/lib.rs",
   "crates/gap-server/Cargo.toml",
-  "crates/gap-server/src/run.rs",
-  "crates/gap-server/src/assemble.rs",
-  "crates/gap-server/src/embed.rs",
-  "crates/gap-server/src/runtime_m8/**",
+  "crates/gap-server/src/**",
 ]
 spec_refs = ["ADR-048", "OPS-050", "OPS-054", "OPS-055", "OPS-056", "FED-023", "FED-025", "FED-026", "INV-01", "INV-02"]
 deliverables = [
@@ -3250,9 +3247,10 @@ owns = [
   "crates/gap-cli/src/**",
   "crates/gap-server/tests/**",
   "crates/gap-transport/tests/**",
+  "crates/gap-store/src/distributed/tests.rs",
   "tests/e2e/**",
 ]
-spec_refs = ["ADR-048", "ADR-049", "OPS-050", "OPS-051", "OPS-052", "OPS-053", "FED-020", "FED-021", "FED-022", "FED-024", "FED-027", "RUN-096", "RUN-097", "RUN-098", "RUN-099"]
+spec_refs = ["ADR-048", "ADR-049", "ADR-050", "OPS-050", "OPS-051", "OPS-052", "OPS-053", "FED-020", "FED-021", "FED-022", "FED-024", "FED-027", "RUN-092", "RUN-093", "RUN-094", "RUN-095", "RUN-096", "RUN-097", "RUN-098", "RUN-099"]
 deliverables = [
   "gap {exec, ls, search, schema, decide, hub} subcommands with deterministic --json output and EndpointUri validation",
   "Multi-mode hot-toggle, local IPC peercred, offline PQC LAN pairing, and cluster quota/cache E2E suites",
@@ -3278,6 +3276,7 @@ owns = [
   "book/src/**",
   "web/**",
   "skills/gap-protocol/**",
+  "DESIGN.md",
   "work/status.toml",
   "work/handoffs/**",
 ]
