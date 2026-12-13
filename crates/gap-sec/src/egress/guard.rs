@@ -7,11 +7,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use gap_core::config::OfflineLanModeConfig;
 use gap_core::error::{ErrorCode, GapError};
 
-use super::ip::{BlockedIpReason, CidrBlock, classify_blocked_ip};
+use crate::pairing::LanTrustStore;
+
+use super::ip::{
+    BlockedIpReason, CidrBlock, classify_blocked_ip, is_unconditionally_blocked_in_lan,
+    validate_offline_lan_cidr,
+};
 use super::url_parse::{
-    ParsedTargetUrl, Scheme, UrlParseError, parse_target_url, resolve_redirect_url,
+    LanTargetScheme, ParsedTargetUrl, Scheme, UrlParseError, is_mdns_local_hostname,
+    parse_lan_target_url, parse_target_url, resolve_redirect_url,
 };
 
 const LOOPBACK_V4_CIDR: CidrBlock = CidrBlock::V4 {
@@ -30,13 +37,121 @@ pub const DEFAULT_MAX_REDIRECTS: usize = 3;
 /// Default TCP dial timeout applied by [`PinnedEndpoint::connect_tcp`].
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Branch-level `egress.allow[]` exception entry (`SEC-075`).
+/// Scoped offline PQC LAN egress allow policy (`FED-026`).
+///
+/// When `enabled` is `true`, permits reaching ONLY RFC 1918 / RFC 4193 / RFC 6598 / explicit
+/// loopback targets that lie strictly inside [`Self::allow_cidrs`] AND match an explicitly paired
+/// peer IP in [`Self::paired_peer_ips`]. Cloud IMDS, unspecified, multicast, link-local,
+/// embedded-IPv4 tunnel addresses, and HTTP redirects remain unconditionally blocked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfflineLanAllowPolicy {
+    enabled: bool,
+    allow_cidrs: Vec<CidrBlock>,
+    paired_peer_ips: Vec<IpAddr>,
+}
+
+impl OfflineLanAllowPolicy {
+    /// Constructs and validates an [`OfflineLanAllowPolicy`] (`FED-026`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError::InvalidPolicy`] if any entry in `lan_allow_cidrs` fails CIDR parsing,
+    /// sits outside RFC 1918 / RFC 4193 / RFC 6598 / loopback, or directly targets cloud IMDS.
+    pub fn new<C, S, I>(
+        enabled: bool,
+        lan_allow_cidrs: C,
+        paired_peer_ips: I,
+    ) -> Result<Self, EgressError>
+    where
+        C: IntoIterator<Item = S>,
+        S: AsRef<str>,
+        I: IntoIterator<Item = IpAddr>,
+    {
+        let mut parsed_cidrs = Vec::new();
+        for raw in lan_allow_cidrs {
+            let cidr = CidrBlock::parse(raw.as_ref()).map_err(EgressError::InvalidPolicy)?;
+            validate_offline_lan_cidr(&cidr).map_err(EgressError::InvalidPolicy)?;
+            if !parsed_cidrs.contains(&cidr) {
+                parsed_cidrs.push(cidr);
+            }
+        }
+        let mut dedup_ips = Vec::new();
+        for ip in paired_peer_ips {
+            if !dedup_ips.contains(&ip) {
+                dedup_ips.push(ip);
+            }
+        }
+        Ok(Self {
+            enabled,
+            allow_cidrs: parsed_cidrs,
+            paired_peer_ips: dedup_ips,
+        })
+    }
+
+    /// Builds an [`OfflineLanAllowPolicy`] directly from [`OfflineLanModeConfig`] and the active
+    /// paired peer IPs in [`LanTrustStore`] (`FED-026`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError::InvalidPolicy`] if any configured `lan_allow_cidrs` entry is invalid.
+    pub fn from_config_and_store(
+        config: &OfflineLanModeConfig,
+        store: &LanTrustStore,
+    ) -> Result<Self, EgressError> {
+        Self::new(
+            config.enabled,
+            config.lan_allow_cidrs.iter().map(String::as_str),
+            store.active_paired_ips(),
+        )
+    }
+
+    /// Returns `true` when paired offline LAN mode is explicitly enabled.
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Returns the validated LAN CIDR prefixes configured for this policy.
+    #[must_use]
+    pub fn allow_cidrs(&self) -> &[CidrBlock] {
+        &self.allow_cidrs
+    }
+
+    /// Returns the explicitly paired peer LAN IPs permitted by this policy.
+    #[must_use]
+    pub fn paired_peer_ips(&self) -> &[IpAddr] {
+        &self.paired_peer_ips
+    }
+
+    /// Returns `true` ONLY when `enabled` is true, `ip` is not unconditionally blocked (IMDS,
+    /// unspecified, multicast, link-local, embedded tunnel, reserved), `ip` lies strictly inside
+    /// `allow_cidrs`, AND `ip` matches an explicitly paired peer IP (`FED-026`).
+    #[must_use]
+    pub fn allows_ip(&self, ip: IpAddr) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        if matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some()) {
+            return false;
+        }
+        match classify_blocked_ip(ip) {
+            Some(reason) if is_unconditionally_blocked_in_lan(reason) => return false,
+            Some(_) => {}
+            None => return false,
+        }
+        self.allow_cidrs.iter().any(|cidr| cidr.contains(ip)) && self.paired_peer_ips.contains(&ip)
+    }
+}
+
+/// Branch-level `egress.allow[]` exception entry (`SEC-075`, `FED-026`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AllowRule {
     /// Exact normalized DNS hostname (e.g. `"internal.svc.local"` or `"localhost"` for local dev).
     Host(String),
     /// Explicit CIDR prefix exception (e.g. `10.42.0.0/16`).
     Cidr(CidrBlock),
+    /// Scoped offline PQC LAN allow rule (`lan_allow_cidrs` + explicitly paired peer IPs, `FED-026`).
+    OfflineLan(OfflineLanAllowPolicy),
 }
 
 impl AllowRule {
@@ -168,6 +283,76 @@ impl EgressPolicy {
         self
     }
 
+    /// Attaches an [`OfflineLanAllowPolicy`] (`FED-026`) and enforces zero redirects when enabled.
+    #[must_use]
+    pub fn with_offline_lan(mut self, lan_policy: OfflineLanAllowPolicy) -> Self {
+        self.allow_rules
+            .retain(|rule| !matches!(rule, AllowRule::OfflineLan(_)));
+        if lan_policy.is_enabled() {
+            self.max_redirects = 0;
+        }
+        self.allow_rules.push(AllowRule::OfflineLan(lan_policy));
+        self
+    }
+
+    /// Constructs an [`EgressPolicy`] scoped to paired offline PQC LAN peers (`FED-026`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError::InvalidPolicy`] when any entry in `lan_allow_cidrs` is malformed or
+    /// outside RFC 1918 / RFC 4193 / RFC 6598 / loopback.
+    pub fn for_offline_lan<C, S, I>(
+        enabled: bool,
+        lan_allow_cidrs: C,
+        paired_peer_ips: I,
+    ) -> Result<Self, EgressError>
+    where
+        C: IntoIterator<Item = S>,
+        S: AsRef<str>,
+        I: IntoIterator<Item = IpAddr>,
+    {
+        let lan_policy = OfflineLanAllowPolicy::new(enabled, lan_allow_cidrs, paired_peer_ips)?;
+        Ok(Self::default().with_offline_lan(lan_policy))
+    }
+
+    /// Constructs an [`EgressPolicy`] from [`OfflineLanModeConfig`] and active paired peer IPs in
+    /// [`LanTrustStore`] (`FED-026`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError::InvalidPolicy`] if any CIDR entry is invalid.
+    pub fn from_offline_lan_config(
+        config: &OfflineLanModeConfig,
+        store: &LanTrustStore,
+    ) -> Result<Self, EgressError> {
+        let lan_policy = OfflineLanAllowPolicy::from_config_and_store(config, store)?;
+        Ok(Self::default().with_offline_lan(lan_policy))
+    }
+
+    /// Returns `true` when paired offline LAN egress mode is explicitly configured and enabled (`FED-026`).
+    #[must_use]
+    pub fn offline_lan_enabled(&self) -> bool {
+        self.allow_rules
+            .iter()
+            .any(|rule| matches!(rule, AllowRule::OfflineLan(p) if p.is_enabled()))
+    }
+
+    /// Iterates over validated LAN allow CIDRs attached to enabled offline LAN rules (`FED-026`).
+    pub fn offline_lan_allow_cidrs(&self) -> impl Iterator<Item = CidrBlock> + '_ {
+        self.allow_rules.iter().flat_map(|rule| match rule {
+            AllowRule::OfflineLan(p) if p.is_enabled() => p.allow_cidrs().iter().copied(),
+            _ => [].iter().copied(),
+        })
+    }
+
+    /// Returns `true` iff `ip` is authorized by an enabled [`OfflineLanAllowPolicy`] (`FED-026`).
+    #[must_use]
+    pub fn is_offline_lan_peer_allowed(&self, ip: IpAddr) -> bool {
+        self.allow_rules
+            .iter()
+            .any(|rule| matches!(rule, AllowRule::OfflineLan(p) if p.allows_ip(ip)))
+    }
+
     /// Adds a parsed `egress.allow[]` override rule (host or CIDR).
     ///
     /// # Errors
@@ -196,14 +381,14 @@ impl EgressPolicy {
     fn has_explicit_host_rule(&self, normalized_host: &str) -> bool {
         self.allow_rules.iter().any(|rule| match rule {
             AllowRule::Host(h) => h == normalized_host,
-            AllowRule::Cidr(_) => false,
+            AllowRule::Cidr(_) | AllowRule::OfflineLan(_) => false,
         })
     }
 
     fn ip_allowed_by_cidr(&self, ip: IpAddr) -> bool {
         self.allow_rules.iter().any(|rule| match rule {
             AllowRule::Cidr(cidr) => cidr.contains(ip),
-            AllowRule::Host(_) => false,
+            AllowRule::Host(_) | AllowRule::OfflineLan(_) => false,
         })
     }
 
@@ -218,6 +403,7 @@ impl EgressPolicy {
         self.allow_rules.iter().any(|rule| match rule {
             AllowRule::Host(h) => h == normalized_host,
             AllowRule::Cidr(cidr) => cidr.contains(ip),
+            AllowRule::OfflineLan(_) => false,
         })
     }
 
@@ -228,8 +414,10 @@ impl EgressPolicy {
         })
     }
 
-    const fn effective_max_redirects(&self) -> usize {
-        if self.max_redirects > DEFAULT_MAX_REDIRECTS {
+    fn effective_max_redirects(&self) -> usize {
+        if self.offline_lan_enabled() {
+            0
+        } else if self.max_redirects > DEFAULT_MAX_REDIRECTS {
             DEFAULT_MAX_REDIRECTS
         } else {
             self.max_redirects
@@ -512,6 +700,54 @@ impl PinnedEndpoint {
     }
 }
 
+/// Validated, DNS-pinned offline PQC LAN endpoint (`lan+pqc://`, `https://`, or `h3://`)
+/// produced by [`EgressGuard::check_and_pin_lan`] (`FED-026`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanPinnedEndpoint {
+    /// Validated wire scheme (`lan+pqc`, `https`, or `h3`).
+    pub lan_scheme: LanTargetScheme,
+    /// DNS-pinned socket target descriptor (`connect_tcp_async` dials without DNS re-resolution).
+    pub endpoint: PinnedEndpoint,
+}
+
+impl LanPinnedEndpoint {
+    /// Returns the first pinned socket address validated by `EgressGuard`.
+    #[must_use]
+    pub fn primary_addr(&self) -> SocketAddr {
+        self.endpoint.primary_addr()
+    }
+
+    /// Returns all pinned socket addresses in resolution order.
+    #[must_use]
+    pub fn dial_targets(&self) -> &[SocketAddr] {
+        self.endpoint.dial_targets()
+    }
+
+    /// Returns the underlying [`PinnedEndpoint`].
+    #[must_use]
+    pub const fn pinned(&self) -> &PinnedEndpoint {
+        &self.endpoint
+    }
+
+    /// Synchronously opens a TCP connection strictly to pinned socket addresses (`FED-026`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError::ConnectFailed`] if all pinned addresses fail within `timeout`.
+    pub fn connect_tcp(&self, timeout: Duration) -> Result<TcpStream, EgressError> {
+        self.endpoint.connect_tcp(timeout)
+    }
+
+    /// Asynchronously opens a [`tokio::net::TcpStream`] strictly to pinned socket addresses (`FED-026`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if all pinned addresses fail or `timeout` elapses.
+    pub async fn connect_tcp_async(&self, timeout: Duration) -> io::Result<tokio::net::TcpStream> {
+        self.endpoint.connect_tcp_async(timeout).await
+    }
+}
+
 /// Redirect step outcome returned by caller transport hooks inside [`EgressGuard::follow_redirects`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HopOutcome<T> {
@@ -631,8 +867,95 @@ impl<R: DnsResolver> EgressGuard<R> {
     ///
     /// Returns [`EgressError`] on syntax, scheme, blocked host, DNS failure, or blocked IP violation.
     pub fn check_and_pin(&self, url: &str) -> Result<PinnedEndpoint, EgressError> {
+        if self.policy.offline_lan_enabled()
+            && url.split_once("://").is_some_and(|(s, _)| {
+                s.eq_ignore_ascii_case("lan+pqc") || s.eq_ignore_ascii_case("h3")
+            })
+        {
+            return self.check_and_pin_lan(url).map(|lan| lan.endpoint);
+        }
         let parsed = parse_target_url(url).map_err(EgressError::InvalidUrl)?;
         self.check_parsed_and_pin(url, &parsed)
+    }
+
+    /// Validates an offline PQC LAN target (`lan+pqc://`, `https://`, or `h3://`), verifies
+    /// [`OfflineLanAllowPolicy`] is enabled, and requires every resolved IP to lie strictly inside
+    /// `lan_allow_cidrs` AND match an explicitly paired peer IP (`FED-026`).
+    ///
+    /// Unconditionally blocks cloud IMDS, unspecified, multicast, link-local, and embedded-IPv4
+    /// tunnel addresses even if listed in paired peer IPs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EgressError`] if offline LAN mode is disabled, URL/scheme is invalid (including
+    /// cleartext `http://`), hostname is internal/metadata, or any resolved IP fails scoped LAN
+    /// policy.
+    pub fn check_and_pin_lan(&self, url: &str) -> Result<LanPinnedEndpoint, EgressError> {
+        if !self.policy.offline_lan_enabled() {
+            return Err(EgressError::InvalidPolicy(
+                "offline LAN egress mode is disabled".to_owned(),
+            ));
+        }
+        let parsed = parse_lan_target_url(url).map_err(EgressError::InvalidUrl)?;
+        if parsed.target.blocked_internal_hostname
+            && !is_mdns_local_hostname(&parsed.target.normalized_host)
+        {
+            return Err(EgressError::BlockedHostname {
+                host: parsed.target.raw_host,
+            });
+        }
+
+        let resolved: Vec<SocketAddr> = match parsed.target.literal_ip {
+            Some(ip) => vec![SocketAddr::new(ip, parsed.target.port)],
+            None => self
+                .resolver
+                .resolve(&parsed.target.normalized_host, parsed.target.port)
+                .map_err(|reason| EgressError::DnsResolutionFailed {
+                    host: parsed.target.normalized_host.clone(),
+                    reason,
+                })?,
+        };
+
+        if resolved.is_empty() {
+            return Err(EgressError::DnsResolutionFailed {
+                host: parsed.target.normalized_host,
+                reason: "resolver returned 0 addresses".to_owned(),
+            });
+        }
+
+        for addr in &resolved {
+            let ip = addr.ip();
+            if let Some(reason) = classify_blocked_ip(ip)
+                && is_unconditionally_blocked_in_lan(reason)
+            {
+                return Err(EgressError::BlockedIp {
+                    host: parsed.target.normalized_host,
+                    addr: ip,
+                    reason,
+                });
+            }
+            if !self.policy.is_offline_lan_peer_allowed(ip) {
+                return Err(EgressError::BlockedIp {
+                    host: parsed.target.normalized_host,
+                    addr: ip,
+                    reason: classify_blocked_ip(ip)
+                        .unwrap_or(BlockedIpReason::ReservedOrDocumentation),
+                });
+            }
+        }
+
+        Ok(LanPinnedEndpoint {
+            lan_scheme: parsed.lan_scheme,
+            endpoint: PinnedEndpoint {
+                original_url: url.to_owned(),
+                scheme: parsed.target.scheme,
+                tls_sni_host: parsed.target.normalized_host,
+                host_header: parsed.target.host_header,
+                port: parsed.target.port,
+                pinned_addrs: resolved,
+                path_and_query: parsed.target.path_and_query,
+            },
+        })
     }
 
     fn check_parsed_and_pin(
@@ -655,7 +978,16 @@ impl<R: DnsResolver> EgressGuard<R> {
             && self
                 .policy
                 .is_loopback_only_localhost_allowed(&parsed.normalized_host);
-        if parsed.blocked_internal_hostname && !explicit_host_allowed && !loopback_only_localhost {
+        let mdns_lan_only = parsed.blocked_internal_hostname
+            && !explicit_host_allowed
+            && !loopback_only_localhost
+            && self.policy.offline_lan_enabled()
+            && is_mdns_local_hostname(&parsed.normalized_host);
+        if parsed.blocked_internal_hostname
+            && !explicit_host_allowed
+            && !loopback_only_localhost
+            && !mdns_lan_only
+        {
             return Err(EgressError::BlockedHostname {
                 host: parsed.raw_host.clone(),
             });
@@ -681,6 +1013,26 @@ impl<R: DnsResolver> EgressGuard<R> {
 
         for addr in &resolved {
             let ip = addr.ip();
+            if mdns_lan_only {
+                if let Some(reason) = classify_blocked_ip(ip)
+                    && is_unconditionally_blocked_in_lan(reason)
+                {
+                    return Err(EgressError::BlockedIp {
+                        host: parsed.normalized_host.clone(),
+                        addr: ip,
+                        reason,
+                    });
+                }
+                if !self.policy.is_offline_lan_peer_allowed(ip) {
+                    return Err(EgressError::BlockedIp {
+                        host: parsed.normalized_host.clone(),
+                        addr: ip,
+                        reason: classify_blocked_ip(ip)
+                            .unwrap_or(BlockedIpReason::ReservedOrDocumentation),
+                    });
+                }
+                continue;
+            }
             if loopback_only_localhost {
                 if self.policy.ip_allowed_by_cidr(ip) {
                     continue;
@@ -703,6 +1055,11 @@ impl<R: DnsResolver> EgressGuard<R> {
                 continue;
             }
             if let Some(reason) = classify_blocked_ip(ip) {
+                if !is_unconditionally_blocked_in_lan(reason)
+                    && self.policy.is_offline_lan_peer_allowed(ip)
+                {
+                    continue;
+                }
                 return Err(EgressError::BlockedIp {
                     host: parsed.normalized_host.clone(),
                     addr: ip,
@@ -722,8 +1079,9 @@ impl<R: DnsResolver> EgressGuard<R> {
         })
     }
 
-    /// Executes an HTTP hop callback with redirect limit (`<= 3`), scheme-downgrade rejection,
-    /// and full `check_and_pin` re-validation on every redirect target (`SEC-075`).
+    /// Executes an HTTP hop callback with redirect limit (`<= 3`, or `0` in paired offline LAN
+    /// mode), scheme-downgrade rejection, and full `check_and_pin` re-validation on every redirect
+    /// target (`SEC-075`, `FED-026`).
     ///
     /// # Errors
     ///
@@ -737,6 +1095,14 @@ impl<R: DnsResolver> EgressGuard<R> {
     where
         F: FnMut(&PinnedEndpoint) -> Result<HopOutcome<T>, EgressError>,
     {
+        if self.policy.offline_lan_enabled() {
+            let pinned = self.check_and_pin(initial_url)?;
+            return match perform_hop(&pinned)? {
+                HopOutcome::Final(value) => Ok((pinned, value)),
+                HopOutcome::Redirect { .. } => Err(EgressError::TooManyRedirects { limit: 0 }),
+            };
+        }
+
         let max_redirects = self.policy.effective_max_redirects();
         let mut current_url = initial_url.to_owned();
         let mut seen_https = false;

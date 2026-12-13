@@ -169,6 +169,117 @@ impl CidrBlock {
             Self::V4 { .. } => false,
         }
     }
+
+    /// Returns `true` when every address in `self` is contained within `supernet`.
+    #[must_use]
+    pub const fn is_subset_of(&self, supernet: &Self) -> bool {
+        match (*self, *supernet) {
+            (
+                Self::V4 {
+                    network: a_net,
+                    prefix: a_pref,
+                },
+                Self::V4 {
+                    network: b_net,
+                    prefix: b_pref,
+                },
+            ) => a_pref >= b_pref && (a_net & v4_mask(b_pref)) == b_net,
+            (
+                Self::V6 {
+                    network: a_net,
+                    prefix: a_pref,
+                },
+                Self::V6 {
+                    network: b_net,
+                    prefix: b_pref,
+                },
+            ) => a_pref >= b_pref && (a_net & v6_mask(b_pref)) == b_net,
+            _ => false,
+        }
+    }
+
+    /// Returns `true` when `self` and `other` share at least one IP address.
+    #[must_use]
+    pub const fn overlaps(&self, other: &Self) -> bool {
+        self.is_subset_of(other) || other.is_subset_of(self)
+    }
+}
+
+const PERMITTED_LAN_CIDRS: [CidrBlock; 7] = [
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([10, 0, 0, 0]),
+        prefix: 8,
+    },
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([172, 16, 0, 0]),
+        prefix: 12,
+    },
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([192, 168, 0, 0]),
+        prefix: 16,
+    },
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([100, 64, 0, 0]),
+        prefix: 10,
+    },
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([127, 0, 0, 0]),
+        prefix: 8,
+    },
+    CidrBlock::V6 {
+        network: 0xfc00_u128 << 112,
+        prefix: 7,
+    },
+    CidrBlock::V6 {
+        network: 1,
+        prefix: 128,
+    },
+];
+
+const IMDS_EXACT_V4: CidrBlock = CidrBlock::V4 {
+    network: u32::from_be_bytes([100, 100, 100, 200]),
+    prefix: 32,
+};
+
+const IMDS_EXACT_V6: CidrBlock = CidrBlock::V6 {
+    network: 0xfd00_0ec2_0000_0000_0000_0000_0000_0254,
+    prefix: 128,
+};
+
+/// Validates that `cidr` lies strictly within RFC 1918 / RFC 4193 / RFC 6598 / explicit loopback
+/// address space and does not target an IMDS address directly (`FED-026`).
+///
+/// # Errors
+///
+/// Returns an error description when `cidr` falls outside permitted local LAN space or targets IMDS.
+pub fn validate_offline_lan_cidr(cidr: &CidrBlock) -> Result<(), String> {
+    if cidr.is_subset_of(&IMDS_EXACT_V4) || cidr.is_subset_of(&IMDS_EXACT_V6) {
+        return Err(format!(
+            "offline LAN allow CIDR `{cidr}` directly targets a forbidden cloud IMDS endpoint"
+        ));
+    }
+    if PERMITTED_LAN_CIDRS
+        .iter()
+        .any(|allowed| cidr.is_subset_of(allowed))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "offline LAN allow CIDR `{cidr}` must lie strictly inside RFC 1918, RFC 4193, RFC 6598, or loopback"
+    ))
+}
+
+/// Returns `true` when `reason` MUST stay unconditionally blocked even in paired offline LAN mode
+/// (`FED-026`: cloud IMDS, unspecified, multicast, link-local, reserved/documentation, embedded tunnels).
+#[must_use]
+pub const fn is_unconditionally_blocked_in_lan(reason: BlockedIpReason) -> bool {
+    !matches!(
+        reason,
+        BlockedIpReason::PrivateRfc1918
+            | BlockedIpReason::UniqueLocalIpv6
+            | BlockedIpReason::Cgnat
+            | BlockedIpReason::Loopback
+    )
 }
 
 impl fmt::Display for CidrBlock {

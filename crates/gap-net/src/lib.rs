@@ -12,6 +12,7 @@
 pub mod error;
 pub mod grpc;
 pub mod http_client;
+pub mod lan_peer;
 pub mod pqc;
 pub mod spiffe;
 pub mod stream;
@@ -26,6 +27,11 @@ pub use grpc::{
 pub use http_client::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_REDIRECTS, DEFAULT_REQUEST_TIMEOUT, HttpClient,
     HttpRequest, HttpResponse, HttpStreamingResponse,
+};
+pub use lan_peer::{
+    LAN_PQC_ALPN, LanPeerRequest, LanPeerResponse, LanPqcAcceptor, LanPqcClient, LanPqcConfig,
+    LanPqcConnection, LanPqcConnector, LanPqcError, VerifiedLanPeer, is_caller_credential_header,
+    sanitize_outbound_headers,
 };
 pub use pqc::{
     PqcTlsMode, X25519MLKEM768_HYBRID, X25519MLKEM768_STRICT, X25519MlKem768KxGroup,

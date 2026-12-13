@@ -14,6 +14,7 @@ pub mod authn;
 pub mod authz;
 pub mod egress;
 pub mod manifest;
+pub mod pairing;
 pub mod quota;
 pub mod sandbox;
 pub mod session_risk;

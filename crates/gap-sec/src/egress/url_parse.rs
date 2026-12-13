@@ -33,6 +33,47 @@ impl Scheme {
     }
 }
 
+/// Transport scheme permitted for paired offline PQC LAN peers (`FED-023`, `FED-026`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LanTargetScheme {
+    /// Post-quantum LAN peering protocol (`lan+pqc://`, default port `9444`).
+    LanPqc,
+    /// Encrypted HTTPS (`https://`, default port `443`).
+    Https,
+    /// HTTP/3 over QUIC (`h3://`, default port `443`).
+    H3,
+}
+
+impl LanTargetScheme {
+    /// Lowercase wire scheme name (`"lan+pqc"`, `"https"`, or `"h3"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LanPqc => "lan+pqc",
+            Self::Https => "https",
+            Self::H3 => "h3",
+        }
+    }
+
+    /// Standard TCP/UDP port for this LAN scheme.
+    #[must_use]
+    pub const fn default_port(self) -> u16 {
+        match self {
+            Self::LanPqc => 9444,
+            Self::Https | Self::H3 => 443,
+        }
+    }
+}
+
+/// Validated LAN target URL produced by [`parse_lan_target_url`] (`FED-026`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedLanTargetUrl {
+    /// Parsed wire scheme (`LanPqc`, `Https`, or `H3`).
+    pub lan_scheme: LanTargetScheme,
+    /// Canonicalized target host, literal IP, port, and path components.
+    pub target: ParsedTargetUrl,
+}
+
 /// Errors produced when validating an outbound URL before DNS resolution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UrlParseError {
@@ -102,6 +143,35 @@ pub struct ParsedTargetUrl {
 ///
 /// Returns [`UrlParseError`] when the syntax, scheme, authority, or hostname violates egress rules.
 pub fn parse_target_url(raw: &str) -> Result<ParsedTargetUrl, UrlParseError> {
+    let (scheme_raw, rest) = split_validated_scheme_and_rest(raw)?;
+    let scheme = match scheme_raw.as_str() {
+        "https" => Scheme::Https,
+        "http" => Scheme::Http,
+        other => return Err(UrlParseError::UnsupportedScheme(other.to_owned())),
+    };
+    parse_target_with_scheme(scheme, scheme.default_port(), rest)
+}
+
+/// Parses a paired offline-LAN peer URL (`lan+pqc://`, `https://`, or `h3://`) while rejecting
+/// cleartext `http://`, userinfo, IPv6 zones, and odd IP encodings (`FED-023`, `FED-026`).
+///
+/// # Errors
+///
+/// Returns [`UrlParseError`] if `raw` uses cleartext `http://` or another disallowed scheme,
+/// violates strict authority syntax, or encodes non-canonical IPs.
+pub fn parse_lan_target_url(raw: &str) -> Result<ParsedLanTargetUrl, UrlParseError> {
+    let (scheme_raw, rest) = split_validated_scheme_and_rest(raw)?;
+    let lan_scheme = match scheme_raw.as_str() {
+        "lan+pqc" => LanTargetScheme::LanPqc,
+        "https" => LanTargetScheme::Https,
+        "h3" => LanTargetScheme::H3,
+        other => return Err(UrlParseError::UnsupportedScheme(other.to_owned())),
+    };
+    let target = parse_target_with_scheme(Scheme::Https, lan_scheme.default_port(), rest)?;
+    Ok(ParsedLanTargetUrl { lan_scheme, target })
+}
+
+fn split_validated_scheme_and_rest(raw: &str) -> Result<(String, &str), UrlParseError> {
     if raw.is_empty() {
         return Err(UrlParseError::MalformedSyntax("URL is empty".to_owned()));
     }
@@ -110,16 +180,17 @@ pub fn parse_target_url(raw: &str) -> Result<ParsedTargetUrl, UrlParseError> {
             "URL contains whitespace or ASCII control characters".to_owned(),
         ));
     }
-
     let (scheme_raw, rest) = raw
         .split_once("://")
         .ok_or_else(|| UrlParseError::UnsupportedScheme(raw.to_owned()))?;
-    let scheme = match scheme_raw.to_ascii_lowercase().as_str() {
-        "https" => Scheme::Https,
-        "http" => Scheme::Http,
-        other => return Err(UrlParseError::UnsupportedScheme(other.to_owned())),
-    };
+    Ok((scheme_raw.to_ascii_lowercase(), rest))
+}
 
+fn parse_target_with_scheme(
+    scheme: Scheme,
+    default_port: u16,
+    rest: &str,
+) -> Result<ParsedTargetUrl, UrlParseError> {
     // Strip fragment first so `@` / `/` inside a fragment cannot spoof authority parsing, then
     // locate authority end at `/`, `?`, or `\`. Backslashes inside authority are rejected outright.
     let without_frag = rest.split('#').next().unwrap_or(rest);
@@ -141,7 +212,8 @@ pub fn parse_target_url(raw: &str) -> Result<ParsedTargetUrl, UrlParseError> {
         return Err(UrlParseError::UserinfoDenied);
     }
 
-    let (raw_host, port, is_ipv6_bracketed) = parse_authority(authority, scheme)?;
+    let (raw_host, port, is_ipv6_bracketed) =
+        parse_authority_with_default_port(authority, default_port)?;
     let lower_raw = raw_host.to_ascii_lowercase();
 
     // Reject trailing-dot tricks explicitly for localhost and dotted numeric literals, while
@@ -191,12 +263,12 @@ pub fn parse_target_url(raw: &str) -> Result<ParsedTargetUrl, UrlParseError> {
         literal_ip.is_none() && is_blocked_internal_hostname(&normalized_host);
 
     let host_header = if is_ipv6_bracketed {
-        if port == scheme.default_port() {
+        if port == default_port {
             format!("[{normalized_host}]")
         } else {
             format!("[{normalized_host}]:{port}")
         }
-    } else if port == scheme.default_port() {
+    } else if port == default_port {
         normalized_host.clone()
     } else {
         format!("{normalized_host}:{port}")
@@ -290,7 +362,10 @@ pub fn resolve_redirect_url(
     ))
 }
 
-fn parse_authority(authority: &str, scheme: Scheme) -> Result<(String, u16, bool), UrlParseError> {
+fn parse_authority_with_default_port(
+    authority: &str,
+    default_port: u16,
+) -> Result<(String, u16, bool), UrlParseError> {
     if let Some(after_open) = authority.strip_prefix('[') {
         let Some(close_idx) = after_open.find(']') else {
             return Err(UrlParseError::MalformedSyntax(
@@ -303,7 +378,7 @@ fn parse_authority(authority: &str, scheme: Scheme) -> Result<(String, u16, bool
         }
         let remainder = &after_open[close_idx + 1..];
         let port = if remainder.is_empty() {
-            scheme.default_port()
+            default_port
         } else if let Some(port_str) = remainder.strip_prefix(':') {
             parse_port(port_str)?
         } else {
@@ -330,7 +405,7 @@ fn parse_authority(authority: &str, scheme: Scheme) -> Result<(String, u16, bool
             let port = parse_port(port_str)?;
             Ok((host.to_owned(), port, false))
         }
-        None => Ok((authority.to_owned(), scheme.default_port(), false)),
+        None => Ok((authority.to_owned(), default_port, false)),
     }
 }
 
@@ -365,6 +440,18 @@ pub fn is_blocked_internal_hostname(normalized_host: &str) -> bool {
         || h == "instance-data"
         || h.ends_with(".internal")
         || h.ends_with(".local")
+}
+
+/// Returns `true` for mDNS `.local` hostnames permitted ONLY in explicitly paired offline LAN
+/// mode when every resolved IP matches a paired peer inside `lan_allow_cidrs` (`FED-026`).
+#[must_use]
+pub(crate) fn is_mdns_local_hostname(normalized_host: &str) -> bool {
+    let h = normalized_host.trim_end_matches('.').to_ascii_lowercase();
+    h.ends_with(".local")
+        && h != "localhost.local"
+        && !h.ends_with(".localhost.local")
+        && !h.starts_with("metadata.")
+        && h != "metadata.local"
 }
 
 /// Detects attempts to encode an IPv4 address using decimal, octal, hex, or shorthand forms
