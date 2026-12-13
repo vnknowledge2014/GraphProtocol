@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,12 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Course 3: REST, SQL &amp; N+1 Batching
+
+1. N+1 agent loops waste up to `814,959` tokens; `INV-18` bounds calls to `ceil(unique_keys / max_batch)`.
+2. Declare `&quot;x-gap-in-param&quot;` inside OpenAPI operations for REST batching.
+3. Combine SQL (`IN (...)`) and `tree-sitter` Code AST (`208.7x` savings) behind one schema.
+4. Roll out safely via `gap ingest once` -&gt; `gap snapshot diff` -&gt; `gap proposals approve` (`INV-06`).</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,17 +235,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Course 3: REST, SQL &amp; N+1 Batching
-
-1. N+1 agent loops waste up to `814,959` tokens; `INV-18` bounds calls to `ceil(unique_keys / max_batch)`.
-2. Declare `&quot;x-gap-in-param&quot;` inside OpenAPI operations for REST batching.
-3. Combine SQL (`IN (...)`) and `tree-sitter` Code AST (`208.7x` savings) behind one schema.
-4. Roll out safely via `gap ingest once` -&gt; `gap snapshot diff` -&gt; `gap proposals approve` (`INV-06`).</textarea>
-
         <h1 id="article-title" tabindex="-1">Course 3: REST, SQL &amp; N+1 Batching</h1>
         <p class="article-lead">Course 3 teaches federated query orchestration in GAP: diagnosing agent N+1 round-trip explosions, enabling declarative <code>x-gap-in-param</code> batching (<code>INV-18</code>), adding SQL &amp; Code AST branches, and rolling out schemas safely via Propose-Not-Activate.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Trace why an agent joining 50 customers without batching wastes <code>4</code> turns and <code>41,539</code>+ tokens (up to <code>814,959</code> at <code>N=1,000</code>).</li><li>Declare OpenAPI <code>&quot;x-gap-in-param&quot;</code> batching (<code>INV-18</code>) and SQL parameterized <code>IN (...)</code> joins.</li><li>Walk through <code>gap ingest once</code> -&gt; <code>gap proposals list</code> -&gt; <code>gap snapshot diff</code> -&gt; <code>gap proposals approve</code>.</li></ul>

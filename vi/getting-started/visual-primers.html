@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,14 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># 5 Hình động Tương tác (Visual Primers)
+
+5 mô phỏng tương tác trực tiếp trên trình duyệt:
+1. Khám phá Lũy tiến (`651 tokens` so với `203.421 tokens`)
+2. Gom lô DataLoader `@join` (triệt tiêu vòng lặp N+1)
+3. Bốn Chốt Chặn Bảo mật Tất định (`DriftMonitor`, `&lt;gap:untrusted&gt;`, Cedar, `EgressGuard`)
+4. Hai Bộ não, Đường chạy Nóng 0-ML (hạ cấp `INV-17` về BM25)
+5. Mesh Nhúng v2 &amp; Hook A2A Hai Chế độ (`embed-minimal`, `ArcSwap`, `with_a2a_text_agent`)</textarea>
         <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
@@ -229,19 +237,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># 5 Hình động Tương tác (Visual Primers)
-
-5 mô phỏng tương tác trực tiếp trên trình duyệt:
-1. Khám phá Lũy tiến (`651 tokens` so với `203.421 tokens`)
-2. Gom lô DataLoader `@join` (triệt tiêu vòng lặp N+1)
-3. Bốn Chốt Chặn Bảo mật Tất định (`DriftMonitor`, `&lt;gap:untrusted&gt;`, Cedar, `EgressGuard`)
-4. Hai Bộ não, Đường chạy Nóng 0-ML (hạ cấp `INV-17` về BM25)
-5. Mesh Nhúng v2 &amp; Hook A2A Hai Chế độ (`embed-minimal`, `ArcSwap`, `with_a2a_text_agent`)</textarea>
-
         <h1 id="article-title" tabindex="-1">Trực quan Tương tác (5 Primers)</h1>
         <p class="article-lead">Hiểu GAP không cần đọc hàng trăm dòng đặc tả khô khan: bấm qua 5 mô hình tương tác để tận mắt thấy vì sao 1.000 công cụ chỉ tốn 651 tokens, vòng lặp N+1 biến mất thế nào, 4 chốt bảo mật hoạt động ra sao và đường chạy 0-ML nhanh đến mức nào.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Bấm trực tiếp vào từng khối trong sơ đồ hoặc nhấn Tự động chạy để xem gói tin đi qua từng bước.</li><li>Chuyển đổi quy mô N = 10 đến 1.000 và mô phỏng các kịch bản lỗi (Rug Pull, SSRF, timeout INV-17).</li><li>Sau khi xem xong, nhảy sang Tour of GAP Tương tác để gõ và chạy thử truy vấn ShopOps ngay trên trình duyệt.</li></ul>

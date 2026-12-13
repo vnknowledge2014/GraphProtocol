@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,11 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Arguments, Mutations &amp; Joins
+
+- Always send GraphQL `variables` (`$cid: Int!`) so `PlanCache` reuses compiled plans cleanly per `(TenantId, generation, query_hash)`.
+- Mutations require `@sideEffect` classification (`NONE`, `REVERSIBLE`, `IRREVERSIBLE`) and `dry_run` support; `IRREVERSIBLE` requires two-person Cedar approval.
+- Existing REST OpenAPI &amp; MCP servers become declarative branches—no client rewrites or custom GraphQL syntax needed.</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,16 +234,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Arguments, Mutations &amp; Joins
-
-- Always send GraphQL `variables` (`$cid: Int!`) so `PlanCache` reuses compiled plans cleanly per `(TenantId, generation, query_hash)`.
-- Mutations require `@sideEffect` classification (`NONE`, `REVERSIBLE`, `IRREVERSIBLE`) and `dry_run` support; `IRREVERSIBLE` requires two-person Cedar approval.
-- Existing REST OpenAPI &amp; MCP servers become declarative branches—no client rewrites or custom GraphQL syntax needed.</textarea>
-
         <h1 id="article-title" tabindex="-1">Arguments, Mutations &amp; Joins</h1>
         <p class="article-lead">Master filtering with variables, writing safely via <code>@sideEffect</code> mutations, resolving cross-branch joins in batches, and translating REST or Direct-MCP habits into clean GAP workflows.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Pass typed GraphQL <code>variables</code> instead of string formatting so <code>PlanCache</code> reuses compiled query plans safely.</li><li>Distinguish <code>query</code> (read-only) from <code>@sideEffect</code> <code>mutation</code> calls gated by <code>dry_run</code> and Cedar two-person rules.</li><li>Map every REST / Direct-MCP concept you already know to its exact counterpart in GAP.</li></ul>

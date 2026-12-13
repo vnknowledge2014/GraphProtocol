@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,12 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Khóa 4: Zero-Trust, Cedar &amp; HTTP/3
+
+1. Xác minh chữ ký `T0` thất bại sẽ hạ nhánh về `T2`; `T2` chạy trong OS sandbox và bọc `&lt;gap:untrusted&gt;`.
+2. `policies/default.cedar` chặn `IRREVERSIBLE`/`UNKNOWN` nếu thiếu `context.approved &amp;&amp; context.approverIsDifferent`.
+3. `DriftMonitor` đóng băng rug-pull (`INV-08`); `EgressGuard` chặn DNS rebinding &amp; metadata SSRF (`169.254.169.254`).
+4. Dual-stack HTTP/2 + HTTP/3 QUIC tắt `0-RTT` (`max_early_data_size = 0`) và ghi nhận kiểm toán vào chuỗi BLAKE3 (`gap audit verify`).</textarea>
         <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
@@ -229,17 +235,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Khóa 4: Zero-Trust, Cedar &amp; HTTP/3
-
-1. Xác minh chữ ký `T0` thất bại sẽ hạ nhánh về `T2`; `T2` chạy trong OS sandbox và bọc `&lt;gap:untrusted&gt;`.
-2. `policies/default.cedar` chặn `IRREVERSIBLE`/`UNKNOWN` nếu thiếu `context.approved &amp;&amp; context.approverIsDifferent`.
-3. `DriftMonitor` đóng băng rug-pull (`INV-08`); `EgressGuard` chặn DNS rebinding &amp; metadata SSRF (`169.254.169.254`).
-4. Dual-stack HTTP/2 + HTTP/3 QUIC tắt `0-RTT` (`max_early_data_size = 0`) và ghi nhận kiểm toán vào chuỗi BLAKE3 (`gap audit verify`).</textarea>
-
         <h1 id="article-title" tabindex="-1">Khóa 4: Zero-Trust, Cedar &amp; HTTP/3</h1>
         <p class="article-lead">Khóa 4 chuẩn bị cho bạn triển khai GAP trong môi trường doanh nghiệp khắc nghiệt: cô lập tool <code>T2</code> thiếu tin cậy, thực thi luật Cedar duyệt 2 người cho thao tác <code>IRREVERSIBLE</code>, chặn rug-pull &amp; SSRF, và bật HTTP/3 QUIC kèm chuỗi kiểm toán BLAKE3.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Áp dụng đúng các tầng tin cậy <code>T0/T1/T2</code>, OS sandbox và lớp thoát chuỗi <code>&lt;gap:untrusted&gt;</code>.</li><li>Viết và kiểm thử luật Cedar trong <code>policies/default.cedar</code> (<code>gap policy check --dir policies</code>).</li><li>Hiểu cơ chế đóng băng <code>DriftMonitor</code>, ghim IP <code>EgressGuard</code>, tắt <code>0-RTT</code> trên HTTP/3 và <code>gap audit verify</code>.</li></ul>

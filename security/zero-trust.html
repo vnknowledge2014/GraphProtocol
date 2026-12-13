@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,15 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Zero-Trust Governance &amp; Cedar
+
+GAP enforces defense in depth across protocol attack vectors:
+- **Cedar Default-Deny (`INV-04`, `INV-11`):** `forbid` always wins; `IRREVERSIBLE` mutations require `approverIsDifferent == true`.
+- **Anti-Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` freezes modified upstream tools in `BranchStatus::Drift`.
+- **EgressGuard (`SEC-075`):** Resolves DNS once, pins socket to safe public IPs, and rejects cloud metadata (`169.254.169.254`) and redirects.
+- **Control-Plane LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** `allow_cloud_enrichment = false` default, DNS-pinned IP locality, mandatory cloud `https://` + PQC TLS 1.3.
+- **Universal Embeddings (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`):** `allow_cloud_embeddings = false`, `GapNetEmbeddingTransport` DNS pinning, canonical `&lt;model_id&gt;@&lt;effective_dim&gt;`, and `INV-17` BM25 fallback.
+- **Anti-Harvesting (`GQL-063`, `GQL-064`, `ADR-043`):** Strips validation hints in `prod`, rejects JSON array batching (`422`), and optionally guards `__schema`/`__type`.</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,20 +238,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Zero-Trust Governance &amp; Cedar
-
-GAP enforces defense in depth across protocol attack vectors:
-- **Cedar Default-Deny (`INV-04`, `INV-11`):** `forbid` always wins; `IRREVERSIBLE` mutations require `approverIsDifferent == true`.
-- **Anti-Rug-Pull (`SEC-082`, `INV-08`):** `DriftMonitor` freezes modified upstream tools in `BranchStatus::Drift`.
-- **EgressGuard (`SEC-075`):** Resolves DNS once, pins socket to safe public IPs, and rejects cloud metadata (`169.254.169.254`) and redirects.
-- **Control-Plane LLM Enricher (`ING-033`..`ING-038`, `ADR-042`):** `allow_cloud_enrichment = false` default, DNS-pinned IP locality, mandatory cloud `https://` + PQC TLS 1.3.
-- **Universal Embeddings (`RTE-007`..`RTE-009`, `ING-039`, `ADR-045`):** `allow_cloud_embeddings = false`, `GapNetEmbeddingTransport` DNS pinning, canonical `&lt;model_id&gt;@&lt;effective_dim&gt;`, and `INV-17` BM25 fallback.
-- **Anti-Harvesting (`GQL-063`, `GQL-064`, `ADR-043`):** Strips validation hints in `prod`, rejects JSON array batching (`422`), and optionally guards `__schema`/`__type`.</textarea>
-
         <h1 id="article-title" tabindex="-1">Zero-Trust, Receipts &amp; Hardening</h1>
         <p class="article-lead">GAP assumes external tool descriptions and remote URLs may be hostile — enforcing deterministic Cedar policies, anti-rug-pull hash pinning, SSRF guards, and post-quantum TLS.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Classify backends into <code>T0</code>, <code>T1</code>, and <code>T2</code> trust tiers and enforce two-person approval for mutations.</li><li>Stop tool rug pulls with hash pinning and isolate untrusted text with <code>&lt;gap:untrusted&gt;</code> envelopes.</li><li>Prevent SSRF, token leaks, and schema harvesting with single-path network and redaction guards.</li></ul>

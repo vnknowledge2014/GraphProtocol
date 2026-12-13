@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,12 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># 20 Invariants, ASD-STE100 &amp; Academic Paper
+
+- **20 Architectural Invariants (`INV-01..20`):** Enforced continuously via `tools/spec_trace.py --strict`, 20 fuzz targets, and `tools/check_egress.py`.
+- **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
+- **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
+- **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,17 +235,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># 20 Invariants, ASD-STE100 &amp; Academic Paper
-
-- **20 Architectural Invariants (`INV-01..20`):** Enforced continuously via `tools/spec_trace.py --strict`, 20 fuzz targets, and `tools/check_egress.py`.
-- **ASD-STE100 Controlled Vocabulary:** Checked automatically by `python3 dist/check-ste100.py`.
-- **Author:** Duy Đức Nguyễn (Infinite Agent Labs, ORCID `0009-0009-4741-5637`).
-- **Repository:** `https://github.com/vnknowledge2014/GraphProtocol`</textarea>
-
         <h1 id="article-title" tabindex="-1">20 Invariants, STE-100 &amp; Paper</h1>
         <p class="article-lead">Review all 20 testable architectural invariants (<code>INV-01..20</code>), GAP&#x27;s ASD-STE100 controlled vocabulary, reproducibility scripts, and the full camera-ready academic paper.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Audit all 20 architectural invariants mapped to workspace <code>spec:</code> tests.</li><li>Follow ASD-STE100 controlled naming (<code>dist/check-ste100.py</code>) when writing docs or prompts.</li><li>Download the camera-ready PDF, HTML paper, or copy the BibTeX citation.</li></ul>

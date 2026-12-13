@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,16 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># CLI, Runbooks &amp; 38 Crates
+
+## Exit Codes (`OPS-044`)
+- `0`: success
+- `1`: runtime error
+- `2`: config/usage error
+- `3`: policy/integrity denial
+- `4`: resource not found
+
+Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,21 +239,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># CLI, Runbooks &amp; 38 Crates
-
-## Exit Codes (`OPS-044`)
-- `0`: success
-- `1`: runtime error
-- `2`: config/usage error
-- `3`: policy/integrity denial
-- `4`: resource not found
-
-Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.</textarea>
-
         <h1 id="article-title" tabindex="-1">CLI, Runbooks &amp; 38 Crates</h1>
         <p class="article-lead">Operate GAP in production using one self-contained binary exposing 22 deterministic subcommands (including <code>exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code>, <code>hub</code>, and offline <code>gap receipt verify</code>), standard exit codes (<code>OPS-044</code>), 9 Prometheus alert runbooks, and 38 strictly layered crates.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Browse all 22 <code>gap</code> CLI subcommands (incl. <code>exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code>, <code>hub</code>, <code>receipt</code>) and run live <code>--help</code> locally via <code>serve.py</code>.</li><li>Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.</li><li>Filter all 38 Rust crates (incl. <code>gap-net</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) by dependency layer (<code>L0</code> through <code>L6</code> and <code>Dev</code>).</li></ul>

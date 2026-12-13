@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,19 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># What is GAP?
+
+GAP gives AI agents one safe, typed entry point to REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and code repositories without prompt bloat.
+
+## Core Terminology
+- **Gateway**: Single Rust binary serving `/graphql`, `/mcp`, `/ag-ui`, and A2A `v1.0`.
+- **Branch**: Registered upstream source (`shop`, `notes`, `billing_sql`, etc.).
+- **Connector (NGC)**: Translates external protocols into one typed GraphQL profile.
+- **Snapshot**: Immutable compiled supergraph + search indexes + Cedar policy bundle.
+- **Principal**: Authenticated caller evaluated by default-deny Cedar rules.
+
+## Honest Tradeoff (ADR-021)
+At N &lt;= 50 flat lookups with prompt caching warm, Direct-MCP uses fewer raw tokens. GAP dominates once N &gt;= 200, across multi-branch joins, code-graph traversal, or zero-trust deployments.</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,24 +242,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># What is GAP?
-
-GAP gives AI agents one safe, typed entry point to REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and code repositories without prompt bloat.
-
-## Core Terminology
-- **Gateway**: Single Rust binary serving `/graphql`, `/mcp`, `/ag-ui`, and A2A `v1.0`.
-- **Branch**: Registered upstream source (`shop`, `notes`, `billing_sql`, etc.).
-- **Connector (NGC)**: Translates external protocols into one typed GraphQL profile.
-- **Snapshot**: Immutable compiled supergraph + search indexes + Cedar policy bundle.
-- **Principal**: Authenticated caller evaluated by default-deny Cedar rules.
-
-## Honest Tradeoff (ADR-021)
-At N &lt;= 50 flat lookups with prompt caching warm, Direct-MCP uses fewer raw tokens. GAP dominates once N &gt;= 200, across multi-branch joins, code-graph traversal, or zero-trust deployments.</textarea>
-
         <h1 id="article-title" tabindex="-1">What is GAP?</h1>
         <p class="article-lead">GAP gives AI agents one safe, typed entry point to call REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and code repositories—without stuffing thousands of JSON tool definitions into the LLM context window.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Why loading flat tool catalogs directly into prompts breaks down as your system grows.</li><li>Core GAP vocabulary: Gateway, Branch, Connector, Snapshot, and Principal.</li><li>Exact crossover boundary: when to use Direct-MCP vs. when GAP dominates.</li></ul>

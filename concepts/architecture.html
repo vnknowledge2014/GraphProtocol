@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,12 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Three-Plane Architecture
+
+GAP divides gateway execution into three non-overlapping planes enforced in CI via `tools/check_layers.py`:
+1. **Plane 1 — Deterministic Execution (Zero-ML, `ARC-002`):** AuthN, Cedar default-deny policies, tenant-keyed `PlanCache`, `ArcSwap` + pure-Rust AVL `OrdMap` immutable snapshots, `DataLoader` batching, `EgressGuard` SSRF defense.
+2. **Plane 2 — Progressive Discovery:** L0 `__metaGraph`, L1 `__search` (visibility-filtered BM25 + HNSW), L2 `__type`, plus optional calibrated System-1 routers with deterministic `BASELINE_FALLBACK` (`INV-17`).
+3. **Plane 3 — Zero-Trust Control:** Propose-Not-Activate ingestion, sampled `@join` data gates, `DriftMonitor` `desc_hash` rug-pull freeze, and auto `RollbackWatcher`.</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,17 +235,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Three-Plane Architecture
-
-GAP divides gateway execution into three non-overlapping planes enforced in CI via `tools/check_layers.py`:
-1. **Plane 1 — Deterministic Execution (Zero-ML, `ARC-002`):** AuthN, Cedar default-deny policies, tenant-keyed `PlanCache`, `ArcSwap` + pure-Rust AVL `OrdMap` immutable snapshots, `DataLoader` batching, `EgressGuard` SSRF defense.
-2. **Plane 2 — Progressive Discovery:** L0 `__metaGraph`, L1 `__search` (visibility-filtered BM25 + HNSW), L2 `__type`, plus optional calibrated System-1 routers with deterministic `BASELINE_FALLBACK` (`INV-17`).
-3. **Plane 3 — Zero-Trust Control:** Propose-Not-Activate ingestion, sampled `@join` data gates, `DriftMonitor` `desc_hash` rug-pull freeze, and auto `RollbackWatcher`.</textarea>
-
         <h1 id="article-title" tabindex="-1">Three-Plane Architecture</h1>
         <p class="article-lead">GAP guarantees sub-microsecond snapshot swaps and deterministic security by strictly prohibiting machine-learning dependencies on its execution plane (<code>ARC-002</code>).</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>How Plane 1 (Execution), Plane 2 (Discovery), and Plane 3 (Control) isolate responsibilities.</li><li>Why every request stays pinned to one immutable snapshot via <code>ArcSwap</code> and pure-Rust AVL <code>OrdMap</code>.</li><li>Explore every component interactively using the 10-Node Architecture Inspector.</li></ul>
