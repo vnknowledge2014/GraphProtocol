@@ -8,6 +8,7 @@
     clippy::unimplemented
 )]
 
+pub mod cache;
 pub mod canonical;
 pub mod compose;
 pub mod diff;
@@ -18,6 +19,14 @@ pub mod index;
 pub mod publisher;
 pub mod rollback;
 
+pub use cache::{
+    CachedBranchDescriptor, CachedIndexCatalog, CachedIndexElementSummary,
+    CachedOperationDescriptor, CachedPeerOrigin, CachedSnapshotMetadata,
+    DEFAULT_MAX_CACHE_ENTRY_BYTES, SNAPSHOT_CACHE_DOMAIN_SEPARATOR,
+    SNAPSHOT_CACHE_ENVELOPE_VERSION, SnapshotCache, SnapshotCacheConfig, SnapshotCacheError,
+    SnapshotCacheKey, SnapshotCacheLoadOutcome, SnapshotCacheMiss, SnapshotCacheResolution,
+    SnapshotCacheSignature, SnapshotCacheSigner, SnapshotCacheVerifier, SnapshotSummary,
+};
 pub use canonical::{
     CanonicalError, canonical_json, canonical_number, canonical_string, cmp_utf16_code_units,
 };
