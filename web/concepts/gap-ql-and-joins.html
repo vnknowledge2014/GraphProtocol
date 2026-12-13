@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,12 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP-QL &amp; Batched Joins
+
+GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentially tested against `graphql-js 16.13.2`.
+- Eliminates N+1 loops: joins dispatch at most `ceil(unique_keys / max_batch)` upstream frames (`INV-18`).
+- At `N=1,000` cross-branch joins, GAP reduces tokens by **99.0%** uncached and **93.5%** cached while halving agent turns (`4 -&gt; 2`).
+- On `code_graph` (24 symbols), GAP achieves **119.3x** (uncached) to **208.7x** (cached) token savings (`11 -&gt; 1` turn).</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,17 +235,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP-QL &amp; Batched Joins
-
-GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentially tested against `graphql-js 16.13.2`.
-- Eliminates N+1 loops: joins dispatch at most `ceil(unique_keys / max_batch)` upstream frames (`INV-18`).
-- At `N=1,000` cross-branch joins, GAP reduces tokens by **99.0%** uncached and **93.5%** cached while halving agent turns (`4 -&gt; 2`).
-- On `code_graph` (24 symbols), GAP achieves **119.3x** (uncached) to **208.7x** (cached) token savings (`11 -&gt; 1` turn).</textarea>
-
         <h1 id="article-title" tabindex="-1">GAP-QL, Joins &amp; Dataflow Pipelines</h1>
         <p class="article-lead">GAP-QL compiles strictly valid GraphQL parsed by <code>apollo-compiler</code> and eliminates N+1 client round-trips with bounded <code>DataLoader</code> key batching (<code>INV-18</code>).</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Why modeling discovery as <code>__metaGraph</code>/<code>__search</code>/<code>__type</code> preserves GraphQL parser compatibility.</li><li>How GAP deduplicates join keys to dispatch <code>ceil(unique_keys / max_batch)</code> upstream calls (<code>INV-18</code>).</li><li>Full <code>GAP-Bench</code> token matrix across <code>N in {10, 50, 200, 1000}</code>.</li></ul>

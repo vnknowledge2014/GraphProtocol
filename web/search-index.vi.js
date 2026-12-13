@@ -8,11 +8,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Trang chủ Tài liệu GAP Cổng gateway GraphQL định kiểu chặt chẽ, khám phá lũy tiến và quản trị zero-trust cho AI Agent. Cổng gateway định kiểu chặt cho API, SQL, gRPC, MCP và A2A — giữ cố định ở 651 tokens."
   },
   {
-    "title": "Tổng quan & Lộ trình — Trang chủ Tài liệu GAP",
+    "title": "Lộ trình Bắt đầu — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
-    "snippet": "GAP v1.3.0 · AI GATEWAY Một siêu đồ thị cho mọi công cụ AI. Khám phá qua 3 tầng tải Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2) Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở ",
-    "keywords": "Tổng quan & Lộ trình Trang chủ Tài liệu GAP GAP v1.3.0 · AI GATEWAY Một siêu đồ thị cho mọi công cụ AI. Khám phá qua 3 tầng tải Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2) Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở đúng trang chi tiết của công cụ cần dùng. Giữ tools/list cố định từ 10 đến 1.000 tools. , tự gom truy vấn @join và kiểm quyền bằng Cedar Chính sách Cedar Mặc định Từ chối Bộ luật kiểm tra thuần code cực nhanh: mặc định chặn mọi thao tác nếu chưa được cấp phép "
+    "snippet": "Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp",
+    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v1.3.0 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",

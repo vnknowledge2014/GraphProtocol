@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,24 +212,6 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
-        <nav class="breadcrumb" aria-label="Breadcrumbs">
-  <ol>
-    <li><a href="index.html">Docs</a></li>
-    <li><a href="index.html">Start Here</a></li>
-    <li><a href="index.html" aria-current="page">GAP Documentation Hub</a></li>
-  </ol>
-</nav>
-        <div class="article-meta-bar">
-          <span class="read-time">3 min</span>
-          <span class="copy copy-md-wrap">
-            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
-              <span class="icon" aria-hidden="true"></span>
-              <span class="btn-label">Copy as Markdown</span>
-            </button>
-            <span class="tip" role="status"></span>
-          </span>
-        </div>
-
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP Documentation Hub
 
 Graph Agent Protocol (GAP v1.3.0) gives AI agents one safe, typed GraphQL-profile gateway across 13 backend protocols and 0-3 hot-toggle transport modes without flooding context windows.
@@ -238,74 +220,71 @@ Graph Agent Protocol (GAP v1.3.0) gives AI agents one safe, typed GraphQL-profil
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
 - **CLI, Embed SDK &amp; Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
 - **Releases &amp; Benchmarks:** Full M8–M16 changelog and tables in `reference/releases-and-benchmarks.html`.</textarea>
-
-        <h1 id="article-title" tabindex="-1">GAP Documentation Hub</h1>
-        <p class="article-lead">One typed gateway for APIs, SQL, gRPC, CLIs, codebases, MCP, and peer agents — fixed at 651 tokens.</p>
-
-        <section class="learn-card" aria-labelledby="learn-heading">
-  <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>5 tiny discovery tools (651 tokens) instead of dumping 200k+ schema tokens.</li><li>Auto-batch N+1 loops and enforce permissions with deterministic Rust rules.</li><li>Try the 5 animated primers or edit queries live in the Tour sandbox.</li></ul>
-</section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#get-started-paths">Overview &amp; Starting Paths</a><a class="toc-inline-link" href="#token-calculator">Interactive Token Calculator (N = 10..1,000)</a><a class="toc-inline-link" href="#execution-dataflow">How Every Request Flows Safely (Zero ML on Hot Path)</a><a class="toc-inline-link" href="#progressive-query-runner">Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</a><a class="toc-inline-link" href="#core-capabilities">Why Teams Adopt GAP</a><a class="toc-inline-link" href="#gap-v11-m8">Latest Release: GAP v1.3.0 (M16)</a><a class="toc-inline-link" href="#launch-videos">Product Walkthrough Videos (1080p)</a></nav></details>
-
-        <section id="get-started-paths" tabindex="-1" class="doc-section">
-  <h2>Overview &amp; Starting Paths</h2>
-  <div class="hero-split">
-  <div class="hero-manifesto">
-    <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.3.0 · MULTI-MODE AI GATEWAY</span>
-      <h3>One typed gateway for every AI tool.</h3>
-      <p>Discover schemas via <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-disc" popovertarget="gl-home-disc" popovertargetaction="show" aria-label="Explain 3-drawer loading: Progressive Discovery (L0 -&gt; L1 -&gt; L2)">3-drawer loading</button><span id="gl-home-disc" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Progressive Discovery (L0 -&gt; L1 -&gt; L2)</strong><span class="gloss-body">Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed.</span><span class="gloss-spec">Holds MCP <code>tools/list</code> flat from N=10 to N=1,000 tools.</span></span></span>, auto-batch nested joins, and enforce <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-cedar" popovertarget="gl-home-cedar" popovertargetaction="show" aria-label="Explain Cedar rules: Cedar Default-Deny Policy">Cedar rules</button><span id="gl-home-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Cedar Default-Deny Policy</strong><span class="gloss-body">Strict deterministic code rules that block actions unless explicitly permitted—never letting an AI model guess permissions.</span><span class="gloss-spec">Evaluated before execution in <code>gap-sec</code> (<code>&lt; 0.1 ms</code>, <code>INV-04</code>).</span></span></span>.</p>
-    </div>
-    <div class="hero-telemetry">
-      <div class="hero-metric"><span class="stat-num">651</span><span class="stat-label">tokens vs 203,421</span></div>
-      <div class="hero-metric"><span class="stat-num">99%</span><span class="stat-label">saved at 1,000 tools</span></div>
-      <div class="hero-metric"><span class="stat-num">5,013</span><span class="stat-label">req/s HTTP/3</span></div>
-      <div class="hero-metric"><span class="stat-num">13</span><span class="stat-label">protocols</span></div>
-    </div>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="getting-started/visual-primers.html">See 5 Visual Primers</a>
-      <a class="btn" href="getting-started/tour-of-gap.html">Start 15-Min Tour</a>
-    </div>
+        <header class="home-hero">
+  <div class="home-hero-top">
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.3.0 · Multi-Mode AI Gateway</span>
+    <span class="copy copy-md-wrap"><button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src"><span class="icon" aria-hidden="true"></span><span class="btn-label">Copy as Markdown</span></button><span class="tip" role="status"></span></span>
+  </div>
+  <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
+  <p class="article-lead home-hero-lead">Discover hundreds of REST, SQL, gRPC, CLI, MCP, and A2A tools via <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-disc" popovertarget="gl-home-disc" popovertargetaction="show" aria-label="Explain 3-drawer loading: Progressive Discovery (L0 -&gt; L1 -&gt; L2)">3-drawer loading</button><span id="gl-home-disc" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Progressive Discovery (L0 -&gt; L1 -&gt; L2)</strong><span class="gloss-body">Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed.</span><span class="gloss-spec">Holds MCP <code>tools/list</code> flat from N=10 to N=1,000 tools.</span></span></span> fixed at 651 tokens, auto-batch N+1 joins, and enforce <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-cedar" popovertarget="gl-home-cedar" popovertargetaction="show" aria-label="Explain Cedar rules: Cedar Default-Deny Policy">Cedar rules</button><span id="gl-home-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Cedar Default-Deny Policy</strong><span class="gloss-body">Strict deterministic code rules that block actions unless explicitly permitted—never letting an AI model guess permissions.</span><span class="gloss-spec">Evaluated before execution in <code>gap-sec</code> (<code>&lt; 0.1 ms</code>, <code>INV-04</code>).</span></span></span>.</p>
+  <div class="hero-cta-row">
+    <a class="btn btn-primary" href="getting-started/visual-primers.html">See 5 Visual Primers</a>
+    <a class="btn" href="getting-started/tour-of-gap.html">Start 15-Min Tour</a>
+    <a class="btn btn-ghost" href="agents/agent-skill.html">AI Agent Skill (.zip)</a>
+  </div>
+  <div class="home-kpi-bar" aria-label="Measured GAP benchmarks">
+    <div class="home-kpi-cell"><span class="stat-num">651</span><span class="stat-label">tokens vs 203,421</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">99.0%</span><span class="stat-label">saved at 1,000 tools</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">0–3 modes</span><span class="stat-label">IPC · LAN PQC · HTTP/3</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">13 · 0-ML</span><span class="stat-label">protocols · hot path</span></div>
   </div>
   <div class="hero-console" aria-label="Quick CLI verification preview">
     <div class="hero-console-bar">
-      <span>gap-cli v1.3.0</span>
-      <span>0-3 modes · PQC TLS</span>
+      <div class="hero-console-left">
+        <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>gap-cli v1.3.0</span>
+      </div>
+      <span>0-3 modes · PQC TLS · SnapshotCache</span>
     </div>
-    <pre><code>$ gap init my-shop-gw &amp;&amp; cd my-shop-gw
-$ gap doctor --config gap.toml
-[ok] config.parse     2 branches ready
-[ok] cedar.policy     default-deny loaded
-[ok] egress.guard     SSRF rules active
-[ok] mesh.ready     13 protocols · 0-ML</code></pre>
+    <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
+<span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
+<span class="t-ok">[ok]</span> config.parse     2 branches · SnapshotCache BLAKE3 warm
+<span class="t-ok">[ok]</span> cedar.policy     default-deny rules compiled (0-ML)
+<span class="t-ok">[ok]</span> egress.guard     SSRF rules active · IMDS blocked
+<span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
+<span class="t-ok">[ok]</span> mesh.ready       13 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
     <div class="hero-console-foot">
-      <span><strong>651</strong> tokens</span>
+      <span><strong>651</strong> schema tokens</span>
       <span><strong>11</strong> NGC adapters</span>
-      <span><strong>0</strong> egress leaks</span>
+      <span><strong>99.2%</strong> ResponseCache DB offload</span>
+      <span><strong>0</strong> SSRF leaks</span>
     </div>
   </div>
-</div>
-<div class="bento-grid">
-  <a class="track-card bento-card bento-span-8 track-card--beginner" href="getting-started/visual-primers.html">
-    <span class="track-badge track-badge--beginner">Visual · 5 Min</span>
+</header>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#get-started-paths">Start Exploring</a><a class="toc-inline-link" href="#token-calculator">Interactive Token Calculator (N = 10..1,000)</a><a class="toc-inline-link" href="#execution-dataflow">How Every Request Flows Safely (Zero ML on Hot Path)</a><a class="toc-inline-link" href="#progressive-query-runner">Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</a><a class="toc-inline-link" href="#core-capabilities">Why Teams Adopt GAP</a><a class="toc-inline-link" href="#gap-v11-m8">Latest Release: GAP v1.3.0 (M16)</a><a class="toc-inline-link" href="#launch-videos">Product Walkthrough Videos (1080p)</a></nav></details>
+
+        <section id="get-started-paths" tabindex="-1" class="doc-section">
+  <h2>Start Exploring</h2>
+  <div class="bento-grid">
+  <a class="track-card bento-card track-card--beginner" href="getting-started/visual-primers.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Visual · 5 Min</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
     <h3>Interactive Visual Primers</h3>
     <p>Step through 5 clickable animations covering 651-token discovery, DataLoader batching, safety gates, zero-ML routing, and embedded mesh.</p>
   </a>
-  <a class="track-card bento-card bento-span-4 track-card--intermediate" href="getting-started/tour-of-gap.html">
-    <span class="track-badge track-badge--intermediate">Hands-On · 15 Min</span>
+  <a class="track-card bento-card track-card--intermediate" href="getting-started/tour-of-gap.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--intermediate">Hands-On · 15 Min</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
     <h3>Tour of GAP Sandbox</h3>
-    <p>Edit ShopOps queries in your browser and inspect live JSON + Packet Trace output.</p>
+    <p>Edit ShopOps queries directly in your browser and inspect live JSON + Packet Trace output.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--beginner" href="learn/graphql-and-gap-basics.html">
-    <span class="track-badge track-badge--beginner">Basics &amp; Academy</span>
+  <a class="track-card bento-card track-card--beginner" href="learn/graphql-and-gap-basics.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Basics &amp; Academy</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
     <h3>Learn GraphQL &amp; 16-Lesson Academy</h3>
-    <p>Interactive 1:1 Query Builder plus 4 hands-on ShopOps courses.</p>
+    <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--expert" href="getting-started/install-and-rust-sdk.html">
-    <span class="track-badge track-badge--expert">v1.3.0 · Developers &amp; Ops</span>
-    <h3>CLI Hub, Embed SDK &amp; Multi-Mode Config</h3>
-    <p>Run <code>embed-ipc</code> / <code>embed-minimal</code>, local UDS or PQC LAN hubs, caches &amp; Cedar rules.</p>
+  <a class="track-card bento-card track-card--expert" href="getting-started/install-and-rust-sdk.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+    <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
+    <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
 </div>
 </section><section id="token-calculator" tabindex="-1" class="doc-section">
@@ -667,7 +646,7 @@ gap doctor --config gap.toml</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#get-started-paths">Overview &amp; Starting Paths</a><a class="toc-link" href="#token-calculator">Interactive Token Calculator (N = 10..1,000)</a><a class="toc-link" href="#execution-dataflow">How Every Request Flows Safely (Zero ML on Hot Path)</a><a class="toc-link" href="#progressive-query-runner">Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</a><a class="toc-link" href="#core-capabilities">Why Teams Adopt GAP</a><a class="toc-link" href="#gap-v11-m8">Latest Release: GAP v1.3.0 (M16)</a><a class="toc-link" href="#launch-videos">Product Walkthrough Videos (1080p)</a>
+          <a class="toc-link" href="#get-started-paths">Start Exploring</a><a class="toc-link" href="#token-calculator">Interactive Token Calculator (N = 10..1,000)</a><a class="toc-link" href="#execution-dataflow">How Every Request Flows Safely (Zero ML on Hot Path)</a><a class="toc-link" href="#progressive-query-runner">Try Progressive Discovery Inline (L0 → L1 → L2 → Execute)</a><a class="toc-link" href="#core-capabilities">Why Teams Adopt GAP</a><a class="toc-link" href="#gap-v11-m8">Latest Release: GAP v1.3.0 (M16)</a><a class="toc-link" href="#launch-videos">Product Walkthrough Videos (1080p)</a>
         </nav>
       </div>
     </aside>

@@ -316,7 +316,7 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
         </button>
         <a class="brand-link" href="{esc(u('home'))}">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">{esc(c['site_name'])}</span></span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">{esc(c['brand_sub'])}</span></span>
           <span class="badge-ver">{esc(c['version_badge'])}</span>
         </a>
       </div>
@@ -351,7 +351,7 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="{esc(c['drawer_aria'])}">
     <nav class="Drawer-nav scroller" aria-label="{esc(c['docs_nav_aria'])}">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> {esc(c['site_name'])}</span>
+        <span class="Drawer-brand"><strong>GAP</strong> {esc(c['brand_sub'])}</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="{esc(c['drawer_close_aria'])}">&times;</button>
       </div>
       {drawer_nav_html}
@@ -372,24 +372,36 @@ def render_page(slug: str, lang: str, page_data: dict) -> str:
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
-        {breadcrumbs_html}
-        <div class="article-meta-bar">
-          <span class="read-time">{read_min} {esc(c['read_min_suffix'])}</span>
-          <span class="copy copy-md-wrap">
-            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
-              <span class="icon" aria-hidden="true"></span>
-              <span class="btn-label">{esc(c['copy_md_visible'])}</span>
-            </button>
-            <span class="tip" role="status"></span>
-          </span>
-        </div>
-
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true">{esc(page_data['markdown'].strip())}</textarea>
-
-        <h1 id="article-title" tabindex="-1">{esc(title)}</h1>
-        <p class="article-lead">{inline_code(page_data['lead'])}</p>
-
-        {learn_card}
+        {
+            page_data["home_hero_html"].replace(
+                "__COPY_MD_SLOT__",
+                f'<span class="copy copy-md-wrap">'
+                f'<button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">'
+                f'<span class="icon" aria-hidden="true"></span>'
+                f'<span class="btn-label">{esc(c["copy_md_visible"])}</span>'
+                f'</button>'
+                f'<span class="tip" role="status"></span>'
+                f'</span>',
+            )
+            if page_data.get("home_hero_html")
+            else (
+                f'{breadcrumbs_html}\n'
+                f'        <div class="article-meta-bar">\n'
+                f'          <span class="read-time">{read_min} {esc(c["read_min_suffix"])}</span>\n'
+                f'          <span class="copy copy-md-wrap">\n'
+                f'            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">\n'
+                f'              <span class="icon" aria-hidden="true"></span>\n'
+                f'              <span class="btn-label">{esc(c["copy_md_visible"])}</span>\n'
+                f'            </button>\n'
+                f'            <span class="tip" role="status"></span>\n'
+                f'          </span>\n'
+                f'        </div>\n'
+                f'        <h1 id="article-title" tabindex="-1">{esc(title)}</h1>\n'
+                f'        <p class="article-lead">{inline_code(page_data["lead"])}</p>\n'
+                f'        {learn_card}'
+            )
+        }
         {toc_inline_html}
 
         {"".join(section_blocks)}

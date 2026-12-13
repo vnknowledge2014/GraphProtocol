@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,17 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Tour of GAP Tương tác (8 Bước)
+
+Sân chơi trình duyệt gồm 8 bài:
+1. Truy vấn định kiểu 1:1 (`shop_customer`)
+2. Gọi gộp REST + MCP (`customer_notes`)
+3. Tham số Hóa &amp; `PlanCache`
+4. Gom lô `@join` + `INV-18` DataLoader
+5. Khám phá lũy tiến MCP (`gap_search` / `651` tokens)
+6. Mutation an toàn (`dry_run` + Cedar 2 người)
+7. Quyết định 0-Token (`Query.gap.decide`)
+8. Mesh Nhúng v2 (`embed-minimal`, `register_branch`, `into_routes_explicit`)</textarea>
         <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
@@ -229,22 +240,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Tour of GAP Tương tác (8 Bước)
-
-Sân chơi trình duyệt gồm 8 bài:
-1. Truy vấn định kiểu 1:1 (`shop_customer`)
-2. Gọi gộp REST + MCP (`customer_notes`)
-3. Tham số Hóa &amp; `PlanCache`
-4. Gom lô `@join` + `INV-18` DataLoader
-5. Khám phá lũy tiến MCP (`gap_search` / `651` tokens)
-6. Mutation an toàn (`dry_run` + Cedar 2 người)
-7. Quyết định 0-Token (`Query.gap.decide`)
-8. Mesh Nhúng v2 (`embed-minimal`, `register_branch`, `into_routes_explicit`)</textarea>
-
         <h1 id="article-title" tabindex="-1">Tour GAP Thực hành (15 phút)</h1>
         <p class="article-lead">Viết và chạy thử truy vấn GAP ngay trên trình duyệt. Trải nghiệm 8 bước thực hành cùng kịch bản ShopOps AI Assistant — từ câu truy vấn 1:1 đầu tiên, gom lô @join, chạy thử dry_run đến định tuyến System-1 không sinh token.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Chỉnh sửa trực tiếp truy vấn GraphQL, MCP JSON-RPC và đoạn mã Embedded Mesh v2 để xem phản hồi cùng vết gói tin.</li><li>Thử nghiệm biến GraphQL, gom lô DataLoader @join, luật duyệt 2 người Cedar và nguyên thủy Query.gap.decide.</li><li>Hoàn thành 8 / 8 bước được lưu cục bộ trước khi bước vào 16 bài CLI thực chiến tại Học viện GAP.</li></ul>

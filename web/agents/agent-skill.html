@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">GAP Docs</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Documentation navigation drawer">
     <nav class="Drawer-nav scroller" aria-label="Documentation sections">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> GAP Docs</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Docs</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Close documentation menu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,14 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># AI Agent Skill (`gap-protocol`)
+
+Download the validated `agentskills.io` bundle for AI coding assistants:
+
+- **Direct ZIP:** `skills/gap-protocol.zip`
+- **Core Entrypoint:** `skills/gap-protocol/SKILL.md`
+- **Assets &amp; References:** `gap.starter.toml`, `policy.starter.cedar`, `Cargo.snippet.toml`, 4 reference guides, and `scripts/validate-gap-skill.py`.
+- **Host Paths:** Antigravity (`.agent/skills/gap-protocol` or `~/.gemini/config/skills/gap-protocol`), Claude Code (`.claude/skills/gap-protocol`), Cursor (`.cursor/skills/gap-protocol`), OpenCode/Codex/Pi (`.agents/skills/gap-protocol`).</textarea>
         <nav class="breadcrumb" aria-label="Breadcrumbs">
   <ol>
     <li><a href="../index.html">Docs</a></li>
@@ -229,19 +237,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># AI Agent Skill (`gap-protocol`)
-
-Download the validated `agentskills.io` bundle for AI coding assistants:
-
-- **Direct ZIP:** `skills/gap-protocol.zip`
-- **Core Entrypoint:** `skills/gap-protocol/SKILL.md`
-- **Assets &amp; References:** `gap.starter.toml`, `policy.starter.cedar`, `Cargo.snippet.toml`, 4 reference guides, and `scripts/validate-gap-skill.py`.
-- **Host Paths:** Antigravity (`.agent/skills/gap-protocol` or `~/.gemini/config/skills/gap-protocol`), Claude Code (`.claude/skills/gap-protocol`), Cursor (`.cursor/skills/gap-protocol`), OpenCode/Codex/Pi (`.agents/skills/gap-protocol`).</textarea>
-
         <h1 id="article-title" tabindex="-1">AI Agent Skill (Download)</h1>
         <p class="article-lead">Give any AI coding assistant instant mastery of GAP v1.3.0—including 0-3 hot-toggle transports, local IPC &amp; offline PQC LAN pairing, embed-minimal/embed-ipc Rust setup, SnapshotCache &amp; ResponseCache, gap.toml across 13 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
   <ul><li>Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.</li><li>Install the skill across Antigravity IDE, Claude Code, Cursor, OpenCode, Codex CLI, or Pi with a single copy or curl command.</li><li>Give your agent a copy-pasteable starter prompt and preview the complete live SKILL.md file before downloading.</li></ul>

@@ -8,11 +8,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "GAP Documentation Hub Unified typed GraphQL-profile gateway, progressive discovery, and zero-trust runtime governance for AI agents. One typed gateway for APIs, SQL, gRPC, CLIs, codebases, MCP, and peer agents — fixed at 651 tokens."
   },
   {
-    "title": "Overview & Starting Paths — GAP Documentation Hub",
+    "title": "Start Exploring — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#get-started-paths",
-    "snippet": "GAP v1.3.0 · MULTI-MODE AI GATEWAY One typed gateway for every AI tool. Discover schemas via 3-drawer loading Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at fi",
-    "keywords": "Overview & Starting Paths GAP Documentation Hub GAP v1.3.0 · MULTI-MODE AI GATEWAY One typed gateway for every AI tool. Discover schemas via 3-drawer loading Progressive Discovery (L0 -&gt; L1 -&gt; L2) Loading only a tiny directory at first (651 tokens) and opening detailed tool schemas one card at a time when needed. Holds MCP tools/list flat from N=10 to N=1,000 tools. , auto-batch nested joins, and enforce Cedar rules Cedar Default-Deny Policy Strict deterministic code rules that block act"
+    "snippet": "Visual · 5 Min Interactive Visual Primers Step through 5 clickable animations covering 651-token discovery, DataLoader batching, safety gates, zero-ML routing, and embedded mesh. Hands-On · ",
+    "keywords": "Start Exploring GAP Documentation Hub Visual · 5 Min Interactive Visual Primers Step through 5 clickable animations covering 651-token discovery, DataLoader batching, safety gates, zero-ML routing, and embedded mesh. Hands-On · 15 Min Tour of GAP Sandbox Edit ShopOps queries directly in your browser and inspect live JSON + Packet Trace output. Basics &amp; Academy Learn GraphQL &amp; 16-Lesson Academy Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses. v"
   },
   {
     "title": "Interactive Token Calculator (N = 10..1,000) — GAP Documentation Hub",

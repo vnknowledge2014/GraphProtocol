@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,12 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên
+
+1. `gap init` khởi tạo dự án mẫu và băm khóa API bằng BLAKE3 (`INV-15`).
+2. `gap config check` và `gap doctor` kiểm tra chặt trước khi mở cổng.
+3. `/readyz` chỉ trả lời sẵn sàng khi Snapshot thế hệ 1 biên dịch thành công.
+4. Một câu truy vấn lấy song song Object OpenAPI (`{ id name }`) và scalar MCP `JSON` (`customer_notes(customer_id: 1)`).</textarea>
         <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
@@ -229,17 +235,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên
-
-1. `gap init` khởi tạo dự án mẫu và băm khóa API bằng BLAKE3 (`INV-15`).
-2. `gap config check` và `gap doctor` kiểm tra chặt trước khi mở cổng.
-3. `/readyz` chỉ trả lời sẵn sàng khi Snapshot thế hệ 1 biên dịch thành công.
-4. Một câu truy vấn lấy song song Object OpenAPI (`{ id name }`) và scalar MCP `JSON` (`customer_notes(customer_id: 1)`).</textarea>
-
         <h1 id="article-title" tabindex="-1">Khóa 1: Lift-Off — Siêu đồ thị Đầu tiên</h1>
         <p class="article-lead">Khóa 1 đưa bạn từ màn hình terminal trống tới một siêu đồ thị chạy thật gồm hai nhánh: cửa hàng REST OpenAPI (shop) và máy chủ MCP (notes) sau cổng <code>/graphql</code> và <code>/mcp</code>.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Khởi tạo bộ khung dự án mẫu bằng <code>./target/dist/gap init</code> và hiểu cơ chế băm khóa BLAKE3.</li><li>Chạy kiểm định cấu hình chặt fail-closed (<code>gap config check</code> và <code>gap doctor</code>) trước khi mở cổng.</li><li>Truy vấn gộp Object OpenAPI và scalar <code>JSON</code> MCP mà không dính lỗi <code>GAP_UNKNOWN_FIELD</code>.</li></ul>

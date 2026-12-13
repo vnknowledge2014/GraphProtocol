@@ -23,6 +23,11 @@ def build_vi_part1() -> dict[str, dict]:
 
     # 1. HOME
     u, a = _ctx("home")
+    chevron_svg = (
+        '<svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>'
+    )
     pages["home"] = {
         "lead": (
             "Cổng gateway định kiểu chặt cho API, SQL, gRPC, MCP và A2A — giữ cố định ở 651 tokens."
@@ -32,67 +37,72 @@ def build_vi_part1() -> dict[str, dict]:
             "Gom lô N+1 tự động, phân quyền Cedar tất định không ML.",
             "Xem 5 Hình động hoặc thực hành Tour of GAP trên trình duyệt.",
         ],
-        "sections": [
-            {
-                "id": "get-started-paths",
-                "h2": "Tổng quan & Lộ trình",
-                "subheadings": [],
-                "html": f"""<div class="hero-split">
-  <div class="hero-manifesto">
-    <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.3.0 · AI GATEWAY</span>
-      <h3>Một siêu đồ thị cho mọi công cụ AI.</h3>
-      <p>Khám phá qua {glossary_term('progressive-discovery', '3 tầng tải', 'vi', 'home-pd')}, tự gom truy vấn @join và kiểm quyền bằng {glossary_term('cedar', 'Cedar', 'vi', 'home-cedar')}.</p>
-    </div>
-    <div class="hero-telemetry">
-      <div class="hero-metric"><span class="stat-num">651</span><span class="stat-label">tokens vs 203.421</span></div>
-      <div class="hero-metric"><span class="stat-num">99%</span><span class="stat-label">tiết kiệm</span></div>
-      <div class="hero-metric"><span class="stat-num">5.013</span><span class="stat-label">req/s H3</span></div>
-      <div class="hero-metric"><span class="stat-num">13</span><span class="stat-label">giao thức</span></div>
-    </div>
-    <div class="hero-cta-row">
-      <a class="btn btn-primary" href="{esc(u('primers'))}">5 Hình động</a>
-      <a class="btn" href="{esc(u('tour'))}">Tour 8 Bước</a>
-    </div>
+        "home_hero_html": f"""<header class="home-hero">
+  <div class="home-hero-top">
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.3.0 · AI Gateway Đa Chế độ</span>
+    __COPY_MD_SLOT__
+  </div>
+  <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
+  <p class="article-lead home-hero-lead">Khám phá hàng trăm API, SQL, gRPC, CLI, MCP và A2A qua {glossary_term('progressive-discovery', '3 tầng tải', 'vi', 'home-pd')} cố định 651 tokens, tự gom truy vấn @join và kiểm quyền bằng {glossary_term('cedar', 'Cedar', 'vi', 'home-cedar')}.</p>
+  <div class="hero-cta-row">
+    <a class="btn btn-primary" href="{esc(u('primers'))}">5 Hình động Khám phá</a>
+    <a class="btn" href="{esc(u('tour'))}">Tour 8 Bước</a>
+    <a class="btn btn-ghost" href="{esc(u('agent-skill'))}">Tải Agent Skill (.zip)</a>
+  </div>
+  <div class="home-kpi-bar" aria-label="Số liệu thực nghiệm GAP">
+    <div class="home-kpi-cell"><span class="stat-num">651</span><span class="stat-label">tokens vs 203.421</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">99,0%</span><span class="stat-label">tiết kiệm (N=1.000)</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">0–3 chế độ</span><span class="stat-label">IPC · LAN PQC · HTTP/3</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">13 · 0-ML</span><span class="stat-label">giao thức · hot path</span></div>
   </div>
   <div class="hero-console" aria-label="Xem nhanh lệnh CLI">
     <div class="hero-console-bar">
-      <span>gap-cli v1.3.0</span>
-      <span>0-3 chế độ · PQC TLS</span>
+      <div class="hero-console-left">
+        <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>gap-cli v1.3.0</span>
+      </div>
+      <span>0-3 chế độ · PQC TLS · SnapshotCache</span>
     </div>
-    <pre><code>$ gap init shop-gw &amp;&amp; cd shop-gw
-$ gap doctor --config gap.toml
-[ok] config.parse     2 nhánh sẵn sàng
-[ok] cedar.policy     mặc định từ chối
-[ok] egress.guard     chống SSRF bật
-[ok] mesh.ready     13 giao thức · 0-ML</code></pre>
+    <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init shop-gw &amp;&amp; cd shop-gw</span>
+<span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
+<span class="t-ok">[ok]</span> config.parse     2 nhánh · SnapshotCache BLAKE3 ấm
+<span class="t-ok">[ok]</span> cedar.policy     mặc định từ chối đã biên dịch (0-ML)
+<span class="t-ok">[ok]</span> egress.guard     chống SSRF bật · chặn IMDS
+<span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
+<span class="t-ok">[ok]</span> mesh.ready       13 giao thức · <span class="t-val">651 tokens</span> cố định</code></pre>
     <div class="hero-console-foot">
-      <span><strong>651</strong> tokens</span>
-      <span><strong>11</strong> NGC</span>
-      <span><strong>0</strong> rò IP</span>
+      <span><strong>651</strong> schema tokens</span>
+      <span><strong>11</strong> NGC adapter</span>
+      <span><strong>99,2%</strong> giảm tải DB (ResponseCache)</span>
+      <span><strong>0</strong> rò SSRF</span>
     </div>
   </div>
-</div>
-<div class="bento-grid">
-  <a class="track-card bento-card bento-span-8 track-card--beginner" href="{esc(u('primers'))}">
-    <span class="track-badge track-badge--beginner">Trực quan · 5 Phút</span>
+</header>""",
+        "sections": [
+            {
+                "id": "get-started-paths",
+                "h2": "Lộ trình Bắt đầu",
+                "subheadings": [],
+                "html": f"""<div class="bento-grid">
+  <a class="track-card bento-card track-card--beginner" href="{esc(u('primers'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Trực quan · 5 Phút</span>{chevron_svg}</div>
     <h3>5 Hình động Khám phá</h3>
     <p>Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng.</p>
   </a>
-  <a class="track-card bento-card bento-span-4 track-card--intermediate" href="{esc(u('tour'))}">
-    <span class="track-badge track-badge--intermediate">Thực hành · 15 Phút</span>
-    <h3>Tour of GAP</h3>
-    <p>Chạy truy vấn ShopOps trên trình duyệt.</p>
+  <a class="track-card bento-card track-card--intermediate" href="{esc(u('tour'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--intermediate">Thực hành · 15 Phút</span>{chevron_svg}</div>
+    <h3>Tour of GAP Sandbox</h3>
+    <p>Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
-    <span class="track-badge track-badge--beginner">Nền tảng &amp; Học viện</span>
+  <a class="track-card bento-card track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Nền tảng &amp; Học viện</span>{chevron_svg}</div>
     <h3>Nhập môn &amp; 16 Bài Học viện</h3>
-    <p>Bộ dựng Query 1:1 và 4 khóa ShopOps.</p>
+    <p>Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span>
+  <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
-    <p><code>embed-ipc</code>, IPC/LAN PQC, cache &amp; Cedar.</p>
+    <p>Triển khai <code>embed-ipc</code>, hub UDS cục bộ, LAN PQC, cache ấm &amp; luật Cedar.</p>
   </a>
 </div>""",
             },

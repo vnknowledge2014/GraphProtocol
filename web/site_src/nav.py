@@ -332,7 +332,8 @@ TOP_LINKS = {
 CHROME = {
     "en": {
         "site_name": "GAP Docs",
-        "version_badge": "v1.3.0 (M16)",
+        "brand_sub": "Docs",
+        "version_badge": "v1.3.0",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -371,7 +372,8 @@ CHROME = {
     },
     "vi": {
         "site_name": "Tài liệu GAP",
-        "version_badge": "v1.3.0 (M16)",
+        "brand_sub": "Tài liệu",
+        "version_badge": "v1.3.0",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",

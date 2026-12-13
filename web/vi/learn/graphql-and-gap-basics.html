@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,11 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Nhập môn GraphQL &amp; GAP
+
+- **Supergraph &amp; Branch**: GAP đóng vai trò một quầy thực đơn định kiểu thống nhất trước REST, SQL, GraphQL, gRPC, CLI, Code AST và MCP.
+- **Kiểu dữ liệu &amp; Non-Null**: Kiểu Object mở `{ ... }`; kiểu scalar lá (`Int`, `String`, `JSON`) dừng tại chỗ; dấu `!` đảm bảo khác null.
+- **Phản chiếu 1:1**: Hình dáng truy vấn khớp đúng 1:1 cấu trúc JSON nhận về trong một request duy nhất.</textarea>
         <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
@@ -229,16 +234,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Nhập môn GraphQL &amp; GAP
-
-- **Supergraph &amp; Branch**: GAP đóng vai trò một quầy thực đơn định kiểu thống nhất trước REST, SQL, GraphQL, gRPC, CLI, Code AST và MCP.
-- **Kiểu dữ liệu &amp; Non-Null**: Kiểu Object mở `{ ... }`; kiểu scalar lá (`Int`, `String`, `JSON`) dừng tại chỗ; dấu `!` đảm bảo khác null.
-- **Phản chiếu 1:1**: Hình dáng truy vấn khớp đúng 1:1 cấu trúc JSON nhận về trong một request duy nhất.</textarea>
-
         <h1 id="article-title" tabindex="-1">Nhập môn GraphQL &amp; GAP</h1>
         <p class="article-lead">Mới làm quen với GraphQL hay AI Gateway? Tài liệu nền tảng không dùng biệt ngữ này giúp bạn nắm trực giác từ gốc: vì sao Agent cần một thực đơn thống nhất, Kiểu dữ liệu giống hộp dán nhãn ra sao, và cách truy vấn phản chiếu JSON 1:1.</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Hình dung Supergraph GAP giống một quầy gọi món trung tâm trước hàng chục bếp REST, SQL, gRPC, MCP và Code.</li><li>Đọc thông thạo schema: Kiểu Object (<code>shop_CustomersResult</code>), Scalar (<code>Int</code>, <code>String</code>, <code>JSON</code>), Enum, Mảng và Non-Null (<code>!</code>).</li><li>Bấm chọn trường ngay trong Bộ dựng Truy vấn Tương tác bên dưới để xem GAP-QL khớp JSON đầu ra 1:1.</li></ul>

@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,6 +212,14 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP Wiki — Khái Niệm &amp; 50 ADR
+
+Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DECISIONS.md`, `spec/00..17` và `tools/layers.toml`:
+
+- **Mục 1:** Đồ thị Tri thức Tương tác (`#wiki-graph-svg`).
+- **Mục 2:** Bộ thẻ Khái niệm A-Z kèm liên kết ngược (backlinks) tới mọi trang hướng dẫn.
+- **Mục 3:** Đầy đủ 50 ADR từ `ADR-001` tới `ADR-050`.
+- **Trang song hành:** `vi/wiki/errors-and-crates.html` (49 mã lỗi `GAP_*`, 13 giao thức, 38 crate Rust).</textarea>
         <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
   <ol>
     <li><a href="../index.html">Tài liệu</a></li>
@@ -229,19 +237,8 @@
             <span class="tip" role="status"></span>
           </span>
         </div>
-
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># GAP Wiki — Khái Niệm &amp; 50 ADR
-
-Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DECISIONS.md`, `spec/00..17` và `tools/layers.toml`:
-
-- **Mục 1:** Đồ thị Tri thức Tương tác (`#wiki-graph-svg`).
-- **Mục 2:** Bộ thẻ Khái niệm A-Z kèm liên kết ngược (backlinks) tới mọi trang hướng dẫn.
-- **Mục 3:** Đầy đủ 50 ADR từ `ADR-001` tới `ADR-050`.
-- **Trang song hành:** `vi/wiki/errors-and-crates.html` (49 mã lỗi `GAP_*`, 13 giao thức, 38 crate Rust).</textarea>
-
         <h1 id="article-title" tabindex="-1">GAP Wiki — Khái niệm &amp; 50 ADR</h1>
         <p class="article-lead">Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 50 Quyết định Kiến trúc (ADR-001 tới ADR-050).</p>
-
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
   <ul><li>Nhấn từng khối trên Đồ thị Tri thức SVG để lọc đồng thời mục khái niệm và các ADR liên quan.</li><li>Đọc bộ thẻ khái niệm A-Z kèm liên kết ngược (backlinks) trỏ thẳng tới bài hướng dẫn và phòng Lab.</li><li>Tra cứu đầy đủ 50 ADR trích xuất tự động từ docs/01-DECISIONS.md mỗi lần build tài liệu.</li></ul>

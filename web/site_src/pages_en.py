@@ -33,6 +33,11 @@ def build_en_part1() -> dict[str, dict]:
 
     # 1. HOME
     u, a, _ = _ctx("home")
+    chevron_svg = (
+        '<svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>'
+    )
     pages["home"] = {
         "lead": (
             "One typed gateway for APIs, SQL, gRPC, CLIs, codebases, MCP, and peer agents — fixed at 651 tokens."
@@ -42,67 +47,72 @@ def build_en_part1() -> dict[str, dict]:
             "Auto-batch N+1 loops and enforce permissions with deterministic Rust rules.",
             "Try the 5 animated primers or edit queries live in the Tour sandbox.",
         ],
-        "sections": [
-            {
-                "id": "get-started-paths",
-                "h2": "Overview & Starting Paths",
-                "subheadings": [],
-                "html": f"""<div class="hero-split">
-  <div class="hero-manifesto">
-    <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.3.0 · MULTI-MODE AI GATEWAY</span>
-      <h3>One typed gateway for every AI tool.</h3>
-      <p>Discover schemas via {glossary_term('progressive-discovery', '3-drawer loading', 'en', 'home-disc')}, auto-batch nested joins, and enforce {glossary_term('cedar', 'Cedar rules', 'en', 'home-cedar')}.</p>
-    </div>
-    <div class="hero-telemetry">
-      <div class="hero-metric"><span class="stat-num">651</span><span class="stat-label">tokens vs 203,421</span></div>
-      <div class="hero-metric"><span class="stat-num">99%</span><span class="stat-label">saved at 1,000 tools</span></div>
-      <div class="hero-metric"><span class="stat-num">5,013</span><span class="stat-label">req/s HTTP/3</span></div>
-      <div class="hero-metric"><span class="stat-num">13</span><span class="stat-label">protocols</span></div>
-    </div>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="{esc(u('primers'))}">See 5 Visual Primers</a>
-      <a class="btn" href="{esc(u('tour'))}">Start 15-Min Tour</a>
-    </div>
+        "home_hero_html": f"""<header class="home-hero">
+  <div class="home-hero-top">
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.3.0 · Multi-Mode AI Gateway</span>
+    __COPY_MD_SLOT__
+  </div>
+  <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
+  <p class="article-lead home-hero-lead">Discover hundreds of REST, SQL, gRPC, CLI, MCP, and A2A tools via {glossary_term('progressive-discovery', '3-drawer loading', 'en', 'home-disc')} fixed at 651 tokens, auto-batch N+1 joins, and enforce {glossary_term('cedar', 'Cedar rules', 'en', 'home-cedar')}.</p>
+  <div class="hero-cta-row">
+    <a class="btn btn-primary" href="{esc(u('primers'))}">See 5 Visual Primers</a>
+    <a class="btn" href="{esc(u('tour'))}">Start 15-Min Tour</a>
+    <a class="btn btn-ghost" href="{esc(u('agent-skill'))}">AI Agent Skill (.zip)</a>
+  </div>
+  <div class="home-kpi-bar" aria-label="Measured GAP benchmarks">
+    <div class="home-kpi-cell"><span class="stat-num">651</span><span class="stat-label">tokens vs 203,421</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">99.0%</span><span class="stat-label">saved at 1,000 tools</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">0–3 modes</span><span class="stat-label">IPC · LAN PQC · HTTP/3</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">13 · 0-ML</span><span class="stat-label">protocols · hot path</span></div>
   </div>
   <div class="hero-console" aria-label="Quick CLI verification preview">
     <div class="hero-console-bar">
-      <span>gap-cli v1.3.0</span>
-      <span>0-3 modes · PQC TLS</span>
+      <div class="hero-console-left">
+        <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>gap-cli v1.3.0</span>
+      </div>
+      <span>0-3 modes · PQC TLS · SnapshotCache</span>
     </div>
-    <pre><code>$ gap init my-shop-gw &amp;&amp; cd my-shop-gw
-$ gap doctor --config gap.toml
-[ok] config.parse     2 branches ready
-[ok] cedar.policy     default-deny loaded
-[ok] egress.guard     SSRF rules active
-[ok] mesh.ready     13 protocols · 0-ML</code></pre>
+    <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
+<span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
+<span class="t-ok">[ok]</span> config.parse     2 branches · SnapshotCache BLAKE3 warm
+<span class="t-ok">[ok]</span> cedar.policy     default-deny rules compiled (0-ML)
+<span class="t-ok">[ok]</span> egress.guard     SSRF rules active · IMDS blocked
+<span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
+<span class="t-ok">[ok]</span> mesh.ready       13 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
     <div class="hero-console-foot">
-      <span><strong>651</strong> tokens</span>
+      <span><strong>651</strong> schema tokens</span>
       <span><strong>11</strong> NGC adapters</span>
-      <span><strong>0</strong> egress leaks</span>
+      <span><strong>99.2%</strong> ResponseCache DB offload</span>
+      <span><strong>0</strong> SSRF leaks</span>
     </div>
   </div>
-</div>
-<div class="bento-grid">
-  <a class="track-card bento-card bento-span-8 track-card--beginner" href="{esc(u('primers'))}">
-    <span class="track-badge track-badge--beginner">Visual · 5 Min</span>
+</header>""",
+        "sections": [
+            {
+                "id": "get-started-paths",
+                "h2": "Start Exploring",
+                "subheadings": [],
+                "html": f"""<div class="bento-grid">
+  <a class="track-card bento-card track-card--beginner" href="{esc(u('primers'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Visual · 5 Min</span>{chevron_svg}</div>
     <h3>Interactive Visual Primers</h3>
     <p>Step through 5 clickable animations covering 651-token discovery, DataLoader batching, safety gates, zero-ML routing, and embedded mesh.</p>
   </a>
-  <a class="track-card bento-card bento-span-4 track-card--intermediate" href="{esc(u('tour'))}">
-    <span class="track-badge track-badge--intermediate">Hands-On · 15 Min</span>
+  <a class="track-card bento-card track-card--intermediate" href="{esc(u('tour'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--intermediate">Hands-On · 15 Min</span>{chevron_svg}</div>
     <h3>Tour of GAP Sandbox</h3>
-    <p>Edit ShopOps queries in your browser and inspect live JSON + Packet Trace output.</p>
+    <p>Edit ShopOps queries directly in your browser and inspect live JSON + Packet Trace output.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
-    <span class="track-badge track-badge--beginner">Basics &amp; Academy</span>
+  <a class="track-card bento-card track-card--beginner" href="{esc(u('learn-graphql-and-gap'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Basics &amp; Academy</span>{chevron_svg}</div>
     <h3>Learn GraphQL &amp; 16-Lesson Academy</h3>
-    <p>Interactive 1:1 Query Builder plus 4 hands-on ShopOps courses.</p>
+    <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <span class="track-badge track-badge--expert">v1.3.0 · Developers &amp; Ops</span>
-    <h3>CLI Hub, Embed SDK &amp; Multi-Mode Config</h3>
-    <p>Run <code>embed-ipc</code> / <code>embed-minimal</code>, local UDS or PQC LAN hubs, caches &amp; Cedar rules.</p>
+  <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
+    <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
 </div>""",
             },

@@ -38,8 +38,8 @@
         </button>
         <a class="brand-link" href="index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
-          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.3.0 (M16)</span>
+          <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
+          <span class="badge-ver">v1.3.0</span>
         </a>
       </div>
 
@@ -73,7 +73,7 @@
   <dialog class="Drawer scroller" id="docs-drawer" aria-label="Ngăn điều hướng tài liệu">
     <nav class="Drawer-nav scroller" aria-label="Danh mục tài liệu">
       <div class="Drawer-head">
-        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu GAP</span>
+        <span class="Drawer-brand"><strong>GAP</strong> Tài liệu</span>
         <button type="button" id="drawer-close" class="drawer-close-btn" aria-label="Đóng danh mục tài liệu">&times;</button>
       </div>
       <div class="nav-group" data-section-id="start-here">
@@ -212,24 +212,6 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
-        <nav class="breadcrumb" aria-label="Đường dẫn vị trí">
-  <ol>
-    <li><a href="index.html">Tài liệu</a></li>
-    <li><a href="index.html">Bắt đầu</a></li>
-    <li><a href="index.html" aria-current="page">Trang chủ Tài liệu GAP</a></li>
-  </ol>
-</nav>
-        <div class="article-meta-bar">
-          <span class="read-time">3 phút</span>
-          <span class="copy copy-md-wrap">
-            <button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src">
-              <span class="icon" aria-hidden="true"></span>
-              <span class="btn-label">Sao chép Markdown</span>
-            </button>
-            <span class="tip" role="status"></span>
-          </span>
-        </div>
-
         <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Trang chủ Tài liệu GAP
 
 GAP v1.3.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt trên 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
@@ -245,74 +227,71 @@ GAP v1.3.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
 - [Tour of GAP (8 Bài thực hành Trực tiếp)](getting-started/tour-of-gap.html)
 - [Học GraphQL &amp; GAP từ Gốc](learn/learn-graphql-and-gap.html)
 - [Bản Phát hành (M8–M16) &amp; Bảng Benchmark](reference/releases-and-benchmarks.html)</textarea>
-
-        <h1 id="article-title" tabindex="-1">Trang chủ Tài liệu GAP</h1>
-        <p class="article-lead">Cổng gateway định kiểu chặt cho API, SQL, gRPC, MCP và A2A — giữ cố định ở 651 tokens.</p>
-
-        <section class="learn-card" aria-labelledby="learn-heading">
-  <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Cố định 5 công cụ (651 tokens) thay vì nạp 200k+ schema.</li><li>Gom lô N+1 tự động, phân quyền Cedar tất định không ML.</li><li>Xem 5 Hình động hoặc thực hành Tour of GAP trên trình duyệt.</li></ul>
-</section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#get-started-paths">Tổng quan &amp; Lộ trình</a><a class="toc-inline-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-inline-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Không ML</a><a class="toc-inline-link" href="#progressive-query-runner">Thử Khám phá Lũy tiến</a><a class="toc-inline-link" href="#core-capabilities">Vì sao Chọn GAP</a><a class="toc-inline-link" href="#gap-v11-m8">Bản Mới: GAP v1.3.0 (M16)</a><a class="toc-inline-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a></nav></details>
-
-        <section id="get-started-paths" tabindex="-1" class="doc-section">
-  <h2>Tổng quan &amp; Lộ trình</h2>
-  <div class="hero-split">
-  <div class="hero-manifesto">
-    <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.3.0 · AI GATEWAY</span>
-      <h3>Một siêu đồ thị cho mọi công cụ AI.</h3>
-      <p>Khám phá qua <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-pd" popovertarget="gl-home-pd" popovertargetaction="show" aria-label="Giải thích thuật ngữ 3 tầng tải: Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2)">3 tầng tải</button><span id="gl-home-pd" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2)</strong><span class="gloss-body">Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở đúng trang chi tiết của công cụ cần dùng.</span><span class="gloss-spec">Giữ <code>tools/list</code> cố định từ 10 đến 1.000 tools.</span></span></span>, tự gom truy vấn @join và kiểm quyền bằng <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-cedar" popovertarget="gl-home-cedar" popovertargetaction="show" aria-label="Giải thích thuật ngữ Cedar: Chính sách Cedar Mặc định Từ chối">Cedar</button><span id="gl-home-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Chính sách Cedar Mặc định Từ chối</strong><span class="gloss-body">Bộ luật kiểm tra thuần code cực nhanh: mặc định chặn mọi thao tác nếu chưa được cấp phép rõ ràng, không bao giờ để LLM tự đoán quyền.</span><span class="gloss-spec">Kiểm tra tất định trước khi chạy trong <code>gap-sec</code> (<code>INV-04</code>).</span></span></span>.</p>
-    </div>
-    <div class="hero-telemetry">
-      <div class="hero-metric"><span class="stat-num">651</span><span class="stat-label">tokens vs 203.421</span></div>
-      <div class="hero-metric"><span class="stat-num">99%</span><span class="stat-label">tiết kiệm</span></div>
-      <div class="hero-metric"><span class="stat-num">5.013</span><span class="stat-label">req/s H3</span></div>
-      <div class="hero-metric"><span class="stat-num">13</span><span class="stat-label">giao thức</span></div>
-    </div>
-    <div class="hero-cta-row">
-      <a class="btn btn-primary" href="getting-started/visual-primers.html">5 Hình động</a>
-      <a class="btn" href="getting-started/tour-of-gap.html">Tour 8 Bước</a>
-    </div>
+        <header class="home-hero">
+  <div class="home-hero-top">
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.3.0 · AI Gateway Đa Chế độ</span>
+    <span class="copy copy-md-wrap"><button type="button" class="copy-button copy-md-btn" command="--copy" commandfor="page-markdown-src"><span class="icon" aria-hidden="true"></span><span class="btn-label">Sao chép Markdown</span></button><span class="tip" role="status"></span></span>
+  </div>
+  <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
+  <p class="article-lead home-hero-lead">Khám phá hàng trăm API, SQL, gRPC, CLI, MCP và A2A qua <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-pd" popovertarget="gl-home-pd" popovertargetaction="show" aria-label="Giải thích thuật ngữ 3 tầng tải: Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2)">3 tầng tải</button><span id="gl-home-pd" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2)</strong><span class="gloss-body">Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở đúng trang chi tiết của công cụ cần dùng.</span><span class="gloss-spec">Giữ <code>tools/list</code> cố định từ 10 đến 1.000 tools.</span></span></span> cố định 651 tokens, tự gom truy vấn @join và kiểm quyền bằng <span class="gloss-wrap"><button type="button" class="gloss-trigger" interestfor="gl-home-cedar" popovertarget="gl-home-cedar" popovertargetaction="show" aria-label="Giải thích thuật ngữ Cedar: Chính sách Cedar Mặc định Từ chối">Cedar</button><span id="gl-home-cedar" class="gloss-pop" popover="hint" role="tooltip"><strong class="gloss-head">Chính sách Cedar Mặc định Từ chối</strong><span class="gloss-body">Bộ luật kiểm tra thuần code cực nhanh: mặc định chặn mọi thao tác nếu chưa được cấp phép rõ ràng, không bao giờ để LLM tự đoán quyền.</span><span class="gloss-spec">Kiểm tra tất định trước khi chạy trong <code>gap-sec</code> (<code>INV-04</code>).</span></span></span>.</p>
+  <div class="hero-cta-row">
+    <a class="btn btn-primary" href="getting-started/visual-primers.html">5 Hình động Khám phá</a>
+    <a class="btn" href="getting-started/tour-of-gap.html">Tour 8 Bước</a>
+    <a class="btn btn-ghost" href="agents/agent-skill.html">Tải Agent Skill (.zip)</a>
+  </div>
+  <div class="home-kpi-bar" aria-label="Số liệu thực nghiệm GAP">
+    <div class="home-kpi-cell"><span class="stat-num">651</span><span class="stat-label">tokens vs 203.421</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">99,0%</span><span class="stat-label">tiết kiệm (N=1.000)</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">0–3 chế độ</span><span class="stat-label">IPC · LAN PQC · HTTP/3</span></div>
+    <div class="home-kpi-cell"><span class="stat-num">13 · 0-ML</span><span class="stat-label">giao thức · hot path</span></div>
   </div>
   <div class="hero-console" aria-label="Xem nhanh lệnh CLI">
     <div class="hero-console-bar">
-      <span>gap-cli v1.3.0</span>
-      <span>0-3 chế độ · PQC TLS</span>
+      <div class="hero-console-left">
+        <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>gap-cli v1.3.0</span>
+      </div>
+      <span>0-3 chế độ · PQC TLS · SnapshotCache</span>
     </div>
-    <pre><code>$ gap init shop-gw &amp;&amp; cd shop-gw
-$ gap doctor --config gap.toml
-[ok] config.parse     2 nhánh sẵn sàng
-[ok] cedar.policy     mặc định từ chối
-[ok] egress.guard     chống SSRF bật
-[ok] mesh.ready     13 giao thức · 0-ML</code></pre>
+    <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init shop-gw &amp;&amp; cd shop-gw</span>
+<span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
+<span class="t-ok">[ok]</span> config.parse     2 nhánh · SnapshotCache BLAKE3 ấm
+<span class="t-ok">[ok]</span> cedar.policy     mặc định từ chối đã biên dịch (0-ML)
+<span class="t-ok">[ok]</span> egress.guard     chống SSRF bật · chặn IMDS
+<span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
+<span class="t-ok">[ok]</span> mesh.ready       13 giao thức · <span class="t-val">651 tokens</span> cố định</code></pre>
     <div class="hero-console-foot">
-      <span><strong>651</strong> tokens</span>
-      <span><strong>11</strong> NGC</span>
-      <span><strong>0</strong> rò IP</span>
+      <span><strong>651</strong> schema tokens</span>
+      <span><strong>11</strong> NGC adapter</span>
+      <span><strong>99,2%</strong> giảm tải DB (ResponseCache)</span>
+      <span><strong>0</strong> rò SSRF</span>
     </div>
   </div>
-</div>
-<div class="bento-grid">
-  <a class="track-card bento-card bento-span-8 track-card--beginner" href="getting-started/visual-primers.html">
-    <span class="track-badge track-badge--beginner">Trực quan · 5 Phút</span>
+</header>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#get-started-paths">Lộ trình Bắt đầu</a><a class="toc-inline-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-inline-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Không ML</a><a class="toc-inline-link" href="#progressive-query-runner">Thử Khám phá Lũy tiến</a><a class="toc-inline-link" href="#core-capabilities">Vì sao Chọn GAP</a><a class="toc-inline-link" href="#gap-v11-m8">Bản Mới: GAP v1.3.0 (M16)</a><a class="toc-inline-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a></nav></details>
+
+        <section id="get-started-paths" tabindex="-1" class="doc-section">
+  <h2>Lộ trình Bắt đầu</h2>
+  <div class="bento-grid">
+  <a class="track-card bento-card track-card--beginner" href="getting-started/visual-primers.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Trực quan · 5 Phút</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
     <h3>5 Hình động Khám phá</h3>
     <p>Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng.</p>
   </a>
-  <a class="track-card bento-card bento-span-4 track-card--intermediate" href="getting-started/tour-of-gap.html">
-    <span class="track-badge track-badge--intermediate">Thực hành · 15 Phút</span>
-    <h3>Tour of GAP</h3>
-    <p>Chạy truy vấn ShopOps trên trình duyệt.</p>
+  <a class="track-card bento-card track-card--intermediate" href="getting-started/tour-of-gap.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--intermediate">Thực hành · 15 Phút</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+    <h3>Tour of GAP Sandbox</h3>
+    <p>Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--beginner" href="learn/graphql-and-gap-basics.html">
-    <span class="track-badge track-badge--beginner">Nền tảng &amp; Học viện</span>
+  <a class="track-card bento-card track-card--beginner" href="learn/graphql-and-gap-basics.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--beginner">Nền tảng &amp; Học viện</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
     <h3>Nhập môn &amp; 16 Bài Học viện</h3>
-    <p>Bộ dựng Query 1:1 và 4 khóa ShopOps.</p>
+    <p>Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust.</p>
   </a>
-  <a class="track-card bento-card bento-span-6 track-card--expert" href="getting-started/install-and-rust-sdk.html">
-    <span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span>
+  <a class="track-card bento-card track-card--expert" href="getting-started/install-and-rust-sdk.html">
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span><svg class="bento-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
     <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
-    <p><code>embed-ipc</code>, IPC/LAN PQC, cache &amp; Cedar.</p>
+    <p>Triển khai <code>embed-ipc</code>, hub UDS cục bộ, LAN PQC, cache ấm &amp; luật Cedar.</p>
   </a>
 </div>
 </section><section id="token-calculator" tabindex="-1" class="doc-section">
@@ -673,7 +652,7 @@ gap doctor --config gap.toml</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#get-started-paths">Tổng quan &amp; Lộ trình</a><a class="toc-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Không ML</a><a class="toc-link" href="#progressive-query-runner">Thử Khám phá Lũy tiến</a><a class="toc-link" href="#core-capabilities">Vì sao Chọn GAP</a><a class="toc-link" href="#gap-v11-m8">Bản Mới: GAP v1.3.0 (M16)</a><a class="toc-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a>
+          <a class="toc-link" href="#get-started-paths">Lộ trình Bắt đầu</a><a class="toc-link" href="#token-calculator">Bộ tính Token Tương tác (N = 10..1.000)</a><a class="toc-link" href="#execution-dataflow">Luồng Thực thi Hot-Path Không ML</a><a class="toc-link" href="#progressive-query-runner">Thử Khám phá Lũy tiến</a><a class="toc-link" href="#core-capabilities">Vì sao Chọn GAP</a><a class="toc-link" href="#gap-v11-m8">Bản Mới: GAP v1.3.0 (M16)</a><a class="toc-link" href="#launch-videos">Video Giới thiệu Dự án (1080p)</a>
         </nav>
       </div>
     </aside>
