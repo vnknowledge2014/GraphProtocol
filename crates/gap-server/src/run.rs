@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use gap_core::config::{Profile, TelemetryConfig};
 use gap_core::context::{Budget, Principal, PrincipalKind, RequestContext, TraceCtx};
 use gap_core::error::GapError;
+use gap_core::transport_mode::TransportModesConfig;
 use gap_mcp::inbound::{ContextFactory, StdioServer};
 use gap_transport::ServeOptions;
 use gap_transport::config::HARD_MAX_DEADLINE;
@@ -31,6 +32,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use uuid::Uuid;
 
 use crate::assemble::{AssembleError, Assembled, BranchBuildError, ServerFile, assemble_default};
+use crate::transport_controller::{TransportControllerError, TransportModeController};
 
 /// Exit code for clean server shutdown (`OPS-044`, `Brief §3.4`).
 pub const EXIT_OK: i32 = 0;
@@ -56,6 +58,9 @@ pub enum RunError {
     /// Inbound `stdio` MCP failure.
     #[error("stdio MCP server error: {0}")]
     Stdio(#[from] GapError),
+    /// Multi-mode transport controller configuration or listener failure (`OPS-050`).
+    #[error(transparent)]
+    TransportController(#[from] TransportControllerError),
     /// Second shutdown signal received during drain (`RUN-090`).
     #[error("forced immediate shutdown on second signal (exit code {exit_code})")]
     ForcedShutdown {
@@ -386,6 +391,21 @@ pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(
     serve_dual_stack(assembled, listener, None).await
 }
 
+/// Serves an `Arc<Assembled>` gateway over TCP HTTP/1.1+HTTP/2 (`listener`) with OS
+/// `SIGTERM`/`SIGINT` graceful shutdown (`OPS-002`, `RUN-090`).
+///
+/// # Errors
+///
+/// Returns [`RunError`] if signal setup, transport setup, or forced shutdown fails.
+#[cfg(feature = "http3")]
+pub async fn serve_http_arc(
+    assembled: Arc<Assembled>,
+    listener: TcpListener,
+) -> Result<(), RunError> {
+    let shutdown = Shutdown::os(Arc::clone(&assembled.draining))?;
+    serve_dual_stack_arc_with_shutdown(assembled, listener, None, shutdown).await
+}
+
 /// Serves `assembled` over TCP HTTP/1.1+HTTP/2 (`listener`) with OS `SIGTERM`/`SIGINT`
 /// graceful shutdown (`OPS-002`, `RUN-090`).
 ///
@@ -394,6 +414,20 @@ pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(
 /// Returns [`RunError`] if signal setup, transport setup, or forced shutdown fails.
 #[cfg(not(feature = "http3"))]
 pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(), RunError> {
+    serve_http_arc(Arc::new(assembled), listener).await
+}
+
+/// Serves an `Arc<Assembled>` gateway over TCP HTTP/1.1+HTTP/2 (`listener`) with OS
+/// `SIGTERM`/`SIGINT` graceful shutdown (`OPS-002`, `RUN-090`).
+///
+/// # Errors
+///
+/// Returns [`RunError`] if signal setup, transport setup, or forced shutdown fails.
+#[cfg(not(feature = "http3"))]
+pub async fn serve_http_arc(
+    assembled: Arc<Assembled>,
+    listener: TcpListener,
+) -> Result<(), RunError> {
     let shutdown = Shutdown::os(Arc::clone(&assembled.draining))?;
     let app = gap_transport::router(Arc::clone(&assembled.app_state));
     let tcp_options = serve_options(&assembled.config);
@@ -415,6 +449,54 @@ pub async fn serve_http(assembled: Assembled, listener: TcpListener) -> Result<(
             }
         })
         .await
+}
+
+/// Serves `assembled` across `0/3`, `1/3`, `2/3`, or `3/3` active `[transport_modes]` using OS
+/// `SIGTERM`/`SIGINT` graceful shutdown (`OPS-050`, `RUN-090`).
+///
+/// # Errors
+///
+/// Returns [`RunError`] if mode validation, listener binding, signal setup, or forced shutdown fails.
+pub async fn serve_transport_modes(
+    assembled: Arc<Assembled>,
+    modes: TransportModesConfig,
+) -> Result<(), RunError> {
+    let shutdown = Shutdown::os(Arc::clone(&assembled.draining))?;
+    serve_transport_modes_with_shutdown(assembled, modes, shutdown).await
+}
+
+/// Serves `assembled` across `0/3`, `1/3`, `2/3`, or `3/3` active `[transport_modes]` driven by an
+/// explicit [`Shutdown`] controller (`OPS-050`, `RUN-090`).
+///
+/// # Errors
+///
+/// Returns [`RunError`] if mode validation, listener binding, or forced shutdown fails.
+pub async fn serve_transport_modes_with_shutdown(
+    assembled: Arc<Assembled>,
+    modes: TransportModesConfig,
+    shutdown: Shutdown,
+) -> Result<(), RunError> {
+    let controller = Arc::new(TransportModeController::try_new(Arc::clone(&assembled))?);
+    let snapshot = controller.set_transport_modes(modes).await?;
+    tracing::info!(
+        active_mode_count = snapshot.active_mode_count,
+        local_ipc = ?snapshot.local_ipc.bound_endpoint,
+        offline_lan = ?snapshot.offline_lan.bound_endpoint,
+        http_server = ?snapshot.http_server.bound_endpoint,
+        "starting GAP multi-mode transport controller"
+    );
+    let ctrl_for_drive = Arc::clone(&controller);
+    let result = shutdown
+        .drive(|trigger| async move {
+            trigger.await;
+            ctrl_for_drive.shutdown().await;
+            Ok(())
+        })
+        .await;
+    if result.is_err() {
+        controller.shutdown().await;
+    }
+    result
 }
 
 /// Serves `assembled` concurrently on TCP HTTP/1.1+HTTP/2 (`listener`) and optional QUIC HTTP/3
@@ -446,6 +528,16 @@ pub async fn serve_dual_stack(
 #[cfg(feature = "http3")]
 pub async fn serve_dual_stack_with_shutdown(
     assembled: Assembled,
+    listener: TcpListener,
+    http3_udp: Option<(std::net::UdpSocket, Http3TlsConfig)>,
+    shutdown: Shutdown,
+) -> Result<(), RunError> {
+    serve_dual_stack_arc_with_shutdown(Arc::new(assembled), listener, http3_udp, shutdown).await
+}
+
+#[cfg(feature = "http3")]
+async fn serve_dual_stack_arc_with_shutdown(
+    assembled: Arc<Assembled>,
     listener: TcpListener,
     http3_udp: Option<(std::net::UdpSocket, Http3TlsConfig)>,
     shutdown: Shutdown,
@@ -613,6 +705,7 @@ const fn classify_assemble_exit_code(err: &AssembleError) -> i32 {
         AssembleError::Branch(BranchBuildError::Describe { .. })
         | AssembleError::Branch(BranchBuildError::ConnectorInit { .. })
         | AssembleError::SnapshotPublish(_)
+        | AssembleError::TransportMode(_)
         | AssembleError::Publisher(_) => EXIT_RUNTIME_ERROR,
     }
 }
@@ -680,6 +773,29 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
     }
 
     if let Some(addr) = listen_addr {
+        let modes = assembled.config.transport_modes.clone();
+        if modes != TransportModesConfig::default() {
+            return match serve_transport_modes(Arc::new(assembled), modes).await {
+                Ok(()) => EXIT_OK,
+                Err(RunError::ForcedShutdown { exit_code }) => exit_code,
+                Err(RunError::TransportController(
+                    TransportControllerError::Config(_)
+                    | TransportControllerError::Validation(_)
+                    | TransportControllerError::UnsupportedMode(_),
+                )) => {
+                    tracing::error!("invalid multi-mode transport configuration");
+                    EXIT_CONFIG_ERROR
+                }
+                Err(err) => {
+                    let scrubbed = redactor.redact_error_message(&err.to_string());
+                    let _ = io::Write::write_fmt(
+                        &mut io::stderr(),
+                        format_args!("error: {scrubbed}\n"),
+                    );
+                    EXIT_RUNTIME_ERROR
+                }
+            };
+        }
         let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
             Err(err) => {

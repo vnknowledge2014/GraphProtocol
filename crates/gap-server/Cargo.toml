@@ -8,8 +8,9 @@ description = "GAP gateway server binary wiring execution, discovery, control pl
 
 [features]
 default = ["full"]
-full = ["embed-minimal", "http3", "s1", "adapters-all"]
+full = ["embed-minimal", "http3", "embed-ipc", "s1", "adapters-all"]
 embed-minimal = []
+embed-ipc = ["gap-transport/embed-ipc"]
 http3 = ["gap-transport/http3"]
 s1 = ["dep:gap-s1"]
 adapter-openapi = ["dep:gap-ngc-openapi"]

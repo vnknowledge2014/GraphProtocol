@@ -22,21 +22,28 @@ use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::{BranchId, BranchUid};
 use gap_core::snapshot::{OpKind, TrustTier};
 use gap_core::traits::{BoxFuture, GraphqlEngine, GraphqlRequest, GraphqlResponse};
+use gap_core::transport_mode::{
+    ATTR_TRANSPORT_ORIGIN, HttpServerModeConfig, LocalIpcModeConfig, OfflineLanModeConfig,
+    TransportModesConfig, TransportOrigin,
+};
 use gap_ngc_sdk::connector::Connector;
 use gap_ql::EmptyPersistedStore;
 use gap_sec::authz::{CompiledPolicySet, DEFAULT_CEDAR_SCHEMA, PolicyStore};
 use gap_sec::vault::Redactor;
-use gap_snapshot::CompositionWarning;
+use gap_snapshot::{CompositionWarning, SnapshotCache};
 use tokio::net::TcpListener;
 
 use crate::assemble::{
     AssembleError, AssembleExtras, Assembled, BranchBuildError, BranchFactory, BranchRuntime,
-    DefaultBranchFactory, ServerConfigError, ServerFile,
+    DefaultBranchFactory, ServerConfigError, ServerFile, SnapshotCacheBootstrapStatus,
     assemble_with_embedders_persisted_store_and_extras, wrap_in_process_connector_with_redactor,
 };
 use crate::embed_wiring::{EmbedWiringError, build_configured_embedders};
-use crate::run::{RunError, serve_http};
+use crate::run::{RunError, serve_http_arc};
 use crate::runtime_m8::A2aTextAgentHandler;
+use crate::transport_controller::{
+    TransportControllerError, TransportModeController, TransportModesStatusSnapshot,
+};
 use crate::wiring_s1::S1BackendMode;
 
 type DynConnectorFactory = Box<
@@ -356,6 +363,38 @@ impl EmbeddedGatewayBuilder {
         Ok(self)
     }
 
+    /// Compiles Cedar policy sources against an explicit Cedar schema (e.g. extending
+    /// [`DEFAULT_CEDAR_SCHEMA`] with `transport_origin?: String, transport_uid?: Long,
+    /// transport_fingerprint?: String` for `OPS-056`) and attaches the [`PolicyStore`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AssembleError`] if Cedar schema or policy compilation fails.
+    pub fn with_cedar_policy_with_schema(
+        mut self,
+        schema_src: &str,
+        policy_src: impl Into<String>,
+    ) -> Result<Self, AssembleError> {
+        self.policy_sources.push(policy_src.into());
+        let refs: Vec<&str> = self.policy_sources.iter().map(String::as_str).collect();
+        let compiled = CompiledPolicySet::compile(schema_src, &refs).map_err(|err| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.policy_dir".to_owned(),
+                resolved_path: "<embedded-cedar-policy>".to_owned(),
+                reason: err.to_string(),
+            })
+        })?;
+        self.policy_store = Some(Arc::new(PolicyStore::new(compiled)));
+        Ok(self)
+    }
+
+    /// Attaches a pre-compiled [`PolicyStore`] directly (`FED-014`, `SEC-020`).
+    #[must_use]
+    pub fn with_policy_store(mut self, store: Arc<PolicyStore>) -> Self {
+        self.policy_store = Some(store);
+        self
+    }
+
     fn apply_config_overrides(
         cfg: &mut GapConfig,
         sqlite_path: Option<PathBuf>,
@@ -465,15 +504,25 @@ impl EmbeddedGatewayBuilder {
                 }
             }
 
-            Ok(EmbeddedGateway { assembled })
+            let assembled = Arc::new(assembled);
+            let transport_controller = Arc::new(
+                TransportModeController::try_new(Arc::clone(&assembled))
+                    .map_err(|err| AssembleError::TransportMode(err.to_string()))?,
+            );
+            Ok(EmbeddedGateway {
+                assembled,
+                transport_controller,
+            })
         })
         .await
     }
 }
 
-/// Assembled in-process GAP gateway ready to mount into an `axum` router or serve over TCP (`FED-013`).
+/// Assembled in-process GAP gateway ready to mount into an `axum` router, toggle concurrent
+/// transport modes (`0/3..3/3`), or serve over TCP (`FED-013`, `OPS-050`).
 pub struct EmbeddedGateway {
-    assembled: Assembled,
+    assembled: Arc<Assembled>,
+    transport_controller: Arc<TransportModeController>,
 }
 
 impl fmt::Debug for EmbeddedGateway {
@@ -484,6 +533,10 @@ impl fmt::Debug for EmbeddedGateway {
                 &self.assembled.snapshot_handle.generation(),
             )
             .field("warnings", &self.assembled.warnings.len())
+            .field(
+                "transport_modes",
+                &self.transport_controller.status().active_mode_count,
+            )
             .finish_non_exhaustive()
     }
 }
@@ -502,8 +555,7 @@ impl EmbeddedGateway {
     /// via an `axum::Extension<Arc<Assembled>>` layer (`FED-013`).
     pub fn into_router(self) -> Router {
         let state = Arc::clone(&self.assembled.app_state);
-        let keep_alive = Arc::new(self.assembled);
-        gap_transport::router(state).layer(Extension(keep_alive))
+        gap_transport::router(state).layer(Extension(self.assembled))
     }
 
     /// Builds an [`axum::Router`] with explicit core and protocol-facade routes and **no**
@@ -516,18 +568,25 @@ impl EmbeddedGateway {
     /// the backing [`Assembled`] runtime alive via an `Extension<Arc<Assembled>>` layer (`FED-014`).
     pub fn into_routes_explicit(self) -> Router {
         let state = Arc::clone(&self.assembled.app_state);
-        let keep_alive = Arc::new(self.assembled);
-        gap_transport::router_without_fallback(state).layer(Extension(keep_alive))
+        gap_transport::router_without_fallback(state).layer(Extension(self.assembled))
     }
 
     /// Executes a GAP-QL document directly in process under `ctx` without HTTP serialization (`FED-014`, `INV-01`).
+    ///
+    /// If `ctx.principal` carries no transport provenance yet, stamps [`TransportOrigin::InProcess`]
+    /// so transport-aware Cedar policies remain consistent across all entry modes (`OPS-056`).
     pub async fn execute(
         &self,
-        ctx: RequestContext,
+        mut ctx: RequestContext,
         query: &str,
         variables: serde_json::Value,
         operation_name: Option<&str>,
     ) -> GraphqlResponse {
+        if !ctx.principal.attrs.contains_key(ATTR_TRANSPORT_ORIGIN) {
+            ctx.principal =
+                ctx.principal
+                    .with_transport_origin(TransportOrigin::InProcess, None, None);
+        }
         let var_map = match variables {
             serde_json::Value::Null => serde_json::Map::new(),
             serde_json::Value::Object(map) => map,
@@ -548,7 +607,7 @@ impl EmbeddedGateway {
             variables: var_map,
             extensions: serde_json::Map::new(),
         };
-        GraphqlEngine::execute(&self.assembled.engine, &ctx, req).await
+        Box::pin(GraphqlEngine::execute(&self.assembled.engine, &ctx, req)).await
     }
 
     /// Evaluates a bounded non-generative System-1 decision batch directly in process (`FED-014`, `GQL-025`).
@@ -602,8 +661,74 @@ impl EmbeddedGateway {
 
     /// Borrows the underlying [`Assembled`] gateway state and handles.
     #[must_use]
-    pub const fn assembled(&self) -> &Assembled {
+    pub fn assembled(&self) -> &Assembled {
         &self.assembled
+    }
+
+    /// Returns the shared [`TransportModeController`] governing `0/3..3/3` concurrent transport modes (`OPS-050`).
+    #[must_use]
+    pub const fn transport_controller(&self) -> &Arc<TransportModeController> {
+        &self.transport_controller
+    }
+
+    /// Hot-toggles all 3 transport modes atomically (`OPS-050`, `RUN-090`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportControllerError`] if pre-bind validation or socket binding fails.
+    pub async fn set_transport_modes(
+        &self,
+        modes: TransportModesConfig,
+    ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
+        self.transport_controller.set_transport_modes(modes).await
+    }
+
+    /// Hot-toggles `local_ipc` while preserving other active modes (`OPS-050`, `FED-020`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportControllerError`] if pre-bind validation or UDS binding fails.
+    pub async fn enable_local_ipc(
+        &self,
+        cfg: LocalIpcModeConfig,
+    ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
+        self.transport_controller.enable_local_ipc(cfg).await
+    }
+
+    /// Hot-toggles `offline_lan` while preserving other active modes (`OPS-050`, `FED-023`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportControllerError`] if TLS setup or TCP binding fails.
+    pub async fn enable_offline_lan(
+        &self,
+        cfg: OfflineLanModeConfig,
+    ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
+        self.transport_controller.enable_offline_lan(cfg).await
+    }
+
+    /// Hot-toggles `http_server` while preserving other active modes (`OPS-050`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportControllerError`] if address validation or TCP/QUIC binding fails.
+    pub async fn enable_http_server(
+        &self,
+        cfg: HttpServerModeConfig,
+    ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
+        self.transport_controller.enable_http_server(cfg).await
+    }
+
+    /// Borrows the warm-start [`SnapshotCache`] attached to this gateway (`OPS-054`).
+    #[must_use]
+    pub fn snapshot_cache(&self) -> &Arc<SnapshotCache> {
+        &self.assembled.snapshot_cache
+    }
+
+    /// Returns the [`SnapshotCacheBootstrapStatus`] recorded when this gateway assembled (`OPS-054`).
+    #[must_use]
+    pub fn snapshot_cache_status(&self) -> &SnapshotCacheBootstrapStatus {
+        &self.assembled.snapshot_cache_outcome
     }
 
     /// Returns non-fatal composition and `FED-013`/`NGC-030` idempotency warnings captured at build.
@@ -618,6 +743,6 @@ impl EmbeddedGateway {
     ///
     /// Returns [`RunError`] if signal setup or HTTP serving fails.
     pub async fn serve(self, listener: TcpListener) -> Result<(), RunError> {
-        serve_http(self.assembled, listener).await
+        serve_http_arc(self.assembled, listener).await
     }
 }

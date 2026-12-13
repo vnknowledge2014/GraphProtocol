@@ -23,7 +23,7 @@ fn ts_after(clock: &ManualClock, ms: i64) -> Timestamp {
     Timestamp::from_unix_millis(clock.now_timestamp().unix_millis() + ms).expect("valid timestamp")
 }
 
-// spec: INV-09
+// spec: INV-09, RUN-092
 #[test]
 fn distributed_context_store_passes_full_conformance_suite() {
     let report = run_context_store_suite(|clock| {
@@ -42,7 +42,7 @@ fn distributed_context_store_passes_full_conformance_suite() {
     assert_eq!(report.passed, 6);
 }
 
-// spec: INV-09, RUN-072
+// spec: INV-09, RUN-072, RUN-094
 #[test]
 fn multi_replica_concurrent_idempotency_dedups_and_rejects_payload_mismatch() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -141,7 +141,7 @@ fn multi_replica_concurrent_idempotency_dedups_and_rejects_payload_mismatch() {
     assert!(stats.idempotency_dedup_hits >= 5);
 }
 
-// spec: RUN-072, INV-09
+// spec: RUN-072, RUN-094, INV-09
 #[test]
 fn idempotency_stuck_lease_ttl_takeover_fences_stale_replica_and_supports_failed_retry() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -259,7 +259,7 @@ fn idempotency_stuck_lease_ttl_takeover_fences_stale_replica_and_supports_failed
     );
 }
 
-// spec: INV-09, INV-13, RUN-080, RUN-081
+// spec: INV-09, INV-13, RUN-080, RUN-081, RUN-093
 #[test]
 fn multi_replica_task_store_cas_lease_claim_renew_and_reclaim() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -387,7 +387,7 @@ fn multi_replica_task_store_cas_lease_claim_renew_and_reclaim() {
     );
 }
 
-// spec: INV-09, INV-14
+// spec: INV-09, INV-14, RUN-095
 #[test]
 fn multi_replica_concurrent_audit_log_preserves_monotonic_blake3_chain_and_detects_tamper() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -472,4 +472,139 @@ fn multi_replica_concurrent_audit_log_preserves_monotonic_blake3_chain_and_detec
         AuditVerifyReport::Inconsistent { seq, .. } => assert_eq!(seq, 17),
         AuditVerifyReport::Intact { .. } => panic!("tamper at seq 17 must be detected"),
     }
+}
+
+// spec: RUN-092, RUN-093, RUN-094, RUN-095, INV-09
+#[test]
+fn run_092_095_trait_object_parity_and_tenant_isolation() {
+    use crate::store::ContextStore;
+    use crate::types::{Caller, NewNode, NodeId, NodeType, Provenance, ScopeSpec};
+
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let engine = Arc::new(InMemoryClusterEngine::new());
+    let store = Arc::new(
+        DistributedStore::try_new(
+            Arc::clone(&engine),
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            DistributedStoreConfig::for_replica("parity-replica"),
+        )
+        .expect("distributed store"),
+    );
+
+    // Verify all 4 traits (`ContextStore`, `TaskStore`, `IdempotencyStore`, `AuditLog`) work via
+    // trait objects cleanly with strict tenant isolation (`INV-09`, `RUN-092`..`RUN-095`).
+    let ctx_dyn: Arc<dyn ContextStore> = Arc::clone(&store) as Arc<dyn ContextStore>;
+    let task_dyn: Arc<dyn TaskStore> = Arc::clone(&store) as Arc<dyn TaskStore>;
+    let idem_dyn: Arc<dyn IdempotencyStore> = Arc::clone(&store) as Arc<dyn IdempotencyStore>;
+    let audit_dyn: Arc<dyn AuditLog> = Arc::clone(&store) as Arc<dyn AuditLog>;
+
+    let t_a = TenantId::new("tenant-alpha").unwrap();
+    let t_b = TenantId::new("tenant-beta").unwrap();
+    let scope_a = t_a.scope();
+    let scope_b = t_b.scope();
+
+    let caller = Caller::new("user-1");
+    let node_id = NodeId::new("node-1").unwrap();
+    let node = NewNode {
+        id: Some(node_id.clone()),
+        node_type: NodeType::new("Entity").unwrap(),
+        label: "hello".to_owned(),
+        summary: None,
+        props: serde_json::Map::new(),
+        scope: ScopeSpec::Global,
+        provenance: Provenance::new("test"),
+    };
+    ctx_dyn
+        .put_node(&scope_a, &caller, node)
+        .expect("put_node a");
+    assert!(
+        ctx_dyn
+            .get_node(&scope_a, &caller, &node_id, Some(clock.now_timestamp()))
+            .expect("get a")
+            .is_some()
+    );
+    assert!(
+        ctx_dyn
+            .get_node(&scope_b, &caller, &node_id, Some(clock.now_timestamp()))
+            .expect("get b")
+            .is_none()
+    );
+
+    let task_id = TaskId::from_unix_ms(1_700_000_000_000, [0x44; 10]);
+    let t0 = clock.now_timestamp();
+    let rec = TaskRecord {
+        task_id,
+        status: TaskStatus::Submitted,
+        payload_json: "{}".to_owned(),
+        lease_owner: None,
+        lease_expires_at: None,
+        updated_at: t0,
+    };
+    let ev1 = TaskEventRecord {
+        task_id,
+        seq: 1,
+        status: TaskStatus::Submitted,
+        payload_json: "{}".to_owned(),
+        emitted_at: t0,
+    };
+    task_dyn.put_task(&scope_a, &rec, &ev1).expect("put_task a");
+    task_dyn
+        .transition_task(
+            &scope_a,
+            &TaskTransitionRequest {
+                task_id,
+                to_status: TaskStatus::Working,
+                payload_json: None,
+                lease_owner: Some(None),
+                lease_expires_at: Some(Some(t0)),
+                event_payload_json: "{}".to_owned(),
+                now: t0,
+            },
+        )
+        .expect("transition to working");
+    assert!(
+        task_dyn
+            .claim_lease(
+                &scope_a,
+                task_id,
+                "worker-1",
+                ts_after(&clock, 1),
+                ts_after(&clock, 5_000)
+            )
+            .expect("claim a")
+    );
+    assert!(
+        task_dyn
+            .get_task(&scope_b, task_id)
+            .expect("cross-tenant task lookup")
+            .is_none()
+    );
+
+    let fp = request_fingerprint(b"{query}");
+    let acq = idem_dyn
+        .check_or_reserve(&scope_a, "idem-1", fp, ts_after(&clock, 60_000))
+        .expect("reserve a");
+    assert_eq!(acq, IdempotencyOutcome::Reserved);
+    assert!(matches!(
+        idem_dyn
+            .check_or_reserve(&scope_b, "idem-1", fp, ts_after(&clock, 60_000))
+            .expect("reserve b"),
+        IdempotencyOutcome::Reserved
+    ));
+
+    let audit_rec = audit_dyn
+        .append(
+            &scope_a,
+            &AuditEntry {
+                ts: t0,
+                actor_chain: vec!["agent-a".to_owned()],
+                action: "execute".to_owned(),
+                resource: "branch:shop".to_owned(),
+                decision: "ALLOW".to_owned(),
+                details_json: "{}".to_owned(),
+            },
+        )
+        .expect("audit a");
+    assert_eq!(audit_rec.seq, 1);
+    assert!(audit_dyn.head(&scope_b).expect("head b").is_none());
 }

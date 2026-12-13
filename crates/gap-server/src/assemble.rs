@@ -51,14 +51,18 @@ use gap_plan::{PlanCache, PlanCacheConfig};
 use gap_proto::ngc::v1::{ConnectorDescription, DescribeRequest};
 use gap_snapshot::publisher::{PublishOptions, PublisherActor};
 use gap_snapshot::{
-    BranchInput, CompositionWarning, PublishError, SnapshotHandle, compose_with_active_joins,
+    BranchInput, CachedSnapshotMetadata, CompositionWarning, PublishError, SnapshotCache,
+    SnapshotCacheConfig, SnapshotCacheError, SnapshotCacheKey, SnapshotCacheMiss,
+    SnapshotCacheSignature, SnapshotCacheSigner, SnapshotCacheVerifier, SnapshotHandle,
+    compose_with_active_joins,
 };
 #[cfg(feature = "http3")]
 use gap_transport::Http3TlsConfig;
 use gap_transport::config::HARD_MAX_DEADLINE;
 use gap_transport::{
-    ApiKeyRecord, AppState, ConfigValidationError, DEFAULT_MAX_DEADLINE, TcpTlsConfig,
-    TransportConfig, TransportEngine, TransportMetrics,
+    ApiKeyRecord, AppState, ConfigValidationError, DEFAULT_MAX_DEADLINE, ResponseCache,
+    ResponseCacheConfig as TransportResponseCacheConfig, TcpTlsConfig, TransportConfig,
+    TransportEngine, TransportMetrics,
 };
 use http::header::{HeaderName, HeaderValue};
 use thiserror::Error;
@@ -1213,6 +1217,9 @@ pub enum AssembleError {
     /// Constructing HTTP/3 TLS 1.3 server credentials failed (`OPS-005`, `INV-15`).
     #[error("HTTP/3 TLS configuration failed: {0}")]
     Http3Tls(String),
+    /// Initializing multi-mode transport controller failed (`OPS-050`).
+    #[error("multi-mode transport setup failed: {0}")]
+    TransportMode(String),
     /// Dynamic snapshot publisher rejected an update (`FED-014`, `INV-01`).
     #[error("snapshot publisher rejected update: {0}")]
     Publisher(String),
@@ -1475,6 +1482,15 @@ pub struct Assembled {
     pub config: GapConfig,
     /// Non-fatal composition warnings recorded at startup.
     pub warnings: Vec<CompositionWarning>,
+    /// Shared response cache wired into HTTP, local IPC, offline LAN, and in-process transport (`RUN-097`).
+    pub response_cache: Arc<ResponseCache>,
+    /// Warm-start / serverless persistent snapshot metadata cache (`OPS-054`).
+    pub snapshot_cache: Arc<SnapshotCache>,
+    /// Outcome recorded by [`SnapshotCache`] bootstrap during gateway assembly (`OPS-054`).
+    pub snapshot_cache_outcome: SnapshotCacheBootstrapStatus,
+    pub(crate) state_dir: PathBuf,
+    pub(crate) tenant_salt: [u8; 32],
+    pub(crate) lan_tls_pem: Option<(SecretString, SecretString)>,
     pub(crate) dynamic_manager: Arc<DynamicBranchManager>,
     #[allow(dead_code)]
     branch_handles: Vec<BranchKeepAlive>,
@@ -1483,6 +1499,123 @@ pub struct Assembled {
     #[cfg(feature = "http3")]
     http3_dev_cert_der: Option<Vec<u8>>,
     tcp_tls: Option<TcpTlsConfig>,
+}
+
+/// Startup outcome of [`SnapshotCache`] warm-load or live composition fallback (`OPS-054`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotCacheBootstrapStatus {
+    /// Directory containing `<tenant>/<key>.json` cached snapshot entries.
+    pub cache_root: PathBuf,
+    /// Exact entry path for the assembled tenant/branch-set/embedding key.
+    pub entry_path: PathBuf,
+    /// Key derived from `(tenant_id, SNAPSHOT_FORMAT_VERSION, branch_set_hash, embedding_model_id)`.
+    pub cache_key: SnapshotCacheKey,
+    /// `true` if startup loaded and verified an existing cache entry without live fallback.
+    pub from_cache: bool,
+    /// Recorded miss/fallback reason when `from_cache == false`.
+    pub miss_reason: Option<SnapshotCacheMiss>,
+}
+
+struct SnapshotCacheKeyedMacHook {
+    key: [u8; 32],
+}
+
+impl SnapshotCacheKeyedMacHook {
+    const ALGORITHM: &'static str = "blake3-keyed-256";
+    const KEY_ID: &'static str = "tenant-salt-v1";
+
+    fn from_tenant_salt(tenant_salt: [u8; 32]) -> Self {
+        Self {
+            key: blake3::derive_key("gap.snapshot_cache.sig.v1", &tenant_salt),
+        }
+    }
+}
+
+impl fmt::Debug for SnapshotCacheKeyedMacHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SnapshotCacheKeyedMacHook")
+            .field("algorithm", &Self::ALGORITHM)
+            .field("key", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl SnapshotCacheSigner for SnapshotCacheKeyedMacHook {
+    fn sign(&self, payload: &[u8]) -> Result<SnapshotCacheSignature, SnapshotCacheError> {
+        let tag = blake3::keyed_hash(&self.key, payload);
+        Ok(SnapshotCacheSignature {
+            algorithm: Self::ALGORITHM.to_owned(),
+            key_id: Some(Self::KEY_ID.to_owned()),
+            bytes: tag.as_bytes().to_vec(),
+        })
+    }
+}
+
+impl SnapshotCacheVerifier for SnapshotCacheKeyedMacHook {
+    fn verify(
+        &self,
+        payload: &[u8],
+        signature: &SnapshotCacheSignature,
+    ) -> Result<(), SnapshotCacheError> {
+        if signature.algorithm != Self::ALGORITHM
+            || signature.key_id.as_deref() != Some(Self::KEY_ID)
+        {
+            return Err(SnapshotCacheError::Miss(
+                SnapshotCacheMiss::InvalidSignature {
+                    reason: "unexpected snapshot cache signature algorithm or key_id".to_owned(),
+                },
+            ));
+        }
+        let expected = blake3::keyed_hash(&self.key, payload);
+        if !gap_sec::crypto::ct_eq(expected.as_bytes(), &signature.bytes) {
+            return Err(SnapshotCacheError::Miss(
+                SnapshotCacheMiss::InvalidSignature {
+                    reason: "snapshot cache keyed MAC mismatch".to_owned(),
+                },
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn bootstrap_snapshot_cache(
+    state_dir: &Path,
+    profile: Profile,
+    live_snapshot: &Snapshot,
+    tenant_salt: [u8; 32],
+) -> (Arc<SnapshotCache>, SnapshotCacheBootstrapStatus) {
+    let cache_root = state_dir.join("snapshot_cache");
+    let cache_cfg = SnapshotCacheConfig::for_profile(&cache_root, profile);
+    let mut cache = SnapshotCache::with_config(cache_cfg);
+    if profile == Profile::Prod {
+        let hook = Arc::new(SnapshotCacheKeyedMacHook::from_tenant_salt(tenant_salt));
+        cache = cache
+            .with_signer(Arc::clone(&hook) as Arc<dyn SnapshotCacheSigner>)
+            .with_verifier(hook as Arc<dyn SnapshotCacheVerifier>);
+    }
+    let snapshot_cache = Arc::new(cache);
+
+    let live_meta = CachedSnapshotMetadata::from_snapshot(live_snapshot);
+    let cache_key = live_meta.cache_key();
+    let entry_path = snapshot_cache.entry_path(&cache_key);
+
+    let Ok(res) = snapshot_cache.load_or_populate(&cache_key, |miss| {
+        tracing::debug!(
+            reason = %miss,
+            path = %entry_path.display(),
+            "snapshot cache miss; falling back to live snapshot composition"
+        );
+        Ok::<_, std::convert::Infallible>(live_meta.clone())
+    });
+    let status = SnapshotCacheBootstrapStatus {
+        cache_root,
+        entry_path,
+        cache_key,
+        from_cache: res.from_cache,
+        miss_reason: res.miss_reason,
+    };
+
+    (snapshot_cache, status)
 }
 
 impl Assembled {
@@ -1869,6 +2002,14 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     )
     .await;
 
+    let state_dir = crate::runtime_m8::resolve_state_dir(server_file);
+    let (snapshot_cache, snapshot_cache_outcome) = bootstrap_snapshot_cache(
+        &state_dir,
+        cfg.profile,
+        &snapshot_handle.pin(),
+        m8_bundle.tenant_salt,
+    );
+
     let draining = Arc::new(AtomicBool::new(false));
     let plan_cache = Arc::new(PlanCache::new(PlanCacheConfig::default()));
     let metrics = Arc::new(TransportMetrics::new());
@@ -1907,6 +2048,19 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     transport_config.operation_mode = cfg.gateway.operation_mode;
     transport_config.graphql_field_suggestions = cfg.gateway.graphql_field_suggestions;
     transport_config.graphql_disable_introspection = cfg.gateway.graphql_disable_introspection;
+    transport_config.local_ipc = cfg.transport_modes.local_ipc.clone();
+
+    let default_cache_cfg = TransportResponseCacheConfig::default();
+    let max_weight_bytes = default_cache_cfg
+        .max_weight_bytes
+        .max(u64::try_from(cfg.gateway.response_cache.max_entry_bytes).unwrap_or(u64::MAX));
+    let response_cache = Arc::new(ResponseCache::new(TransportResponseCacheConfig {
+        enabled: cfg.gateway.response_cache.enabled,
+        max_entries: cfg.gateway.response_cache.max_entries,
+        max_entry_bytes: cfg.gateway.response_cache.max_entry_bytes,
+        max_weight_bytes,
+        ttl: Duration::from_secs(cfg.gateway.response_cache.ttl_secs),
+    }));
 
     let secret_redactor = Arc::clone(server_file.secret_redactor());
     let attach_m8 = |mut state: AppState| -> AppState {
@@ -1919,6 +2073,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         state
             .with_persisted_store(Arc::clone(&persisted_store))
             .with_secret_redactor(Arc::clone(&secret_redactor))
+            .with_response_cache(Arc::clone(&response_cache))
             .with_session_risk(Arc::clone(&m8_bundle.session_risk))
             .with_pipeline_deps(m8_bundle.pipeline_deps.clone())
             .with_receipt_config(m8_bundle.receipt_config.clone())
@@ -2135,6 +2290,23 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         None
     };
 
+    let lan_tls_pem = if let (Some(cert_ref), Some(key_ref)) =
+        (&cfg.server.tls_cert_secret, &cfg.server.tls_key_secret)
+    {
+        let cert_sec = server_file.resolve_secret(cert_ref, "server.tls_cert_secret")?;
+        let key_sec = server_file.resolve_secret(key_ref, "server.tls_key_secret")?;
+        Some((cert_sec, key_sec))
+    } else if let (Some(cert_ref), Some(key_ref)) = (
+        &cfg.federation.mtls.cert_secret,
+        &cfg.federation.mtls.key_secret,
+    ) {
+        let cert_sec = server_file.resolve_secret(cert_ref, "federation.mtls.cert_secret")?;
+        let key_sec = server_file.resolve_secret(key_ref, "federation.mtls.key_secret")?;
+        Some((cert_sec, key_sec))
+    } else {
+        None
+    };
+
     Ok(Assembled {
         app_state,
         snapshot_handle,
@@ -2148,6 +2320,12 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         draining,
         config: cfg.clone(),
         warnings,
+        response_cache,
+        snapshot_cache,
+        snapshot_cache_outcome,
+        state_dir,
+        tenant_salt: m8_bundle.tenant_salt,
+        lan_tls_pem,
         dynamic_manager,
         branch_handles,
         #[cfg(feature = "http3")]

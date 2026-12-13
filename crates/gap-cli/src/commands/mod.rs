@@ -13,6 +13,9 @@
 //! - [`EXIT_NOT_FOUND`] (`4`): Requested task, model ID, snapshot file, or resource not found.
 
 pub mod doctor_full;
+pub mod exec;
+pub mod hub;
+pub mod peer;
 pub mod receipt;
 
 #[cfg(test)]
@@ -137,6 +140,18 @@ pub enum FullCommand {
     Tasks(TasksCmdArgs),
     /// Hard-delete expired ephemeral and retention-past task context nodes (`ING-066`).
     Purge(PurgeCmdArgs),
+    /// Execute a GraphQL GAP-QL document via local IPC, offline LAN, HTTPS, or `--no-daemon` (`OPS-053`).
+    Exec(exec::ExecCmdArgs),
+    /// List visible supergraph branches and operation counts (`OPS-053` wrapper).
+    Ls(exec::LsCmdArgs),
+    /// Search indexed branches and operations via `Query.__search` (`OPS-053` wrapper).
+    Search(exec::SearchCmdArgs),
+    /// Project GraphQL SDL / type schema via `__schema` or `__type` (`OPS-053` wrapper).
+    Schema(exec::SchemaCmdArgs),
+    /// Evaluate calibrated System-1 choices, scores, or Noul judgements via `Query.gap.decide` (`OPS-053`).
+    Decide(exec::DecideCmdArgs),
+    /// Manage local hub daemon, status probe, idle hibernation, and LAN peer pairing (`OPS-053`, `FED-024`).
+    Hub(hub::HubCmdArgs),
     /// Generate shell completion scripts for `bash`, `zsh`, `fish`, or `powershell`.
     Completions(CompletionsCmdArgs),
 }
@@ -586,7 +601,7 @@ where
 
     let json_mode = parsed.json;
     match parsed.command {
-        FullCommand::Serve(cmd) => handle_serve(cmd, json_mode, stdout, stderr).await,
+        FullCommand::Serve(cmd) => Box::pin(handle_serve(cmd, json_mode, stdout, stderr)).await,
         FullCommand::Init(cmd) => handle_init(cmd, json_mode, stdout, stderr),
         FullCommand::Doctor(cmd) => {
             let mut opts = DoctorOptions::new(cmd.config);
@@ -625,9 +640,21 @@ where
             code
         }
         FullCommand::Bench(cmd) => handle_bench(cmd, json_mode, stdout, stderr),
-        FullCommand::Ingest(cmd) => handle_ingest(cmd, json_mode, stdout, stderr).await,
+        FullCommand::Ingest(cmd) => Box::pin(handle_ingest(cmd, json_mode, stdout, stderr)).await,
         FullCommand::Tasks(cmd) => handle_tasks(cmd, json_mode, stdout, stderr),
         FullCommand::Purge(cmd) => handle_purge(cmd, json_mode, stdout, stderr),
+        FullCommand::Exec(cmd) => Box::pin(exec::handle_exec(cmd, json_mode, stdout, stderr)).await,
+        FullCommand::Ls(cmd) => Box::pin(exec::handle_ls(cmd, json_mode, stdout, stderr)).await,
+        FullCommand::Search(cmd) => {
+            Box::pin(exec::handle_search(cmd, json_mode, stdout, stderr)).await
+        }
+        FullCommand::Schema(cmd) => {
+            Box::pin(exec::handle_schema(cmd, json_mode, stdout, stderr)).await
+        }
+        FullCommand::Decide(cmd) => {
+            Box::pin(exec::handle_decide(cmd, json_mode, stdout, stderr)).await
+        }
+        FullCommand::Hub(cmd) => Box::pin(hub::handle_hub(cmd, json_mode, stdout, stderr)).await,
         FullCommand::Completions(cmd) => handle_completions(cmd, json_mode, stdout, stderr),
     }
 }
@@ -2912,3 +2939,7 @@ pub fn render_completions(cmd: &Command, shell: ShellKind) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests_ops053;
