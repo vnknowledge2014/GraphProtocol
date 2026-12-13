@@ -48,6 +48,7 @@
 - [14 — GraphQL Ecosystem v2](../../spec/14-graphql-ecosystem.md)
 - [15 — Hasura NDC v0.2 Bridge](../../spec/15-ndc-bridge.md)
 - [16 — Guarded OLAP & SurrealDB Data Adapters](../../spec/16-data-adapters.md)
+- [17 — Local IPC, Offline PQC LAN & Horizontal Scale](../../spec/17-local-lan-and-scale.md)
 
 # Architecture, Plan, and Verification
 
@@ -80,6 +81,7 @@
 - [M13 Release Gate Report](../../docs/gates/M13.md)
 - [M14 Release Gate Report](../../docs/gates/M14.md)
 - [M15 Release Gate Report](../../docs/gates/M15.md)
+- [M16 Release Gate Report](../../docs/gates/M16.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

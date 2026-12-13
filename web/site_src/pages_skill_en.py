@@ -11,7 +11,7 @@ def build_skill_en() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Give any AI coding assistant instant mastery of GAP v1.2.6—including embed-minimal Rust setup, gap.toml schemas across 13 protocols, Cedar zero-trust rules, PQC TLS 1.3, and Query.gap.decide—in one validated agentskills.io bundle."
+            "Give any AI coding assistant instant mastery of GAP v1.3.0—including 0-3 hot-toggle transports, local IPC & offline PQC LAN pairing, embed-minimal/embed-ipc Rust setup, SnapshotCache & ResponseCache, gap.toml across 13 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
         ),
         "learn_bullets": [
             "Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.",
@@ -66,7 +66,7 @@ def build_skill_en() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>After installing the skill (or pasting <code>SKILL.md</code> into custom instructions), start with a focused prompt like this:</p>"""
                 + code_block(
-                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP gateway using assets/gap.starter.toml and assets/policy.starter.cedar (or embed gap_server::embed::EmbeddedGatewayBuilder with embed-minimal in Rust), run gap config check && gap doctor, and verify Query.gap.decide + /a2a without leaking secrets or disabling Cedar default-deny.",
+                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v1.3.0 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor, and verify gap hub / gap exec / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "en",

@@ -20,3 +20,7 @@ gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch 
 # gap-ngc-olap = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
 # gap-ngc-ndc = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
 # gap-ngc-vector = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }
+
+# Local IPC + in-process embedding (unix://, npipe://, stdio:// without TCP/HTTP3 or WAN adapters, OPS-055):
+# gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-ipc"] }
+# gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }

@@ -142,9 +142,9 @@ Một gateway GAP duy nhất đồng thời phục vụ:
             },
             {
                 "id": "http3-dual-stack",
-                "h2": "Dual-Stack HTTP/2 + HTTP/3 trên QUIC (`OPS-005`, `ADR-026`)",
+                "h2": "0–3 Chế độ Truyền tải Động, IPC Cục bộ, LAN PQC & HTTP/3 (`OPS-050`, `ADR-026`, `ADR-048`, `ADR-049`)",
                 "subheadings": [],
-                "html": """<p>Khi khai báo trong <code>gap.toml</code>, crate <code>gap-transport</code> mở song song TCP HTTPS (<code>HTTP/1.1</code> + <code>HTTP/2</code> kèm header <code>Alt-Svc: h3=":8443"; ma=86400</code>) và UDP QUIC (<code>quinn</code> + <code>h3</code>, TLS 1.3 ALPN <code>h3</code>):</p>"""
+                "html": """<p>GAP <code>v1.3.0</code> bổ sung <code>TransportModeController</code> qua <code>[transport_modes]</code> hỗ trợ bật/tắt nóng đồng thời <code>0</code>, <code>1</code>, <code>2</code> hoặc <code>3</code> chế độ — <code>local_ipc</code> (UDS <code>0700/0600</code> kèm <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, Windows named pipe chủ sở hữu, <code>stdio://</code> sandbox có idle-TTL, <code>ssh://</code> fixed-argv), <code>offline_lan</code> (<code>lan+pqc://</code> lai <code>ML-DSA-65 + Ed25519</code> qua <code>X25519MLKEM768</code> kèm ghép cặp RFC 10073 SAS/QR TOFU) và <code>http_server</code> (TCP <code>HTTP/1.1</code>+<code>HTTP/2</code> kèm <code>Alt-Svc: h3=":8443"; ma=86400</code> và UDP QUIC <code>h3</code>) — tất cả chạy chung một lõi GAP-QL và luật Cedar (<code>OPS-051</code>):</p>"""
                 + code_block(
                     'profile = "prod"\n\n[server]\nlisten = "0.0.0.0:8443"\nhttp3_listen = "0.0.0.0:8443"\npqc_tls_mode = "hybrid_preferred" # hoặc "strict_pqc_only"\ntls_cert_secret = "file:///etc/gap/cert.pem"\ntls_key_secret = "file:///etc/gap/key.pem"',
                     "toml",
@@ -156,6 +156,7 @@ Một gateway GAP duy nhất đồng thời phục vụ:
   <li><strong>Chống Replay Attack:</strong> Thiết lập <code>max_early_data_size = 0</code> để tắt hoàn toàn TLS 1.3 <code>0-RTT</code> trên QUIC, ngăn chặn phát lại các thao tác thay đổi dữ liệu.</li>
   <li><strong>Fail-Closed ở <code>prod</code>:</strong> Nếu chạy <code>profile = "prod"</code> có <code>http3_listen</code> nhưng thiếu chứng chỉ <code>tls_cert_secret</code> / <code>tls_key_secret</code>, cổng từ chối khởi động ngay; ở <code>profile = "dev"</code>, hệ thống tự sinh chứng chỉ TLS 1.3 tự ký tạm thời nếu chưa truyền file chứng chỉ.</li>
   <li><strong>Hiệu năng đo thực tế:</strong> Đạt <strong>5.013,1 req/s</strong> qua kết nối QUIC đa luồng (<strong>1,626 ms</strong> p50 / <strong>2,364 ms</strong> p95 / <code>0</code> lỗi) song hành cùng <strong>1.063,6 req/s</strong> qua TCP HTTP/1.1+2 (<code>11,544 ms</code> p95).</li>
+  <li><strong>Đo đạc Đa chế độ &amp; Chuyển nóng M16 (<code>bench/results/m16/m16_suites.json</code>):</strong> Kênh stdio liên tục đạt <strong>3.920,3 ops/s</strong> (<code>233,7 us</code> p50 / <code>348,3 us</code> p95), kênh nội tiến trình đạt <strong>1.014,3 ops/s</strong> (<code>949,9 us</code> p50), IPC cục bộ qua UDS đạt <strong>845,2 ops/s</strong> (<code>1.151,2 us</code> p50), HTTP/1.1 keepalive đạt <strong>799,6 ops/s</strong> (<code>1.204,7 us</code> p50), và bài chuyển nóng 3 vòng đồng thời nhiều cửa đạt <strong>3.370,7 ops/s</strong> qua <code>355</code> request với <strong>0 lỗi đứt gãy</strong> (rút tải tối đa <code>2,099 ms</code>).</li>
 </ul>"""
                 + metric_bar_chart(
                     "transport-throughput",
@@ -243,7 +244,9 @@ Một gateway GAP duy nhất đồng thời phục vụ:
                     [
                         ["<strong>MCP Tool Rug Pull</strong>", "<code>DriftMonitor</code> (<code>SEC-082</code>, <code>INV-08</code>)", "Tính lại JCS BLAKE3 <code>desc_hash</code>; sai lệch lập tức đóng băng nhánh sang <code>BranchStatus::Drift</code> và giữ nguyên mô tả đã ghim."],
                         ["<strong>Prompt Injection Gián tiếp</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload."],
-                        ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Bảng chặn IANA + embedded-IPv4 duy nhất, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> ghim SPIFFE trong handshake, <code>0/387</code> vi phạm CI."],
+                        ["<strong>SSRF / DNS Rebinding &amp; LAN Giới hạn</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>FED-026</code>)", "Bảng chặn IANA duy nhất + <code>tokio-rustls</code> ghim SPIFFE (<code>0/455</code> vi phạm CI); <code>offline_lan</code> chỉ mở tới dải <code>lan_allow_cidrs</code> khớp peer đã ghép cặp, vẫn chặn tuyệt đối IMDS."],
+                        ["<strong>IPC Cục bộ &amp; Chống Tiêm Lệnh</strong>", "<code>EndpointUri</code> + Peercred + Fixed Argv (<code>OPS-052</code>, <code>FED-020</code>..<code>022</code>)", "9 scheme hợp lệ chặn ký tự shell/<code>..</code>/<code>user:pass@</code>/dấu <code>-</code> đầu; UDS <code>0700/0600</code> + UID, npipe DACL, stdio sandbox, SSH fixed-argv, gắn <code>TransportOrigin</code> từ server."],
+                        ["<strong>Ghép Cặp LAN PQC &amp; Cô Lập Cache</strong>", "RFC 10073 SAS/QR TOFU + <code>ResponseCache</code> (<code>FED-024</code>, <code>RUN-097</code>..<code>099</code>)", "Khóa lai <code>ML-DSA-65 + Ed25519</code> SAS/QR mặc định hạ peer mới về <code>T2</code> (chỉ đọc, <code>&lt;gap:untrusted&gt;</code>); <code>ResponseCache</code> Moka khóa theo tenant/snapshot/policy/quyền nhìn/<code>transport_origin</code> và chặn lỗi/<code>T2</code>."],
                         ["<strong>Rò rỉ Token / Bí mật</strong>", "Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)", "Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>."],
                         ["<strong>Quét Lược đồ GraphQL (Caido MCP / Array Batch)</strong>", "<code>GQL-063</code> / <code>GQL-064</code> / <code>SEC-114</code> (<code>ADR-043</code>)", "Tắt gợi ý <em>Did-you-mean</em>/template mặc định ở <code>prod</code>, bác bỏ JSON array batch (<code>422</code>), tùy chọn khóa <code>__schema</code>/<code>__type</code> với quyền <code>admin:schema</code>."],
                         ["<strong>Rò rỉ Cloud Embedding &amp; Trộn Không gian Vector</strong>", "<code>ING-039</code> / <code>RTE-008</code> / <code>RTE-009</code> (<code>ADR-045</code>)", "Mặc định <code>allow_cloud_embeddings = false</code>, ghim DNS qua <code>EgressGuard</code> + PQC TLS 1.3, khóa chuẩn <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code> và hạ cấp BM25 khi lỗi/lệch model (<code>INV-17</code>)."],
@@ -439,22 +442,22 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Vận hành GAP bằng một file binary duy nhất gồm 16 lệnh con CLI (có `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 38 crate Rust phân tầng."
+            "Vận hành GAP bằng một file binary duy nhất gồm 22 lệnh con CLI (có `exec`, `ls`, `search`, `schema`, `decide`, `hub` và `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 38 crate Rust phân tầng."
         ),
         "learn_bullets": [
-            "Tra cứu trọn bộ 16 lệnh con `gap` (gồm `receipt`) và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
+            "Tra cứu trọn bộ 22 lệnh con `gap` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `receipt`) và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
             "Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.",
             "Lọc bản đồ 38 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
         ],
         "sections": [
             {
                 "id": "cli-and-runbooks",
-                "h2": "16 Lệnh CLI & 9 Runbooks Xử lý Sự cố",
+                "h2": "22 Lệnh CLI & 9 Runbooks Xử lý Sự cố",
                 "subheadings": [],
                 "html": """<p>Mã thoát chuẩn của binary <code>gap</code> (<code>OPS-044</code>): <code>0</code> thành công · <code>1</code> lỗi runtime · <code>2</code> sai cấu hình · <code>3</code> từ chối bảo mật/audit · <code>4</code> không tìm thấy.</p>
 <div class="lab-grid">
   <div class="subcard">
-    <h3>16 Lệnh con của Binary <code>gap</code></h3>
+    <h3>22 Lệnh con của Binary <code>gap</code></h3>
     <div id="cli-list" class="accordion"></div>
   </div>
   <div class="subcard">
@@ -473,7 +476,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
                 "id": "crate-layer-map",
                 "h2": "Bản đồ Kiến trúc 38 Crates Rust (Phân tầng L0-L6)",
                 "subheadings": [],
-                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 38 crates; cổng egress kiểm định 415 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 38 crates; cổng egress kiểm định 455 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
@@ -487,7 +490,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
 - `3`: từ chối bảo mật hoặc sai lệch chuỗi audit
 - `4`: không tìm thấy tài nguyên
 
-Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbook và 38 crate trong `vi/reference/cli-and-ops.html`.
+Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbook và 38 crate trong `vi/reference/cli-and-ops.html`.
 """,
     }
 
@@ -551,7 +554,7 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.6 (Milestone M15: Modular embed-minimal, Dynamic Mesh, Dual-Mode A2A Hook, Isomorphic TS/Python SDKs; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.3.0 (Milestone M16: Multi-Mode 0-3 Transports, Local IPC, Offline PQC LAN SAS/QR Pairing, SnapshotCache, Cedar ResponseCache, 4-Trait Distributed Stores, CLI Hub; M15 embed-minimal & Dynamic Mesh; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -571,12 +574,12 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
     u, _ = _ctx("production-config")
     pages["production-config"] = {
         "lead": (
-            "Hướng dẫn cấu hình production hoàn chỉnh cho PQC TLS 1.3 + biên nhận lai, SurrealDB v4 sạch BSL, bộ làm giàu LLM mặt phẳng điều khiển ([ingest.enricher]) và Embedding Local/Cloud ([embeddings])."
+            "Hướng dẫn cấu hình production hoàn chỉnh cho 0-3 chế độ truyền tải (`[transport_modes]`), ghép cặp LAN PQC `lan+pqc://`, `SnapshotCache` & `ResponseCache` theo quyền Cedar, hạn mức cụm, PQC TLS 1.3, SurrealDB v4, `[ingest.enricher]` và `[embeddings]`."
         ),
         "learn_bullets": [
-            "Thực hành PQC `X25519MLKEM768`, biên nhận `ML-DSA-65` offline và SurrealDB v4 `path_scoped_v4`.",
-            "Bật `[ingest.enricher]` trên mặt phẳng điều khiển mà vẫn giữ đường thực thi nóng 100% không ML.",
-            "Cấu hình đủ 5 dialect `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) kèm dự phòng BM25 `INV-17`.",
+            "Cấu hình `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), `[gateway.response_cache]` và `[limits.cluster_quota]` (`ADR-048`..`050`).",
+            "Ghép cặp peer LAN ngoại tuyến qua `gap hub pair` (RFC 10073 SAS / QR mặc định `T2`) và dùng `gap {exec,ls,search,schema,decide}`.",
+            "Thiết lập PQC `X25519MLKEM768`, SurrealDB v4 `path_scoped_v4`, `[ingest.enricher]` và 5 dialect `[embeddings]` (`INV-17`).",
         ],
         "sections": [
             {
@@ -788,9 +791,30 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
                     ),
                 ]),
             },
+            {
+                "id": "multimode-and-scale",
+                "h2": "4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến & Scale Cụm (`ADR-048`..`ADR-050`)",
+                "subheadings": [],
+                "html": """<p>Bật đồng thời <code>0</code>, <code>1</code>, <code>2</code> hoặc <code>3</code> cổng truyền tải trên cùng <code>AppState</code> và quy tắc GAP-QL/Cedar thống nhất (<code>OPS-050</code>, <code>OPS-051</code>), tăng tốc khởi động bằng <code>SnapshotCache</code> xác minh BLAKE3 (<code>OPS-054</code>), và mở rộng cụm không khóa với <code>ResponseCache</code> Moka + hạn mức <code>cluster_replicas</code> (<code>RUN-096</code>..<code>099</code>):</p>"""
+                + code_block(
+                    '[transport_modes.local_ipc]\nenabled = true\nunix_socket = "/run/user/1000/gap/hub.sock"\nstdio_idle_ttl_ms = 300000\n\n[transport_modes.offline_lan]\nenabled = true\nlisten = "192.168.10.5:9444"\npqc_tls_mode = "hybrid_preferred"\ndefault_peer_trust = "T2"\nlan_allow_cidrs = ["192.168.10.0/24"]\nrequire_sas_pairing = true\n\n[transport_modes.http_server]\nenabled = true\n\n[gateway.response_cache]\nenabled = true\nmax_entries = 10000\nttl_secs = 60\nmax_entry_bytes = 262144\n\n[limits.cluster_quota]\ncluster_replicas = 4',
+                    "toml",
+                    "prod-m16-toml",
+                    "vi",
+                    title="gap.toml — Đa Chế độ Truyền tải, ResponseCache & Hạn mức Cụm",
+                )
+                + code_block(
+                    '# Khởi chạy hub tự ngủ đông kèm IPC cục bộ + LAN PQC ngoại tuyến\ngap hub start --config gap.toml --idle-timeout 300 --lan\n\n# Ghép cặp peer qua RFC 10073 BLAKE3 SAS hoặc mã QR (mặc định mức T2)\ngap hub pair --peer-id edge-1 --endpoint lan+pqc://192.168.10.12:9444 \\\n  --peer-public-key <b64url_1984B> --confirm 482-913 --nonce <64_hex>\ngap hub peers --json\ngap hub unpair edge-1',
+                    "terminal",
+                    "prod-m16-hub",
+                    "vi",
+                    title="Terminal — Vòng đời Hub Cục bộ & Ghép cặp LAN PQC (FED-024)",
+                ),
+            },
         ],
-        "markdown": """# Cấu hình Production, PQC & Embeddings (GAP v1.2.6)
+        "markdown": """# Đa Chế độ, Cache, Embeddings & PQC (GAP v1.3.0)
 
+- **Đa Chế độ & Scale Cụm (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 scheme `EndpointUri`, `SnapshotCache` khởi động ấm, `[gateway.response_cache]` (Moka theo quyền Cedar, tự xóa khi mutate nhánh), `[limits.cluster_quota]` (`cluster_replicas`), và `DistributedStore` 4 trait CAS / `store-surreal`.
 - **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc` và SurrealDB v4 `path_scoped_v4` (`DATA-015`).
 - **`[ingest.enricher]` (`ADR-042`):** Bộ làm giàu schema chỉ chạy ở mặt phẳng điều khiển cho Ollama/vLLM cục bộ và OpenAI/Anthropic/Azure/Bedrock cloud qua PQC TLS 1.3.
 - **`[embeddings]` (`ADR-045`):** 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), khóa `allow_cloud_embeddings = false`, cắt chiều Matryoshka và dự phòng BM25 `INV-17`.
@@ -801,19 +825,20 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Lịch sử phát hành qua các cột mốc M8 đến M15 (GAP v1.1 đến v1.2.6) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+            "Lịch sử phát hành qua các cột mốc M8 đến M16 (GAP v1.1 đến v1.3.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
         ),
         "learn_bullets": [
-            "Theo dõi từng nâng cấp từ M8 (v1.1) đến M15 (v1.2.6) kèm mã ADR và bất biến tương ứng.",
-            "Tra cứu thông lượng và độ trễ p50/p95 qua toàn bộ bài đo M8, M9 và truyền tải QUIC.",
+            "Theo dõi từng nâng cấp từ M8 (v1.1) đến M16 (v1.3.0) kèm mã ADR và bất biến tương ứng.",
+            "Tra cứu thông lượng và độ trễ p50/p95 qua toàn bộ bài đo M8, M9, M16 và truyền tải QUIC.",
             "Xem các cổng kiểm định egress, che bí mật, fuzzing và phục hồi hệ thống.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15)",
+                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.3.0 (M16)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v1.3.0 (Cột mốc M16 · <code>ADR-048</code>..<code>ADR-050</code>, <code>spec/17-local-lan-and-scale.md</code>):</strong> Phát hành kiến trúc <strong>0–3 chế độ truyền tải động <code>[transport_modes]</code></strong> (<code>TransportModeController</code>, GAP-QL/Cedar đồng nhất trên mọi cổng), bộ phân tích 9 scheme chuẩn <code>EndpointUri</code> + gắn thuộc tính nguồn <code>TransportOrigin</code>, IPC cục bộ cứng hóa (UDS <code>0700/0600</code> + <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, Windows named pipe chủ sở hữu, <code>StdioPeerTransport</code> idle-TTL, <code>SshPeerTransport</code> fixed-argv và profile feature <code>embed-ipc</code>), lưới LAN PQC ngoại tuyến (<code>lan+pqc://</code> lai <code>ML-DSA-65 + Ed25519</code> qua <code>X25519MLKEM768</code>, ghép cặp RFC 10073 SAS/QR TOFU mặc định <code>T2</code> và <code>EgressGuard</code> giới hạn LAN), <code>SnapshotCache</code> BLAKE3 khởi động ấm, <code>ResponseCache</code> Moka theo quyền Cedar + chia hạn mức <code>cluster_replicas</code> + store phân tán 4 trait CAS (<code>DistributedStore</code> / <code>store-surreal</code>), và bộ lệnh CLI cục bộ <code>gap {{exec, ls, search, schema, decide, hub}}</code> (tổng cộng <code>22</code> lệnh con).</li>
   <li><strong>GAP v1.2.6 (Cột mốc M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Bổ sung feature Cargo mô-đun hóa (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 crate <code>adapter-*</code>, đồng bộ <code>rusqlite 0.43.0</code> giữ nguyên <code>rustls 0.23.46</code>), nâng cấp <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> với <code>InProcess</code> / <code>InProcessTaskTransport</code> không spawn tiến trình, <code>ConnectorRegistryHandle</code> không khóa (<code>ArcSwap</code>), <code>routes_explicit()</code> / <code>into_routes_explicit()</code> nhường fallback cho host SPA, gọi trực tiếp <code>execute()</code> / <code>decide()</code>, đăng ký nhánh nóng <code>register_branch()</code> / <code>unregister_branch()</code>, và hook <code>with_a2a_text_agent()</code>; loại bỏ import <code>node:*</code> / <code>process.*</code> khỏi <code>sdks/typescript/src/</code> bằng SHA-256 FIPS 180-4 + WebCrypto, đồng bộ Python SDK và đóng gọn toàn bộ <code>5</code> mục <code>LOW</code> tại <code>docs/known-issues.md</code>.</li>
   <li><strong>GAP v1.2.5 (Cột mốc M14 · <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>):</strong> Hoàn thiện nối dây sản xuất <strong>A2A v1.0</strong> thành giao thức hợp nhất thứ 13 (<code>[branches.a2a]</code>, tương thích alias JSON-RPC v0.2/v0.3, <code>GapNetA2aTransport</code> không forward bearer client <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code> trên <code>TaskEngine</code>, biên dịch <code>OpKind::Task</code> và <code>POST /gap/ngc/v1/{{rpc}}</code>), bổ sung nguyên thủy System-1 <code>Query.gap.decide</code> (<code>outputTokens == 0</code>) và phát hành <code>gap_server::embed::EmbeddedGatewayBuilder</code> mặc định fail-closed <code>403</code>.</li>
   <li><strong>GAP v1.2.4 (Cột mốc M13 · <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>):</strong> Bổ sung kiến trúc <a href="{esc(u('production-config'))}#universal-embeddings"><code>[embeddings]</code></a> qua <strong>5 dialect chuẩn</strong> (<code>in_process</code> SafeTensors thuần Rust + <code>tokenizer.json</code>, <code>openai_compatible</code>, <code>ollama</code> <code>/api/embed</code>, <code>gemini</code> <code>:batchEmbedContents</code>, <code>cohere</code> <code>/v2/embed</code>), 26+ preset có sẵn, cắt chiều Matryoshka <code>truncate_dimensions</code>, ghim <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code>, khóa riêng tư mặc định <code>allow_cloud_embeddings = false</code>, hạ cấp BM25 <code>INV-17</code> và <strong>0 crate ngoài mới</strong> trong <code>Cargo.lock</code>.</li>
@@ -824,8 +849,25 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
 </ul>""",
             },
             {
+                "id": "m16-benchmarks",
+                "h2": "2. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
+                "subheadings": [],
+                "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m16/m16_suites.json</code>, seed tất định <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua <code>crates/gap-transport/tests/http3.rs</code> và <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
+                + data_table(
+                    "Bộ 5 Benchmark Phát hành GAP v1.3.0 (M16) (bench/results/m16/m16_suites.json)",
+                    ["Bộ Năng lực M16", "Đặc tả & ADR", "Độ trễ p50 / p95", "Thông lượng / Tăng tốc", "An toàn / Cổng"],
+                    [
+                        ["<strong>Suite 1: Ma trận Đa Chế độ Truyền tải (500 ops)</strong>", "<code>OPS-050..051</code> · <code>FED-020..021</code>", "Stdio: <strong>233,7 / 348,3 us</strong> · In-Proc: 949,9 / 1.222,8 us · UDS: 1.151,2 / 1.520,1 us · HTTP/1.1: 1.204,7 / 1.586,9 us", "<strong>3.920,3</strong> (0,25x) · <strong>1.014,3</strong> · <strong>845,2</strong> · <strong>799,6 ops/s</strong>", "GAP-QL đồng nhất · <strong>PASS</strong>"],
+                        ["<strong>Suite 2: Khởi động Ấm <code>SnapshotCache</code></strong>", "<code>OPS-054</code> · <code>ADR-050</code>", "16 ops: <strong>1.186,3 / 1.507,8 us</strong> (so với 4.419,0 / 4.680,6 live) · 64 ops: 4.108,5 / 4.914,0 us", "<strong>3,7x</strong> (16 ops, 14,2 KB) · <strong>1,6x</strong> (64 ops, 53,4 KB)", "BLAKE3 Fail-Closed · <strong>PASS</strong>"],
+                        ["<strong>Suite 3: Giảm tải DB <code>ResponseCache</code> (1.000q)</strong>", "<code>RUN-097..099</code> · <code>OPS-056</code>", "Có cache <strong>384,4 / 555,3 us</strong> so với 884,0 / 1.157,0 us", "<strong>2,22x</strong> (<strong>2.410,5</strong> vs 1.085,8 ops/s) · <strong>2,08x</strong> p95 · giảm tải DB <strong>99,2%</strong>", "Cô lập Origin &amp; Hủy cache · <strong>PASS</strong>"],
+                        ["<strong>Suite 4: Store Phân tán 4-Trait CAS (4 / 8 replicas)</strong>", "<code>RUN-092..095</code> · <code>ADR-050</code>", "Idemp: <strong>12,0</strong> / 56,9 us · Lease: 20,3 / 87,6 us · Audit: 12,7 / 13,0 us · Ctx: 1.635,3 / 6.021,2 us", "Idemp: <strong>141.183,6</strong> / <strong>106.203,6</strong> · Lease: <strong>125.374,3</strong> / <strong>81.914,3</strong> · Audit: <strong>73.188,6</strong> / <strong>66.866,2 ops/s</strong>", "Dedup &amp; Chuỗi băm Audit · <strong>PASS</strong>"],
+                        ["<strong>Suite 5: Chuyển nóng Đa cửa 3 Vòng</strong>", "<code>OPS-050</code> · <code>RUN-090</code>", "1.738,2 / 2.756,8 us (p99 3.749,5 us) trên 142 In-Proc / 117 UDS / 96 HTTP", "<strong>3.370,7 ops/s</strong> · Rút tải tối đa <strong>2,099 ms</strong>", "<strong>355 / 355</strong> OK (<strong>0 đứt gãy</strong>) · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
                 "id": "m8-m9-benchmarks",
-                "h2": "2. Số liệu Benchmark Release (`bench/results/m8/` & `m9/`)",
+                "h2": "3. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
@@ -843,20 +885,22 @@ Xem danh sách tương tác toàn bộ 16 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "3. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
+                "h2": "4. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
                 "subheadings": [],
-                "html": """<p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code> và <code>bench/results/ga_local/report.json</code>):</p>
+                "html": """<p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code> và <code>bench/results/m16/m16_suites.json</code>):</p>
 <div class="kpi-grid">
   <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421)</div></div>
   <div class="kpi"><div class="val">99,0% / 208,7x</div><div class="lbl">Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols)</div></div>
-  <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 1.063,6 req/s HTTP/2</div></div>
-  <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · binary 28,1 MB tái lập</div></div>
-  <div class="kpi"><div class="val">0 vi phạm</div><div class="lbl">Kiểm tra CI egress gap-net xuyên kho mã nguồn Rust + 0 cảnh báo RUSTSEC</div></div>
+  <div class="kpi"><div class="val">5.013 req/s</div><div class="lbl">HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 3.920,3 ops/s stdio</div></div>
+  <div class="kpi"><div class="val">99,2% / 3,7x</div><div class="lbl">Giảm tải DB ResponseCache (2,22x ops/s) &amp; khởi động ấm SnapshotCache BLAKE3</div></div>
+  <div class="kpi"><div class="val">3.370,7 ops/s</div><div class="lbl">Chuyển nóng 3 vòng không đứt gãy (0/355 lỗi, max 2,099 ms) &amp; 141.183,6 ops/s CAS dedup</div></div>
+  <div class="kpi"><div class="val">28,86 ms</div><div class="lbl">Phục hồi /readyz sau SIGKILL (kill -9) · 9,32 MiB idle RSS · 0 rò IP qua 455 file Rust</div></div>
 </div>""",
             },
         ],
-        "markdown": """# Lịch sử Phát hành (M8-M15) & Benchmark Thực nghiệm
+        "markdown": """# Lịch sử Phát hành (M8-M16) & Benchmark Thực nghiệm
 
+- **v1.3.0 (M16):** 0-3 chế độ động `[transport_modes]`, `embed-ipc`, `lan+pqc://` ghép cặp SAS/QR TOFU, `SnapshotCache` (**3,7x** khởi động ở 16 ops), `ResponseCache` Moka theo quyền Cedar (giảm tải DB **99,2%**, **2,22x** thông lượng), `DistributedStore` 4 trait CAS (**141.183,6 ops/s** dedup 4-replica), `gap {exec, ls, search, schema, decide, hub}` (`22` lệnh con) và **3.370,7 ops/s** chuyển nóng (**0/355** đứt gãy).
 - **v1.2.6 (M15):** `embed-minimal`, `EmbeddedGateway` v2 đăng ký nhánh động, `with_a2a_text_agent()`, SDK TS/Python trình duyệt sạch `node:*`.
 - **v1.2.5 (M14):** A2A v1.0 (`[branches.a2a]`), nguyên thủy `Query.gap.decide` không sinh token, `EmbeddedGatewayBuilder` fail-closed.
 - **v1.2.4 (M13):** `[embeddings]` 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) + dự phòng BM25 `INV-17`.

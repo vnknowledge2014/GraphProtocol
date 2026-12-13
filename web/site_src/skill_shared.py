@@ -18,32 +18,32 @@ FILE_PURPOSES = {
         "Điểm vào chuẩn `agentskills.io`: quy trình cài 3 bước, cấu hình mặc định an toàn và quy tắc khám phá lũy tiến.",
     ),
     "assets/Cargo.snippet.toml": (
-        "Ready-to-paste Cargo dependencies for `gap-core`, `gap-server` (`full` or `embed-minimal`), and SDK clients.",
-        "Đoạn cấu hình Cargo mẫu cho `gap-core`, `gap-server` (`full` hoặc `embed-minimal`) và thư viện SDK.",
+        "Ready-to-paste Cargo dependencies for `gap-core`, `gap-server` (`embed-minimal`, `embed-ipc`, or `full`), and SDK clients.",
+        "Đoạn cấu hình Cargo mẫu cho `gap-core`, `gap-server` (`embed-minimal`, `embed-ipc` hoặc `full`) và thư viện SDK.",
     ),
     "assets/gap.starter.toml": (
-        "Baseline production/dev `gap.toml` wiring gateway ports, snapshot policy, REST/SQL/MCP/A2A branches, and telemetry.",
-        "Mẫu cấu hình `gap.toml` chuẩn mực cho cổng gateway, snapshot, các nhánh REST/SQL/MCP/A2A và đo lường.",
+        "Baseline production/dev `gap.toml` wiring gateway ports, `[transport_modes]`, caches, REST/SQL/MCP/A2A branches, and telemetry.",
+        "Mẫu cấu hình `gap.toml` chuẩn mực cho cổng gateway, `[transport_modes]`, bộ nhớ đệm, các nhánh REST/SQL/MCP/A2A và đo lường.",
     ),
     "assets/policy.starter.cedar": (
         "Default-deny Cedar policy template granting `read`/`search` queries and blocking mutating or P0 scopes by default.",
-        "Mẫu chính sách Cedar mặc định từ chối (default-deny), cho phép đọc/tìm kiếm và khóa các thao tác ghi nhay cảm.",
+        "Mẫu chính sách Cedar mặc định từ chối (default-deny), cho phép đọc/tìm kiếm và khóa các thao tác ghi nhạy cảm.",
     ),
     "references/config-12-protocols.md": (
-        "Complete field guide for all 13 unified backend protocols across the 11 shipped NGC adapters plus MCP and A2A v1.0.",
-        "Hướng dẫn cấu hình chi tiết cả 13 giao thức backend trên 11 adapter NGC cùng MCP và A2A v1.0.",
+        "Complete field guide for all 13 unified protocols, `[transport_modes]`, `[gateway.response_cache]`, and `[limits.cluster_quota]`.",
+        "Hướng dẫn cấu hình chi tiết cả 13 giao thức backend, `[transport_modes]`, `[gateway.response_cache]` và `[limits.cluster_quota]`.",
     ),
     "references/mcp-a2a-agui-integration.md": (
-        "How hosts wire MCP 2026-07-28 stdio/HTTP, A2A v1.0 JSON-RPC + slash aliases, AG-UI SSE, and `Query.gap.decide`.",
-        "Cách tích hợp MCP 2026-07-28, A2A v1.0 (và alias dấu gạch chéo), AG-UI SSE và `Query.gap.decide`.",
+        "How hosts wire MCP 2026-07-28, A2A v1.0, AG-UI SSE, `Query.gap.decide`, uniform GAP-QL across 0-3 modes, and `gap hub` CLI.",
+        "Cách tích hợp MCP 2026-07-28, A2A v1.0, AG-UI SSE, `Query.gap.decide`, GAP-QL đồng nhất qua 0-3 chế độ và `gap hub` CLI.",
     ),
     "references/rust-crates-and-sdk.md": (
-        "Layer-by-layer guide to embedding `gap_server::embed::EmbeddedGatewayBuilder`, `routes_explicit`, and TS/Python SDKs.",
-        "Hướng dẫn nhúng `gap_server::embed::EmbeddedGatewayBuilder`, `routes_explicit` và SDK TS/Python theo đúng tầng crate.",
+        "Layer-by-layer guide to `embed-minimal`, `embed-ipc`, `SnapshotCache`, `DistributedStore` 4-trait parity, and TS/Python SDKs.",
+        "Hướng dẫn nhúng `embed-minimal`, `embed-ipc`, `SnapshotCache`, `DistributedStore` 4 trait và SDK TS/Python theo đúng tầng crate.",
     ),
     "references/security-pqc-and-cedar.md": (
-        "Pure-Rust PQC TLS 1.3 (`X25519MLKEM768`, `ML-DSA-65`), Cedar rules, `ING-039` embedding locks, and W3C VC v2.0 receipts.",
-        "Thiết lập PQC TLS 1.3 thuần Rust (`X25519MLKEM768`, `ML-DSA-65`), luật Cedar, khóa `[embeddings]` `ING-039` và biên nhận W3C.",
+        "Pure-Rust PQC TLS 1.3 (`X25519MLKEM768`, `ML-DSA-65`), RFC 10073 SAS/QR TOFU pairing, peercred/UDS, `EndpointUri`, and Cedar rules.",
+        "Thiết lập PQC TLS 1.3 thuần Rust (`X25519MLKEM768`, `ML-DSA-65`), ghép cặp RFC 10073 SAS/QR TOFU, peercred/UDS, `EndpointUri` và Cedar.",
     ),
     "scripts/validate-gap-skill.py": (
         "Zero-dependency CI check enforcing frontmatter limits, relative links, TOML syntax, and secret hygiene.",
@@ -102,7 +102,7 @@ def render_skill_download_hub(slug: str, lang: str) -> str:
         title = "Download gap-protocol Skill Bundle"
         desc = (
             "Package everything an AI coding assistant needs to configure, embed, secure, and query "
-            f"GAP v1.2.6 in one self-contained archive ({len(files)} files, {_fmt_bytes(len(zip_bytes))})."
+            f"GAP v1.3.0 in one self-contained archive ({len(files)} files, {_fmt_bytes(len(zip_bytes))})."
         )
         dl_zip_lbl = f"Download gap-protocol.zip ({_fmt_bytes(len(zip_bytes))})"
         dl_md_lbl = f"Download raw SKILL.md ({skill_lines} lines)"
@@ -114,7 +114,7 @@ def render_skill_download_hub(slug: str, lang: str) -> str:
         title = "Tải Gói Skill gap-protocol cho AI Agent"
         desc = (
             "Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, luật Cedar và script kiểm chứng để mọi "
-            f"AI Coding Agent nắm vững GAP v1.2.6 ({len(files)} tệp, {_fmt_bytes(len(zip_bytes))})."
+            f"AI Coding Agent nắm vững GAP v1.3.0 ({len(files)} tệp, {_fmt_bytes(len(zip_bytes))})."
         )
         dl_zip_lbl = f"Tải gap-protocol.zip ({_fmt_bytes(len(zip_bytes))})"
         dl_md_lbl = f"Tải bản gốc SKILL.md ({skill_lines} dòng)"

@@ -50,7 +50,7 @@ def build_en_part1() -> dict[str, dict]:
                 "html": f"""<div class="hero-split">
   <div class="hero-manifesto">
     <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.2.6 · TYPED AI GATEWAY</span>
+      <span class="hero-eyebrow">GAP v1.3.0 · MULTI-MODE AI GATEWAY</span>
       <h3>One typed gateway for every AI tool.</h3>
       <p>Discover schemas via {glossary_term('progressive-discovery', '3-drawer loading', 'en', 'home-disc')}, auto-batch nested joins, and enforce {glossary_term('cedar', 'Cedar rules', 'en', 'home-cedar')}.</p>
     </div>
@@ -67,8 +67,8 @@ def build_en_part1() -> dict[str, dict]:
   </div>
   <div class="hero-console" aria-label="Quick CLI verification preview">
     <div class="hero-console-bar">
-      <span>gap-cli v1.2.6</span>
-      <span>prod · PQC TLS 1.3</span>
+      <span>gap-cli v1.3.0</span>
+      <span>0-3 modes · PQC TLS</span>
     </div>
     <pre><code>$ gap init my-shop-gw &amp;&amp; cd my-shop-gw
 $ gap doctor --config gap.toml
@@ -100,9 +100,9 @@ $ gap doctor --config gap.toml
     <p>Interactive 1:1 Query Builder plus 4 hands-on ShopOps courses.</p>
   </a>
   <a class="track-card bento-card bento-span-6 track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <span class="track-badge track-badge--expert">v1.2.6 · Developers &amp; Ops</span>
-    <h3>CLI, Embed SDK &amp; Production Config</h3>
-    <p>Embed <code>embed-minimal</code> in Rust, use browser TS/Python SDKs, or tune embeddings &amp; Cedar policies.</p>
+    <span class="track-badge track-badge--expert">v1.3.0 · Developers &amp; Ops</span>
+    <h3>CLI Hub, Embed SDK &amp; Multi-Mode Config</h3>
+    <p>Run <code>embed-ipc</code> / <code>embed-minimal</code>, local UDS or PQC LAN hubs, caches &amp; Cedar rules.</p>
   </a>
 </div>""",
             },
@@ -338,18 +338,18 @@ $ gap doctor --config gap.toml
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v1.2.6 changelog, throughput, and audits.</p>
+    <p>v1.1–v1.3.0 changelog, throughput, and audits.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v1.2.6",
+                "h2": "Latest Release: GAP v1.3.0 (M16)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>Rust Embed SDK:</strong> Minimal <code>embed-minimal</code> build, <code>InProcess</code> branches, explicit Axum routes, and lock-free swaps.</li>
-  <li><strong>A2A + 0-Token Routing:</strong> Dual-mode A2A hooks plus non-generative <code>Query.gap.decide</code>.</li>
-  <li><strong>Browser-Ready SDKs:</strong> Pure-JS + WebCrypto TypeScript SDK (zero <code>node:*</code> imports) and Python SDK parity.</li>
+  <li><strong>0–3 Hot-Toggle Transports &amp; <code>embed-ipc</code>:</strong> Local IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), offline PQC LAN (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3, and zero-torn hot-toggle drain (<strong>3,370.7 ops/s</strong>, <code>2.099 ms</code> max, persistent stdio at <strong>3,920.3 ops/s</strong> / <code>233.7 us</code> p50).</li>
+  <li><strong>Warm Caches &amp; Cluster Scale:</strong> Atomic BLAKE3 <code>SnapshotCache</code> (<strong>3.7x</strong> warm startup at 16 ops), Cedar-scoped <code>ResponseCache</code> (<strong>99.2%</strong> DB offload, <strong>2.22x</strong> throughput), and 4-trait distributed CAS stores (up to <strong>141,183.6 ops/s</strong>).</li>
+  <li><strong>Local Hub CLI:</strong> Single-shot <code>gap exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code>, and auto-hibernating <code>hub</code> over <code>hub.sock</code>.</li>
 </ul>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI &amp; Embed SDK</a>
@@ -391,12 +391,12 @@ $ gap doctor --config gap.toml
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.2.6) gives AI agents one safe, typed GraphQL-profile gateway across 13 backend protocols without flooding context windows.
+Graph Agent Protocol (GAP v1.3.0) gives AI agents one safe, typed GraphQL-profile gateway across 13 backend protocols and 0-3 hot-toggle transport modes without flooding context windows.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
 - **CLI, Embed SDK & Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
-- **Releases & Benchmarks:** Full M8–M15 changelog and tables in `reference/releases-and-benchmarks.html`.
+- **Releases & Benchmarks:** Full M8–M16 changelog and tables in `reference/releases-and-benchmarks.html`.
 """,
     }
 
@@ -442,7 +442,7 @@ Graph Agent Protocol (GAP v1.2.6) gives AI agents one safe, typed GraphQL-profil
                     "Recommended GAP Crates by Use Case",
                     ["Crate", "Role", "When to Pull It"],
                     [
-                        ["<code>gap-server</code> (<code>embed-minimal</code>)", "Embeddable Engine", f"Default choice to embed {glossary_term('in-process', 'in-process mesh', 'en', 'inst-inproc')} inside an existing Rust/Axum service (<code>790</code> normal deps vs <code>1,069</code> full)."],
+                        ["<code>gap-server</code> (<code>embed-minimal</code> / <code>embed-ipc</code>)", "Embeddable Engine", f"Embed pure in-process {glossary_term('in-process', 'mesh', 'en', 'inst-inproc')} (<code>790</code> normal deps vs <code>1,069</code> full) or add <code>embed-ipc</code> for local UDS/npipe/stdio IPC without HTTP/3 or WAN adapters (<code>OPS-055</code>)."],
                         ["<code>gap-core</code>", "Types & Config", "Shared AST, branch specs, and persistent AVL snapshots."],
                         ["<code>gap-sec</code>", "Cedar & PQC Security", "Default-deny rules, secret redactor, and hybrid Ed25519 + ML-DSA-65 receipts."],
                         ["<code>gap-net</code>", "Hardened HTTP/TLS", f"{glossary_term('egress-guard', 'SSRF-safe client', 'en', 'inst-eg')} with post-quantum X25519MLKEM768 TLS 1.3."],
@@ -452,26 +452,33 @@ Graph Agent Protocol (GAP v1.2.6) gives AI agents one safe, typed GraphQL-profil
             },
             {
                 "id": "embed-mesh-v2",
-                "h2": "3. Embedding `embed-minimal` + Dynamic Mesh v2 in Rust",
+                "h2": "3. Embedding `embed-minimal` / `embed-ipc` & Multi-Mode Hub in Rust",
                 "subheadings": [],
-                "html": """<p>Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, register or remove branches at runtime without locks, and attach custom natural-language A2A hooks:</p>"""
+                "html": """<p>Mount GAP routes cleanly alongside your existing Axum app without overriding your SPA fallback, toggle <code>0</code>–<code>3</code> transport modes at runtime via <code>TransportModeController</code>, warm-start from <code>SnapshotCache</code>, or drive the local IPC hub via <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
-                    '[dependencies]\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal"] }',
+                    '[dependencies]\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# Add "embed-ipc" to include unix://, npipe://, and stdio:// IPC without HTTP/3 or WAN adapters:\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }',
                     "toml",
                     "sdk-cargo-toml",
                     "en",
-                    title="Cargo.toml — Lightweight embed-minimal Dependency",
+                    title="Cargo.toml — Lightweight embed-minimal & embed-ipc Dependencies",
                 )
                 + code_block(
-                    'let gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\n\n// Add or swap branches dynamically at runtime (lock-free ArcSwap)\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\n\n// Direct in-memory execution without HTTP loopback\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\n\n// Mount routes without hijacking your host .fallback(...) route\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
+                    'let gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\n\n// Toggle local IPC or offline PQC LAN hot without dropping in-flight requests (OPS-050)\nlet _mode = gw.enable_local_ipc(local_ipc_cfg).await?;\n\n// Add or swap branches dynamically at runtime (lock-free ArcSwap)\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\n\n// Direct in-memory execution without HTTP loopback\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\n\n// Mount routes without hijacking your host .fallback(...) route\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
                     "rust",
                     "sdk-embed-mesh-v2",
                     "en",
-                    title="Rust Embed SDK — embed-minimal, Dynamic Mesh & Dual-Mode A2A Hook",
+                    title="Rust Embed SDK — embed-minimal, embed-ipc, Dynamic Mesh & Hot-Toggle Modes",
+                )
+                + code_block(
+                    '# Start auto-hibernating local hub socket (~/.gap/run/hub.sock)\ngap hub start --config gap.toml --idle-timeout 300\n# Ergonomic single-shot queries (auto-connects to hub.sock or runs --no-daemon over SnapshotCache)\ngap ls --operations --json\ngap search "catalog" --first 5 --json\ngap schema --type-name shop_CustomersResult --json\ngap decide --question "Approve?" --candidate yes --candidate no --kind choice --json\ngap exec \'{ customer(id: 1) { id name } }\' --json',
+                    "terminal",
+                    "sdk-cli-hub-exec",
+                    "en",
+                    title="Terminal — Local IPC Hub & Single-Shot CLI Commands (OPS-053)",
                 )
                 + going_deeper(
                     "Going deeper: Modular feature flags & architecture guarantees",
-                    "<p>Enable only what your app uses: <code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, per-adapter <code>adapter-*</code> flags, or <code>full</code>. Requests hold zero locks across <code>.await</code> points (<code>INV-02</code>), stamp <code>INV-20</code> hop traces automatically on A2A prompts, and run deterministic GraphQL queries without spawning subprocesses (<code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>).</p>",
+                    "<p>Enable only what your app uses: <code>embed-minimal</code>, <code>embed-ipc</code>, <code>http3</code>, <code>s1</code>, per-adapter <code>adapter-*</code> flags, or <code>full</code>. Requests hold zero locks across <code>.await</code> points (<code>INV-02</code>), stamp <code>TransportOrigin</code> provenance (<code>OPS-056</code>), and run identical GAP-QL semantics across all 0–3 active modes (<code>OPS-051</code>, <code>ADR-047</code>, <code>ADR-048</code>).</p>",
                 ),
             },
             {
@@ -513,12 +520,12 @@ Graph Agent Protocol (GAP v1.2.6) gives AI agents one safe, typed GraphQL-profil
                 ),
             },
         ],
-        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.2.6)
+        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.3.0)
 
-1. **CLI Install:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked`.
-2. **Rust Embed Mesh (`embed-minimal`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()` / `unregister_branch()`, and `with_a2a_text_agent()`.
-3. **Isomorphic SDKs:** Browser/Edge TypeScript SDK (WebCrypto + pure-JS SHA-256, CLI isolated to `bin/codegen.ts`) and Python SDK with `decide` and A2A v1.0 methods.
-4. **Next:** See `getting-started/production-config.html` for `[embeddings]`, `[ingest.enricher]`, PQC, and SurrealDB v4 configuration.
+1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
+3. **Isomorphic SDKs:** Browser/Edge TypeScript SDK (WebCrypto + pure-JS SHA-256) and Python SDK with `decide` and A2A v1.0 methods.
+4. **Next:** See `getting-started/production-config.html` for `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, PQC, and SurrealDB v4.
 """,
     }
 
@@ -771,7 +778,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>38 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>415</code> production Rust files by <code>tools/check_egress.py</code>).</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>38 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>455</code> production Rust files by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -788,6 +795,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "html": """<ul>
   <li><strong>Zero Lock Across <code>.await</code> (INV-02):</strong> Inbound requests execute one atomic <code>ArcSwap::load</code> (~15 ns) and hold that immutable <code>Arc&lt;Snapshot&gt;</code> until completion.</li>
   <li><strong>Owned Pure-Rust AVL <code>OrdMap</code>:</strong> Replaced the unmaintained <code>im</code> crate (<code>RUSTSEC-2026-0097</code> ecosystem risk), eliminating 100% of <code>unsafe</code> blocks in snapshot state structures and delivering <code>0</code> RUSTSEC advisories.</li>
+  <li><strong>Warm BLAKE3 <code>SnapshotCache</code> &amp; Cedar-Scoped <code>ResponseCache</code> (<code>OPS-054</code>, <code>RUN-097</code>):</strong> Compiled metadata warms cold starts from disk after full BLAKE3 digest verification, while opt-in Moka <code>ResponseCache</code> isolates read-only queries by tenant, snapshot, policy version, visibility hash, and <code>transport_origin</code> (auto-invalidating on branch mutations).</li>
   <li><strong>Automatic 60s RollbackWatcher (INV-16):</strong> Publication swaps pre-warm top-100 plans, drop old snapshots on a background thread, and revert automatically if error rates spike across 200+ samples.</li>
 </ul>""",
             },

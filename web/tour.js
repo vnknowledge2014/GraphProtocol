@@ -173,7 +173,7 @@
           : 'Passed! `Query.gap.decide` routed cleanly to `"refund"` with `outputTokens: 0`.',
       },
       {
-        title: isVi ? "8. Nhúng Trong Tiến trình & Đổi Nhánh Nóng (`v1.2.6`)" : "8. In-Process Rust Embed & Atomic Branch Swap (`v1.2.6`)",
+        title: isVi ? "8. Nhúng Trong Tiến trình & Đổi Nhánh Nóng (`v1.3.0`)" : "8. In-Process Rust Embed & Atomic Branch Swap (`v1.3.0`)",
         goal: isVi
           ? "Dùng `EmbeddedGatewayBuilder` với feature `embed-minimal`, đăng ký nhánh nóng không khóa qua `ArcSwap` mà vẫn giữ `.fallback()` SPA."
           : "Use `EmbeddedGatewayBuilder` with `embed-minimal`, register a new branch without locking queries (`ArcSwap`), and call `gw.execute()` directly in memory.",

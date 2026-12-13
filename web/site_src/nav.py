@@ -76,18 +76,18 @@ PAGES = [
         "Install, Embed Mesh & SDKs",
         "Cài đặt, SDK Nhúng & Đa Môi trường",
         10,
-        "Install the gap CLI, embed GAP crates cleanly into Rust (embed-minimal), use browser-isomorphic TypeScript & Python SDKs, and attach the Agent Skill.",
-        "Cài đặt CLI gap, nhúng Rust SDK (embed-minimal), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill.",
+        "Install the gap CLI (22 subcommands incl. exec & hub), embed GAP in Rust (embed-minimal / embed-ipc), use browser-isomorphic TypeScript & Python SDKs, and attach the Agent Skill.",
+        "Cài đặt CLI gap (22 lệnh gồm exec & hub), nhúng Rust SDK (embed-minimal / embed-ipc), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill.",
     ),
     (
         "production-config",
         "getting-started/production-config.html",
         "start-here",
-        "Embeddings, Enricher & PQC Config",
-        "Cấu hình Embeddings, Enricher & PQC",
-        10,
-        "Configure universal local & cloud [embeddings], control-plane [ingest.enricher], post-quantum TLS/receipts, and BSL-free SurrealDB v4.",
-        "Cấu hình [embeddings] Local & Cloud, [ingest.enricher], TLS hậu lượng tử và SurrealDB v4 sạch BSL.",
+        "Multi-Mode, Cache, Embeddings & PQC",
+        "Đa Chế độ, Cache, Embeddings & PQC",
+        11,
+        "Configure 0-3 hot-toggle transport modes, lan+pqc:// SAS/QR pairing, SnapshotCache & ResponseCache, cluster quotas, [embeddings], [ingest.enricher], and PQC.",
+        "Cấu hình 0-3 chế độ truyền tải động, ghép cặp lan+pqc:// SAS/QR, SnapshotCache & ResponseCache, cluster quotas, [embeddings], [ingest.enricher] và PQC.",
     ),
     (
         "learn-graphql-and-gap",
@@ -253,11 +253,11 @@ PAGES = [
         "wiki-hub",
         "wiki/index.html",
         "wiki",
-        "GAP Wiki — Concepts & 47 ADRs",
-        "GAP Wiki — Khái niệm & 47 ADR",
+        "GAP Wiki — Concepts & 50 ADRs",
+        "GAP Wiki — Khái niệm & 50 ADR",
         10,
-        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 47 Architecture Decision Records (ADR-001..047).",
-        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 47 Quyết định Kiến trúc (ADR-001..047).",
+        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 50 Architecture Decision Records (ADR-001..050).",
+        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 50 Quyết định Kiến trúc (ADR-001..050).",
     ),
     (
         "wiki-errors-and-crates",
@@ -276,18 +276,18 @@ PAGES = [
         "CLI, Runbooks & 38 Crates",
         "Tra cứu CLI, Runbooks & 38 Crates",
         8,
-        "Reference all 16 gap CLI subcommands (incl. gap receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.",
-        "Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.",
+        "Reference all 22 gap CLI subcommands (incl. exec, ls, search, schema, decide, hub, receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.",
+        "Tra cứu trọn bộ 22 lệnh gap CLI (gồm exec, ls, search, schema, decide, hub, receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.",
     ),
     (
         "releases-and-benchmarks",
         "reference/releases-and-benchmarks.html",
         "reference",
-        "Releases (M8–M15) & Benchmarks",
-        "Lịch sử Phiên bản (M8–M15) & Đo đạc",
-        8,
-        "Complete release history from GAP v1.1 (M8) through v1.2.6 (M15), full ADR-021 / M8 / M9 benchmark tables, and verification gate artifacts.",
-        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng.",
+        "Releases (M8–M16) & Benchmarks",
+        "Lịch sử Phiên bản (M8–M16) & Đo đạc",
+        9,
+        "Complete release history from GAP v1.1 (M8) through v1.3.0 (M16), full ADR-021 / M8 / M9 / M16 benchmark tables, and verification gate artifacts.",
+        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.3.0 (M16), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 và liên kết cổng kiểm chứng.",
     ),
     (
         "invariants-and-glossary",
@@ -332,7 +332,7 @@ TOP_LINKS = {
 CHROME = {
     "en": {
         "site_name": "GAP Docs",
-        "version_badge": "v1.2.6 (M15)",
+        "version_badge": "v1.3.0 (M16)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -356,7 +356,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-16, ADR-021..047, and measured M8/M9 benchmarks & M8-M15 gates."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-17, ADR-021..050, and measured M8/M9/M16 benchmarks & M8-M16 gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -371,7 +371,7 @@ CHROME = {
     },
     "vi": {
         "site_name": "Tài liệu GAP",
-        "version_badge": "v1.2.6 (M15)",
+        "version_badge": "v1.3.0 (M16)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -395,7 +395,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-17, ADR-021..050 và số liệu thực nghiệm M8/M9/M16 cùng cổng kiểm chứng M8-M16."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

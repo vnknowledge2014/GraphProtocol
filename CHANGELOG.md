@@ -10,6 +10,31 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+### Added & Changed — GAP `v1.3.0` (`Milestone M16`, `WP-M16-01`..`WP-M16-07`, `ADR-048`..`ADR-050`, `OPS-050`..`056`, `FED-020`..`027`, `RUN-092`..`099`)
+
+- **Specs, `ADR-048..050`, 0–3 Hot-Toggle Transports & `EndpointUri` (`WP-M16-01`, `ADR-048`, `OPS-050..052`, `FED-020..021`, `RUN-096`):**
+  - Added [`spec/17-local-lan-and-scale.md`](spec/17-local-lan-and-scale.md) (`OPS-050..056`, `FED-020..027`, `RUN-092..099`) and [`ADR-048`..`ADR-050`](docs/01-DECISIONS.md#adr-048).
+  - Implemented `TransportModeController` (`0`..`3` concurrent doors: `in_process`, `local_ipc`, `lan_pqc`, `network`, defaulting fail-closed to `all_disabled()`), validated 9-scheme `EndpointUri` parser (`https://`, `http://`, `h3://`, `unix://`, `npipe://`, `stdio://`, `ssh://`, `lan+pqc://`, `inproc://`), server-stamped `TransportOrigin` / `ATTR_TRANSPORT_*` Cedar attributes, and uniform GAP-QL execution across every transport (`OPS-051`).
+- **Hardened Local IPC, SSH Bridge & `embed-ipc` Cargo Profile (`WP-M16-02`, `ADR-048`, `OPS-050`, `FED-020..022`):**
+  - Implemented hardened Unix domain socket transport (`0700` dir / `0600` socket + `SO_PEERCRED`/`LOCAL_PEERCRED` check), owner-only Windows named pipes, sandboxed `StdioPeerTransport` with idle-TTL cleanup, fixed-argv `SshPeerTransport` (forbidding shell interpolation and unpinned host keys unless `strict_host_key_checking = "accept-new"`), and `embed-ipc` / `enable_local_ipc` on `EmbeddedGateway`.
+- **Offline PQC LAN Mesh, RFC 10073 SAS/QR TOFU Pairing & Scoped `EgressGuard` (`WP-M16-03`, `ADR-049`, `FED-023..027`):**
+  - Added `lan+pqc://` peer transport binding `X25519MLKEM768` transport handshakes with hybrid `ML-DSA-65 + Ed25519` node identities, RFC 10073 6-digit SAS / QR TOFU pairing defaulting new peers to `T2` (`FED-026`), and CIDR-scoped LAN `EgressGuard` overrides failing closed against private/CGNAT leakage when disabled.
+- **`SnapshotCache`, Cedar-Scoped Moka `ResponseCache` & Cluster Scale (`WP-M16-04`, `ADR-050`, `OPS-054`, `OPS-056`, `RUN-092..099`):**
+  - Implemented atomic BLAKE3-verified `SnapshotCache` for warm startup/offline snapshots (`fail-closed`), opt-in Cedar-isolated Moka `ResponseCache` (`[gateway.response_cache]`, origin isolation & epoch invalidation), `cluster_replicas` quota divisor (`[limits.cluster_quota]`), and 4-trait CAS `DistributedStore` parity across idempotency, task lease, tamper-evident audit hash chains, and context stores (`store-surreal` / cluster replicas).
+- **Local Hub CLI (`gap {exec, ls, search, schema, decide, hub}`) (`WP-M16-05`, `OPS-053`):**
+  - Expanded CLI from `16` to `22` subcommands with single-shot shortcuts (`exec`, `ls`, `search`, `schema`, `decide`) and auto-hibernating local hub daemon management (`gap hub`) over `hub.sock`.
+- **M16 Release Benchmarks, Verification Gate & Bilingual Docs (`WP-M16-06`, `WP-M16-07`, `ADR-021`, `docs/gates/M16.md`):**
+  - Measured on `macos/x86_64` in `--release` from HEAD `45528bf` (`@bench-m16`, board `#145`, `bench/results/m16/m16_suites.json`, `all_m16_gates_pass: true`; HTTP/3 dual-stack QUIC separately verified via `crates/gap-transport/tests/http3.rs` and `crates/gap-server/tests/http3_dual_stack.rs`):
+    - Multi-mode transports (`500` ops each): `persistent_stdio` **`233.7 us`** p50 (**`3,920.3 ops/s`**, `0.25x` vs in-process), `in_process` **`949.9 us`** p50 (**`1,014.3 ops/s`**), `local_uds_ipc` **`1,151.2 us`** p50 (**`845.2 ops/s`**), `loopback_http1_keepalive` **`1,204.7 us`** p50 (**`799.6 ops/s`**).
+    - `SnapshotCache::load` warm startup: **`3.7x`** speedup (`16` ops, `4` branches: `1,186.3 us` vs `4,419.0 us` live p50; `14,231 B` envelope) and **`1.6x`** speedup (`64` ops, `16` branches: `4,108.5 us` vs `6,760.9 us` live p50; `53,442 B` envelope), `fail-closed` `PASS`.
+    - `ResponseCache` (`1,000` queries, `8` distinct): **`99.2%`** DB offload (`1,000 -> 8` upstream calls), **`2.08x`** p95 speedup (`555.3 us` vs `1,157.0 us`), **`2.22x`** throughput speedup (**`2,410.5`** vs `1,085.8 ops/s`), `992/8` hits/misses, origin isolation & invalidation `PASS`.
+    - `DistributedStore` 4-trait CAS cluster (`4` replicas / `8` replicas): `idempotency_cas_dedup` **`141,183.6`** / **`106,203.6 ops/s`** (`12.0` / `56.9 us` p50), `task_cas_lease` **`125,374.3`** / **`81,914.3 ops/s`**, `audit_hash_chain` **`73,188.6`** / **`66,866.2 ops/s`** (chain verified), `context_store_ops` **`1,568.0`** / **`806.9 ops/s`**.
+    - Multi-door hot-toggle drain (`3` cycles): **`355 / 355`** requests succeeded (`142` In-Proc / `117` UDS / `96` HTTP), **`0`** torn/failed, **`3,370.7 ops/s`**, max drain **`2.099 ms`**.
+    - Traceability (`tools/spec_trace.py --strict`): `485` requirements (`192` MUST, `0` uncovered), `5,183` markers; `check_egress.py`: `0` violations across `455` production Rust files.
+  - Updated `skills/gap-protocol/`, `README.md`, `README.vi.md`, `DESIGN.md`, `book/src/`, bilingual portal (`web/`), and published `docs/gates/M16.md`.
+
 ## [1.2.6] - 2026-12-08
 
 ### Added & Changed — GAP `v1.2.6` (`Milestone M15`, `WP-M15-01`..`WP-M15-05`, `ADR-047`, `FED-014`, `CMP-029`)

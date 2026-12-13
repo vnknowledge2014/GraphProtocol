@@ -184,14 +184,14 @@ GLOSSARY: dict[str, dict[str, dict[str, str]]] = {
     },
     "in-process": {
         "en": {
-            "title": "In-Process Embedded Mesh",
-            "plain": "Embedding the GAP engine directly inside a host Rust app (`embed-minimal`) so calls stay in memory with zero child-process spawns.",
-            "spec": "`EmbeddedGatewayBuilder` + `routes_explicit()` + `execute()` (`ADR-047`).",
+            "title": "In-Process & IPC Embedded Mesh",
+            "plain": "Embedding the GAP engine inside a host Rust app (`embed-minimal`) or adding local `unix://`/`npipe://`/`stdio://` IPC (`embed-ipc`) without compiling HTTP/3 or WAN adapters.",
+            "spec": "`EmbeddedGatewayBuilder` + `routes_explicit()` + `enable_local_ipc()` (`ADR-047`, `ADR-048`).",
         },
         "vi": {
-            "title": "Mesh Nhúng Trong Tiến trình",
-            "plain": "Nhúng thẳng lõi GAP vào ứng dụng Rust (`embed-minimal`) để các nhánh gọi nhau trong bộ nhớ mà không cần spawn tiến trình phụ.",
-            "spec": "`EmbeddedGatewayBuilder` + `routes_explicit()` + `execute()` (`ADR-047`).",
+            "title": "Mesh Nhúng & IPC Trong Tiến trình",
+            "plain": "Nhúng thẳng lõi GAP vào ứng dụng Rust (`embed-minimal`) hoặc thêm IPC cục bộ `unix://`/`npipe://`/`stdio://` (`embed-ipc`) mà không kéo HTTP/3 hay adapter WAN.",
+            "spec": "`EmbeddedGatewayBuilder` + `routes_explicit()` + `enable_local_ipc()` (`ADR-047`, `ADR-048`).",
         },
     },
 }

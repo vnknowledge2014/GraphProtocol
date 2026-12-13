@@ -40,7 +40,7 @@ def build_vi_part1() -> dict[str, dict]:
                 "html": f"""<div class="hero-split">
   <div class="hero-manifesto">
     <div class="hero-manifesto-copy">
-      <span class="hero-eyebrow">GAP v1.2.6 · AI GATEWAY</span>
+      <span class="hero-eyebrow">GAP v1.3.0 · AI GATEWAY</span>
       <h3>Một siêu đồ thị cho mọi công cụ AI.</h3>
       <p>Khám phá qua {glossary_term('progressive-discovery', '3 tầng tải', 'vi', 'home-pd')}, tự gom truy vấn @join và kiểm quyền bằng {glossary_term('cedar', 'Cedar', 'vi', 'home-cedar')}.</p>
     </div>
@@ -57,8 +57,8 @@ def build_vi_part1() -> dict[str, dict]:
   </div>
   <div class="hero-console" aria-label="Xem nhanh lệnh CLI">
     <div class="hero-console-bar">
-      <span>gap-cli v1.2.6</span>
-      <span>prod · PQC TLS</span>
+      <span>gap-cli v1.3.0</span>
+      <span>0-3 chế độ · PQC TLS</span>
     </div>
     <pre><code>$ gap init shop-gw &amp;&amp; cd shop-gw
 $ gap doctor --config gap.toml
@@ -90,9 +90,9 @@ $ gap doctor --config gap.toml
     <p>Bộ dựng Query 1:1 và 4 khóa ShopOps.</p>
   </a>
   <a class="track-card bento-card bento-span-6 track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <span class="track-badge track-badge--expert">v1.2.6 · Dev &amp; Ops</span>
-    <h3>CLI, Embed SDK &amp; Production</h3>
-    <p><code>embed-minimal</code>, SDK trình duyệt, embeddings &amp; Cedar.</p>
+    <span class="track-badge track-badge--expert">v1.3.0 · Dev &amp; Ops</span>
+    <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
+    <p><code>embed-ipc</code>, IPC/LAN PQC, cache &amp; Cedar.</p>
   </a>
 </div>""",
             },
@@ -327,18 +327,18 @@ $ gap doctor --config gap.toml
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v1.2.6, thông lượng và bảo mật.</p>
+    <p>Lịch sử v1.1–v1.3.0, thông lượng và bảo mật.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v1.2.6",
+                "h2": "Bản Mới: GAP v1.3.0 (M16)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>Rust Embed SDK:</strong> <code>embed-minimal</code>, <code>InProcess</code> và đổi nhánh không khóa.</li>
-  <li><strong>A2A + 0-Token:</strong> Hook A2A hai chế độ và <code>Query.gap.decide</code>.</li>
-  <li><strong>SDK Đa Môi trường:</strong> TypeScript trình duyệt sạch <code>node:*</code> &amp; Python.</li>
+  <li><strong>0–3 Chế độ Động &amp; <code>embed-ipc</code>:</strong> Bật/tắt nóng IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), LAN PQC (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy (<strong>3.370,7 ops/s</strong>, max <code>2,099 ms</code>; stdio đạt <strong>3.920,3 ops/s</strong> / <code>233,7 us</code> p50).</li>
+  <li><strong>Cache Khởi động &amp; Scale Cụm:</strong> <code>SnapshotCache</code> BLAKE3 (<strong>3,7x</strong> khởi động ấm ở 16 ops), <code>ResponseCache</code> Moka theo quyền Cedar (giảm tải DB <strong>99,2%</strong>, nhanh <strong>2,22x</strong>) và store phân tán 4 trait CAS (tới <strong>141.183,6 ops/s</strong>).</li>
+  <li><strong>CLI Hub Cục bộ:</strong> Lệnh gọn <code>gap exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code> và <code>hub</code> tự ngủ đông qua <code>hub.sock</code>.</li>
 </ul>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">CLI &amp; SDK</a>
@@ -380,7 +380,7 @@ $ gap doctor --config gap.toml
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v1.2.6 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
+GAP v1.3.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt trên 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
 
 ## Số liệu Thực nghiệm Chính
 - Chi phí schema MCP: cố định **651 tokens** cho N=10..1.000 tools (so với Direct-MCP: 203.421 tokens)
@@ -392,7 +392,7 @@ GAP v1.2.6 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
 - [5 Hình động Tương tác](getting-started/visual-primers.html)
 - [Tour of GAP (8 Bài thực hành Trực tiếp)](getting-started/tour-of-gap.html)
 - [Học GraphQL & GAP từ Gốc](learn/learn-graphql-and-gap.html)
-- [Bản Phát hành (M8–M15) & Bảng Benchmark](reference/releases-and-benchmarks.html)
+- [Bản Phát hành (M8–M16) & Bảng Benchmark](reference/releases-and-benchmarks.html)
 """,
     }
 
@@ -400,11 +400,11 @@ GAP v1.2.6 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
     u, a = _ctx("install-and-rust-sdk")
     pages["install-and-rust-sdk"] = {
         "lead": (
-            "Cài đặt công cụ CLI `gap` trực tiếp từ Git, tích hợp `gap-server` / `gap-core` vào dự án Rust với `embed-minimal`, sử dụng SDK TypeScript & Python, và cài Agent Skill."
+            "Cài đặt công cụ CLI `gap` (`22` lệnh con gồm `exec`/`hub`), tích hợp `gap-server` vào dự án Rust với `embed-minimal` / `embed-ipc`, dùng SDK TypeScript & Python, và cài Agent Skill."
         ),
         "learn_bullets": [
-            "Cài đặt `gap` trực tiếp qua `cargo install --git ... gap-cli --locked` trên Rust 1.98.1+ (Edition 2024).",
-            "Sử dụng `embed-minimal`, đăng ký nhánh động `EmbeddedGateway` v2 và hook `with_a2a_text_agent`.",
+            "Cài đặt `gap` trực tiếp qua `cargo install --git ... gap-cli --locked` và chạy `gap hub` / `gap exec`.",
+            "Sử dụng `embed-minimal` và `embed-ipc`, bật/tắt nóng `0`–`3` chế độ truyền tải và dùng `SnapshotCache`.",
             "Thiết lập SDK TypeScript (sạch `node:*`), Python đồng bộ và Agent Skill `agentskills.io`.",
         ],
         "sections": [
@@ -455,15 +455,22 @@ GAP v1.2.6 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
             },
             {
                 "id": "embed-mesh-v2",
-                "h2": "3. Nhúng Mesh Trong Tiến trình (`embed-minimal` & `EmbeddedGateway` v2)",
+                "h2": "3. Nhúng Mesh Trong Tiến trình (`embed-minimal` / `embed-ipc` & Đa Chế độ)",
                 "subheadings": [],
-                "html": """<p>GAP v1.2.6 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>default-features = false, features = ["embed-minimal"]</code>, gắn tuyến tường minh bằng <code>routes_explicit()</code> / <code>into_routes_explicit()</code> mà không đè <code>.fallback(...)</code> SPA của host, gọi thẳng <code>execute()</code> / <code>decide()</code> trong tiến trình, hoán đổi connector nguyên tử không khóa qua <code>ArcSwap</code> (<code>register_branch()</code> / <code>unregister_branch()</code>), và ủy quyền prompt tự nhiên <code>{ text }</code> qua <code>with_a2a_text_agent()</code> trong khi vẫn chạy tất định <code>{ gapql }</code> qua <code>TaskEngine</code>.</p>"""
+                "html": """<p>GAP v1.3.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
-                    'gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
+                    'gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet _modes = gw.enable_local_ipc(local_ipc_cfg).await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
                     "rust",
                     "sdk-embed-mesh-v2",
                     "vi",
-                    title="Rust Embed SDK — embed-minimal, Mesh Động & Hook A2A Hai Chế độ",
+                    title="Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động & Đa Chế độ",
+                )
+                + code_block(
+                    '# Khởi chạy hub IPC tự ngủ đông (~/.gap/run/hub.sock)\ngap hub start --config gap.toml --idle-timeout 300\n# Truy vấn một lần tự nối hub.sock hoặc chạy --no-daemon qua SnapshotCache\ngap ls --operations --json\ngap search "catalog" --first 5 --json\ngap schema --type-name shop_CustomersResult --json\ngap decide --question "Duyệt hoàn tiền?" --candidate yes --candidate no --kind choice --json\ngap exec \'{ customer(id: 1) { id name } }\' --json',
+                    "terminal",
+                    "sdk-cli-hub-exec",
+                    "vi",
+                    title="Terminal — Local IPC Hub & Bộ lệnh CLI Một Lần (OPS-053)",
                 ),
             },
             {
@@ -491,13 +498,13 @@ GAP v1.2.6 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 ),
             },
         ],
-        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v1.2.6)
+        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v1.3.0)
 
-1. **Cài CLI:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
-2. **Crate Rust & Mesh Nhúng v2:** Dùng `gap-server` (`default-features = false, features = ["embed-minimal"]`) cùng `EmbeddedGatewayBuilder::with_branch` / `with_a2a_text_agent`, `routes_explicit` / `into_routes_explicit`, gọi trực tiếp `execute` / `decide`, và đăng ký nhánh nóng `register_branch` / `unregister_branch`.
+1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+2. **Crate Rust & Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
 3. **TypeScript Trình duyệt/WebCrypto & Python SDK:** `sdks/typescript/src/` sạch import `node:*`/`process.*` nhờ SHA-256 FIPS 180-4 thuần JS + WebCrypto, kèm đủ hàm `decide` và A2A v1.0.
 4. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-5. **Cấu hình Production:** Xem [Cấu hình Production]({esc(u('production-config'))}) cho `[embeddings]`, `[ingest.enricher]`, PQC TLS 1.3 và SurrealDB v4.
+5. **Cấu hình Production:** Xem [Cấu hình Production]({esc(u('production-config'))}) cho `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, PQC TLS 1.3 và SurrealDB v4.
 """,
     }
 
@@ -734,7 +741,7 @@ Khởi chạy Walking Skeleton kết hợp nhánh OpenAPI REST (`shop`) và nhá
                 "h2": "Phân tách Cứng 3 Mặt phẳng",
                 "subheadings": [],
                 "html": svg_three_planes("vi")
-                + """<p>Ranh giới biên dịch này được kiểm tra bắt buộc ở CI bằng <code>tools/check_layers.py</code> trên đủ <strong>38 crates</strong>: các crate thuộc đường thực thi nóng (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) sẽ báo lỗi ngay nếu bất kỳ thư viện ML nào lọt vào cây phụ thuộc. Mọi lưu lượng mạng đi ra đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm chứng trên <code>415</code> tệp Rust sản xuất bởi <code>tools/check_egress.py</code>).</p>""",
+                + """<p>Ranh giới biên dịch này được kiểm tra bắt buộc ở CI bằng <code>tools/check_layers.py</code> trên đủ <strong>38 crates</strong>: các crate thuộc đường thực thi nóng (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) sẽ báo lỗi ngay nếu bất kỳ thư viện ML nào lọt vào cây phụ thuộc. Mọi lưu lượng mạng đi ra đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm chứng trên <code>455</code> tệp Rust sản xuất bởi <code>tools/check_egress.py</code>), và khung giao thức cho cả <code>0</code>–<code>3</code> chế độ truyền tải được cô lập ở tầng <code>L4</code> (<code>OPS-051</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -751,6 +758,7 @@ Khởi chạy Walking Skeleton kết hợp nhánh OpenAPI REST (`shop`) và nhá
                 "html": """<ul>
   <li><strong>Không giữ Mutex qua <code>.await</code> (INV-02):</strong> Ngay khi vào gateway, request thực hiện một lệnh đọc nguyên tử <code>ArcSwap::load</code> (~15 ns) và dùng trọn bản <code>Arc&lt;Snapshot&gt;</code> bất biến đó đến khi trả kết quả.</li>
   <li><strong>Cấu trúc AVL <code>OrdMap</code> thuần Rust:</strong> Thay thế crate <code>im</code> (tránh cảnh báo bảo trì <code>RUSTSEC-2026-0097</code>), loại bỏ 100% mã <code>unsafe</code> trong tầng dữ liệu snapshot và giữ workspace sạch <code>0</code> lỗ hổng RUSTSEC.</li>
+  <li><strong><code>SnapshotCache</code> BLAKE3 &amp; <code>ResponseCache</code> Theo Quyền Cedar (<code>OPS-054</code>, <code>RUN-097</code>):</strong> Lưu snapshot ấm xuống đĩa có xác minh toàn vẹn BLAKE3 để rút ngắn thời gian khởi động, đồng thời <code>ResponseCache</code> Moka tùy chọn cô lập phản hồi theo tenant, snapshot, phiên bản policy, hash quyền nhìn và <code>transport_origin</code>.</li>
   <li><strong>Giám sát Rollback tự động 60s (INV-16):</strong> Bộ xuất bản làm nóng sẵn top-100 plan trước khi đổi con trỏ, giải phóng snapshot cũ ở luồng nền và lùi thế hệ tự động nếu tỷ lệ lỗi tăng vọt trên 200 mẫu đầu.</li>
 </ul>""",
             },

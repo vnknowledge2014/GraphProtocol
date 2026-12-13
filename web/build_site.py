@@ -498,7 +498,7 @@ def render_llms_txt() -> str:
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
-        "> Typed GraphQL-profile gateway, progressive discovery (651 tokens), static dataflow pipelines with confluent tree-fold, post-quantum W3C VC v2.0 receipts, anti-harvesting protection, multi-node federation, and zero-trust governance runtime in Rust (GAP v1.2.6 / 13 protocols / 38 crates).",
+        "> Typed GraphQL-profile gateway, 0-3 hot-toggle transport modes (local IPC, offline PQC LAN, HTTP/3), progressive discovery (651 tokens), SnapshotCache & ResponseCache, 4-trait distributed stores, post-quantum W3C VC v2.0 receipts, and zero-trust governance runtime in Rust (GAP v1.3.0 / 13 protocols / 38 crates).",
         "",
         "## English Documentation",
         "",

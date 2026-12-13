@@ -1,4 +1,4 @@
-# GAP v1.2.4 Starter Configuration (PQC Hybrid TLS + SurrealDB v4 + Universal Embeddings Ready)
+# GAP v1.3.0 Starter Configuration (Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -77,3 +77,33 @@ scopes = ["read"]
 # auth_header = "x_goog_api_key"
 # allow_cloud_embeddings = true
 # pqc_tls_mode = "hybrid_preferred"
+
+
+# Optional v1.3.0 Multi-Mode Transports (0-3 hot-toggle modes, OPS-050, ADR-048, ADR-049)
+# Default: http_server.enabled = true, local_ipc.enabled = false, offline_lan.enabled = false.
+# [transport_modes.local_ipc]
+# enabled = true
+# unix_socket = "/tmp/gap-hub.sock"   # 0700 dir / 0600 socket + SO_PEERCRED/LOCAL_PEERCRED
+# stdio_enabled = false
+# stdio_idle_ttl_ms = 300000
+#
+# [transport_modes.offline_lan]
+# enabled = false
+# listen = "127.0.0.1:9444"
+# pqc_tls_mode = "hybrid_preferred"
+# default_peer_trust = "T2"
+# lan_allow_cidrs = ["192.168.10.0/24"]
+# require_sas_pairing = true
+#
+# [transport_modes.http_server]
+# enabled = true
+#
+# Optional v1.3.0 Cedar-Scoped Response Cache & Cluster Quota Divisor (ADR-050)
+# [gateway.response_cache]
+# enabled = false
+# max_entries = 10000
+# ttl_secs = 60
+# max_entry_bytes = 262144
+#
+# [limits.cluster_quota]
+# cluster_replicas = 1

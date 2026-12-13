@@ -14,10 +14,10 @@
     } catch (_e) {}
   </script>
   <title>Cài đặt, SDK Nhúng &amp; Đa Môi trường — Tài liệu GAP</title>
-  <meta name="description" content="Cài đặt CLI gap, nhúng Rust SDK (embed-minimal), dùng TypeScript WebCrypto &amp; Python SDK và gắn Agent Skill." />
+  <meta name="description" content="Cài đặt CLI gap (22 lệnh gồm exec &amp; hub), nhúng Rust SDK (embed-minimal / embed-ipc), dùng TypeScript WebCrypto &amp; Python SDK và gắn Agent Skill." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Cài đặt, SDK Nhúng &amp; Đa Môi trường — Tài liệu GAP" />
-  <meta property="og:description" content="Cài đặt CLI gap, nhúng Rust SDK (embed-minimal), dùng TypeScript WebCrypto &amp; Python SDK và gắn Agent Skill." />
+  <meta property="og:description" content="Cài đặt CLI gap (22 lệnh gồm exec &amp; hub), nhúng Rust SDK (embed-minimal / embed-ipc), dùng TypeScript WebCrypto &amp; Python SDK và gắn Agent Skill." />
   <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/getting-started/install-and-rust-sdk.html" />
   <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/getting-started/install-and-rust-sdk.html" />
@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu GAP</span></span>
-          <span class="badge-ver">v1.2.6 (M15)</span>
+          <span class="badge-ver">v1.3.0 (M16)</span>
         </a>
       </div>
 
@@ -79,7 +79,7 @@
       <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="drawer-start-here">Bắt đầu</p>
   <ul aria-labelledby="drawer-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="production-config.html">Đa Chế độ, Cache, Embeddings &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -146,7 +146,7 @@
         <div class="nav-group" data-section-id="start-here">
   <p class="nav-group-title" id="side-start-here">Bắt đầu</p>
   <ul aria-labelledby="side-start-here">
-    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="production-config.html">Cấu hình Embeddings, Enricher &amp; PQC</a></li>
+    <li><a class="nav-link" href="../index.html">Trang chủ Tài liệu GAP</a></li><li><a class="nav-link" href="what-is-gap.html">GAP là gì?</a></li><li><a class="nav-link" href="visual-primers.html">Trực quan Tương tác (5 Primers)</a></li><li><a class="nav-link" href="tour-of-gap.html">Tour GAP Thực hành (15 phút)</a></li><li><a class="nav-link" href="quickstart.html">Khởi chạy Nhanh (10 phút)</a></li><li><a class="nav-link is-active" href="install-and-rust-sdk.html" aria-current="page">Cài đặt, SDK Nhúng &amp; Đa Môi trường</a></li><li><a class="nav-link" href="production-config.html">Đa Chế độ, Cache, Embeddings &amp; PQC</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="learn">
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 47 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M15) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -230,22 +230,22 @@
           </span>
         </div>
 
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Cài đặt CLI &amp; Rust SDK (GAP v1.2.6)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Cài đặt CLI &amp; Rust SDK (GAP v1.3.0)
 
-1. **Cài CLI:** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (Rust `1.98.1+`, Edition `2024`).
-2. **Crate Rust &amp; Mesh Nhúng v2:** Dùng `gap-server` (`default-features = false, features = [&quot;embed-minimal&quot;]`) cùng `EmbeddedGatewayBuilder::with_branch` / `with_a2a_text_agent`, `routes_explicit` / `into_routes_explicit`, gọi trực tiếp `execute` / `decide`, và đăng ký nhánh nóng `register_branch` / `unregister_branch`.
+1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
+2. **Crate Rust &amp; Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
 3. **TypeScript Trình duyệt/WebCrypto &amp; Python SDK:** `sdks/typescript/src/` sạch import `node:*`/`process.*` nhờ SHA-256 FIPS 180-4 thuần JS + WebCrypto, kèm đủ hàm `decide` và A2A v1.0.
 4. **Agent Skill (`agentskills.io`):** Sao chép `skills/gap-protocol/` và kiểm tra bằng `python3 skills/gap-protocol/scripts/validate-gap-skill.py`.
-5. **Cấu hình Production:** Xem [Cấu hình Production](production-config.html) cho `[embeddings]`, `[ingest.enricher]`, PQC TLS 1.3 và SurrealDB v4.</textarea>
+5. **Cấu hình Production:** Xem [Cấu hình Production](production-config.html) cho `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, PQC TLS 1.3 và SurrealDB v4.</textarea>
 
         <h1 id="article-title" tabindex="-1">Cài đặt, SDK Nhúng &amp; Đa Môi trường</h1>
-        <p class="article-lead">Cài đặt công cụ CLI <code>gap</code> trực tiếp từ Git, tích hợp <code>gap-server</code> / <code>gap-core</code> vào dự án Rust với <code>embed-minimal</code>, sử dụng SDK TypeScript &amp; Python, và cài Agent Skill.</p>
+        <p class="article-lead">Cài đặt công cụ CLI <code>gap</code> (<code>22</code> lệnh con gồm <code>exec</code>/<code>hub</code>), tích hợp <code>gap-server</code> vào dự án Rust với <code>embed-minimal</code> / <code>embed-ipc</code>, dùng SDK TypeScript &amp; Python, và cài Agent Skill.</p>
 
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">Bạn sẽ nắm được gì</h2>
-  <ul><li>Cài đặt <code>gap</code> trực tiếp qua <code>cargo install --git ... gap-cli --locked</code> trên Rust 1.98.1+ (Edition 2024).</li><li>Sử dụng <code>embed-minimal</code>, đăng ký nhánh động <code>EmbeddedGateway</code> v2 và hook <code>with_a2a_text_agent</code>.</li><li>Thiết lập SDK TypeScript (sạch <code>node:*</code>), Python đồng bộ và Agent Skill <code>agentskills.io</code>.</li></ul>
+  <ul><li>Cài đặt <code>gap</code> trực tiếp qua <code>cargo install --git ... gap-cli --locked</code> và chạy <code>gap hub</code> / <code>gap exec</code>.</li><li>Sử dụng <code>embed-minimal</code> và <code>embed-ipc</code>, bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải và dùng <code>SnapshotCache</code>.</li><li>Thiết lập SDK TypeScript (sạch <code>node:*</code>), Python đồng bộ và Agent Skill <code>agentskills.io</code>.</li></ul>
 </section>
-        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-inline-link" href="#embed-mesh-v2">3. Nhúng Mesh Trong Tiến trình (<code>embed-minimal</code> &amp; <code>EmbeddedGateway</code> v2)</a><a class="toc-inline-link" href="#isomorphic-sdks">4. SDK TypeScript Trình duyệt &amp; Python (<code>CMP-029</code>)</a><a class="toc-inline-link" href="#agent-skill-install">5. Cài đặt Agent Skill &amp; Cấu hình Production Nâng cao</a></nav></details>
+        <details class="toc-inline"><summary>Trong trang này</summary><nav class="toc-inline-links" aria-label="Mục lục bài viết"><a class="toc-inline-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-inline-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-inline-link" href="#embed-mesh-v2">3. Nhúng Mesh Trong Tiến trình (<code>embed-minimal</code> / <code>embed-ipc</code> &amp; Đa Chế độ)</a><a class="toc-inline-link" href="#isomorphic-sdks">4. SDK TypeScript Trình duyệt &amp; Python (<code>CMP-029</code>)</a><a class="toc-inline-link" href="#agent-skill-install">5. Cài đặt Agent Skill &amp; Cấu hình Production Nâng cao</a></nav></details>
 
         <section id="install-cli" tabindex="-1" class="doc-section">
   <h2>1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</h2>
@@ -327,29 +327,51 @@ gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot
   </table>
 </div>
 </section><section id="embed-mesh-v2" tabindex="-1" class="doc-section">
-  <h2>3. Nhúng Mesh Trong Tiến trình (<code>embed-minimal</code> &amp; <code>EmbeddedGateway</code> v2)</h2>
-  <p>GAP v1.2.6 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>default-features = false, features = ["embed-minimal"]</code>, gắn tuyến tường minh bằng <code>routes_explicit()</code> / <code>into_routes_explicit()</code> mà không đè <code>.fallback(...)</code> SPA của host, gọi thẳng <code>execute()</code> / <code>decide()</code> trong tiến trình, hoán đổi connector nguyên tử không khóa qua <code>ArcSwap</code> (<code>register_branch()</code> / <code>unregister_branch()</code>), và ủy quyền prompt tự nhiên <code>{ text }</code> qua <code>with_a2a_text_agent()</code> trong khi vẫn chạy tất định <code>{ gapql }</code> qua <code>TaskEngine</code>.</p><figure class="code-figure">
+  <h2>3. Nhúng Mesh Trong Tiến trình (<code>embed-minimal</code> / <code>embed-ipc</code> &amp; Đa Chế độ)</h2>
+  <p>GAP v1.3.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">rust</span>
-      <span class="code-title">Rust Embed SDK — embed-minimal, Mesh Động &amp; Hook A2A Hai Chế độ</span>
+      <span class="code-title">Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="sdk-embed-mesh-v2" aria-label="Sao chép đoạn mã rust (Rust Embed SDK — embed-minimal, Mesh Động &amp; Hook A2A Hai Chế độ)">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-embed-mesh-v2" aria-label="Sao chép đoạn mã rust (Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, Mesh Động &amp; Hook A2A Hai Chế độ" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;] }
+  <pre role="region" aria-label="Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ" tabindex="0"><code id="sdk-embed-mesh-v2" class="language-rust">gap-server = { git = &quot;https://github.com/vnknowledge2014/GraphProtocol&quot;, branch = &quot;main&quot;, default-features = false, features = [&quot;embed-minimal&quot;, &quot;embed-ipc&quot;] }
 
 let gw = EmbeddedGatewayBuilder::from_config(cfg)
     .with_branch(&quot;catalog&quot;, TrustTier::T1, catalog_connector)?
     .with_a2a_text_agent(agent_handler)
     .build().await?;
+let _modes = gw.enable_local_ipc(local_ipc_cfg).await?;
 let next_gen = gw.register_branch(&quot;notes&quot;, notes_connector, TrustTier::T1).await?;
 let resp = gw.execute(ctx.clone(), &quot;{ catalog_items { id } }&quot;, serde_json::Value::Null, None).await;
 let app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);</code></pre>
+</figure><figure class="code-figure">
+  <div class="code-toolbar">
+    <div class="code-meta">
+      <span class="code-lang">terminal</span>
+      <span class="code-title">Terminal — Local IPC Hub &amp; Bộ lệnh CLI Một Lần (OPS-053)</span>
+    </div>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="sdk-cli-hub-exec" aria-label="Sao chép đoạn mã terminal (Terminal — Local IPC Hub &amp; Bộ lệnh CLI Một Lần (OPS-053))">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <span class="tip" role="status"></span>
+    </span>
+  </div>
+  <pre role="region" aria-label="Terminal — Local IPC Hub &amp; Bộ lệnh CLI Một Lần (OPS-053)" tabindex="0"><code id="sdk-cli-hub-exec" class="language-terminal"># Khởi chạy hub IPC tự ngủ đông (~/.gap/run/hub.sock)
+gap hub start --config gap.toml --idle-timeout 300
+# Truy vấn một lần tự nối hub.sock hoặc chạy --no-daemon qua SnapshotCache
+gap ls --operations --json
+gap search &quot;catalog&quot; --first 5 --json
+gap schema --type-name shop_CustomersResult --json
+gap decide --question &quot;Duyệt hoàn tiền?&quot; --candidate yes --candidate no --kind choice --json
+gap exec &#x27;{ customer(id: 1) { id name } }&#x27; --json</code></pre>
 </figure>
 </section><section id="isomorphic-sdks" tabindex="-1" class="doc-section">
   <h2>4. SDK TypeScript Trình duyệt &amp; Python (<code>CMP-029</code>)</h2>
@@ -379,11 +401,11 @@ gap config check .agent/skills/gap-protocol/assets/gap.starter.toml</code></pre>
 </aside>
 </section>
 
-        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Khởi chạy Nhanh (10 phút)</span></a><a class="pager-card pager-next" href="production-config.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Cấu hình Embeddings, Enricher &amp; PQC</span></a></nav>
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="quickstart.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">Khởi chạy Nhanh (10 phút)</span></a><a class="pager-card pager-next" href="production-config.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Đa Chế độ, Cache, Embeddings &amp; PQC</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-16, ADR-021..047 và số liệu thực nghiệm M8/M9 cùng cổng kiểm chứng M8-M15.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-17, ADR-021..050 và số liệu thực nghiệm M8/M9/M16 cùng cổng kiểm chứng M8-M16.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>
@@ -400,7 +422,7 @@ gap config check .agent/skills/gap-protocol/assets/gap.starter.toml</code></pre>
       <div class="toc-sticky scroller">
         <p class="toc-title">Trong trang này</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="Mục lục bài viết">
-          <a class="toc-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-link" href="#embed-mesh-v2">3. Nhúng Mesh Trong Tiến trình (<code>embed-minimal</code> &amp; <code>EmbeddedGateway</code> v2)</a><a class="toc-link" href="#isomorphic-sdks">4. SDK TypeScript Trình duyệt &amp; Python (<code>CMP-029</code>)</a><a class="toc-link" href="#agent-skill-install">5. Cài đặt Agent Skill &amp; Cấu hình Production Nâng cao</a>
+          <a class="toc-link" href="#install-cli">1. Cài đặt Binary CLI <code>gap</code> (Từ Kho Git)</a><a class="toc-link" href="#cargo-toml-crates">2. Kéo Các Crate GAP vào <code>Cargo.toml</code> Dự án Rust Ngoài</a><a class="toc-link" href="#embed-mesh-v2">3. Nhúng Mesh Trong Tiến trình (<code>embed-minimal</code> / <code>embed-ipc</code> &amp; Đa Chế độ)</a><a class="toc-link" href="#isomorphic-sdks">4. SDK TypeScript Trình duyệt &amp; Python (<code>CMP-029</code>)</a><a class="toc-link" href="#agent-skill-install">5. Cài đặt Agent Skill &amp; Cấu hình Production Nâng cao</a>
         </nav>
       </div>
     </aside>

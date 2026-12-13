@@ -11,8 +11,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Tổng quan & Lộ trình — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
-    "snippet": "GAP v1.2.6 · AI GATEWAY Một siêu đồ thị cho mọi công cụ AI. Khám phá qua 3 tầng tải Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2) Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở ",
-    "keywords": "Tổng quan & Lộ trình Trang chủ Tài liệu GAP GAP v1.2.6 · AI GATEWAY Một siêu đồ thị cho mọi công cụ AI. Khám phá qua 3 tầng tải Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2) Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở đúng trang chi tiết của công cụ cần dùng. Giữ tools/list cố định từ 10 đến 1.000 tools. , tự gom truy vấn @join và kiểm quyền bằng Cedar Chính sách Cedar Mặc định Từ chối Bộ luật kiểm tra thuần code cực nhanh: mặc định chặn mọi thao tác nếu chưa được cấp phép "
+    "snippet": "GAP v1.3.0 · AI GATEWAY Một siêu đồ thị cho mọi công cụ AI. Khám phá qua 3 tầng tải Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2) Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở ",
+    "keywords": "Tổng quan & Lộ trình Trang chủ Tài liệu GAP GAP v1.3.0 · AI GATEWAY Một siêu đồ thị cho mọi công cụ AI. Khám phá qua 3 tầng tải Khám phá Lũy tiến (L0 -&gt; L1 -&gt; L2) Ban đầu chỉ đưa mục lục gọn nhẹ (651 tokens), chỉ khi cần mới mở đúng trang chi tiết của công cụ cần dùng. Giữ tools/list cố định từ 10 đến 1.000 tools. , tự gom truy vấn @join và kiểm quyền bằng Cedar Chính sách Cedar Mặc định Từ chối Bộ luật kiểm tra thuần code cực nhanh: mặc định chặn mọi thao tác nếu chưa được cấp phép "
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Vì sao Chọn GAP Trang chủ Tài liệu GAP 01 Cố định 651 Tokens 651 tokens so với 203.421 ở N=1.000. 02 Hết Vòng lặp N+1 Tự gom truy vấn liên nhánh thành 1 lượt. 03 Chặn Rug-Pull &amp; SSRF Ghim hash khóa tool; lọc IP nội bộ. 04 Phân quyền Bằng Mã Luật Cedar tất định thay thế đoán quyền AI. 3 Mặt phẳng Khám phá, đường chạy 0-ML và snapshot. 13 Giao thức REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipt, EgressGuard, PQC TLS 1.3. Phát hành"
   },
   {
-    "title": "Bản Mới: GAP v1.2.6 — Trang chủ Tài liệu GAP",
+    "title": "Bản Mới: GAP v1.3.0 (M16) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "Rust Embed SDK: embed-minimal , InProcess và đổi nhánh không khóa. A2A + 0-Token: Hook A2A hai chế độ và Query.gap.decide . SDK Đa Môi trường: TypeScript trình duyệt sạch node:* &amp; Python",
-    "keywords": "Bản Mới: GAP v1.2.6 Trang chủ Tài liệu GAP Rust Embed SDK: embed-minimal , InProcess và đổi nhánh không khóa. A2A + 0-Token: Hook A2A hai chế độ và Query.gap.decide . SDK Đa Môi trường: TypeScript trình duyệt sạch node:* &amp; Python. CLI &amp; SDK Tải Agent Skill (.zip) Bách khoa Wiki Production &amp; Embeddings Phát hành &amp; Benchmark GitHub terminal Thử nhanh 30 giây"
+    "snippet": "0–3 Chế độ Động &amp; embed-ipc : Bật/tắt nóng IPC ( unix:// , npipe:// , stdio:// , ssh:// ), LAN PQC ( lan+pqc:// SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy ( 3.370,7 ops/s , max 2,",
+    "keywords": "Bản Mới: GAP v1.3.0 (M16) Trang chủ Tài liệu GAP 0–3 Chế độ Động &amp; embed-ipc : Bật/tắt nóng IPC ( unix:// , npipe:// , stdio:// , ssh:// ), LAN PQC ( lan+pqc:// SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy ( 3.370,7 ops/s , max 2,099 ms ; stdio đạt 3.920,3 ops/s / 233,7 us p50). Cache Khởi động &amp; Scale Cụm: SnapshotCache BLAKE3 ( 3,7x khởi động ấm ở 16 ops), ResponseCache Moka theo quyền Cedar (giảm tải DB 99,2% , nhanh 2,22x ) và store phân tán 4 trait CAS (tới 141.183,6 ops/s ). "
   },
   {
     "title": "Video Giới thiệu Dự án (1080p) — Trang chủ Tài liệu GAP",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Hai Bộ não, Đường chạy Nóng 0-ML (Hạ cấp INV-17) Trực quan Tương tác (5 Primers) Các bộ trợ giúp neural ( System-1 Định tuyến Quyết định System-1 Mô hình phân loại cực nhanh ( Query.gap.decide ) chỉ trả về quyết định đúng/sai và điểm tin cậy mà không sinh một token văn bản nào. outputTokens == 0 , tự hạ cấp an toàn về BM25 nếu tắt ( INV-17 ). / embedding) hỗ trợ tìm kiếm ở tầng ngoài, nhưng tách ly hoàn toàn khỏi đường thực thi không ML Đường Thực thi Không ML Không dùng mô hình AI hay LLM ở khâu kiểm tra quyền và lấy dữ liệu"
   },
   {
-    "title": "5. Mesh Nhúng v2, InProcess & A2A Hai Chế độ (v1.2.6) — Trực quan Tương tác (5 Primers)",
+    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v1.3.0) — Trực quan Tương tác (5 Primers)",
     "section": "Bắt đầu",
     "href": "vi/getting-started/visual-primers.html#primer-mesh",
-    "snippet": "Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) để các n",
-    "keywords": "5. Mesh Nhúng v2, InProcess & A2A Hai Chế độ (v1.2.6) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) để các nhánh gọi nhau trong bộ nhớ mà không cần spawn tiến trình phụ. EmbeddedGatewayBuilder + routes_explicit() + execute() ( ADR-047 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Giao thức mở để các AI Agent giao việc cho nhau — hỗ trợ cả hoo"
+    "snippet": "Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ",
+    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v1.3.0) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
   },
   {
     "title": "Tour GAP Thực hành (15 phút)",
@@ -172,8 +172,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Cài đặt, SDK Nhúng & Đa Môi trường",
     "section": "Bắt đầu",
     "href": "vi/getting-started/install-and-rust-sdk.html",
-    "snippet": "Cài đặt CLI gap, nhúng Rust SDK (embed-minimal), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill.",
-    "keywords": "Cài đặt, SDK Nhúng & Đa Môi trường Cài đặt CLI gap, nhúng Rust SDK (embed-minimal), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill. Cài đặt công cụ CLI `gap` trực tiếp từ Git, tích hợp `gap-server` / `gap-core` vào dự án Rust với `embed-minimal`, sử dụng SDK TypeScript & Python, và cài Agent Skill."
+    "snippet": "Cài đặt CLI gap (22 lệnh gồm exec & hub), nhúng Rust SDK (embed-minimal / embed-ipc), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill.",
+    "keywords": "Cài đặt, SDK Nhúng & Đa Môi trường Cài đặt CLI gap (22 lệnh gồm exec & hub), nhúng Rust SDK (embed-minimal / embed-ipc), dùng TypeScript WebCrypto & Python SDK và gắn Agent Skill. Cài đặt công cụ CLI `gap` (`22` lệnh con gồm `exec`/`hub`), tích hợp `gap-server` vào dự án Rust với `embed-minimal` / `embed-ipc`, dùng SDK TypeScript & Python, và cài Agent Skill."
   },
   {
     "title": "1. Cài đặt Binary CLI gap (Từ Kho Git) — Cài đặt, SDK Nhúng & Đa Môi trường",
@@ -190,11 +190,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "2. Kéo Các Crate GAP vào Cargo.toml Dự án Rust Ngoài Cài đặt, SDK Nhúng & Đa Môi trường Mọi crate không phải test của GAP đều bật #![forbid(unsafe_code)] (trừ gap-s1 tùy chọn), hoàn toàn không dùng aws-lc-rs hay webpki-roots và sạch bóng crate BSL surrealdb trong Cargo.lock : toml Cargo.toml — Khai báo Phụ thuộc cho Dự án Rust Ngoài Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust Crate Tầng Chức năng Cốt lõi gap-core L0 ServerConfig , PqcTlsMode , cấu hình 13 giao thức gap.toml (gồm [branches.a2a] ), TenantScope , cây AVL OrdMap "
   },
   {
-    "title": "3. Nhúng Mesh Trong Tiến trình (embed-minimal & EmbeddedGateway v2) — Cài đặt, SDK Nhúng & Đa Môi trường",
+    "title": "3. Nhúng Mesh Trong Tiến trình (embed-minimal / embed-ipc & Đa Chế độ) — Cài đặt, SDK Nhúng & Đa Môi trường",
     "section": "Bắt đầu",
     "href": "vi/getting-started/install-and-rust-sdk.html#embed-mesh-v2",
-    "snippet": "GAP v1.2.6 cho phép ứng dụng Rust chỉ nhúng phần lõi qua default-features = false, features = [\"embed-minimal\"] , gắn tuyến tường minh bằng routes_explicit() / into_routes_explicit() mà khôn",
-    "keywords": "3. Nhúng Mesh Trong Tiến trình (embed-minimal & EmbeddedGateway v2) Cài đặt, SDK Nhúng & Đa Môi trường GAP v1.2.6 cho phép ứng dụng Rust chỉ nhúng phần lõi qua default-features = false, features = [\"embed-minimal\"] , gắn tuyến tường minh bằng routes_explicit() / into_routes_explicit() mà không đè .fallback(...) SPA của host, gọi thẳng execute() / decide() trong tiến trình, hoán đổi connector nguyên tử không khóa qua ArcSwap ( register_branch() / unregister_branch() ), và ủy quyền prompt tự nhiên { text } qua with_a2a_text_agent() trong khi vẫn chạ"
+    "snippet": "GAP v1.3.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua embed-minimal (hoặc thêm embed-ipc cho unix:// , npipe:// , stdio:// không kéo HTTP/3 hay adapter WAN), bật/tắt nóng 0 – 3 chế độ tru",
+    "keywords": "3. Nhúng Mesh Trong Tiến trình (embed-minimal / embed-ipc & Đa Chế độ) Cài đặt, SDK Nhúng & Đa Môi trường GAP v1.3.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua embed-minimal (hoặc thêm embed-ipc cho unix:// , npipe:// , stdio:// không kéo HTTP/3 hay adapter WAN), bật/tắt nóng 0 – 3 chế độ truyền tải qua TransportModeController , tận dụng SnapshotCache ấm, hoán đổi connector qua ArcSwap và chạy CLI cục bộ gap {exec, ls, search, schema, decide, hub} : rust Rust Embed SDK — embed-minimal, embed-ipc, Mesh Động &amp; Đa Chế độ terminal Terminal — Local"
   },
   {
     "title": "4. SDK TypeScript Trình duyệt & Python (CMP-029) — Cài đặt, SDK Nhúng & Đa Môi trường",
@@ -211,32 +211,39 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "5. Cài đặt Agent Skill & Cấu hình Production Nâng cao Cài đặt, SDK Nhúng & Đa Môi trường Các Agent lập trình (Antigravity, Claude Code, Cursor, Codex, OpenCode, Pi) nạp hướng dẫn và mẫu cấu hình chuẩn mực theo đặc tả mở agentskills.io — mở Trung tâm Tải Agent Skill hoặc tải trực tiếp gap-protocol.zip : terminal Terminal — Cài &amp; Kiểm tra Skill skills/gap-protocol/ Cần cấu hình Production [embeddings], [ingest.enricher], PQC hoặc SurrealDB v4? Các cấu hình vận hành mở rộng được tách riêng sang trang Cấu hình Production &amp; Hướng "
   },
   {
-    "title": "Cấu hình Embeddings, Enricher & PQC",
+    "title": "Đa Chế độ, Cache, Embeddings & PQC",
     "section": "Bắt đầu",
     "href": "vi/getting-started/production-config.html",
-    "snippet": "Cấu hình [embeddings] Local & Cloud, [ingest.enricher], TLS hậu lượng tử và SurrealDB v4 sạch BSL.",
-    "keywords": "Cấu hình Embeddings, Enricher & PQC Cấu hình [embeddings] Local & Cloud, [ingest.enricher], TLS hậu lượng tử và SurrealDB v4 sạch BSL. Hướng dẫn cấu hình production hoàn chỉnh cho PQC TLS 1.3 + biên nhận lai, SurrealDB v4 sạch BSL, bộ làm giàu LLM mặt phẳng điều khiển ([ingest.enricher]) và Embedding Local/Cloud ([embeddings])."
+    "snippet": "Cấu hình 0-3 chế độ truyền tải động, ghép cặp lan+pqc:// SAS/QR, SnapshotCache & ResponseCache, cluster quotas, [embeddings], [ingest.enricher] và PQC.",
+    "keywords": "Đa Chế độ, Cache, Embeddings & PQC Cấu hình 0-3 chế độ truyền tải động, ghép cặp lan+pqc:// SAS/QR, SnapshotCache & ResponseCache, cluster quotas, [embeddings], [ingest.enricher] và PQC. Hướng dẫn cấu hình production hoàn chỉnh cho 0-3 chế độ truyền tải (`[transport_modes]`), ghép cặp LAN PQC `lan+pqc://`, `SnapshotCache` & `ResponseCache` theo quyền Cedar, hạn mức cụm, PQC TLS 1.3, SurrealDB v4, `[ingest.enricher]` và `[embeddings]`."
   },
   {
-    "title": "1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4) — Cấu hình Embeddings, Enricher & PQC",
+    "title": "1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4) — Đa Chế độ, Cache, Embeddings & PQC",
     "section": "Bắt đầu",
     "href": "vi/getting-started/production-config.html#tutorials-pqc-surreal",
     "snippet": "1 Bài 1 — Khởi tạo PQC Gateway &amp; Kiểm chứng Biên nhận Lai Hậu lượng tử Bật pqc_tls_mode = \"hybrid_preferred\" (hoặc \"strict_pqc_only\" ) trong gap.toml , xuất khóa JWK ML-DSA-65 và kiểm ch",
-    "keywords": "1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4) Cấu hình Embeddings, Enricher & PQC 1 Bài 1 — Khởi tạo PQC Gateway &amp; Kiểm chứng Biên nhận Lai Hậu lượng tử Bật pqc_tls_mode = \"hybrid_preferred\" (hoặc \"strict_pqc_only\" ) trong gap.toml , xuất khóa JWK ML-DSA-65 và kiểm chứng biên nhận W3C VC v2.0 hai chữ ký ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) hoàn toàn offline: terminal Bài 1 — Gateway PQC &amp; Kiểm chứng Biên nhận Offline 2 Bài 2 — Dùng Pure-Rust X25519MLKEM768 Trong Rust SDK Tạo HTTP client không dùng unsafe , không dùng "
+    "keywords": "1. Thực hành Từng bước (PQC Gateway, Rust SDK, SurrealDB v4) Đa Chế độ, Cache, Embeddings & PQC 1 Bài 1 — Khởi tạo PQC Gateway &amp; Kiểm chứng Biên nhận Lai Hậu lượng tử Bật pqc_tls_mode = \"hybrid_preferred\" (hoặc \"strict_pqc_only\" ) trong gap.toml , xuất khóa JWK ML-DSA-65 và kiểm chứng biên nhận W3C VC v2.0 hai chữ ký ( eddsa-jcs-2022 + mldsa65-jcs-2026 ) hoàn toàn offline: terminal Bài 1 — Gateway PQC &amp; Kiểm chứng Biên nhận Offline 2 Bài 2 — Dùng Pure-Rust X25519MLKEM768 Trong Rust SDK Tạo HTTP client không dùng unsafe , không dùng "
   },
   {
-    "title": "2. Bộ Làm giàu LLM Mặt phẳng Điều khiển ([ingest.enricher], ADR-042) — Cấu hình Embeddings, Enricher & PQC",
+    "title": "2. Bộ Làm giàu LLM Mặt phẳng Điều khiển ([ingest.enricher], ADR-042) — Đa Chế độ, Cache, Embeddings & PQC",
     "section": "Bắt đầu",
     "href": "vi/getting-started/production-config.html#control-plane-llm-enricher",
     "snippet": "Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-042) gap-s1 chỉ chạy các bộ phân loại định tuyến không sinh token với cơ chế dự phòng INV-17 . Toàn bộ codec LlmEnricher ",
-    "keywords": "2. Bộ Làm giàu LLM Mặt phẳng Điều khiển ([ingest.enricher], ADR-042) Cấu hình Embeddings, Enricher & PQC Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-042) gap-s1 chỉ chạy các bộ phân loại định tuyến không sinh token với cơ chế dự phòng INV-17 . Toàn bộ codec LlmEnricher ( openai_compatible , anthropic ) và GapNetEnricherTransport nằm hoàn toàn trong mặt phẳng điều khiển ingestion ( gap-ingest , gap-server , gap-cli ) và không thêm bất kỳ crate nào vào Cargo.lock . Bảng Cấu hình [ingest.enricher] (hỗ trợ biến môi trường GAP_IN"
+    "keywords": "2. Bộ Làm giàu LLM Mặt phẳng Điều khiển ([ingest.enricher], ADR-042) Đa Chế độ, Cache, Embeddings & PQC Vì sao gap-s1 và Đường Thực thi Nóng Giữ 100% Tất định (ARC-002, ADR-042) gap-s1 chỉ chạy các bộ phân loại định tuyến không sinh token với cơ chế dự phòng INV-17 . Toàn bộ codec LlmEnricher ( openai_compatible , anthropic ) và GapNetEnricherTransport nằm hoàn toàn trong mặt phẳng điều khiển ingestion ( gap-ingest , gap-server , gap-cli ) và không thêm bất kỳ crate nào vào Cargo.lock . Bảng Cấu hình [ingest.enricher] (hỗ trợ biến môi trường GAP_IN"
   },
   {
-    "title": "3. Mô hình Embedding Local & Cloud Toàn diện ([embeddings], ADR-045) — Cấu hình Embeddings, Enricher & PQC",
+    "title": "3. Mô hình Embedding Local & Cloud Toàn diện ([embeddings], ADR-045) — Đa Chế độ, Cache, Embeddings & PQC",
     "section": "Bắt đầu",
     "href": "vi/getting-started/production-config.html#universal-embeddings",
     "snippet": "Tách Biệt 3 Mặt Phẳng, 0 Crate Ngoài Mới &amp; Hạ Cấp BM25 INV-17 (ARC-002, RTE-007..009) Khối [embeddings] chạy trên Mặt phẳng Điều khiển (tính vector theo lô cho mô tả đã lọc RTE-020 rồi b",
-    "keywords": "3. Mô hình Embedding Local & Cloud Toàn diện ([embeddings], ADR-045) Cấu hình Embeddings, Enricher & PQC Tách Biệt 3 Mặt Phẳng, 0 Crate Ngoài Mới &amp; Hạ Cấp BM25 INV-17 (ARC-002, RTE-007..009) Khối [embeddings] chạy trên Mặt phẳng Điều khiển (tính vector theo lô cho mô tả đã lọc RTE-020 rồi bơm vào gap-snapshot không ML) và Mặt phẳng Khám phá ( __search qua CachedResilientEmbedder ). Đường thực thi nóng giữ 0% ML và 0 crate ngoài mới . Mặc định khóa gửi cloud ( allow_cloud_embeddings = false ) và tự hạ cấp sang BM25 ( GAP_DISCOVERY_DEGRADED ) nếu "
+    "keywords": "3. Mô hình Embedding Local & Cloud Toàn diện ([embeddings], ADR-045) Đa Chế độ, Cache, Embeddings & PQC Tách Biệt 3 Mặt Phẳng, 0 Crate Ngoài Mới &amp; Hạ Cấp BM25 INV-17 (ARC-002, RTE-007..009) Khối [embeddings] chạy trên Mặt phẳng Điều khiển (tính vector theo lô cho mô tả đã lọc RTE-020 rồi bơm vào gap-snapshot không ML) và Mặt phẳng Khám phá ( __search qua CachedResilientEmbedder ). Đường thực thi nóng giữ 0% ML và 0 crate ngoài mới . Mặc định khóa gửi cloud ( allow_cloud_embeddings = false ) và tự hạ cấp sang BM25 ( GAP_DISCOVERY_DEGRADED ) nếu "
+  },
+  {
+    "title": "4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến & Scale Cụm (ADR-048..ADR-050) — Đa Chế độ, Cache, Embeddings & PQC",
+    "section": "Bắt đầu",
+    "href": "vi/getting-started/production-config.html#multimode-and-scale",
+    "snippet": "Bật đồng thời 0 , 1 , 2 hoặc 3 cổng truyền tải trên cùng AppState và quy tắc GAP-QL/Cedar thống nhất ( OPS-050 , OPS-051 ), tăng tốc khởi động bằng SnapshotCache xác minh BLAKE3 ( OPS-054 ),",
+    "keywords": "4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến & Scale Cụm (ADR-048..ADR-050) Đa Chế độ, Cache, Embeddings & PQC Bật đồng thời 0 , 1 , 2 hoặc 3 cổng truyền tải trên cùng AppState và quy tắc GAP-QL/Cedar thống nhất ( OPS-050 , OPS-051 ), tăng tốc khởi động bằng SnapshotCache xác minh BLAKE3 ( OPS-054 ), và mở rộng cụm không khóa với ResponseCache Moka + hạn mức cluster_replicas ( RUN-096 .. 099 ): toml gap.toml — Đa Chế độ Truyền tải, ResponseCache &amp; Hạn mức Cụm terminal Terminal — Vòng đời Hub Cục bộ &amp; Ghép cặp LAN PQC (FED-024)"
   },
   {
     "title": "Nhập môn GraphQL & GAP",
@@ -481,7 +488,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Kiến trúc Cốt lõi",
     "href": "vi/concepts/architecture.html#lock-free-snapshots",
     "snippet": "Không giữ Mutex qua .await (INV-02): Ngay khi vào gateway, request thực hiện một lệnh đọc nguyên tử ArcSwap::load (~15 ns) và dùng trọn bản Arc&lt;Snapshot&gt; bất biến đó đến khi trả kết qu",
-    "keywords": "Ghim Snapshot Không khóa & Tự động Rollback Kiến trúc 3 Mặt phẳng Không giữ Mutex qua .await (INV-02): Ngay khi vào gateway, request thực hiện một lệnh đọc nguyên tử ArcSwap::load (~15 ns) và dùng trọn bản Arc&lt;Snapshot&gt; bất biến đó đến khi trả kết quả. Cấu trúc AVL OrdMap thuần Rust: Thay thế crate im (tránh cảnh báo bảo trì RUSTSEC-2026-0097 ), loại bỏ 100% mã unsafe trong tầng dữ liệu snapshot và giữ workspace sạch 0 lỗ hổng RUSTSEC. Giám sát Rollback tự động 60s (INV-16): Bộ xuất bản làm nóng sẵn top-1"
+    "keywords": "Ghim Snapshot Không khóa & Tự động Rollback Kiến trúc 3 Mặt phẳng Không giữ Mutex qua .await (INV-02): Ngay khi vào gateway, request thực hiện một lệnh đọc nguyên tử ArcSwap::load (~15 ns) và dùng trọn bản Arc&lt;Snapshot&gt; bất biến đó đến khi trả kết quả. Cấu trúc AVL OrdMap thuần Rust: Thay thế crate im (tránh cảnh báo bảo trì RUSTSEC-2026-0097 ), loại bỏ 100% mã unsafe trong tầng dữ liệu snapshot và giữ workspace sạch 0 lỗ hổng RUSTSEC. SnapshotCache BLAKE3 &amp; ResponseCache Theo Quyền Cedar ( OPS-054 , "
   },
   {
     "title": "Khám phá Lũy tiến (651 Tokens)",
@@ -603,25 +610,25 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Định tuyến System-1 & Phương án Dự phòng (G-S1) Định tuyến System-1 & HTTP/3 QUIC Hãy hình dung tầng tìm kiếm như bảng chỉ dẫn thang máy: bộ chỉ mục tất định xử lý nhanh gần như mọi yêu cầu, nên GAP chỉ bật bộ phân loại System-1 Định tuyến Quyết định System-1 Mô hình phân loại cực nhanh ( Query.gap.decide ) chỉ trả về quyết định đúng/sai và điểm tin cậy mà không sinh một token văn bản nào. outputTokens == 0 , tự hạ cấp an toàn về BM25 nếu tắt ( INV-17 ). khi nó thực sự chính xác hơn bản mặc định trên dữ liệu kiểm định: So sánh"
   },
   {
-    "title": "Dual-Stack HTTP/2 + HTTP/3 trên QUIC (OPS-005, ADR-026) — Định tuyến System-1 & HTTP/3 QUIC",
+    "title": "0–3 Chế độ Truyền tải Động, IPC Cục bộ, LAN PQC & HTTP/3 (OPS-050, ADR-026, ADR-048, ADR-049) — Định tuyến System-1 & HTTP/3 QUIC",
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/routers-and-http3.html#http3-dual-stack",
-    "snippet": "Khi khai báo trong gap.toml , crate gap-transport mở song song TCP HTTPS ( HTTP/1.1 + HTTP/2 kèm header Alt-Svc: h3=\":8443\"; ma=86400 ) và UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ): toml gap",
-    "keywords": "Dual-Stack HTTP/2 + HTTP/3 trên QUIC (OPS-005, ADR-026) Định tuyến System-1 & HTTP/3 QUIC Khi khai báo trong gap.toml , crate gap-transport mở song song TCP HTTPS ( HTTP/1.1 + HTTP/2 kèm header Alt-Svc: h3=\":8443\"; ma=86400 ) và UDP QUIC ( quinn + h3 , TLS 1.3 ALPN h3 ): toml gap.toml — Dual-Stack HTTP/2 + HTTP/3 Kèm PQC X25519MLKEM768 Chống Replay Attack: Thiết lập max_early_data_size = 0 để tắt hoàn toàn TLS 1.3 0-RTT trên QUIC, ngăn chặn phát lại các thao tác thay đổi dữ liệu. Fail-Closed ở prod : Nếu chạy profile = \"prod\" có http3"
+    "snippet": "GAP v1.3.0 bổ sung TransportModeController qua [transport_modes] hỗ trợ bật/tắt nóng đồng thời 0 , 1 , 2 hoặc 3 chế độ — local_ipc (UDS 0700/0600 kèm SO_PEERCRED / LOCAL_PEERCRED , Windows n",
+    "keywords": "0–3 Chế độ Truyền tải Động, IPC Cục bộ, LAN PQC & HTTP/3 (OPS-050, ADR-026, ADR-048, ADR-049) Định tuyến System-1 & HTTP/3 QUIC GAP v1.3.0 bổ sung TransportModeController qua [transport_modes] hỗ trợ bật/tắt nóng đồng thời 0 , 1 , 2 hoặc 3 chế độ — local_ipc (UDS 0700/0600 kèm SO_PEERCRED / LOCAL_PEERCRED , Windows named pipe chủ sở hữu, stdio:// sandbox có idle-TTL, ssh:// fixed-argv), offline_lan ( lan+pqc:// lai ML-DSA-65 + Ed25519 qua X25519MLKEM768 kèm ghép cặp RFC 10073 SAS/QR TOFU) và http_server (TCP HTTP/1.1 + HTTP/2 kèm Alt-Svc: h3=\":8443\"; ma=86400 và UDP QUIC "
   },
   {
     "title": "Tải Skill cho AI Agent",
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.2.6 — từ nhúng embed-minimal trong Rust, cấu hình 13 giao thức trong gap.toml, luật Cedar default-deny, PQC TLS 1.3 tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.3.0 — từ 0-3 chế độ truyền tải động, IPC cục bộ & LAN PQC ngoại tuyến, nhúng embed-minimal/embed-ipc trong Rust, SnapshotCache & ResponseCache, 13 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html#download-bundle",
-    "snippet": "Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~77 dòng) và tự",
-    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~77 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 47 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
+    "snippet": "Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~99 dòng) và tự",
+    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~99 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 50 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
   },
   {
     "title": "2. Cài Nhanh Theo Từng Công Cụ AI Coding — Tải Skill cho AI Agent",
@@ -715,32 +722,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Tự kiểm tra Kiến thức (6 Câu hỏi Cốt lõi) Phòng Lab & Bộ tính Token Điểm hiện tại: 0 / 6"
   },
   {
-    "title": "GAP Wiki — Khái niệm & 47 ADR",
+    "title": "GAP Wiki — Khái niệm & 50 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html",
-    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 47 Quyết định Kiến trúc (ADR-001..047).",
-    "keywords": "GAP Wiki — Khái niệm & 47 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 47 Quyết định Kiến trúc (ADR-001..047). Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 47 Quyết định Kiến trúc (ADR-001 tới ADR-047)."
+    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 50 Quyết định Kiến trúc (ADR-001..050).",
+    "keywords": "GAP Wiki — Khái niệm & 50 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 50 Quyết định Kiến trúc (ADR-001..050). Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 50 Quyết định Kiến trúc (ADR-001 tới ADR-050)."
   },
   {
-    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 47 ADR",
+    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 50 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#knowledge-graph",
-    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 47 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
-    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 47 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 47 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 13 Giao thức, Mesh Nhúng &amp; Peer, và 47 ADR / 49 Mã lỗi / 38 Crates. 1. Thực thi (0-ML) ArcSwap · Cedar · DataLoader 2. Khám phá (651 tok) L0/L1/L2 · BM25 + HNSW 3."
+    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 50 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
+    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 50 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 50 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 13 Giao thức, Đa Chế độ &amp; Mesh Nhúng, và 50 ADR / 49 Mã lỗi / 38 Crates. 1. Thực thi (0-ML) ArcSwap · Cedar · Caches 2. Khám phá (651 tok) L0/L1/L2 · BM25 + HNSW 3"
   },
   {
-    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 47 ADR",
+    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 50 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#concepts-az",
     "snippet": "Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 38 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 38 Crates . Lọc",
-    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 47 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 38 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 38 Crates . Lọc mục từ khái niệm &amp; 47 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 12 mục khái niệm &amp; 47 ADR Tất cả Miền Mặt phẳng Thực thi Khám phá &amp; S1 Bảo mật &amp; PQC 13 Giao thức Mesh Nhúng &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 A"
+    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 50 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 38 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 38 Crates . Lọc mục từ khái niệm &amp; 50 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 14 mục khái niệm &amp; 50 ADR Tất cả Miền Thực thi &amp; Cache Khám phá &amp; S1 Bảo mật &amp; PQC 13 Giao thức Đa Chế độ &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 "
   },
   {
-    "title": "3. Bảng Tra Toàn Bộ 47 ADR (ADR-001..ADR-047) — GAP Wiki — Khái niệm & 47 ADR",
+    "title": "3. Bảng Tra Toàn Bộ 50 ADR (ADR-001..ADR-050) — GAP Wiki — Khái niệm & 50 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#adr-ledger",
-    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 47 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-047) ADR Ti",
-    "keywords": "3. Bảng Tra Toàn Bộ 47 ADR (ADR-001..ADR-047) GAP Wiki — Khái niệm & 47 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 47 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-047) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
+    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 50 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-050) ADR Ti",
+    "keywords": "3. Bảng Tra Toàn Bộ 50 ADR (ADR-001..ADR-050) GAP Wiki — Khái niệm & 50 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 50 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-050) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
   },
   {
     "title": "Wiki — 49 Mã lỗi & 38 Crates",
@@ -768,56 +775,63 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/errors-and-crates.html#crate-matrix",
     "snippet": "Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML ",
-    "keywords": "3. Ma Trận Phân Tầng 38 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 38 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 47 ADR . Cả 38 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 38 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
+    "keywords": "3. Ma Trận Phân Tầng 38 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 38 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 50 ADR . Cả 38 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 38 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
   },
   {
     "title": "Tra cứu CLI, Runbooks & 38 Crates",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/cli-and-ops.html",
-    "snippet": "Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.",
-    "keywords": "Tra cứu CLI, Runbooks & 38 Crates Tra cứu trọn bộ 16 lệnh gap CLI (gồm gap receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust. Vận hành GAP bằng một file binary duy nhất gồm 16 lệnh con CLI (có `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 38 crate Rust phân tầng."
+    "snippet": "Tra cứu trọn bộ 22 lệnh gap CLI (gồm exec, ls, search, schema, decide, hub, receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust.",
+    "keywords": "Tra cứu CLI, Runbooks & 38 Crates Tra cứu trọn bộ 22 lệnh gap CLI (gồm exec, ls, search, schema, decide, hub, receipt), 9 runbook xử lý sự cố Prometheus, phục hồi SIGKILL 28,86 ms và 38 crate Rust. Vận hành GAP bằng một file binary duy nhất gồm 22 lệnh con CLI (có `exec`, `ls`, `search`, `schema`, `decide`, `hub` và `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 38 crate Rust phân tầng."
   },
   {
-    "title": "16 Lệnh CLI & 9 Runbooks Xử lý Sự cố — Tra cứu CLI, Runbooks & 38 Crates",
+    "title": "22 Lệnh CLI & 9 Runbooks Xử lý Sự cố — Tra cứu CLI, Runbooks & 38 Crates",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/cli-and-ops.html#cli-and-runbooks",
-    "snippet": "Mã thoát chuẩn của binary gap ( OPS-044 ): 0 thành công · 1 lỗi runtime · 2 sai cấu hình · 3 từ chối bảo mật/audit · 4 không tìm thấy. 16 Lệnh con của Binary gap 9 Runbooks Vận hành (Prometh",
-    "keywords": "16 Lệnh CLI & 9 Runbooks Xử lý Sự cố Tra cứu CLI, Runbooks & 38 Crates Mã thoát chuẩn của binary gap ( OPS-044 ): 0 thành công · 1 lỗi runtime · 2 sai cấu hình · 3 từ chối bảo mật/audit · 4 không tìm thấy. 16 Lệnh con của Binary gap 9 Runbooks Vận hành (Prometheus Alerts) Mở tất cả Thu gọn tất cả"
+    "snippet": "Mã thoát chuẩn của binary gap ( OPS-044 ): 0 thành công · 1 lỗi runtime · 2 sai cấu hình · 3 từ chối bảo mật/audit · 4 không tìm thấy. 22 Lệnh con của Binary gap 9 Runbooks Vận hành (Prometh",
+    "keywords": "22 Lệnh CLI & 9 Runbooks Xử lý Sự cố Tra cứu CLI, Runbooks & 38 Crates Mã thoát chuẩn của binary gap ( OPS-044 ): 0 thành công · 1 lỗi runtime · 2 sai cấu hình · 3 từ chối bảo mật/audit · 4 không tìm thấy. 22 Lệnh con của Binary gap 9 Runbooks Vận hành (Prometheus Alerts) Mở tất cả Thu gọn tất cả"
   },
   {
     "title": "Bản đồ Kiến trúc 38 Crates Rust (Phân tầng L0-L6) — Tra cứu CLI, Runbooks & 38 Crates",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/cli-and-ops.html#crate-layer-map",
-    "snippet": "Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 38 crates; cổng egress kiểm định 415 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để l",
-    "keywords": "Bản đồ Kiến trúc 38 Crates Rust (Phân tầng L0-L6) Tra cứu CLI, Runbooks & 38 Crates Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 38 crates; cổng egress kiểm định 415 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để lọc nhanh:"
+    "snippet": "Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 38 crates; cổng egress kiểm định 455 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để l",
+    "keywords": "Bản đồ Kiến trúc 38 Crates Rust (Phân tầng L0-L6) Tra cứu CLI, Runbooks & 38 Crates Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 38 crates; cổng egress kiểm định 455 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để lọc nhanh:"
   },
   {
-    "title": "Lịch sử Phiên bản (M8–M15) & Đo đạc",
+    "title": "Lịch sử Phiên bản (M8–M16) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M15) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.2.6 (M15), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 và liên kết cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M15 (GAP v1.1 đến v1.2.6) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.3.0 (M16), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 và liên kết cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M16) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.3.0 (M16), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 và liên kết cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M16 (GAP v1.1 đến v1.3.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
-    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15) — Lịch sử Phiên bản (M8–M15) & Đo đạc",
+    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.3.0 (M16) — Lịch sử Phiên bản (M8–M16) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v1.2.6 (Cột mốc M15 · ADR-047 , FED-014 , CMP-029 ): Bổ sung feature Cargo mô-đun hóa ( embed-minimal , http3 , s1 , 11 crate adapter-* , đồng bộ rusqlite 0.43.0 giữ nguyên rustls 0.23.4",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.2.6 (M15) Lịch sử Phiên bản (M8–M15) & Đo đạc GAP v1.2.6 (Cột mốc M15 · ADR-047 , FED-014 , CMP-029 ): Bổ sung feature Cargo mô-đun hóa ( embed-minimal , http3 , s1 , 11 crate adapter-* , đồng bộ rusqlite 0.43.0 giữ nguyên rustls 0.23.46 ), nâng cấp EmbeddedGateway v2 với InProcess / InProcessTaskTransport không spawn tiến trình, ConnectorRegistryHandle không khóa ( ArcSwap ), routes_explicit() / into_routes_explicit() nhường fallback cho host SPA, gọi trực tiếp execute() / decide() , đăng k"
+    "snippet": "GAP v1.3.0 (Cột mốc M16 · ADR-048 .. ADR-050 , spec/17-local-lan-and-scale.md ): Phát hành kiến trúc 0–3 chế độ truyền tải động [transport_modes] ( TransportModeController , GAP-QL/Cedar đồn",
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.3.0 (M16) Lịch sử Phiên bản (M8–M16) & Đo đạc GAP v1.3.0 (Cột mốc M16 · ADR-048 .. ADR-050 , spec/17-local-lan-and-scale.md ): Phát hành kiến trúc 0–3 chế độ truyền tải động [transport_modes] ( TransportModeController , GAP-QL/Cedar đồng nhất trên mọi cổng), bộ phân tích 9 scheme chuẩn EndpointUri + gắn thuộc tính nguồn TransportOrigin , IPC cục bộ cứng hóa (UDS 0700/0600 + SO_PEERCRED / LOCAL_PEERCRED , Windows named pipe chủ sở hữu, StdioPeerTransport idle-TTL, SshPeerTransport fixed-argv "
   },
   {
-    "title": "2. Số liệu Benchmark Release (bench/results/m8/ & m9/) — Lịch sử Phiên bản (M8–M15) & Đo đạc",
+    "title": "2. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) — Lịch sử Phiên bản (M8–M16) & Đo đạc",
+    "section": "Vận hành & Tra cứu",
+    "href": "vi/reference/releases-and-benchmarks.html#m16-benchmarks",
+    "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác m",
+    "keywords": "2. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) Lịch sử Phiên bản (M8–M16) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua crates/gap-transport/tests/http3.rs và crates/gap-server/tests/http3_dual_stack.rs ): Bộ 5 Benchmark Phát hành GAP v1.3.0 (M16) (bench/results/m16/m16_suites.json) Bộ Năng lực M16 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng "
+  },
+  {
+    "title": "3. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) — Lịch sử Phiên bản (M8–M16) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m9-benchmarks",
     "snippet": "Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận",
-    "keywords": "2. Số liệu Benchmark Release (bench/results/m8/ & m9/) Lịch sử Phiên bản (M8–M15) & Đo đạc Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận Thực thi (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2,537 ms (đồng bộ) · 0,035 ms ( BATCHED_ASYNC ) 390,2 ops/s · 26.674,5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18,249 ms (tiền lọc Cedar trước ANN) 11.0"
+    "keywords": "3. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) Lịch sử Phiên bản (M8–M16) & Đo đạc Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận Thực thi (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2,537 ms (đồng bộ) · 0,035 ms ( BATCHED_ASYNC ) 390,2 ops/s · 26.674,5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18,249 ms (tiền lọc Cedar trước ANN) 11.0"
   },
   {
-    "title": "3. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) — Lịch sử Phiên bản (M8–M15) & Đo đạc",
+    "title": "4. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) — Lịch sử Phiên bản (M8–M16) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#measured-benchmarks",
-    "snippet": "Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json và bench/results/ga_local/report.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (",
-    "keywords": "3. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M15) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json và bench/results/ga_local/report.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 99,0% / 208,7x Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols) 5.013 req/s HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 1.063,6 req/s HTTP/2 28,86 ms Phục hồi /readyz sau SIGKILL (kill -9) · 9,32"
+    "snippet": "Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json và bench/results/m16/m16_suites.json ): 651 tokens Chi phí schema M",
+    "keywords": "4. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M16) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json và bench/results/m16/m16_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 99,0% / 208,7x Tiết kiệm token join liên nhánh ở N=1.000 &amp; duyệt Code Graph (24 symbols) 5.013 req/s HTTP/3 QUIC đa luồng (2,364 ms p95, 0 lỗi, tắt 0-RTT) + 3.920,3 ops/s stdio 99,2% / 3,7x Giảm t"
   },
   {
     "title": "20 Bất biến, STE-100 & Bài báo",

@@ -11,7 +11,7 @@ def build_skill_vi() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.2.6 — từ nhúng embed-minimal trong Rust, cấu hình 13 giao thức trong gap.toml, luật Cedar default-deny, PQC TLS 1.3 tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.3.0 — từ 0-3 chế độ truyền tải động, IPC cục bộ & LAN PQC ngoại tuyến, nhúng embed-minimal/embed-ipc trong Rust, SnapshotCache & ResponseCache, 13 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
         ),
         "learn_bullets": [
             "Tải trọn gói gap-protocol.zip hoặc tải lẻ từng tệp SKILL.md, tài liệu tham chiếu, file cấu hình mẫu và script kiểm chứng.",
@@ -23,7 +23,7 @@ def build_skill_vi() -> dict[str, dict]:
                 "id": "download-bundle",
                 "h2": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời)",
                 "subheadings": [],
-                "html": f"""<p>Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>. AI Agent chỉ nạp mục lục <code>SKILL.md</code> ngắn gọn (~77 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng <a href="{esc(u('wiki-hub'))}">Bách khoa GAP Wiki</a> để tra nhanh khái niệm và 47 ADR.</p>"""
+                "html": f"""<p>Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> từ <code>skills/gap-protocol/</code>. AI Agent chỉ nạp mục lục <code>SKILL.md</code> ngắn gọn (~99 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng <a href="{esc(u('wiki-hub'))}">Bách khoa GAP Wiki</a> để tra nhanh khái niệm và 50 ADR.</p>"""
                 + render_skill_download_hub("agent-skill", "vi"),
             },
             {
@@ -66,7 +66,7 @@ def build_skill_vi() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>Sau khi cài gói skill (hoặc chép <code>SKILL.md</code> vào hướng dẫn hệ thống), bạn có thể giao việc ngay cho AI Agent bằng mẫu sau:</p>"""
                 + code_block(
-                    "Hãy đọc skill gap-protocol và khảo sát kho mã nguồn hiện tại.\nDựa theo assets/gap.starter.toml và assets/policy.starter.cedar, hãy cấu hình cổng gateway GAP (hoặc nhúng gap_server::embed::EmbeddedGatewayBuilder với feature embed-minimal trong Rust), kiểm tra qua gap config check && gap doctor, và đảm bảo Query.gap.decide cùng /a2a giữ nguyên nguyên tắc Cedar default-deny.",
+                    "Hãy đọc skill gap-protocol và khảo sát kho mã nguồn hiện tại.\nDựa theo assets/gap.starter.toml và assets/policy.starter.cedar, hãy cấu hình cổng gateway GAP v1.3.0 (kèm [transport_modes], SnapshotCache, tùy chọn [gateway.response_cache], hoặc nhúng embed-minimal/embed-ipc trong Rust), kiểm tra qua gap config check && gap doctor, và xác minh gap hub / gap exec / Query.gap.decide mà vẫn giữ nguyên nguyên tắc Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "vi",

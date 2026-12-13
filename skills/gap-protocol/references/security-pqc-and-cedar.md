@@ -2,7 +2,7 @@
 
 ## 1. Post-Quantum Cryptography & Key Deprecations (`SEC-112`, `SEC-113`, `REC-011`)
 
-GAP `v1.2.6` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
+GAP `v1.3.0` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
 
 - **RSA-2048 Banned:** `MIN_RSA_MODULUS_BITS = 4096`. `RS256` JWT validation is **disabled by default** in `JwtValidationConfig::new()`; opt-in legacy `RS256` requires `>= 4096`-bit RSA modulus via `JwtValidationConfig::with_legacy_rsa4096_rs256(...)`.
 - **PQ & Hybrid JWT/JWKS (`gap-sec::authn`):** Supports `ML-DSA-65`, `ML-DSA-87`, and hybrid `Ed25519+ML-DSA-65` tokens with IETF `kty: "AKP"` and `kty: "GAP-HYBRID"` JWKs, or `JwtValidationConfig::strict_pqc(...)`.
@@ -27,3 +27,12 @@ GAP `v1.2.6` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero 
 - **Batch & Introspection Defense (`GQL-064`):** `POST /graphql` rejects top-level JSON arrays (`[...]`) with `422 GAP_VALIDATION_ERROR`; setting `[gateway].graphql_disable_introspection = true` restricts `__schema` and `__type` to callers with `admin:schema` while keeping `__typename` intact.
 - **CI & Host Hygiene (`SEC-114`):** All workflow actions are pinned to 40-char commit SHAs with `persist-credentials: false`, job-scoped write permissions, `--ignore-scripts`, `spec_trace.py --strict`, and strict static CSP + `rel="noopener noreferrer"` on portal links.
 - **Embeddings Privacy Lock (`ING-039`, `ADR-045`):** `[embeddings]` ships with `provider = "disabled"` and `allow_cloud_embeddings = false`; `GapNetEmbeddingTransport` pins DNS via `EgressGuard`, requires `https://` + PQC TLS 1.3 for cloud endpoints, verifies SafeTensors SHA-256 (`SEC-102`), and degrades cleanly to BM25 (`INV-17`).
+
+
+## 4. Multi-Mode IPC, Offline PQC LAN & `ResponseCache` Isolation (`ADR-048`, `ADR-049`, `ADR-050`)
+
+- **Local IPC Peer Credentials (`FED-020`..`FED-022`):** Unix domain sockets (`unix://`) enforce `0700` parent dirs, `0600` socket permissions, symlink rejection, and kernel `SO_PEERCRED` / `LOCAL_PEERCRED` UID matching (`allowed_peer_uids`). Windows named pipes (`npipe://`) apply an owner-only DACL. `StdioPeerTransport` executes only `trust.exec_allowlist` binaries (`sha256` verified) inside OS sandboxes with `stdio_idle_ttl_ms` reaping; `SshPeerTransport` uses fixed argv arrays (`-o BatchMode=yes`, `-o StrictHostKeyChecking=yes`, `--`) with zero shell interpolation (`TM-08`).
+- **Transport Provenance (`OPS-056`):** Server boundaries stamp `transport_origin`, `transport_uid`, and `transport_fingerprint` onto `Principal.attrs` via `Principal::with_transport_origin`, discarding any spoofed client headers/claims.
+- **Offline PQC LAN Pairing & `T2` Quarantine (`FED-023`..`FED-027`):** `lan+pqc://` authenticates peers with hybrid `ML-DSA-65 + Ed25519` identity keys over TLS 1.3 / QUIC `X25519MLKEM768`. `gap hub pair` verifies a canonical RFC 10073 BLAKE3 Short Authentication String (SAS) or signed `gap-pair://v1/...` QR token before TOFU pinning. Fingerprint mismatch quarantines the peer (`DRIFT`, `INV-08`); newly paired `lan+pqc://`, `ssh://`, and `stdio://` peers default strictly to `T2` (read-only, `<gap:untrusted>`, no cross-trust `@join`) until explicit promotion (`gap hub unpair` revokes immediately).
+- **Scoped LAN `EgressGuard` (`FED-026`):** When `offline_lan.enabled = true`, outbound private dials are allowed ONLY when the DNS-pinned IP lies inside `lan_allow_cidrs` AND matches a paired peer endpoint, while cloud metadata (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `fd00:ec2::254`), unspecified, multicast, unpinned link-local, and HTTP redirects stay blocked.
+- **Cedar-Scoped `ResponseCache` (`RUN-097`..`RUN-099`):** Keys on `(tenant, snapshot_gen, policy_version, principal_visibility_hash, operation_hash, canonical_variables_hash, transport_origin)`; never caches mutations, errors, `partial == true`, `T2`/tainted responses, or payloads `> max_entry_bytes`; invalidates immediately on branch mutations (`invalidate_branch`).

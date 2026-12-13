@@ -142,9 +142,9 @@ GAP simultaneously exposes:
             },
             {
                 "id": "http3-dual-stack",
-                "h2": "Dual-Stack HTTP/2 + HTTP/3 over QUIC (`OPS-005`, `ADR-026`)",
+                "h2": "0–3 Hot-Toggle Transports, Local IPC, Offline LAN & HTTP/3 (`OPS-050`, `ADR-026`, `ADR-048`, `ADR-049`)",
                 "subheadings": [],
-                "html": """<p>Configured cleanly in <code>gap.toml</code>, <code>gap-transport</code> serves HTTPS/TCP (<code>HTTP/1.1</code> + <code>HTTP/2</code> with <code>Alt-Svc: h3=":8443"; ma=86400</code>) and UDP QUIC (<code>quinn</code> + <code>h3</code>, TLS 1.3 ALPN <code>h3</code>) on the same runtime:</p>"""
+                "html": """<p>GAP <code>v1.3.0</code> introduces <code>TransportModeController</code> under <code>[transport_modes]</code> supporting <code>0</code>, <code>1</code>, <code>2</code>, or <code>3</code> concurrently active modes—<code>local_ipc</code> (<code>0700/0600</code> Unix domain sockets with <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, owner-only Windows named pipes, sandboxed idle-TTL <code>stdio://</code>, fixed-argv <code>ssh://</code>), <code>offline_lan</code> (<code>lan+pqc://</code> hybrid <code>ML-DSA-65 + Ed25519</code> over <code>X25519MLKEM768</code> with RFC 10073 SAS/QR TOFU pairing), and <code>http_server</code> (TCP <code>HTTP/1.1</code>+<code>HTTP/2</code> with <code>Alt-Svc: h3=":8443"; ma=86400</code> and UDP QUIC <code>h3</code>)—all executing identical GAP-QL and Cedar rules (<code>OPS-051</code>):</p>"""
                 + code_block(
                     'profile = "prod"\n\n[server]\nlisten = "0.0.0.0:8443"\nhttp3_listen = "0.0.0.0:8443"\npqc_tls_mode = "hybrid_preferred" # or "strict_pqc_only"\ntls_cert_secret = "file:///etc/gap/cert.pem"\ntls_key_secret = "file:///etc/gap/key.pem"',
                     "toml",
@@ -156,6 +156,7 @@ GAP simultaneously exposes:
   <li><strong>Replay Immunity:</strong> <code>max_early_data_size = 0</code> disables QUIC TLS 1.3 <code>0-RTT</code> early data everywhere so replayed packets can never trigger mutations twice.</li>
   <li><strong>Fail-Closed <code>prod</code> Guard:</strong> Booting with <code>profile = "prod"</code> and <code>http3_listen</code> without explicit <code>tls_cert_secret</code> / <code>tls_key_secret</code> refuses to start; under <code>profile = "dev"</code>, omitting TLS secrets generates an ephemeral self-signed TLS 1.3 certificate automatically.</li>
   <li><strong>Measured Local Benchmark:</strong> <strong>5,013.1 req/s</strong> over multiplexed QUIC (<strong>1.626 ms</strong> p50 / <strong>2.364 ms</strong> p95 / <code>0</code> errors) alongside <strong>1,063.6 req/s</strong> TCP HTTP/1.1+2 (<code>11.544 ms</code> p95).</li>
+  <li><strong>M16 Multi-Mode &amp; Hot-Toggle Telemetry (<code>bench/results/m16/m16_suites.json</code>):</strong> Persistent stdio reaches <strong>3,920.3 ops/s</strong> (<code>233.7 us</code> p50 / <code>348.3 us</code> p95), in-process executes at <strong>1,014.3 ops/s</strong> (<code>949.9 us</code> p50), hardened local UDS IPC runs at <strong>845.2 ops/s</strong> (<code>1,151.2 us</code> p50), loopback HTTP/1.1 keepalive hits <strong>799.6 ops/s</strong> (<code>1,204.7 us</code> p50), and a 3-cycle concurrent multi-door hot-toggle achieves <strong>3,370.7 ops/s</strong> across <code>355</code> requests with <strong>0 torn/failed requests</strong> (<code>2.099 ms</code> max drain).</li>
 </ul>"""
                 + metric_bar_chart(
                     "transport-throughput",
@@ -243,7 +244,9 @@ GAP simultaneously exposes:
                     [
                         ["<strong>MCP Tool Rug Pull</strong>", "<code>DriftMonitor</code> (<code>SEC-082</code>, <code>INV-08</code>)", "Recomputes JCS BLAKE3 <code>desc_hash</code>; mismatch freezes branch in <code>BranchStatus::Drift</code> while serving only pinned text."],
                         ["<strong>Indirect Prompt Injection</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output."],
-                        ["<strong>SSRF / DNS Rebinding &amp; SPIFFE</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>ADR-033</code>)", "Single declarative IANA + embedded-IPv4 guard, <code>tokio-rustls</code> (<code>ring</code>) + <code>x509-parser</code> in-handshake SPIFFE pin, <code>0/387</code> CI egress violations."],
+                        ["<strong>SSRF / DNS Rebinding &amp; Scoped LAN</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>FED-026</code>)", "Single declarative IANA guard + <code>tokio-rustls</code> SPIFFE pin (<code>0/455</code> CI violations); <code>offline_lan</code> permits private dials ONLY inside <code>lan_allow_cidrs</code> AND matching paired peers while keeping IMDS blocked."],
+                        ["<strong>Local IPC &amp; Command Injection</strong>", "<code>EndpointUri</code> + Peercred + Fixed Argv (<code>OPS-052</code>, <code>FED-020</code>..<code>022</code>)", "Parses 9 schemes blocking metacharacters/<code>..</code>/<code>user:pass@</code>/leading <code>-</code>; <code>0700/0600</code> UDS + OS UID checks, owner-only npipe DACL, sandboxed idle-TTL stdio, fixed-argv SSH, server-stamped <code>TransportOrigin</code>."],
+                        ["<strong>Offline PQC LAN Pairing &amp; Cache Safety</strong>", "RFC 10073 SAS/QR TOFU + <code>ResponseCache</code> (<code>FED-024</code>, <code>RUN-097</code>..<code>099</code>)", "Hybrid <code>ML-DSA-65 + Ed25519</code> SAS/QR pairing defaults new peers to <code>T2</code> (read-only, <code>&lt;gap:untrusted&gt;</code>); Moka <code>ResponseCache</code> keys on tenant/snapshot/policy/visibility/<code>transport_origin</code> and excludes errors/<code>T2</code>/taint."],
                         ["<strong>Bearer / Secret Leaks</strong>", "Bounded <code>SEC-041</code> Redactor + <code>0600</code> Vault (<code>ADR-034</code>)", "Linear-time idempotent redactor wired into tracing logs, OTel traces, errors, metrics, Enricher inputs, and fixed-point <code>REC-005</code> receipts; strict <code>0600</code> secret reads."],
                         ["<strong>GraphQL Schema Harvesting (Caido MCP / Batch Probes)</strong>", "<code>GQL-063</code> / <code>GQL-064</code> / <code>SEC-114</code> (<code>ADR-043</code>)", "Strips <em>Did-you-mean</em> and template hints in <code>prod</code> by default, rejects top-level batch JSON arrays (<code>422</code>), and optionally locks <code>__schema</code>/<code>__type</code> to <code>admin:schema</code>."],
                         ["<strong>Embedding Cloud Leakage &amp; Vector-Space Mixing</strong>", "<code>ING-039</code> / <code>RTE-008</code> / <code>RTE-009</code> (<code>ADR-045</code>)", "Ships <code>allow_cloud_embeddings = false</code>, pins DNS via <code>EgressGuard</code> + PQC TLS 1.3, locks canonical <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code>, and degrades to BM25 on outage/mismatch (<code>INV-17</code>)."],
@@ -440,22 +443,22 @@ Use this interactive page (`lab/playground.html`) in the browser to:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Operate GAP in production using one self-contained binary exposing 16 deterministic subcommands (including offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
+            "Operate GAP in production using one self-contained binary exposing 22 deterministic subcommands (including `exec`, `ls`, `search`, `schema`, `decide`, `hub`, and offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
         ),
         "learn_bullets": [
-            "Browse all 16 `gap` CLI subcommands (incl. `receipt`) and run live `--help` locally via `serve.py`.",
+            "Browse all 22 `gap` CLI subcommands (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `receipt`) and run live `--help` locally via `serve.py`.",
             "Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.",
             "Filter all 38 Rust crates (incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) by dependency layer (`L0` through `L6` and `Dev`).",
         ],
         "sections": [
             {
                 "id": "cli-and-runbooks",
-                "h2": "16 CLI Subcommands & 9 Incident Runbooks",
+                "h2": "22 CLI Subcommands & 9 Incident Runbooks",
                 "subheadings": [],
                 "html": """<p>Standard process exit codes (<code>OPS-044</code>): <code>0</code> success · <code>1</code> runtime error · <code>2</code> config/usage error · <code>3</code> policy/integrity failure · <code>4</code> not found.</p>
 <div class="lab-grid">
   <div class="subcard">
-    <h3>16 Subcommands of the <code>gap</code> Binary</h3>
+    <h3>22 Subcommands of the <code>gap</code> Binary</h3>
     <div id="cli-list" class="accordion"></div>
   </div>
   <div class="subcard">
@@ -474,7 +477,7 @@ Use this interactive page (`lab/playground.html`) in the browser to:
                 "id": "crate-layer-map",
                 "h2": "38-Crate Rust Architecture Map (Layers L0-L6)",
                 "subheadings": [],
-                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 415 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
+                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 455 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Filter crates by architectural layer"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
@@ -488,7 +491,7 @@ Use this interactive page (`lab/playground.html`) in the browser to:
 - `3`: policy/integrity denial
 - `4`: resource not found
 
-Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.
+Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbooks, and 38 crates interactively in `reference/cli-and-ops.html`.
 """,
     }
 
@@ -552,7 +555,7 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.2.6 (Milestone M15: Modular embed-minimal, Dynamic Mesh, Dual-Mode A2A Hook, Isomorphic TS/Python SDKs; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.3.0 (Milestone M16: Multi-Mode 0-3 Transports, Local IPC, Offline PQC LAN SAS/QR Pairing, SnapshotCache, Cedar ResponseCache, 4-Trait Distributed Stores, CLI Hub; M15 embed-minimal & Dynamic Mesh; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -572,12 +575,12 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("production-config")
     pages["production-config"] = {
         "lead": (
-            "Production-ready recipes for post-quantum TLS 1.3 + hybrid receipts, BSL-clean SurrealDB v4, control-plane schema enrichment ([ingest.enricher]), and Local/Cloud vector embeddings ([embeddings])."
+            "Production-ready recipes for 0-3 hot-toggle transports (`[transport_modes]`), offline `lan+pqc://` pairing, warm `SnapshotCache` & Cedar-scoped `ResponseCache`, cluster quotas, PQC TLS 1.3 + hybrid receipts, BSL-clean SurrealDB v4, `[ingest.enricher]`, and `[embeddings]`."
         ),
         "learn_bullets": [
-            "Configure PQC `X25519MLKEM768`, offline `ML-DSA-65` receipts, and SurrealDB v4 `path_scoped_v4` branches.",
-            "Enable `[ingest.enricher]` in the ingestion control plane with zero execution-path ML (`ARC-002`).",
-            "Wire all 5 `[embeddings]` dialects (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) with `INV-17` BM25 fallback.",
+            "Configure `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), `[gateway.response_cache]`, and `[limits.cluster_quota]` (`ADR-048`..`050`).",
+            "Pair offline PQC LAN peers via `gap hub pair` (RFC 10073 SAS / signed QR defaulting to `T2`) and run `gap {exec,ls,search,schema,decide}`.",
+            "Enable PQC `X25519MLKEM768`, SurrealDB v4 `path_scoped_v4`, `[ingest.enricher]`, and 5 `[embeddings]` dialects (`INV-17`).",
         ],
         "sections": [
             {
@@ -789,9 +792,30 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
                     ),
                 ]),
             },
+            {
+                "id": "multimode-and-scale",
+                "h2": "4. Multi-Mode Transports, Offline PQC LAN & Cluster Scale (`ADR-048`..`ADR-050`)",
+                "subheadings": [],
+                "html": """<p>Run <code>0</code>, <code>1</code>, <code>2</code>, or <code>3</code> transport doors concurrently over one <code>AppState</code> and uniform GAP-QL/Cedar semantics (<code>OPS-050</code>, <code>OPS-051</code>), accelerate startups via BLAKE3-verified atomic <code>SnapshotCache</code> (<code>OPS-054</code>), and scale multi-replica reads with Cedar-scoped Moka <code>ResponseCache</code> and <code>cluster_replicas</code> quotas (<code>RUN-096</code>..<code>099</code>):</p>"""
+                + code_block(
+                    '[transport_modes.local_ipc]\nenabled = true\nunix_socket = "/run/user/1000/gap/hub.sock"\nstdio_idle_ttl_ms = 300000\n\n[transport_modes.offline_lan]\nenabled = true\nlisten = "192.168.10.5:9444"\npqc_tls_mode = "hybrid_preferred"\ndefault_peer_trust = "T2"\nlan_allow_cidrs = ["192.168.10.0/24"]\nrequire_sas_pairing = true\n\n[transport_modes.http_server]\nenabled = true\n\n[gateway.response_cache]\nenabled = true\nmax_entries = 10000\nttl_secs = 60\nmax_entry_bytes = 262144\n\n[limits.cluster_quota]\ncluster_replicas = 4',
+                    "toml",
+                    "prod-m16-toml",
+                    "en",
+                    title="gap.toml — Multi-Mode Transports, ResponseCache & Cluster Quota",
+                )
+                + code_block(
+                    '# Start auto-hibernating hub with local IPC + offline PQC LAN\ngap hub start --config gap.toml --idle-timeout 300 --lan\n\n# Pair peer via RFC 10073 BLAKE3 SAS or QR URI (starts in T2 quarantine)\ngap hub pair --peer-id edge-1 --endpoint lan+pqc://192.168.10.12:9444 \\\n  --peer-public-key <b64url_1984B> --confirm 482-913 --nonce <64_hex>\ngap hub peers --json\ngap hub unpair edge-1',
+                    "terminal",
+                    "prod-m16-hub",
+                    "en",
+                    title="Terminal — Local Hub Lifecycle & Offline PQC LAN Pairing (FED-024)",
+                ),
+            },
         ],
-        "markdown": """# Production Config, PQC & Embeddings (GAP v1.2.6)
+        "markdown": """# Multi-Mode Transports, Cache, Embeddings & PQC (GAP v1.3.0)
 
+- **Multi-Mode & Scale (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 canonical `EndpointUri` schemes, `SnapshotCache` warm starts, `[gateway.response_cache]` (Moka, Cedar-scoped, auto-invalidated on branch mutation), `[limits.cluster_quota]` (`cluster_replicas`), and 4-trait distributed `gap-store` / `store-surreal` parity.
 - **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc`, and SurrealDB v4 `path_scoped_v4` (`DATA-015`).
 - **`[ingest.enricher]` (`ADR-042`):** Control-plane-only schema enrichment supporting local Ollama/vLLM and cloud OpenAI/Anthropic/Azure/Bedrock over `gap-net` PQC TLS 1.3.
 - **`[embeddings]` (`ADR-045`):** 5 dialects (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), privacy lock (`allow_cloud_embeddings = false`), Matryoshka truncation, and deterministic `INV-17` BM25 fallback.
@@ -802,19 +826,20 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Chronological release notes across milestones M8 through M15 (v1.1 through v1.2.6) and verified local release benchmark tables from bench/results/."
+            "Chronological release notes across milestones M8 through M16 (v1.1 through v1.3.0) and verified local release benchmark tables from bench/results/."
         ),
         "learn_bullets": [
-            "Trace every capability shipped from M8 (v1.1) to M15 (v1.2.6) with exact ADR and invariant IDs.",
-            "Inspect measured throughput and p50/p95 latencies across all M8, M9, and local transport benchmarks.",
+            "Trace every capability shipped from M8 (v1.1) to M16 (v1.3.0) with exact ADR and invariant IDs.",
+            "Inspect measured throughput and p50/p95 latencies across all M8, M9, M16, and local transport benchmarks.",
             "Review egress, redaction, fuzzing, and recovery gates enforced before release.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.2.6 (M15)",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.3.0 (M16)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v1.3.0 (Milestone M16 · <code>ADR-048</code>..<code>ADR-050</code>, <code>spec/17-local-lan-and-scale.md</code>):</strong> Shipped <strong>0–3 hot-toggle <code>[transport_modes]</code></strong> (<code>TransportModeController</code>, uniform GAP-QL across all modes), validated 9-scheme <code>EndpointUri</code> parser + server-stamped <code>TransportOrigin</code> provenance, hardened local IPC (<code>0700/0600</code> UDS + <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, owner-only Windows named pipes, sandboxed idle-TTL <code>StdioPeerTransport</code>, fixed-argv <code>SshPeerTransport</code>, and modular <code>embed-ipc</code> feature), offline PQC LAN mesh (<code>lan+pqc://</code> hybrid <code>ML-DSA-65 + Ed25519</code> over <code>X25519MLKEM768</code>, RFC 10073 SAS/QR TOFU pairing defaulting to <code>T2</code>, and scoped LAN <code>EgressGuard</code>), BLAKE3-verified atomic <code>SnapshotCache</code>, opt-in Cedar-scoped Moka <code>ResponseCache</code> + <code>cluster_replicas</code> quota divisor + 4-trait CAS <code>DistributedStore</code> / <code>store-surreal</code> parity, and <code>gap {{exec, ls, search, schema, decide, hub}}</code> local CLI workflows (<code>22</code> total subcommands).</li>
   <li><strong>GAP v1.2.6 (Milestone M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Added modular Cargo features (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 <code>adapter-*</code> features, synchronized <code>rusqlite 0.43.0</code> keeping <code>rustls 0.23.46</code>), upgraded <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> with lock-free <code>ConnectorRegistryHandle</code> (<code>ArcSwap</code>), <code>InProcess</code> / <code>InProcessTaskTransport</code>, <code>routes_explicit()</code> / <code>into_routes_explicit()</code> SPA compatibility, dynamic <code>register_branch()</code> / <code>unregister_branch()</code> with rollback, direct <code>execute()</code> / <code>decide()</code>, and dual-mode <code>with_a2a_text_agent()</code> hook; removed all <code>node:*</code> / <code>process.*</code> imports from <code>sdks/typescript/src/</code> using pure-JS FIPS 180-4 SHA-256 + WebCrypto <code>SubtleCrypto</code>, synced Python SDK APIs, and closed all <code>5</code> remaining <code>LOW</code> items in <code>docs/known-issues.md</code>.</li>
   <li><strong>GAP v1.2.5 (Milestone M14 · <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>):</strong> Shipped production <strong>A2A v1.0</strong> as unified protocol #13 (<code>[branches.a2a]</code>, v0.2/v0.3 JSON-RPC alias normalization, <code>GapNetA2aTransport</code> with zero client bearer passthrough <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code>, <code>OpKind::Task</code> compilation, and <code>POST /gap/ngc/v1/{{rpc}}</code>), added 0-output-token System-1 decision primitive <code>Query.gap.decide</code> (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>), and released <code>gap_server::embed::EmbeddedGatewayBuilder</code> fail-closed <code>403</code> with Master&harr;Child E2E loopback tests.</li>
   <li><strong>GAP v1.2.4 (Milestone M13 · <code>ADR-045</code>, <code>RTE-007</code>..<code>RTE-009</code>, <code>ING-039</code>):</strong> Delivered <a href="{esc(u('production-config'))}#universal-embeddings"><code>[embeddings]</code></a> across <strong>5 standard dialects</strong> (<code>in_process</code> pure-Rust SafeTensors + <code>tokenizer.json</code>, <code>openai_compatible</code>, native <code>ollama</code> <code>/api/embed</code>, native <code>gemini</code> <code>:batchEmbedContents</code>, native <code>cohere</code> <code>/v2/embed</code>), 26+ presets + custom models, Matryoshka <code>truncate_dimensions</code>, snapshot-pinned <code>&lt;model_id&gt;@&lt;effective_dim&gt;</code>, privacy lock <code>allow_cloud_embeddings = false</code>, PQC TLS 1.3 via <code>gap-net</code>, <code>INV-17</code> BM25 fallback, and <strong>0 new external crates</strong> in <code>Cargo.lock</code>.</li>
@@ -825,8 +850,25 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </ul>""",
             },
             {
+                "id": "m16-benchmarks",
+                "h2": "2. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
+                "subheadings": [],
+                "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m16/m16_suites.json</code>, deterministic seed <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; dual-stack HTTP/3 QUIC continues verified via <code>crates/gap-transport/tests/http3.rs</code> and <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
+                + data_table(
+                    "GAP v1.3.0 (M16) Five-Suite Release Benchmarks (bench/results/m16/m16_suites.json)",
+                    ["M16 Suite & Workload", "Spec & ADR", "p50 / p95 Latency", "Throughput / Speedup", "Safety / Gate"],
+                    [
+                        ["<strong>Suite 1: Multi-Mode Transports (500 ops)</strong>", "<code>OPS-050..051</code> · <code>FED-020..021</code>", "Stdio: <strong>233.7 / 348.3 us</strong> · In-Proc: 949.9 / 1,222.8 us · UDS: 1,151.2 / 1,520.1 us · HTTP/1.1: 1,204.7 / 1,586.9 us", "<strong>3,920.3</strong> (0.25x) · <strong>1,014.3</strong> · <strong>845.2</strong> · <strong>799.6 ops/s</strong>", "Uniform GAP-QL · <strong>PASS</strong>"],
+                        ["<strong>Suite 2: <code>SnapshotCache</code> Warm Startup</strong>", "<code>OPS-054</code> · <code>ADR-050</code>", "16 ops: <strong>1,186.3 / 1,507.8 us</strong> (vs 4,419.0 / 4,680.6 live) · 64 ops: 4,108.5 / 4,914.0 us", "<strong>3.7x</strong> (16 ops, 14.2 KB) · <strong>1.6x</strong> (64 ops, 53.4 KB)", "BLAKE3 Fail-Closed · <strong>PASS</strong>"],
+                        ["<strong>Suite 3: <code>ResponseCache</code> Offload (1,000q)</strong>", "<code>RUN-097..099</code> · <code>OPS-056</code>", "Cached <strong>384.4 / 555.3 us</strong> vs Uncached 884.0 / 1,157.0 us", "<strong>2.22x</strong> (<strong>2,410.5</strong> vs 1,085.8 ops/s) · <strong>2.08x</strong> p95 · <strong>99.2%</strong> DB offload", "Origin Iso &amp; Invalidation · <strong>PASS</strong>"],
+                        ["<strong>Suite 4: <code>DistributedStore</code> 4-Trait CAS (4 / 8 replicas)</strong>", "<code>RUN-092..095</code> · <code>ADR-050</code>", "Idemp: <strong>12.0</strong> / 56.9 us · Lease: 20.3 / 87.6 us · Audit: 12.7 / 13.0 us · Ctx: 1,635.3 / 6,021.2 us", "Idemp: <strong>141,183.6</strong> / <strong>106,203.6</strong> · Lease: <strong>125,374.3</strong> / <strong>81,914.3</strong> · Audit: <strong>73,188.6</strong> / <strong>66,866.2 ops/s</strong>", "Dedup &amp; Audit Hash Chain · <strong>PASS</strong>"],
+                        ["<strong>Suite 5: 3-Cycle Multi-Door Hot-Toggle Drain</strong>", "<code>OPS-050</code> · <code>RUN-090</code>", "1,738.2 / 2,756.8 us (3,749.5 us p99) across 142 In-Proc / 117 UDS / 96 HTTP", "<strong>3,370.7 ops/s</strong> · Max drain <strong>2.099 ms</strong>", "<strong>355 / 355</strong> OK (<strong>0 torn</strong>) · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
                 "id": "m8-m9-benchmarks",
-                "h2": "2. Measured Release Benchmarks (`bench/results/m8/` & `m9/`)",
+                "h2": "3. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "GAP v1.1 (M8) & v1.2a (M9) Release Benchmarks (bench/results/m8/ & m9/)",
@@ -844,20 +886,22 @@ Inspect all 16 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "3. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
+                "h2": "4. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
                 "subheadings": [],
-                "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code> and <code>bench/results/ga_local/report.json</code>):</p>
+                "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, and <code>bench/results/m16/m16_suites.json</code>):</p>
 <div class="kpi-grid">
   <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421)</div></div>
   <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch @join savings at N=1,000 &amp; Code Graph traversal (24 symbols)</div></div>
-  <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 1,063.6 req/s HTTP/2</div></div>
-  <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 28.1 MB reproducible binary</div></div>
-  <div class="kpi"><div class="val">0 violations</div><div class="lbl">Single-path gap-net egress CI check across Rust source files + 0 RUSTSEC advisories</div></div>
+  <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 3,920.3 ops/s persistent stdio</div></div>
+  <div class="kpi"><div class="val">99.2% / 3.7x</div><div class="lbl">ResponseCache DB offload (2.22x ops/s) &amp; BLAKE3 SnapshotCache warm startup</div></div>
+  <div class="kpi"><div class="val">3,370.7 ops/s</div><div class="lbl">Zero-torn 3-cycle multi-door hot-toggle drain (0/355 failed, 2.099 ms max) &amp; 141,183.6 ops/s CAS dedup</div></div>
+  <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 0 egress leaks across 455 files</div></div>
 </div>""",
             },
         ],
-        "markdown": """# Releases (M8-M15) & Measured Benchmarks
+        "markdown": """# Releases (M8-M16) & Measured Benchmarks
 
+- **v1.3.0 (M16):** 0-3 hot-toggle `[transport_modes]`, `embed-ipc`, `lan+pqc://` SAS/QR TOFU pairing, `SnapshotCache` (**3.7x** startup at 16 ops), Cedar-scoped `ResponseCache` (**99.2%** DB offload, **2.22x** throughput), `DistributedStore` 4-trait CAS parity (**141,183.6 ops/s** 4-replica dedup), `gap {exec, ls, search, schema, decide, hub}` (`22` subcommands), and **3,370.7 ops/s** 3-cycle hot-toggle drain (**0/355** torn).
 - **v1.2.6 (M15):** `embed-minimal`, `EmbeddedGateway` v2 dynamic mesh, `with_a2a_text_agent()`, clean WebCrypto TS/Python SDKs.
 - **v1.2.5 (M14):** Production A2A v1.0 (`[branches.a2a]`), 0-output-token `Query.gap.decide`, fail-closed `EmbeddedGatewayBuilder`.
 - **v1.2.4 (M13):** 5-dialect `[embeddings]` (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`) + `INV-17` BM25 fallback.

@@ -1,6 +1,6 @@
-# All 12 Branch Protocols & SurrealDB v4 Configuration (`DATA-012`..`DATA-015`)
+# All 13 Branch Protocols, Multi-Mode Transports & Scale Config (`v1.3.0`)
 
-GAP unifies `12` runtime `BranchProtocol` variants under `[[branches]]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
+GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[gateway.response_cache]`, and `[limits.cluster_quota]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
 ## 1. SurrealDB v3 & v4 (`protocol = "surreal"`, Zero BSL Crates)
 
@@ -180,3 +180,66 @@ secret = "env://SPECIALIST_AGENT_TOKEN"
 
 - **Legacy v0.2/v0.3 & Canonical v1.0 Support:** Inbound `/a2a` (`A2aFacade`, backed by `ServerA2aTaskBackend` + `TaskEngine`) accepts both canonical `A2A v1.0` methods (`SendMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`) and legacy slash aliases (`message/send`, `message/stream`, `tasks/get`, `tasks/list`, `tasks/cancel`, `tasks/resubscribe`), listing all supported methods on unknown method calls.
 - **Federated Peer Endpoints (`FED-002`):** Inbound NGC peer endpoints mount at `POST /gap/ngc/v1/{rpc}` (HTTP/2 JSON) and `/gap.ngc.v1.Connector/{rpc}` (gRPC) and remain fail-closed (`403`) unless `[federation] inbound_enabled = true`.
+
+---
+
+## 7. Multi-Mode Transports (`[transport_modes]`, `OPS-050`..`OPS-056`, `ADR-048`, `ADR-049`)
+
+Configure `0`, `1`, `2`, or `3` hot-toggle runtime transport modes concurrently over one `AppState` and identical GAP-QL / Cedar semantics (`OPS-051`). Listener `(ip, port)` collisions across active modes fail closed at `GapConfig::validate()`.
+
+| Section / Field | Default | Valid Values / Constraints |
+|---|---|---|
+| `[transport_modes.local_ipc].enabled` | `false` | Enable Unix domain socket / Windows named pipe / stdio listeners (`FED-020`, `FED-021`) |
+| `[transport_modes.local_ipc].unix_socket` | unset | Validated `unix://` or path (`0700` dir / `0600` socket, symlink-free, `SO_PEERCRED`/`LOCAL_PEERCRED`) |
+| `[transport_modes.local_ipc].named_pipe` | unset | Validated `npipe://./pipe/<name>` with owner-only Windows DACL |
+| `[transport_modes.local_ipc].stdio_enabled` | `false` | Enable stdio JSON-RPC / GAP-QL pipe transport |
+| `[transport_modes.local_ipc].allowed_peer_uids` | `[]` | Additional OS UIDs permitted alongside server UID (`GAP_UNAUTHENTICATED` otherwise) |
+| `[transport_modes.local_ipc].stdio_idle_ttl_ms` | `300000` | `1_000..=86_400_000` ms idle reap timeout for `StdioPeerTransport` workers |
+| `[transport_modes.offline_lan].enabled` | `false` | Enable offline hybrid PQC LAN mesh (`lan+pqc://`, `FED-023`) |
+| `[transport_modes.offline_lan].listen` | `"127.0.0.1:9444"` | `<ip>:<port>` bind address checked for TCP/UDP collisions |
+| `[transport_modes.offline_lan].pqc_tls_mode` | `"hybrid_preferred"` | `"hybrid_preferred"` (`X25519MLKEM768` + fallback) \| `"strict_pqc_only"` |
+| `[transport_modes.offline_lan].default_peer_trust` | `"T2"` | Default trust tier assigned to newly paired TOFU LAN peers (`FED-025`) |
+| `[transport_modes.offline_lan].lan_allow_cidrs` | `[]` | Private loopback/RFC1918/RFC4193/RFC6598 CIDRs for paired LAN peers (`FED-026`) |
+| `[transport_modes.offline_lan].require_sas_pairing` | `true` | Require RFC 10073 BLAKE3 SAS or signed QR token confirmation before pinning (`FED-024`) |
+| `[transport_modes.http_server].enabled` | `true` | Enable `[server]` HTTP/1.1+2, HTTP/3 QUIC, and gRPC listeners (`false` valid for `0`-mode or IPC-only) |
+| `[transport_modes.http_server].listen_override` | unset | Optional `<ip>:<port>` override when toggling HTTP listeners |
+
+**Canonical `EndpointUri` Schemes (`OPS-052`):** `exec://`, `stdio://`, `unix://`, `npipe://`, `ssh://`, `lan+pqc://`, `https://`, `h3://`, `grpc://`. Rejects whitespace, control chars, shell metacharacters, `..` / `%2e` / `%2f` / `%5c` / `%00` traversal, `user:pass@` credentials, and leading `-` option injection.
+
+```toml
+[transport_modes.local_ipc]
+enabled = true
+unix_socket = "/run/user/1000/gap/hub.sock"
+stdio_idle_ttl_ms = 300000
+
+[transport_modes.offline_lan]
+enabled = true
+listen = "192.168.10.5:9444"
+pqc_tls_mode = "hybrid_preferred"
+default_peer_trust = "T2"
+lan_allow_cidrs = ["192.168.10.0/24"]
+require_sas_pairing = true
+
+[transport_modes.http_server]
+enabled = false
+```
+
+## 8. Warm `SnapshotCache`, Cedar-Scoped `ResponseCache` & Cluster Quotas (`ADR-048`, `ADR-050`)
+
+- **`SnapshotCache` (`OPS-054`):** Automatically caches compiled supergraph metadata and precomputed index artifacts atomically (`temp` + `fsync` + `rename`, `0700` dir / `0600` file) under `<state_dir>/snapshot_cache`, keyed by `(tenant_id, format_version, branch_set_hash, embedding_model_id)` and verified via full-payload BLAKE3 digest (plus keyed gateway signature in `profile = "prod"`).
+- **`[gateway.response_cache]` (`RUN-097`..`RUN-099`):** Opt-in Moka read-only query cache (`enabled = false` default):
+  - Keyed by `(tenant, snapshot_gen, policy_version, principal_visibility_hash, operation_hash, canonical_variables_hash, transport_origin)`.
+  - Caches ONLY `OpKind::Query` responses with empty `errors[]`, `partial == false`, zero `T2`/tainted provenance, and size `<= max_entry_bytes`.
+  - Immediately runs `invalidate_branch(&TenantId, &BranchId)` on successful mutations and exports `gap_response_cache_total` Prometheus metrics (`hit`, `miss`, `store`, `skip`, `invalidate`).
+- **`[limits.cluster_quota]` (`RUN-096`):** Sets `cluster_replicas` (`1..=10_000`, default `1`) to scale per-replica RPS and cost-unit budgets deterministically (`max(1, global_limit / cluster_replicas)`) with zero cross-replica request locks (`INV-02`).
+
+```toml
+[gateway.response_cache]
+enabled = true
+max_entries = 10000    # 1..=1_000_000
+ttl_secs = 60          # 1..=86_400
+max_entry_bytes = 262144 # 1_024..=16_777_216 (256 KiB)
+
+[limits.cluster_quota]
+cluster_replicas = 4   # 1..=10_000
+```

@@ -16,3 +16,11 @@
 - **Protocol Scope (`spec/01-architecture.md` §1 Non-goals):** GAP is explicitly **"not an LLM gateway or agent loop."** Host agent frameworks (Claude, Cursor, Antigravity, LangGraph, etc.) run the reasoning LLM; GAP sits *behind* the host as a deterministic GraphQL-profile execution & governance plane.
 - **Latency & Determinism (`ADR-028`, `ARC-002`):** System-1 classification runs in `< 1 ms` locally (0 generated output tokens) on the optional discovery plane (`INV-17`: `BASELINE_FALLBACK` works with no model loaded). The execution plane has `0` ML crates (`tools/check_layers.py` enforces `ARC-002`).
 - **No Unmanaged Key Env Vars (`INV-15`):** GAP isolates all upstream credentials inside its `Vault` (`SecretRef`), `RedactingVault`, and `gap-net` `EgressGuard` rather than passing arbitrary provider keys from shell environment variables into generative SDKs.
+
+
+## 3. Uniform GAP-QL Across 0–3 Transport Modes & Local Hub CLI (`OPS-050`, `OPS-051`, `OPS-053`)
+
+Every transport mode (`local_ipc` over `unix://` / `npipe://` / `stdio://` / `ssh://`, `offline_lan` over `lan+pqc://`, `http_server` over HTTP/2 + HTTP/3 QUIC + gRPC, and in-process `EmbeddedGateway`) executes the exact same `September 2025` GAP-QL profile (`GQL-001`), `ArcSwap<Snapshot>` (`INV-01`), deterministic Cedar policies (`INV-04`), and `REC-001` receipts — transport framing stays isolated at Layer `L4`.
+
+- **Auto-Hibernating Local Hub:** Run `gap hub start --config gap.toml --idle-timeout 300` (optionally `--lan` / `--http`) so local AI coding agents share one warm `SnapshotCache` + UDS socket (`~/.gap/run/hub.sock`) instead of spawning redundant processes per query.
+- **Single-Shot Shell Wrappers:** `gap ls`, `gap search`, `gap schema`, `gap decide`, and `gap exec` all auto-connect to `~/.gap/run/hub.sock` (or target `--target <EndpointUri>` / `--no-daemon`), validate endpoints via `EndpointUri`, redact secrets (`INV-15`), and emit deterministic `--json`.

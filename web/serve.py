@@ -39,6 +39,12 @@ ALLOWED_CLI_SUBS = {
     "ingest",
     "tasks",
     "purge",
+    "exec",
+    "ls",
+    "search",
+    "schema",
+    "decide",
+    "hub",
     "completions",
 }
 
