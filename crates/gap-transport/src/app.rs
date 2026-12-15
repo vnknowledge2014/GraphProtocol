@@ -48,6 +48,7 @@ use crate::gateway::{
 };
 use crate::health::{healthz_handler, metrics_handler, readyz_handler};
 use crate::metrics::{RouteLabel, TransportMetrics};
+use crate::operation::OperationCache;
 use crate::pipeline::{
     TransportMuxRequest, build_graphql_pipeline, build_transport_error_response,
 };
@@ -302,6 +303,8 @@ pub struct AppState {
     pub peer_inbound: Option<Arc<dyn PeerInboundHandler>>,
     /// Opt-in authorization-safe GraphQL read response cache (disabled by default).
     pub response_cache: Arc<ResponseCache>,
+    /// Bounded, Cedar-isolated validated operation template cache (`RUN-107`).
+    pub operation_cache: Arc<OperationCache>,
 }
 
 impl fmt::Debug for AppState {
@@ -311,6 +314,10 @@ impl fmt::Debug for AppState {
             .field("registered_branches", &self.current_registry().len())
             .field("plan_cache_entries", &self.plan_cache.entry_count())
             .field("response_cache_enabled", &self.response_cache.is_enabled())
+            .field(
+                "operation_cache_entries",
+                &self.operation_cache.entry_count(),
+            )
             .field("config", &self.config)
             .field("metrics", &self.metrics)
             .field("api_key_verifier", &self.api_key_verifier)
@@ -347,6 +354,7 @@ impl AppState {
             Arc::clone(&clock),
         ));
         let registry_handle = Arc::new(ConnectorRegistryHandle::new(Arc::clone(&registry)));
+        let operation_cache = Arc::new(OperationCache::new(&config.fast_path));
         Self {
             snapshot,
             registry,
@@ -370,7 +378,15 @@ impl AppState {
             builtin_dispatcher: None,
             peer_inbound: None,
             response_cache: Arc::new(ResponseCache::default()),
+            operation_cache,
         }
+    }
+
+    /// Attaches a custom Cedar-isolated [`OperationCache`] builder-style (`RUN-107`).
+    #[must_use]
+    pub fn with_operation_cache(mut self, operation_cache: Arc<OperationCache>) -> Self {
+        self.operation_cache = operation_cache;
+        self
     }
 
     /// Attaches an opt-in [`ResponseCache`] builder-style without changing existing constructors.

@@ -1,11 +1,20 @@
 //! GraphQL-over-HTTP `Accept` negotiation, `GET`/`POST` envelope parsing, `gap-ql` validation,
 //! and `spec/02-gap-ql.md` §10 status/error mapping (`GQL-003`, `GQL-050`, `GQL-051`, `ADR-023`).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use apollo_compiler::ast::Type as AstType;
+use apollo_compiler::request::coerce_variable_values;
+use apollo_compiler::response::JsonValue as ApolloJsonValue;
 use apollo_compiler::schema::ExtendedType;
 use axum::http::{HeaderMap, StatusCode};
 use bytes::Bytes;
+use gap_core::config::OperationMode;
 use gap_core::context::{AttrValue, Principal};
 use gap_core::error::{ErrorCode, GapError};
+use gap_core::ids::TenantId;
+use gap_core::runtime_profile::FastPathConfig;
 use gap_core::snapshot::Snapshot;
 use gap_exec::ExecResponse;
 use gap_plan::CachedPlan;
@@ -858,6 +867,593 @@ pub fn prepare_http_operation_for_caller_with_promoted_vars(
 /// Like [`prepare_http_operation_for_caller_with_promoted_vars`], carrying whether the HTTP
 /// transport negotiated `Accept: text/event-stream` (`graphql-sse`) so branch-owned
 /// `Subscription` operations may be accepted (`GQLX-009`).
+/// Bounded, Cedar-isolated validated AST / operation cache (`RUN-107`, `INV-01`, `INV-04`, `INV-09`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct OperationCacheKey {
+    /// Authenticated caller tenant (`INV-09`).
+    pub tenant: TenantId,
+    /// Pinned supergraph snapshot generation (`INV-01`).
+    pub snapshot_gen: u64,
+    /// Compiled Cedar policy version (`TM-22`, `INV-04`).
+    pub policy_version: u64,
+    /// Pre-execution visibility digest binding principal identity, scopes, attrs & risk context.
+    pub principal_visibility_hash: [u8; 32],
+    /// BLAKE3 digest of resolved GraphQL operation document text.
+    pub query_blake3: [u8; 32],
+    /// Requested GraphQL operation name.
+    pub operation_name: Option<String>,
+    /// Effective [`OperationMode`].
+    pub operation_mode: OperationMode,
+    /// Whether resolved from persisted operation store.
+    pub is_registered: bool,
+    /// Whether this operation ran on SSE stream mode.
+    pub is_sse: bool,
+    /// Digest of `promote_non_null_vars` set.
+    pub promote_vars_hash: [u8; 32],
+}
+
+/// Cached validated operation template stored in [`OperationCache`] (`RUN-107`).
+#[derive(Debug, Clone)]
+pub struct CachedPreparedOp {
+    /// Persisted operation identifier.
+    pub operation_id: PersistedOperationId,
+    /// Whether resolved via registered persisted store.
+    pub is_registered: bool,
+    /// Hex BLAKE3 digest of query text.
+    pub query_blake3_hex: String,
+    /// Resolved raw query length in bytes (for body limit checks on cache hits).
+    pub resolved_query_len: usize,
+    /// Pre-validated executable document (`apollo-compiler`).
+    pub document: Valid<apollo_compiler::ExecutableDocument>,
+    /// Selected operation name resolved during validation.
+    pub selected_operation_name: Option<String>,
+    /// Projected visible schema if Cedar hid elements for this caller visibility bucket.
+    pub projected_schema: Option<Arc<Valid<apollo_compiler::Schema>>>,
+    /// Extracted static executable directives (`@budget`, `@dryRun`, `@format`).
+    pub directives: ExecutableDirectives,
+    /// Whether the selected AST operation is a mutation (rejected on HTTP GET).
+    pub is_get_mutation: bool,
+}
+
+/// Thread-safe, Cedar-isolated validated GraphQL operation cache (`RUN-107`).
+pub struct OperationCache {
+    enabled: bool,
+    cache: Option<moka::sync::Cache<Arc<OperationCacheKey>, Arc<CachedPreparedOp>>>,
+    hits: AtomicU64,
+    misses: AtomicU64,
+}
+
+impl std::fmt::Debug for OperationCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperationCache")
+            .field("enabled", &self.enabled)
+            .field("entry_count", &self.entry_count())
+            .field("hits", &self.hits())
+            .field("misses", &self.misses())
+            .finish()
+    }
+}
+
+impl Default for OperationCache {
+    fn default() -> Self {
+        Self::new(&FastPathConfig::default())
+    }
+}
+
+impl OperationCache {
+    /// Builds an [`OperationCache`] honoring `config.operation_cache_enabled` and `operation_cache_max_entries`.
+    #[must_use]
+    pub fn new(config: &FastPathConfig) -> Self {
+        if !config.operation_cache_enabled || config.operation_cache_max_entries == 0 {
+            return Self::disabled();
+        }
+        let cache = moka::sync::Cache::builder()
+            .max_capacity(config.operation_cache_max_entries)
+            .build();
+        Self {
+            enabled: true,
+            cache: Some(cache),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+        }
+    }
+
+    /// Returns a disabled no-op [`OperationCache`].
+    #[must_use]
+    pub fn disabled() -> Self {
+        Self {
+            enabled: false,
+            cache: None,
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+        }
+    }
+
+    /// Returns `true` iff validated AST caching is enabled.
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Approximate number of retained validated operations.
+    #[must_use]
+    pub fn entry_count(&self) -> u64 {
+        self.cache
+            .as_ref()
+            .map_or(0, moka::sync::Cache::entry_count)
+    }
+
+    /// Total cache hits recorded.
+    #[must_use]
+    pub fn hits(&self) -> u64 {
+        self.hits.load(Ordering::Relaxed)
+    }
+
+    /// Total cache misses recorded.
+    #[must_use]
+    pub fn misses(&self) -> u64 {
+        self.misses.load(Ordering::Relaxed)
+    }
+
+    fn get(&self, key: &OperationCacheKey) -> Option<Arc<CachedPreparedOp>> {
+        if !self.enabled {
+            return None;
+        }
+        let hit = self.cache.as_ref()?.get(key);
+        if hit.is_some() {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.misses.fetch_add(1, Ordering::Relaxed);
+        }
+        hit
+    }
+
+    fn insert(&self, key: OperationCacheKey, entry: CachedPreparedOp) {
+        if let Some(ref cache) = self.cache
+            && self.enabled
+        {
+            cache.insert(Arc::new(key), Arc::new(entry));
+        }
+    }
+}
+
+/// Computes a pre-execution visibility digest binding caller identity, scopes, attributes,
+/// delegation chain, risk state, and policy/suggestion toggles (`RUN-107`, `RUN-108`, `INV-04`).
+#[must_use]
+pub fn compute_pre_execution_visibility_hash(
+    principal: &Principal,
+    authz_context: &AuthzContext,
+    has_policy: bool,
+    field_suggestions: bool,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"gap.op_cache.pre_vis.v1\0");
+    hasher.update(&(principal.tenant.as_str().len() as u64).to_le_bytes());
+    hasher.update(principal.tenant.as_str().as_bytes());
+    hasher.update(&(principal.id.len() as u64).to_le_bytes());
+    hasher.update(principal.id.as_bytes());
+    hasher.update(principal.kind.as_str().as_bytes());
+
+    hasher.update(&(principal.scopes.len() as u64).to_le_bytes());
+    for s in &principal.scopes {
+        hasher.update(&(s.len() as u64).to_le_bytes());
+        hasher.update(s.as_bytes());
+    }
+
+    hasher.update(&(principal.attrs.len() as u64).to_le_bytes());
+    for (k, v) in &principal.attrs {
+        hasher.update(&(k.len() as u64).to_le_bytes());
+        hasher.update(k.as_bytes());
+        hash_attr_value(v, &mut hasher);
+    }
+
+    hasher.update(&(principal.delegation.len() as u64).to_le_bytes());
+    for actor in &principal.delegation {
+        hasher.update(actor.kind.as_str().as_bytes());
+        hasher.update(&(actor.id.len() as u64).to_le_bytes());
+        hasher.update(actor.id.as_bytes());
+    }
+
+    hasher.update(&[
+        u8::from(authz_context.tainted_dataflow),
+        u8::from(authz_context.approved),
+        u8::from(has_policy),
+        u8::from(field_suggestions),
+    ]);
+    hasher.update(&authz_context.risk_score.to_le_bytes());
+    hasher.update(&authz_context.hop.to_le_bytes());
+    hasher.update(&(authz_context.scopes.len() as u64).to_le_bytes());
+    for s in &authz_context.scopes {
+        hasher.update(&(s.len() as u64).to_le_bytes());
+        hasher.update(s.as_bytes());
+    }
+    *hasher.finalize().as_bytes()
+}
+
+fn hash_promote_vars(promote_non_null_vars: &std::collections::BTreeSet<String>) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"gap.op_cache.promote.v1\0");
+    hasher.update(&(promote_non_null_vars.len() as u64).to_le_bytes());
+    for var in promote_non_null_vars {
+        hasher.update(&(var.len() as u64).to_le_bytes());
+        hasher.update(var.as_bytes());
+    }
+    *hasher.finalize().as_bytes()
+}
+
+fn validate_cached_json_input_rules(
+    schema: &apollo_compiler::Schema,
+    expected_type: &AstType,
+    json_val: &ApolloJsonValue,
+    errors: &mut Vec<GapError>,
+) {
+    if json_val.is_null() {
+        return;
+    }
+    match expected_type {
+        AstType::List(inner) | AstType::NonNullList(inner) => {
+            if let Some(arr) = json_val.as_array() {
+                for item in arr {
+                    validate_cached_json_input_rules(schema, inner, item, errors);
+                }
+            } else {
+                validate_cached_json_input_rules(schema, inner, json_val, errors);
+            }
+        }
+        AstType::Named(type_name) | AstType::NonNullNamed(type_name) => {
+            let Some(ExtendedType::InputObject(input_obj)) = schema.types.get(type_name) else {
+                return;
+            };
+            let Some(obj_map) = json_val.as_object() else {
+                return;
+            };
+            if input_obj.directives.has("oneOf") {
+                if obj_map.len() != 1 {
+                    errors.push(GapError::new(
+                        ErrorCode::TypeMismatch,
+                        format!(
+                            "@oneOf input object `{type_name}` requires exactly 1 field, got {}",
+                            obj_map.len()
+                        ),
+                    ));
+                } else if let Some((field_key, field_val)) = obj_map.iter().next()
+                    && field_val.is_null()
+                {
+                    errors.push(GapError::new(
+                        ErrorCode::TypeMismatch,
+                        format!(
+                            "@oneOf input object `{type_name}` field `{}` must not be null",
+                            field_key.as_str()
+                        ),
+                    ));
+                }
+            }
+            if type_name.as_str() == "TraverseInput"
+                && let Some(scopes_val) = obj_map.get("scopes")
+                && let Some(arr) = scopes_val.as_array()
+                && arr.is_empty()
+            {
+                errors.push(GapError::new(
+                    ErrorCode::ValidationError,
+                    "TraverseInput.scopes must not be empty; omit `scopes` to query all visible scopes (GQL-043)",
+                ));
+            }
+            for (field_key, field_val) in obj_map {
+                if let Some(field_def) = input_obj.fields.get(field_key.as_str()) {
+                    validate_cached_json_input_rules(schema, &field_def.ty, field_val, errors);
+                }
+            }
+        }
+    }
+}
+
+/// Validates and prepares a parsed HTTP GraphQL request using the Cedar-isolated [`OperationCache`]
+/// when `cache` is `Some` and enabled (`RUN-107`).
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn prepare_http_operation_cached_with_media_and_promoted_vars(
+    snapshot: &Snapshot,
+    http_req: &ParsedHttpGraphqlRequest,
+    config: &TransportConfig,
+    persisted_store: &dyn PersistedOperationStore,
+    caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
+    promote_non_null_vars: &std::collections::BTreeSet<String>,
+    is_sse: bool,
+    op_cache: Option<&OperationCache>,
+) -> Result<PreparedHttpOperation, PipelineError> {
+    prepare_http_operation_cached_with_pre_resolved(
+        snapshot,
+        http_req,
+        config,
+        persisted_store,
+        caller_authz,
+        promote_non_null_vars,
+        is_sse,
+        op_cache,
+        None,
+    )
+}
+
+/// Like [`prepare_http_operation_cached_with_media_and_promoted_vars`], reusing an already
+/// resolved persisted document (`pre_resolved`) so `persisted_store` is never consulted twice per
+/// request (`INV-01`, `RUN-107`).
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn prepare_http_operation_cached_with_pre_resolved(
+    snapshot: &Snapshot,
+    http_req: &ParsedHttpGraphqlRequest,
+    config: &TransportConfig,
+    persisted_store: &dyn PersistedOperationStore,
+    caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
+    promote_non_null_vars: &std::collections::BTreeSet<String>,
+    is_sse: bool,
+    op_cache: Option<&OperationCache>,
+    pre_resolved: Option<gap_ql::ResolvedDocument>,
+) -> Result<PreparedHttpOperation, PipelineError> {
+    let Some(cache) = op_cache.filter(|c| c.is_enabled()) else {
+        return prepare_http_operation_miss_with_schema(
+            snapshot,
+            http_req,
+            config,
+            persisted_store,
+            caller_authz,
+            promote_non_null_vars,
+            is_sse,
+            pre_resolved,
+        )
+        .map(|(op, _, _)| op);
+    };
+
+    if config.profile == Profile::Prod && matches!(caller_authz, Some((_, None, _))) {
+        return Err(PipelineError::Transport {
+            status: StatusCode::FORBIDDEN,
+            allow: None,
+            error: GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE),
+        });
+    }
+
+    let empty_vars = Map::new();
+    let vars = http_req.variables.as_ref().unwrap_or(&empty_vars);
+    check_variable_map_size(vars.len(), &config.limits)
+        .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+
+    let mut gap_ext = extract_gap_request_extensions(http_req.extensions.as_ref())
+        .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+
+    let has_pq = has_persisted_query_key(http_req.extensions.as_ref());
+    if http_req.query.is_none() && !has_pq {
+        return Err(graphql_req_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            GapError::new(
+                ErrorCode::ValidationError,
+                "GraphQL request must include `query` or `extensions.persistedQuery`",
+            ),
+        ));
+    }
+    if http_req.is_get && !has_pq {
+        return Err(graphql_req_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            GapError::new(
+                ErrorCode::OperationNotAllowed,
+                "GET /graphql accepts registered persisted operations only; use POST for ad-hoc queries",
+            ),
+        ));
+    }
+
+    let resolved = match pre_resolved {
+        Some(r) => r,
+        None => resolve_persisted_operation(
+            http_req.query.as_deref(),
+            http_req.extensions.as_ref(),
+            persisted_store,
+        )
+        .map_err(|e| graphql_req_err(graphql_request_error_status(&e), e))?,
+    };
+
+    if http_req.is_get && !resolved.is_registered {
+        return Err(graphql_req_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            GapError::new(
+                ErrorCode::OperationNotAllowed,
+                "GET /graphql accepts registered persisted operations only",
+            ),
+        ));
+    }
+
+    let effective_bytes = http_req.raw_bytes.max(resolved.query.len());
+    if (effective_bytes as u64) > config.limits.max_request_body_bytes {
+        return Err(PipelineError::Transport {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            allow: None,
+            error: GapError::new(
+                ErrorCode::ComplexityExceeded,
+                format!(
+                    "resolved operation size {effective_bytes} bytes exceeds max_request_body_bytes ({})",
+                    config.limits.max_request_body_bytes
+                ),
+            ),
+        });
+    }
+
+    let query_hash = *blake3::hash(resolved.query.as_bytes()).as_bytes();
+    let (tenant, policy_version, vis_hash) = match caller_authz {
+        Some((p, policy_opt, ctx)) => (
+            p.tenant.clone(),
+            policy_opt.map_or(snapshot.policy_version, |pol| pol.policy_version_u64()),
+            compute_pre_execution_visibility_hash(
+                p,
+                ctx,
+                policy_opt.is_some(),
+                config.effective_field_suggestions(),
+            ),
+        ),
+        None => (
+            config.default_tenant.clone(),
+            snapshot.policy_version,
+            [0u8; 32],
+        ),
+    };
+
+    let key = OperationCacheKey {
+        tenant,
+        snapshot_gen: snapshot.generation,
+        policy_version,
+        principal_visibility_hash: vis_hash,
+        query_blake3: query_hash,
+        operation_name: http_req.operation_name.clone(),
+        operation_mode: config.effective_operation_mode(),
+        is_registered: resolved.is_registered,
+        is_sse,
+        promote_vars_hash: hash_promote_vars(promote_non_null_vars),
+    };
+
+    if let Some(cached) = cache.get(&key) {
+        if http_req.is_get && cached.is_get_mutation {
+            return Err(PipelineError::Transport {
+                status: StatusCode::METHOD_NOT_ALLOWED,
+                allow: Some("POST"),
+                error: GapError::new(
+                    ErrorCode::OperationNotAllowed,
+                    "GraphQL mutations are not permitted over HTTP GET; use POST",
+                ),
+            });
+        }
+
+        let valid_schema = Valid::assume_valid_ref(snapshot.schema.as_ref());
+        let val_schema = cached.projected_schema.as_deref().unwrap_or(valid_schema);
+        let op = cached
+            .document
+            .operations
+            .get(cached.selected_operation_name.as_deref())
+            .map_err(|op_err| {
+                let msg = op_err.to_graphql_error(&cached.document.sources).message;
+                graphql_req_err(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    GapError::new(ErrorCode::ValidationError, msg),
+                )
+            })?;
+
+        let raw_vars = gap_ql::validate::serde_to_apollo_json_map(vars);
+        let coerced_variables =
+            coerce_variable_values(val_schema, op, &raw_vars).map_err(|req_err| {
+                let mut msg = req_err.to_graphql_error(&cached.document.sources).message;
+                if !config.effective_field_suggestions() {
+                    msg = gap_ql::validate::strip_did_you_mean_suggestions(&msg);
+                }
+                graphql_req_err(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    GapError::new(ErrorCode::TypeMismatch, msg),
+                )
+            })?;
+
+        if !op.variables.is_empty() {
+            let mut input_errs = Vec::new();
+            for var_def in &op.variables {
+                if let Some(json_val) = coerced_variables.get(var_def.name.as_str()) {
+                    validate_cached_json_input_rules(
+                        val_schema,
+                        &var_def.ty,
+                        json_val,
+                        &mut input_errs,
+                    );
+                }
+            }
+            if !input_errs.is_empty() {
+                return Err(PipelineError::GraphqlRequest {
+                    status: StatusCode::UNPROCESSABLE_ENTITY,
+                    errors: input_errs,
+                });
+            }
+        }
+
+        let validated = ValidatedOperation {
+            document: cached.document.clone(),
+            operation_name: cached.selected_operation_name.clone(),
+            coerced_variables,
+        };
+
+        if config.graphql_disable_introspection
+            && gap_ql::has_schema_introspection_fields(&validated)
+            && caller_authz.is_none_or(|(p, _, _)| !p.scopes.contains("admin:schema"))
+        {
+            return Err(PipelineError::Transport {
+                status: StatusCode::FORBIDDEN,
+                allow: None,
+                error: GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE),
+            });
+        }
+
+        let metrics =
+            enforce_operation_limits(&validated, effective_bytes, vars.len(), &config.limits)
+                .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+
+        cached
+            .directives
+            .ensure_columnar_allowed(config.allow_columnar_format)
+            .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+
+        if let Some(ref budget) = cached.directives.budget {
+            gap_ext.include_tokens_estimate = true;
+            if let Some(ms) = budget.ms {
+                gap_ext.client_deadline_ms = Some(match gap_ext.client_deadline_ms {
+                    Some(prev) => prev.min(ms),
+                    None => ms,
+                });
+            }
+            if let Some(cost_units) = budget.cost_units {
+                let capped = u32::try_from(cost_units).unwrap_or(u32::MAX);
+                gap_ext.client_cost_budget = Some(match gap_ext.client_cost_budget {
+                    Some(prev) => prev.min(capped),
+                    None => capped,
+                });
+            }
+        }
+
+        return Ok(PreparedHttpOperation {
+            operation_id: cached.operation_id.clone(),
+            is_registered: cached.is_registered,
+            query_blake3_hex: cached.query_blake3_hex.clone(),
+            validated,
+            metrics,
+            directives: cached.directives.clone(),
+            gap_ext,
+            is_pipeline: false,
+        });
+    }
+
+    let (op_res, projected_schema_opt, resolved_len) = prepare_http_operation_miss_with_schema(
+        snapshot,
+        http_req,
+        config,
+        persisted_store,
+        caller_authz,
+        promote_non_null_vars,
+        is_sse,
+        Some(resolved),
+    )?;
+
+    if !is_sse && !op_res.is_pipeline {
+        let is_get_mutation = op_res
+            .validated
+            .operation()
+            .is_some_and(|op| op.operation_type.is_mutation());
+        cache.insert(
+            key,
+            CachedPreparedOp {
+                operation_id: op_res.operation_id.clone(),
+                is_registered: op_res.is_registered,
+                query_blake3_hex: op_res.query_blake3_hex.clone(),
+                resolved_query_len: resolved_len,
+                document: op_res.validated.document.clone(),
+                selected_operation_name: op_res.validated.operation_name.clone(),
+                projected_schema: projected_schema_opt.map(Arc::new),
+                directives: op_res.directives.clone(),
+                is_get_mutation,
+            },
+        );
+    }
+
+    Ok(op_res)
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
     snapshot: &Snapshot,
@@ -868,6 +1464,37 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
     promote_non_null_vars: &std::collections::BTreeSet<String>,
     is_sse: bool,
 ) -> Result<PreparedHttpOperation, PipelineError> {
+    prepare_http_operation_miss_with_schema(
+        snapshot,
+        http_req,
+        config,
+        persisted_store,
+        caller_authz,
+        promote_non_null_vars,
+        is_sse,
+        None,
+    )
+    .map(|(op, _, _)| op)
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn prepare_http_operation_miss_with_schema(
+    snapshot: &Snapshot,
+    http_req: &ParsedHttpGraphqlRequest,
+    config: &TransportConfig,
+    persisted_store: &dyn PersistedOperationStore,
+    caller_authz: Option<(&Principal, Option<&CompiledPolicySet>, &AuthzContext)>,
+    promote_non_null_vars: &std::collections::BTreeSet<String>,
+    is_sse: bool,
+    pre_resolved: Option<gap_ql::ResolvedDocument>,
+) -> Result<
+    (
+        PreparedHttpOperation,
+        Option<Valid<apollo_compiler::Schema>>,
+        usize,
+    ),
+    PipelineError,
+> {
     let empty_vars = Map::new();
     let vars = http_req.variables.as_ref().unwrap_or(&empty_vars);
 
@@ -898,12 +1525,15 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
         ));
     }
 
-    let resolved = resolve_persisted_operation(
-        http_req.query.as_deref(),
-        http_req.extensions.as_ref(),
-        persisted_store,
-    )
-    .map_err(|e| graphql_req_err(graphql_request_error_status(&e), e))?;
+    let resolved = match pre_resolved {
+        Some(r) => r,
+        None => resolve_persisted_operation(
+            http_req.query.as_deref(),
+            http_req.extensions.as_ref(),
+            persisted_store,
+        )
+        .map_err(|e| graphql_req_err(graphql_request_error_status(&e), e))?,
+    };
 
     if http_req.is_get && !resolved.is_registered {
         return Err(graphql_req_err(
@@ -915,7 +1545,8 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
         ));
     }
 
-    let effective_bytes = http_req.raw_bytes.max(resolved.query.len());
+    let resolved_query_len = resolved.query.len();
+    let effective_bytes = http_req.raw_bytes.max(resolved_query_len);
     if (effective_bytes as u64) > config.limits.max_request_body_bytes {
         return Err(PipelineError::Transport {
             status: StatusCode::PAYLOAD_TOO_LARGE,
@@ -1226,16 +1857,20 @@ pub fn prepare_http_operation_for_caller_with_media_and_promoted_vars(
     )
     .map_err(&map_visibility_err)?;
 
-    Ok(PreparedHttpOperation {
-        operation_id: resolved.operation_id,
-        is_registered: resolved.is_registered,
-        query_blake3_hex,
-        validated,
-        metrics,
-        directives,
-        gap_ext,
-        is_pipeline: !validated_pipelines.is_empty(),
-    })
+    Ok((
+        PreparedHttpOperation {
+            operation_id: resolved.operation_id,
+            is_registered: resolved.is_registered,
+            query_blake3_hex,
+            validated,
+            metrics,
+            directives,
+            gap_ext,
+            is_pipeline: !validated_pipelines.is_empty(),
+        },
+        projected_schema_opt,
+        resolved_query_len,
+    ))
 }
 
 fn type_has_hidden_fields(snapshot: &Snapshot, vis: &dyn Visibility, type_name: &str) -> bool {
@@ -1453,16 +2088,13 @@ pub fn serialize_exec_response_envelope_with_extra(
     )
 }
 
-/// Serializes an [`ExecResponse`] with optional extra `extensions.gap` entries and explicit
-/// [`gap_sec::vault::Redactor`] defense-in-depth scrubbing (`GQL-050`, `SEC-041`, `ADR-034`).
-#[must_use]
-pub fn serialize_exec_response_envelope_with_extra_and_redactor(
+fn assemble_exec_response_parts(
     exec_response: &ExecResponse,
     request_id: &str,
     include_tokens_estimate: bool,
     extra_gap_ext: Option<&Map<String, Value>>,
     redactor: Option<&gap_sec::vault::Redactor>,
-) -> Bytes {
+) -> (Option<Value>, Vec<GapError>, Map<String, Value>) {
     let mut gap_meta = Map::with_capacity(6);
     gap_meta.insert(
         "generation".to_owned(),
@@ -1503,14 +2135,20 @@ pub fn serialize_exec_response_envelope_with_extra_and_redactor(
         }
     }
 
-    let mut data_val = exec_response.data.clone().unwrap_or(Value::Null);
-    if let Some(r) = redactor {
-        r.redact_json_registered_secrets(&mut data_val);
-    }
+    let data_opt = match exec_response.data {
+        None | Some(Value::Null) => None,
+        Some(ref v) => {
+            let mut data_val = v.clone();
+            if let Some(r) = redactor {
+                r.redact_json_registered_secrets(&mut data_val);
+            }
+            Some(data_val)
+        }
+    };
 
-    let mut root = Map::with_capacity(3);
-    root.insert("data".to_owned(), data_val);
-    if !exec_response.errors.is_empty() {
+    let errors = if exec_response.errors.is_empty() {
+        Vec::new()
+    } else {
         let fallback;
         let effective = match redactor {
             Some(r) => r,
@@ -1519,22 +2157,73 @@ pub fn serialize_exec_response_envelope_with_extra_and_redactor(
                 &fallback
             }
         };
-        let errs: Vec<Value> = exec_response
+        exec_response
             .errors
             .iter()
             .cloned()
             .map(|e| {
-                let gap_err = redact_gap_error_for_envelope(GapError::from(e), effective)
-                    .with_correlation_id(request_id);
-                serde_json::to_value(gap_err).unwrap_or(Value::Null)
+                redact_gap_error_for_envelope(GapError::from(e), effective)
+                    .with_correlation_id(request_id)
             })
-            .collect();
-        root.insert("errors".to_owned(), Value::Array(errs));
-    }
+            .collect()
+    };
 
     let mut ext_wrapper = Map::with_capacity(1);
     ext_wrapper.insert("gap".to_owned(), Value::Object(gap_meta));
-    root.insert("extensions".to_owned(), Value::Object(ext_wrapper));
+    (data_opt, errors, ext_wrapper)
+}
+
+/// Converts an [`ExecResponse`] directly into a redacted [`gap_core::traits::GraphqlResponse`]
+/// without a JSON serialize/deserialize round-trip (`RUN-106`).
+#[must_use]
+pub fn exec_response_to_graphql_response_with_redactor(
+    exec_response: &ExecResponse,
+    request_id: &str,
+    include_tokens_estimate: bool,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> gap_core::traits::GraphqlResponse {
+    let (data, errors, extensions) = assemble_exec_response_parts(
+        exec_response,
+        request_id,
+        include_tokens_estimate,
+        None,
+        redactor,
+    );
+    gap_core::traits::GraphqlResponse {
+        data,
+        errors,
+        extensions,
+    }
+}
+
+/// Serializes an [`ExecResponse`] with optional extra `extensions.gap` entries and explicit
+/// [`gap_sec::vault::Redactor`] defense-in-depth scrubbing (`GQL-050`, `SEC-041`, `ADR-034`).
+#[must_use]
+pub fn serialize_exec_response_envelope_with_extra_and_redactor(
+    exec_response: &ExecResponse,
+    request_id: &str,
+    include_tokens_estimate: bool,
+    extra_gap_ext: Option<&Map<String, Value>>,
+    redactor: Option<&gap_sec::vault::Redactor>,
+) -> Bytes {
+    let (data_opt, errors, extensions) = assemble_exec_response_parts(
+        exec_response,
+        request_id,
+        include_tokens_estimate,
+        extra_gap_ext,
+        redactor,
+    );
+
+    let mut root = Map::with_capacity(3);
+    root.insert("data".to_owned(), data_opt.unwrap_or(Value::Null));
+    if !errors.is_empty() {
+        let err_vals: Vec<Value> = errors
+            .into_iter()
+            .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
+            .collect();
+        root.insert("errors".to_owned(), Value::Array(err_vals));
+    }
+    root.insert("extensions".to_owned(), Value::Object(extensions));
 
     let vec =
         serde_json::to_vec(&Value::Object(root)).unwrap_or_else(|_| br#"{"data":null}"#.to_vec());
@@ -1849,5 +2538,147 @@ mod tests {
             parsed["errors"][0]["extensions"]["correlationId"],
             "corr-123"
         );
+    }
+
+    // spec: RUN-107, INV-01, INV-04, INV-09
+    #[test]
+    fn operation_cache_reuses_ast_coerces_variables_and_isolates_tenant_policy_and_visibility() {
+        use gap_core::context::PrincipalKind;
+        use gap_ql::EmptyPersistedStore;
+        use gap_sec::authz::{CompiledPolicySet, DEFAULT_CEDAR_SCHEMA};
+
+        let sdl = "type Query { item(id: ID!): String }";
+        let schema = gap_ql::with_gap_builtins(sdl).expect("schema").into_inner();
+        let mut snap_gen1 = Snapshot::empty(1);
+        snap_gen1.schema = Arc::new(schema.clone());
+        let mut snap_gen2 = Snapshot::empty(2);
+        snap_gen2.schema = Arc::new(schema);
+
+        let config = TransportConfig::default();
+        let cache = OperationCache::new(&config.fast_path);
+        assert!(cache.is_enabled());
+
+        let policy_v1 = CompiledPolicySet::compile(
+            DEFAULT_CEDAR_SCHEMA,
+            &["permit(principal, action, resource);"],
+        )
+        .expect("policy v1");
+        let policy_v2 = CompiledPolicySet::compile(
+            DEFAULT_CEDAR_SCHEMA,
+            &[r#"permit(principal, action, resource) when { true };"#],
+        )
+        .expect("policy v2");
+
+        let mk_principal = |id: &str, tenant_str: &str| {
+            let mut p = Principal::new(
+                id,
+                PrincipalKind::Human,
+                TenantId::new(tenant_str).expect("tenant"),
+            );
+            p.scopes.insert("read".to_owned());
+            p
+        };
+        let p_acme = mk_principal("alice", "acme");
+        let p_acme_other = mk_principal("bob", "acme");
+        let p_beta = mk_principal("alice", "beta");
+        let authz_ctx = AuthzContext::default();
+        let empty_promote = std::collections::BTreeSet::new();
+
+        let make_req = |id: &str| ParsedHttpGraphqlRequest {
+            query: Some("query Fetch($id: ID!) { item(id: $id) }".to_owned()),
+            operation_name: Some("Fetch".to_owned()),
+            variables: Some(Map::from_iter([("id".to_owned(), json!(id))])),
+            extensions: None,
+            raw_bytes: 64,
+            is_get: false,
+        };
+
+        // 1. Cold miss for acme/alice.
+        let r1 = prepare_http_operation_cached_with_media_and_promoted_vars(
+            &snap_gen1,
+            &make_req("first-id"),
+            &config,
+            &EmptyPersistedStore,
+            Some((&p_acme, Some(&policy_v1), &authz_ctx)),
+            &empty_promote,
+            false,
+            Some(&cache),
+        )
+        .expect("miss 1");
+        assert_eq!(cache.misses(), 1);
+        assert_eq!(cache.hits(), 0);
+        assert_eq!(
+            r1.validated
+                .coerced_variables
+                .get("id")
+                .and_then(|v| v.as_str()),
+            Some("first-id")
+        );
+
+        // 2. Warm hit for same tenant/policy/snapshot/principal with DIFFERENT variable value!
+        let r2 = prepare_http_operation_cached_with_media_and_promoted_vars(
+            &snap_gen1,
+            &make_req("second-id"),
+            &config,
+            &EmptyPersistedStore,
+            Some((&p_acme, Some(&policy_v1), &authz_ctx)),
+            &empty_promote,
+            false,
+            Some(&cache),
+        )
+        .expect("hit 2");
+        assert_eq!(cache.hits(), 1);
+        assert_eq!(
+            r2.validated
+                .coerced_variables
+                .get("id")
+                .and_then(|v| v.as_str()),
+            Some("second-id"),
+            "variables MUST be coerced fresh per request on OperationCache hit"
+        );
+
+        // 3. Invalid variable type must still be rejected cleanly on cache hit!
+        let mut bad_req = make_req("unused");
+        bad_req.variables = Some(Map::new()); // Missing required $id: ID!
+        assert!(
+            prepare_http_operation_cached_with_media_and_promoted_vars(
+                &snap_gen1,
+                &bad_req,
+                &config,
+                &EmptyPersistedStore,
+                Some((&p_acme, Some(&policy_v1), &authz_ctx)),
+                &empty_promote,
+                false,
+                Some(&cache),
+            )
+            .is_err()
+        );
+        assert_eq!(cache.hits(), 2);
+
+        // 4. Tenant change (beta), principal change (bob), snapshot change (gen 2), policy change (v2) ALL miss cleanly.
+        for (snap, principal, policy) in [
+            (&snap_gen1, &p_beta, &policy_v1),
+            (&snap_gen1, &p_acme_other, &policy_v1),
+            (&snap_gen2, &p_acme, &policy_v1),
+            (&snap_gen1, &p_acme, &policy_v2),
+        ] {
+            let before_misses = cache.misses();
+            let _ = prepare_http_operation_cached_with_media_and_promoted_vars(
+                snap,
+                &make_req("v"),
+                &config,
+                &EmptyPersistedStore,
+                Some((principal, Some(policy), &authz_ctx)),
+                &empty_promote,
+                false,
+                Some(&cache),
+            )
+            .expect("isolated prepare");
+            assert_eq!(
+                cache.misses(),
+                before_misses + 1,
+                "must isolate OperationCache across tenant/principal/snapshot/policy"
+            );
+        }
     }
 }

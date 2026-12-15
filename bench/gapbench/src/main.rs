@@ -10,6 +10,7 @@
 
 pub mod agent;
 pub mod m16;
+pub mod m17;
 pub mod m8;
 pub mod m9;
 pub mod metrics;
@@ -36,6 +37,8 @@ struct CliArgs {
     verify_m9: Option<PathBuf>,
     m16_out: Option<PathBuf>,
     verify_m16: Option<PathBuf>,
+    m17_out: Option<PathBuf>,
+    verify_m17: Option<PathBuf>,
     help: bool,
 }
 
@@ -53,6 +56,8 @@ impl Default for CliArgs {
             verify_m9: None,
             m16_out: None,
             verify_m16: None,
+            m17_out: None,
+            verify_m17: None,
             help: false,
         }
     }
@@ -146,6 +151,18 @@ fn parse_cli(args: impl Iterator<Item = String>) -> Result<CliArgs, BenchError> 
                 })?;
                 cfg.verify_m16 = Some(PathBuf::from(val));
             }
+            "--m17-out" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--m17-out`".to_owned())
+                })?;
+                cfg.m17_out = Some(PathBuf::from(val));
+            }
+            "--verify-m17" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--verify-m17`".to_owned())
+                })?;
+                cfg.verify_m17 = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(BenchError::Cli(format!(
                     "unrecognized argument `{other}` (pass `--help` for usage)"
@@ -198,6 +215,8 @@ fn print_usage() {
          \t--verify-m9 <dir>                                        Validate existing M9 bundle\n\
          \t--m16-out <dir>                                          Run M16 suites and write m16_suites.json + README.md\n\
          \t--verify-m16 <dir>                                       Validate existing M16 bundle\n\
+         \t--m17-out <dir>                                          Run M17 LMAX suites and write m17_suites.json + README.md\n\
+         \t--verify-m17 <dir>                                       Validate existing M17 bundle\n\
          \t-h, --help                                               Print help\n"
     );
 }
@@ -484,6 +503,44 @@ async fn async_main(cfg: CliArgs) -> Result<(), BenchError> {
         if !bundle.m16_gates.all_m16_gates_pass {
             return Err(BenchError::Cli(
                 "one or more M16 capability gates failed".to_owned(),
+            ));
+        }
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.verify_m17 {
+        let bundle = m17::verify_m17_bundle(dir)?;
+        println!(
+            "GAP-Bench M17 verified: dir={}, rings={}, audit={}, fast_path={}, ipc={}, micro_spmc={}, tpc={}, all_m17_gates={}",
+            dir.display(),
+            bundle.ring_throughput_rows.len(),
+            bundle.audit_diamond_rows.len(),
+            bundle.fast_path_rows.len(),
+            bundle.ipc_gapb_rows.len(),
+            bundle.micro_batch_spmc_rows.len(),
+            bundle.thread_per_core_rows.len(),
+            bundle.m17_gates.all_m17_gates_pass,
+        );
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.m17_out {
+        let bundle = m17::run_m17_suites().await?;
+        m17::write_m17_bundle(dir, &bundle)?;
+        println!(
+            "GAP-Bench M17 complete: out={}, rings={}, audit={}, fast_path={}, ipc={}, micro_spmc={}, tpc={}, all_m17_gates={}",
+            dir.display(),
+            bundle.ring_throughput_rows.len(),
+            bundle.audit_diamond_rows.len(),
+            bundle.fast_path_rows.len(),
+            bundle.ipc_gapb_rows.len(),
+            bundle.micro_batch_spmc_rows.len(),
+            bundle.thread_per_core_rows.len(),
+            bundle.m17_gates.all_m17_gates_pass,
+        );
+        if !bundle.m17_gates.all_m17_gates_pass {
+            return Err(BenchError::Cli(
+                "one or more M17 capability gates failed".to_owned(),
             ));
         }
         return Ok(());

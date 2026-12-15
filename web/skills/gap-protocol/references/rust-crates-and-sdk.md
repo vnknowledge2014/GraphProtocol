@@ -1,4 +1,4 @@
-# GAP Rust Crates & SDK Integration Guide (`v1.3.0`)
+# GAP Rust Crates & SDK Integration Guide (`v1.4.0`)
 
 ## 1. Crate Layer Map (`ARC-001`..`ARC-003`, `FED-014`, `OPS-055`)
 
@@ -6,11 +6,11 @@ GAP separates responsibilities across strict dependency layers (`tools/layers.to
 
 | Layer | Crates | Role in External Projects |
 |---|---|---|
-| **L0** | `gap-core` | Core IDs (`TenantId`, `BranchUid`, `TaskId`), `ServerConfig`, `TransportModesConfig`, `EndpointUri`, `TransportOrigin`, `ResponseCacheConfig`, `ClusterQuotaConfig`, `Snapshot`, error codes (`49 ErrorCode`), `OrdMap`, `OutboundHttpTransport` |
-| **L1** | `gap-sec`, `gap-proto`, `gap-ql`, `gap-index`, `gap-store`, `gap-balance`, `gap-models` | Pure-Rust FIPS 203/204 PQC + Ed25519 crypto, RFC 10073 hybrid TOFU + SAS/QR `LanTrustStore`, Cedar authz, W3C VC v2.0 receipts, `EgressGuard`, `DistributedStore<T>` 4-trait CAS + `store-surreal`, protobuf contracts, BM25+HNSW index |
-| **L2** | `gap-net`, `gap-ngc-sdk`, `gap-route`, `gap-plan`, `gap-ingest` | `EgressGuard`-pinned HTTP/TLS/gRPC client (`X25519MLKEM768` + SPIFFE + scoped LAN), `Connector`/`ForeachCollector`, `StdioRpcClient`/`serve_stdio_with_shutdown`, schema extraction (`OpenAPI`/`Prisma`/Fed v2) |
-| **L3** | `gap-exec`, `gap-snapshot`, `gap-s1` | `ArcSwap` snapshot hot-swap (`INV-01`), BLAKE3-verified atomic `SnapshotCache` (`OPS-054`), batched DataLoader + static DAG pipeline executor (`INV-18`), optional non-generative System-1 routers (`INV-17`) |
-| **L4** | `gap-transport`, `gap-mcp`, `gap-a2a`, `gap-agui`, `gap-ngc-*` (`11` NGC adapters) | HTTP/1.1+2 + optional `http3` QUIC, `embed-ipc` local UDS/npipe/stdio IPC, Cedar-scoped Moka `ResponseCache`, `cluster_replicas` rate divisor, `router_without_fallback`, MCP `2026-07-28`, A2A `v1.0`, AG-UI `v1.0`, `11` NGC adapters (`openapi`..`surreal`) |
+| **L0** | `gap-core` | Core IDs (`TenantId`, `BranchUid`, `TaskId`), `ServerConfig`, `RuntimeProfileConfig`/`FastPathConfig`/`MicroBatchConfig`, 100%-safe-Rust LMAX `ring` (`SpscRing`/`MpscRing`/`SpmcBroadcastRing`), `TransportModesConfig`, `EndpointUri`, `TransportOrigin`, `ResponseCacheConfig`, `ClusterQuotaConfig`, `Snapshot`, error codes (`49 ErrorCode`), `OrdMap`, `OutboundHttpTransport` |
+| **L1** | `gap-sec`, `gap-proto`, `gap-ql`, `gap-index`, `gap-store`, `gap-balance`, `gap-models` | Pure-Rust FIPS 203/204 PQC + Ed25519 crypto, RFC 10073 hybrid TOFU + SAS/QR `LanTrustStore`, Cedar authz, W3C VC v2.0 receipts, `EgressGuard`, `NonBlockingAuditSequencer` Diamond SQLite WAL batching, `DistributedStore<T>` 4-trait CAS + `store-surreal`, `"GAPB"` v1 binary wire frames (`gap-proto::wire`), BM25+HNSW index |
+| **L2** | `gap-net`, `gap-ngc-sdk`, `gap-route`, `gap-plan`, `gap-ingest` | `EgressGuard`-pinned HTTP/TLS/gRPC client (`X25519MLKEM768` + SPIFFE + scoped LAN) + `gap-net::listener` (`SO_REUSEPORT`), `Connector`/`ForeachCollector`, `StdioRpcClient`/`serve_stdio_with_shutdown` (`GAPB` v1 binary + NDJSON), schema extraction (`OpenAPI`/`Prisma`/Fed v2) |
+| **L3** | `gap-exec`, `gap-snapshot`, `gap-s1` | `ArcSwap` snapshot hot-swap (`INV-01`), BLAKE3-verified atomic `SnapshotCache` (`OPS-054`), batched DataLoader + static DAG pipeline executor (`INV-18`), tenant-isolated `MicroBatchCoalescer`, `DisruptorSubscriptionHub` SPMC stream, optional non-generative System-1 routers (`INV-17`) |
+| **L4** | `gap-transport`, `gap-mcp`, `gap-a2a`, `gap-agui`, `gap-ngc-*` (`11` NGC adapters) | HTTP/1.1+2 + optional `http3` QUIC + `serve_thread_per_core`, `embed-ipc` UDS/npipe/stdio (`{`/NDJSON & `GAPB` v1 binary pipelining), Cedar-isolated `OperationCache` & pre-parse `ResponseCache`, `cluster_replicas` rate divisor, `router_without_fallback`, MCP `2026-07-28`, A2A `v1.0`, AG-UI `v1.0`, `11` NGC adapters |
 | **L5/L6** | `gap-server`, `gap-cli`, `gap-conformance` | Modular gateway assembly (`embed-minimal`, `embed-ipc`, `http3`, `s1`, `adapter-*`, `full`), `EmbeddedGatewayBuilder` + `TransportModeController` (`0`–`3` hot-toggle), `gap` CLI binary (`22` subcommands incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`), conformance harness |
 
 ## 2. Adding GAP Crates to `Cargo.toml` (`embed-minimal`, `embed-ipc`, or `full`)

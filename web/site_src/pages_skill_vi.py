@@ -11,7 +11,7 @@ def build_skill_vi() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.3.0 — từ 0-3 chế độ truyền tải động, IPC cục bộ & LAN PQC ngoại tuyến, nhúng embed-minimal/embed-ipc trong Rust, SnapshotCache & ResponseCache, 13 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+            "Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.4.0 — từ vòng đệm LMAX Disruptor, tiền phân tích ResponseCache, đóng khung nhị phân GAPB v1, ThreadPerCore SO_REUSEPORT, 0-3 chế độ truyền tải động, nhúng Rust embed-minimal/embed-ipc, 13 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
         ),
         "learn_bullets": [
             "Tải trọn gói gap-protocol.zip hoặc tải lẻ từng tệp SKILL.md, tài liệu tham chiếu, file cấu hình mẫu và script kiểm chứng.",
@@ -66,7 +66,7 @@ def build_skill_vi() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>Sau khi cài gói skill (hoặc chép <code>SKILL.md</code> vào hướng dẫn hệ thống), bạn có thể giao việc ngay cho AI Agent bằng mẫu sau:</p>"""
                 + code_block(
-                    "Hãy đọc skill gap-protocol và khảo sát kho mã nguồn hiện tại.\nDựa theo assets/gap.starter.toml và assets/policy.starter.cedar, hãy cấu hình cổng gateway GAP v1.3.0 (kèm [transport_modes], SnapshotCache, tùy chọn [gateway.response_cache], hoặc nhúng embed-minimal/embed-ipc trong Rust), kiểm tra qua gap config check && gap doctor, và xác minh gap hub / gap exec / Query.gap.decide mà vẫn giữ nguyên nguyên tắc Cedar default-deny.",
+                    "Hãy đọc skill gap-protocol và khảo sát kho mã nguồn hiện tại.\nDựa theo assets/gap.starter.toml và assets/policy.starter.cedar, hãy cấu hình cổng gateway GAP v1.4.0 (kèm [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, tùy chọn [gateway.response_cache], hoặc nhúng embed-minimal/embed-ipc trong Rust), kiểm tra qua gap config check && gap doctor, và xác minh gap hub / gap exec --framing auto / Query.gap.decide mà vẫn giữ nguyên nguyên tắc Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "vi",

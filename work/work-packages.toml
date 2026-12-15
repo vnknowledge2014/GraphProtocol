@@ -1988,6 +1988,7 @@ role = "coder"
 size = "M"
 depends_on = ["WP-M8-15", "WP-M8-21"]
 owns = [
+  "crates/gap-server/Cargo.toml",
   "crates/gap-server/src/**",
   "crates/gap-transport/src/**",
   "crates/gap-exec/src/**",
@@ -3291,4 +3292,204 @@ acceptance = [
   "python3 tools/check_egress.py",
   "python3 tools/check_refs.py",
   "python3 tools/spec_trace.py --strict",
+]
+
+
+# ===========================================================================
+# Milestone 17 — LMAX Mechanical Sympathy, Safe Disruptor Rings, Zero-Copy
+# Fast-Path, Binary GAPB Pipelining & Thread-per-Core Runtime (GAP v1.4.0)
+# ===========================================================================
+
+[[wp]]
+id = "WP-M17-01"
+title = "ADR-051..053, spec/18, runtime_profile config & safe-Rust LMAX Disruptor ring engine (gap-core)"
+milestone = "M17"
+role = "coder"
+size = "M"
+depends_on = ["WP-M16-07"]
+owns = [
+  "Cargo.toml",
+  "docs/01-DECISIONS.md",
+  "docs/config.schema.json",
+  "spec/18-lmax-high-throughput.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/Cargo.toml",
+  "crates/gap-core/src/lib.rs",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-core/src/runtime_profile.rs",
+  "crates/gap-core/src/ring/**",
+]
+spec_refs = ["ADR-051", "ADR-052", "ADR-053", "RUN-100", "RUN-101", "RUN-102", "OPS-059", "INV-02"]
+deliverables = [
+  "ADR-051..053 and spec/18-lmax-high-throughput.md defining RUN-100..108, OPS-057..061, FED-028..029",
+  "gap-core::ring safe-Rust cache-line-padded SpscRing, MpscRing, SpmcBroadcastRing, WaitStrategy, and SequenceBarrier",
+  "gap-core::runtime_profile (topology, wait_strategy, tcp_nodelay, FastPathConfig, MicroBatchConfig) + updated docs/config.schema.json",
+]
+acceptance = [
+  "cargo nextest run -p gap-core --offline",
+  "python3 tools/check_layers.py",
+  "python3 tools/wp.py validate",
+]
+
+[[wp]]
+id = "WP-M17-02"
+title = "GAPB v1 binary Protobuf framing (gap-proto) + SO_REUSEPORT listener & binary lan+pqc:// (gap-net)"
+milestone = "M17"
+role = "coder"
+size = "M"
+depends_on = ["WP-M17-01"]
+owns = [
+  "crates/gap-proto/src/lib.rs",
+  "crates/gap-proto/src/wire.rs",
+  "crates/gap-proto/tests/wire_framing.rs",
+  "crates/gap-net/Cargo.toml",
+  "crates/gap-net/src/lib.rs",
+  "crates/gap-net/src/listener.rs",
+  "crates/gap-net/src/lan_peer.rs",
+  "crates/gap-net/tests/**",
+]
+spec_refs = ["ADR-053", "OPS-057", "OPS-060", "FED-028", "FED-029"]
+deliverables = [
+  "Pure-Rust GapWireFrame/Request/Response/Batch encode/decode with fail-closed 10-byte GAPB v1 header",
+  "Allowlisted gap-net::listener with SO_REUSEPORT shard binding, backlog, and TCP_NODELAY",
+  "GAPB binary framing and request pipelining inside PQC TLS 1.3 lan+pqc:// tunnels",
+]
+acceptance = [
+  "cargo nextest run -p gap-proto -p gap-net --offline",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M17-03"
+title = "Disruptor audit MPSC diamond pipeline (gap-store) + SPMC subscription hub & MicroBatchCoalescer (gap-exec)"
+milestone = "M17"
+role = "coder"
+size = "M"
+depends_on = ["WP-M17-01"]
+owns = [
+  "crates/gap-store/src/audit/sequencer.rs",
+  "crates/gap-store/src/audit/tests.rs",
+  "crates/gap-exec/src/lib.rs",
+  "crates/gap-exec/src/subscribe.rs",
+  "crates/gap-exec/src/micro_batch.rs",
+  "crates/gap-exec/tests/**",
+]
+spec_refs = ["ADR-051", "RUN-103", "RUN-104", "RUN-105", "REC-007", "INV-02", "INV-09", "INV-12", "INV-14", "INV-18"]
+deliverables = [
+  "NonBlockingAuditSequencer backed by MpscRing Smart Batching + monotonic SequenceCursor",
+  "DisruptorSubscriptionHub SPMC ring with lag detection, Cedar authz, and cancel-on-drop",
+  "MicroBatchCoalescer coalescing concurrent reads per (tenant, snapshot_gen, branch_id, op, selection) into 1 foreach batch",
+]
+acceptance = [
+  "cargo nextest run -p gap-store -p gap-exec --offline",
+]
+
+[[wp]]
+id = "WP-M17-04"
+title = "Zero-copy TransportEngine, OperationCache, lock-free pre-parse ResponseCache, binary IPC & Thread-per-Core serve"
+milestone = "M17"
+role = "coder"
+size = "L"
+depends_on = ["WP-M17-02", "WP-M17-03"]
+owns = [
+  "crates/gap-ngc-sdk/src/stdio.rs",
+  "crates/gap-ngc-sdk/tests/transports.rs",
+  "crates/gap-transport/src/app.rs",
+  "crates/gap-transport/src/config.rs",
+  "crates/gap-transport/src/engine.rs",
+  "crates/gap-transport/src/operation.rs",
+  "crates/gap-transport/src/pipeline.rs",
+  "crates/gap-transport/src/response_cache.rs",
+  "crates/gap-transport/src/serve.rs",
+  "crates/gap-transport/src/local_ipc/**",
+]
+spec_refs = ["ADR-052", "ADR-053", "RUN-106", "RUN-107", "RUN-108", "OPS-058", "OPS-060", "FED-029"]
+deliverables = [
+  "OperationPayload::Direct + structured ExecResponse elimination of double JSON in TransportEngine",
+  "Cedar-isolated OperationCache and wait-free ArcSwap branch_epochs + pre-serialized pre-parse ResponseCache fast-path",
+  "Auto-negotiated NDJSON/GAPB pipelined & batched framing on unix:// and stdio:// + serve_thread_per_core",
+]
+acceptance = [
+  "cargo nextest run -p gap-ngc-sdk -p gap-transport --offline",
+  "cargo run -p gap-conformance --offline -- --class Core --offline conformance/gql",
+]
+
+[[wp]]
+id = "WP-M17-05"
+title = "gap-server & gap-cli wiring for Thread-per-Core, Fast-Path, MicroBatch & binary GAPB E2E suites"
+milestone = "M17"
+role = "coder"
+size = "M"
+depends_on = ["WP-M17-04"]
+owns = [
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-server/src/**",
+  "crates/gap-server/tests/**",
+  "crates/gap-transport/tests/**",
+  "crates/gap-cli/src/**",
+  "crates/gap-cli/tests/**",
+]
+spec_refs = ["ADR-051", "ADR-052", "ADR-053", "OPS-057", "OPS-058", "OPS-059", "OPS-060", "FED-028", "FED-029", "RUN-106", "RUN-107", "RUN-108"]
+deliverables = [
+  "gap-server wiring for thread_per_core SO_REUSEPORT, FastPathConfig, MicroBatchConfig, and GAPB lan+pqc:// frames",
+  "gap exec --framing auto|json|binary + gap doctor runtime/fast-path status",
+  "E2E integration tests covering Thread-per-Core drain, GAPB pipelining/batch, and strict Cedar fast-path isolation",
+]
+acceptance = [
+  "cargo nextest run -p gap-server -p gap-cli -p gap-transport --offline",
+  "cargo check -p gap-server --lib --no-default-features --features embed-ipc --offline",
+  "cargo check -p gap-server --lib --no-default-features --features embed-minimal --offline",
+]
+
+[[wp]]
+id = "WP-M17-06"
+title = "GAP-Bench M17 deterministic before/after LMAX, binary IPC & Thread-per-Core performance suite"
+milestone = "M17"
+role = "tester"
+size = "M"
+depends_on = ["WP-M17-05"]
+owns = [
+  "bench/**",
+]
+spec_refs = ["ADR-021", "ADR-051", "ADR-052", "ADR-053", "OPS-061", "RUN-100", "RUN-103", "RUN-104", "RUN-105", "RUN-106", "RUN-107", "RUN-108"]
+deliverables = [
+  "bench/gapbench/src/m17.rs deterministic release benchmarks covering all 6 M17 acceleration suites",
+  "Measured bench/results/m17/m17_suites.json and bench/results/m17/README.md comparing M16 vs M17",
+]
+acceptance = [
+  "cargo test --release -p gapbench --offline -- --test-threads=1",
+]
+
+[[wp]]
+id = "WP-M17-07"
+title = "GAP v1.4.0 docs, bilingual web portal, skill, traceability, full CI & GitHub/Pages release"
+milestone = "M17"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M17-06"]
+owns = [
+  "docs/traceability.md",
+  "docs/gates/M17.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "book/src/**",
+  "web/**",
+  "skills/gap-protocol/**",
+  "DESIGN.md",
+  "work/handoffs/**",
+]
+spec_refs = ["ADR-051", "ADR-052", "ADR-053", "ADR-021", "OPS-057", "OPS-061", "RUN-100", "FED-028"]
+deliverables = [
+  "Measured docs/gates/M17.md, regenerated docs/traceability.md, updated README/README.vi/CHANGELOG/web/skill for GAP v1.4.0",
+  "Full offline verification (fmt, clippy, doc, deny, spec_trace --strict, layers, egress, refs, conformance, nextest) + gh-pages release",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 web/build_site.py --check",
 ]

@@ -20,6 +20,8 @@ pub mod jcs;
 pub mod joingraph;
 pub mod net;
 pub mod ord_map;
+pub mod ring;
+pub mod runtime_profile;
 pub mod secret;
 pub mod snapshot;
 pub mod telemetry;

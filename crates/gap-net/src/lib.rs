@@ -13,6 +13,7 @@ pub mod error;
 pub mod grpc;
 pub mod http_client;
 pub mod lan_peer;
+pub mod listener;
 pub mod pqc;
 pub mod spiffe;
 pub mod stream;
@@ -30,8 +31,12 @@ pub use http_client::{
 };
 pub use lan_peer::{
     LAN_PQC_ALPN, LanPeerRequest, LanPeerResponse, LanPqcAcceptor, LanPqcClient, LanPqcConfig,
-    LanPqcConnection, LanPqcConnector, LanPqcError, VerifiedLanPeer, is_caller_credential_header,
-    sanitize_outbound_headers,
+    LanPqcConnection, LanPqcConnector, LanPqcError, MAX_LAN_WIRE_BATCH, MAX_LAN_WIRE_FRAME_BYTES,
+    VerifiedLanPeer, is_caller_credential_header, peek_is_gapb_magic, read_lan_wire_frame,
+    sanitize_outbound_headers, sanitize_wire_request_headers, write_lan_wire_frame,
+};
+pub use listener::{
+    TcpListenerOptions, bind_reuseport_shards, bind_tcp_listener, configure_accepted_tcp_stream,
 };
 pub use pqc::{
     PqcTlsMode, X25519MLKEM768_HYBRID, X25519MLKEM768_STRICT, X25519MlKem768KxGroup,

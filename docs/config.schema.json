@@ -58,6 +58,19 @@
         "timeout_ms": 5000
       }
     },
+    "exec": {
+      "description": "Execution-plane micro-batch coalescing settings (`[exec.micro_batch]`, `OPS-059`, `RUN-105`).",
+      "$ref": "#/$defs/ExecSectionConfig",
+      "default": {
+        "micro_batch": {
+          "enabled": false,
+          "max_batch": 64,
+          "ring_capacity": 1024,
+          "wait_strategy": "adaptive",
+          "window_us": 250
+        }
+      }
+    },
     "federation": {
       "description": "Multi-node supergraph federation settings (`FED-001`..`FED-012`).",
       "$ref": "#/$defs/FederationConfig",
@@ -77,6 +90,11 @@
       "default": {
         "default_tenant": "default",
         "facade_spotlight": true,
+        "fast_path": {
+          "operation_cache_enabled": true,
+          "operation_cache_max_entries": 4096,
+          "pre_parse_response_cache": true
+        },
         "graphql_disable_introspection": false,
         "max_hops": 4,
         "response_cache": {
@@ -162,6 +180,12 @@
         "grpc_listen": "127.0.0.1:8081",
         "listen": "127.0.0.1:8080",
         "pqc_tls_mode": "hybrid_preferred",
+        "runtime": {
+          "listen_backlog": 1024,
+          "tcp_nodelay": true,
+          "topology": "work_stealing",
+          "wait_strategy": "adaptive"
+        },
         "shutdown_grace_ms": 30000,
         "tls_self_signed_dev": false
       }
@@ -1445,6 +1469,48 @@
       },
       "additionalProperties": false
     },
+    "ExecSectionConfig": {
+      "description": "`[exec]` execution-plane tuning (`OPS-059`, `RUN-105`).",
+      "type": "object",
+      "properties": {
+        "micro_batch": {
+          "description": "Cross-request read coalescing configuration.",
+          "$ref": "#/$defs/MicroBatchConfig",
+          "default": {
+            "enabled": false,
+            "max_batch": 64,
+            "ring_capacity": 1024,
+            "wait_strategy": "adaptive",
+            "window_us": 250
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "FastPathConfig": {
+      "description": "`[gateway.fast_path]` Cedar-isolated `OperationCache` and pre-parse `ResponseCache` settings\n(`RUN-107`, `RUN-108`, `OPS-059`).",
+      "type": "object",
+      "properties": {
+        "operation_cache_enabled": {
+          "description": "Enable bounded Cedar-isolated validated AST/operation cache (`true` default, `RUN-107`).",
+          "type": "boolean",
+          "default": true
+        },
+        "operation_cache_max_entries": {
+          "description": "Maximum cached validated operations (`1..=1_000_000`, default `4_096`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 4096,
+          "minimum": 0
+        },
+        "pre_parse_response_cache": {
+          "description": "Allow pre-parse `ResponseCache` lookup when `response_cache.enabled = true` (`true` default, `RUN-108`).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
     "FederationConfig": {
       "description": "`[federation]` multi-node `NGC-042` supergraph federation settings (`FED-001`..`FED-012`).",
       "type": "object",
@@ -1502,6 +1568,15 @@
           "description": "Wrap `T2` branch results in `<gap:untrusted>` spotlighting tags (`SEC-083`, default `true`).",
           "type": "boolean",
           "default": true
+        },
+        "fast_path": {
+          "description": "Cedar-isolated `OperationCache` and pre-parse `ResponseCache` fast-path tuning (`RUN-107`, `RUN-108`).",
+          "$ref": "#/$defs/FastPathConfig",
+          "default": {
+            "operation_cache_enabled": true,
+            "operation_cache_max_entries": 4096,
+            "pre_parse_response_cache": true
+          }
         },
         "graphql_disable_introspection": {
           "description": "Reject `__schema` and `__type` introspection root fields for callers without `admin:schema`\nscope (`GQL-064`, default `false` to preserve `GQL-062` caller-scoped introspection unless\nhardened).",
@@ -2242,6 +2317,44 @@
           "const": "stdio"
         }
       ]
+    },
+    "MicroBatchConfig": {
+      "description": "`[exec.micro_batch]` opt-in cross-request read `foreach` coalescing settings (`RUN-105`, `OPS-059`).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Enable cross-request read coalescing (`false` default).",
+          "type": "boolean",
+          "default": false
+        },
+        "max_batch": {
+          "description": "Maximum queries coalesced per batch (`1..=4_096`, default `64`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "ring_capacity": {
+          "description": "Bounded MPSC ring capacity (`>= 2` and power of two, default `1_024`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 1024,
+          "minimum": 0
+        },
+        "wait_strategy": {
+          "description": "Wait strategy used by the coalescer drain loop (`adaptive` default).",
+          "$ref": "#/$defs/WaitStrategy",
+          "default": "adaptive"
+        },
+        "window_us": {
+          "description": "Coalescing accumulation window in microseconds (`1..=100_000`, default `250`).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 250,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "NdcBranchSpec": {
       "description": "`[branches.ndc]`: Hasura v3 OpenDD / Native Data Connector v0.2 branch (`NDC-001`..`NDC-008`).",
@@ -3169,6 +3282,59 @@
       },
       "additionalProperties": false
     },
+    "RuntimeProfileConfig": {
+      "description": "`[server.runtime]` Thread-per-Core, `SO_REUSEPORT`, `TCP_NODELAY`, and wait-strategy tuning\n(`OPS-059`, `OPS-060`, `RUN-101`).",
+      "type": "object",
+      "properties": {
+        "listen_backlog": {
+          "description": "Kernel socket listen backlog (`1..=65_535`, default `1024`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1024,
+          "minimum": 0
+        },
+        "shards": {
+          "description": "Explicit shard/thread count when `topology = \"thread_per_core\"` (`None` = host cores).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "tcp_nodelay": {
+          "description": "Enable `TCP_NODELAY` on accepted HTTP/gRPC client sockets (`true` default).",
+          "type": "boolean",
+          "default": true
+        },
+        "topology": {
+          "description": "Scheduler topology (`work_stealing` default or `thread_per_core`).",
+          "$ref": "#/$defs/RuntimeTopology",
+          "default": "work_stealing"
+        },
+        "wait_strategy": {
+          "description": "Wait strategy used by Disruptor audit/batch rings (`adaptive` default, `RUN-101`).",
+          "$ref": "#/$defs/WaitStrategy",
+          "default": "adaptive"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RuntimeTopology": {
+      "description": "Server listener and scheduler topology (`OPS-059`, `OPS-060`).",
+      "oneOf": [
+        {
+          "description": "Standard Tokio multi-threaded work-stealing runtime (default).",
+          "type": "string",
+          "const": "work_stealing"
+        },
+        {
+          "description": "Dedicated OS threads each running a `current_thread` Tokio runtime over `SO_REUSEPORT`.",
+          "type": "string",
+          "const": "thread_per_core"
+        }
+      ]
+    },
     "SecretRef": {
       "description": "External secret reference (`secret://<vault>/<name>`, `env://<VAR>`, or `file:///<abs-path>`). Inline secrets are forbidden (INV-15).",
       "type": "string",
@@ -3236,6 +3402,16 @@
           "description": "Post-quantum hybrid TLS 1.3 / HTTP/3 QUIC key-exchange mode (`SEC-112`, `ADR-041`).",
           "$ref": "#/$defs/PqcTlsMode",
           "default": "hybrid_preferred"
+        },
+        "runtime": {
+          "description": "High-throughput runtime topology (`work_stealing` / `thread_per_core`), `TCP_NODELAY`, and\nDisruptor wait strategy (`OPS-059`, `OPS-060`, `RUN-101`).",
+          "$ref": "#/$defs/RuntimeProfileConfig",
+          "default": {
+            "listen_backlog": 1024,
+            "tcp_nodelay": true,
+            "topology": "work_stealing",
+            "wait_strategy": "adaptive"
+          }
         },
         "shutdown_grace_ms": {
           "description": "Graceful drain window on `SIGTERM` in milliseconds (`RUN-090`, default `30_000`).",
@@ -4034,6 +4210,31 @@
       "required": [
         "backend",
         "endpoint"
+      ]
+    },
+    "WaitStrategy": {
+      "description": "Configurable wait strategy for bounded lock-free ring buffers (`RUN-101`).\n\nDefaults to [`WaitStrategy::Adaptive`] so local desktop apps (`Omni Music`, `InfiTrans`,\n`Re-Arc`, `Colima-UI`) achieve sub-microsecond bursts without pinning CPU cores at 100%,\nwhile server low-latency deployments can opt into [`WaitStrategy::Yield`] or\n[`WaitStrategy::BusySpin`].",
+      "oneOf": [
+        {
+          "description": "Sleep immediately on an edge-triggered condition variable until signaled.",
+          "type": "string",
+          "const": "blocking"
+        },
+        {
+          "description": "Brief CPU pause spin (`32` steps), brief yield (`8` steps), then bounded park (`Default`).",
+          "type": "string",
+          "const": "adaptive"
+        },
+        {
+          "description": "Spin briefly then yield the OS thread slice (`std::thread::yield_now`).",
+          "type": "string",
+          "const": "yield"
+        },
+        {
+          "description": "Pure CPU `spin_loop` busy-wait (lowest tail latency; opt-in only for pinned cores).",
+          "type": "string",
+          "const": "busy_spin"
+        }
       ]
     }
   }

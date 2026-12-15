@@ -44,9 +44,12 @@ use crate::m8_runtime::{
 use crate::metrics::RouteLabel;
 use crate::operation::{
     CONTENT_TYPE_APPLICATION_JSON, CONTENT_TYPE_GRAPHQL_RESPONSE_JSON, NegotiatedMedia,
-    ParsedHttpGraphqlRequest, graphql_request_error_status, negotiate_accept,
-    parse_get_query_params, parse_post_json_body, persisted_id_bytes, retry_after_seconds,
+    ParsedHttpGraphqlRequest, canonical_variables_hash, compute_pre_execution_visibility_hash,
+    exec_response_to_graphql_response_with_redactor, extract_gap_request_extensions,
+    graphql_request_error_status, negotiate_accept, parse_get_query_params, parse_post_json_body,
+    persisted_id_bytes, prepare_http_operation_cached_with_pre_resolved, retry_after_seconds,
     serialize_errors_envelope_with_redactor, serialize_exec_response_envelope_with_redactor,
+    transport_origin_label,
 };
 use crate::sse::{
     SseStreamHandle, build_sse_response, format_sse_next, send_next_and_complete,
@@ -142,6 +145,12 @@ pub struct OperationRequest {
     /// promoted on the parsed AST (`FLOW-003`, `FLOW-004`).
     #[doc(hidden)]
     pub promote_non_null_vars: std::collections::BTreeSet<String>,
+    /// Pre-parsed direct request bypassing wire JSON serialization (`RUN-106`).
+    #[doc(hidden)]
+    pub direct_request: Option<ParsedHttpGraphqlRequest>,
+    /// When `true`, skips JSON wire byte serialization and populates `direct_response` (`RUN-106`).
+    #[doc(hidden)]
+    pub skip_wire_serialization: bool,
 }
 
 /// Typed input to `AuthzService` (`Layer 4`).
@@ -193,6 +202,12 @@ pub struct AuthzRequest {
     pub idempotency_key: Option<String>,
     /// Derived cryptographic session identifier.
     pub auth_session_id: String,
+    /// Optional pre-parse `ResponseCache` fast-path key carried through to caching on miss (`RUN-108`).
+    #[doc(hidden)]
+    pub pre_parse_fast_path_key: Option<crate::response_cache::PreParseFastPathKey>,
+    /// Skip UTF-8 wire serialization on assembly (`RUN-106`).
+    #[doc(hidden)]
+    pub skip_wire_serialization: bool,
 }
 
 /// Typed input to `PlanService` (`Layer 5`).
@@ -251,6 +266,12 @@ pub struct ExecStageRequest {
     pub idempotency_key: Option<String>,
     /// Derived cryptographic session identifier.
     pub auth_session_id: String,
+    /// Optional pre-parse `ResponseCache` fast-path key carried through to caching on miss (`RUN-108`).
+    #[doc(hidden)]
+    pub pre_parse_fast_path_key: Option<crate::response_cache::PreParseFastPathKey>,
+    /// Skip UTF-8 wire serialization on assembly (`RUN-106`).
+    #[doc(hidden)]
+    pub skip_wire_serialization: bool,
 }
 
 /// Assembled wire payload produced by `TransportExecService` under `gap.assemble`.
@@ -260,6 +281,9 @@ pub struct AssembledPayload {
     pub exec_response: ExecResponse,
     /// Serialized UTF-8 JSON wire body.
     pub body_bytes: Bytes,
+    /// Zero-copy structured [`gap_core::traits::GraphqlResponse`] populated when `skip_wire_serialization = true` (`RUN-106`).
+    #[doc(hidden)]
+    pub direct_response: Option<Box<gap_core::traits::GraphqlResponse>>,
     /// Runtime execution attribution for task-step provenance and VC receipt construction.
     pub runtime_attribution: Option<RuntimeExecAttribution>,
 }
@@ -487,8 +511,50 @@ pub struct TransportExecService {
     pub state: Arc<AppState>,
 }
 
+fn field_classification_is_sensitive(
+    schema: &apollo_compiler::Schema,
+    type_name: &str,
+    field_name: &str,
+) -> bool {
+    let type_sensitive = |ty: &str| -> bool {
+        let dirs = match schema.types.get(ty) {
+            Some(apollo_compiler::schema::ExtendedType::Object(o)) => &o.directives,
+            Some(apollo_compiler::schema::ExtendedType::Interface(i)) => &i.directives,
+            Some(apollo_compiler::schema::ExtendedType::Union(u)) => &u.directives,
+            _ => return false,
+        };
+        dirs.iter()
+            .any(|d| matches!(d.name.as_str(), "pii" | "auth"))
+    };
+    if type_sensitive(type_name) {
+        return true;
+    }
+    let field_def = match schema.types.get(type_name) {
+        Some(apollo_compiler::schema::ExtendedType::Object(o)) => {
+            o.fields.get(field_name).map(|f| &f.node)
+        }
+        Some(apollo_compiler::schema::ExtendedType::Interface(i)) => {
+            i.fields.get(field_name).map(|f| &f.node)
+        }
+        _ => None,
+    };
+    field_def.is_some_and(|fd| {
+        fd.directives
+            .iter()
+            .any(|d| matches!(d.name.as_str(), "pii" | "auth"))
+            || type_sensitive(fd.ty.inner_named_type().as_str())
+    })
+}
+
 async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> AssembledPayload {
     let exec_span = tracing::info_span!("gap.exec", gap.generation = req.snapshot.generation);
+    let mut cached_pre_wire: Option<Bytes> = None;
+    let mut cache_insert_info: Option<(
+        crate::response_cache::ResponseCacheKey,
+        crate::response_cache::ResponseCacheEntryMeta,
+        Option<crate::response_cache::BranchEpochSnapshot>,
+    )> = None;
+    let mut pre_columnar_resp: Option<ExecResponse> = None;
     let (mut exec_response, runtime_attribution) = async {
         match req.dispatch_kind {
             OperationDispatchKind::Pipeline => (execute_pipeline_stage(&state, &req).await, None),
@@ -883,12 +949,15 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                 });
 
                 if let Some(ref key) = cache_key
-                    && let Some(mut cached_resp) = state.response_cache.get(key)
+                    && let Some((cached_resp_arc, wire_opt)) =
+                        state.response_cache.get_with_wire(key)
                 {
                     state
                         .metrics
                         .record_response_cache(crate::response_cache::ResponseCacheStatus::Hit);
+                    let mut cached_resp = (*cached_resp_arc).clone();
                     cached_resp.extensions.generation = req.snapshot.generation;
+                    cached_pre_wire = wire_opt;
                     let attr =
                         standard_query_runtime_attribution(&req, &cached_resp, &planned_branches);
                     (cached_resp, Some(attr))
@@ -954,12 +1023,14 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                             request_receipt: req.request_receipt,
                             byte_len: None,
                         };
-                        let _ = state.response_cache.insert_if_cacheable(
-                            key,
-                            &resp,
-                            &meta,
-                            pre_exec_epochs.as_ref(),
-                        );
+                        if req.directives.uses_columnar_format
+                            && resp.errors.is_empty()
+                            && !resp.extensions.partial
+                            && resp.data.is_some()
+                        {
+                            pre_columnar_resp = Some(resp.clone());
+                        }
+                        cache_insert_info = Some((key, meta, pre_exec_epochs));
                     }
                     let attr = standard_query_runtime_attribution(&req, &resp, &executed_branches);
                     crate::m8_runtime::attach_standard_receipt_with_extra(
@@ -982,7 +1053,7 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
     .instrument(exec_span)
     .await;
 
-    if req.directives.uses_columnar_format {
+    if req.directives.uses_columnar_format && cached_pre_wire.is_none() {
         let columnar_paths: std::collections::BTreeSet<Vec<String>> = req
             .directives
             .field_format_paths
@@ -993,26 +1064,99 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
         gap_exec::columnar::apply_columnar_to_json_paths(&mut exec_response.data, &columnar_paths);
     }
 
-    let assemble_span = tracing::info_span!(
-        "gap.assemble",
-        gap.bytes = tracing::field::Empty,
-        gap.partial = tracing::field::Empty,
-    );
-    let body_bytes = assemble_span.in_scope(|| {
-        let bytes = serialize_exec_response_envelope_with_redactor(
+    let accesses_sensitive = req.pre_parse_fast_path_key.is_some()
+        && req.authz_outcome.surface_fields.iter().any(|sf| {
+            sf.included
+                && field_classification_is_sensitive(
+                    &req.snapshot.schema,
+                    &sf.type_name,
+                    &sf.field_name,
+                )
+        });
+
+    let direct_response = if req.skip_wire_serialization {
+        Some(Box::new(exec_response_to_graphql_response_with_redactor(
             &exec_response,
             &req.request_id,
             req.include_tokens_estimate,
             Some(state.secret_redactor.as_ref()),
+        )))
+    } else {
+        None
+    };
+
+    let body_bytes = if let Some(wire) = cached_pre_wire {
+        if req.skip_wire_serialization {
+            Bytes::new()
+        } else {
+            wire
+        }
+    } else if !req.skip_wire_serialization
+        || (cache_insert_info.is_some()
+            && req.pre_parse_fast_path_key.is_some()
+            && exec_response.errors.is_empty()
+            && !exec_response.extensions.partial
+            && exec_response.data.is_some())
+    {
+        let assemble_span = tracing::info_span!(
+            "gap.assemble",
+            gap.bytes = tracing::field::Empty,
+            gap.partial = tracing::field::Empty,
         );
-        assemble_span.record("gap.bytes", bytes.len() as u64);
-        assemble_span.record("gap.partial", exec_response.extensions.partial);
-        bytes
-    });
+        let bytes = assemble_span.in_scope(|| {
+            let bytes = serialize_exec_response_envelope_with_redactor(
+                &exec_response,
+                &req.request_id,
+                req.include_tokens_estimate,
+                Some(state.secret_redactor.as_ref()),
+            );
+            assemble_span.record("gap.bytes", bytes.len() as u64);
+            assemble_span.record("gap.partial", exec_response.extensions.partial);
+            bytes
+        });
+        if let Some((key, meta, pre_epochs)) = cache_insert_info {
+            let pre_col = pre_columnar_resp.as_ref().unwrap_or(&exec_response);
+            let _ = state.response_cache.insert_if_cacheable_with_wire(
+                key,
+                pre_col,
+                Some(bytes.clone()),
+                &meta,
+                pre_epochs.as_ref(),
+            );
+            if let Some(fp_key) = req.pre_parse_fast_path_key {
+                let _ = state.response_cache.insert_fast_path_if_cacheable(
+                    fp_key,
+                    &exec_response,
+                    bytes.clone(),
+                    req.include_tokens_estimate,
+                    req.cached_plan.request_cost.planned_cost,
+                    accesses_sensitive,
+                    runtime_attribution.clone(),
+                    &meta,
+                    pre_epochs.as_ref(),
+                );
+            }
+        }
+        if req.skip_wire_serialization {
+            Bytes::new()
+        } else {
+            bytes
+        }
+    } else {
+        if let Some((key, meta, pre_epochs)) = cache_insert_info {
+            let pre_col = pre_columnar_resp.as_ref().unwrap_or(&exec_response);
+            let _ =
+                state
+                    .response_cache
+                    .insert_if_cacheable(key, pre_col, &meta, pre_epochs.as_ref());
+        }
+        Bytes::new()
+    };
 
     AssembledPayload {
         exec_response,
         body_bytes,
+        direct_response,
         runtime_attribution,
     }
 }
@@ -1472,6 +1616,8 @@ where
                 context_id: authz.context_id,
                 idempotency_key: authz.idempotency_key,
                 auth_session_id: authz.auth_session_id,
+                pre_parse_fast_path_key: authz.pre_parse_fast_path_key,
+                skip_wire_serialization: authz.skip_wire_serialization,
             };
 
             inner.call(exec_req).await
@@ -1542,11 +1688,13 @@ where
 
 impl<S> Service<OperationRequest> for OperationService<S>
 where
-    S: Service<AuthzRequest, Error = PipelineError> + Clone + Send + 'static,
-    S::Response: Send + 'static,
+    S: Service<AuthzRequest, Response = PipelineOutput, Error = PipelineError>
+        + Clone
+        + Send
+        + 'static,
     S::Future: Send + 'static,
 {
-    type Response = S::Response;
+    type Response = PipelineOutput;
     type Error = PipelineError;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
@@ -1566,39 +1714,172 @@ where
                 gap.query_hash = tracing::field::Empty,
             );
 
-            let (http_req, prepared) = validate_span.in_scope(|| {
-                let parsed_http = if req.is_get {
-                    parse_get_query_params(
-                        req.raw_uri_query.as_deref(),
-                        state.config.limits.max_request_body_bytes,
-                        state.config.max_json_depth,
-                    )?
-                } else {
-                    parse_post_json_body(&req.body_bytes, state.config.max_json_depth)?
-                };
+            let parsed_http = match req.direct_request {
+                Some(direct) => direct,
+                None => validate_span.in_scope(|| {
+                    if req.is_get {
+                        parse_get_query_params(
+                            req.raw_uri_query.as_deref(),
+                            state.config.limits.max_request_body_bytes,
+                            state.config.max_json_depth,
+                        )
+                    } else {
+                        parse_post_json_body(&req.body_bytes, state.config.max_json_depth)
+                    }
+                })?,
+            };
 
-                let pinned_policy = state.policy_store.as_ref().map(|ps| ps.pin());
-                let fallback_ctx = gap_sec::session_risk::derive_fallback_context_id(
-                    &req.principal.tenant,
-                    &req.principal.id,
-                    &req.auth_session_id,
-                );
-                let req_context_id = parsed_http
+            let pinned_policy = state.policy_store.as_ref().map(|ps| ps.pin());
+            let fallback_ctx = gap_sec::session_risk::derive_fallback_context_id(
+                &req.principal.tenant,
+                &req.principal.id,
+                &req.auth_session_id,
+            );
+            let req_context_id = parsed_http
+                .extensions
+                .as_ref()
+                .and_then(|ext| ext.get("gap"))
+                .and_then(serde_json::Value::as_object)
+                .and_then(|gap| gap.get("contextId"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(&fallback_ctx)
+                .to_owned();
+            let (peek_authz_ctx, _) = state.session_risk.authz_context_for_principal(
+                &req.principal,
+                &req_context_id,
+                gap_sec::session_risk::ActionRiskContribution::default(),
+                false,
+            );
+
+            // Compute optional PreParseFastPathKey BEFORE AST parsing (`RUN-108`).
+            let empty_vars = serde_json::Map::new();
+            let req_vars = parsed_http.variables.as_ref().unwrap_or(&empty_vars);
+            let mut pre_parse_fast_path_key: Option<crate::response_cache::PreParseFastPathKey> =
+                None;
+            let mut pre_resolved_doc: Option<gap_ql::ResolvedDocument> = None;
+            if state.config.fast_path.pre_parse_response_cache
+                && state.response_cache.is_enabled()
+                && req.media != NegotiatedMedia::EventStream
+                && req.promote_non_null_vars.is_empty()
+                && !peek_authz_ctx.tainted_dataflow
+                && req.idempotency_key.is_none()
+                && !(state.config.profile == crate::config::Profile::Prod
+                    && pinned_policy.is_none())
+                && gap_ql::check_variable_map_size(req_vars.len(), &state.config.limits).is_ok()
+                && let Ok(ext) = extract_gap_request_extensions(parsed_http.extensions.as_ref())
+                && !ext.requires_receipt
+                && !ext.request_receipt
+                && ext.dry_run != Some(true)
+                && ext.idempotency_key.is_none()
+                && ext.client_cost_budget.is_none()
+            {
+                let has_pq = parsed_http
                     .extensions
                     .as_ref()
-                    .and_then(|ext| ext.get("gap"))
-                    .and_then(serde_json::Value::as_object)
-                    .and_then(|gap| gap.get("contextId"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(&fallback_ctx);
-                let (peek_authz_ctx, _) = state.session_risk.authz_context_for_principal(
-                    &req.principal,
-                    req_context_id,
-                    gap_sec::session_risk::ActionRiskContribution::default(),
-                    false,
-                );
+                    .and_then(|m| m.get("persistedQuery"))
+                    .is_some_and(|v| !v.is_null());
+                if !(parsed_http.is_get && !has_pq)
+                    && let Ok(resolved) = gap_ql::resolve_persisted_operation(
+                        parsed_http.query.as_deref(),
+                        parsed_http.extensions.as_ref(),
+                        state.persisted_store.as_ref(),
+                    )
+                {
+                    if !(parsed_http.is_get && !resolved.is_registered)
+                        && (parsed_http.raw_bytes.max(resolved.query.len()) as u64)
+                            <= state.config.limits.max_request_body_bytes
+                    {
+                        let fp_key = crate::response_cache::PreParseFastPathKey {
+                            tenant: req.principal.tenant.clone(),
+                            snapshot_gen: req.snapshot.generation,
+                            policy_version: pinned_policy
+                                .as_ref()
+                                .map_or(req.snapshot.policy_version, |p| p.policy_version_u64()),
+                            caller_pre_vis_hash: compute_pre_execution_visibility_hash(
+                                &req.principal,
+                                &peek_authz_ctx,
+                                pinned_policy.is_some(),
+                                state.config.effective_field_suggestions(),
+                            ),
+                            doc_blake3: *blake3::hash(resolved.query.as_bytes()).as_bytes(),
+                            operation_name: parsed_http.operation_name.clone(),
+                            canonical_variables_hash: canonical_variables_hash(req_vars),
+                            ext_tokens_estimate: ext.include_tokens_estimate,
+                            transport_origin: transport_origin_label(
+                                &req.principal,
+                                false,
+                                ext.include_tokens_estimate,
+                            ),
+                            operation_mode: state.config.effective_operation_mode(),
+                            is_registered: resolved.is_registered,
+                        };
+                        if let Some(entry) = state.response_cache.get_fast_path(&fp_key) {
+                            state
+                                .admission
+                                .charge_cost(&req.principal, entry.planned_cost)
+                                .map_err(|error| PipelineError::Transport {
+                                    status: StatusCode::TOO_MANY_REQUESTS,
+                                    allow: None,
+                                    error,
+                                })?;
+                            if entry.accesses_sensitive {
+                                let _ = state.session_risk.authz_context_for_principal(
+                                    &req.principal,
+                                    &req_context_id,
+                                    gap_sec::session_risk::ActionRiskContribution {
+                                        accesses_sensitive: true,
+                                        ..Default::default()
+                                    },
+                                    true,
+                                );
+                            }
+                            state.metrics.record_response_cache(
+                                crate::response_cache::ResponseCacheStatus::Hit,
+                            );
+                            validate_span.record("gap.persisted", fp_key.is_registered);
+                            if let Some(ref op_name) = fp_key.operation_name {
+                                req.request_span
+                                    .record("gap.operation_name", op_name.as_str());
+                            }
+                            req.request_span
+                                .record("gap.cost.planned", entry.planned_cost);
+                            let mut exec_response = (*entry.response).clone();
+                            exec_response.extensions.generation = req.snapshot.generation;
+                            let direct_response = if req.skip_wire_serialization {
+                                Some(Box::new(exec_response_to_graphql_response_with_redactor(
+                                    &exec_response,
+                                    &req.request_id,
+                                    entry.include_tokens_estimate,
+                                    Some(state.secret_redactor.as_ref()),
+                                )))
+                            } else {
+                                None
+                            };
+                            let body_bytes = if req.skip_wire_serialization {
+                                Bytes::new()
+                            } else {
+                                entry.wire_bytes.clone()
+                            };
+                            return Ok(PipelineOutput::Assembled(AssembledPayload {
+                                exec_response,
+                                body_bytes,
+                                direct_response,
+                                runtime_attribution: entry.runtime_attribution,
+                            }));
+                        }
+                        pre_parse_fast_path_key = Some(fp_key);
+                    }
+                    pre_resolved_doc = Some(resolved);
+                }
+            }
 
-                let prep = crate::operation::prepare_http_operation_for_caller_with_media_and_promoted_vars(
+            let (http_req, prepared) = validate_span.in_scope(|| {
+                let op_cache_ref = state
+                    .config
+                    .fast_path
+                    .operation_cache_enabled
+                    .then_some(state.operation_cache.as_ref());
+                let prep = prepare_http_operation_cached_with_pre_resolved(
                     &req.snapshot,
                     &parsed_http,
                     &state.config,
@@ -1606,6 +1887,8 @@ where
                     Some((&req.principal, pinned_policy.as_deref(), &peek_authz_ctx)),
                     &req.promote_non_null_vars,
                     req.media == NegotiatedMedia::EventStream,
+                    op_cache_ref,
+                    pre_resolved_doc,
                 )?;
 
                 validate_span.record("gap.persisted", prep.is_registered);
@@ -1685,6 +1968,8 @@ where
                 context_id: prepared.gap_ext.context_id,
                 idempotency_key: effective_idempotency_key,
                 auth_session_id: req.auth_session_id,
+                pre_parse_fast_path_key,
+                skip_wire_serialization: req.skip_wire_serialization,
             };
 
             inner.call(authz_req).await
@@ -1861,6 +2146,8 @@ where
                 idempotency_key,
                 auth_session_id,
                 promote_non_null_vars: std::collections::BTreeSet::new(),
+                direct_request: None,
+                skip_wire_serialization: false,
             };
 
             let result = inner.call(op_req).await;

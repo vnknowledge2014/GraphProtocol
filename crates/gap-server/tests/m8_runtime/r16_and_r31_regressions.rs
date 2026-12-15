@@ -904,6 +904,8 @@ permit (
             context_id: Some("ctx-bug2".to_owned()),
             idempotency_key: Some("idem-bug2".to_owned()),
             auth_session_id: "sess-bug2".to_owned(),
+            pre_parse_fast_path_key: None,
+            skip_wire_serialization: false,
         }
     };
 

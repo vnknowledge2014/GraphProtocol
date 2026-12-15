@@ -2350,3 +2350,259 @@ async fn stdio_line_limit_exact_boundary_single_read_and_partial_reads() {
         assert!(out.next_line().await.expect("io").is_none());
     }
 }
+
+// spec: OPS-058, FED-029
+#[tokio::test]
+async fn stdio_auto_negotiates_gapb_binary_pipelined_and_legacy_jsonrpc() {
+    use gap_core::ids::TenantId;
+    use gap_ngc_sdk::connector::CallScope;
+    use gap_ngc_sdk::stdio::{StdioClientConfig, StdioRpcClient};
+    use gap_proto::wire::{
+        DEFAULT_MAX_FRAME_BYTES, GapWireBatchRequest, GapWireFrame, GapWireRequest, decode_frame,
+        encode_frame, gap_wire_frame,
+    };
+
+    let build_connector = || {
+        MockConnector::new()
+            .on_describe(|req, _scope| {
+                if req.known_spec_hash == "fail-desc" {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        "bad spec hash",
+                    ));
+                }
+                Ok(DescribeResponse {
+                    not_modified: false,
+                    description: Some(ConnectorDescription {
+                        spec_hash: "gapb-stdio-hash".to_owned(),
+                        schema_sdl: "type Query { ping: String! }".to_owned(),
+                        ..ConnectorDescription::default()
+                    }),
+                })
+            })
+            .on_health(|_req, _scope| {
+                Ok(HealthResponse {
+                    status: 1,
+                    ..HealthResponse::default()
+                })
+            })
+            .on_query(|req, _scope| {
+                let op = req.operation.clone();
+                let chunks = vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: Vec::new(),
+                            last_for_index: false,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![prost_types::Struct {
+                                fields: BTreeMap::from([(
+                                    "op".to_owned(),
+                                    prost_types::Value {
+                                        kind: Some(prost_types::value::Kind::StringValue(op)),
+                                    },
+                                )]),
+                            }],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                ];
+                Ok(Box::pin(stream::iter(chunks)))
+            })
+    };
+
+    // 1. Auto-negotiated GAPB binary pipelined RPCs over stdio://.
+    {
+        let core = Arc::new(ServerCore::new(build_connector(), ServerConfig::default()));
+        let (c2s_read, c2s_write) = tokio::io::duplex(64 * 1024);
+        let (s2c_read, s2c_write) = tokio::io::duplex(64 * 1024);
+
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let server_join = tokio::spawn(serve_stdio(core, BufReader::new(c2s_read), s2c_write));
+
+        let client = StdioRpcClient::from_io_binary(
+            s2c_read,
+            c2s_write,
+            StdioClientConfig::default(),
+            shutdown.clone(),
+        );
+        let mut scope = CallScope::for_test(tokio::time::Instant::now() + Duration::from_secs(10));
+        scope.tenant_id = TenantId::try_from("t-gapb").expect("tenant").to_string();
+        scope.request_id = "req-gapb-1".to_owned();
+
+        let (desc_res, health_res, query_res, err_res) = tokio::join!(
+            client.describe(
+                DescribeRequest {
+                    known_spec_hash: String::new(),
+                },
+                &scope,
+            ),
+            client.health(HealthRequest {}, &scope),
+            async {
+                let mut stream = client
+                    .query(
+                        QueryRequest {
+                            operation: "pingOp".to_owned(),
+                            ..Default::default()
+                        },
+                        &scope,
+                    )
+                    .await?;
+                let mut rows = Vec::new();
+                while let Some(item) = stream.next().await {
+                    rows.push(item?);
+                }
+                Ok::<_, NgcErrorInfo>(rows)
+            },
+            client.describe(
+                DescribeRequest {
+                    known_spec_hash: "fail-desc".to_owned(),
+                },
+                &scope,
+            ),
+        );
+
+        let desc = desc_res.expect("describe over GAPB stdio");
+        assert_eq!(desc.description.expect("desc").spec_hash, "gapb-stdio-hash");
+        let health = health_res.expect("health over GAPB stdio");
+        assert_eq!(health.status, 1);
+        let rows = query_res.expect("streaming query over GAPB stdio");
+        assert_eq!(rows.len(), 2);
+        let err = err_res.expect_err("typed error frame over GAPB stdio");
+        assert_eq!(err.code, NgcErrorCode::InvalidArgument);
+
+        client.close();
+        drop(client);
+        shutdown.cancel();
+        server_join
+            .await
+            .expect("join")
+            .expect("clean binary stdio close");
+    }
+
+    // 2. Bounded GapWireBatchRequest + fail-closed oversized batch over stdio://.
+    {
+        let core = Arc::new(ServerCore::new(build_connector(), ServerConfig::default()));
+        let (c2s_read, mut c2s_write) = tokio::io::duplex(64 * 1024);
+        let (mut s2c_read, s2c_write) = tokio::io::duplex(64 * 1024);
+        let server_join = tokio::spawn(serve_stdio(core, BufReader::new(c2s_read), s2c_write));
+
+        let batch_frame = GapWireFrame {
+            payload: Some(gap_wire_frame::Payload::BatchRequest(GapWireBatchRequest {
+                batch_id: 77,
+                requests: vec![
+                    GapWireRequest {
+                        stream_id: 1,
+                        operation_name: "gap.ngc.Describe".to_owned(),
+                        variables_json: DescribeRequest::default().encode_to_vec().into(),
+                        ..Default::default()
+                    },
+                    GapWireRequest {
+                        stream_id: 2,
+                        operation_name: "gap.ngc.Health".to_owned(),
+                        variables_json: HealthRequest::default().encode_to_vec().into(),
+                        ..Default::default()
+                    },
+                ],
+            })),
+        };
+        let encoded = encode_frame(&batch_frame, DEFAULT_MAX_FRAME_BYTES).expect("encode batch");
+        c2s_write.write_all(&encoded).await.expect("write batch");
+
+        let mut buf = vec![0_u8; 8192];
+        let mut filled = 0_usize;
+        let decoded = loop {
+            use tokio::io::AsyncReadExt as _;
+            let n = s2c_read
+                .read(&mut buf[filled..])
+                .await
+                .expect("read batch resp");
+            assert!(n > 0, "unexpected EOF before batch response");
+            filled += n;
+            match decode_frame(&buf[..filled], DEFAULT_MAX_FRAME_BYTES) {
+                Ok((frame, _)) => break frame,
+                Err(_) => continue,
+            }
+        };
+        match decoded.payload {
+            Some(gap_wire_frame::Payload::BatchResponse(resp)) => {
+                assert_eq!(resp.batch_id, 77);
+                assert_eq!(resp.responses.len(), 2);
+                assert_eq!(resp.responses[0].status_code, 200);
+                assert_eq!(resp.responses[1].status_code, 200);
+            }
+            other => panic!("expected BatchResponse, got {other:?}"),
+        }
+
+        // Oversized batch (> 64 requests) must fail closed with correlated error frame.
+        let oversized = GapWireFrame {
+            payload: Some(gap_wire_frame::Payload::BatchRequest(GapWireBatchRequest {
+                batch_id: 88,
+                requests: (0..65)
+                    .map(|idx| GapWireRequest {
+                        stream_id: idx + 1,
+                        operation_name: "gap.ngc.Health".to_owned(),
+                        ..Default::default()
+                    })
+                    .collect(),
+            })),
+        };
+        let encoded_bad = encode_frame(&oversized, DEFAULT_MAX_FRAME_BYTES).expect("encode bad");
+        c2s_write
+            .write_all(&encoded_bad)
+            .await
+            .expect("write bad batch");
+        filled = 0;
+        let bad_resp = loop {
+            use tokio::io::AsyncReadExt as _;
+            let n = s2c_read
+                .read(&mut buf[filled..])
+                .await
+                .expect("read bad resp");
+            assert!(n > 0, "unexpected EOF before error response");
+            filled += n;
+            match decode_frame(&buf[..filled], DEFAULT_MAX_FRAME_BYTES) {
+                Ok((frame, _)) => break frame,
+                Err(_) => continue,
+            }
+        };
+        match bad_resp.payload {
+            Some(gap_wire_frame::Payload::Error(err)) => {
+                assert_eq!(err.stream_id, 88);
+                assert_eq!(err.status_code, 400);
+            }
+            other => panic!("expected Error frame for oversized batch, got {other:?}"),
+        }
+
+        drop(c2s_write);
+        server_join.await.expect("join").expect("clean EOF");
+    }
+
+    // 3. Legacy JSON-RPC 2.0 client continues working alongside binary support.
+    {
+        let core = Arc::new(ServerCore::new(build_connector(), ServerConfig::default()));
+        let (c2s_read, c2s_write) = tokio::io::duplex(16 * 1024);
+        let (s2c_read, s2c_write) = tokio::io::duplex(16 * 1024);
+        let server_join = tokio::spawn(serve_stdio(core, BufReader::new(c2s_read), s2c_write));
+
+        let client = StdioRpcClient::from_io(s2c_read, c2s_write, StdioClientConfig::default());
+        let mut scope = CallScope::for_test(tokio::time::Instant::now() + Duration::from_secs(10));
+        scope.tenant_id = TenantId::try_from("t-json").expect("tenant").to_string();
+        scope.request_id = "req-json-1".to_owned();
+        let health = client
+            .health(HealthRequest {}, &scope)
+            .await
+            .expect("legacy json health");
+        assert_eq!(health.status, 1);
+
+        client.close();
+        drop(client);
+        server_join.await.expect("join").expect("clean EOF");
+    }
+}

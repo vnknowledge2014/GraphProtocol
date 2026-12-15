@@ -19,6 +19,9 @@ use crate::snapshot::TrustTier;
 
 mod branches;
 mod embeddings;
+pub use crate::runtime_profile::{
+    ExecSectionConfig, FastPathConfig, MicroBatchConfig, RuntimeProfileConfig, RuntimeTopology,
+};
 pub use crate::transport_mode::{
     ClusterQuotaConfig, HttpServerModeConfig, LocalIpcModeConfig, OfflineLanModeConfig,
     ResponseCacheConfig, TransportModesConfig,
@@ -316,6 +319,10 @@ pub struct ServerConfig {
     /// Post-quantum hybrid TLS 1.3 / HTTP/3 QUIC key-exchange mode (`SEC-112`, `ADR-041`).
     #[serde(default)]
     pub pqc_tls_mode: PqcTlsMode,
+    /// High-throughput runtime topology (`work_stealing` / `thread_per_core`), `TCP_NODELAY`, and
+    /// Disruptor wait strategy (`OPS-059`, `OPS-060`, `RUN-101`).
+    #[serde(default)]
+    pub runtime: RuntimeProfileConfig,
 }
 
 impl Default for ServerConfig {
@@ -330,6 +337,7 @@ impl Default for ServerConfig {
             tls_key_secret: None,
             tls_self_signed_dev: false,
             pqc_tls_mode: PqcTlsMode::HybridPreferred,
+            runtime: RuntimeProfileConfig::default(),
         }
     }
 }
@@ -361,6 +369,9 @@ pub struct GatewayConfig {
     /// Opt-in Cedar-scoped GraphQL response cache settings (`RUN-097`, `RUN-098`, `RUN-099`).
     #[serde(default)]
     pub response_cache: ResponseCacheConfig,
+    /// Cedar-isolated `OperationCache` and pre-parse `ResponseCache` fast-path tuning (`RUN-107`, `RUN-108`).
+    #[serde(default)]
+    pub fast_path: FastPathConfig,
 }
 
 impl Default for GatewayConfig {
@@ -373,6 +384,7 @@ impl Default for GatewayConfig {
             graphql_field_suggestions: None,
             graphql_disable_introspection: false,
             response_cache: ResponseCacheConfig::default(),
+            fast_path: FastPathConfig::default(),
         }
     }
 }
@@ -923,6 +935,9 @@ pub struct GapConfig {
     /// Multi-mode transport activation settings (`OPS-050`, `FED-020`..`FED-026`).
     #[serde(default)]
     pub transport_modes: TransportModesConfig,
+    /// Execution-plane micro-batch coalescing settings (`[exec.micro_batch]`, `OPS-059`, `RUN-105`).
+    #[serde(default)]
+    pub exec: ExecSectionConfig,
     /// Branch inventory the gateway is assembled from (`[[branches]]`).
     pub branches: Vec<BranchSpec>,
     /// API keys the gateway accepts, as `blake3` digests (`[[api_keys]]`, `SEC-001`).
@@ -963,6 +978,13 @@ fn is_bool_leaf(path: &[String]) -> bool {
                 Some("http_server"),
                 Some("enabled")
             ) | (Some("gateway"), Some("response_cache"), Some("enabled"))
+                | (Some("server"), Some("runtime"), Some("tcp_nodelay"))
+                | (
+                    Some("gateway"),
+                    Some("fast_path"),
+                    Some("operation_cache_enabled" | "pre_parse_response_cache")
+                )
+                | (Some("exec"), Some("micro_batch"), Some("enabled"))
         );
     }
     matches!(
@@ -1029,6 +1051,18 @@ fn is_int_leaf(path: &[String]) -> bool {
                 Some("limits"),
                 Some("cluster_quota"),
                 Some("cluster_replicas")
+            ) | (
+                Some("server"),
+                Some("runtime"),
+                Some("shards" | "listen_backlog")
+            ) | (
+                Some("gateway"),
+                Some("fast_path"),
+                Some("operation_cache_max_entries")
+            ) | (
+                Some("exec"),
+                Some("micro_batch"),
+                Some("window_us" | "max_batch" | "ring_capacity")
             )
         );
     }
@@ -1453,8 +1487,11 @@ impl GapConfig {
         validate_enricher_config(&self.ingest.enricher)?;
         embeddings::validate_embeddings_config(&self.embeddings)?;
         self.transport_modes.validate_against_server(&self.server)?;
+        self.server.runtime.validate()?;
         self.gateway.response_cache.validate()?;
+        self.gateway.fast_path.validate()?;
         self.limits.cluster_quota.validate()?;
+        self.exec.micro_batch.validate()?;
         Ok(())
     }
 
@@ -2037,6 +2074,22 @@ max_cost_units = 10000
                 "docs/config.schema.json missing M16 schema token {m16_tok}"
             );
         }
+        for m17_tok in [
+            "\"thread_per_core\"",
+            "\"work_stealing\"",
+            "\"tcp_nodelay\"",
+            "\"listen_backlog\"",
+            "\"fast_path\"",
+            "\"operation_cache_enabled\"",
+            "\"pre_parse_response_cache\"",
+            "\"micro_batch\"",
+            "\"wait_strategy\"",
+        ] {
+            assert!(
+                committed.contains(m17_tok),
+                "docs/config.schema.json missing M17 schema token {m17_tok}"
+            );
+        }
     }
 
     // spec: OPS-005, INV-15
@@ -2564,5 +2617,50 @@ x-org-id = "acme"
         assert_eq!(cfg.transport_modes.active_mode_count(), 1);
         assert!(!cfg.gateway.response_cache.enabled);
         assert_eq!(cfg.limits.cluster_quota.cluster_replicas, 1);
+    }
+
+    // spec: OPS-059, RUN-101, RUN-105, RUN-107, RUN-108
+    #[test]
+    fn runtime_profile_fast_path_and_micro_batch_validation_and_env_overrides() {
+        let cfg = GapConfig::from_toml_and_env(
+            "[server.runtime]\ntopology = \"thread_per_core\"\nshards = 4\nwait_strategy = \"yield\"\ntcp_nodelay = false\nlisten_backlog = 2048\n[gateway.fast_path]\noperation_cache_enabled = true\noperation_cache_max_entries = 8192\npre_parse_response_cache = true\n[exec.micro_batch]\nenabled = true\nwindow_us = 150\nmax_batch = 32\nring_capacity = 512\n",
+            [("GAP_SERVER__RUNTIME__LISTEN_BACKLOG", "4096")],
+        )
+        .expect("valid M17 config parses");
+        assert_eq!(
+            cfg.server.runtime.topology,
+            crate::runtime_profile::RuntimeTopology::ThreadPerCore
+        );
+        assert_eq!(cfg.server.runtime.shards, Some(4));
+        assert_eq!(
+            cfg.server.runtime.wait_strategy,
+            crate::ring::WaitStrategy::Yield
+        );
+        assert!(!cfg.server.runtime.tcp_nodelay);
+        assert_eq!(cfg.server.runtime.listen_backlog, 4096);
+        assert_eq!(cfg.gateway.fast_path.operation_cache_max_entries, 8192);
+        assert!(cfg.exec.micro_batch.enabled);
+        assert_eq!(cfg.exec.micro_batch.window_us, 150);
+        assert_eq!(cfg.exec.micro_batch.max_batch, 32);
+        assert_eq!(cfg.exec.micro_batch.ring_capacity, 512);
+
+        let zero_shards = GapConfig::from_toml_str("[server.runtime]\nshards = 0\n");
+        assert!(matches!(
+            zero_shards,
+            Err(ConfigError::Validation {
+                field: "server.runtime.shards",
+                ..
+            })
+        ));
+
+        let non_pow2 =
+            GapConfig::from_toml_str("[exec.micro_batch]\nenabled = true\nring_capacity = 100\n");
+        assert!(matches!(
+            non_pow2,
+            Err(ConfigError::Validation {
+                field: "exec.micro_batch.ring_capacity",
+                ..
+            })
+        ));
     }
 }

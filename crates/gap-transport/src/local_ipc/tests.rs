@@ -657,3 +657,171 @@ async fn local_ipc_enforces_bounded_lines_malformed_json_and_config_validation()
     srv_handle.await??;
     Ok(())
 }
+
+// spec: OPS-058, FED-029
+#[tokio::test]
+async fn local_ipc_auto_negotiates_gapb_binary_pipelining_and_batch_authz_isolation()
+-> TestResult<()> {
+    use gap_proto::wire::GapWireHeader;
+
+    // Seed strict Cedar policy: allow Query on tenant "acme" only;
+    // tenant "beta" is denied per item (`INV-04`, `INV-09`, `FED-029`).
+    let compiled = CompiledPolicySet::compile(
+        DEFAULT_CEDAR_SCHEMA,
+        &[r#"
+        permit(
+            principal,
+            action,
+            resource
+        ) when {
+            principal.tenant == "acme"
+        };
+        "#],
+    )
+    .expect("compile cedar");
+    let policy_store = Arc::new(PolicyStore::new(compiled));
+
+    let mut cfg = TransportConfig::for_profile(Profile::Prod);
+    cfg.api_keys = vec![
+        crate::ApiKeyRecord::from_raw_key(
+            "acme-reader",
+            "key-acme",
+            TenantId::new("acme")?,
+            ["read".to_owned()].into(),
+        ),
+        crate::ApiKeyRecord::from_raw_key(
+            "beta-reader",
+            "key-beta",
+            TenantId::new("beta")?,
+            ["read".to_owned()].into(),
+        ),
+    ];
+    let harness = build_harness(cfg, Some(policy_store), None)?;
+
+    // 1. Binary GAPB single, concurrent pipelined, and mixed-authz batch on one persistent duplex.
+    {
+        let (client_io, server_io) = tokio::io::duplex(128 * 1024);
+        let (srv_read, srv_write) = tokio::io::split(server_io);
+        let (cli_read, cli_write) = tokio::io::split(client_io);
+
+        let shutdown = CancellationToken::new();
+        let srv_handle = tokio::spawn(serve_ndjson_stream(
+            srv_read,
+            srv_write,
+            Arc::clone(&harness.state),
+            LocalIpcServeOptions::default().with_origin(TransportOrigin::LocalUnixSocket),
+            Some(1000),
+            shutdown.clone(),
+        ));
+
+        let mut client = LocalIpcClient::from_io(cli_read, cli_write);
+        let single_req = GraphqlRequest {
+            query: Some("{ order(id: \"o-1\") { id } }".to_owned()),
+            operation_name: None,
+            variables: Map::new(),
+            extensions: Map::new(),
+        };
+        let acme_hdr = vec![GapWireHeader {
+            key: "authorization".to_owned(),
+            value: "Bearer key-acme".to_owned(),
+        }];
+        let beta_hdr = vec![GapWireHeader {
+            key: "authorization".to_owned(),
+            value: "Bearer key-beta".to_owned(),
+        }];
+
+        let single_resp = client
+            .execute_binary_with_headers(&single_req, acme_hdr.clone(), None)
+            .await?;
+        assert!(
+            single_resp.errors.is_empty(),
+            "single binary resp errors: {:?}",
+            single_resp.errors
+        );
+
+        // Concurrent pipelined requests over one stream.
+        let pipe_resps = client
+            .execute_binary_pipelined(vec![
+                (single_req.clone(), acme_hdr.clone()),
+                (single_req.clone(), acme_hdr.clone()),
+                (single_req.clone(), acme_hdr.clone()),
+            ])
+            .await?;
+        assert_eq!(pipe_resps.len(), 3);
+        for r in &pipe_resps {
+            assert!(r.errors.is_empty(), "pipelined error: {:?}", r.errors);
+        }
+
+        // Batch containing one authorized item (acme) and one denied item (beta) -> strictly isolated!
+        let batch_resps = client
+            .execute_binary_batch(vec![
+                (single_req.clone(), acme_hdr.clone()),
+                (single_req.clone(), beta_hdr),
+            ])
+            .await?;
+        assert_eq!(batch_resps.len(), 2);
+        assert!(batch_resps[0].errors.is_empty());
+        assert!(
+            !batch_resps[1].errors.is_empty(),
+            "beta item in batch MUST fail Cedar authz independently (`FED-029`)"
+        );
+
+        // Spoofed origin header rejected fail-closed (`OPS-056`).
+        let spoof_resp = client
+            .execute_binary_with_headers(
+                &single_req,
+                vec![
+                    GapWireHeader {
+                        key: "authorization".to_owned(),
+                        value: "Bearer key-acme".to_owned(),
+                    },
+                    GapWireHeader {
+                        key: "x-gap-transport-origin".to_owned(),
+                        value: "remote_http".to_owned(),
+                    },
+                ],
+                None,
+            )
+            .await?;
+        assert_eq!(spoof_resp.errors[0].code(), ErrorCode::ValidationError);
+
+        drop(client);
+        shutdown.cancel();
+        srv_handle.await??;
+    }
+
+    // 2. Legacy NDJSON continues working on a separate stream cleanly (`OPS-058`).
+    {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let (srv_read, srv_write) = tokio::io::split(server_io);
+        let (cli_read, cli_write) = tokio::io::split(client_io);
+
+        let shutdown = CancellationToken::new();
+        let srv_handle = tokio::spawn(serve_ndjson_stream(
+            srv_read,
+            srv_write,
+            Arc::clone(&harness.state),
+            LocalIpcServeOptions::default(),
+            Some(1000),
+            shutdown.clone(),
+        ));
+
+        let mut client = LocalIpcClient::from_io(cli_read, cli_write);
+        let resp = client
+            .execute_raw_json(
+                r#"{"query":"{ order(id: \"o-1\") { id } }","authorization":"Bearer key-acme"}"#,
+            )
+            .await?;
+        assert!(
+            resp.errors.is_empty(),
+            "legacy ndjson err: {:?}",
+            resp.errors
+        );
+
+        drop(client);
+        shutdown.cancel();
+        srv_handle.await??;
+    }
+
+    Ok(())
+}

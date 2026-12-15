@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use gap_core::clock::{Clock, SystemClock};
 use gap_core::config::{PqcTlsMode, Profile};
 use gap_core::context::{Budget, Principal, PrincipalKind, RequestContext, TraceCtx};
@@ -23,9 +23,13 @@ use gap_sec::crypto::{blake3_hash, hex_decode, hex_encode};
 use gap_sec::egress::EgressPolicy;
 use gap_sec::pairing::{HybridPeerKeypair, LanTrustStore, PairingError, generate_pairing_nonce};
 use gap_sec::vault::{Redactor, SecretString as VaultSecretString};
+use gap_server::Bytes;
 use gap_server::net_http_client::{HttpClient, HttpRequest};
 use gap_server::net_lan_peer::{LanPeerRequest, LanPqcClient, LanPqcConfig};
 use gap_server::net_tls::TlsClientConfig;
+#[cfg(unix)]
+use gap_server::proto_wire::GapWireHeader;
+use gap_server::proto_wire::{DEFAULT_MAX_FRAME_BYTES, GapWireRequest};
 use gap_server::{EmbeddedGatewayBuilder, ServerFile, Uuid};
 use serde_json::{Map as JsonMap, Value};
 
@@ -37,6 +41,18 @@ use super::{EXIT_CONFIG_ERROR, EXIT_NOT_FOUND, EXIT_RUNTIME_ERROR, EXIT_SECURITY
 const DEFAULT_CLIENT_TIMEOUT_MS: u64 = 30_000;
 const MAX_CA_CERT_BYTES: usize = 512 * 1024;
 const LAN_CLI_IDENTITY_FILENAME: &str = "lan-client-identity.seed";
+
+/// Wire framing mode for CLI transport execution (`OPS-058`, `FED-028`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
+pub enum FramingMode {
+    /// Automatic negotiation (JSON/NDJSON on JSON doors, backwards-compatible default).
+    #[default]
+    Auto,
+    /// Legacy JSON / NDJSON / HTTP-1.1 text framing.
+    Json,
+    /// High-throughput `GAPB` v1 binary Protobuf framing (`unix://` and `lan+pqc://`).
+    Binary,
+}
 
 /// Common target selection flags shared across `gap exec`, `ls`, `search`, `schema`, and `decide`.
 #[derive(Debug, Clone, Args)]
@@ -76,6 +92,10 @@ pub struct ExecTargetArgs {
     /// Per-request deadline timeout in milliseconds (`INV-12`).
     #[arg(long, default_value_t = DEFAULT_CLIENT_TIMEOUT_MS)]
     pub timeout_ms: u64,
+
+    /// Transport framing mode (`auto`, `json`, or `binary` `GAPB` v1; `OPS-058`, `FED-028`).
+    #[arg(long, value_enum, default_value_t = FramingMode::Auto)]
+    pub framing: FramingMode,
 }
 
 /// Validated execution target resolved from CLI flags and environment defaults (`OPS-052`, `OPS-053`).
@@ -524,8 +544,8 @@ pub fn classify_graphql_exit_code(resp: &GraphqlResponse) -> i32 {
     }
 }
 
-/// Executes a single [`GraphqlRequest`] against `target` (UDS hub, offline PQC LAN peer, HTTPS, or
-/// `--no-daemon` serverless `gap.toml` + `SnapshotCache`), redacting secrets (`INV-15`).
+/// Executes a single [`GraphqlRequest`] against `target` using automatic framing (`OPS-052`,
+/// `OPS-053`, `INV-15`).
 ///
 /// # Errors
 ///
@@ -537,8 +557,38 @@ pub async fn execute_graphql_target(
     timeout_ms: u64,
     redactor: &Arc<Redactor>,
 ) -> Result<ExecutionOutcome, CliExecError> {
+    execute_graphql_target_with_framing(
+        target,
+        request,
+        api_key,
+        timeout_ms,
+        FramingMode::Auto,
+        redactor,
+    )
+    .await
+}
+
+/// Executes a single [`GraphqlRequest`] against `target` with explicit [`FramingMode`] (`OPS-058`,
+/// `FED-028`, `INV-15`).
+///
+/// # Errors
+///
+/// Returns [`CliExecError`] with standardized `OPS-044` exit code and redacted error text.
+pub async fn execute_graphql_target_with_framing(
+    target: &ResolvedTarget,
+    request: &GraphqlRequest,
+    api_key: Option<&str>,
+    timeout_ms: u64,
+    framing: FramingMode,
+    redactor: &Arc<Redactor>,
+) -> Result<ExecutionOutcome, CliExecError> {
     let out = match target {
         ResolvedTarget::ServerlessNoDaemon { config_path } => {
+            if framing == FramingMode::Binary {
+                return Err(CliExecError::config(
+                    "`--framing binary` is supported only on `unix://` and `lan+pqc://` targets",
+                ));
+            }
             Box::pin(execute_serverless(
                 config_path,
                 request,
@@ -553,6 +603,7 @@ pub async fn execute_graphql_target(
                 request,
                 api_key,
                 timeout_ms,
+                framing,
                 redactor,
             ))
             .await?
@@ -569,11 +620,17 @@ pub async fn execute_graphql_target(
                 trust_store_path.as_deref(),
                 config_path,
                 request,
+                framing,
                 redactor,
             ))
             .await?
         }
         ResolvedTarget::Https { uri, ca_cert } => {
+            if framing == FramingMode::Binary {
+                return Err(CliExecError::config(
+                    "`--framing binary` is supported only on `unix://` and `lan+pqc://` targets",
+                ));
+            }
             Box::pin(execute_https(
                 uri,
                 ca_cert.as_deref(),
@@ -658,6 +715,7 @@ async fn execute_unix_socket(
     request: &GraphqlRequest,
     api_key: Option<&str>,
     timeout_ms: u64,
+    framing: FramingMode,
     redactor: &Arc<Redactor>,
 ) -> Result<ExecutionOutcome, CliExecError> {
     let mut client = LocalIpcClient::connect_unix(socket_path)
@@ -665,23 +723,44 @@ async fn execute_unix_socket(
         .map_err(|err| classify_io_err(err, socket_path, redactor))?;
 
     let timeout = Duration::from_millis(timeout_ms.max(1));
-    let mut line_val = serde_json::to_value(request)
-        .map_err(|e| CliExecError::config(format!("serialize GraphQL request: {e}")))?;
-    if let Some(token) = api_key
-        && let Value::Object(ref mut map) = line_val
-    {
-        map.insert(
-            "authorization".to_owned(),
-            Value::String(format!("Bearer {token}")),
-        );
-    }
-    let line = serde_json::to_string(&line_val)
-        .map_err(|e| CliExecError::config(format!("encode NDJSON line: {e}")))?;
-
-    let mut response = tokio::time::timeout(timeout, client.execute_raw_json(&line))
+    let mut response = if framing == FramingMode::Binary {
+        let mut headers = Vec::new();
+        if let Some(token) = api_key {
+            headers.push(GapWireHeader {
+                key: "authorization".to_owned(),
+                value: format!("Bearer {token}"),
+            });
+        }
+        tokio::time::timeout(
+            timeout,
+            client.execute_binary_with_headers(request, headers, None),
+        )
         .await
-        .map_err(|_| CliExecError::runtime(format!("UDS request timed out after {timeout_ms}ms")))?
-        .map_err(|err| classify_io_err(err, socket_path, redactor))?;
+        .map_err(|_| {
+            CliExecError::runtime(format!("UDS binary request timed out after {timeout_ms}ms"))
+        })?
+        .map_err(|err| classify_io_err(err, socket_path, redactor))?
+    } else {
+        let mut line_val = serde_json::to_value(request)
+            .map_err(|e| CliExecError::config(format!("serialize GraphQL request: {e}")))?;
+        if let Some(token) = api_key
+            && let Value::Object(ref mut map) = line_val
+        {
+            map.insert(
+                "authorization".to_owned(),
+                Value::String(format!("Bearer {token}")),
+            );
+        }
+        let line = serde_json::to_string(&line_val)
+            .map_err(|e| CliExecError::config(format!("encode NDJSON line: {e}")))?;
+
+        tokio::time::timeout(timeout, client.execute_raw_json(&line))
+            .await
+            .map_err(|_| {
+                CliExecError::runtime(format!("UDS request timed out after {timeout_ms}ms"))
+            })?
+            .map_err(|err| classify_io_err(err, socket_path, redactor))?
+    };
 
     scrub_graphql_response(redactor, redactor, &mut response);
     let exit_code = classify_graphql_exit_code(&response);
@@ -698,6 +777,7 @@ async fn execute_unix_socket(
     _request: &GraphqlRequest,
     _api_key: Option<&str>,
     _timeout_ms: u64,
+    _framing: FramingMode,
     _redactor: &Arc<Redactor>,
 ) -> Result<ExecutionOutcome, CliExecError> {
     Err(CliExecError::config(
@@ -711,6 +791,7 @@ async fn execute_offline_lan(
     explicit_trust_store: Option<&Path>,
     config_path: &Path,
     request: &GraphqlRequest,
+    framing: FramingMode,
     redactor: &Arc<Redactor>,
 ) -> Result<ExecutionOutcome, CliExecError> {
     let trust_path = resolve_trust_store_path(explicit_trust_store, config_path);
@@ -754,37 +835,72 @@ async fn execute_offline_lan(
     let client = LanPqcClient::from_config_and_store(pqc_cfg, &lan_cfg, &store)
         .map_err(|err| CliExecError::security(redactor.redact_text(&err.to_string())))?;
 
-    let body = serde_json::to_vec(request)
-        .map_err(|e| CliExecError::config(format!("encode GraphQL payload: {e}")))?;
-    let mut lan_req = LanPeerRequest::post(peer_id, endpoint_url, body);
-    lan_req
-        .headers
-        .push(("content-type".to_owned(), "application/json".to_owned()));
-    lan_req.headers.push((
-        "accept".to_owned(),
-        "application/graphql-response+json, application/json".to_owned(),
-    ));
-
-    let send_res = client.send(&mut store, &lan_req).await;
-    if let Err(save_err) = store.save() {
-        tracing::warn!(error = %save_err, "failed saving updated LAN trust store");
-    }
-    let (_verified_peer, resp) = send_res.map_err(|err| {
-        let msg = redactor.redact_text(&err.to_string());
-        match err {
-            gap_server::net_lan_peer::LanPqcError::FingerprintDrift { .. }
-            | gap_server::net_lan_peer::LanPqcError::Pairing(_)
-            | gap_server::net_lan_peer::LanPqcError::PolicyViolation(_)
-            | gap_server::net_lan_peer::LanPqcError::EgressDenied(_)
-            | gap_server::net_lan_peer::LanPqcError::TlsHandshake(_)
-            | gap_server::net_lan_peer::LanPqcError::IdentityAttestation(_) => {
-                CliExecError::security(msg)
-            }
-            _ => CliExecError::runtime(msg),
+    let (status, resp_body) = if framing == FramingMode::Binary {
+        let variables_json = if request.variables.is_empty() {
+            Bytes::new()
+        } else {
+            Bytes::from(
+                serde_json::to_vec(&request.variables)
+                    .map_err(|e| CliExecError::config(format!("encode GraphQL variables: {e}")))?,
+            )
+        };
+        let extensions_json = if request.extensions.is_empty() {
+            Bytes::new()
+        } else {
+            Bytes::from(
+                serde_json::to_vec(&request.extensions)
+                    .map_err(|e| CliExecError::config(format!("encode GraphQL extensions: {e}")))?,
+            )
+        };
+        let wire_req = GapWireRequest {
+            stream_id: 1,
+            query: request.query.clone().unwrap_or_default(),
+            operation_name: request.operation_name.clone().unwrap_or_default(),
+            variables_json,
+            extensions_json,
+            idempotency_key: String::new(),
+            headers: Vec::new(),
+            media_type: "application/graphql-response+json".to_owned(),
+        };
+        let send_res = client
+            .send_binary_pipelined(
+                &mut store,
+                &peer_id,
+                &endpoint_url,
+                vec![wire_req],
+                DEFAULT_MAX_FRAME_BYTES,
+            )
+            .await;
+        if let Err(save_err) = store.save() {
+            tracing::warn!(error = %save_err, "failed saving updated LAN trust store");
         }
-    })?;
+        let (_verified_peer, mut resps) = send_res.map_err(|err| map_lan_pqc_err(err, redactor))?;
+        let wire_resp = resps.pop().ok_or_else(|| {
+            CliExecError::runtime("LAN peer returned empty GAPB binary response list")
+        })?;
+        let code = u16::try_from(wire_resp.status_code).unwrap_or(500);
+        (code, wire_resp.body_json.to_vec())
+    } else {
+        let body = serde_json::to_vec(request)
+            .map_err(|e| CliExecError::config(format!("encode GraphQL payload: {e}")))?;
+        let mut lan_req = LanPeerRequest::post(peer_id, endpoint_url, body);
+        lan_req
+            .headers
+            .push(("content-type".to_owned(), "application/json".to_owned()));
+        lan_req.headers.push((
+            "accept".to_owned(),
+            "application/graphql-response+json, application/json".to_owned(),
+        ));
 
-    let mut response = decode_graphql_http_body(resp.status, &resp.body, redactor)?;
+        let send_res = client.send(&mut store, &lan_req).await;
+        if let Err(save_err) = store.save() {
+            tracing::warn!(error = %save_err, "failed saving updated LAN trust store");
+        }
+        let (_verified_peer, resp) = send_res.map_err(|err| map_lan_pqc_err(err, redactor))?;
+        (resp.status, resp.body)
+    };
+
+    let mut response = decode_graphql_http_body(status, &resp_body, redactor)?;
     scrub_graphql_response(redactor, redactor, &mut response);
     let exit_code = classify_graphql_exit_code(&response);
     Ok(ExecutionOutcome {
@@ -792,6 +908,24 @@ async fn execute_offline_lan(
         exit_code,
         snapshot_cache_hit: None,
     })
+}
+
+fn map_lan_pqc_err(
+    err: gap_server::net_lan_peer::LanPqcError,
+    redactor: &Redactor,
+) -> CliExecError {
+    let msg = redactor.redact_text(&err.to_string());
+    match err {
+        gap_server::net_lan_peer::LanPqcError::FingerprintDrift { .. }
+        | gap_server::net_lan_peer::LanPqcError::Pairing(_)
+        | gap_server::net_lan_peer::LanPqcError::PolicyViolation(_)
+        | gap_server::net_lan_peer::LanPqcError::EgressDenied(_)
+        | gap_server::net_lan_peer::LanPqcError::TlsHandshake(_)
+        | gap_server::net_lan_peer::LanPqcError::IdentityAttestation(_) => {
+            CliExecError::security(msg)
+        }
+        _ => CliExecError::runtime(msg),
+    }
 }
 
 async fn execute_https(

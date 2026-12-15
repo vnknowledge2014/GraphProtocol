@@ -1,9 +1,9 @@
-//! Non-blocking read audit sequencing (`REC-007`, `INV-02`, `INV-14`, `SEC-090`).
+//! Non-blocking read audit sequencing (`REC-007`, `RUN-101`, `RUN-102`, `RUN-103`, `INV-02`, `INV-14`, `SEC-090`).
 //!
 //! Isolates `BATCHED_ASYNC` standard reads, opt-in `sync_read_receipts` (bounded to
 //! `storage.blocking_queue_capacity`), and synchronous `Privileged` mutations onto disjoint
-//! bounded `std::sync::mpsc::sync_channel` queues drained by a dedicated SQLite WAL writer
-//! thread, while non-blocking readers query separate read-only WAL connections without
+//! bounded lock-free [`MpscRing`] queues drained via LMAX Smart Batching by a dedicated SQLite WAL
+//! writer thread, while non-blocking readers query separate read-only WAL connections without
 //! contending on `fsync`.
 
 use std::collections::BTreeMap;
@@ -12,13 +12,13 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use gap_core::clock::Clock;
+use gap_core::ring::{MpscRing, ParkSignal, SequenceCursor, TryPushError, WaitStrategy, Waiter};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use uuid::Uuid;
 
@@ -58,6 +58,8 @@ pub struct AuditSequencerConfig {
     pub privileged_queue_capacity: usize,
     /// Whether standard reads requesting receipts default to synchronous sequencing (`REC-007`).
     pub sync_read_receipts: bool,
+    /// Configurable wait strategy used by the writer thread (`RUN-101`, `RUN-103`).
+    pub wait_strategy: WaitStrategy,
     /// Optional test hook simulating slow `fsync` on the writer thread.
     #[cfg(test)]
     pub artificial_fsync_delay: Option<Duration>,
@@ -83,6 +85,7 @@ impl AuditSequencerConfig {
             sync_receipt_queue_capacity: 128,
             privileged_queue_capacity: 1024,
             sync_read_receipts: false,
+            wait_strategy: WaitStrategy::Adaptive,
             #[cfg(test)]
             artificial_fsync_delay: None,
         }
@@ -101,9 +104,17 @@ impl AuditSequencerConfig {
             sync_receipt_queue_capacity: 128,
             privileged_queue_capacity: 1024,
             sync_read_receipts: false,
+            wait_strategy: WaitStrategy::Adaptive,
             #[cfg(test)]
             artificial_fsync_delay: None,
         }
+    }
+
+    /// Configures the [`WaitStrategy`] used by the audit writer thread (`RUN-101`, `RUN-103`).
+    #[must_use]
+    pub const fn with_wait_strategy(mut self, strategy: WaitStrategy) -> Self {
+        self.wait_strategy = strategy;
+        self
     }
 }
 
@@ -371,30 +382,6 @@ enum InMemoryQuery {
     },
 }
 
-#[derive(Debug, Default)]
-struct WakeSignal {
-    notified: Mutex<bool>,
-    cv: Condvar,
-}
-
-impl WakeSignal {
-    fn notify_one(&self) {
-        {
-            let mut guard = lock_unpoisoned(&self.notified);
-            *guard = true;
-        }
-        self.cv.notify_one();
-    }
-
-    fn notify_all(&self) {
-        {
-            let mut guard = lock_unpoisoned(&self.notified);
-            *guard = true;
-        }
-        self.cv.notify_all();
-    }
-}
-
 struct ReadPool {
     conns: Vec<Mutex<Connection>>,
     next: AtomicUsize,
@@ -435,16 +422,19 @@ impl ReadPool {
     }
 }
 
-/// Dedicated-writer / WAL-reader audit sequencer isolating `sync_read_receipts` from standard reads (`REC-007`, `INV-02`).
+/// Dedicated-writer / WAL-reader audit sequencer isolating `sync_read_receipts` from standard reads
+/// over bounded lock-free [`MpscRing`] queues (`REC-007`, `RUN-103`, `INV-02`).
 pub struct NonBlockingAuditSequencer {
     #[allow(dead_code)]
     clock: Option<Arc<dyn Clock>>,
     config: AuditSequencerConfig,
-    standard_tx: SyncSender<QueuedAuditWrite>,
-    sync_receipt_tx: SyncSender<QueuedAuditWrite>,
-    privileged_tx: SyncSender<QueuedAuditWrite>,
-    control_tx: SyncSender<ControlMsg>,
-    wake: Arc<WakeSignal>,
+    standard_ring: Arc<MpscRing<QueuedAuditWrite>>,
+    sync_receipt_ring: Arc<MpscRing<QueuedAuditWrite>>,
+    privileged_ring: Arc<MpscRing<QueuedAuditWrite>>,
+    control_ring: Arc<MpscRing<ControlMsg>>,
+    wake_signal: Arc<ParkSignal>,
+    committed_cursor: SequenceCursor,
+    committed_batches: Arc<AtomicU64>,
     shutdown: Arc<AtomicBool>,
     read_pool: Option<ReadPool>,
     worker: Option<JoinHandle<()>>,
@@ -455,6 +445,12 @@ impl std::fmt::Debug for NonBlockingAuditSequencer {
         f.debug_struct("NonBlockingAuditSequencer")
             .field("is_file_backed", &self.config.path.is_some())
             .field("sync_read_receipts", &self.config.sync_read_receipts)
+            .field("wait_strategy", &self.config.wait_strategy)
+            .field("committed_cursor", &self.committed_cursor.get())
+            .field(
+                "committed_batches",
+                &self.committed_batches.load(Ordering::Relaxed),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -462,7 +458,11 @@ impl std::fmt::Debug for NonBlockingAuditSequencer {
 impl Drop for NonBlockingAuditSequencer {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
-        self.wake.notify_all();
+        self.standard_ring.close();
+        self.sync_receipt_ring.close();
+        self.privileged_ring.close();
+        self.control_ring.close();
+        self.wake_signal.notify_all();
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
@@ -523,11 +523,15 @@ struct WriterActor {
     heads: BTreeMap<String, (u64, [u8; 32])>,
     pending_standard: Vec<QueuedAuditWrite>,
     pending_since: Option<Instant>,
-    standard_rx: Receiver<QueuedAuditWrite>,
-    sync_receipt_rx: Receiver<QueuedAuditWrite>,
-    privileged_rx: Receiver<QueuedAuditWrite>,
-    control_rx: Receiver<ControlMsg>,
-    wake: Arc<WakeSignal>,
+    deferred_controls: Vec<ControlMsg>,
+    standard_ring: Arc<MpscRing<QueuedAuditWrite>>,
+    sync_receipt_ring: Arc<MpscRing<QueuedAuditWrite>>,
+    privileged_ring: Arc<MpscRing<QueuedAuditWrite>>,
+    control_ring: Arc<MpscRing<ControlMsg>>,
+    wake_signal: Arc<ParkSignal>,
+    committed_cursor: SequenceCursor,
+    committed_batches: Arc<AtomicU64>,
+    committed_records: u64,
     shutdown: Arc<AtomicBool>,
 }
 
@@ -657,6 +661,10 @@ impl WriterActor {
 
         match db_res {
             Ok(()) => {
+                let committed_count = u64::try_from(prepared.len()).unwrap_or(u64::MAX);
+                self.committed_records = self.committed_records.saturating_add(committed_count);
+                self.committed_cursor.advance_to(self.committed_records);
+                self.committed_batches.fetch_add(1, Ordering::Release);
                 for (k, v) in staged_heads {
                     self.heads.insert(k, v);
                 }
@@ -739,45 +747,85 @@ impl WriterActor {
         }
     }
 
+    fn has_ready_write_input(&self) -> bool {
+        self.standard_ring.has_ready_item_hint()
+            || self.sync_receipt_ring.has_ready_item_hint()
+            || self.privileged_ring.has_ready_item_hint()
+    }
+
+    fn has_ready_input(&self) -> bool {
+        self.has_ready_write_input() || self.control_ring.has_ready_item_hint()
+    }
+
+    fn any_ring_in_flight(&self) -> bool {
+        self.standard_ring.len_approx() > 0
+            || self.sync_receipt_ring.len_approx() > 0
+            || self.privileged_ring.len_approx() > 0
+            || self.control_ring.len_approx() > 0
+    }
+
+    fn process_control(&mut self, msg: ControlMsg) {
+        match msg {
+            ControlMsg::Flush(done) => done.resolve(Ok(())),
+            ControlMsg::CommitAnchorV2 { anchor, completion } => {
+                let res = commit_signed_anchor_v2(&mut self.conn, &anchor);
+                completion.resolve(res);
+            }
+            ControlMsg::InMemoryRead(query) => self.handle_in_memory_query(query),
+        }
+    }
+
     fn run(mut self) {
         let max_batch_len = self.config.max_batch_len.max(1);
         let batch_window = Duration::from_millis(self.config.batch_window_ms);
+        let mut waiter = Waiter::new(self.config.wait_strategy);
+
+        let mut drained_std = Vec::with_capacity(max_batch_len);
+        let mut drained_sync = Vec::with_capacity(max_batch_len);
+        let mut drained_priv = Vec::with_capacity(max_batch_len);
+        let mut drained_ctrl = Vec::with_capacity(max_batch_len);
+        let mut shutdown_yields = 0u32;
 
         loop {
-            {
-                let mut guard = lock_unpoisoned(&self.wake.notified);
-                *guard = false;
-            }
+            drained_std.clear();
+            drained_sync.clear();
+            drained_priv.clear();
+            drained_ctrl.clear();
 
-            let mut drained_std = Vec::new();
-            while let Ok(item) = self.standard_rx.try_recv() {
-                drained_std.push(item);
-            }
-            let mut drained_sync = Vec::new();
-            while let Ok(item) = self.sync_receipt_rx.try_recv() {
-                drained_sync.push(item);
-            }
-            let mut drained_priv = Vec::new();
-            while let Ok(item) = self.privileged_rx.try_recv() {
-                drained_priv.push(item);
-            }
-            let mut controls = Vec::new();
-            while let Ok(msg) = self.control_rx.try_recv() {
-                controls.push(msg);
+            let std_n = self
+                .standard_ring
+                .drain_batch(&mut drained_std, max_batch_len);
+            let sync_n = self
+                .sync_receipt_ring
+                .drain_batch(&mut drained_sync, max_batch_len);
+            let priv_n = self
+                .privileged_ring
+                .drain_batch(&mut drained_priv, max_batch_len);
+            let ctrl_n = self
+                .control_ring
+                .drain_batch(&mut drained_ctrl, max_batch_len);
+
+            if std_n > 0 || sync_n > 0 || priv_n > 0 || ctrl_n > 0 {
+                waiter.reset();
+                shutdown_yields = 0;
             }
 
             if !drained_std.is_empty() {
                 if self.pending_since.is_none() {
                     self.pending_since = Some(Instant::now());
                 }
-                self.pending_standard.extend(drained_std);
+                self.pending_standard.append(&mut drained_std);
+            }
+            if !drained_ctrl.is_empty() {
+                self.deferred_controls.append(&mut drained_ctrl);
             }
 
             let window_expired = self
                 .pending_since
                 .is_some_and(|since| since.elapsed() >= batch_window);
             let shutting_down = self.shutdown.load(Ordering::SeqCst);
-            let has_flush_or_anchor = controls
+            let has_flush_or_anchor = self
+                .deferred_controls
                 .iter()
                 .any(|c| matches!(c, ControlMsg::Flush(_) | ControlMsg::CommitAnchorV2 { .. }));
 
@@ -792,80 +840,62 @@ impl WriterActor {
             if must_flush_now {
                 let mut batch = std::mem::take(&mut self.pending_standard);
                 self.pending_since = None;
-                batch.extend(drained_sync);
-                batch.extend(drained_priv);
+                batch.append(&mut drained_sync);
+                batch.append(&mut drained_priv);
                 self.commit_batch(batch);
+                waiter.reset();
             }
 
-            for msg in controls {
-                match msg {
-                    ControlMsg::Flush(done) => done.resolve(Ok(())),
-                    ControlMsg::CommitAnchorV2 { anchor, completion } => {
-                        let res = commit_signed_anchor_v2(&mut self.conn, &anchor);
-                        completion.resolve(res);
-                    }
-                    ControlMsg::InMemoryRead(query) => self.handle_in_memory_query(query),
+            // Defer control resolution (such as `Flush`, `CommitAnchorV2`, or in-memory reads)
+            // until all already-enqueued write rings are drained and committed.
+            if !self.has_ready_write_input() && !self.deferred_controls.is_empty() {
+                let controls = std::mem::take(&mut self.deferred_controls);
+                for msg in controls {
+                    self.process_control(msg);
                 }
+                waiter.reset();
             }
 
-            if shutting_down && self.pending_standard.is_empty() {
-                // Drain any late arrivals without discarding them before exiting.
-                let mut had_more = false;
-                if let Ok(item) = self.standard_rx.try_recv() {
-                    self.pending_standard.push(item);
-                    if self.pending_since.is_none() {
-                        self.pending_since = Some(Instant::now());
-                    }
-                    had_more = true;
-                }
-                if let Ok(item) = self.sync_receipt_rx.try_recv() {
-                    self.commit_batch(vec![item]);
-                    had_more = true;
-                }
-                if let Ok(item) = self.privileged_rx.try_recv() {
-                    self.commit_batch(vec![item]);
-                    had_more = true;
-                }
-                if let Ok(msg) = self.control_rx.try_recv() {
-                    match msg {
-                        ControlMsg::Flush(done) => done.resolve(Ok(())),
-                        ControlMsg::CommitAnchorV2 { anchor, completion } => {
-                            let res = commit_signed_anchor_v2(&mut self.conn, &anchor);
-                            completion.resolve(res);
-                        }
-                        ControlMsg::InMemoryRead(query) => self.handle_in_memory_query(query),
-                    }
-                    had_more = true;
-                }
-                if had_more {
+            if self.has_ready_input() {
+                continue;
+            }
+
+            if shutting_down
+                && self.pending_standard.is_empty()
+                && self.deferred_controls.is_empty()
+            {
+                if self.any_ring_in_flight() && shutdown_yields < 64 {
+                    shutdown_yields += 1;
+                    std::thread::yield_now();
                     continue;
                 }
                 break;
             }
 
-            let guard = lock_unpoisoned(&self.wake.notified);
-            if *guard {
+            let pending_deadline = self.pending_since.map(|since| since + batch_window);
+            if let Some(dl) = pending_deadline
+                && Instant::now() >= dl
+            {
                 continue;
             }
-            if let Some(since) = self.pending_since {
-                let elapsed = since.elapsed();
-                if elapsed >= batch_window {
-                    continue;
-                }
-                let remaining = batch_window.saturating_sub(elapsed);
-                drop(self.wake.cv.wait_timeout(guard, remaining));
-            } else if !self.shutdown.load(Ordering::SeqCst) {
-                drop(match self.wake.cv.wait(guard) {
-                    Ok(g) => g,
-                    Err(poisoned) => poisoned.into_inner(),
-                });
-            }
+
+            waiter.wait_step(&self.wake_signal, pending_deadline, || {
+                self.has_ready_input()
+                    || self.shutdown.load(Ordering::SeqCst)
+                    || pending_deadline.is_some_and(|dl| Instant::now() >= dl)
+            });
         }
     }
 }
 
 fn is_lower_hex_64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn normalize_ring_capacity(cap: usize) -> usize {
+    cap.max(2)
+        .checked_next_power_of_two()
+        .unwrap_or(1_usize << (usize::BITS - 1))
 }
 
 impl NonBlockingAuditSequencer {
@@ -896,9 +926,11 @@ impl NonBlockingAuditSequencer {
     ) -> Result<Self, StoreError> {
         config.batch_window_ms = config.batch_window_ms.min(DEFAULT_BATCH_WINDOW_MS);
         config.max_batch_len = config.max_batch_len.max(1);
-        config.standard_queue_capacity = config.standard_queue_capacity.max(1);
-        config.sync_receipt_queue_capacity = config.sync_receipt_queue_capacity.max(1);
-        config.privileged_queue_capacity = config.privileged_queue_capacity.max(1);
+        config.standard_queue_capacity = normalize_ring_capacity(config.standard_queue_capacity);
+        config.sync_receipt_queue_capacity =
+            normalize_ring_capacity(config.sync_receipt_queue_capacity);
+        config.privileged_queue_capacity =
+            normalize_ring_capacity(config.privileged_queue_capacity);
 
         let conn = configure_writer_connection(&config)?;
         let read_pool = match config.path {
@@ -906,12 +938,41 @@ impl NonBlockingAuditSequencer {
             None => None,
         };
 
-        let (standard_tx, standard_rx) = sync_channel(config.standard_queue_capacity);
-        let (sync_receipt_tx, sync_receipt_rx) = sync_channel(config.sync_receipt_queue_capacity);
-        let (privileged_tx, privileged_rx) = sync_channel(config.privileged_queue_capacity);
-        let (control_tx, control_rx) = sync_channel(256);
+        let standard_ring = Arc::new(
+            MpscRing::with_capacity(config.standard_queue_capacity).map_err(|_| {
+                StoreError::Invalid {
+                    field: "standard_queue_capacity",
+                    reason: "must be a power of two >= 2",
+                }
+            })?,
+        );
+        let sync_receipt_ring = Arc::new(
+            MpscRing::with_capacity(config.sync_receipt_queue_capacity).map_err(|_| {
+                StoreError::Invalid {
+                    field: "sync_receipt_queue_capacity",
+                    reason: "must be a power of two >= 2",
+                }
+            })?,
+        );
+        let privileged_ring = Arc::new(
+            MpscRing::with_capacity(config.privileged_queue_capacity).map_err(|_| {
+                StoreError::Invalid {
+                    field: "privileged_queue_capacity",
+                    reason: "must be a power of two >= 2",
+                }
+            })?,
+        );
+        let control_ring =
+            Arc::new(
+                MpscRing::with_capacity(256).map_err(|_| StoreError::Invalid {
+                    field: "control_queue_capacity",
+                    reason: "must be a power of two >= 2",
+                })?,
+            );
 
-        let wake = Arc::new(WakeSignal::default());
+        let wake_signal = Arc::new(ParkSignal::new());
+        let committed_cursor = SequenceCursor::new(0);
+        let committed_batches = Arc::new(AtomicU64::new(0));
         let shutdown = Arc::new(AtomicBool::new(false));
 
         let actor = WriterActor {
@@ -920,11 +981,15 @@ impl NonBlockingAuditSequencer {
             heads: BTreeMap::new(),
             pending_standard: Vec::new(),
             pending_since: None,
-            standard_rx,
-            sync_receipt_rx,
-            privileged_rx,
-            control_rx,
-            wake: Arc::clone(&wake),
+            deferred_controls: Vec::new(),
+            standard_ring: Arc::clone(&standard_ring),
+            sync_receipt_ring: Arc::clone(&sync_receipt_ring),
+            privileged_ring: Arc::clone(&privileged_ring),
+            control_ring: Arc::clone(&control_ring),
+            wake_signal: Arc::clone(&wake_signal),
+            committed_cursor: committed_cursor.clone(),
+            committed_batches: Arc::clone(&committed_batches),
+            committed_records: 0,
             shutdown: Arc::clone(&shutdown),
         };
 
@@ -936,21 +1001,46 @@ impl NonBlockingAuditSequencer {
         Ok(Self {
             clock,
             config,
-            standard_tx,
-            sync_receipt_tx,
-            privileged_tx,
-            control_tx,
-            wake,
+            standard_ring,
+            sync_receipt_ring,
+            privileged_ring,
+            control_ring,
+            wake_signal,
+            committed_cursor,
+            committed_batches,
             shutdown,
             read_pool,
             worker: Some(worker),
         })
     }
 
-    fn map_try_send_err<T>(err: TrySendError<T>) -> StoreError {
-        match err {
-            TrySendError::Full(_) => StoreError::Busy,
-            TrySendError::Disconnected(_) => StoreError::Backend,
+    /// Returns a [`SequenceCursor`] tracking total audit records committed by the writer (`RUN-103`).
+    #[must_use]
+    pub fn committed_cursor(&self) -> SequenceCursor {
+        self.committed_cursor.clone()
+    }
+
+    /// Returns the total number of SQLite WAL batch transactions committed so far (`RUN-103`).
+    #[must_use]
+    pub fn committed_batches(&self) -> u64 {
+        self.committed_batches.load(Ordering::Acquire)
+    }
+
+    fn enqueue_ring<T>(
+        ring: &MpscRing<T>,
+        wake_signal: &ParkSignal,
+        msg: T,
+    ) -> Result<(), StoreError> {
+        match ring.try_push(msg) {
+            Ok(()) => {
+                wake_signal.notify_one();
+                Ok(())
+            }
+            Err(TryPushError::Full(_)) => {
+                wake_signal.notify_one();
+                Err(StoreError::Busy)
+            }
+            Err(TryPushError::Closed(_)) => Err(StoreError::Backend),
         }
     }
 
@@ -992,10 +1082,7 @@ impl NonBlockingAuditSequencer {
             class: AuditEventClass::Standard,
             completion: inner,
         };
-        self.standard_tx
-            .try_send(msg)
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+        Self::enqueue_ring(&self.standard_ring, &self.wake_signal, msg)?;
 
         Ok(PendingReadOutcome {
             pending: PendingReadReceipt {
@@ -1030,10 +1117,7 @@ impl NonBlockingAuditSequencer {
             class: AuditEventClass::Standard,
             completion: inner,
         };
-        self.sync_receipt_tx
-            .try_send(msg)
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+        Self::enqueue_ring(&self.sync_receipt_ring, &self.wake_signal, msg)?;
         Ok(completion)
     }
 
@@ -1068,10 +1152,7 @@ impl NonBlockingAuditSequencer {
             class: AuditEventClass::Privileged,
             completion: inner,
         };
-        self.privileged_tx
-            .try_send(msg)
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+        Self::enqueue_ring(&self.privileged_ring, &self.wake_signal, msg)?;
         completion.wait()
     }
 
@@ -1082,10 +1163,11 @@ impl NonBlockingAuditSequencer {
     /// Returns [`StoreError`] if the control channel is saturated/closed or SQLite flush fails.
     pub fn flush(&self) -> Result<(), StoreError> {
         let done = Arc::new(CompletionInner::default());
-        self.control_tx
-            .try_send(ControlMsg::Flush(Arc::clone(&done)))
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+        Self::enqueue_ring(
+            &self.control_ring,
+            &self.wake_signal,
+            ControlMsg::Flush(Arc::clone(&done)),
+        )?;
         done.wait_result()
     }
 
@@ -1095,10 +1177,11 @@ impl NonBlockingAuditSequencer {
     ) -> Result<T, StoreError> {
         let completion = Arc::new(CompletionInner::default());
         let query = build(Arc::clone(&completion));
-        self.control_tx
-            .try_send(ControlMsg::InMemoryRead(query))
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+        Self::enqueue_ring(
+            &self.control_ring,
+            &self.wake_signal,
+            ControlMsg::InMemoryRead(query),
+        )?;
         completion.wait_result()
     }
 
@@ -1175,13 +1258,14 @@ impl NonBlockingAuditSequencer {
     /// Returns [`StoreError`] if validation or persistence fails.
     pub fn commit_signed_anchor_v2(&self, anchor: &StoredAnchorV2) -> Result<(), StoreError> {
         let done = Arc::new(CompletionInner::default());
-        self.control_tx
-            .try_send(ControlMsg::CommitAnchorV2 {
+        Self::enqueue_ring(
+            &self.control_ring,
+            &self.wake_signal,
+            ControlMsg::CommitAnchorV2 {
                 anchor: anchor.clone(),
                 completion: Arc::clone(&done),
-            })
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+            },
+        )?;
         done.wait_result()
     }
 
@@ -1228,10 +1312,7 @@ impl AuditLog for NonBlockingAuditSequencer {
             class: AuditEventClass::Standard,
             completion: inner,
         };
-        self.standard_tx
-            .try_send(msg)
-            .map_err(Self::map_try_send_err)?;
-        self.wake.notify_one();
+        Self::enqueue_ring(&self.standard_ring, &self.wake_signal, msg)?;
         completion.wait()
     }
 

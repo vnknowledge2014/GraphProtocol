@@ -1,24 +1,29 @@
-//! Hardened branch `Subscription` streaming (`GQLX-009`, `GQLX-010`, `RUN-051`, `INV-12`, `SEC-050`, `ADR-037`).
+//! Hardened branch `Subscription` streaming (`GQLX-009`, `GQLX-010`, `RUN-051`, `RUN-104`, `INV-12`, `SEC-050`, `SEC-083`, `ADR-037`, `ADR-051`).
 //!
 //! Routes GraphQL `Subscription` root selections targeting branch-owned `OpKind::Subscription`
-//! operations through [`ConnectorRegistry::open_subscribe`], enforcing per-event Cedar authorization
-//! (`Discover` + `Execute`), `@pii` field masking, secret scrubbing, `<gap:untrusted>` taint
-//! tagging, a bounded `64`-capacity backpressure channel, and `INV-12` drop cancellation.
+//! operations through [`ConnectorRegistry::open_subscribe`] and [`DisruptorSubscriptionHub`],
+//! enforcing per-event Cedar authorization (`Discover` + `Execute`), `@pii` field masking, secret
+//! scrubbing, `<gap:untrusted>` taint tagging, bounded backpressure / SPMC lag isolation, and
+//! `INV-12` drop cancellation.
 
+use std::collections::VecDeque;
+use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use apollo_compiler::Schema;
 use apollo_compiler::schema::ExtendedType;
 use futures_util::StreamExt as _;
 use gap_core::error::{ErrorCode, GapError, PathSegment};
 use gap_core::ids::BranchUid;
+use gap_core::ring::{RecvError, RingConfigError, SpmcBroadcastRing, SpmcSubscriber};
 use gap_core::snapshot::Snapshot;
 use gap_ngc_sdk::connector::CallScope;
 use gap_ngc_sdk::error::prost_struct_to_json_map;
 use gap_proto::ngc::v1::{Selection, SubscribeRequest};
 use gap_sec::vault::Redactor;
 use serde_json::{Map, Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::connector_layer::{BranchQueryError, ConnectorRegistry};
@@ -210,54 +215,15 @@ pub async fn start_branch_subscription(
                         .map_or(Value::Object(Map::new()), |st| {
                             Value::Object(prost_struct_to_json_map(st))
                         });
-                    let scrubbed = scrub_event_json(
-                        payload_val,
+                    let envelope = build_subscription_envelope(
                         &snapshot.schema,
-                        spec.return_type.as_deref(),
-                        spec.selection.as_ref(),
+                        &spec,
                         spec.has_pii_scope,
                         &redactor,
-                        0,
+                        payload_val,
+                        &event.id,
+                        &event.resume_token,
                     );
-
-                    let mut data = Map::new();
-                    data.insert(spec.response_key.clone(), scrubbed);
-
-                    let mut gap_ext = Map::new();
-                    gap_ext.insert(
-                        "generation".to_owned(),
-                        Value::Number(serde_json::Number::from(spec.snapshot_generation)),
-                    );
-                    gap_ext.insert(
-                        "taint".to_owned(),
-                        json!({
-                            "untrustedInput": true,
-                            "tag": UNTRUSTED_TAINT_TAG,
-                        }),
-                    );
-                    if !event.id.is_empty() {
-                        gap_ext.insert(
-                            "eventId".to_owned(),
-                            Value::String(redactor.redact_error_message(&event.id)),
-                        );
-                    }
-                    if !event.resume_token.is_empty() {
-                        gap_ext.insert(
-                            "resumeToken".to_owned(),
-                            Value::String(redactor.redact_error_message(&event.resume_token)),
-                        );
-                    }
-
-                    let mut extensions = Map::new();
-                    extensions.insert("gap".to_owned(), Value::Object(gap_ext));
-
-                    let mut data_val = Value::Object(data);
-                    redactor.redact_json_registered_secrets(&mut data_val);
-
-                    let envelope = json!({
-                        "data": data_val,
-                        "extensions": Value::Object(extensions),
-                    });
 
                     let send_ok = tokio::select! {
                         biased;
@@ -295,6 +261,453 @@ pub async fn start_branch_subscription(
             armed: true,
         },
     })
+}
+
+fn build_subscription_envelope(
+    schema: &Schema,
+    spec: &BranchSubscriptionSpec,
+    has_pii_scope: bool,
+    redactor: &Redactor,
+    raw_payload: Value,
+    event_id: &str,
+    resume_token: &str,
+) -> Value {
+    let scrubbed = scrub_event_json(
+        raw_payload,
+        schema,
+        spec.return_type.as_deref(),
+        spec.selection.as_ref(),
+        has_pii_scope,
+        redactor,
+        0,
+    );
+
+    let mut data = Map::new();
+    data.insert(spec.response_key.clone(), scrubbed);
+
+    let mut gap_ext = Map::new();
+    gap_ext.insert(
+        "generation".to_owned(),
+        Value::Number(serde_json::Number::from(spec.snapshot_generation)),
+    );
+    gap_ext.insert(
+        "taint".to_owned(),
+        json!({
+            "untrustedInput": true,
+            "tag": UNTRUSTED_TAINT_TAG,
+        }),
+    );
+    if !event_id.is_empty() {
+        gap_ext.insert(
+            "eventId".to_owned(),
+            Value::String(redactor.redact_error_message(event_id)),
+        );
+    }
+    if !resume_token.is_empty() {
+        gap_ext.insert(
+            "resumeToken".to_owned(),
+            Value::String(redactor.redact_error_message(resume_token)),
+        );
+    }
+
+    let mut extensions = Map::new();
+    extensions.insert("gap".to_owned(), Value::Object(gap_ext));
+
+    let mut data_val = Value::Object(data);
+    redactor.redact_json_registered_secrets(&mut data_val);
+
+    json!({
+        "data": data_val,
+        "extensions": Value::Object(extensions),
+    })
+}
+
+#[derive(Debug, Clone)]
+enum HubRingItem {
+    Event {
+        raw_payload: Value,
+        event_id: String,
+        resume_token: String,
+    },
+    Error(GraphqlError),
+}
+
+/// Lock-free SPMC broadcast subscription hub backed by [`SpmcBroadcastRing`] (`RUN-104`, `INV-02`, `INV-12`).
+///
+/// Slow subscribers never block the publisher or faster subscribers; each [`DisruptorSubscriber`]
+/// maintains an independent sequence cursor, enforces its own per-event Cedar authorization and
+/// `@pii` scope masking, attaches `<gap:untrusted>` taint metadata, and cancels cleanly on drop.
+pub struct DisruptorSubscriptionHub {
+    ring: Arc<SpmcBroadcastRing<HubRingItem>>,
+    snapshot: Arc<Snapshot>,
+    spec: BranchSubscriptionSpec,
+    redactor: Arc<Redactor>,
+    active_subscribers: Arc<AtomicUsize>,
+    hub_cancel: CancellationToken,
+    async_notify: Arc<Notify>,
+}
+
+impl fmt::Debug for DisruptorSubscriptionHub {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DisruptorSubscriptionHub")
+            .field("capacity", &self.ring.capacity())
+            .field("published_count", &self.ring.published_count())
+            .field(
+                "active_subscribers",
+                &self.active_subscribers.load(Ordering::Relaxed),
+            )
+            .field("is_closed", &self.is_closed())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for DisruptorSubscriptionHub {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl DisruptorSubscriptionHub {
+    /// Creates a new [`DisruptorSubscriptionHub`] with power-of-two `capacity >= 2` (`RUN-100`, `RUN-104`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RingConfigError`] when `capacity < 2` or `!capacity.is_power_of_two()`.
+    pub fn with_capacity(
+        capacity: usize,
+        snapshot: Arc<Snapshot>,
+        spec: BranchSubscriptionSpec,
+        redactor: Arc<Redactor>,
+    ) -> Result<Self, RingConfigError> {
+        let ring = Arc::new(SpmcBroadcastRing::with_capacity(capacity)?);
+        Ok(Self {
+            ring,
+            snapshot,
+            spec,
+            redactor,
+            active_subscribers: Arc::new(AtomicUsize::new(0)),
+            hub_cancel: CancellationToken::new(),
+            async_notify: Arc::new(Notify::new()),
+        })
+    }
+
+    /// Fixed ring capacity (always a power of two `>= 2`).
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.ring.capacity()
+    }
+
+    /// Total number of items published into the SPMC ring.
+    #[must_use]
+    pub fn published_count(&self) -> u64 {
+        self.ring.published_count()
+    }
+
+    /// Number of currently live [`DisruptorSubscriber`] instances attached to this hub.
+    #[must_use]
+    pub fn active_subscribers(&self) -> usize {
+        self.active_subscribers.load(Ordering::Acquire)
+    }
+
+    /// Returns `true` if [`Self::close`] has been called or the hub is cancelled.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.ring.is_closed() || self.hub_cancel.is_cancelled()
+    }
+
+    /// Returns a clone of the hub's [`CancellationToken`].
+    #[must_use]
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.hub_cancel.clone()
+    }
+
+    /// Closes the SPMC broadcast ring, cancels all subscribers, and wakes async readers (`INV-12`).
+    pub fn close(&self) {
+        self.hub_cancel.cancel();
+        self.ring.close();
+        self.async_notify.notify_waiters();
+    }
+
+    /// Publishes a raw JSON event payload to all subscribers without locking (`RUN-104`, `INV-02`).
+    ///
+    /// Per-subscriber Cedar authorization, `@pii` masking, secret redaction, and `<gap:untrusted>`
+    /// taint tagging are applied independently on each subscriber's cursor path.
+    pub fn publish_payload(&self, raw_payload: Value) -> u64 {
+        self.publish_event(raw_payload, String::new(), String::new())
+    }
+
+    /// Publishes a raw JSON event payload together with `event_id` and `resume_token` (`RUN-104`).
+    pub fn publish_event(
+        &self,
+        raw_payload: Value,
+        event_id: impl Into<String>,
+        resume_token: impl Into<String>,
+    ) -> u64 {
+        let seq = self.ring.publish(Arc::new(HubRingItem::Event {
+            raw_payload,
+            event_id: event_id.into(),
+            resume_token: resume_token.into(),
+        }));
+        self.async_notify.notify_waiters();
+        seq
+    }
+
+    /// Publishes a connector [`gap_proto::ngc::v1::Event`] directly onto the SPMC ring (`RUN-104`).
+    pub fn publish_ngc_event(&self, event: &gap_proto::ngc::v1::Event) -> u64 {
+        let payload_val = event
+            .payload
+            .as_ref()
+            .map_or(Value::Object(Map::new()), |st| {
+                Value::Object(prost_struct_to_json_map(st))
+            });
+        self.publish_event(payload_val, &event.id, &event.resume_token)
+    }
+
+    /// Publishes a sanitized [`GraphqlError`] into the SPMC ring, terminating active readers cleanly.
+    pub fn publish_error(&self, error: GraphqlError) -> u64 {
+        let seq = self.ring.publish(Arc::new(HubRingItem::Error(error)));
+        self.async_notify.notify_waiters();
+        seq
+    }
+
+    /// Attaches a new independent [`DisruptorSubscriber`] at the current ring tail (`RUN-104`, `INV-04`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] if the hub is already closed or initial authorization fails.
+    pub fn subscribe(
+        &self,
+        authorizer: Arc<dyn SubscriptionEventAuthorizer>,
+        has_pii_scope: bool,
+    ) -> Result<DisruptorSubscriber, GapError> {
+        if self.is_closed() {
+            return Err(GapError::new(
+                ErrorCode::Cancelled,
+                "subscription hub is closed",
+            ));
+        }
+        authorizer.authorize_event()?;
+
+        let sub = self.ring.subscribe();
+        self.active_subscribers.fetch_add(1, Ordering::AcqRel);
+        let sub_cancel = self.hub_cancel.child_token();
+
+        Ok(DisruptorSubscriber {
+            ring: Arc::clone(&self.ring),
+            sub,
+            snapshot: Arc::clone(&self.snapshot),
+            spec: self.spec.clone(),
+            redactor: Arc::clone(&self.redactor),
+            authorizer,
+            has_pii_scope,
+            active_subscribers: Arc::clone(&self.active_subscribers),
+            sub_cancel,
+            async_notify: Arc::clone(&self.async_notify),
+            pending: VecDeque::new(),
+            terminated: false,
+        })
+    }
+}
+
+/// Independent lock-free subscriber cursor on [`DisruptorSubscriptionHub`] (`RUN-104`, `INV-12`).
+///
+/// Dropping this subscriber cancels its child [`CancellationToken`] and decrements the hub's
+/// active subscriber counter without impacting sibling subscribers.
+pub struct DisruptorSubscriber {
+    ring: Arc<SpmcBroadcastRing<HubRingItem>>,
+    sub: SpmcSubscriber<HubRingItem>,
+    snapshot: Arc<Snapshot>,
+    spec: BranchSubscriptionSpec,
+    redactor: Arc<Redactor>,
+    authorizer: Arc<dyn SubscriptionEventAuthorizer>,
+    has_pii_scope: bool,
+    active_subscribers: Arc<AtomicUsize>,
+    sub_cancel: CancellationToken,
+    async_notify: Arc<Notify>,
+    pending: VecDeque<BranchSubscriptionItem>,
+    terminated: bool,
+}
+
+impl fmt::Debug for DisruptorSubscriber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DisruptorSubscriber")
+            .field("cursor", &self.sub.cursor())
+            .field("has_pii_scope", &self.has_pii_scope)
+            .field("terminated", &self.terminated)
+            .field("cancelled", &self.sub_cancel.is_cancelled())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for DisruptorSubscriber {
+    fn drop(&mut self) {
+        self.terminated = true;
+        self.sub_cancel.cancel();
+        self.active_subscribers.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl DisruptorSubscriber {
+    /// Returns this subscriber's current lock-free ring read cursor (`RUN-104`).
+    #[must_use]
+    pub fn cursor(&self) -> u64 {
+        self.sub.cursor()
+    }
+
+    /// Returns `true` if this subscriber has been cancelled or terminated.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.terminated || self.sub_cancel.is_cancelled()
+    }
+
+    /// Returns a clone of this subscriber's [`CancellationToken`] (`INV-12`).
+    #[must_use]
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.sub_cancel.clone()
+    }
+
+    /// Explicitly cancels this subscriber without affecting sibling subscribers (`INV-12`).
+    pub fn cancel(&mut self) {
+        self.terminated = true;
+        self.sub_cancel.cancel();
+    }
+
+    /// Non-blocking LMAX Smart Batching receive up to `max` items (`RUN-102`, `RUN-104`).
+    ///
+    /// Evaluates per-event Cedar authorization, `@pii` masking, secret scrubbing, and
+    /// `<gap:untrusted>` taint tagging independently for this subscriber. On ring lag, surfaces
+    /// [`ErrorCode::Overloaded`] while advancing to the live window; on authorization revocation,
+    /// emits the authorization error and terminates only this subscriber.
+    pub fn try_recv_batch(&mut self, max: usize) -> Vec<BranchSubscriptionItem> {
+        if max == 0 {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(max.min(SUBSCRIPTION_CHANNEL_CAPACITY));
+        while out.len() < max {
+            let Some(item) = self.pending.pop_front() else {
+                break;
+            };
+            out.push(item);
+        }
+        if out.len() >= max || self.terminated {
+            return out;
+        }
+        if self.sub_cancel.is_cancelled() {
+            self.terminated = true;
+            return out;
+        }
+
+        while out.len() < max && !self.terminated {
+            let remaining = max.saturating_sub(out.len());
+            let mut raw_buf = Vec::with_capacity(remaining);
+            match self.sub.try_recv_batch(&mut raw_buf, remaining) {
+                Ok(0) => break,
+                Ok(_) => {
+                    for item in raw_buf {
+                        if self.sub_cancel.is_cancelled() {
+                            self.terminated = true;
+                            break;
+                        }
+                        match item.as_ref() {
+                            HubRingItem::Event {
+                                raw_payload,
+                                event_id,
+                                resume_token,
+                            } => {
+                                if let Err(authz_err) = self.authorizer.authorize_event() {
+                                    let gql_err =
+                                        GraphqlError::new(authz_err.code(), authz_err.message())
+                                            .with_path(vec![PathSegment::Field(
+                                                self.spec.response_key.clone(),
+                                            )]);
+                                    out.push(BranchSubscriptionItem::Error(gql_err));
+                                    self.terminated = true;
+                                    self.sub_cancel.cancel();
+                                    break;
+                                }
+                                let envelope = build_subscription_envelope(
+                                    &self.snapshot.schema,
+                                    &self.spec,
+                                    self.has_pii_scope,
+                                    &self.redactor,
+                                    raw_payload.clone(),
+                                    event_id,
+                                    resume_token,
+                                );
+                                out.push(BranchSubscriptionItem::Next(envelope));
+                            }
+                            HubRingItem::Error(err) => {
+                                out.push(BranchSubscriptionItem::Error(err.clone()));
+                                self.terminated = true;
+                                self.sub_cancel.cancel();
+                                break;
+                            }
+                        }
+                    }
+                }
+                Err(RecvError::Lagged { missed }) => {
+                    if let Err(authz_err) = self.authorizer.authorize_event() {
+                        let gql_err = GraphqlError::new(authz_err.code(), authz_err.message())
+                            .with_path(vec![PathSegment::Field(self.spec.response_key.clone())]);
+                        out.push(BranchSubscriptionItem::Error(gql_err));
+                        self.terminated = true;
+                        self.sub_cancel.cancel();
+                        break;
+                    }
+                    let lag_err = GraphqlError::new(
+                        ErrorCode::Overloaded,
+                        format!("subscription consumer lagged by {missed} events"),
+                    )
+                    .with_path(vec![PathSegment::Field(self.spec.response_key.clone())]);
+                    out.push(BranchSubscriptionItem::Error(lag_err));
+                    break;
+                }
+                Err(RecvError::Closed) => {
+                    self.terminated = true;
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// Asynchronously receives the next authorized, masked, and tainted item, or `None` when closed/cancelled (`RUN-104`, `INV-12`).
+    pub async fn recv(&mut self) -> Option<BranchSubscriptionItem> {
+        loop {
+            if let Some(item) = self.pending.pop_front() {
+                return Some(item);
+            }
+            if self.terminated || self.sub_cancel.is_cancelled() {
+                self.terminated = true;
+                return None;
+            }
+
+            let async_notify = Arc::clone(&self.async_notify);
+            let notified = async_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
+            let batch = self.try_recv_batch(SUBSCRIPTION_CHANNEL_CAPACITY);
+            if !batch.is_empty() {
+                self.pending.extend(batch);
+                return self.pending.pop_front();
+            }
+            if self.terminated || self.ring.is_closed() || self.sub_cancel.is_cancelled() {
+                self.terminated = true;
+                return None;
+            }
+
+            let sub_cancel = self.sub_cancel.clone();
+            tokio::select! {
+                biased;
+                () = sub_cancel.cancelled() => {
+                    self.terminated = true;
+                    return None;
+                }
+                () = &mut notified => {}
+            }
+        }
+    }
 }
 
 /// Validates that `snapshot` owns an `OpKind::Subscription` root field for `field_name` (`GQLX-009`).

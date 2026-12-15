@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.3.0 · AI Gateway Đa Chế độ</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.4.0 · AI Gateway Thông lượng Cao LMAX</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -59,9 +59,9 @@ def build_vi_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v1.3.0</span>
+        <span>gap-cli v1.4.0</span>
       </div>
-      <span>0-3 chế độ · PQC TLS · SnapshotCache</span>
+      <span>LMAX Rings · GAPB v1 · ThreadPerCore</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init shop-gw &amp;&amp; cd shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -337,18 +337,18 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v1.3.0, thông lượng và bảo mật.</p>
+    <p>Lịch sử v1.1–v1.4.0, LMAX M17 &amp; kiểm định.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v1.3.0 (M16)",
+                "h2": "Bản Mới: GAP v1.4.0 (M17 — LMAX & Nhị phân GAPB)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>0–3 Chế độ Động &amp; <code>embed-ipc</code>:</strong> Bật/tắt nóng IPC (<code>unix://</code>, <code>npipe://</code>, <code>stdio://</code>, <code>ssh://</code>), LAN PQC (<code>lan+pqc://</code> SAS/QR TOFU), HTTP/3 và chuyển nóng không đứt gãy (<strong>2.516,2 ops/s</strong>, max <code>1,871 ms</code>; stdio đạt <strong>2.894,8 ops/s</strong> / <code>319,9 us</code> p50).</li>
-  <li><strong>Cache Khởi động &amp; Scale Cụm:</strong> <code>SnapshotCache</code> BLAKE3 (<strong>3,5x</strong> khởi động ấm ở 16 ops), <code>ResponseCache</code> Moka theo quyền Cedar (giảm tải DB <strong>99,2%</strong>, nhanh <strong>2,68x</strong>) và store phân tán 4 trait CAS (tới <strong>90.534,2 ops/s</strong>).</li>
-  <li><strong>CLI Hub Cục bộ:</strong> Lệnh gọn <code>gap exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code> và <code>hub</code> tự ngủ đông qua <code>hub.sock</code>.</li>
+  <li><strong>Vòng đệm LMAX Thuần Rust &amp; Diamond Audit (<code>ADR-051</code>):</strong> Ring không khóa <code>SpscRing</code>, <code>MpscRing</code> và <code>SpmcBroadcastRing</code> đạt tới <strong>7.610.179,0 ops/s</strong> (<strong>2,67x</strong> so với <code>Mutex&lt;VecDeque&gt;</code>); <code>NonBlockingAuditSequencer</code> đạt <strong>748.157,2 ops/s</strong> xếp hàng (<strong>3,80 us</strong> p50) và <strong>98.593,5 ops/s</strong> ghi SQLite WAL bền vững (gom <strong>125,0x</strong> lượt <code>fsync</code>).</li>
+  <li><strong>Tiền Phân tích &amp; Đóng khung Nhị phân <code>GAPB</code> v1 (<code>ADR-052</code>, <code>ADR-053</code>):</strong> Đường nhanh tiền phân tích <code>ResponseCache</code> đạt <strong>8,8 us</strong> p50 / <strong>102.921,4 ops/s</strong> (nhanh <strong>35,15x</strong> so với chưa cache; <strong>58,5x</strong> so với M16); pipeline <code>"GAPB"</code> v1 x16 qua UDS/stdio/LAN PQC đạt <strong>47.147,3 ops/s</strong> (<strong>20,1 us</strong> p50, <strong>2,07x</strong> so với NDJSON).</li>
+  <li><strong>MicroBatch, SPMC &amp; <code>ThreadPerCore</code> (<code>OPS-059..060</code>):</strong> Bộ gom <code>MicroBatchCoalescer</code> cô lập tenant gộp <code>128</code> lệnh đọc đồng thời thành <code>8</code> batch upstream (giảm <strong>93,75%</strong> lượt gọi); <code>serve_thread_per_core</code> (<code>SO_REUSEPORT</code>) đạt <strong>23.544,5 ops/s</strong> qua 4 shard (<strong>0</strong> lỗi, rút tải <strong>0,29 ms</strong>; single-listener <strong>53.867,6 ops/s</strong>), kế thừa <code>0–3</code> chế độ động &amp; <code>SnapshotCache</code> từ M16.</li>
 </ul>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">CLI &amp; SDK</a>
@@ -390,19 +390,20 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v1.3.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt trên 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
+GAP v1.4.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt với vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
 
 ## Số liệu Thực nghiệm Chính
 - Chi phí schema MCP: cố định **651 tokens** cho N=10..1.000 tools (so với Direct-MCP: 203.421 tokens)
 - Giảm token join liên nhánh (N=1.000): **99,0%** không cache (**93,5%** có cache), giảm 4 lượt xuống còn 2 lượt
-- Duyệt đồ thị mã nguồn: nhanh/gọn hơn **119,3x – 208,7x**
-- HTTP/3 QUIC (tắt 0-RTT): **5.013 req/s** ở độ trễ p95 2,36 ms
+- Vòng đệm & Audit LMAX (`M17`): SPMC tới **7.610.179,0 ops/s**, `NonBlockingAuditSequencer` **748.157,2 ops/s** enqueue / **125,0x** `fsync` batching SQLite WAL
+- Tiền phân tích `ResponseCache` & `GAPB` (`M17`): **8,8 us** p50 / **102.921,4 ops/s** (**35,15x** vs chưa cache); `GAPB` x16 đạt **47.147,3 ops/s** (**2,07x** vs NDJSON)
+- HTTP/3 QUIC (tắt 0-RTT): **5.013 req/s** ở độ trễ p95 2,36 ms; `MicroBatchCoalescer` giảm **93,75%** batch upstream
 
 ## Lộ trình Khám phá & Học tập
 - [5 Hình động Tương tác](getting-started/visual-primers.html)
 - [Tour of GAP (8 Bài thực hành Trực tiếp)](getting-started/tour-of-gap.html)
 - [Học GraphQL & GAP từ Gốc](learn/learn-graphql-and-gap.html)
-- [Bản Phát hành (M8–M16) & Bảng Benchmark](reference/releases-and-benchmarks.html)
+- [Bản Phát hành (M8–M17) & Bảng Benchmark](reference/releases-and-benchmarks.html)
 """,
     }
 

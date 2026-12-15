@@ -10,6 +10,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use gap_core::config::{EnricherProviderKind, GapConfig, McpTransportKind, Profile, SecretRef};
+use gap_core::ring::wait::WaitStrategy;
+use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::secret::SecretString;
 use gap_ingest::enrich::endpoint_is_statically_cloud;
 use gap_models::{ModelManager, ModelManifest};
@@ -256,6 +258,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
         check_embeddings_provider(&mut report, &opts.config_path, cfg);
         check_vault_posture(&mut report, cfg);
         check_policy_dir(&mut report, &opts.config_path, cfg);
+        check_runtime_and_fast_path(&mut report, cfg);
     }
 
     // 5. SEC-102: Model manifest & local cache artifact hash verification.
@@ -873,6 +876,37 @@ fn check_embeddings_provider(report: &mut DoctorReport, config_path: &Path, cfg:
         status,
         message,
         fix,
+    });
+}
+
+fn check_runtime_and_fast_path(report: &mut DoctorReport, cfg: &GapConfig) {
+    let topology = match cfg.server.runtime.topology {
+        RuntimeTopology::WorkStealing => "work_stealing",
+        RuntimeTopology::ThreadPerCore => "thread_per_core",
+    };
+    let wait = match cfg.server.runtime.wait_strategy {
+        WaitStrategy::Blocking => "blocking",
+        WaitStrategy::Adaptive => "adaptive",
+        WaitStrategy::Yield => "yield",
+        WaitStrategy::BusySpin => "busy_spin",
+    };
+    report.push(DoctorCheckEntry {
+        id: "runtime.lmax_profile".to_owned(),
+        status: DoctorStatus::Ok,
+        message: format!(
+            "topology={topology} shards={} wait_strategy={wait} tcp_nodelay={} listen_backlog={} operation_cache={} (cap={}) pre_parse_response_cache={} micro_batch={} (window_us={}, max_batch={}, ring={})",
+            cfg.server.runtime.effective_shards(),
+            cfg.server.runtime.tcp_nodelay,
+            cfg.server.runtime.listen_backlog,
+            cfg.gateway.fast_path.operation_cache_enabled,
+            cfg.gateway.fast_path.operation_cache_max_entries,
+            cfg.gateway.fast_path.pre_parse_response_cache,
+            cfg.exec.micro_batch.enabled,
+            cfg.exec.micro_batch.window_us,
+            cfg.exec.micro_batch.max_batch,
+            cfg.exec.micro_batch.ring_capacity,
+        ),
+        fix: None,
     });
 }
 

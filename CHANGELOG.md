@@ -10,6 +10,34 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-16
+
+### Added & Changed — GAP `v1.4.0` (`Milestone M17`, `WP-M17-01`..`WP-M17-07`, `ADR-051`..`ADR-053`, `RUN-100`..`108`, `OPS-057`..`061`, `FED-028`..`029`)
+
+- **Specs, `ADR-051..053` & Safe-Rust LMAX Disruptor Rings (`WP-M17-01`, `ADR-051`, `RUN-100..102`, `OPS-059`):**
+  - Added [`spec/18-lmax-high-throughput.md`](spec/18-lmax-high-throughput.md) (`RUN-100..108`, `OPS-057..061`, `FED-028..029`) and [`ADR-051`..`ADR-053`](docs/01-DECISIONS.md#adr-051).
+  - Implemented 100%-safe-Rust (`#![forbid(unsafe_code)]`, `crossbeam_utils::CachePadded` + `arc_swap::ArcSwapOption`) bounded lock-free rings in `gap-core::ring`: `SpscRing<T>`, `MpscRing<T>` (Smart Batching `drain_batch`), `SpmcBroadcastRing<T>`, `SequenceCursor`, `SequenceBarrier`, and configurable `WaitStrategy` (`Blocking`, `Adaptive`, `Yield`, `BusySpin`).
+  - Added `RuntimeProfileConfig` (`[server.runtime]`: `WorkStealing` vs `ThreadPerCore`, `shards`, `wait_strategy`, `tcp_nodelay`, `listen_backlog`), `FastPathConfig` (`[gateway.fast_path]`), and `MicroBatchConfig` (`[exec.micro_batch]`) validated fail-closed via `GapConfig::validate` + `docs/config.schema.json`.
+- **Zero-Copy `GAPB` v1 Binary Framing & `SO_REUSEPORT` `gap-net` Listener (`WP-M17-02`, `ADR-053`, `OPS-057`, `OPS-060`, `FED-028..029`):**
+  - Added pure-Rust `prost` binary wire framing in `gap-proto::wire` (`10`-byte `"GAPB"` v1 header + `GapWireFrame` / `GapWireRequest` / `GapWireResponse` / `GapWireBatchRequest` / `GapWireBatchResponse`) keeping `.proto` descriptors (`ADR-024`) unchanged.
+  - Added `gap-net::listener` (`bind_reuseport_std_shards` with `socket2` `SO_REUSEPORT`/`SO_REUSEADDR`/`TCP_NODELAY`) and pipelined/batched `GAPB` support to `LanPqcClient`.
+- **Diamond Non-Blocking Audit Sequencer, SPMC Subscription Hub & MicroBatch Coalescer (`WP-M17-03`, `ADR-051`, `RUN-103..105`, `INV-18`):**
+  - Re-architected `NonBlockingAuditSequencer` (`gap-store`) onto bounded lock-free `MpscRing` lanes (`standard_ring`, `sync_receipt_ring`, `privileged_ring`, `control_ring`) drained via Smart Batching to coalesce SQLite WAL `fsync` commits while maintaining intact BLAKE3 hash chains (`INV-14`).
+  - Added `DisruptorSubscriptionHub` / `DisruptorSubscriber` (`gap-exec::subscribe`) over `SpmcBroadcastRing` with non-blocking fast/slow consumer isolation (`GAP_OVERLOADED` lag errors, per-subscriber Cedar authz, `@pii` masking, `<gap:untrusted>`, `INV-12` cancel-on-drop) and opt-in tenant-isolated `MicroBatchCoalescer` (`gap-exec::micro_batch`, `INV-09`).
+- **Pre-Parse `ResponseCache` Fast-Path, Cedar-Isolated `OperationCache` & Auto-Negotiated `GAPB` IPC (`WP-M17-04`, `WP-M17-05`, `ADR-052`, `ADR-053`, `RUN-106..108`, `OPS-058`, `OPS-060`, `FED-028..029`):**
+  - Added pre-parse `ResponseCache` lookup (`RUN-108`) and Cedar-isolated `OperationCache` validated AST cache (`RUN-107`) cleanly preserving `PlanCache`, fail-closed Cedar isolation (`INV-04`, `INV-09`), and zero extra allocations on cache hits (`RUN-106`).
+  - Added auto-negotiated `{` NDJSON / `GAPB` v1 binary streaming + bounded `stream_id` pipelining + batched `GapWireBatchRequest` (`FED-029`) across `unix://`, `stdio://`, and `lan+pqc://`, plus `serve_thread_per_core`, `gap exec --framing auto|json|binary`, and `gap doctor` `runtime.lmax_profile` check.
+- **M17 Release Benchmarks (`WP-M17-06`, `OPS-061`, `ADR-021`, `bench/results/m17/`):**
+  - Measured on `macos/x86_64` in `--release` (`ee23f7a`, seed `0x4741504D31370001`, `all_m17_gates_pass: true`):
+    - **Rings (`ring_throughput`):** `SpmcBroadcastRing` `1P-4C` **`7,610,179.0 ops/s`** (`2.67x` vs `Mutex<VecDeque>`, `354 ns` p50); `SpscRing` `1P-1C` **`2,600,810.4 ops/s`** (`306 ns` p50); `MpscRing` `4P-1C` `1,677,582.6 ops/s` (`Adaptive`) / `1,663,646.3 ops/s` (`BusySpin`).
+    - **Diamond Audit (`audit_diamond`):** **`748,157.2 ops/s`** non-blocking caller enqueue (`3.80 us` p50) and **`98,593.5 ops/s`** durable SQLite WAL commit with **`125.0x`** `fsync` batching (`32` batches for `4,000` async writes) + intact BLAKE3 hash chain (`4,004` records).
+    - **Fast-Path Pipeline (`fast_path_pipeline`):** Uncached `OperationCache` improves **`1.33x`** (`239.4 us` / `3,883.9 ops/s` vs `324.0 us` / `2,928.2 ops/s`), while pre-parse `ResponseCache` reaches **`8.8 us` p50 / `102,921.4 ops/s`** (**`35.15x`** vs uncached; **`14.8x`** lower p50 than post-parse `130.4 us`; **`58.5x`** faster than M16 `1,758.0 ops/s`) with verified fail-closed Cedar isolation.
+    - **`GAPB` Binary IPC (`ipc_gapb_vs_ndjson`):** `uds_gapb_pipelined_16` **`47,147.3 ops/s`** (`20.1 us` p50, **`2.07x`** vs `uds_ndjson_seq` `22,813.5 ops/s` and **`70.1x`** vs M16 UDS `672.6 ops/s`); `uds_gapb_batch_16` **`43,345.8 ops/s`** (`21.3 us` p50, **`1.90x`**).
+    - **MicroBatch & SPMC (`micro_batch_and_spmc`):** `MicroBatchCoalescer` collapses `128` concurrent cross-tenant reads into **`8`** upstream batches (**`120`** calls saved = `93.75%` reduction) with strict tenant isolation; `DisruptorSubscriptionHub` fans out `256/256` events (`1.0 us` p50 / `123,744.1 ops/s`) while isolating slow readers with `GAP_OVERLOADED`.
+    - **Thread-per-Core HTTP (`thread_per_core_http`):** `work_stealing_single_listener` achieves **`53,867.6 ops/s`** (`124.4 us` p50, `0.06 ms` drain) and 4-shard `SO_REUSEPORT` `serve_thread_per_core` achieves **`23,544.5 ops/s`** (`319.9 us` p50, `0.29 ms` drain — **`40.0x`** M16 HTTP/1.1 `588.2 ops/s`) across `1,200` concurrent requests with **`0`** failures.
+- **Release Gate, Docs, Skill & Bilingual Portal (`WP-M17-07`):**
+  - Updated `docs/traceability.md`, `docs/gates/M17.md`, `README.md`, `README.vi.md`, `DESIGN.md`, `book/src/`, `skills/gap-protocol/`, and the `56`-page bilingual web portal (`53` ADRs in Deep-Wiki).
+
 ## [1.3.0] - 2026-12-13
 
 ### Added & Changed — GAP `v1.3.0` (`Milestone M16`, `WP-M16-01`..`WP-M16-07`, `ADR-048`..`ADR-050`, `OPS-050`..`056`, `FED-020`..`027`, `RUN-092`..`099`)

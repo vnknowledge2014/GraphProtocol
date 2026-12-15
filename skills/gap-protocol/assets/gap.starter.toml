@@ -1,4 +1,4 @@
-# GAP v1.3.0 Starter Configuration (Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v1.4.0 Starter Configuration (LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -107,3 +107,22 @@ scopes = ["read"]
 #
 # [limits.cluster_quota]
 # cluster_replicas = 1
+#
+# Optional v1.4.0 LMAX High-Throughput Tuning (`ADR-051`..`ADR-053`, `OPS-059`, `RUN-105..108`)
+# [server.runtime]
+# topology = "work_stealing" # or "thread_per_core" with SO_REUSEPORT shards
+# wait_strategy = "adaptive" # "blocking" | "adaptive" | "yield" | "busy_spin"
+# tcp_nodelay = true
+# listen_backlog = 1024
+#
+# [gateway.fast_path]
+# operation_cache_enabled = true
+# operation_cache_max_entries = 4096
+# pre_parse_response_cache = true
+#
+# [exec.micro_batch]
+# enabled = false
+# window_us = 250
+# max_batch = 64
+# ring_capacity = 1024
+# wait_strategy = "adaptive"

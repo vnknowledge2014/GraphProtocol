@@ -378,6 +378,7 @@ pub fn init_m8_runtime_bundle_with_dynamic(
     let mut audit_cfg = AuditSequencerConfig::file(state_dir.join("audit.db"));
     audit_cfg.sync_read_receipts = cfg.audit.sync_read_receipts;
     audit_cfg.sync_receipt_queue_capacity = cfg.storage.blocking_queue_capacity.max(1);
+    audit_cfg.wait_strategy = cfg.server.runtime.wait_strategy;
     let audit_sequencer_raw = Arc::new(
         NonBlockingAuditSequencer::open_with_clock(audit_cfg, Arc::clone(&clock)).map_err(
             |err| {

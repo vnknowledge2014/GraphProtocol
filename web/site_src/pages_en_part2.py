@@ -555,7 +555,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.3.0 (Milestone M16: Multi-Mode 0-3 Transports, Local IPC, Offline PQC LAN SAS/QR Pairing, SnapshotCache, Cedar ResponseCache, 4-Trait Distributed Stores, CLI Hub; M15 embed-minimal & Dynamic Mesh; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.4.0 (Milestone M17: Safe-Rust LMAX Disruptor Rings, Non-Blocking WAL Audit, Pre-Parse ResponseCache, GAPB v1 Binary IPC/LAN Framing, MicroBatch Coalescer, ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports & Caches; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -826,19 +826,20 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Chronological release notes across milestones M8 through M16 (v1.1 through v1.3.0) and verified local release benchmark tables from bench/results/."
+            "Chronological release notes across milestones M8 through M17 (v1.1 through v1.4.0) and verified local release benchmark tables from bench/results/."
         ),
         "learn_bullets": [
-            "Trace every capability shipped from M8 (v1.1) to M16 (v1.3.0) with exact ADR and invariant IDs.",
-            "Inspect measured throughput and p50/p95 latencies across all M8, M9, M16, and local transport benchmarks.",
+            "Trace every capability shipped from M8 (v1.1) to M17 (v1.4.0) with exact ADR and invariant IDs.",
+            "Inspect measured throughput and p50/p95 latencies across all M8, M9, M16, M17 LMAX, and local transport benchmarks.",
             "Review egress, redaction, fuzzing, and recovery gates enforced before release.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.3.0 (M16)",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.4.0 (M17)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v1.4.0 (Milestone M17 · <code>ADR-051</code>..<code>ADR-053</code>, <code>spec/18-lmax-high-throughput.md</code>):</strong> Delivered <strong>100% safe-Rust LMAX Disruptor rings</strong> (<code>SpscRing</code>, <code>MpscRing</code> Smart Batching, <code>SpmcBroadcastRing</code>, <code>SequenceCursor</code>, <code>WaitStrategy</code>), rebuilt <code>NonBlockingAuditSequencer</code> onto lock-free lanes coalescing SQLite WAL <code>fsync</code> commits (<strong>125.0x</strong> batching with intact BLAKE3 hash chains), added Cedar-isolated <code>OperationCache</code> + pre-parse <code>ResponseCache</code> fast-path (<strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong>), shipped auto-negotiated 10-byte <code>"GAPB"</code> v1 binary pipelined &amp; batched framing across <code>unix://</code>, <code>stdio://</code>, and <code>lan+pqc://</code> (<strong>47,147.3 ops/s</strong>, <strong>2.07x</strong> vs NDJSON, plus <code>gap exec --framing auto|json|binary</code>), added tenant-isolated <code>MicroBatchCoalescer</code> (<strong>93.75%</strong> call reduction) &amp; <code>DisruptorSubscriptionHub</code>, and added <code>ThreadPerCore</code> <code>SO_REUSEPORT</code> HTTP serving (<code>23,544.5 ops/s</code> 4 shards / <code>53,867.6 ops/s</code> single-listener, <code>0</code> failures).</li>
   <li><strong>GAP v1.3.0 (Milestone M16 · <code>ADR-048</code>..<code>ADR-050</code>, <code>spec/17-local-lan-and-scale.md</code>):</strong> Shipped <strong>0–3 hot-toggle <code>[transport_modes]</code></strong> (<code>TransportModeController</code>, uniform GAP-QL across all modes), validated 9-scheme <code>EndpointUri</code> parser + server-stamped <code>TransportOrigin</code> provenance, hardened local IPC (<code>0700/0600</code> UDS + <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, owner-only Windows named pipes, sandboxed idle-TTL <code>StdioPeerTransport</code>, fixed-argv <code>SshPeerTransport</code>, and modular <code>embed-ipc</code> feature), offline PQC LAN mesh (<code>lan+pqc://</code> hybrid <code>ML-DSA-65 + Ed25519</code> over <code>X25519MLKEM768</code>, RFC 10073 SAS/QR TOFU pairing defaulting to <code>T2</code>, and scoped LAN <code>EgressGuard</code>), BLAKE3-verified atomic <code>SnapshotCache</code>, opt-in Cedar-scoped Moka <code>ResponseCache</code> + <code>cluster_replicas</code> quota divisor + 4-trait CAS <code>DistributedStore</code> / <code>store-surreal</code> parity, and <code>gap {{exec, ls, search, schema, decide, hub}}</code> local CLI workflows (<code>22</code> total subcommands).</li>
   <li><strong>GAP v1.2.6 (Milestone M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Added modular Cargo features (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 <code>adapter-*</code> features, synchronized <code>rusqlite 0.43.0</code> keeping <code>rustls 0.23.46</code>), upgraded <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> with lock-free <code>ConnectorRegistryHandle</code> (<code>ArcSwap</code>), <code>InProcess</code> / <code>InProcessTaskTransport</code>, <code>routes_explicit()</code> / <code>into_routes_explicit()</code> SPA compatibility, dynamic <code>register_branch()</code> / <code>unregister_branch()</code> with rollback, direct <code>execute()</code> / <code>decide()</code>, and dual-mode <code>with_a2a_text_agent()</code> hook; removed all <code>node:*</code> / <code>process.*</code> imports from <code>sdks/typescript/src/</code> using pure-JS FIPS 180-4 SHA-256 + WebCrypto <code>SubtleCrypto</code>, synced Python SDK APIs, and closed all <code>5</code> remaining <code>LOW</code> items in <code>docs/known-issues.md</code>.</li>
   <li><strong>GAP v1.2.5 (Milestone M14 · <code>ADR-046</code>, <code>FED-002</code>, <code>FED-013</code>, <code>CMP-024</code>, <code>GQL-025</code>, <code>RTE-050</code>):</strong> Shipped production <strong>A2A v1.0</strong> as unified protocol #13 (<code>[branches.a2a]</code>, v0.2/v0.3 JSON-RPC alias normalization, <code>GapNetA2aTransport</code> with zero client bearer passthrough <code>INV-15</code>, <code>ServerA2aTaskBackend</code> &amp; <code>ConnectorDelegatedStepClient</code>, <code>OpKind::Task</code> compilation, and <code>POST /gap/ngc/v1/{{rpc}}</code>), added 0-output-token System-1 decision primitive <code>Query.gap.decide</code> (<code>CHOICE</code>/<code>SCORE</code>/<code>NOUL</code>), and released <code>gap_server::embed::EmbeddedGatewayBuilder</code> fail-closed <code>403</code> with Master&harr;Child E2E loopback tests.</li>
@@ -850,8 +851,26 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </ul>""",
             },
             {
+                "id": "m17-benchmarks",
+                "h2": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (`bench/results/m17/`)",
+                "subheadings": [],
+                "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m17/m17_suites.json</code>, <code>macos/x86_64</code>, seed <code>0x4741504D31370001</code>, <code>all_m17_gates_pass: true</code>):</p>"""
+                + data_table(
+                    "GAP v1.4.0 (M17) Six-Suite LMAX & Binary IPC Benchmarks (bench/results/m17/m17_suites.json)",
+                    ["M17 Suite & Workload", "Spec & ADR", "Measured p50 / p95 Latency", "Throughput / Speedup", "Safety / Gate"],
+                    [
+                        ["<strong>Suite 1: LMAX Ring Buffers</strong> (<code>1P-1C / 4P-1C / 1P-4C</code>)", "<code>RUN-100..102</code> · <code>ADR-051</code>", "SPMC: <strong>354 / 487 ns</strong> · SPSC: <strong>306 / 428 ns</strong> · MPSC Adapt/Spin: 1,174 / 1,211 ns p50", "SPMC: <strong>7,610,179.0 ops/s</strong> (<strong>2.67x</strong> vs Mutex) · SPSC: <strong>2,600,810.4 ops/s</strong>", "Lossless Checksum · <strong>PASS</strong>"],
+                        ["<strong>Suite 2: Diamond Audit WAL Sequencer</strong> (<code>4P</code> Async)", "<code>RUN-103</code> · <code>INV-14</code>", "Caller enqueue: <strong>3.80 / 6.39 us</strong> (23.50 us p99) · Priv sync: 548.0 / 675.6 us", "Enqueue: <strong>748,157.2 ops/s</strong> · WAL commit: <strong>98,593.5 ops/s</strong> (<strong>125.0x</strong> <code>fsync</code> batching)", "Intact 4,004 BLAKE3 Chain · <strong>PASS</strong>"],
+                        ["<strong>Suite 3: Fast-Path Pipeline</strong> (<code>400q</code>)", "<code>RUN-106..108</code> · <code>ADR-052</code>", "OpCache: 239.4 / 368.7 us (vs 324.0 us) · Pre-parse RespCache: <strong>8.8 / 9.0 us</strong>", "OpCache: <strong>3,883.9 ops/s</strong> (<strong>1.33x</strong>) · Pre-parse RespCache: <strong>102,921.4 ops/s</strong> (<strong>35.15x</strong> vs uncached; <strong>58.5x</strong> vs M16)", "Fail-Closed Tenant Iso · <strong>PASS</strong>"],
+                        ["<strong>Suite 4: <code>GAPB</code> v1 Binary IPC vs NDJSON</strong>", "<code>OPS-057..058</code> · <code>FED-029</code>", "<code>GAPB</code> Pipe x16: <strong>20.1 / 23.7 us</strong> · Batch x16: 21.3 / 29.4 us · NDJSON seq: 41.2 / 47.6 us", "<code>GAPB</code> Pipe x16: <strong>47,147.3 ops/s</strong> (<strong>2.07x</strong> vs NDJSON; <strong>70.1x</strong> vs M16 UDS) · Batch x16: <strong>43,345.8 ops/s</strong>", "Valid Data &amp; Bounds · <strong>PASS</strong>"],
+                        ["<strong>Suite 5: MicroBatch &amp; SPMC Sub Hub</strong>", "<code>RUN-104..105</code> · <code>INV-18</code>", "SPMC publish: <strong>1.0 / 1.2 us</strong> · Coalesced wave: 2,554.9 us", "<strong>128 &rarr; 8</strong> upstream calls (<strong>93.75%</strong> collapse) · SPMC <strong>123,744.1 ops/s</strong>", "Tenant Iso &amp; <code>GAP_OVERLOADED</code> · <strong>PASS</strong>"],
+                        ["<strong>Suite 6: HTTP/1.1 Keep-Alive Topologies</strong> (<code>8</code> clients)", "<code>OPS-059..060</code> · <code>RUN-090</code>", "Single listener: <strong>124.4 / 188.8 us</strong> · <code>SO_REUSEPORT</code> 4 shards: 319.9 / 387.9 us", "Single: <strong>53,867.6 ops/s</strong> (0.06 ms drain) · 4-shard ThreadPerCore: <strong>23,544.5 ops/s</strong> (<strong>40.0x</strong> vs M16 HTTP; 0.29 ms drain)", "<strong>1,200 / 1,200</strong> OK (<strong>0 failed</strong>) · <strong>PASS</strong>"],
+                    ],
+                ),
+            },
+            {
                 "id": "m16-benchmarks",
-                "h2": "2. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
+                "h2": "3. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m16/m16_suites.json</code>, deterministic seed <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; dual-stack HTTP/3 QUIC continues verified via <code>crates/gap-transport/tests/http3.rs</code> and <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
                 + data_table(
@@ -868,7 +887,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m8-m9-benchmarks",
-                "h2": "3. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
+                "h2": "4. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "GAP v1.1 (M8) & v1.2a (M9) Release Benchmarks (bench/results/m8/ & m9/)",
@@ -886,21 +905,22 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "4. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
+                "h2": "5. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
                 "subheadings": [],
-                "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, and <code>bench/results/m16/m16_suites.json</code>):</p>
+                "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, <code>bench/results/m16/m16_suites.json</code>, and <code>bench/results/m17/m17_suites.json</code>):</p>
 <div class="kpi-grid">
   <div class="kpi"><div class="val">651 tokens</div><div class="lbl">Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421)</div></div>
-  <div class="kpi"><div class="val">99.0% / 208.7x</div><div class="lbl">Cross-branch @join savings at N=1,000 &amp; Code Graph traversal (24 symbols)</div></div>
-  <div class="kpi"><div class="val">5,013 req/s</div><div class="lbl">Multiplexed HTTP/3 QUIC (2.364 ms p95, 0 errors, 0-RTT off) + 2,894.8 ops/s persistent stdio</div></div>
-  <div class="kpi"><div class="val">99.2% / 3.5x</div><div class="lbl">ResponseCache DB offload (2.68x ops/s) &amp; BLAKE3 SnapshotCache warm startup</div></div>
-  <div class="kpi"><div class="val">2,516.2 ops/s</div><div class="lbl">Zero-torn 3-cycle multi-door hot-toggle drain (0/300 failed, 1.871 ms max) &amp; 90,534.2 ops/s CAS dedup</div></div>
-  <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 0 egress leaks across 455 files</div></div>
+  <div class="kpi"><div class="val">8.8 us / 102.9k/s</div><div class="lbl">M17 Pre-parse ResponseCache p50 &amp; ops/s (35.15x vs uncached, 58.5x vs M16)</div></div>
+  <div class="kpi"><div class="val">7.61M / 748k/s</div><div class="lbl">Safe-Rust SPMC ring fan-out &amp; Diamond SQLite WAL audit enqueue (125x fsync batch)</div></div>
+  <div class="kpi"><div class="val">47.1k / 53.9k/s</div><div class="lbl">GAPB v1 pipelined UDS IPC (20.1 us p50) &amp; Keep-Alive HTTP throughput (4-shard 23.5k/s)</div></div>
+  <div class="kpi"><div class="val">93.75% / 99.0%</div><div class="lbl">MicroBatch read collapse (128&rarr;8) &amp; cross-branch @join savings (208.7x code graph)</div></div>
+  <div class="kpi"><div class="val">28.86 ms</div><div class="lbl">/readyz recovery after SIGKILL (kill -9) · 9.32 MiB idle RSS · 0 egress leaks</div></div>
 </div>""",
             },
         ],
-        "markdown": """# Releases (M8-M16) & Measured Benchmarks
+        "markdown": """# Releases (M8-M17) & Measured Benchmarks
 
+- **v1.4.0 (M17):** 100%-safe-Rust LMAX Disruptor rings (`SpmcBroadcastRing` **7,610,179.0 ops/s**, `SpscRing` **2,600,810.4 ops/s**), `NonBlockingAuditSequencer` (**748,157.2 ops/s** enqueue / **98,593.5 ops/s** WAL commit, **125.0x** `fsync` batching), Cedar-isolated `OperationCache` + pre-parse `ResponseCache` (**8.8 us** p50 / **102,921.4 ops/s**, **35.15x** vs uncached), auto-negotiated `"GAPB"` v1 binary pipelining (**47,147.3 ops/s**, **2.07x** vs NDJSON), `MicroBatchCoalescer` (**93.75%** batch collapse), and `ThreadPerCore` `SO_REUSEPORT` (`23,544.5 ops/s` 4 shards / `53,867.6 ops/s` single-listener, **0** failed).
 - **v1.3.0 (M16):** 0-3 hot-toggle `[transport_modes]`, `embed-ipc`, `lan+pqc://` SAS/QR TOFU pairing, `SnapshotCache` (**3.5x** startup at 16 ops), Cedar-scoped `ResponseCache` (**99.2%** DB offload, **2.68x** throughput), `DistributedStore` 4-trait CAS parity (**90,534.2 ops/s** 4-replica dedup), `gap {exec, ls, search, schema, decide, hub}` (`22` subcommands), and **2,516.2 ops/s** 3-cycle hot-toggle drain (**0/300** torn).
 - **v1.2.6 (M15):** `embed-minimal`, `EmbeddedGateway` v2 dynamic mesh, `with_a2a_text_agent()`, clean WebCrypto TS/Python SDKs.
 - **v1.2.5 (M14):** Production A2A v1.0 (`[branches.a2a]`), 0-output-token `Query.gap.decide`, fail-closed `EmbeddedGatewayBuilder`.

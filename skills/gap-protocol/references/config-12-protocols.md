@@ -1,6 +1,6 @@
-# All 13 Branch Protocols, Multi-Mode Transports & Scale Config (`v1.3.0`)
+# All 13 Branch Protocols, Multi-Mode Transports & LMAX Scale Config (`v1.4.0`)
 
-GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[gateway.response_cache]`, and `[limits.cluster_quota]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
+GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, and `[limits.cluster_quota]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
 ## 1. SurrealDB v3 & v4 (`protocol = "surreal"`, Zero BSL Crates)
 
@@ -243,3 +243,10 @@ max_entry_bytes = 262144 # 1_024..=16_777_216 (256 KiB)
 [limits.cluster_quota]
 cluster_replicas = 4   # 1..=10_000
 ```
+
+## 9. LMAX High-Throughput Runtime, Fast-Path & Micro-Batching (`ADR-051`..`ADR-053`, `OPS-059`)
+
+- **`[server.runtime]` (`OPS-059`, `OPS-060`, `RUN-101`):** Set `topology = "work_stealing"` (default) or `"thread_per_core"` (`shards` OS worker threads running `current_thread` Tokio runtimes over `SO_REUSEPORT` listeners), `wait_strategy = "adaptive"` (`blocking | adaptive | yield | busy_spin`), `tcp_nodelay = true`, and `listen_backlog = 1024`.
+- **`[gateway.fast_path]` (`RUN-106`..`RUN-108`):** Enables Cedar-isolated `OperationCache` (`operation_cache_enabled = true`, `operation_cache_max_entries = 4096`) and pre-parse `ResponseCache` lookup (`pre_parse_response_cache = true`) when `response_cache.enabled = true`.
+- **`[exec.micro_batch]` (`RUN-105`, `INV-18`):** Opt-in (`enabled = false` default) tenant-isolated cross-request read coalescing (`window_us = 250`, `max_batch = 64`, power-of-two `ring_capacity = 1024`).
+- **Auto-Negotiated `GAPB` v1 Framing (`OPS-057`..`058`, `FED-028`..`029`):** Automatically handles both `{` JSON/NDJSON and 10-byte `"GAPB"` v1 `prost` frames (including pipelining and bounded `GapWireBatchRequest`) across `unix://`, `stdio://`, and `lan+pqc://`; select explicitly via `gap exec --framing auto|json|binary`.

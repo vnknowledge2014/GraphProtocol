@@ -109,7 +109,7 @@ def build_tour_en() -> dict[str, dict]:
             },
             {
                 "title": "Embedded Mesh v2",
-                "heading": "8. In-Process Rust Embed & Atomic Branch Swap (`v1.3.0`)",
+                "heading": "8. In-Process Rust Embed & Atomic Branch Swap (`v1.4.0`)",
                 "goal": "Use `EmbeddedGatewayBuilder` with `embed-minimal`, register a new branch without locking queries (`ArcSwap`), and call `gw.execute()` directly in memory.",
                 "task": "Include `register_branch(` in your snippet alongside `into_routes_explicit()` and click Run & Check Step.",
                 "hint": "Ensure the snippet calls `gw.register_branch(\"loyalty\", ...)` before `gw.into_routes_explicit()`.",

@@ -1675,6 +1675,8 @@ async fn wp_m8_18_execute_pipeline_stage_validates_mixed_mutations_before_execut
         context_id: None,
         idempotency_key: None,
         auth_session_id: "sess-wp-m8-18".to_owned(),
+        pre_parse_fast_path_key: None,
+        skip_wire_serialization: false,
     };
     let resp_mixed = execute_pipeline_stage(&state, &exec_req).await;
     assert!(resp_mixed.data.is_none(), "mixed resp={resp_mixed:?}");

@@ -1,18 +1,25 @@
 //! Offline PQC LAN peer connector, mutual RFC 10073 `ML-DSA-65 + Ed25519` channel-bound
-//! authentication, and zero-bearer-passthrough federation client (`FED-023`, `FED-024`,
-//! `FED-026`, `FED-027`, `SEC-112`, `SEC-113`, `INV-20`).
+//! authentication, HTTP/1.1 & `GAPB` binary Protobuf pipelining, and zero-bearer-passthrough
+//! federation client (`FED-023`..`FED-029`, `SEC-112`, `SEC-113`, `INV-20`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::{BufMut as _, Bytes, BytesMut};
 use gap_core::clock::{Clock, SystemClock};
 use gap_core::config::OfflineLanModeConfig;
 use gap_core::context::DEFAULT_MAX_HOPS;
 use gap_core::error::{ErrorCode, GapError};
 use gap_core::snapshot::TrustTier;
+use gap_core::transport_mode::{EndpointScheme, EndpointUri};
+use gap_proto::wire::{
+    GAPB_HEADER_LEN, GapWireBatchRequest, GapWireBatchResponse, GapWireFrame, GapWireHeader,
+    GapWireRequest, GapWireResponse, WireFrameError, encode_frame, gap_wire_frame::Payload,
+    is_gapb_magic, parse_frame_header,
+};
 use gap_sec::crypto::sha256;
 use gap_sec::egress::{
     DnsResolver, EgressError, EgressGuard, EgressPolicy, LanPinnedEndpoint, StdDnsResolver,
@@ -21,6 +28,7 @@ use gap_sec::pairing::{
     HYBRID_PEER_PK_LEN, HYBRID_PEER_SIG_LEN, HybridPeerKeypair, HybridPeerPublicKey,
     HybridPeerSignature, LanTrustStore, PairingError, PeerFingerprint, generate_pairing_nonce,
 };
+use prost::Message as _;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
@@ -29,7 +37,8 @@ use rustls::{
     PeerMisbehaved, ProtocolVersion, ServerConfig, SignatureScheme,
 };
 use tokio::io::{
-    AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, BufReader,
+    AsyncBufRead, AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite,
+    AsyncWriteExt as _, BufReader,
 };
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
@@ -51,6 +60,12 @@ const TLS_EXPORTER_LABEL: &[u8] = b"EXPORTER-gap-lan-rfc10073-v1";
 const RFC10073_ATTEST_CONTEXT: &[u8] = b"gap.lan.tls.attest.v1";
 const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
 const MAX_HTTP_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum `GAPB` v1 binary frame payload byte size permitted on `lan+pqc://` links (`FED-028`).
+pub const MAX_LAN_WIRE_FRAME_BYTES: usize = MAX_HTTP_BODY_BYTES;
+
+/// Safe upper bound on sub-requests inside a single `GapWireBatchRequest` on `lan+pqc://` (`FED-029`).
+pub const MAX_LAN_WIRE_BATCH: usize = 1_024;
 
 /// Typed error returned by offline PQC LAN peering operations (`FED-023..FED-027`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,11 +300,14 @@ pub struct VerifiedLanPeer {
     pub remote_addr: SocketAddr,
 }
 
-/// Authenticated TLS 1.3 + RFC 10073 PQC LAN client connection ready for GAP RPC / HTTP frames.
+/// Authenticated TLS 1.3 + RFC 10073 PQC LAN client connection ready for GAP RPC, HTTP, or
+/// `GAPB` binary Protobuf frames (`FED-023`, `FED-028`, `FED-029`).
 pub struct LanPqcConnection {
     tls_stream: tokio_rustls::client::TlsStream<TcpStream>,
     pinned: LanPinnedEndpoint,
     peer: VerifiedLanPeer,
+    local_node_id: String,
+    max_hops: usize,
 }
 
 impl LanPqcConnection {
@@ -303,6 +321,18 @@ impl LanPqcConnection {
     #[must_use]
     pub const fn pinned_endpoint(&self) -> &LanPinnedEndpoint {
         &self.pinned
+    }
+
+    /// Returns the authenticated local node identifier used for `INV-20` hop stamping.
+    #[must_use]
+    pub fn local_node_id(&self) -> &str {
+        &self.local_node_id
+    }
+
+    /// Returns the configured maximum federation hop ceiling (`INV-20`).
+    #[must_use]
+    pub const fn max_hops(&self) -> usize {
+        self.max_hops
     }
 
     /// Consumes this wrapper and returns the inner TLS 1.3 stream and peer metadata.
@@ -355,6 +385,221 @@ impl LanPqcConnection {
         })
         .await
         .map_err(|_| LanPqcError::Io("LAN PQC HTTP request timed out".to_owned()))?
+    }
+
+    /// Sends one `GAPB` v1 binary frame over this authenticated PQC TLS 1.3 connection and reads
+    /// one response frame (`FED-028`).
+    ///
+    /// Request / batch payloads are sanitized (`FED-027`, `INV-20`) prior to wire encoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanPqcError`] on credential/hop/loop violations, oversized frames, I/O timeout, or
+    /// malformed peer `GAPB` responses.
+    pub async fn send_binary_frame(
+        &mut self,
+        frame: &GapWireFrame,
+        max_frame_bytes: usize,
+        io_timeout: Duration,
+    ) -> Result<GapWireFrame, LanPqcError> {
+        let cap = effective_lan_frame_cap(max_frame_bytes);
+        let outbound = sanitize_wire_frame_outbound(
+            frame,
+            &self.local_node_id,
+            &self.peer.peer_id,
+            self.max_hops,
+        )?;
+        let encoded = encode_frame(&outbound, cap).map_err(map_wire_frame_error)?;
+
+        tokio::time::timeout(io_timeout, async {
+            self.tls_stream
+                .write_all(&encoded)
+                .await
+                .map_err(|e| LanPqcError::Io(format!("failed writing LAN GAPB frame: {e}")))?;
+            self.tls_stream
+                .flush()
+                .await
+                .map_err(|e| LanPqcError::Io(format!("failed flushing LAN GAPB frame: {e}")))?;
+            read_lan_wire_frame(&mut self.tls_stream, cap).await
+        })
+        .await
+        .map_err(|_| LanPqcError::Io("LAN PQC binary frame request timed out".to_owned()))?
+    }
+
+    /// Sanitizes and pipelines `requests.len()` `GAPB` request frames over this authenticated PQC
+    /// TLS 1.3 connection, then reads and correlates all responses by `stream_id` (`FED-028`).
+    ///
+    /// Fails closed before sending any bytes if any request violates `INV-20` hop/loop rules,
+    /// contains duplicate `stream_id`s, or exceeds `max_frame_bytes`. Fails closed on unexpected
+    /// EOF, oversized response frames, error frames, or mismatched/duplicate response `stream_id`s.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanPqcError`] on validation, framing, I/O, or timeout failures.
+    pub async fn send_binary_pipelined(
+        &mut self,
+        requests: Vec<GapWireRequest>,
+        max_frame_bytes: usize,
+        io_timeout: Duration,
+    ) -> Result<Vec<GapWireResponse>, LanPqcError> {
+        let prepared = prepare_pipelined_frames(
+            requests,
+            &self.local_node_id,
+            &self.peer.peer_id,
+            self.max_hops,
+            max_frame_bytes,
+        )?;
+        self.send_prepared_pipelined(prepared, max_frame_bytes, io_timeout)
+            .await
+    }
+
+    /// Sanitizes all sub-requests independently, sends a single bounded [`GapWireBatchRequest`]
+    /// frame over this authenticated PQC TLS 1.3 connection, and reads the correlated
+    /// [`GapWireBatchResponse`] (`FED-028`, `FED-029`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanPqcError`] on batch size cap, hop/loop violations, framing/size violation,
+    /// mismatched `batch_id` or response count, peer error frame, or timeout.
+    pub async fn send_binary_batch(
+        &mut self,
+        batch_id: u64,
+        requests: Vec<GapWireRequest>,
+        max_frame_bytes: usize,
+        io_timeout: Duration,
+    ) -> Result<GapWireBatchResponse, LanPqcError> {
+        let prepared = prepare_batch_frame(
+            batch_id,
+            requests,
+            &self.local_node_id,
+            &self.peer.peer_id,
+            self.max_hops,
+            max_frame_bytes,
+        )?;
+        self.send_prepared_batch(prepared, max_frame_bytes, io_timeout)
+            .await
+    }
+
+    async fn send_prepared_pipelined(
+        &mut self,
+        prepared: PreparedPipeline,
+        max_frame_bytes: usize,
+        io_timeout: Duration,
+    ) -> Result<Vec<GapWireResponse>, LanPqcError> {
+        if prepared.stream_index.is_empty() {
+            return Ok(Vec::new());
+        }
+        let count = prepared.stream_index.len();
+        let cap = effective_lan_frame_cap(max_frame_bytes);
+        let stream_index = prepared.stream_index;
+        let wire_bytes = prepared.wire_bytes;
+
+        tokio::time::timeout(io_timeout, async {
+            self.tls_stream
+                .write_all(&wire_bytes)
+                .await
+                .map_err(|e| LanPqcError::Io(format!("failed writing pipelined GAPB frames: {e}")))?;
+            self.tls_stream
+                .flush()
+                .await
+                .map_err(|e| LanPqcError::Io(format!("failed flushing pipelined GAPB frames: {e}")))?;
+
+            let mut slots: Vec<Option<GapWireResponse>> = vec![None; count];
+            for _ in 0..count {
+                let frame = read_lan_wire_frame(&mut self.tls_stream, cap).await?;
+                match frame.payload {
+                    Some(Payload::Response(resp)) => {
+                        let Some(&slot_idx) = stream_index.get(&resp.stream_id) else {
+                            return Err(LanPqcError::Io(format!(
+                                "pipelined GAPB response stream_id {} does not match any pending request",
+                                resp.stream_id
+                            )));
+                        };
+                        if slots[slot_idx].is_some() {
+                            return Err(LanPqcError::Io(format!(
+                                "duplicate pipelined GAPB response for stream_id {}",
+                                resp.stream_id
+                            )));
+                        }
+                        slots[slot_idx] = Some(resp);
+                    }
+                    Some(Payload::Error(err)) => {
+                        return Err(LanPqcError::Io(format!(
+                            "LAN peer returned binary error (stream_id={}, status={}, code={}): {}",
+                            err.stream_id, err.status_code, err.code, err.message
+                        )));
+                    }
+                    _ => {
+                        return Err(LanPqcError::Io(
+                            "unexpected GAPB frame variant received during pipelined request"
+                                .to_owned(),
+                        ));
+                    }
+                }
+            }
+
+            slots
+                .into_iter()
+                .map(|slot| {
+                    slot.ok_or_else(|| {
+                        LanPqcError::Io("incomplete pipelined GAPB responses".to_owned())
+                    })
+                })
+                .collect()
+        })
+        .await
+        .map_err(|_| LanPqcError::Io("LAN PQC pipelined binary request timed out".to_owned()))?
+    }
+
+    async fn send_prepared_batch(
+        &mut self,
+        prepared: PreparedBatch,
+        max_frame_bytes: usize,
+        io_timeout: Duration,
+    ) -> Result<GapWireBatchResponse, LanPqcError> {
+        let cap = effective_lan_frame_cap(max_frame_bytes);
+        let batch_id = prepared.batch_id;
+        let expected_len = prepared.expected_len;
+        let wire_bytes = prepared.wire_bytes;
+
+        tokio::time::timeout(io_timeout, async {
+            self.tls_stream
+                .write_all(&wire_bytes)
+                .await
+                .map_err(|e| LanPqcError::Io(format!("failed writing LAN GAPB batch: {e}")))?;
+            self.tls_stream
+                .flush()
+                .await
+                .map_err(|e| LanPqcError::Io(format!("failed flushing LAN GAPB batch: {e}")))?;
+
+            let frame = read_lan_wire_frame(&mut self.tls_stream, cap).await?;
+            match frame.payload {
+                Some(Payload::BatchResponse(batch_resp)) => {
+                    if batch_resp.batch_id != batch_id {
+                        return Err(LanPqcError::Io(format!(
+                            "mismatched GAPB batch_id (expected {batch_id}, got {})",
+                            batch_resp.batch_id
+                        )));
+                    }
+                    if batch_resp.responses.len() != expected_len {
+                        return Err(LanPqcError::Io(format!(
+                            "mismatched GAPB batch response count (expected {expected_len}, got {})",
+                            batch_resp.responses.len()
+                        )));
+                    }
+                    Ok(batch_resp)
+                }
+                Some(Payload::Error(err)) => Err(LanPqcError::Io(format!(
+                    "LAN peer returned binary batch error (stream_id={}, status={}, code={}): {}",
+                    err.stream_id, err.status_code, err.code, err.message
+                ))),
+                _ => Err(LanPqcError::Io(
+                    "unexpected GAPB frame variant received for batch request".to_owned(),
+                )),
+            }
+        })
+        .await
+        .map_err(|_| LanPqcError::Io("LAN PQC binary batch request timed out".to_owned()))?
     }
 }
 
@@ -480,6 +725,187 @@ pub fn sanitize_outbound_headers(headers: &[(String, String)]) -> Vec<(String, S
         .collect()
 }
 
+/// Sanitizes headers on a binary [`GapWireRequest`] (`FED-027`, `FED-028`, `INV-20`).
+///
+/// Unconditionally strips all caller credential headers (`authorization`, `proxy-authorization`,
+/// `cookie`, `set-cookie`, `x-api-key`, `x-auth-token`, `x-forwarded-authorization`,
+/// `x-caller-bearer`, `x-gap-bearer*`, `x-gap-auth*`) and spoofed transport provenance headers,
+/// enforces `INV-20` hop limits and trace cycle rejection, and stamps `x-gap-peer-id`,
+/// `x-gap-trace-path`, and `x-gap-hop-count`.
+///
+/// # Errors
+///
+/// Returns [`LanPqcError::HopLimitExceeded`], [`LanPqcError::LoopDetected`], or
+/// [`LanPqcError::PolicyViolation`] on malformed hop/trace metadata or invalid `local_node_id`.
+pub fn sanitize_wire_request_headers(
+    request: &GapWireRequest,
+    local_node_id: &str,
+    max_hops: usize,
+) -> Result<Vec<GapWireHeader>, LanPqcError> {
+    let local_node = validate_node_id(local_node_id)?;
+    let (upstream_hops, trace_path) = extract_hop_and_trace(&request.headers)?;
+
+    let cap = max_hops.max(1);
+    if upstream_hops >= cap || trace_path.len() >= cap {
+        return Err(LanPqcError::HopLimitExceeded {
+            hops: upstream_hops.max(trace_path.len()),
+            max_hops: cap,
+        });
+    }
+    if trace_path.iter().any(|n| n == &local_node) {
+        return Err(LanPqcError::LoopDetected {
+            node_id: local_node,
+            trace_path,
+        });
+    }
+
+    let mut next_trace = trace_path;
+    next_trace.push(local_node.clone());
+    let next_hops = upstream_hops + 1;
+
+    let mut out = Vec::with_capacity(request.headers.len() + 3);
+    out.push(GapWireHeader {
+        key: "x-gap-peer-id".to_owned(),
+        value: local_node,
+    });
+    out.push(GapWireHeader {
+        key: "x-gap-trace-path".to_owned(),
+        value: next_trace.join(","),
+    });
+    out.push(GapWireHeader {
+        key: "x-gap-hop-count".to_owned(),
+        value: next_hops.to_string(),
+    });
+
+    let mut seen: HashSet<String> = [
+        "host",
+        "connection",
+        "content-length",
+        "transfer-encoding",
+        "x-gap-peer-id",
+        "x-gap-trace-path",
+        "x-gap-hop-count",
+        "x-gap-hop",
+        "x-gap-via",
+        "x-transport-origin",
+        "x-transport-uid",
+        "x-transport-fingerprint",
+        "x-gap-transport-origin",
+        "x-gap-transport-uid",
+        "x-gap-transport-fingerprint",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+
+    for hdr in &request.headers {
+        let key_trim = hdr.key.trim();
+        if key_trim.is_empty()
+            || is_caller_credential_header(key_trim)
+            || has_crlf_or_ctl(key_trim)
+            || has_crlf_or_ctl(&hdr.value)
+        {
+            continue;
+        }
+        let lower_key = key_trim.to_ascii_lowercase();
+        if is_spoofed_wire_origin_header(&lower_key) || !seen.insert(lower_key.clone()) {
+            continue;
+        }
+        out.push(GapWireHeader {
+            key: lower_key,
+            value: hdr.value.trim().to_owned(),
+        });
+    }
+
+    Ok(out)
+}
+
+/// Peeks the first buffered bytes of `reader` to detect whether the incoming `lan+pqc://` stream
+/// starts with the 4-byte `GAPB` binary Protobuf magic (`FED-028`).
+///
+/// Returns `Ok(false)` on empty EOF or non-`GAPB` prefixes (such as HTTP/1.1 methods) without
+/// consuming bytes from the underlying buffered reader.
+///
+/// # Errors
+///
+/// Returns [`LanPqcError::Io`] if reading into the buffer fails.
+pub async fn peek_is_gapb_magic<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+) -> Result<bool, LanPqcError> {
+    let available = reader
+        .fill_buf()
+        .await
+        .map_err(|e| LanPqcError::Io(format!("failed peeking LAN stream magic: {e}")))?;
+    if available.is_empty() {
+        return Ok(false);
+    }
+    Ok(is_gapb_magic(available))
+}
+
+/// Asynchronously reads and validates one `GAPB` v1 binary Protobuf frame from `stream`, bounded
+/// by `max_frame_bytes.min(MAX_HTTP_BODY_BYTES)` (`FED-028`, `OPS-057`).
+///
+/// # Errors
+///
+/// Returns [`LanPqcError::PolicyViolation`] if the frame exceeds `MAX_HTTP_BODY_BYTES` or
+/// `max_frame_bytes`, or [`LanPqcError::Io`] on EOF, bad magic/version, or corrupt Protobuf bytes.
+pub async fn read_lan_wire_frame<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    max_frame_bytes: usize,
+) -> Result<GapWireFrame, LanPqcError> {
+    let cap = effective_lan_frame_cap(max_frame_bytes);
+    let mut header_bytes = [0_u8; GAPB_HEADER_LEN];
+    stream
+        .read_exact(&mut header_bytes)
+        .await
+        .map_err(|e| LanPqcError::Io(format!("reading LAN GAPB header failed: {e}")))?;
+
+    let header = parse_frame_header(&header_bytes, cap).map_err(map_wire_frame_error)?;
+    let mut payload = Vec::with_capacity(header.payload_len.min(64 * 1024));
+    let mut limited = stream.take(header.payload_len as u64);
+    let n = limited
+        .read_to_end(&mut payload)
+        .await
+        .map_err(|e| LanPqcError::Io(format!("reading LAN GAPB payload failed: {e}")))?;
+    if n < header.payload_len {
+        return Err(LanPqcError::Io(format!(
+            "unexpected EOF reading LAN GAPB payload (expected {} bytes, got {n})",
+            header.payload_len
+        )));
+    }
+
+    let frame = GapWireFrame::decode(payload.as_slice())
+        .map_err(|e| LanPqcError::Io(format!("corrupt LAN GAPB protobuf payload: {e}")))?;
+    if frame.payload.is_none() {
+        return Err(LanPqcError::Io("empty LAN GAPB frame payload".to_owned()));
+    }
+    Ok(frame)
+}
+
+/// Asynchronously encodes and flushes one `GAPB` v1 binary Protobuf frame to `stream`, bounded by
+/// `max_frame_bytes.min(MAX_HTTP_BODY_BYTES)` (`FED-028`, `OPS-057`).
+///
+/// # Errors
+///
+/// Returns [`LanPqcError`] if encoding fails, size exceeds the cap, or writing/flushing fails.
+pub async fn write_lan_wire_frame<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    frame: &GapWireFrame,
+    max_frame_bytes: usize,
+) -> Result<(), LanPqcError> {
+    let cap = effective_lan_frame_cap(max_frame_bytes);
+    let encoded = encode_frame(frame, cap).map_err(map_wire_frame_error)?;
+    stream
+        .write_all(&encoded)
+        .await
+        .map_err(|e| LanPqcError::Io(format!("writing LAN GAPB frame failed: {e}")))?;
+    stream
+        .flush()
+        .await
+        .map_err(|e| LanPqcError::Io(format!("flushing LAN GAPB frame failed: {e}")))?;
+    Ok(())
+}
+
 /// Scoped PQC TLS 1.3 LAN connector pairing [`EgressGuard`], [`gap_pqc_crypto_provider`], and
 /// mutual RFC 10073 identity verification against [`LanTrustStore`] (`FED-023`, `FED-024`, `FED-026`).
 #[derive(Debug, Clone)]
@@ -594,6 +1020,7 @@ impl<R: DnsResolver, C: Clock> LanPqcConnector<R, C> {
             .connect_tcp_async(self.config.connect_timeout)
             .await
             .map_err(|e| LanPqcError::Io(format!("pinned dial to `{endpoint_url}` failed: {e}")))?;
+        let _ = tcp.set_nodelay(true);
         let remote_addr = tcp.peer_addr().unwrap_or_else(|_| pinned.primary_addr());
 
         let server_name = ServerName::try_from(pinned.endpoint.tls_sni_host.clone())
@@ -695,6 +1122,8 @@ impl<R: DnsResolver, C: Clock> LanPqcConnector<R, C> {
             tls_stream,
             pinned,
             peer,
+            local_node_id: self.config.local_node_id.clone(),
+            max_hops: self.config.max_hops,
         })
     }
 }
@@ -754,10 +1183,12 @@ impl<R: DnsResolver, C: Clock> LanPqcClient<R, C> {
             &request.peer_id,
             self.connector.config.max_hops,
         )?;
-        let mut conn = self
-            .connector
-            .connect(trust_store, &request.peer_id, &request.endpoint_url)
-            .await?;
+        let mut conn = Box::pin(self.connector.connect(
+            trust_store,
+            &request.peer_id,
+            &request.endpoint_url,
+        ))
+        .await?;
         let resp = conn
             .send_http_request(
                 request,
@@ -767,6 +1198,71 @@ impl<R: DnsResolver, C: Clock> LanPqcClient<R, C> {
             )
             .await?;
         Ok((conn.peer().clone(), resp))
+    }
+
+    /// Validates `endpoint_url` via [`EndpointUri`], sanitizes and validates `requests` for
+    /// `INV-20` hop/loop rules, connects with `LanTrustStore` + RFC 10073 pinning + PQC TLS 1.3,
+    /// pipelines all `GAPB` request frames, and returns correlated responses (`FED-028`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanPqcError`] before network I/O on invalid `EndpointUri`, hop/loop violations,
+    /// duplicate `stream_id`s, or oversized frames, or on egress/pairing/TLS/attestation/I/O errors.
+    pub async fn send_binary_pipelined(
+        &self,
+        trust_store: &mut LanTrustStore,
+        peer_id: &str,
+        endpoint_url: &str,
+        requests: Vec<GapWireRequest>,
+        max_frame_bytes: usize,
+    ) -> Result<(VerifiedLanPeer, Vec<GapWireResponse>), LanPqcError> {
+        validate_lan_endpoint_uri(endpoint_url)?;
+        let prepared = prepare_pipelined_frames(
+            requests,
+            &self.connector.config.local_node_id,
+            peer_id,
+            self.connector.config.max_hops,
+            max_frame_bytes,
+        )?;
+        let mut conn = Box::pin(self.connector.connect(trust_store, peer_id, endpoint_url)).await?;
+        let responses = conn
+            .send_prepared_pipelined(prepared, max_frame_bytes, self.connector.config.io_timeout)
+            .await?;
+        Ok((conn.peer().clone(), responses))
+    }
+
+    /// Validates `endpoint_url` via [`EndpointUri`], sanitizes every sub-request independently,
+    /// connects with `LanTrustStore` + RFC 10073 pinning + PQC TLS 1.3, sends a single bounded
+    /// [`GapWireBatchRequest`], and returns the correlated [`GapWireBatchResponse`]
+    /// (`FED-028`, `FED-029`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanPqcError`] before network I/O on invalid `EndpointUri`, batch size cap,
+    /// hop/loop violations, or oversized frame, or on egress/pairing/TLS/attestation/I/O errors.
+    pub async fn send_binary_batch(
+        &self,
+        trust_store: &mut LanTrustStore,
+        peer_id: &str,
+        endpoint_url: &str,
+        batch_id: u64,
+        requests: Vec<GapWireRequest>,
+        max_frame_bytes: usize,
+    ) -> Result<(VerifiedLanPeer, GapWireBatchResponse), LanPqcError> {
+        validate_lan_endpoint_uri(endpoint_url)?;
+        let prepared = prepare_batch_frame(
+            batch_id,
+            requests,
+            &self.connector.config.local_node_id,
+            peer_id,
+            self.connector.config.max_hops,
+            max_frame_bytes,
+        )?;
+        let mut conn = Box::pin(self.connector.connect(trust_store, peer_id, endpoint_url)).await?;
+        let batch_resp = conn
+            .send_prepared_batch(prepared, max_frame_bytes, self.connector.config.io_timeout)
+            .await?;
+        Ok((conn.peer().clone(), batch_resp))
     }
 }
 
@@ -1404,6 +1900,275 @@ fn validate_node_id(raw: &str) -> Result<String, LanPqcError> {
 
 fn has_crlf_or_ctl(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f)
+}
+
+const fn effective_lan_frame_cap(max_frame_bytes: usize) -> usize {
+    if max_frame_bytes < MAX_HTTP_BODY_BYTES {
+        max_frame_bytes
+    } else {
+        MAX_HTTP_BODY_BYTES
+    }
+}
+
+fn map_wire_frame_error(err: WireFrameError) -> LanPqcError {
+    match err {
+        WireFrameError::FrameTooLarge { .. } => LanPqcError::PolicyViolation(err.to_string()),
+        other => LanPqcError::Io(other.to_string()),
+    }
+}
+
+fn validate_lan_endpoint_uri(endpoint_url: &str) -> Result<EndpointUri, LanPqcError> {
+    let parsed = EndpointUri::parse(endpoint_url)
+        .map_err(|err| LanPqcError::PolicyViolation(format!("invalid endpoint URI: {err}")))?;
+    if !matches!(
+        parsed.scheme(),
+        EndpointScheme::LanPqc | EndpointScheme::Https | EndpointScheme::H3
+    ) {
+        return Err(LanPqcError::PolicyViolation(format!(
+            "unsupported LAN endpoint scheme `{}` (expected lan+pqc, https, or h3)",
+            parsed.scheme()
+        )));
+    }
+    Ok(parsed)
+}
+
+fn is_spoofed_wire_origin_header(lower_key: &str) -> bool {
+    let norm = lower_key.replace('-', "_");
+    matches!(
+        norm.as_str(),
+        "transport_origin"
+            | "transport_uid"
+            | "transport_fingerprint"
+            | "x_transport_origin"
+            | "x_transport_uid"
+            | "x_transport_fingerprint"
+            | "gap_transport_origin"
+            | "gap_transport_uid"
+            | "gap_transport_fingerprint"
+            | "x_gap_transport_origin"
+            | "x_gap_transport_uid"
+            | "x_gap_transport_fingerprint"
+            | "peer_uid"
+    )
+}
+
+fn extract_hop_and_trace(headers: &[GapWireHeader]) -> Result<(usize, Vec<String>), LanPqcError> {
+    let mut hop_count: Option<usize> = None;
+    let mut trace_path: Vec<String> = Vec::new();
+    let mut via_path: Vec<String> = Vec::new();
+
+    for hdr in headers {
+        let key_trim = hdr.key.trim();
+        if key_trim.eq_ignore_ascii_case("x-gap-hop-count")
+            || key_trim.eq_ignore_ascii_case("x-gap-hop")
+        {
+            if has_crlf_or_ctl(&hdr.value) {
+                return Err(LanPqcError::PolicyViolation(
+                    "invalid control character in hop count header".to_owned(),
+                ));
+            }
+            let parsed = hdr.value.trim().parse::<usize>().map_err(|_| {
+                LanPqcError::PolicyViolation("invalid x-gap-hop-count header".to_owned())
+            })?;
+            if key_trim.eq_ignore_ascii_case("x-gap-hop-count") && hop_count.is_some() {
+                return Err(LanPqcError::PolicyViolation(
+                    "duplicate x-gap-hop-count header".to_owned(),
+                ));
+            }
+            hop_count = Some(hop_count.map_or(parsed, |prev| prev.max(parsed)));
+        } else if key_trim.eq_ignore_ascii_case("x-gap-trace-path") {
+            if has_crlf_or_ctl(&hdr.value) {
+                return Err(LanPqcError::PolicyViolation(
+                    "invalid control character in x-gap-trace-path header".to_owned(),
+                ));
+            }
+            for part in hdr
+                .value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                trace_path.push(part.to_owned());
+            }
+        } else if key_trim.eq_ignore_ascii_case("x-gap-via") {
+            if has_crlf_or_ctl(&hdr.value) {
+                return Err(LanPqcError::PolicyViolation(
+                    "invalid control character in x-gap-via header".to_owned(),
+                ));
+            }
+            for part in hdr
+                .value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                via_path.push(part.to_owned());
+            }
+        }
+    }
+
+    if trace_path.is_empty() && !via_path.is_empty() {
+        trace_path = via_path;
+    }
+
+    Ok((hop_count.unwrap_or(0), trace_path))
+}
+
+fn prepare_sanitized_wire_request(
+    mut request: GapWireRequest,
+    local_node_id: &str,
+    target_peer_id: &str,
+    max_hops: usize,
+) -> Result<GapWireRequest, LanPqcError> {
+    let (_, trace_path) = extract_hop_and_trace(&request.headers)?;
+    if local_node_id == target_peer_id || trace_path.iter().any(|n| n == target_peer_id) {
+        return Err(LanPqcError::LoopDetected {
+            node_id: target_peer_id.to_owned(),
+            trace_path,
+        });
+    }
+    request.headers = sanitize_wire_request_headers(&request, local_node_id, max_hops)?;
+    Ok(request)
+}
+
+fn sanitize_wire_frame_outbound(
+    frame: &GapWireFrame,
+    local_node_id: &str,
+    target_peer_id: &str,
+    max_hops: usize,
+) -> Result<GapWireFrame, LanPqcError> {
+    let sanitized_payload = match frame.payload.as_ref() {
+        Some(Payload::Request(req)) => Some(Payload::Request(prepare_sanitized_wire_request(
+            req.clone(),
+            local_node_id,
+            target_peer_id,
+            max_hops,
+        )?)),
+        Some(Payload::BatchRequest(batch)) => {
+            if batch.requests.len() > MAX_LAN_WIRE_BATCH {
+                return Err(LanPqcError::PolicyViolation(format!(
+                    "LAN binary batch exceeds maximum {} requests (got {})",
+                    MAX_LAN_WIRE_BATCH,
+                    batch.requests.len()
+                )));
+            }
+            let mut sanitized_reqs = Vec::with_capacity(batch.requests.len());
+            for req in &batch.requests {
+                sanitized_reqs.push(prepare_sanitized_wire_request(
+                    req.clone(),
+                    local_node_id,
+                    target_peer_id,
+                    max_hops,
+                )?);
+            }
+            Some(Payload::BatchRequest(GapWireBatchRequest {
+                batch_id: batch.batch_id,
+                requests: sanitized_reqs,
+            }))
+        }
+        other => other.cloned(),
+    };
+    Ok(GapWireFrame {
+        payload: sanitized_payload,
+    })
+}
+
+struct PreparedPipeline {
+    stream_index: HashMap<u64, usize>,
+    wire_bytes: Bytes,
+}
+
+fn prepare_pipelined_frames(
+    requests: Vec<GapWireRequest>,
+    local_node_id: &str,
+    target_peer_id: &str,
+    max_hops: usize,
+    max_frame_bytes: usize,
+) -> Result<PreparedPipeline, LanPqcError> {
+    let cap = effective_lan_frame_cap(max_frame_bytes);
+    let mut stream_index = HashMap::with_capacity(requests.len());
+    let mut frames = Vec::with_capacity(requests.len());
+    let mut total_bytes = 0usize;
+
+    for (idx, req) in requests.into_iter().enumerate() {
+        if stream_index.insert(req.stream_id, idx).is_some() {
+            return Err(LanPqcError::PolicyViolation(format!(
+                "duplicate stream_id {} in pipelined GAPB requests",
+                req.stream_id
+            )));
+        }
+        let clean_req =
+            prepare_sanitized_wire_request(req, local_node_id, target_peer_id, max_hops)?;
+        let encoded = encode_frame(
+            &GapWireFrame {
+                payload: Some(Payload::Request(clean_req)),
+            },
+            cap,
+        )
+        .map_err(map_wire_frame_error)?;
+        total_bytes = total_bytes.saturating_add(encoded.len());
+        frames.push(encoded);
+    }
+
+    let mut wire_bytes = BytesMut::with_capacity(total_bytes);
+    for chunk in frames {
+        wire_bytes.put_slice(&chunk);
+    }
+
+    Ok(PreparedPipeline {
+        stream_index,
+        wire_bytes: wire_bytes.freeze(),
+    })
+}
+
+struct PreparedBatch {
+    batch_id: u64,
+    expected_len: usize,
+    wire_bytes: Bytes,
+}
+
+fn prepare_batch_frame(
+    batch_id: u64,
+    requests: Vec<GapWireRequest>,
+    local_node_id: &str,
+    target_peer_id: &str,
+    max_hops: usize,
+    max_frame_bytes: usize,
+) -> Result<PreparedBatch, LanPqcError> {
+    if requests.len() > MAX_LAN_WIRE_BATCH {
+        return Err(LanPqcError::PolicyViolation(format!(
+            "LAN binary batch exceeds maximum {} requests (got {})",
+            MAX_LAN_WIRE_BATCH,
+            requests.len()
+        )));
+    }
+    let cap = effective_lan_frame_cap(max_frame_bytes);
+    let expected_len = requests.len();
+    let mut clean_requests = Vec::with_capacity(expected_len);
+    for req in requests {
+        clean_requests.push(prepare_sanitized_wire_request(
+            req,
+            local_node_id,
+            target_peer_id,
+            max_hops,
+        )?);
+    }
+    let wire_bytes = encode_frame(
+        &GapWireFrame {
+            payload: Some(Payload::BatchRequest(GapWireBatchRequest {
+                batch_id,
+                requests: clean_requests,
+            })),
+        },
+        cap,
+    )
+    .map_err(map_wire_frame_error)?;
+
+    Ok(PreparedBatch {
+        batch_id,
+        expected_len,
+        wire_bytes,
+    })
 }
 
 #[cfg(test)]

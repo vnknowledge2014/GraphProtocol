@@ -33,13 +33,14 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
+use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex as AsyncMutex, Notify};
-use tokio::task::JoinHandle;
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
+use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -50,13 +51,21 @@ use gap_core::config::Profile;
 use gap_core::context::{AttrValue, Budget, Principal, PrincipalKind, RequestContext};
 use gap_core::error::{ErrorCode, GapError};
 use gap_core::ids::IdempotencyKey;
+use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::snapshot::{BranchStatus, TrustTier};
 use gap_core::traits::{GraphqlEngine, GraphqlRequest, GraphqlResponse};
 use gap_core::transport_mode::{
     HttpServerModeConfig, LocalIpcModeConfig, OfflineLanModeConfig, TransportModesConfig,
     TransportOrigin,
 };
-use gap_net::lan_peer::{LanPqcAcceptor, LanPqcConfig, LanPqcError};
+use gap_net::lan_peer::{
+    LanPqcAcceptor, LanPqcConfig, LanPqcError, VerifiedLanPeer, peek_is_gapb_magic,
+};
+use gap_proto::wire::{
+    DEFAULT_MAX_FRAME_BYTES, GAPB_HEADER_LEN, GapWireBatchResponse, GapWireError, GapWireFrame,
+    GapWireRequest, GapWireResponse, decode_frame, encode_frame, gap_wire_frame,
+    parse_frame_header,
+};
 use gap_sec::crypto::{base64_decode, blake3_hash, hex_encode};
 use gap_sec::pairing::{
     HybridPeerKeypair, HybridPeerPublicKey, LanTrustStore, PairedPeerRecord, PairingError,
@@ -1295,31 +1304,11 @@ impl TransportModeController {
             .listen_override
             .as_deref()
             .unwrap_or(&self.assembled.config.server.listen);
-        let listener =
-            TcpListener::bind(listen_raw)
-                .await
-                .map_err(|source| TransportControllerError::Io {
-                    mode: TransportModeKind::HttpServer,
-                    source,
-                })?;
-        let local_addr = listener
-            .local_addr()
-            .map_err(|source| TransportControllerError::Io {
-                mode: TransportModeKind::HttpServer,
-                source,
-            })?;
-
         let cancel = CancellationToken::new();
         let active_connections = Arc::new(AtomicUsize::new(0));
-        let router = build_http_server_router(
-            Arc::clone(&self.assembled.app_state),
-            self.assembled.engine.clone(),
-            Arc::clone(&active_connections),
-        );
         let tcp_options = http_serve_options(&self.assembled);
         let tcp_tls = self.assembled.tcp_tls().cloned();
         let scheme = if tcp_tls.is_some() { "https" } else { "http" };
-        let bound_endpoint = format!("{scheme}://{local_addr}");
 
         let mut join_handles = Vec::new();
         #[allow(unused_mut)]
@@ -1356,7 +1345,11 @@ impl TransportModeController {
                     })?;
             auxiliary_endpoint = Some(format!("https://{udp_local}"));
 
-            let h3_app = router.clone();
+            let h3_app = build_http_server_router(
+                Arc::clone(&self.assembled.app_state),
+                self.assembled.engine.clone(),
+                Arc::clone(&active_connections),
+            );
             let h3_stop = cancel.child_token();
             let h3_options = http3_serve_options(&self.assembled);
             join_handles.push(tokio::spawn(async move {
@@ -1375,32 +1368,97 @@ impl TransportModeController {
         }
 
         let tcp_stop = cancel.child_token();
-        join_handles.push(tokio::spawn(async move {
-            let res = match tcp_tls {
-                Some(tls) => {
-                    gap_transport::serve_tls(
-                        listener,
-                        router,
-                        async move { tcp_stop.cancelled().await },
-                        tcp_options,
-                        tls,
-                    )
-                    .await
-                }
-                None => {
-                    gap_transport::serve(
-                        listener,
-                        router,
-                        async move { tcp_stop.cancelled().await },
-                        tcp_options,
-                    )
-                    .await
-                }
-            };
-            if let Err(err) = res {
-                tracing::warn!(error = %err, "HTTP TCP listener exited with error");
+        let local_addr = match self.assembled.config.server.runtime.topology {
+            RuntimeTopology::ThreadPerCore => {
+                let bind_addr = if let Ok(addr) = listen_raw.parse::<SocketAddr>() {
+                    addr
+                } else if let Some(port_str) = listen_raw.strip_prefix("localhost:")
+                    && let Ok(port) = port_str.parse::<u16>()
+                {
+                    SocketAddr::from(([127, 0, 0, 1], port))
+                } else {
+                    return Err(TransportControllerError::Validation(format!(
+                        "invalid HTTP listen socket address `{listen_raw}`"
+                    )));
+                };
+                let shards = self.assembled.config.server.runtime.effective_shards();
+                let state = Arc::clone(&self.assembled.app_state);
+                let engine = self.assembled.engine.clone();
+                let conns = Arc::clone(&active_connections);
+                let (resolved_addr, tpc_handle) = gap_transport::serve_thread_per_core(
+                    bind_addr,
+                    shards,
+                    move || {
+                        build_http_server_router(
+                            Arc::clone(&state),
+                            engine.clone(),
+                            Arc::clone(&conns),
+                        )
+                    },
+                    tcp_stop,
+                    tcp_options,
+                    tcp_tls,
+                )
+                .map_err(|source| TransportControllerError::Io {
+                    mode: TransportModeKind::HttpServer,
+                    source,
+                })?;
+                join_handles.push(tokio::spawn(async move {
+                    if let Err(err) = tpc_handle.join_async().await {
+                        tracing::warn!(error = %err, "Thread-per-Core HTTP listener exited with error");
+                    }
+                }));
+                resolved_addr
             }
-        }));
+            RuntimeTopology::WorkStealing => {
+                let listener = TcpListener::bind(listen_raw).await.map_err(|source| {
+                    TransportControllerError::Io {
+                        mode: TransportModeKind::HttpServer,
+                        source,
+                    }
+                })?;
+                let local_addr =
+                    listener
+                        .local_addr()
+                        .map_err(|source| TransportControllerError::Io {
+                            mode: TransportModeKind::HttpServer,
+                            source,
+                        })?;
+                let router = build_http_server_router(
+                    Arc::clone(&self.assembled.app_state),
+                    self.assembled.engine.clone(),
+                    Arc::clone(&active_connections),
+                );
+                join_handles.push(tokio::spawn(async move {
+                    let res = match tcp_tls {
+                        Some(tls) => {
+                            gap_transport::serve_tls(
+                                listener,
+                                router,
+                                async move { tcp_stop.cancelled().await },
+                                tcp_options,
+                                tls,
+                            )
+                            .await
+                        }
+                        None => {
+                            gap_transport::serve(
+                                listener,
+                                router,
+                                async move { tcp_stop.cancelled().await },
+                                tcp_options,
+                            )
+                            .await
+                        }
+                    };
+                    if let Err(err) = res {
+                        tracing::warn!(error = %err, "HTTP TCP listener exited with error");
+                    }
+                }));
+                local_addr
+            }
+        };
+        let bound_endpoint = format!("{scheme}://{local_addr}");
 
         Ok(RunningModeHandle {
             cancellation: cancel,
@@ -1418,6 +1476,10 @@ fn http_serve_options(assembled: &Assembled) -> ServeOptions {
     #[allow(unused_mut)]
     let mut opts = ServeOptions {
         shutdown_grace: Duration::from_millis(assembled.config.server.shutdown_grace_ms),
+        tcp_nodelay: assembled.config.server.runtime.tcp_nodelay,
+        listen_backlog: i32::try_from(assembled.config.server.runtime.listen_backlog)
+            .unwrap_or(1024)
+            .max(1),
         ..ServeOptions::default()
     };
     #[cfg(feature = "http3")]
@@ -2003,6 +2065,44 @@ async fn run_offline_lan_accept_loop(
     }
 }
 
+const MAX_LAN_BINARY_INFLIGHT: usize = 32;
+const MAX_LAN_BINARY_BATCH_CAP: usize = 64;
+const CREDENTIAL_HEADER_NAMES: &[&str] = &[
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "cookie",
+];
+
+fn offline_lan_principal(ctx: &OfflineLanServeContext, remote_peer: &VerifiedLanPeer) -> Principal {
+    let mut scopes = BTreeSet::new();
+    for s in DEFAULT_LAN_SCOPES {
+        scopes.insert((*s).to_owned());
+    }
+    let fp = remote_peer.fingerprint.to_prefixed_string();
+    let trust_str = match remote_peer.trust_tier {
+        TrustTier::T0 => "T0",
+        TrustTier::T1 => "T1",
+        TrustTier::T2 => "T2",
+    };
+    let mut principal = Principal::new(
+        format!("lan-peer:{}", remote_peer.peer_id),
+        PrincipalKind::Service,
+        ctx.assembled.config.gateway.default_tenant.clone(),
+    );
+    principal.scopes = scopes;
+    principal.attrs.insert(
+        "trust_tier".to_owned(),
+        AttrValue::Text(trust_str.to_owned()),
+    );
+    principal.attrs.insert(
+        "peer_id".to_owned(),
+        AttrValue::Text(remote_peer.peer_id.clone()),
+    );
+    // Server-verified LAN PQC provenance (`OPS-056`, `FED-023`).
+    principal.with_transport_origin(TransportOrigin::OfflineLanPqc, None, Some(&fp))
+}
+
 async fn handle_offline_lan_connection(
     tcp: TcpStream,
     ctx: OfflineLanServeContext,
@@ -2014,7 +2114,7 @@ async fn handle_offline_lan_connection(
     // Always sync back any key-drift quarantine updates observed during verification (`FED-023`, `FED-025`).
     ctx.trust_store.merge_handshake_state(&scratch_store);
 
-    let mut accepted = match accept_res {
+    let accepted = match accept_res {
         Ok(stream) => stream,
         Err(err) => {
             tracing::warn!(error = %err, "offline_lan PQC handshake failed");
@@ -2027,10 +2127,11 @@ async fn handle_offline_lan_connection(
     let max_body =
         usize::try_from(ctx.assembled.config.limits.max_request_body_bytes).unwrap_or(1024 * 1024);
 
-    let req = tokio::select! {
+    let mut reader = BufReader::new(accepted.stream);
+    let is_gapb = tokio::select! {
         () = cancel.cancelled() => {
             let _ = write_http1_response(
-                &mut accepted.stream,
+                reader.get_mut(),
                 json_error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     NegotiatedMedia::GraphqlResponseJson,
@@ -2041,12 +2142,72 @@ async fn handle_offline_lan_connection(
             .await;
             return;
         }
-        res = tokio::time::timeout(io_timeout, read_http1_request(&mut accepted.stream, max_body)) => {
+        peek = tokio::time::timeout(io_timeout, peek_is_gapb_magic(&mut reader)) => {
+            match peek {
+                Ok(Ok(flag)) => flag,
+                Ok(Err(err)) => {
+                    let _ = write_http1_response(
+                        reader.get_mut(),
+                        json_error_response(
+                            StatusCode::BAD_REQUEST,
+                            NegotiatedMedia::GraphqlResponseJson,
+                            "BAD_REQUEST",
+                            &err.to_string(),
+                        ),
+                    )
+                    .await;
+                    return;
+                }
+                Err(_) => {
+                    let _ = write_http1_response(
+                        reader.get_mut(),
+                        json_error_response(
+                            StatusCode::REQUEST_TIMEOUT,
+                            NegotiatedMedia::GraphqlResponseJson,
+                            "TIMEOUT",
+                            "LAN request read timed out",
+                        ),
+                    )
+                    .await;
+                    return;
+                }
+            }
+        }
+    };
+
+    if is_gapb {
+        Box::pin(serve_offline_lan_binary_stream(
+            reader,
+            ctx,
+            accepted.remote_peer,
+            cancel,
+            io_timeout,
+            max_body,
+        ))
+        .await;
+        return;
+    }
+
+    let req = tokio::select! {
+        () = cancel.cancelled() => {
+            let _ = write_http1_response(
+                reader.get_mut(),
+                json_error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    NegotiatedMedia::GraphqlResponseJson,
+                    "UNAVAILABLE",
+                    "offline LAN peer is draining",
+                ),
+            )
+            .await;
+            return;
+        }
+        res = tokio::time::timeout(io_timeout, read_http1_request(&mut reader, max_body)) => {
             match res {
                 Ok(Ok(r)) => r,
                 Ok(Err((status, msg))) => {
                     let _ = write_http1_response(
-                        &mut accepted.stream,
+                        reader.get_mut(),
                         json_error_response(
                             status,
                             NegotiatedMedia::GraphqlResponseJson,
@@ -2059,7 +2220,7 @@ async fn handle_offline_lan_connection(
                 }
                 Err(_) => {
                     let _ = write_http1_response(
-                        &mut accepted.stream,
+                        reader.get_mut(),
                         json_error_response(
                             StatusCode::REQUEST_TIMEOUT,
                             NegotiatedMedia::GraphqlResponseJson,
@@ -2080,12 +2241,446 @@ async fn handle_offline_lan_connection(
         req,
     ))
     .await;
-    let _ = write_http1_response(&mut accepted.stream, resp).await;
+    let _ = write_http1_response(reader.get_mut(), resp).await;
+}
+
+async fn try_read_lan_wire_frame<S: tokio::io::AsyncRead + Unpin>(
+    stream: &mut S,
+    max_frame_bytes: usize,
+) -> Result<Option<GapWireFrame>, String> {
+    let mut first = [0_u8; 1];
+    match stream.read(&mut first).await {
+        Ok(0) => return Ok(None),
+        Ok(_) => {}
+        Err(err) => return Err(format!("reading LAN GAPB header failed: {err}")),
+    }
+    let mut header = [0_u8; GAPB_HEADER_LEN];
+    header[0] = first[0];
+    stream
+        .read_exact(&mut header[1..])
+        .await
+        .map_err(|err| format!("reading LAN GAPB header failed: {err}"))?;
+    let parsed = parse_frame_header(&header, max_frame_bytes).map_err(|err| err.to_string())?;
+    let mut buf = vec![0_u8; GAPB_HEADER_LEN + parsed.payload_len];
+    buf[..GAPB_HEADER_LEN].copy_from_slice(&header);
+    stream
+        .read_exact(&mut buf[GAPB_HEADER_LEN..])
+        .await
+        .map_err(|err| format!("reading LAN GAPB payload failed: {err}"))?;
+    let (frame, _) = decode_frame(&buf, max_frame_bytes).map_err(|err| err.to_string())?;
+    Ok(Some(frame))
+}
+
+fn gapb_protocol_error_frame(
+    stream_id: u64,
+    status: StatusCode,
+    code: &str,
+    message: &str,
+) -> GapWireFrame {
+    GapWireFrame {
+        payload: Some(gap_wire_frame::Payload::Error(GapWireError {
+            stream_id,
+            status_code: u32::from(status.as_u16()),
+            code: code.to_owned(),
+            message: message.to_owned(),
+        })),
+    }
+}
+
+fn json_graphql_error(status: StatusCode, code: &str, message: &str) -> GraphqlResponse {
+    let error_code = match (status, code) {
+        (StatusCode::FORBIDDEN, _) => ErrorCode::Forbidden,
+        (StatusCode::SERVICE_UNAVAILABLE, _) => ErrorCode::Overloaded,
+        (_, "GRAPHQL_PARSE_FAILED") => ErrorCode::ParseError,
+        _ => ErrorCode::ValidationError,
+    };
+    error_graphql_response(GapError::new(error_code, message))
+}
+
+fn parse_wire_json_object(
+    raw: &[u8],
+    max_body: usize,
+    max_json_depth: usize,
+    field: &str,
+) -> Result<Option<Map<String, Value>>, (StatusCode, String)> {
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    if raw.len() > max_body {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("GAPB `{field}` payload exceeds max_request_body_bytes"),
+        ));
+    }
+    check_json_depth(raw, max_json_depth)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.message().to_owned()))?;
+    let val: Value = serde_json::from_slice(raw).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("invalid `{field}` JSON: {e}"),
+        )
+    })?;
+    if find_spoofed_origin_in_json(&val) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "caller-supplied transport provenance attributes are forbidden (OPS-056)".to_owned(),
+        ));
+    }
+    match val {
+        Value::Object(map) => Ok(Some(map)),
+        Value::Null => Ok(None),
+        _ => Err((
+            StatusCode::BAD_REQUEST,
+            format!("GAPB `{field}` JSON must be an object"),
+        )),
+    }
+}
+
+async fn execute_offline_lan_wire_request(
+    ctx: &OfflineLanServeContext,
+    remote_peer: &VerifiedLanPeer,
+    wire_req: GapWireRequest,
+    max_body: usize,
+) -> GapWireResponse {
+    let stream_id = wire_req.stream_id;
+    let err_to_resp = |status: StatusCode, code: &str, msg: &str| GapWireResponse {
+        stream_id,
+        status_code: u32::from(status.as_u16()),
+        body_json: Bytes::from(
+            serde_json::to_vec(&json_graphql_error(status, code, msg))
+                .unwrap_or_else(|_| b"{}".to_vec()),
+        ),
+        content_type: "application/graphql-response+json".to_owned(),
+        cache_hit: false,
+    };
+
+    if ctx.assembled.draining.load(Ordering::Acquire) {
+        return err_to_resp(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "UNAVAILABLE",
+            "offline LAN peer is draining",
+        );
+    }
+
+    let mut headers = HeaderMap::new();
+    for hdr in &wire_req.headers {
+        let name_trim = hdr.key.trim();
+        if name_trim.is_empty() {
+            continue;
+        }
+        let Ok(name) = HeaderName::from_bytes(name_trim.as_bytes()) else {
+            return err_to_resp(
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                "invalid GAPB request header name",
+            );
+        };
+        let Ok(val) = HeaderValue::from_str(hdr.value.trim()) else {
+            return err_to_resp(
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                "invalid GAPB request header value",
+            );
+        };
+        headers.append(name, val);
+    }
+
+    if has_spoofed_origin_header(&headers) {
+        return err_to_resp(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "caller-supplied transport provenance headers are forbidden (OPS-056)",
+        );
+    }
+
+    if let Err(err) = check_lan_hop_and_loop(&headers, &ctx.local_node_id, ctx.max_hops) {
+        return err_to_resp(StatusCode::FORBIDDEN, "FORBIDDEN", &err);
+    }
+
+    // Zero Token Passthrough (`SEC-011`, `FED-027`, `FED-028`): never honor or forward caller
+    // bearer/session credentials on LAN peer tunnels.
+    for cred in CREDENTIAL_HEADER_NAMES {
+        headers.remove(*cred);
+    }
+
+    if !wire_req.idempotency_key.trim().is_empty() && !headers.contains_key("idempotency-key") {
+        let Ok(val) = HeaderValue::from_str(wire_req.idempotency_key.trim()) else {
+            return err_to_resp(
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                "invalid GAPB idempotency_key header value",
+            );
+        };
+        headers.insert("idempotency-key", val);
+    }
+
+    if wire_req.query.len() > max_body {
+        return err_to_resp(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "BAD_REQUEST",
+            "GAPB query exceeds max_request_body_bytes",
+        );
+    }
+
+    let max_json_depth = ctx.assembled.app_state.config.max_json_depth;
+    let variables = match parse_wire_json_object(
+        &wire_req.variables_json,
+        max_body,
+        max_json_depth,
+        "variables_json",
+    ) {
+        Ok(v) => v,
+        Err((status, msg)) => return err_to_resp(status, "BAD_REQUEST", &msg),
+    };
+    let extensions = match parse_wire_json_object(
+        &wire_req.extensions_json,
+        max_body,
+        max_json_depth,
+        "extensions_json",
+    ) {
+        Ok(v) => v,
+        Err((status, msg)) => return err_to_resp(status, "BAD_REQUEST", &msg),
+    };
+
+    let gql_req = GraphqlRequest {
+        query: (!wire_req.query.trim().is_empty()).then_some(wire_req.query),
+        operation_name: (!wire_req.operation_name.trim().is_empty())
+            .then_some(wire_req.operation_name),
+        variables: variables.unwrap_or_default(),
+        extensions: extensions.unwrap_or_default(),
+    };
+
+    let principal = offline_lan_principal(ctx, remote_peer);
+    let (status, resp) = Box::pin(execute_single_graphql(
+        &ctx.assembled.app_state,
+        &ctx.assembled.engine,
+        &headers,
+        gql_req,
+        &principal,
+    ))
+    .await;
+
+    let cache_hit = resp
+        .extensions
+        .get("gap")
+        .and_then(|g| g.get("cacheHit"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let content_type = if wire_req.media_type.trim() == "application/json" {
+        "application/json".to_owned()
+    } else {
+        "application/graphql-response+json".to_owned()
+    };
+    let body_json = Bytes::from(serde_json::to_vec(&resp).unwrap_or_else(|_| b"{}".to_vec()));
+    GapWireResponse {
+        stream_id,
+        status_code: u32::from(status.as_u16()),
+        body_json,
+        content_type,
+        cache_hit,
+    }
+}
+
+async fn serve_offline_lan_binary_stream<S>(
+    stream: BufReader<S>,
+    ctx: OfflineLanServeContext,
+    remote_peer: VerifiedLanPeer,
+    cancel: CancellationToken,
+    io_timeout: Duration,
+    max_body: usize,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let max_frame_cap = max_body.max(DEFAULT_MAX_FRAME_BYTES);
+    let max_batch = usize::try_from(ctx.assembled.app_state.config.limits.max_root_fields)
+        .unwrap_or(MAX_LAN_BINARY_BATCH_CAP)
+        .clamp(1, MAX_LAN_BINARY_BATCH_CAP);
+
+    let (mut read_half, mut write_half) = tokio::io::split(stream);
+    let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(MAX_LAN_BINARY_INFLIGHT * 2);
+    let mut tasks: JoinSet<()> = JoinSet::new();
+
+    loop {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                break;
+            }
+            maybe_bytes = out_rx.recv() => {
+                if let Some(bytes) = maybe_bytes {
+                    if write_half.write_all(&bytes).await.is_err() {
+                        tasks.abort_all();
+                        return;
+                    }
+                    if out_rx.is_empty() && write_half.flush().await.is_err() {
+                        tasks.abort_all();
+                        return;
+                    }
+                } else {
+                    break;
+                }
+            }
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            read_res = tokio::time::timeout(io_timeout, try_read_lan_wire_frame(&mut read_half, max_frame_cap)), if tasks.len() < MAX_LAN_BINARY_INFLIGHT => {
+                match read_res {
+                    Ok(Ok(Some(frame))) => {
+                        match frame.payload {
+                            Some(gap_wire_frame::Payload::Ping(nonce)) => {
+                                let pong = GapWireFrame {
+                                    payload: Some(gap_wire_frame::Payload::Pong(nonce)),
+                                };
+                                if let Ok(encoded) = encode_frame(&pong, max_frame_cap) {
+                                    let _ = out_tx.send(encoded).await;
+                                }
+                            }
+                            Some(gap_wire_frame::Payload::Request(wire_req)) => {
+                                let req_ctx = OfflineLanServeContext {
+                                    assembled: Arc::clone(&ctx.assembled),
+                                    acceptor: Arc::clone(&ctx.acceptor),
+                                    trust_store: ctx.trust_store.clone(),
+                                    allow_cidrs: Arc::clone(&ctx.allow_cidrs),
+                                    local_node_id: ctx.local_node_id.clone(),
+                                    max_hops: ctx.max_hops,
+                                    shutdown_grace: ctx.shutdown_grace,
+                                    active_connections: Arc::clone(&ctx.active_connections),
+                                };
+                                let peer = remote_peer.clone();
+                                let tx = out_tx.clone();
+                                tasks.spawn(async move {
+                                    let resp = Box::pin(execute_offline_lan_wire_request(
+                                        &req_ctx,
+                                        &peer,
+                                        wire_req,
+                                        max_body,
+                                    ))
+                                    .await;
+                                    let out = GapWireFrame {
+                                        payload: Some(gap_wire_frame::Payload::Response(resp)),
+                                    };
+                                    if let Ok(encoded) = encode_frame(&out, max_frame_cap) {
+                                        let _ = tx.send(encoded).await;
+                                    }
+                                });
+                            }
+                            Some(gap_wire_frame::Payload::BatchRequest(batch)) => {
+                                if batch.requests.len() > max_batch {
+                                    let err_frame = gapb_protocol_error_frame(
+                                        batch.batch_id,
+                                        StatusCode::UNPROCESSABLE_ENTITY,
+                                        "COMPLEXITY_EXCEEDED",
+                                        &format!(
+                                            "GAPB batch size {} exceeds cap ({max_batch})",
+                                            batch.requests.len()
+                                        ),
+                                    );
+                                    if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                                        let _ = out_tx.send(encoded).await;
+                                    }
+                                } else {
+                                    let req_ctx = OfflineLanServeContext {
+                                        assembled: Arc::clone(&ctx.assembled),
+                                        acceptor: Arc::clone(&ctx.acceptor),
+                                        trust_store: ctx.trust_store.clone(),
+                                        allow_cidrs: Arc::clone(&ctx.allow_cidrs),
+                                        local_node_id: ctx.local_node_id.clone(),
+                                        max_hops: ctx.max_hops,
+                                        shutdown_grace: ctx.shutdown_grace,
+                                        active_connections: Arc::clone(&ctx.active_connections),
+                                    };
+                                    let peer = remote_peer.clone();
+                                    let tx = out_tx.clone();
+                                    tasks.spawn(async move {
+                                        let futs = batch.requests.into_iter().map(|item| {
+                                            Box::pin(execute_offline_lan_wire_request(
+                                                &req_ctx,
+                                                &peer,
+                                                item,
+                                                max_body,
+                                            ))
+                                        });
+                                        let responses = futures_util::future::join_all(futs).await;
+                                        let out = GapWireFrame {
+                                            payload: Some(gap_wire_frame::Payload::BatchResponse(
+                                                GapWireBatchResponse {
+                                                    batch_id: batch.batch_id,
+                                                    responses,
+                                                },
+                                            )),
+                                        };
+                                        if let Ok(encoded) = encode_frame(&out, max_frame_cap) {
+                                            let _ = tx.send(encoded).await;
+                                        }
+                                    });
+                                }
+                            }
+                            _ => {
+                                let err_frame = gapb_protocol_error_frame(
+                                    0,
+                                    StatusCode::BAD_REQUEST,
+                                    "VALIDATION_ERROR",
+                                    "unsupported GAPB frame payload for LAN PQC tunnel",
+                                );
+                                if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                                    let _ = out_tx.send(encoded).await;
+                                }
+                            }
+                        }
+                    }
+                    Ok(Ok(None)) => {
+                        break;
+                    }
+                    Ok(Err(msg)) => {
+                        let err_frame = gapb_protocol_error_frame(0, StatusCode::BAD_REQUEST, "BAD_REQUEST", &msg);
+                        if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                            let _ = out_tx.send(encoded).await;
+                        }
+                        break;
+                    }
+                    Err(_) => {
+                        let err_frame = gapb_protocol_error_frame(0, StatusCode::REQUEST_TIMEOUT, "TIMEOUT", "LAN GAPB frame read timed out");
+                        if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                            let _ = out_tx.send(encoded).await;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    drop(out_tx);
+    let drain_deadline = tokio::time::sleep(ctx.shutdown_grace);
+    tokio::pin!(drain_deadline);
+    loop {
+        if tasks.is_empty() && out_rx.is_empty() {
+            break;
+        }
+        tokio::select! {
+            biased;
+            maybe_bytes = out_rx.recv() => {
+                if let Some(bytes) = maybe_bytes {
+                    if write_half.write_all(&bytes).await.is_err() {
+                        tasks.abort_all();
+                        break;
+                    }
+                } else if tasks.is_empty() {
+                    break;
+                }
+            }
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            () = &mut drain_deadline => {
+                tasks.abort_all();
+                break;
+            }
+        }
+    }
+    let _ = write_half.flush().await;
+    let _ = write_half.shutdown().await;
 }
 
 async fn dispatch_offline_lan_request(
     ctx: &OfflineLanServeContext,
-    remote_peer: &gap_net::lan_peer::VerifiedLanPeer,
+    remote_peer: &VerifiedLanPeer,
     req: ParsedLanHttpRequest,
 ) -> Response {
     if has_spoofed_origin_header(&req.headers) {
@@ -2127,33 +2722,7 @@ async fn dispatch_offline_lan_request(
             r
         }
         ("POST", "/graphql") => {
-            let mut scopes = BTreeSet::new();
-            for s in DEFAULT_LAN_SCOPES {
-                scopes.insert((*s).to_owned());
-            }
-            let fp = remote_peer.fingerprint.to_prefixed_string();
-            let trust_str = match remote_peer.trust_tier {
-                TrustTier::T0 => "T0",
-                TrustTier::T1 => "T1",
-                TrustTier::T2 => "T2",
-            };
-            let mut principal = Principal::new(
-                format!("lan-peer:{}", remote_peer.peer_id),
-                PrincipalKind::Service,
-                ctx.assembled.config.gateway.default_tenant.clone(),
-            );
-            principal.scopes = scopes;
-            principal.attrs.insert(
-                "trust_tier".to_owned(),
-                AttrValue::Text(trust_str.to_owned()),
-            );
-            principal.attrs.insert(
-                "peer_id".to_owned(),
-                AttrValue::Text(remote_peer.peer_id.clone()),
-            );
-            // Server-verified LAN PQC provenance (`OPS-056`, `FED-023`).
-            principal =
-                principal.with_transport_origin(TransportOrigin::OfflineLanPqc, None, Some(&fp));
+            let principal = offline_lan_principal(ctx, remote_peer);
 
             let media = negotiate_accept(&req.headers, RouteLabel::Graphql)
                 .unwrap_or(NegotiatedMedia::GraphqlResponseJson);
@@ -2182,21 +2751,31 @@ fn check_lan_hop_and_loop(
     local_node_id: &str,
     max_hops: usize,
 ) -> Result<(), String> {
-    if let Some(hop_val) = headers.get("x-gap-hop").and_then(|v| v.to_str().ok()) {
-        let hops = hop_val
-            .trim()
-            .parse::<usize>()
-            .map_err(|_| "invalid `x-gap-hop` header".to_owned())?;
-        if hops > max_hops {
-            return Err(format!(
-                "LAN hop limit exceeded (`x-gap-hop={hops}` > `{max_hops}`)"
-            ));
+    for header_name in ["x-gap-hop", "x-gap-hop-count"] {
+        if let Some(raw_val) = headers.get(header_name) {
+            let hop_val = raw_val
+                .to_str()
+                .map_err(|_| format!("invalid `{header_name}` header"))?;
+            let hops = hop_val
+                .trim()
+                .parse::<usize>()
+                .map_err(|_| format!("invalid `{header_name}` header"))?;
+            if hops > max_hops {
+                return Err(format!(
+                    "LAN hop limit exceeded (`{header_name}={hops}` > `{max_hops}`)"
+                ));
+            }
         }
     }
-    if let Some(via_val) = headers.get("x-gap-via").and_then(|v| v.to_str().ok()) {
-        for hop in via_val.split(',').map(str::trim) {
-            if !hop.is_empty() && hop == local_node_id {
-                return Err("LAN forwarding loop detected (`x-gap-via`)".to_owned());
+    for header_name in ["x-gap-via", "x-gap-trace-path"] {
+        if let Some(raw_val) = headers.get(header_name) {
+            let via_val = raw_val
+                .to_str()
+                .map_err(|_| format!("invalid `{header_name}` header"))?;
+            for hop in via_val.split(',').map(str::trim) {
+                if !hop.is_empty() && hop == local_node_id {
+                    return Err(format!("LAN forwarding loop detected (`{header_name}`)"));
+                }
             }
         }
     }
@@ -2211,13 +2790,12 @@ struct ParsedLanHttpRequest {
 }
 
 async fn read_http1_request<S>(
-    stream: &mut S,
+    reader: &mut S,
     max_body_bytes: usize,
 ) -> Result<ParsedLanHttpRequest, (StatusCode, String)>
 where
-    S: tokio::io::AsyncRead + Unpin,
+    S: AsyncBufRead + Unpin,
 {
-    let mut reader = BufReader::new(stream);
     let mut header_buf = Vec::new();
     loop {
         let mut line = String::new();

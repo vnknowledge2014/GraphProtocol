@@ -16,7 +16,7 @@ use axum::Router;
 use axum::extract::Request as AxumRequest;
 use axum::middleware::{self, Next};
 use axum::response::Response as AxumResponse;
-use gap_net::{ServerTlsStream, TlsServerAcceptor};
+use gap_net::{ServerTlsStream, TlsServerAcceptor, listener as net_listener};
 use http::header::{HeaderName, HeaderValue};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto::Builder;
@@ -25,6 +25,7 @@ use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 
 /// Default time a client may take to send a complete request head.
 pub const DEFAULT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -32,6 +33,9 @@ pub const DEFAULT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_MAX_CONNECTIONS: usize = 10_000;
 /// Default drain period after a shutdown signal (`RUN-090` `shutdown.grace`).
 pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
+
+/// Default kernel listen backlog (`OPS-059`).
+pub const DEFAULT_LISTEN_BACKLOG: i32 = 1024;
 
 /// Listener hardening knobs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +48,10 @@ pub struct ServeOptions {
     pub shutdown_grace: Duration,
     /// When set, TCP HTTP/1.1 & HTTP/2 responses advertise `Alt-Svc: h3=":<port>"; ma=86400` (`OPS-005`).
     pub alt_svc_h3_port: Option<u16>,
+    /// Enable `TCP_NODELAY` on accepted sockets (`OPS-060`, default `true`).
+    pub tcp_nodelay: bool,
+    /// Kernel socket listen backlog for `SO_REUSEPORT` listeners (`OPS-059`, default `1024`).
+    pub listen_backlog: i32,
 }
 
 impl Default for ServeOptions {
@@ -53,6 +61,8 @@ impl Default for ServeOptions {
             max_connections: DEFAULT_MAX_CONNECTIONS,
             shutdown_grace: DEFAULT_SHUTDOWN_GRACE,
             alt_svc_h3_port: None,
+            tcp_nodelay: true,
+            listen_backlog: DEFAULT_LISTEN_BACKLOG,
         }
     }
 }
@@ -62,13 +72,16 @@ impl ServeOptions {
     ///
     /// # Errors
     ///
-    /// Returns [`io::ErrorKind::InvalidInput`] for a zero timeout or a zero connection cap.
+    /// Returns [`io::ErrorKind::InvalidInput`] for a zero timeout, zero connection cap, or non-positive backlog.
     pub fn validate(&self) -> io::Result<()> {
         if self.header_read_timeout.is_zero() {
             return Err(invalid("header_read_timeout must be greater than zero"));
         }
         if self.max_connections == 0 {
             return Err(invalid("max_connections must be at least 1"));
+        }
+        if self.listen_backlog <= 0 {
+            return Err(invalid("listen_backlog must be at least 1"));
         }
         Ok(())
     }
@@ -202,6 +215,11 @@ pub async fn serve(
                     drop(stream);
                     continue;
                 };
+                if let Err(err) =
+                    net_listener::configure_accepted_tcp_stream(&stream, options.tcp_nodelay)
+                {
+                    tracing::debug!(error = %err, "failed applying TCP_NODELAY on accepted socket");
+                }
                 let connection = builder
                     .serve_connection_with_upgrades(
                         TokioIo::new(stream),
@@ -322,6 +340,11 @@ pub async fn serve_tls(
                     drop(stream);
                     continue;
                 };
+                if let Err(err) =
+                    net_listener::configure_accepted_tcp_stream(&stream, options.tcp_nodelay)
+                {
+                    tracing::debug!(error = %err, "failed applying TCP_NODELAY on accepted TLS socket");
+                }
                 let acceptor = tls.acceptor.clone();
                 let timeout_dur = options.header_read_timeout;
                 tls_handshakes.spawn(async move {
@@ -350,6 +373,121 @@ pub async fn serve_tls(
         }
     }
     Ok(())
+}
+
+/// Join handle for a running Thread-per-Core `SO_REUSEPORT` listener group (`OPS-060`).
+#[derive(Debug)]
+pub struct ThreadPerCoreHandle {
+    workers: Vec<std::thread::JoinHandle<io::Result<()>>>,
+}
+
+impl ThreadPerCoreHandle {
+    /// Blocks until every shard OS worker thread finishes draining and returns the first error, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if a shard worker panicked or returned a serve/runtime error.
+    pub fn join(self) -> io::Result<()> {
+        let mut first_err: Option<io::Error> = None;
+        for worker in self.workers {
+            match worker.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) if first_err.is_none() => first_err = Some(err),
+                Ok(Err(_)) => {}
+                Err(_) if first_err.is_none() => {
+                    first_err = Some(io::Error::other("thread-per-core worker panicked"));
+                }
+                Err(_) => {}
+            }
+        }
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
+    /// Asynchronously awaits [`Self::join`] on Tokio's blocking pool so async callers can drain all
+    /// shards during graceful shutdown without blocking the caller executor (`OPS-060`, `RUN-090`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if blocking wait or any shard worker fails.
+    pub async fn join_async(self) -> io::Result<()> {
+        tokio::task::spawn_blocking(move || self.join())
+            .await
+            .map_err(|err| io::Error::other(format!("thread-per-core join task failed: {err}")))?
+    }
+}
+
+/// Spawns `shards` dedicated OS threads each running a single-threaded (`current_thread`) Tokio
+/// runtime over its own `SO_REUSEPORT` [`TcpListener`] shard (`OPS-060`, `ADR-033`, `RUN-090`).
+///
+/// Pre-binds `std::net::TcpListener` shards upfront via [`net_listener::bind_reuseport_std_shards`]
+/// and converts each listener inside its target shard runtime via `tokio::net::TcpListener::from_std`.
+///
+/// # Errors
+///
+/// Returns [`io::Error`] if options fail validation, `shards == 0`, socket binding fails, or a
+/// worker OS thread cannot be spawned.
+pub fn serve_thread_per_core<F>(
+    addr: std::net::SocketAddr,
+    shards: usize,
+    app_factory: F,
+    shutdown: CancellationToken,
+    options: ServeOptions,
+    tls: Option<TcpTlsConfig>,
+) -> io::Result<(std::net::SocketAddr, ThreadPerCoreHandle)>
+where
+    F: Fn() -> Router + Send + Sync + 'static,
+{
+    options.validate()?;
+    let listener_opts = net_listener::TcpListenerOptions {
+        reuse_port: true,
+        tcp_nodelay: options.tcp_nodelay,
+        backlog: options.listen_backlog.max(1),
+    };
+    let (resolved_addr, std_listeners) =
+        net_listener::bind_reuseport_std_shards(addr, shards, listener_opts)?;
+    let factory = Arc::new(app_factory);
+    let mut per_shard_opts = options;
+    per_shard_opts.max_connections = options.max_connections.div_ceil(shards.max(1)).max(1);
+
+    let mut workers = Vec::with_capacity(std_listeners.len());
+    for (idx, std_listener) in std_listeners.into_iter().enumerate() {
+        let shard_factory = Arc::clone(&factory);
+        let shard_shutdown = shutdown.child_token();
+        let shard_tls = tls.clone();
+        let worker = std::thread::Builder::new()
+            .name(format!("gap-shard-{idx}"))
+            .spawn(move || -> io::Result<()> {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                rt.block_on(async move {
+                    let listener = TcpListener::from_std(std_listener)?;
+                    let router = shard_factory();
+                    match shard_tls {
+                        Some(tls_cfg) => {
+                            serve_tls(
+                                listener,
+                                router,
+                                shard_shutdown.cancelled(),
+                                per_shard_opts,
+                                tls_cfg,
+                            )
+                            .await
+                        }
+                        None => {
+                            serve(listener, router, shard_shutdown.cancelled(), per_shard_opts)
+                                .await
+                        }
+                    }
+                })
+            })?;
+        workers.push(worker);
+    }
+
+    Ok((resolved_addr, ThreadPerCoreHandle { workers }))
 }
 
 #[cfg(feature = "embed-ipc")]

@@ -1092,6 +1092,8 @@ name = "gap-core"
 version = "0.1.0"
 dependencies = [
  "apollo-compiler",
+ "arc-swap",
+ "crossbeam-utils",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
@@ -1203,14 +1205,17 @@ dependencies = [
  "axum",
  "bytes",
  "gap-core",
+ "gap-proto",
  "gap-sec",
  "http",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "prost",
  "rcgen",
  "rustls",
  "rustls-pki-types",
+ "socket2",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
@@ -1530,6 +1535,7 @@ dependencies = [
 name = "gap-proto"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "gap-core",
  "proptest",
  "prost",

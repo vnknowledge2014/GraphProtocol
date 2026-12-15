@@ -50,6 +50,8 @@ pub mod a2a {
     }
 }
 
+pub mod wire;
+
 #[cfg(test)]
 mod tests {
     use prost_reflect::{Cardinality, DescriptorPool, Kind};

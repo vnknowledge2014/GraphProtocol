@@ -48,6 +48,7 @@ apollo-compiler.workspace = true
 arc-swap.workspace = true
 axum.workspace = true
 blake3.workspace = true
+bytes.workspace = true
 futures-util.workspace = true
 gap-a2a.workspace = true
 gap-agui.workspace = true
@@ -96,7 +97,6 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
-bytes.workspace = true
 gap-testkit.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1", "http2", "tokio"] }
 proptest.workspace = true
