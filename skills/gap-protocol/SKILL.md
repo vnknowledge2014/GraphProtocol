@@ -1,17 +1,17 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v1.3.0) — 0–3 hot-toggle transport modes (local IPC unix/npipe/stdio/ssh, offline PQC LAN lan+pqc with RFC 10073 SAS/QR TOFU pairing, HTTP/1.1+2+3), typed GAP-QL progressive discovery (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, SnapshotCache & Cedar-scoped ResponseCache, distributed 4-trait stores, gap {exec,ls,search,schema,decide,hub} CLI, 13 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI facades.
+description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v1.4.0) — LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN pipelining, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, typed GAP-QL (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, distributed stores, gap CLI, 13 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI.
 license: Apache-2.0
 compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
-  version: "1.3.0"
+  version: "1.4.0"
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v1.3.0`) Integration Skill
+# Graph Agent Protocol (`GAP v1.4.0`) Integration Skill
 
-Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/17`, `ADR-001`..`ADR-050`) unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **0–3 hot-toggle runtime transport modes** (`local_ipc`, `offline_lan`, `http_server`, `OPS-050`), **offline PQC LAN pairing** (`lan+pqc://` + RFC 10073 SAS/QR TOFU, `FED-023`..`FED-027`), **warm BLAKE3 `SnapshotCache` & Cedar-scoped `ResponseCache`** (`OPS-054`, `RUN-097`..`099`), **`embed-minimal` / `embed-ipc` Rust embedding**, **browser-isomorphic TypeScript/Python SDKs**, **System-1 `Query.gap.decide`**, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
+Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/18`, `ADR-001`..`ADR-053`) unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **LMAX Disruptor Mechanical Sympathy** (`100%`-safe-Rust `SpscRing`/`MpscRing`/`SpmcBroadcastRing`, `NonBlockingAuditSequencer`, Cedar-isolated `OperationCache` + pre-parse `ResponseCache`, auto-negotiated `"GAPB"` v1 binary pipelined framing, tenant-isolated `MicroBatchCoalescer`, `ThreadPerCore` `SO_REUSEPORT`), **0–3 hot-toggle runtime transport modes** (`local_ipc`, `offline_lan`, `http_server`, `OPS-050`), **offline PQC LAN pairing** (`lan+pqc://` + RFC 10073 SAS/QR TOFU, `FED-023`..`FED-029`), **`embed-minimal` / `embed-ipc` Rust embedding**, **browser-isomorphic TypeScript/Python SDKs**, **System-1 `Query.gap.decide`**, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 
 ## 1. Quick Decision: CLI Hub, Multi-Mode Gateway, or Embedded Rust SDK
 
@@ -47,10 +47,9 @@ Start from [assets/gap.starter.toml](assets/gap.starter.toml) and [assets/policy
    - `[transport_modes.local_ipc]`: `unix_socket` (`0700` dir / `0600` socket + `SO_PEERCRED`/`LOCAL_PEERCRED`), `named_pipe` (owner-only DACL), `stdio_enabled`, `allowed_peer_uids`, `stdio_idle_ttl_ms`.
    - `[transport_modes.offline_lan]`: `listen = "127.0.0.1:9444"`, hybrid `ML-DSA-65 + Ed25519` over `X25519MLKEM768` (`lan+pqc://`), `default_peer_trust = "T2"`, `lan_allow_cidrs`, `require_sas_pairing = true`.
    - `[transport_modes.http_server]`: `enabled = true` default (`false` valid for local-only/IPC or `0`-mode embedded use), `listen_override`. Listener `(ip, port)` collisions across modes fail closed at `GapConfig::validate()`.
-3. **Caches & Horizontal Scale (`ADR-048`, `ADR-050`):**
-   - `SnapshotCache` (`OPS-054`): automatic BLAKE3-verified atomic disk cache under `<state_dir>/snapshot_cache` keyed by `(tenant_id, format_version, branch_set_hash, embedding_model_id)`.
-   - `[gateway.response_cache]` (`RUN-097`..`099`): opt-in (`enabled = false` default) Moka read-only cache keyed by `(tenant, snapshot_gen, policy_version, principal_visibility_hash, operation_hash, canonical_variables_hash, transport_origin)`; never stores errors, `partial`, mutations, or `T2`/tainted results; auto-calls `invalidate_branch()` on mutations.
-   - `[limits.cluster_quota]` (`RUN-096`): set `cluster_replicas >= 1` (`max(1, global_limit / cluster_replicas)`) alongside `DistributedStore<T>` 4-trait CAS parity (`ContextStore`, `TaskStore`, `IdempotencyStore`, `AuditLog`).
+3. **Caches, LMAX Runtime & Scale (`ADR-048`, `ADR-050`..`ADR-053`):**
+   - `SnapshotCache` (`OPS-054`) + `[gateway.fast_path]` (`operation_cache_enabled = true`, `pre_parse_response_cache = true`) + opt-in `[gateway.response_cache]` (`RUN-097`..`099`, `8.8 us` p50 pre-parse hits).
+   - `[server.runtime]` (`topology = "work_stealing" | "thread_per_core"`, `wait_strategy = "adaptive"`, `tcp_nodelay = true`, `listen_backlog = 1024`), opt-in `[exec.micro_batch]`, and `[limits.cluster_quota]` (`cluster_replicas >= 1`).
 4. **13 Backend Protocols & Embeddings:** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), optional `[embeddings]`, and `SecretRef` (`env://...`, `file://...`). Validate with:
 
 ```bash
@@ -78,7 +77,7 @@ gap ls --operations --json
 gap search "customer orders" --first 5 --json
 gap schema --type-name shop_CustomersResult --json
 gap decide --question "Approve small refund?" --candidate approve --candidate deny --kind choice --json
-gap exec '{ customer(id: 1) { id name } orders(customer_id: 1) { id total_cents } }' --json
+gap exec '{ customer(id: 1) { id name } orders(customer_id: 1) { id total_cents } }' --framing auto --json   # auto | json | binary (GAPB)
 ```
 
 At runtime over MCP, agents use the 5 fixed meta-tools (`651` tokens total: `gap_search`, `gap_describe`, `gap_query`, `gap_mutate`, `gap_task`) rather than loading full schemas into prompts.
