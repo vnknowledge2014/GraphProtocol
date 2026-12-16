@@ -34,7 +34,7 @@ gap-route.workspace = true
 gap-sec.workspace = true
 gap-snapshot.workspace = true
 gap-store.workspace = true
-gap-transport.workspace = true
+gap-transport = { workspace = true, features = ["embed-ipc"] }
 http.workspace = true
 prost-types.workspace = true
 serde = { workspace = true, features = ["derive"] }

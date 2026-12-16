@@ -127,7 +127,7 @@ jobs:
       - name: Run release-mode timing & swap-stress gates
         run: |
           cargo test --release -p gap-server --test e2e -- --exact e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks
-          cargo test --release -p gapbench --bin gapbench
+          cargo test --release -p gapbench --bin gapbench -- --test-threads=1
           cargo test --release -p gap-snapshot --test swap_stress -- --test-threads=1 || cargo test --release -p gap-snapshot --test swap_stress -- --test-threads=1
       - name: Run offline protocol conformance & graphql-js differential suite (G-1)
         run: |

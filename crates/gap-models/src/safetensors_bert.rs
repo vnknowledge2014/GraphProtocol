@@ -997,13 +997,13 @@ struct LinearLayer {
 
 impl LinearLayer {
     fn project(&self, input: &[f32], out: &mut [f32]) {
-        for o in 0..self.out_dim {
+        for (o, slot) in out.iter_mut().enumerate().take(self.out_dim) {
             let row = &self.weight[o * self.in_dim..(o + 1) * self.in_dim];
             let mut acc = self.bias[o];
             for (w, x) in row.iter().zip(input.iter()) {
                 acc += w * x;
             }
-            out[o] = acc;
+            *slot = acc;
         }
     }
 }

@@ -81,7 +81,7 @@ gap-s1 = { workspace = true, optional = true }
 gap-sec.workspace = true
 gap-snapshot.workspace = true
 gap-store.workspace = true
-gap-transport = { workspace = true, default-features = false }
+gap-transport = { workspace = true }
 http.workspace = true
 schemars.workspace = true
 serde = { workspace = true, features = ["derive"] }
@@ -132,6 +132,10 @@ required-features = ["full"]
 
 [[test]]
 name = "master_child_e2e"
+required-features = ["full"]
+
+[[test]]
+name = "m17_lmax_e2e"
 required-features = ["full"]
 
 [[test]]
