@@ -572,3 +572,149 @@ async fn ops_053_fed_024_025_hub_pair_peers_and_unpair_lifecycle() {
     .await;
     assert_eq!(c_unk, 4);
 }
+
+// spec: OPS-058, OPS-059
+#[cfg(unix)]
+#[tokio::test]
+async fn ops_058_059_cli_framing_binary_and_doctor_lmax_profile() {
+    let tmp = TempDir::new().unwrap();
+    let state_dir = tmp.path().join("state");
+    let run_dir = tmp.path().join("run");
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::create_dir_all(&run_dir).unwrap();
+    let sock_path = run_dir.join("hub.sock");
+    let cfg_path = tmp.path().join("gap.toml");
+    let sqlite_escaped = state_dir
+        .join("context.db")
+        .display()
+        .to_string()
+        .replace('\\', "\\\\");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+profile = "dev"
+
+[auth]
+allow_anonymous = true
+
+[storage]
+sqlite_path = "{sqlite_escaped}"
+
+[server]
+shutdown_grace_ms = 1000
+
+[server.runtime]
+topology = "thread_per_core"
+shards = 2
+wait_strategy = "adaptive"
+tcp_nodelay = true
+listen_backlog = 1024
+
+[gateway.fast_path]
+operation_cache_enabled = true
+operation_cache_max_entries = 2048
+pre_parse_response_cache = true
+
+[exec.micro_batch]
+enabled = true
+window_us = 250
+max_batch = 16
+ring_capacity = 256
+"#
+        ),
+    )
+    .unwrap();
+
+    let cfg_str = cfg_path.to_str().unwrap().to_owned();
+    let sock_str = sock_path.to_str().unwrap().to_owned();
+
+    // 1. `gap doctor` reports `[server.runtime]`, `[gateway.fast_path]`, and `[exec.micro_batch]` (`OPS-059`).
+    let (cdoc, out_doc, err_doc) = run_gap_full(&["--json", "doctor", "--config", &cfg_str]).await;
+    assert_eq!(cdoc, 0, "doctor stderr={err_doc}\nstdout={out_doc}");
+    let doc_json: Value = serde_json::from_str(&out_doc).unwrap();
+    let checks = doc_json["checks"].as_array().unwrap();
+    let lmax_check = checks
+        .iter()
+        .find(|entry| entry["id"] == "runtime.lmax_profile")
+        .expect("doctor must emit runtime.lmax_profile check");
+    assert_eq!(lmax_check["status"], "ok");
+    let msg = lmax_check["message"].as_str().unwrap();
+    assert!(msg.contains("thread_per_core"), "msg={msg}");
+    assert!(msg.contains("pre_parse_response_cache=true"), "msg={msg}");
+    assert!(msg.contains("micro_batch=true"), "msg={msg}");
+
+    // 2. `--framing binary` rejects `--no-daemon` fail-closed with exit code 2 (`OPS-058`).
+    let (cbad, _, err_bad) = run_gap_full(&[
+        "--json",
+        "exec",
+        "--no-daemon",
+        "--framing",
+        "binary",
+        "--config",
+        &cfg_str,
+        "{ __metaGraph { generation } }",
+    ])
+    .await;
+    assert_eq!(
+        cbad, 2,
+        "expected exit 2 on --no-daemon + --framing binary: {err_bad}"
+    );
+
+    // 3. `gap exec --framing binary --socket <sock>` executes GAPB v1 over live UDS hub (`OPS-058`).
+    let cancel = CancellationToken::new();
+    let cancel_bg = cancel.clone();
+    let sock_bg = sock_path.clone();
+    let cfg_bg = cfg_path.clone();
+    let mut hub_out = Vec::new();
+    let mut hub_err = Vec::new();
+
+    let client_fut = async {
+        for _ in 0..80 {
+            if sock_path.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(sock_path.exists(), "hub.sock must bind");
+
+        let (cex, out_ex, err_ex) = run_gap_full(&[
+            "--json",
+            "exec",
+            "--framing",
+            "binary",
+            "--socket",
+            &sock_str,
+            "{ __metaGraph { generation branches { id } } }",
+        ])
+        .await;
+        assert_eq!(cex, 0, "binary exec stderr={err_ex}\nstdout={out_ex}");
+        let v_ex: Value = serde_json::from_str(&out_ex).unwrap();
+        assert!(v_ex["data"]["__metaGraph"]["generation"].is_u64());
+        cancel.cancel();
+    };
+
+    let hub_fut = run_hub_start_with_cancel(
+        HubStartArgs {
+            config: cfg_bg,
+            socket: Some(sock_bg),
+            idle_timeout: Some(30),
+            lan: false,
+            lan_listen: None,
+            http: false,
+            http_listen: None,
+        },
+        cancel_bg,
+        false,
+        &mut hub_out,
+        &mut hub_err,
+    );
+
+    let (hub_code, ()) = tokio::join!(hub_fut, client_fut);
+    assert_eq!(
+        hub_code,
+        0,
+        "hub stderr={}",
+        String::from_utf8_lossy(&hub_err)
+    );
+}

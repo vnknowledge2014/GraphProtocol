@@ -52,16 +52,40 @@ pub enum DecisionQuestion {
         /// Predicate statement/question.
         instructions: String,
     },
+    /// Binary yes/no evaluation with explicit `"true"` / `"false"` criteria (`RTE-047`).
+    NoulWithCriteria {
+        /// Predicate statement/question.
+        instructions: String,
+        /// Criterion description for the `"true"` / affirmative outcome.
+        true_criteria: String,
+        /// Criterion description for the `"false"` / negative outcome.
+        false_criteria: String,
+    },
 }
 
 impl DecisionQuestion {
+    /// Builds a [`DecisionQuestion::NoulWithCriteria`] predicate with explicit `"true"` and
+    /// `"false"` criteria (`RTE-047`).
+    #[must_use]
+    pub fn noul_with_criteria(
+        instructions: impl Into<String>,
+        true_criteria: impl Into<String>,
+        false_criteria: impl Into<String>,
+    ) -> Self {
+        Self::NoulWithCriteria {
+            instructions: instructions.into(),
+            true_criteria: true_criteria.into(),
+            false_criteria: false_criteria.into(),
+        }
+    }
+
     /// Returns the wire question kind.
     #[must_use]
     pub const fn kind(&self) -> QuestionKind {
         match self {
             Self::Choice { .. } => QuestionKind::Choice,
             Self::Score { .. } => QuestionKind::Score,
-            Self::Noul { .. } => QuestionKind::Noul,
+            Self::Noul { .. } | Self::NoulWithCriteria { .. } => QuestionKind::Noul,
         }
     }
 }
@@ -82,7 +106,7 @@ pub enum DecisionAnswer {
     Score {
         /// Probability-weighted expected score.
         score: f32,
-        /// Optional level index legend (`"0"`, `"1"`, ...).
+        /// Optional level index legend (`"0"`, `"1"`, ..., or `"selected"` when returned as a single string).
         legend: Vec<(String, String)>,
         /// Per-level probability distribution.
         probabilities: Vec<(String, f32)>,
@@ -98,6 +122,31 @@ pub enum DecisionAnswer {
     },
 }
 
+/// Optional conformal prediction and abstention metadata returned by calibrated System-1 servers
+/// such as `Laya 0.6.0` / `Vega-U` (`laya-serve`) (`RTE-047`, `ADR-054`).
+///
+/// NOTE: `unbound` is strictly an informational out-of-distribution flag from the server and MUST
+/// NOT be used as a standalone routing gate.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AnswerCalibratedMeta {
+    /// Conformal prediction set labels returned by the provider (empty if omitted).
+    pub prediction_set: Vec<String>,
+    /// Provider-reported abstention decision (`true` when confidence falls below threshold).
+    pub abstain: Option<bool>,
+    /// Informational OOD flag from upstream Laya/Vega-U (never use alone for routing decisions).
+    pub unbound: Option<bool>,
+    /// Upstream routing hint (`"auto"` or `"review"`).
+    pub route: Option<String>,
+    /// Optional human-readable explanation for `route`.
+    pub route_reason: Option<String>,
+    /// Provider-reported low-confidence flag.
+    pub low_confidence: Option<bool>,
+    /// Conformal abstention state (`"passed"`, `"abstained"`, or `"unevaluated"`).
+    pub abstention: Option<String>,
+    /// Effective abstention confidence threshold echoed by the provider.
+    pub abstention_threshold: Option<f32>,
+}
+
 /// Aggregated response from a multi-question single-pass System-1 evaluation (`RTE-047`, `RTE-048`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecisionBatchResponse {
@@ -109,6 +158,14 @@ pub struct DecisionBatchResponse {
     pub input_tokens: u64,
     /// Generated prose tokens (always `0` for non-generative Decision APIs).
     pub output_tokens: u64,
+    /// Optional per-question conformal/abstention metadata keyed by question id (`RTE-047`).
+    pub answer_meta: BTreeMap<String, AnswerCalibratedMeta>,
+    /// Optional resolved sub-model reported by a routing gateway such as `laya-serve` `routing.model`.
+    pub routing_model: Option<String>,
+    /// Whether the provider reported state truncation (`usage.truncated`).
+    pub truncated: bool,
+    /// Count of state tokens dropped due to context truncation (`usage.state_tokens_dropped`).
+    pub state_tokens_dropped: u64,
 }
 
 /// Converts a calibrated probability `p in [0.0, 1.0]` into raw log-odds `ln(clamp(p, 1e-6, 1.0))`
@@ -267,5 +324,56 @@ pub(crate) fn noul_answer_from_logits(logits: &[f32]) -> DecisionAnswer {
     DecisionAnswer::Noul {
         noul,
         confidence: noul.max(1.0 - noul),
+    }
+}
+
+pub(crate) fn noul_prompt_and_options(
+    instructions: &str,
+    criteria: Option<(&str, &str)>,
+) -> (String, [GroupOption; 2]) {
+    match criteria {
+        None => (
+            instructions.to_owned(),
+            [
+                GroupOption {
+                    key: "yes".to_owned(),
+                    text: "affirmative true supported".to_owned(),
+                    prior: 0.0,
+                },
+                GroupOption {
+                    key: "no".to_owned(),
+                    text: "negative false unsupported".to_owned(),
+                    prior: 0.0,
+                },
+            ],
+        ),
+        Some((true_criteria, false_criteria)) => {
+            let prompt = format!("{instructions} (true: {true_criteria}; false: {false_criteria})");
+            let yes_text = if true_criteria.trim().is_empty() {
+                "affirmative true supported".to_owned()
+            } else {
+                true_criteria.to_owned()
+            };
+            let no_text = if false_criteria.trim().is_empty() {
+                "negative false unsupported".to_owned()
+            } else {
+                false_criteria.to_owned()
+            };
+            (
+                prompt,
+                [
+                    GroupOption {
+                        key: "yes".to_owned(),
+                        text: yes_text,
+                        prior: 0.0,
+                    },
+                    GroupOption {
+                        key: "no".to_owned(),
+                        text: no_text,
+                        prior: 0.0,
+                    },
+                ],
+            )
+        }
     }
 }

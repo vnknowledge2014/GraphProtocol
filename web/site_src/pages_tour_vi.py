@@ -109,7 +109,7 @@ def build_tour_vi() -> dict[str, dict]:
             },
             {
                 "title": "Mesh Nhúng v2",
-                "heading": "8. Nhúng Trong Tiến trình & Đổi Nhánh Nóng (`v1.3.0`)",
+                "heading": "8. Nhúng Trong Tiến trình & Đổi Nhánh Nóng (`v1.4.1`)",
                 "goal": "Dùng `EmbeddedGatewayBuilder` với feature `embed-minimal`, đăng ký nhánh nóng không khóa qua `ArcSwap` mà vẫn giữ `.fallback()` SPA.",
                 "task": "Bổ sung lời gọi `register_branch(` cùng `into_routes_explicit()` vào đoạn mã và bấm Kiểm tra.",
                 "hint": "Gọi `gw.register_branch(\"loyalty\", loyalty_conn, TrustTier::T1).await?;` trước `into_routes_explicit()`.",

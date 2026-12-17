@@ -60,6 +60,7 @@ pub mod connector_layer;
 pub mod exec;
 pub mod join;
 pub(crate) mod lockfree;
+pub mod micro_batch;
 pub mod mutate;
 pub mod pipeline;
 pub mod response;
@@ -80,9 +81,13 @@ pub use exec::{
     ExecResponse, GapExtensions, GraphqlError, GraphqlErrorExtensions, NoopResponseRedactor,
     ResponseRedactor, map_ngc_error, sanitize_connector_message,
 };
+pub use micro_batch::{
+    MicroBatchCoalescer, MicroBatchExecutor, MicroBatchKey, MicroBatchMetrics, selection_hash_for,
+};
 pub use response::{
     AccumulatedPipelineResponse, PendingStepApproval, ResponseAccumulator, StepExecutionAccounting,
     StepOutcomeKind, StepOutcomeUpdate, gql051_partial, gql051_partial_flag, has_populated_data,
     pipeline_result_has_populated_progress, pipeline_result_partial, refresh_response_partial,
     value_has_populated_data,
 };
+pub use subscribe::{DisruptorSubscriber, DisruptorSubscriptionHub};

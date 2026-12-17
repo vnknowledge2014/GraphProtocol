@@ -11,7 +11,7 @@ def build_skill_en() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Give any AI coding assistant instant mastery of GAP v1.3.0—including 0-3 hot-toggle transports, local IPC & offline PQC LAN pairing, embed-minimal/embed-ipc Rust setup, SnapshotCache & ResponseCache, gap.toml across 13 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+            "Give any AI coding assistant instant mastery of GAP v1.4.1—including System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, embed-minimal/embed-ipc Rust setup, gap.toml across 13 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
         ),
         "learn_bullets": [
             "Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.",
@@ -23,7 +23,7 @@ def build_skill_en() -> dict[str, dict]:
                 "id": "download-bundle",
                 "h2": "1. Download the Validated AI Agent Skill (.zip & Raw Files)",
                 "subheadings": [],
-                "html": f"""<p>Rather than pasting ad-hoc docs into every chat, install the maintained <code>skills/gap-protocol/</code> folder published alongside this repository. It obeys the open <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> convention so coding agents load the short <code>SKILL.md</code> index upfront (~77 lines) and only hydrate reference sheets when editing config or Rust code. Pair it with the <a href="{esc(u('wiki-hub'))}">GAP Interactive Wiki</a> for architecture lookup.</p>"""
+                "html": f"""<p>Rather than pasting ad-hoc docs into every chat, install the maintained <code>skills/gap-protocol/</code> folder published alongside this repository. It obeys the open <a href="https://agentskills.io" target="_blank" rel="noopener noreferrer"><code>agentskills.io</code></a> convention so coding agents load the short <code>SKILL.md</code> index upfront (~98 lines) and only hydrate reference sheets when editing config or Rust code. Pair it with the <a href="{esc(u('wiki-hub'))}">GAP Interactive Wiki</a> for architecture lookup.</p>"""
                 + render_skill_download_hub("agent-skill", "en"),
             },
             {
@@ -66,7 +66,7 @@ def build_skill_en() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>After installing the skill (or pasting <code>SKILL.md</code> into custom instructions), start with a focused prompt like this:</p>"""
                 + code_block(
-                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v1.3.0 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor, and verify gap hub / gap exec / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
+                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v1.4.1 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor, and verify gap hub / gap exec --framing auto / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "en",

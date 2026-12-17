@@ -216,8 +216,8 @@ PAGES = [
         "System-1 Routers & HTTP/3 QUIC",
         "Định tuyến System-1 & HTTP/3 QUIC",
         7,
-        "Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport.",
-        "So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC.",
+        "Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev 1.16.0 LTSafe, Gemini Decision 1 & 2 over native gap-net HTTPS TLS) and dual-stack HTTP/3 QUIC transport.",
+        "So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev 1.16.0 LTSafe, Gemini Decision 1 & 2 qua HTTPS TLS gap-net) và tầng truyền tải HTTP/3 QUIC.",
     ),
     (
         "agent-skill",
@@ -253,11 +253,11 @@ PAGES = [
         "wiki-hub",
         "wiki/index.html",
         "wiki",
-        "GAP Wiki — Concepts & 50 ADRs",
-        "GAP Wiki — Khái niệm & 50 ADR",
+        "GAP Wiki — Concepts & 54 ADRs",
+        "GAP Wiki — Khái niệm & 54 ADR",
         10,
-        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 50 Architecture Decision Records (ADR-001..050).",
-        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 50 Quyết định Kiến trúc (ADR-001..050).",
+        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 54 Architecture Decision Records (ADR-001..054).",
+        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 54 Quyết định Kiến trúc (ADR-001..054).",
     ),
     (
         "wiki-errors-and-crates",
@@ -283,11 +283,11 @@ PAGES = [
         "releases-and-benchmarks",
         "reference/releases-and-benchmarks.html",
         "reference",
-        "Releases (M8–M16) & Benchmarks",
-        "Lịch sử Phiên bản (M8–M16) & Đo đạc",
+        "Releases (M8–M18) & Benchmarks",
+        "Lịch sử Phiên bản (M8–M18) & Đo đạc",
         9,
-        "Complete release history from GAP v1.1 (M8) through v1.3.0 (M16), full ADR-021 / M8 / M9 / M16 benchmark tables, and verification gate artifacts.",
-        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.3.0 (M16), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 và liên kết cổng kiểm chứng.",
+        "Complete release history from GAP v1.1 (M8) through v1.4.1 (M18), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts.",
+        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.4.1 (M18), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX và liên kết cổng kiểm chứng.",
     ),
     (
         "invariants-and-glossary",
@@ -333,7 +333,7 @@ CHROME = {
     "en": {
         "site_name": "GAP Docs",
         "brand_sub": "Docs",
-        "version_badge": "v1.3.0",
+        "version_badge": "v1.4.1",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -357,7 +357,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-17, ADR-021..050, and measured M8/M9/M16 benchmarks & M8-M16 gates."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-18, ADR-021..054, and measured M8/M9/M16/M17 benchmarks & M8-M18 gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -373,7 +373,7 @@ CHROME = {
     "vi": {
         "site_name": "Tài liệu GAP",
         "brand_sub": "Tài liệu",
-        "version_badge": "v1.3.0",
+        "version_badge": "v1.4.1",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -397,7 +397,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-17, ADR-021..050 và số liệu thực nghiệm M8/M9/M16 cùng cổng kiểm chứng M8-M16."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-18, ADR-021..054 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M18."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

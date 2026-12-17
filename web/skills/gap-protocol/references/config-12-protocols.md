@@ -1,6 +1,6 @@
-# All 13 Branch Protocols, Multi-Mode Transports & Scale Config (`v1.3.0`)
+# All 13 Branch Protocols, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v1.4.1`)
 
-GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[gateway.response_cache]`, and `[limits.cluster_quota]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
+GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[router]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
 ## 1. SurrealDB v3 & v4 (`protocol = "surreal"`, Zero BSL Crates)
 
@@ -243,3 +243,66 @@ max_entry_bytes = 262144 # 1_024..=16_777_216 (256 KiB)
 [limits.cluster_quota]
 cluster_replicas = 4   # 1..=10_000
 ```
+
+## 9. LMAX High-Throughput Runtime, Fast-Path & Micro-Batching (`ADR-051`..`ADR-053`, `OPS-059`)
+
+- **`[server.runtime]` (`OPS-059`, `OPS-060`, `RUN-101`):** Set `topology = "work_stealing"` (default) or `"thread_per_core"` (`shards` OS worker threads running `current_thread` Tokio runtimes over `SO_REUSEPORT` listeners), `wait_strategy = "adaptive"` (`blocking | adaptive | yield | busy_spin`), `tcp_nodelay = true`, and `listen_backlog = 1024`.
+- **`[gateway.fast_path]` (`RUN-106`..`RUN-108`):** Enables Cedar-isolated `OperationCache` (`operation_cache_enabled = true`, `operation_cache_max_entries = 4096`) and pre-parse `ResponseCache` lookup (`pre_parse_response_cache = true`) when `response_cache.enabled = true`.
+- **`[exec.micro_batch]` (`RUN-105`, `INV-18`):** Opt-in (`enabled = false` default) tenant-isolated cross-request read coalescing (`window_us = 250`, `max_batch = 64`, power-of-two `ring_capacity = 1024`).
+- **Auto-Negotiated `GAPB` v1 Framing (`OPS-057`..`058`, `FED-028`..`029`):** Automatically handles both `{` JSON/NDJSON and 10-byte `"GAPB"` v1 `prost` frames (including pipelining and bounded `GapWireBatchRequest`) across `unix://`, `stdio://`, and `lan+pqc://`; select explicitly via `gap exec --framing auto|json|binary`.
+
+---
+
+## 10. System-1 Decision Router Config (`[router]`, `ADR-054`, `RTE-047`..`RTE-051`)
+
+Optional non-generative System-1 decision models (`Query.gap.decide` & discovery reranking) default to `provider = "disabled"` (`BaselineRouter`, `INV-17`). Remote endpoints traverse `EgressGuardHook` + `gap-net` native `https://` PQC TLS (`RTE-049`), failing closed to `BaselineRouter` (`GAP_DISCOVERY_DEGRADED`) if an `https://` endpoint lacks trusted CA roots.
+
+| Field | Default | Valid Values / Constraints |
+|---|---|---|
+| `provider` | `"disabled"` | `"disabled"` \| `"laya_candle"` \| `"laya_ort"` \| `"http_sidecar"` \| `"receptron_laya"` \| `"laya_serve"` (aliases `"laya"`, `"laya_v06"`, `"laya_vega"`) \| `"jev"` \| `"jev_lts"` (aliases `"jev_1_16"`, `"jev_ltsafe"`) \| `"gemini_decision_1"` \| `"gemini_decisions"` (alias `"gemini_decision_2"`) |
+| `endpoint` | unset | Required non-empty `http://` (local) or `https://` URL for remote providers |
+| `model` | provider default | `"gemini-decision-2"` (`gemini_decisions`), `"gemini-decision-1"` (`gemini_decision_1`), `"jev-1.16.0"` (`jev_lts`) or `"jev-latest"` (`jev`), `"convaiinnovations/laya"` / `"english"` / `"multilingual"` / `"typed-decisions"` / `"vega"` / `"nandakishorm/vega-U"` (`laya_serve`) |
+| `api_key_secret` | unset | `SecretRef` (`env://...`, `file://...`); required in `profile = "prod"` for `jev`, `jev_lts`, `gemini_decision_1`, and `gemini_decisions` (optional for `laya_serve`, `INV-15`) |
+| `min_confidence` | unset | Optional provider-side conformal abstention threshold in `[0.0, 1.0]` (`laya_serve`) |
+| `max_len` | unset | Optional provider-side token budget override (`64..=131_072`, e.g. `73_728` for `Vega-U` in `laya_serve`) |
+| `timeout_ms` | `400` | `10..=10_000` ms preemption budget (`RTE-044`) |
+| `tls_ca_secret` | unset | Optional PEM CA `SecretRef` for `https://` endpoints (`RTE-049`) |
+| `use_system_ca_bundle` | `true` | Load host root CA certificates when `tls_ca_secret` is unset (`RTE-049`) |
+| `pqc_tls_mode` | `"hybrid_preferred"` | `"hybrid_preferred"` \| `"hybrid_strict"` \| `"classical_only"` (`SEC-112`, `RTE-049`) |
+
+```toml
+# Google Gemini Decisions v2 (full [0, 1] noul, spread-aware score.confidence, native PQC HTTPS)
+[router]
+provider = "gemini_decisions"
+endpoint = "https://generativelanguage.googleapis.com"
+model = "gemini-decision-2"
+api_key_secret = "env://GEMINI_API_KEY"
+timeout_ms = 400
+use_system_ca_bundle = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+```toml
+# TypeSafe Jev 1.16.0 LTSafe (24-month lifespan, optional 2-key {"true","false"} NOUL criteria)
+[router]
+provider = "jev_lts"
+endpoint = "https://api.typesafe.ai"
+model = "jev-1.16.0"
+api_key_secret = "env://JEV_API_KEY"
+tls_ca_secret = "file:///etc/gap/secrets/jev-ca.pem"
+pqc_tls_mode = "hybrid_strict"
+```
+
+```toml
+# Official Laya 0.6.0 / Vega-U (`laya-serve` POST /v1/systemone, conformal set & abstention metadata)
+[router]
+provider = "laya_serve"
+endpoint = "https://laya.example.com"
+model = "vega"
+min_confidence = 0.70
+max_len = 73728
+use_system_ca_bundle = true
+```
+
+- **Multi-Head & Calibration Rules (`RTE-047`, `RTE-048`, `RTE-067`):** `NOUL` questions accept omitted/empty criteria or exact 2-key `{"true": ..., "false": ...}` criteria; `score.legend` accepts JSON objects or selected-level strings; Gemini v2 reads `usage.total_input_tokens` / `total_output_tokens == 0`; `laya_serve` parses conformal `prediction_set`, `abstain`, `route`, `route_reason`, `routing.model`, `usage.truncated` and informational `unbound` (never gating solely on `unbound`); distinct `model_id()` prefixes (`gemini:gemini-decision-2`, `jev:jev-1.16.0`, `laya-serve:vega`, `receptron-laya:...`) invalidate `CalibrationTable` deterministically.
+- **`gap doctor` `[router]` Diagnostics (`RTE-051`):** Emits `Warn` in `profile = "prod"` when rolling `"jev-latest"`, legacy `"gemini_decision_1"`, or legacy `"receptron_laya"` is selected, and validates `https://` CA trust roots and `pqc_tls_mode`.

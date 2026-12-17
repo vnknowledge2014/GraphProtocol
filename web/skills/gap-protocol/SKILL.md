@@ -1,17 +1,17 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v1.3.0) — 0–3 hot-toggle transport modes (local IPC unix/npipe/stdio/ssh, offline PQC LAN lan+pqc with RFC 10073 SAS/QR TOFU pairing, HTTP/1.1+2+3), typed GAP-QL progressive discovery (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, SnapshotCache & Cedar-scoped ResponseCache, distributed 4-trait stores, gap {exec,ls,search,schema,decide,hub} CLI, 13 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI facades.
+description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v1.4.1) — System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, Laya 0.6.0 / Vega-U laya_serve + legacy compat, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN pipelining, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, typed GAP-QL (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, distributed stores, gap CLI, 13 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI.
 license: Apache-2.0
 compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
-  version: "1.3.0"
+  version: "1.4.1"
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v1.3.0`) Integration Skill
+# Graph Agent Protocol (`GAP v1.4.1`) Integration Skill
 
-Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/17`, `ADR-001`..`ADR-050`) unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **0–3 hot-toggle runtime transport modes** (`local_ipc`, `offline_lan`, `http_server`, `OPS-050`), **offline PQC LAN pairing** (`lan+pqc://` + RFC 10073 SAS/QR TOFU, `FED-023`..`FED-027`), **warm BLAKE3 `SnapshotCache` & Cedar-scoped `ResponseCache`** (`OPS-054`, `RUN-097`..`099`), **`embed-minimal` / `embed-ipc` Rust embedding**, **browser-isomorphic TypeScript/Python SDKs**, **System-1 `Query.gap.decide`**, batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
+Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/18`, `ADR-001`..`ADR-054`) unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **LMAX Disruptor Mechanical Sympathy** (`100%`-safe-Rust `SpscRing`/`MpscRing`/`SpmcBroadcastRing`, `NonBlockingAuditSequencer`, Cedar-isolated `OperationCache` + pre-parse `ResponseCache`, auto-negotiated `"GAPB"` v1 binary pipelined framing, tenant-isolated `MicroBatchCoalescer`, `ThreadPerCore` `SO_REUSEPORT`), **0–3 hot-toggle runtime transport modes** (`local_ipc`, `offline_lan`, `http_server`, `OPS-050`), **offline PQC LAN pairing** (`lan+pqc://` + RFC 10073 SAS/QR TOFU, `FED-023`..`FED-029`), **`embed-minimal` / `embed-ipc` Rust embedding**, **browser-isomorphic TypeScript/Python SDKs**, **System-1 `Query.gap.decide` v2** (`gemini-decision-2`, `jev_lts` / `jev-1.16.0` LTSafe, `laya_serve` / Laya `0.6.0` `Vega-U` + legacy `gemini_decision_1` / `jev` / `receptron_laya` compat, native `gap-net` HTTPS TLS), batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 
 ## 1. Quick Decision: CLI Hub, Multi-Mode Gateway, or Embedded Rust SDK
 
@@ -19,7 +19,7 @@ Use this skill when building, deploying, or connecting applications and AI agent
 |---|---|---|
 | Stand up a local IPC hub, offline PQC LAN mesh, or HTTP/3 gateway | Install `gap` CLI (`22` subcommands incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`) | [assets/gap.starter.toml](assets/gap.starter.toml), [assets/policy.starter.cedar](assets/policy.starter.cedar) |
 | Embed GAP in-process (`embed-minimal`) or with local IPC (`embed-ipc`) in Rust | Add Git crate dependencies in `Cargo.toml` | [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml), [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md) |
-| Configure `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, 13 backends, `[embeddings]`, `[ingest.enricher]` | Write `gap.toml` sections validated by `EndpointUri` & `GapConfig::validate` | [references/config-12-protocols.md](references/config-12-protocols.md) |
+| Configure `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, 13 backends, `[embeddings]`, `[ingest.enricher]`, `[router]` | Write `gap.toml` sections validated by `EndpointUri` & `GapConfig::validate` | [references/config-12-protocols.md](references/config-12-protocols.md) |
 | Connect Claude, Cursor, Antigravity, A2A peers, or AG-UI SSE frontends | Enable `/mcp`, `gap hub start`, `--stdio`, `/ag-ui`, and A2A `AgentCard` | [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md) |
 | Enforce PQC (`X25519MLKEM768`, `ML-DSA-65`), peercred, TOFU SAS/QR, scoped LAN `EgressGuard`, Cedar | Configure `pqc_tls_mode`, `lan_allow_cidrs`, `TransportOrigin` Cedar rules | [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md) |
 
@@ -47,11 +47,10 @@ Start from [assets/gap.starter.toml](assets/gap.starter.toml) and [assets/policy
    - `[transport_modes.local_ipc]`: `unix_socket` (`0700` dir / `0600` socket + `SO_PEERCRED`/`LOCAL_PEERCRED`), `named_pipe` (owner-only DACL), `stdio_enabled`, `allowed_peer_uids`, `stdio_idle_ttl_ms`.
    - `[transport_modes.offline_lan]`: `listen = "127.0.0.1:9444"`, hybrid `ML-DSA-65 + Ed25519` over `X25519MLKEM768` (`lan+pqc://`), `default_peer_trust = "T2"`, `lan_allow_cidrs`, `require_sas_pairing = true`.
    - `[transport_modes.http_server]`: `enabled = true` default (`false` valid for local-only/IPC or `0`-mode embedded use), `listen_override`. Listener `(ip, port)` collisions across modes fail closed at `GapConfig::validate()`.
-3. **Caches & Horizontal Scale (`ADR-048`, `ADR-050`):**
-   - `SnapshotCache` (`OPS-054`): automatic BLAKE3-verified atomic disk cache under `<state_dir>/snapshot_cache` keyed by `(tenant_id, format_version, branch_set_hash, embedding_model_id)`.
-   - `[gateway.response_cache]` (`RUN-097`..`099`): opt-in (`enabled = false` default) Moka read-only cache keyed by `(tenant, snapshot_gen, policy_version, principal_visibility_hash, operation_hash, canonical_variables_hash, transport_origin)`; never stores errors, `partial`, mutations, or `T2`/tainted results; auto-calls `invalidate_branch()` on mutations.
-   - `[limits.cluster_quota]` (`RUN-096`): set `cluster_replicas >= 1` (`max(1, global_limit / cluster_replicas)`) alongside `DistributedStore<T>` 4-trait CAS parity (`ContextStore`, `TaskStore`, `IdempotencyStore`, `AuditLog`).
-4. **13 Backend Protocols & Embeddings:** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), optional `[embeddings]`, and `SecretRef` (`env://...`, `file://...`). Validate with:
+3. **Caches, LMAX Runtime & Scale (`ADR-048`, `ADR-050`..`ADR-053`):**
+   - `SnapshotCache` (`OPS-054`) + `[gateway.fast_path]` (`operation_cache_enabled = true`, `pre_parse_response_cache = true`) + opt-in `[gateway.response_cache]` (`RUN-097`..`099`, `8.8 us` p50 pre-parse hits).
+   - `[server.runtime]` (`topology = "work_stealing" | "thread_per_core"`, `wait_strategy = "adaptive"`, `tcp_nodelay = true`, `listen_backlog = 1024`), opt-in `[exec.micro_batch]`, and `[limits.cluster_quota]` (`cluster_replicas >= 1`).
+4. **13 Backend Protocols, `[embeddings]` & `[router]` System-1 v2 (`ADR-054`):** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), optional `[embeddings]`, optional `[router]` (`gemini_decisions` / `gemini-decision-2`, `jev_lts` / `jev-1.16.0` LTSafe, or `laya_serve` / Laya `0.6.0` `Vega-U` + legacy `gemini_decision_1` / `jev` / `receptron_laya` compat; optional 2-key `NOUL` criteria, `min_confidence` / `max_len`, `tls_ca_secret`, `use_system_ca_bundle = true`, `pqc_tls_mode`, fail-closed `INV-17` fallback & `gap doctor` checks), and `SecretRef` (`env://...`, `file://...`). Validate with:
 
 ```bash
 gap config check gap.toml
@@ -78,7 +77,7 @@ gap ls --operations --json
 gap search "customer orders" --first 5 --json
 gap schema --type-name shop_CustomersResult --json
 gap decide --question "Approve small refund?" --candidate approve --candidate deny --kind choice --json
-gap exec '{ customer(id: 1) { id name } orders(customer_id: 1) { id total_cents } }' --json
+gap exec '{ customer(id: 1) { id name } orders(customer_id: 1) { id total_cents } }' --framing auto --json   # auto | json | binary (GAPB)
 ```
 
 At runtime over MCP, agents use the 5 fixed meta-tools (`651` tokens total: `gap_search`, `gap_describe`, `gap_query`, `gap_mutate`, `gap_task`) rather than loading full schemas into prompts.
@@ -88,12 +87,12 @@ At runtime over MCP, agents use the 5 fixed meta-tools (`651` tokens total: `gap
 - **9 Canonical `EndpointUri` Schemes (`OPS-052`):** Only `exec://`, `stdio://`, `unix://`, `npipe://`, `ssh://`, `lan+pqc://`, `https://`, `h3://`, `grpc://` are valid; shell metacharacters, `..` / `%2e` traversal, `user:pass@`, and leading `-` option injection fail closed.
 - **`TransportOrigin` Provenance (`OPS-056`) & `T2` Quarantine (`FED-025`):** Server stamps `transport_origin`, `transport_uid`, and `transport_fingerprint` onto `Principal.attrs` (discarding client spoofing). New `lan+pqc://`, `ssh://`, and `stdio://` peers default strictly to `T2` (read-only, `<gap:untrusted>`, no cross-trust `@join`).
 - **Scoped LAN `EgressGuard` (`FED-026`):** `offline_lan` permits private IPs ONLY when both inside `lan_allow_cidrs` AND matching a paired peer; cloud metadata (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `fd00:ec2::254`) and HTTP redirects remain unconditionally blocked.
-- **Zero RSA-2048, Zero Unpinned Egress, Zero Hot-Path ML (`ARC-002`):** RSA `< 4096` bits rejected; outbound HTTP/gRPC traverses `gap-net`; `gap-s1` stays non-generative (`INV-17`).
+- **Zero RSA-2048, Zero Unpinned Egress, Zero Hot-Path ML (`ARC-002`):** RSA `< 4096` bits rejected; outbound HTTP/gRPC/S1 HTTPS traverses `gap-net` (`use_system_ca_bundle` / `tls_ca_secret` / `pqc_tls_mode`); `gap-s1` stays non-generative (`INV-17` fail-closed fallback, `RTE-067` calibration invalidation).
 
 ## 3. References and Validation
 
 - **Detailed crate/SDK guide (`embed-minimal`, `embed-ipc`, `SnapshotCache`, `DistributedStore`):** [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md)
-- **All 13 protocols, `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`:** [references/config-12-protocols.md](references/config-12-protocols.md)
+- **All 13 protocols, `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, `[router]`:** [references/config-12-protocols.md](references/config-12-protocols.md)
 - **PQC cryptography, `EndpointUri`, RFC 10073 TOFU pairing & Cedar hardening:** [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md)
 - **MCP / A2A / AG-UI, Uniform GAP-QL & CLI Hub integration:** [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md)
 - **Validate this skill bundle locally:** `python3 skills/gap-protocol/scripts/validate-gap-skill.py`

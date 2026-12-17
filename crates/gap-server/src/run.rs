@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use gap_core::config::{Profile, TelemetryConfig};
 use gap_core::context::{Budget, Principal, PrincipalKind, RequestContext, TraceCtx};
 use gap_core::error::GapError;
+use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::transport_mode::TransportModesConfig;
 use gap_mcp::inbound::{ContextFactory, StdioServer};
 use gap_transport::ServeOptions;
@@ -26,6 +27,7 @@ use thiserror::Error;
 use tokio::io::{AsyncBufRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 use tracing::instrument::WithSubscriber as _;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -377,6 +379,10 @@ pub fn build_stdio_context_factory(assembled: &Assembled) -> ContextFactory {
 fn serve_options(config: &gap_core::config::GapConfig) -> ServeOptions {
     ServeOptions {
         shutdown_grace: Duration::from_millis(config.server.shutdown_grace_ms),
+        tcp_nodelay: config.server.runtime.tcp_nodelay,
+        listen_backlog: i32::try_from(config.server.runtime.listen_backlog)
+            .unwrap_or(1024)
+            .max(1),
         ..ServeOptions::default()
     }
 }
@@ -447,6 +453,53 @@ pub async fn serve_http_arc(
                 Some(t) => gap_transport::serve_tls(listener, app, trigger, tcp_options, t).await,
                 None => gap_transport::serve(listener, app, trigger, tcp_options).await,
             }
+        })
+        .await
+}
+
+#[cfg(not(feature = "http3"))]
+async fn serve_http_thread_per_core(
+    assembled: Arc<Assembled>,
+    addr: SocketAddr,
+) -> Result<(), RunError> {
+    let shutdown = Shutdown::os(Arc::clone(&assembled.draining))?;
+    let tcp_options = serve_options(&assembled.config);
+    let shards = assembled.config.server.runtime.effective_shards();
+    let generation = assembled.snapshot_handle.generation();
+    let shutdown_grace_ms = assembled.config.server.shutdown_grace_ms;
+    let cancel = CancellationToken::new();
+    let factory_state = Arc::clone(&assembled.app_state);
+    let tcp_tls = assembled.tcp_tls().cloned();
+    let (bound_addr, tpc_handle) = gap_transport::serve_thread_per_core(
+        addr,
+        shards,
+        move || gap_transport::router(Arc::clone(&factory_state)),
+        cancel.clone(),
+        tcp_options,
+        tcp_tls,
+    )?;
+    tracing::info!(
+        generation,
+        shutdown_grace_ms,
+        shards,
+        listen = %bound_addr,
+        topology = "thread_per_core",
+        http3_port = Option::<u16>::None,
+        "starting GAP Thread-per-Core SO_REUSEPORT gateway listener"
+    );
+    let _keep_alive = assembled;
+    shutdown
+        .drive(|trigger| async move {
+            let signal_relay = {
+                let stop = cancel.clone();
+                async move {
+                    trigger.await;
+                    stop.cancel();
+                    Ok::<(), io::Error>(())
+                }
+            };
+            tokio::try_join!(signal_relay, tpc_handle.join_async())?;
+            Ok(())
         })
         .await
 }
@@ -609,6 +662,91 @@ async fn serve_dual_stack_arc_with_shutdown(
                         gap_transport::serve(listener, app, tcp_stop, tcp_options),
                         gap_transport::serve_http3(udp_socket, tls, h3_app, h3_stop, h3_options),
                     )?;
+                }
+            }
+            Ok(())
+        })
+        .await
+}
+
+#[cfg(feature = "http3")]
+async fn serve_dual_stack_thread_per_core(
+    assembled: Arc<Assembled>,
+    addr: SocketAddr,
+    http3_udp: Option<(std::net::UdpSocket, Http3TlsConfig)>,
+) -> Result<(), RunError> {
+    let shutdown = Shutdown::os(Arc::clone(&assembled.draining))?;
+    let mut tcp_options = serve_options(&assembled.config);
+    let shards = assembled.config.server.runtime.effective_shards();
+    let generation = assembled.snapshot_handle.generation();
+    let shutdown_grace_ms = assembled.config.server.shutdown_grace_ms;
+    let max_body = usize::try_from(assembled.config.limits.max_request_body_bytes)
+        .unwrap_or(DEFAULT_HTTP3_MAX_BODY_BYTES);
+
+    let h3_pair = match http3_udp {
+        Some((udp_socket, tls)) => {
+            let h3_port = udp_socket.local_addr()?.port();
+            tcp_options.alt_svc_h3_port = Some(h3_port);
+            let h3_options = Http3ServeOptions {
+                serve: tcp_options,
+                max_request_body_bytes: max_body,
+            };
+            Some((udp_socket, tls, h3_port, h3_options))
+        }
+        None => None,
+    };
+
+    let cancel = CancellationToken::new();
+    let factory_state = Arc::clone(&assembled.app_state);
+    let tcp_tls = assembled.tcp_tls().cloned();
+    let (bound_addr, tpc_handle) = gap_transport::serve_thread_per_core(
+        addr,
+        shards,
+        move || gap_transport::router(Arc::clone(&factory_state)),
+        cancel.clone(),
+        tcp_options,
+        tcp_tls,
+    )?;
+
+    tracing::info!(
+        generation,
+        shutdown_grace_ms,
+        shards,
+        listen = %bound_addr,
+        topology = "thread_per_core",
+        http3_port = h3_pair.as_ref().map(|p| p.2),
+        "starting GAP Thread-per-Core SO_REUSEPORT gateway listener"
+    );
+    let h3_state = Arc::clone(&assembled.app_state);
+    let _keep_alive = assembled;
+    shutdown
+        .drive(|trigger| async move {
+            let signal_relay = {
+                let stop = cancel.clone();
+                async move {
+                    trigger.await;
+                    stop.cancel();
+                    Ok::<(), io::Error>(())
+                }
+            };
+            match h3_pair {
+                Some((udp_socket, tls, _port, h3_options)) => {
+                    let h3_app = gap_transport::router(h3_state);
+                    let h3_cancel = cancel.child_token();
+                    tokio::try_join!(
+                        signal_relay,
+                        tpc_handle.join_async(),
+                        gap_transport::serve_http3(
+                            udp_socket,
+                            tls,
+                            h3_app,
+                            async move { h3_cancel.cancelled().await },
+                            h3_options,
+                        ),
+                    )?;
+                }
+                None => {
+                    tokio::try_join!(signal_relay, tpc_handle.join_async())?;
                 }
             }
             Ok(())
@@ -796,6 +934,55 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
                 }
             };
         }
+        let topology = assembled.config.server.runtime.topology;
+        #[cfg(feature = "http3")]
+        let http3_udp = if let Some(h3_addr) = h3_listen_addr {
+            let Some(tls) = assembled.http3_tls().cloned() else {
+                tracing::error!("missing resolved HTTP/3 TLS configuration");
+                return EXIT_CONFIG_ERROR;
+            };
+            match std::net::UdpSocket::bind(h3_addr) {
+                Ok(udp_socket) => Some((udp_socket, tls)),
+                Err(err) => {
+                    let scrubbed = redactor.redact_error_message(&err.to_string());
+                    tracing::error!(%h3_addr, error = %scrubbed, "failed to bind HTTP/3 UDP listener");
+                    let _ = io::Write::write_fmt(
+                        &mut io::stderr(),
+                        format_args!("error: failed to bind HTTP/3 `{h3_addr}`: {scrubbed}\n"),
+                    );
+                    return EXIT_RUNTIME_ERROR;
+                }
+            }
+        } else {
+            None
+        };
+        #[cfg(not(feature = "http3"))]
+        if h3_listen_addr.is_some() {
+            tracing::error!(
+                "`server.http3_listen` requires `gap-server` feature `http3` (`FED-014`)"
+            );
+            return EXIT_CONFIG_ERROR;
+        }
+
+        if topology == RuntimeTopology::ThreadPerCore {
+            #[cfg(feature = "http3")]
+            let res = serve_dual_stack_thread_per_core(Arc::new(assembled), addr, http3_udp).await;
+            #[cfg(not(feature = "http3"))]
+            let res = serve_http_thread_per_core(Arc::new(assembled), addr).await;
+            return match res {
+                Ok(()) => EXIT_OK,
+                Err(RunError::ForcedShutdown { exit_code }) => exit_code,
+                Err(err) => {
+                    let scrubbed = redactor.redact_error_message(&err.to_string());
+                    let _ = io::Write::write_fmt(
+                        &mut io::stderr(),
+                        format_args!("error: {scrubbed}\n"),
+                    );
+                    EXIT_RUNTIME_ERROR
+                }
+            };
+        }
+
         let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
             Err(err) => {
@@ -810,26 +997,6 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
         };
         #[cfg(feature = "http3")]
         {
-            let http3_udp = if let Some(h3_addr) = h3_listen_addr {
-                let Some(tls) = assembled.http3_tls().cloned() else {
-                    tracing::error!("missing resolved HTTP/3 TLS configuration");
-                    return EXIT_CONFIG_ERROR;
-                };
-                match std::net::UdpSocket::bind(h3_addr) {
-                    Ok(udp_socket) => Some((udp_socket, tls)),
-                    Err(err) => {
-                        let scrubbed = redactor.redact_error_message(&err.to_string());
-                        tracing::error!(%h3_addr, error = %scrubbed, "failed to bind HTTP/3 UDP listener");
-                        let _ = io::Write::write_fmt(
-                            &mut io::stderr(),
-                            format_args!("error: failed to bind HTTP/3 `{h3_addr}`: {scrubbed}\n"),
-                        );
-                        return EXIT_RUNTIME_ERROR;
-                    }
-                }
-            } else {
-                None
-            };
             match serve_dual_stack(assembled, listener, http3_udp).await {
                 Ok(()) => EXIT_OK,
                 Err(RunError::ForcedShutdown { exit_code }) => exit_code,
@@ -845,12 +1012,6 @@ pub async fn run_server_from_path(config_path: &Path, stdio: bool) -> i32 {
         }
         #[cfg(not(feature = "http3"))]
         {
-            if h3_listen_addr.is_some() {
-                tracing::error!(
-                    "`server.http3_listen` requires `gap-server` feature `http3` (`FED-014`)"
-                );
-                return EXIT_CONFIG_ERROR;
-            }
             match serve_http(assembled, listener).await {
                 Ok(()) => EXIT_OK,
                 Err(RunError::ForcedShutdown { exit_code }) => exit_code,

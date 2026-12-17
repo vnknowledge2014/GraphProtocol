@@ -31,7 +31,7 @@ gap-ql = { path = "../crates/gap-ql" }
 gap-route = { path = "../crates/gap-route" }
 gap-sec = { path = "../crates/gap-sec" }
 prost = "0.14.6"
-serde_json = "1.0.156"
+serde_json = "1.0.157"
 tokio = { version = "1.54.1", features = ["time"] }
 # Pin from docs/evidence/crate-versions.md (`cargo-fuzz / libfuzzer-sys: 0.13.2 / 0.4.13`);
 # awaits online re-verification by the reviewer.

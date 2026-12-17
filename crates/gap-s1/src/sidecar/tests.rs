@@ -486,3 +486,38 @@ fn sidecar_egress_guard_blocks_teredo_server_ipv4_iana_v4_and_dns_rebinding() {
         .expect_err("poisoned localhost -> 10.0.0.5 MUST fail");
     assert_eq!(lh_err.code(), ErrorCode::DiscoveryDegraded);
 }
+
+// spec: RTE-049, SEC-075
+#[test]
+fn parsed_endpoint_http_or_https_validates_both_schemes_and_rejects_traversal() {
+    use gap_sec::egress::Scheme;
+
+    assert!(ParsedEndpoint::parse("https://api.example.com/v1beta/decisions").is_err());
+
+    let https_default =
+        ParsedEndpoint::parse_http_or_https("https://api.example.com/v1beta/decisions").unwrap();
+    assert_eq!(https_default.scheme, Scheme::Https);
+    assert_eq!(https_default.port, 443);
+    assert_eq!(
+        https_default.canonical_url,
+        "https://api.example.com:443/v1beta/decisions"
+    );
+
+    let http_default =
+        ParsedEndpoint::parse_http_or_https("http://127.0.0.1/v1/systemone").unwrap();
+    assert_eq!(http_default.scheme, Scheme::Http);
+    assert_eq!(http_default.port, 80);
+    assert_eq!(http_default.canonical_url, "http://127.0.0.1:80");
+
+    for bad in [
+        "ftp://example.com/v1/systemone",
+        "https://example.com/v1beta/decisions?k=1",
+        "https://example.com/v1beta/decisions#frag",
+        "https://example.com/v1beta/../secret",
+    ] {
+        assert!(
+            ParsedEndpoint::parse_http_or_https(bad).is_err(),
+            "parse_http_or_https must reject `{bad}`"
+        );
+    }
+}

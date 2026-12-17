@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
+use bytes::Bytes;
 use futures_util::StreamExt as _;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_proto::ngc::v1::{
@@ -15,8 +16,14 @@ use gap_proto::ngc::v1::{
     QueryResponse, SketchRequest, SketchResponse, StartTaskRequest, SubscribeRequest, TaskStatus,
     WatchTaskRequest,
 };
+use gap_proto::wire::{
+    GAPB_HEADER_LEN, GAPB_MAGIC, GapWireBatchResponse, GapWireError, GapWireFrame, GapWireRequest,
+    GapWireResponse, decode_frame, encode_frame, gap_wire_frame, parse_frame_header,
+};
+use prost::Message as _;
 use tokio::io::{
-    AsyncBufRead, AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader,
+    AsyncBufRead, AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite,
+    AsyncWriteExt as _, BufReader,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
@@ -41,10 +48,24 @@ pub const JSONRPC_INVALID_PARAMS: i32 = -32602;
 /// Connector-level error returned in JSON-RPC `error.data` (`NGC-095`).
 pub const JSONRPC_CONNECTOR_ERROR: i32 = -32001;
 
+/// Wire framing mode used by [`StdioRpcClient`] (`OPS-058`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum StdioFraming {
+    /// Newline-delimited JSON-RPC 2.0 (legacy default).
+    #[default]
+    JsonLines,
+    /// Bounded `GAPB` v1 binary Protobuf pipelined framing (`OPS-057`, `OPS-058`).
+    Binary,
+}
+
+const MAX_STDIO_WIRE_BATCH: usize = 64;
+const CONTENT_TYPE_PROTOBUF: &str = "application/x-protobuf";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum RpcIdKey {
     Str(String),
     Num(String),
+    Bin(u64),
 }
 
 impl RpcIdKey {
@@ -255,8 +276,130 @@ fn encode_stream_item(
     })
 }
 
+enum BoundedWireInput {
+    Eof,
+    JsonLine(Vec<u8>),
+    Binary(GapWireFrame),
+    Oversized,
+    TimedOut,
+    MalformedBinary(String),
+}
+
+async fn read_next_stdio_frame<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    max_bytes: usize,
+    line_timeout: Duration,
+) -> std::io::Result<BoundedWireInput> {
+    loop {
+        let avail = reader.fill_buf().await?;
+        if avail.is_empty() {
+            return Ok(BoundedWireInput::Eof);
+        }
+        let first = avail[0];
+        if matches!(first, b' ' | b'\t' | b'\r' | b'\n') {
+            reader.consume(1);
+            continue;
+        }
+        if first == GAPB_MAGIC[0] {
+            let mut hdr = [0_u8; GAPB_HEADER_LEN];
+            match tokio::time::timeout(line_timeout, reader.read_exact(&mut hdr)).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok(BoundedWireInput::MalformedBinary(
+                        "truncated GAPB frame header".to_owned(),
+                    ));
+                }
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Ok(BoundedWireInput::TimedOut),
+            }
+            let parsed_hdr = match parse_frame_header(&hdr, max_bytes) {
+                Ok(h) => h,
+                Err(gap_proto::wire::WireFrameError::FrameTooLarge { .. }) => {
+                    return Ok(BoundedWireInput::Oversized);
+                }
+                Err(err) => return Ok(BoundedWireInput::MalformedBinary(err.to_string())),
+            };
+            let mut full = Vec::with_capacity(GAPB_HEADER_LEN + parsed_hdr.payload_len);
+            full.extend_from_slice(&hdr);
+            full.resize(GAPB_HEADER_LEN + parsed_hdr.payload_len, 0);
+            match tokio::time::timeout(
+                line_timeout,
+                reader.read_exact(&mut full[GAPB_HEADER_LEN..]),
+            )
+            .await
+            {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    return Ok(BoundedWireInput::MalformedBinary(
+                        "truncated GAPB frame payload".to_owned(),
+                    ));
+                }
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Ok(BoundedWireInput::TimedOut),
+            }
+            return match decode_frame(&full, max_bytes) {
+                Ok((frame, _)) => Ok(BoundedWireInput::Binary(frame)),
+                Err(err) => Ok(BoundedWireInput::MalformedBinary(err.to_string())),
+            };
+        }
+        return match read_bounded_line(reader, max_bytes, line_timeout).await? {
+            BoundedLine::Eof => Ok(BoundedWireInput::Eof),
+            BoundedLine::Line(b) => Ok(BoundedWireInput::JsonLine(b)),
+            BoundedLine::Oversized => Ok(BoundedWireInput::Oversized),
+            BoundedLine::TimedOut => Ok(BoundedWireInput::TimedOut),
+        };
+    }
+}
+
+fn push_json_line(
+    out_tx: &mpsc::Sender<Vec<u8>>,
+    line: String,
+) -> impl std::future::Future<Output = bool> + '_ {
+    let mut bytes = line.into_bytes();
+    bytes.push(b'\n');
+    async move { out_tx.send(bytes).await.is_ok() }
+}
+
+async fn push_binary_frame(
+    out_tx: &mpsc::Sender<Vec<u8>>,
+    frame: &GapWireFrame,
+    max_bytes: usize,
+) -> bool {
+    let Ok(encoded) = encode_frame(frame, max_bytes) else {
+        return false;
+    };
+    out_tx.send(encoded.to_vec()).await.is_ok()
+}
+
+fn encode_ngc_wire_error(
+    stream_id: u64,
+    err: &NgcErrorInfo,
+    max_details_bytes: usize,
+) -> GapWireFrame {
+    let sanitized = sanitize_error_info(err.clone(), max_details_bytes);
+    let status_code = match sanitized.code {
+        NgcErrorCode::InvalidArgument => 400,
+        NgcErrorCode::Unauthenticated => 401,
+        NgcErrorCode::PermissionDenied => 403,
+        NgcErrorCode::NotFound => 404,
+        NgcErrorCode::Conflict => 409,
+        NgcErrorCode::ResourceExhausted => 429,
+        NgcErrorCode::DeadlineExceeded => 504,
+        NgcErrorCode::Unimplemented => 501,
+        _ => 500,
+    };
+    GapWireFrame {
+        payload: Some(gap_wire_frame::Payload::Error(GapWireError {
+            stream_id,
+            status_code,
+            code: format!("{:?}", sanitized.code),
+            message: sanitized.message().to_owned(),
+        })),
+    }
+}
+
 async fn send_unary<Resp: ProtoMessage>(
-    out_tx: &mpsc::Sender<String>,
+    out_tx: &mpsc::Sender<Vec<u8>>,
     id: serde_json::Value,
     res: Result<Resp, NgcErrorInfo>,
     max_details_bytes: usize,
@@ -270,11 +413,11 @@ async fn send_unary<Resp: ProtoMessage>(
         Err(err) => encode_jsonrpc_error(id, JSONRPC_CONNECTOR_ERROR, &err, max_details_bytes),
     };
     drop(entry_guard);
-    let _ = out_tx.send(line).await;
+    let _ = push_json_line(out_tx, line).await;
 }
 
 async fn send_stream<Item: ProtoMessage>(
-    out_tx: &mpsc::Sender<String>,
+    out_tx: &mpsc::Sender<Vec<u8>>,
     id: serde_json::Value,
     res: Result<CoreStream<Item>, NgcErrorInfo>,
     max_details_bytes: usize,
@@ -285,7 +428,7 @@ async fn send_stream<Item: ProtoMessage>(
         Err(err) => {
             let line = encode_jsonrpc_error(id, JSONRPC_CONNECTOR_ERROR, &err, max_details_bytes);
             drop(entry_guard);
-            let _ = out_tx.send(line).await;
+            let _ = push_json_line(out_tx, line).await;
             return;
         }
     };
@@ -294,7 +437,7 @@ async fn send_stream<Item: ProtoMessage>(
         match item_res.and_then(|item| to_json_value(&item)) {
             Ok(val) => match encode_stream_item(&id, val) {
                 Ok(item_line) => {
-                    if out_tx.send(item_line).await.is_err() {
+                    if !push_json_line(out_tx, item_line).await {
                         return;
                     }
                 }
@@ -303,7 +446,7 @@ async fn send_stream<Item: ProtoMessage>(
                     let line =
                         encode_jsonrpc_error(id, JSONRPC_CONNECTOR_ERROR, &err, max_details_bytes);
                     drop(entry_guard);
-                    let _ = out_tx.send(line).await;
+                    let _ = push_json_line(out_tx, line).await;
                     return;
                 }
             },
@@ -312,7 +455,7 @@ async fn send_stream<Item: ProtoMessage>(
                 let line =
                     encode_jsonrpc_error(id, JSONRPC_CONNECTOR_ERROR, &err, max_details_bytes);
                 drop(entry_guard);
-                let _ = out_tx.send(line).await;
+                let _ = push_json_line(out_tx, line).await;
                 return;
             }
         }
@@ -324,7 +467,89 @@ async fn send_stream<Item: ProtoMessage>(
         Err(err) => encode_jsonrpc_error(id, JSONRPC_CONNECTOR_ERROR, &err, max_details_bytes),
     };
     drop(entry_guard);
-    let _ = out_tx.send(end_line).await;
+    let _ = push_json_line(out_tx, end_line).await;
+}
+
+async fn send_binary_unary<Resp: ProtoMessage + prost::Message>(
+    out_tx: &mpsc::Sender<Vec<u8>>,
+    stream_id: u64,
+    res: Result<Resp, NgcErrorInfo>,
+    max_details_bytes: usize,
+    max_frame_bytes: usize,
+    entry_guard: InFlightEntryGuard,
+) {
+    let frame = match res {
+        Ok(resp) => GapWireFrame {
+            payload: Some(gap_wire_frame::Payload::Response(GapWireResponse {
+                stream_id,
+                status_code: 200,
+                body_json: Bytes::from(resp.encode_to_vec()),
+                content_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+                cache_hit: false,
+            })),
+        },
+        Err(err) => encode_ngc_wire_error(stream_id, &err, max_details_bytes),
+    };
+    drop(entry_guard);
+    let _ = push_binary_frame(out_tx, &frame, max_frame_bytes).await;
+}
+
+async fn send_binary_stream<Item: ProtoMessage + prost::Message>(
+    out_tx: &mpsc::Sender<Vec<u8>>,
+    stream_id: u64,
+    res: Result<CoreStream<Item>, NgcErrorInfo>,
+    max_details_bytes: usize,
+    max_frame_bytes: usize,
+    entry_guard: InFlightEntryGuard,
+) {
+    let mut stream = match res {
+        Ok(s) => s,
+        Err(err) => {
+            let frame = encode_ngc_wire_error(stream_id, &err, max_details_bytes);
+            drop(entry_guard);
+            let _ = push_binary_frame(out_tx, &frame, max_frame_bytes).await;
+            return;
+        }
+    };
+
+    while let Some(item_res) = stream.next().await {
+        match item_res {
+            Ok(item) => {
+                let frame = GapWireFrame {
+                    payload: Some(gap_wire_frame::Payload::Response(GapWireResponse {
+                        stream_id,
+                        status_code: 206,
+                        body_json: Bytes::from(item.encode_to_vec()),
+                        content_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+                        cache_hit: false,
+                    })),
+                };
+                if !push_binary_frame(out_tx, &frame, max_frame_bytes).await {
+                    return;
+                }
+            }
+            Err(err) => {
+                drop(stream);
+                let frame = encode_ngc_wire_error(stream_id, &err, max_details_bytes);
+                drop(entry_guard);
+                let _ = push_binary_frame(out_tx, &frame, max_frame_bytes).await;
+                return;
+            }
+        }
+    }
+
+    drop(stream);
+    let end_frame = GapWireFrame {
+        payload: Some(gap_wire_frame::Payload::Response(GapWireResponse {
+            stream_id,
+            status_code: 200,
+            body_json: Bytes::new(),
+            content_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+            cache_hit: false,
+        })),
+    };
+    drop(entry_guard);
+    let _ = push_binary_frame(out_tx, &end_frame, max_frame_bytes).await;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -400,15 +625,18 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let max_bytes = core.config().max_request_bytes;
+    let max_resp_bytes = core
+        .config()
+        .max_request_bytes
+        .max(gap_proto::wire::DEFAULT_MAX_FRAME_BYTES);
     let max_details = core.config().max_error_details_bytes;
     let line_timeout = core.config().default_timeout;
     let chan_cap = core.config().stream_buffer.max(64);
-    let (out_tx, mut out_rx) = mpsc::channel::<String>(chan_cap);
+    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(chan_cap);
 
     let writer_handle = tokio::spawn(async move {
-        while let Some(mut line) = out_rx.recv().await {
-            line.push('\n');
-            writer.write_all(line.as_bytes()).await?;
+        while let Some(frame_bytes) = out_rx.recv().await {
+            writer.write_all(&frame_bytes).await?;
             writer.flush().await?;
         }
         writer.flush().await?;
@@ -421,7 +649,7 @@ where
     let mut tasks: JoinSet<()> = JoinSet::new();
 
     loop {
-        let next_line = tokio::select! {
+        let next_input = tokio::select! {
             biased;
             () = shutdown.cancelled() => {
                 session_cancel.cancel();
@@ -436,11 +664,11 @@ where
                 };
             }
             Some(_) = tasks.join_next(), if !tasks.is_empty() => continue,
-            res = read_bounded_line(&mut reader, max_bytes, line_timeout) => res?,
+            res = read_next_stdio_frame(&mut reader, max_bytes, line_timeout) => res?,
         };
 
-        match next_line {
-            BoundedLine::Eof => {
+        match next_input {
+            BoundedWireInput::Eof => {
                 session_cancel.cancel();
                 tasks.abort_all();
                 while tasks.join_next().await.is_some() {}
@@ -452,10 +680,10 @@ where
                     Err(join_err) => Err(std::io::Error::other(join_err)),
                 };
             }
-            BoundedLine::Oversized => {
+            BoundedWireInput::Oversized => {
                 let err = NgcErrorInfo::new(
                     NgcErrorCode::InvalidArgument,
-                    "stdio JSON-RPC line exceeds max_request_bytes",
+                    "stdio frame exceeds max_request_bytes",
                 );
                 let fatal = encode_jsonrpc_error(
                     serde_json::Value::Null,
@@ -463,7 +691,7 @@ where
                     &err,
                     max_details,
                 );
-                let _ = out_tx.send(fatal).await;
+                let _ = push_json_line(&out_tx, fatal).await;
                 session_cancel.cancel();
                 tasks.abort_all();
                 while tasks.join_next().await.is_some() {}
@@ -475,10 +703,25 @@ where
                     Err(join_err) => Err(std::io::Error::other(join_err)),
                 };
             }
-            BoundedLine::TimedOut => {
+            BoundedWireInput::MalformedBinary(reason) => {
+                let err = NgcErrorInfo::new(NgcErrorCode::InvalidArgument, reason);
+                let frame = encode_ngc_wire_error(0, &err, max_details);
+                let _ = push_binary_frame(&out_tx, &frame, max_resp_bytes).await;
+                session_cancel.cancel();
+                tasks.abort_all();
+                while tasks.join_next().await.is_some() {}
+                drop(out_tx);
+                return match writer_handle.await {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(e)) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+                    Ok(Err(e)) => Err(e),
+                    Err(join_err) => Err(std::io::Error::other(join_err)),
+                };
+            }
+            BoundedWireInput::TimedOut => {
                 let err = NgcErrorInfo::new(
                     NgcErrorCode::DeadlineExceeded,
-                    "timed out waiting for newline on partial stdio JSON-RPC line",
+                    "timed out waiting for complete stdio frame",
                 );
                 let fatal = encode_jsonrpc_error(
                     serde_json::Value::Null,
@@ -486,7 +729,7 @@ where
                     &err,
                     max_details,
                 );
-                let _ = out_tx.send(fatal).await;
+                let _ = push_json_line(&out_tx, fatal).await;
                 session_cancel.cancel();
                 tasks.abort_all();
                 while tasks.join_next().await.is_some() {}
@@ -498,7 +741,21 @@ where
                     Err(join_err) => Err(std::io::Error::other(join_err)),
                 };
             }
-            BoundedLine::Line(bytes) => {
+            BoundedWireInput::Binary(frame) => {
+                dispatch_binary_frame(
+                    frame,
+                    &session_cancel,
+                    &in_flight_map,
+                    &mut next_call_seq,
+                    &core,
+                    &out_tx,
+                    max_details,
+                    max_resp_bytes,
+                    &mut tasks,
+                )
+                .await;
+            }
+            BoundedWireInput::JsonLine(bytes) => {
                 let parsed: serde_json::Value = match serde_json::from_slice(&bytes) {
                     Ok(v) => v,
                     Err(parse_err) => {
@@ -506,14 +763,16 @@ where
                             NgcErrorCode::InvalidArgument,
                             format!("JSON parse error: {parse_err}"),
                         );
-                        let _ = out_tx
-                            .send(encode_jsonrpc_error(
+                        let _ = push_json_line(
+                            &out_tx,
+                            encode_jsonrpc_error(
                                 serde_json::Value::Null,
                                 JSONRPC_PARSE_ERROR,
                                 &err,
                                 max_details,
-                            ))
-                            .await;
+                            ),
+                        )
+                        .await;
                         continue;
                     }
                 };
@@ -523,14 +782,16 @@ where
                         NgcErrorCode::InvalidArgument,
                         "JSON-RPC request must be a single JSON object (batch arrays are not supported)",
                     );
-                    let _ = out_tx
-                        .send(encode_jsonrpc_error(
+                    let _ = push_json_line(
+                        &out_tx,
+                        encode_jsonrpc_error(
                             serde_json::Value::Null,
                             JSONRPC_INVALID_REQUEST,
                             &err,
                             max_details,
-                        ))
-                        .await;
+                        ),
+                    )
+                    .await;
                     continue;
                 };
 
@@ -550,14 +811,11 @@ where
                         NgcErrorCode::InvalidArgument,
                         "jsonrpc field must equal \"2.0\"",
                     );
-                    let _ = out_tx
-                        .send(encode_jsonrpc_error(
-                            err_id,
-                            JSONRPC_INVALID_REQUEST,
-                            &err,
-                            max_details,
-                        ))
-                        .await;
+                    let _ = push_json_line(
+                        &out_tx,
+                        encode_jsonrpc_error(err_id, JSONRPC_INVALID_REQUEST, &err, max_details),
+                    )
+                    .await;
                     continue;
                 }
 
@@ -569,14 +827,11 @@ where
                         NgcErrorCode::InvalidArgument,
                         "method field must be a string",
                     );
-                    let _ = out_tx
-                        .send(encode_jsonrpc_error(
-                            err_id,
-                            JSONRPC_INVALID_REQUEST,
-                            &err,
-                            max_details,
-                        ))
-                        .await;
+                    let _ = push_json_line(
+                        &out_tx,
+                        encode_jsonrpc_error(err_id, JSONRPC_INVALID_REQUEST, &err, max_details),
+                    )
+                    .await;
                     continue;
                 };
 
@@ -601,14 +856,16 @@ where
                 let Some(id_val) = raw_id else {
                     let err =
                         NgcErrorInfo::new(NgcErrorCode::InvalidArgument, "request id is required");
-                    let _ = out_tx
-                        .send(encode_jsonrpc_error(
+                    let _ = push_json_line(
+                        &out_tx,
+                        encode_jsonrpc_error(
                             serde_json::Value::Null,
                             JSONRPC_INVALID_REQUEST,
                             &err,
                             max_details,
-                        ))
-                        .await;
+                        ),
+                    )
+                    .await;
                     continue;
                 };
 
@@ -617,14 +874,16 @@ where
                         NgcErrorCode::InvalidArgument,
                         "request id must be a string or number",
                     );
-                    let _ = out_tx
-                        .send(encode_jsonrpc_error(
+                    let _ = push_json_line(
+                        &out_tx,
+                        encode_jsonrpc_error(
                             serde_json::Value::Null,
                             JSONRPC_INVALID_REQUEST,
                             &err,
                             max_details,
-                        ))
-                        .await;
+                        ),
+                    )
+                    .await;
                     continue;
                 };
 
@@ -637,14 +896,11 @@ where
                         NgcErrorCode::InvalidArgument,
                         "request id is already in flight",
                     );
-                    let _ = out_tx
-                        .send(encode_jsonrpc_error(
-                            id_val,
-                            JSONRPC_INVALID_REQUEST,
-                            &err,
-                            max_details,
-                        ))
-                        .await;
+                    let _ = push_json_line(
+                        &out_tx,
+                        encode_jsonrpc_error(id_val, JSONRPC_INVALID_REQUEST, &err, max_details),
+                    )
+                    .await;
                     continue;
                 };
 
@@ -656,7 +912,7 @@ where
                     let line =
                         encode_jsonrpc_error(id_val, JSONRPC_METHOD_NOT_FOUND, &err, max_details);
                     drop(entry_guard);
-                    let _ = out_tx.send(line).await;
+                    let _ = push_json_line(&out_tx, line).await;
                     continue;
                 };
 
@@ -671,7 +927,7 @@ where
                         let line =
                             encode_jsonrpc_error(id_val, JSONRPC_INVALID_PARAMS, &err, max_details);
                         drop(entry_guard);
-                        let _ = out_tx.send(line).await;
+                        let _ = push_json_line(&out_tx, line).await;
                         continue;
                     }
                 };
@@ -693,6 +949,466 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
+async fn dispatch_binary_frame<C: Connector>(
+    frame: GapWireFrame,
+    session_cancel: &CancellationToken,
+    in_flight_map: &InFlightMap,
+    next_call_seq: &mut u64,
+    core: &Arc<ServerCore<C>>,
+    out_tx: &mpsc::Sender<Vec<u8>>,
+    max_details: usize,
+    max_resp_bytes: usize,
+    tasks: &mut JoinSet<()>,
+) {
+    match frame.payload {
+        Some(gap_wire_frame::Payload::Ping(ctrl)) => {
+            let pong = GapWireFrame {
+                payload: Some(gap_wire_frame::Payload::Pong(ctrl)),
+            };
+            let _ = push_binary_frame(out_tx, &pong, max_resp_bytes).await;
+        }
+        Some(gap_wire_frame::Payload::Request(wire_req)) => {
+            if wire_req.operation_name == "gap.ngc.cancel" {
+                let key = RpcIdKey::Bin(wire_req.stream_id);
+                let maybe_tok = in_flight_map
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(&key)
+                    .map(|(_, tok)| tok.clone());
+                if let Some(tok) = maybe_tok {
+                    tok.cancel();
+                }
+                return;
+            }
+            let call_seq = *next_call_seq;
+            *next_call_seq = next_call_seq.wrapping_add(1);
+            let Some((call_tok, entry_guard)) = try_register_in_flight(
+                in_flight_map,
+                session_cancel,
+                RpcIdKey::Bin(wire_req.stream_id),
+                call_seq,
+            ) else {
+                let err = NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    "request stream_id is already in flight",
+                );
+                let f = encode_ngc_wire_error(wire_req.stream_id, &err, max_details);
+                let _ = push_binary_frame(out_tx, &f, max_resp_bytes).await;
+                return;
+            };
+            dispatch_binary_request(
+                wire_req,
+                call_tok,
+                entry_guard,
+                core,
+                out_tx,
+                max_details,
+                max_resp_bytes,
+                tasks,
+            )
+            .await;
+        }
+        Some(gap_wire_frame::Payload::BatchRequest(batch)) => {
+            if batch.requests.len() > MAX_STDIO_WIRE_BATCH {
+                let err = NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    format!(
+                        "binary stdio batch size {} exceeds cap ({MAX_STDIO_WIRE_BATCH})",
+                        batch.requests.len()
+                    ),
+                );
+                let f = encode_ngc_wire_error(batch.batch_id, &err, max_details);
+                let _ = push_binary_frame(out_tx, &f, max_resp_bytes).await;
+                return;
+            }
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            let batch_tok = session_cancel.child_token();
+            tasks.spawn(async move {
+                let futs =
+                    batch.requests.into_iter().map(|req| {
+                        let core_c = Arc::clone(&core);
+                        let tok_c = batch_tok.clone();
+                        async move {
+                            execute_binary_unary_inline(&core_c, req, tok_c, max_details).await
+                        }
+                    });
+                let responses = futures_util::future::join_all(futs).await;
+                let frame = GapWireFrame {
+                    payload: Some(gap_wire_frame::Payload::BatchResponse(
+                        GapWireBatchResponse {
+                            batch_id: batch.batch_id,
+                            responses,
+                        },
+                    )),
+                };
+                let _ = push_binary_frame(&tx, &frame, max_resp_bytes).await;
+            });
+        }
+        _ => {
+            let err = NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "unsupported binary frame payload on server stream",
+            );
+            let f = encode_ngc_wire_error(0, &err, max_details);
+            let _ = push_binary_frame(out_tx, &f, max_resp_bytes).await;
+        }
+    }
+}
+
+fn decode_wire_msg<T: prost::Message + Default>(bytes: &[u8]) -> Result<T, NgcErrorInfo> {
+    T::decode(bytes).map_err(|err| {
+        NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("invalid Protobuf request payload: {err}"),
+        )
+    })
+}
+
+async fn execute_binary_unary_inline<C: Connector>(
+    core: &Arc<ServerCore<C>>,
+    wire_req: GapWireRequest,
+    tok: CancellationToken,
+    max_details: usize,
+) -> GapWireResponse {
+    let stream_id = wire_req.stream_id;
+    let Some(method) = StdioMethod::parse(&wire_req.operation_name) else {
+        let err = sanitize_error_info(
+            NgcErrorInfo::new(
+                NgcErrorCode::Unimplemented,
+                format!("unknown method `{}`", wire_req.operation_name),
+            ),
+            max_details,
+        );
+        return GapWireResponse {
+            stream_id,
+            status_code: 501,
+            body_json: Bytes::from(ngc_error_to_proto(&err).encode_to_vec()),
+            content_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+            cache_hit: false,
+        };
+    };
+
+    let res: Result<Vec<u8>, NgcErrorInfo> = match method {
+        StdioMethod::Describe => match decode_wire_msg::<DescribeRequest>(&wire_req.variables_json)
+        {
+            Ok(req) => core
+                .describe(req, BTreeMap::new(), tok)
+                .await
+                .map(|r| r.encode_to_vec()),
+            Err(e) => Err(e),
+        },
+        StdioMethod::Mutate => match decode_wire_msg::<MutateRequest>(&wire_req.variables_json) {
+            Ok(req) => core
+                .mutate(req, BTreeMap::new(), tok)
+                .await
+                .map(|r| r.encode_to_vec()),
+            Err(e) => Err(e),
+        },
+        StdioMethod::StartTask => {
+            match decode_wire_msg::<StartTaskRequest>(&wire_req.variables_json) {
+                Ok(req) => core
+                    .start_task(req, BTreeMap::new(), tok)
+                    .await
+                    .map(|r| r.encode_to_vec()),
+                Err(e) => Err(e),
+            }
+        }
+        StdioMethod::GetTask => match decode_wire_msg::<GetTaskRequest>(&wire_req.variables_json) {
+            Ok(req) => core
+                .get_task(req, BTreeMap::new(), tok)
+                .await
+                .map(|r| r.encode_to_vec()),
+            Err(e) => Err(e),
+        },
+        StdioMethod::CancelTask => {
+            match decode_wire_msg::<CancelTaskRequest>(&wire_req.variables_json) {
+                Ok(req) => core
+                    .cancel_task(req, BTreeMap::new(), tok)
+                    .await
+                    .map(|r| r.encode_to_vec()),
+                Err(e) => Err(e),
+            }
+        }
+        StdioMethod::Sketch => match decode_wire_msg::<SketchRequest>(&wire_req.variables_json) {
+            Ok(req) => core
+                .sketch(req, BTreeMap::new(), tok)
+                .await
+                .map(|r| r.encode_to_vec()),
+            Err(e) => Err(e),
+        },
+        StdioMethod::Health => match decode_wire_msg::<HealthRequest>(&wire_req.variables_json) {
+            Ok(req) => core
+                .health(req, BTreeMap::new(), tok)
+                .await
+                .map(|r| r.encode_to_vec()),
+            Err(e) => Err(e),
+        },
+        StdioMethod::Explain => match decode_wire_msg::<QueryRequest>(&wire_req.variables_json) {
+            Ok(req) => core
+                .explain(req, BTreeMap::new(), tok)
+                .await
+                .map(|r| r.encode_to_vec()),
+            Err(e) => Err(e),
+        },
+        StdioMethod::Query | StdioMethod::Subscribe | StdioMethod::WatchTask => {
+            Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "streaming RPCs are not valid inside GapWireBatchRequest",
+            ))
+        }
+    };
+
+    match res {
+        Ok(bytes) => GapWireResponse {
+            stream_id,
+            status_code: 200,
+            body_json: Bytes::from(bytes),
+            content_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+            cache_hit: false,
+        },
+        Err(err) => {
+            let sanitized = sanitize_error_info(err, max_details);
+            GapWireResponse {
+                stream_id,
+                status_code: 500,
+                body_json: Bytes::from(ngc_error_to_proto(&sanitized).encode_to_vec()),
+                content_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+                cache_hit: false,
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_binary_request<C: Connector>(
+    wire_req: GapWireRequest,
+    tok: CancellationToken,
+    entry_guard: InFlightEntryGuard,
+    core: &Arc<ServerCore<C>>,
+    out_tx: &mpsc::Sender<Vec<u8>>,
+    max_details: usize,
+    max_resp_bytes: usize,
+    tasks: &mut JoinSet<()>,
+) {
+    let stream_id = wire_req.stream_id;
+    let Some(method) = StdioMethod::parse(&wire_req.operation_name) else {
+        let err = NgcErrorInfo::new(
+            NgcErrorCode::Unimplemented,
+            format!("unknown method `{}`", wire_req.operation_name),
+        );
+        let frame = encode_ngc_wire_error(stream_id, &err, max_details);
+        drop(entry_guard);
+        let _ = push_binary_frame(out_tx, &frame, max_resp_bytes).await;
+        return;
+    };
+
+    macro_rules! decode_or_wire_err {
+        ($ty:ty) => {
+            match decode_wire_msg::<$ty>(&wire_req.variables_json) {
+                Ok(req) => req,
+                Err(err) => {
+                    let frame = encode_ngc_wire_error(stream_id, &err, max_details);
+                    drop(entry_guard);
+                    let _ = push_binary_frame(out_tx, &frame, max_resp_bytes).await;
+                    return;
+                }
+            }
+        };
+    }
+
+    match method {
+        StdioMethod::Describe => {
+            let req = decode_or_wire_err!(DescribeRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.describe(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::Query => {
+            let req = decode_or_wire_err!(QueryRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.query(req, BTreeMap::new(), tok).await;
+                send_binary_stream(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::Mutate => {
+            let req = decode_or_wire_err!(MutateRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.mutate(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::Subscribe => {
+            let req = decode_or_wire_err!(SubscribeRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.subscribe(req, BTreeMap::new(), tok).await;
+                send_binary_stream(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::StartTask => {
+            let req = decode_or_wire_err!(StartTaskRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.start_task(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::GetTask => {
+            let req = decode_or_wire_err!(GetTaskRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.get_task(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::CancelTask => {
+            let req = decode_or_wire_err!(CancelTaskRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.cancel_task(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::WatchTask => {
+            let req = decode_or_wire_err!(WatchTaskRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.watch_task(req, BTreeMap::new(), tok).await;
+                send_binary_stream(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::Sketch => {
+            let req = decode_or_wire_err!(SketchRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.sketch(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::Health => {
+            let req = decode_or_wire_err!(HealthRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.health(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+        StdioMethod::Explain => {
+            let req = decode_or_wire_err!(QueryRequest);
+            let core = Arc::clone(core);
+            let tx = out_tx.clone();
+            tasks.spawn(async move {
+                let res = core.explain(req, BTreeMap::new(), tok).await;
+                send_binary_unary(
+                    &tx,
+                    stream_id,
+                    res,
+                    max_details,
+                    max_resp_bytes,
+                    entry_guard,
+                )
+                .await;
+            });
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn dispatch_rpc<C: Connector>(
     method: StdioMethod,
     params_val: serde_json::Value,
@@ -700,7 +1416,7 @@ async fn dispatch_rpc<C: Connector>(
     tok: CancellationToken,
     entry_guard: InFlightEntryGuard,
     core: &Arc<ServerCore<C>>,
-    out_tx: &mpsc::Sender<String>,
+    out_tx: &mpsc::Sender<Vec<u8>>,
     tasks: &mut JoinSet<()>,
 ) {
     let max_details = core.config().max_error_details_bytes;
@@ -712,7 +1428,7 @@ async fn dispatch_rpc<C: Connector>(
                     let line =
                         encode_jsonrpc_error(id_val, JSONRPC_INVALID_PARAMS, &err, max_details);
                     drop(entry_guard);
-                    let _ = out_tx.send(line).await;
+                    let _ = push_json_line(out_tx, line).await;
                     return;
                 }
             }
@@ -857,8 +1573,33 @@ impl Default for StdioClientConfig {
     }
 }
 
-type RpcUnaryWaiter = oneshot::Sender<NgcResult<serde_json::Value>>;
-type RpcStreamSender = mpsc::Sender<NgcResult<serde_json::Value>>;
+#[derive(Debug, Clone)]
+enum RpcPayloadValue {
+    Json(serde_json::Value),
+    Proto(Bytes),
+}
+
+type RpcUnaryWaiter = oneshot::Sender<NgcResult<RpcPayloadValue>>;
+type RpcStreamSender = mpsc::Sender<NgcResult<RpcPayloadValue>>;
+
+fn decode_wire_error_info(wire_err: &GapWireError) -> NgcErrorInfo {
+    let code = match wire_err.code.as_str() {
+        "InvalidArgument" => NgcErrorCode::InvalidArgument,
+        "Unauthenticated" => NgcErrorCode::Unauthenticated,
+        "PermissionDenied" => NgcErrorCode::PermissionDenied,
+        "NotFound" => NgcErrorCode::NotFound,
+        "Conflict" => NgcErrorCode::Conflict,
+        "ResourceExhausted" => NgcErrorCode::ResourceExhausted,
+        "DeadlineExceeded" => NgcErrorCode::DeadlineExceeded,
+        "Cancelled" => NgcErrorCode::Cancelled,
+        "Unimplemented" => NgcErrorCode::Unimplemented,
+        "Unavailable" => NgcErrorCode::Unavailable,
+        "UpstreamError" => NgcErrorCode::UpstreamError,
+        "FailedPrecondition" => NgcErrorCode::FailedPrecondition,
+        _ => NgcErrorCode::Internal,
+    };
+    NgcErrorInfo::new(code, &wire_err.message)
+}
 
 #[derive(Default)]
 struct RpcClientDemux {
@@ -923,8 +1664,10 @@ impl Drop for RpcInFlightCountGuard {
 
 struct RpcClientStream<T> {
     id: u64,
-    rx: mpsc::Receiver<NgcResult<serde_json::Value>>,
-    write_tx: mpsc::Sender<String>,
+    framing: StdioFraming,
+    max_request_bytes: usize,
+    rx: mpsc::Receiver<NgcResult<RpcPayloadValue>>,
+    write_tx: mpsc::Sender<Vec<u8>>,
     demux: Arc<Mutex<RpcClientDemux>>,
     scope: CallScope,
     cancel_fut: Pin<Box<tokio_util::sync::WaitForCancellationFutureOwned>>,
@@ -934,7 +1677,35 @@ struct RpcClientStream<T> {
     _pd: PhantomData<fn() -> T>,
 }
 
-impl<T: ProtoMessage + Unpin> futures_util::Stream for RpcClientStream<T> {
+fn encode_cancel_payload(id: u64, framing: StdioFraming, max_request_bytes: usize) -> Vec<u8> {
+    match framing {
+        StdioFraming::JsonLines => format!(
+            "{{\"jsonrpc\":\"2.0\",\"method\":\"gap.ngc.cancel\",\"params\":{{\"id\":{id}}}}}\n"
+        )
+        .into_bytes(),
+        StdioFraming::Binary => {
+            let frame = GapWireFrame {
+                payload: Some(gap_wire_frame::Payload::Request(GapWireRequest {
+                    stream_id: id,
+                    query: String::new(),
+                    operation_name: "gap.ngc.cancel".to_owned(),
+                    variables_json: Bytes::new(),
+                    extensions_json: Bytes::new(),
+                    idempotency_key: String::new(),
+                    headers: Vec::new(),
+                    media_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+                })),
+            };
+            encode_frame(&frame, max_request_bytes)
+                .map(|b| b.to_vec())
+                .unwrap_or_default()
+        }
+    }
+}
+
+impl<T: ProtoMessage + prost::Message + Default + Unpin> futures_util::Stream
+    for RpcClientStream<T>
+{
     type Item = NgcResult<T>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -948,11 +1719,10 @@ impl<T: ProtoMessage + Unpin> futures_util::Stream for RpcClientStream<T> {
             if let Ok(mut guard) = this.demux.lock() {
                 guard.streams.remove(&this.id);
             }
-            let cancel_msg = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"gap.ngc.cancel\",\"params\":{{\"id\":{}}}}}",
-                this.id
-            );
-            let _ = this.write_tx.try_send(cancel_msg);
+            let cancel_bytes = encode_cancel_payload(this.id, this.framing, this.max_request_bytes);
+            if !cancel_bytes.is_empty() {
+                let _ = this.write_tx.try_send(cancel_bytes);
+            }
             return Poll::Ready(Some(Err(NgcErrorInfo::new(
                 NgcErrorCode::Cancelled,
                 "call cancelled",
@@ -963,11 +1733,10 @@ impl<T: ProtoMessage + Unpin> futures_util::Stream for RpcClientStream<T> {
             if let Ok(mut guard) = this.demux.lock() {
                 guard.streams.remove(&this.id);
             }
-            let cancel_msg = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"gap.ngc.cancel\",\"params\":{{\"id\":{}}}}}",
-                this.id
-            );
-            let _ = this.write_tx.try_send(cancel_msg);
+            let cancel_bytes = encode_cancel_payload(this.id, this.framing, this.max_request_bytes);
+            if !cancel_bytes.is_empty() {
+                let _ = this.write_tx.try_send(cancel_bytes);
+            }
             return Poll::Ready(Some(Err(NgcErrorInfo::new(
                 NgcErrorCode::DeadlineExceeded,
                 "call deadline exceeded",
@@ -983,11 +1752,21 @@ impl<T: ProtoMessage + Unpin> futures_util::Stream for RpcClientStream<T> {
                 this.finished = true;
                 Poll::Ready(Some(Err(err)))
             }
-            Poll::Ready(Some(Ok(val))) => match from_json_value::<T>(val) {
+            Poll::Ready(Some(Ok(RpcPayloadValue::Json(val)))) => match from_json_value::<T>(val) {
                 Ok(msg) => Poll::Ready(Some(Ok(msg))),
                 Err(err) => {
                     this.finished = true;
                     Poll::Ready(Some(Err(err)))
+                }
+            },
+            Poll::Ready(Some(Ok(RpcPayloadValue::Proto(raw)))) => match T::decode(raw.as_ref()) {
+                Ok(msg) => Poll::Ready(Some(Ok(msg))),
+                Err(err) => {
+                    this.finished = true;
+                    Poll::Ready(Some(Err(NgcErrorInfo::new(
+                        NgcErrorCode::Internal,
+                        format!("invalid binary stream item payload: {err}"),
+                    ))))
                 }
             },
         }
@@ -1000,13 +1779,17 @@ impl<T> Drop for RpcClientStream<T> {
             guard.streams.remove(&self.id);
         }
         if !self.finished {
-            let cancel_msg = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"gap.ngc.cancel\",\"params\":{{\"id\":{}}}}}",
-                self.id
-            );
-            let _ = self.write_tx.try_send(cancel_msg);
+            let cancel_bytes =
+                encode_cancel_payload(this_id(self.id), self.framing, self.max_request_bytes);
+            if !cancel_bytes.is_empty() {
+                let _ = self.write_tx.try_send(cancel_bytes);
+            }
         }
     }
+}
+
+const fn this_id(id: u64) -> u64 {
+    id
 }
 
 struct RpcSessionTasks {
@@ -1031,11 +1814,12 @@ impl Drop for RpcSessionTasks {
     }
 }
 
-/// Reusable multiplexed NDJSON-RPC 2.0 client over any async stream/pipe (`FED-020`..`FED-022`).
+/// Reusable multiplexed JSON-RPC 2.0 or binary `GAPB` client over any async stream/pipe (`FED-020`..`FED-022`, `OPS-058`).
 #[derive(Clone)]
 pub struct StdioRpcClient {
     next_id: Arc<AtomicU64>,
-    write_tx: mpsc::Sender<String>,
+    framing: StdioFraming,
+    write_tx: mpsc::Sender<Vec<u8>>,
     demux: Arc<Mutex<RpcClientDemux>>,
     closed: Arc<AtomicBool>,
     in_flight: Arc<AtomicUsize>,
@@ -1047,6 +1831,7 @@ pub struct StdioRpcClient {
 impl std::fmt::Debug for StdioRpcClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StdioRpcClient")
+            .field("framing", &self.framing)
             .field("closed", &self.closed.load(Ordering::Acquire))
             .field("in_flight", &self.in_flight.load(Ordering::Acquire))
             .field("max_request_bytes", &self.max_request_bytes)
@@ -1061,14 +1846,19 @@ impl StdioRpcClient {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        Self::from_io_with_shutdown(reader, writer, config, CancellationToken::new())
+        Self::from_io_with_framing(
+            reader,
+            writer,
+            config,
+            StdioFraming::JsonLines,
+            CancellationToken::new(),
+        )
     }
 
-    /// Attaches a multiplexed JSON-RPC 2.0 client to `reader` and `writer` with an external
-    /// `shutdown` token.
-    pub fn from_io_with_shutdown<R, W>(
+    /// Attaches a multiplexed `GAPB` binary Protobuf pipelined client to `reader` and `writer` (`OPS-058`).
+    pub fn from_io_binary<R, W>(
         reader: R,
-        mut writer: W,
+        writer: W,
         config: StdioClientConfig,
         shutdown: CancellationToken,
     ) -> Self
@@ -1076,8 +1866,37 @@ impl StdioRpcClient {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
+        Self::from_io_with_framing(reader, writer, config, StdioFraming::Binary, shutdown)
+    }
+
+    /// Attaches a multiplexed client to `reader` and `writer` with an external `shutdown` token.
+    pub fn from_io_with_shutdown<R, W>(
+        reader: R,
+        writer: W,
+        config: StdioClientConfig,
+        shutdown: CancellationToken,
+    ) -> Self
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        Self::from_io_with_framing(reader, writer, config, StdioFraming::JsonLines, shutdown)
+    }
+
+    /// Attaches a multiplexed client with explicit [`StdioFraming`] (`JsonLines` or `Binary`) and `shutdown` (`OPS-058`).
+    pub fn from_io_with_framing<R, W>(
+        reader: R,
+        mut writer: W,
+        config: StdioClientConfig,
+        framing: StdioFraming,
+        shutdown: CancellationToken,
+    ) -> Self
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
         let chan_cap = config.stream_buffer.max(64);
-        let (write_tx, mut write_rx) = mpsc::channel::<String>(chan_cap);
+        let (write_tx, mut write_rx) = mpsc::channel::<Vec<u8>>(chan_cap);
         let demux = Arc::new(Mutex::new(RpcClientDemux::default()));
         let closed = Arc::new(AtomicBool::new(false));
         let in_flight = Arc::new(AtomicUsize::new(0));
@@ -1090,12 +1909,11 @@ impl StdioRpcClient {
                 tokio::select! {
                     biased;
                     () = writer_shutdown.cancelled() => break,
-                    maybe_line = write_rx.recv() => {
-                        let Some(mut line) = maybe_line else {
+                    maybe_frame = write_rx.recv() => {
+                        let Some(bytes) = maybe_frame else {
                             break;
                         };
-                        line.push('\n');
-                        if writer.write_all(line.as_bytes()).await.is_err() {
+                        if writer.write_all(&bytes).await.is_err() {
                             break;
                         }
                         if writer.flush().await.is_err() {
@@ -1122,92 +1940,159 @@ impl StdioRpcClient {
         let reader_task = tokio::spawn(async move {
             let mut buf_reader = BufReader::new(reader);
             let close_reason = loop {
-                let line_res = tokio::select! {
+                let next_res = tokio::select! {
                     biased;
                     () = reader_shutdown.cancelled() => {
                         break NgcErrorInfo::new(NgcErrorCode::Cancelled, "stdio session closed");
                     }
-                    res = read_bounded_line(&mut buf_reader, max_response_bytes, line_timeout) => res,
+                    res = read_next_stdio_frame(&mut buf_reader, max_response_bytes, line_timeout) => res,
                 };
-                let bytes = match line_res {
-                    Ok(BoundedLine::Eof) => {
+                match next_res {
+                    Ok(BoundedWireInput::Eof) => {
                         break NgcErrorInfo::new(NgcErrorCode::Unavailable, "stdio session ended");
                     }
-                    Ok(BoundedLine::Oversized) => {
+                    Ok(BoundedWireInput::Oversized) => {
                         break NgcErrorInfo::new(
                             NgcErrorCode::ResourceExhausted,
-                            "peer NDJSON-RPC line exceeded max_response_bytes",
+                            "peer response frame exceeded max_response_bytes",
                         );
                     }
-                    Ok(BoundedLine::TimedOut) => {
+                    Ok(BoundedWireInput::TimedOut) => {
                         break NgcErrorInfo::new(
                             NgcErrorCode::DeadlineExceeded,
-                            "timed out reading partial NDJSON-RPC response line",
+                            "timed out reading partial stdio response frame",
                         );
                     }
-                    Ok(BoundedLine::Line(b)) => b,
+                    Ok(BoundedWireInput::MalformedBinary(reason)) => {
+                        break NgcErrorInfo::new(NgcErrorCode::Internal, reason);
+                    }
                     Err(_) => {
                         break NgcErrorInfo::new(NgcErrorCode::Unavailable, "stdio read error");
                     }
-                };
-                if bytes.is_empty() {
-                    continue;
-                }
-                let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-                    continue;
-                };
-                if val.get("method").and_then(serde_json::Value::as_str) == Some("gap.ngc.item") {
-                    let id = val
-                        .get("params")
-                        .and_then(|p| p.get("id"))
-                        .and_then(serde_json::Value::as_u64);
-                    let item = val.get("params").and_then(|p| p.get("item")).cloned();
-                    if let (Some(id), Some(item)) = (id, item) {
-                        let tx = reader_demux
-                            .lock()
-                            .ok()
-                            .and_then(|g| g.streams.get(&id).cloned());
-                        if let Some(tx) = tx {
-                            let _ = tx.send(Ok(item)).await;
+                    Ok(BoundedWireInput::Binary(frame)) => match frame.payload {
+                        Some(gap_wire_frame::Payload::Response(resp)) => {
+                            if resp.status_code == 206 {
+                                let tx = reader_demux
+                                    .lock()
+                                    .ok()
+                                    .and_then(|g| g.streams.get(&resp.stream_id).cloned());
+                                if let Some(tx) = tx {
+                                    let _ =
+                                        tx.send(Ok(RpcPayloadValue::Proto(resp.body_json))).await;
+                                }
+                            } else {
+                                let unary_tx = reader_demux
+                                    .lock()
+                                    .ok()
+                                    .and_then(|mut g| g.unary.remove(&resp.stream_id));
+                                if let Some(tx) = unary_tx {
+                                    let _ = tx.send(Ok(RpcPayloadValue::Proto(resp.body_json)));
+                                } else if let Ok(mut g) = reader_demux.lock() {
+                                    g.streams.remove(&resp.stream_id);
+                                }
+                            }
                         }
-                    }
-                    continue;
-                }
-
-                if let Some(res_val) = val.get("result") {
-                    if let Some(id) = val.get("id").and_then(serde_json::Value::as_u64) {
-                        let unary_tx = reader_demux
-                            .lock()
-                            .ok()
-                            .and_then(|mut g| g.unary.remove(&id));
-                        if let Some(tx) = unary_tx {
-                            let _ = tx.send(Ok(res_val.clone()));
-                        } else if let Ok(mut g) = reader_demux.lock() {
-                            g.streams.remove(&id);
+                        Some(gap_wire_frame::Payload::Error(wire_err)) => {
+                            let err = decode_wire_error_info(&wire_err);
+                            if wire_err.stream_id == 0 {
+                                if let Ok(mut g) = reader_demux.lock()
+                                    && g.fatal_error.is_none()
+                                {
+                                    g.fatal_error = Some(err.clone());
+                                }
+                                break err;
+                            }
+                            let (unary_tx, stream_tx) = match reader_demux.lock() {
+                                Ok(mut g) => (
+                                    g.unary.remove(&wire_err.stream_id),
+                                    g.streams.remove(&wire_err.stream_id),
+                                ),
+                                Err(_) => (None, None),
+                            };
+                            if let Some(tx) = unary_tx {
+                                let _ = tx.send(Err(err));
+                            } else if let Some(tx) = stream_tx {
+                                let _ = tx.send(Err(err)).await;
+                            }
                         }
-                    }
-                    continue;
-                }
-
-                if let Some(err_obj) = val.get("error") {
-                    let err = decode_rpc_error_obj(err_obj);
-                    if let Some(id) = val.get("id").and_then(serde_json::Value::as_u64) {
-                        let (unary_tx, stream_tx) = match reader_demux.lock() {
-                            Ok(mut g) => (g.unary.remove(&id), g.streams.remove(&id)),
-                            Err(_) => (None, None),
+                        Some(gap_wire_frame::Payload::BatchResponse(batch)) => {
+                            let unary_tx = reader_demux
+                                .lock()
+                                .ok()
+                                .and_then(|mut g| g.unary.remove(&batch.batch_id));
+                            if let Some(tx) = unary_tx {
+                                let encoded = GapWireFrame {
+                                    payload: Some(gap_wire_frame::Payload::BatchResponse(batch)),
+                                }
+                                .encode_to_vec();
+                                let _ = tx.send(Ok(RpcPayloadValue::Proto(Bytes::from(encoded))));
+                            }
+                        }
+                        _ => {}
+                    },
+                    Ok(BoundedWireInput::JsonLine(bytes)) => {
+                        if bytes.is_empty() {
+                            continue;
+                        }
+                        let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                            continue;
                         };
-                        if let Some(tx) = unary_tx {
-                            let _ = tx.send(Err(err));
-                        } else if let Some(tx) = stream_tx {
-                            let _ = tx.send(Err(err)).await;
-                        }
-                    } else {
-                        if let Ok(mut g) = reader_demux.lock()
-                            && g.fatal_error.is_none()
+                        if val.get("method").and_then(serde_json::Value::as_str)
+                            == Some("gap.ngc.item")
                         {
-                            g.fatal_error = Some(err.clone());
+                            let id = val
+                                .get("params")
+                                .and_then(|p| p.get("id"))
+                                .and_then(serde_json::Value::as_u64);
+                            let item = val.get("params").and_then(|p| p.get("item")).cloned();
+                            if let (Some(id), Some(item)) = (id, item) {
+                                let tx = reader_demux
+                                    .lock()
+                                    .ok()
+                                    .and_then(|g| g.streams.get(&id).cloned());
+                                if let Some(tx) = tx {
+                                    let _ = tx.send(Ok(RpcPayloadValue::Json(item))).await;
+                                }
+                            }
+                            continue;
                         }
-                        break err;
+
+                        if let Some(res_val) = val.get("result") {
+                            if let Some(id) = val.get("id").and_then(serde_json::Value::as_u64) {
+                                let unary_tx = reader_demux
+                                    .lock()
+                                    .ok()
+                                    .and_then(|mut g| g.unary.remove(&id));
+                                if let Some(tx) = unary_tx {
+                                    let _ = tx.send(Ok(RpcPayloadValue::Json(res_val.clone())));
+                                } else if let Ok(mut g) = reader_demux.lock() {
+                                    g.streams.remove(&id);
+                                }
+                            }
+                            continue;
+                        }
+
+                        if let Some(err_obj) = val.get("error") {
+                            let err = decode_rpc_error_obj(err_obj);
+                            if let Some(id) = val.get("id").and_then(serde_json::Value::as_u64) {
+                                let (unary_tx, stream_tx) = match reader_demux.lock() {
+                                    Ok(mut g) => (g.unary.remove(&id), g.streams.remove(&id)),
+                                    Err(_) => (None, None),
+                                };
+                                if let Some(tx) = unary_tx {
+                                    let _ = tx.send(Err(err));
+                                } else if let Some(tx) = stream_tx {
+                                    let _ = tx.send(Err(err)).await;
+                                }
+                            } else {
+                                if let Ok(mut g) = reader_demux.lock()
+                                    && g.fatal_error.is_none()
+                                {
+                                    g.fatal_error = Some(err.clone());
+                                }
+                                break err;
+                            }
+                        }
                     }
                 }
             };
@@ -1224,6 +2109,7 @@ impl StdioRpcClient {
 
         Self {
             next_id: Arc::new(AtomicU64::new(1)),
+            framing,
             write_tx,
             demux,
             closed,
@@ -1391,42 +2277,67 @@ impl StdioRpcClient {
         Ok(())
     }
 
-    fn encode_request<Req: ProtoMessage>(
+    fn encode_request_bytes<Req: ProtoMessage + prost::Message>(
         &self,
         id: u64,
         method: &str,
         req: &Req,
-    ) -> NgcResult<String> {
-        let params = to_json_value(req)?;
-        let envelope = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
-        let line = serde_json::to_string(&envelope).map_err(|e| {
-            NgcErrorInfo::new(
-                NgcErrorCode::Internal,
-                format!("request JSON encode failed: {e}"),
-            )
-        })?;
-        if line.len() > self.max_request_bytes {
-            return Err(NgcErrorInfo::new(
-                NgcErrorCode::InvalidArgument,
-                "NDJSON-RPC request line exceeds max_request_bytes",
-            ));
+    ) -> NgcResult<Vec<u8>> {
+        match self.framing {
+            StdioFraming::JsonLines => {
+                let params = to_json_value(req)?;
+                let envelope = serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": method,
+                    "params": params,
+                });
+                let mut bytes = serde_json::to_vec(&envelope).map_err(|e| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::Internal,
+                        format!("request JSON encode failed: {e}"),
+                    )
+                })?;
+                if bytes.len() > self.max_request_bytes {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        "NDJSON-RPC request line exceeds max_request_bytes",
+                    ));
+                }
+                bytes.push(b'\n');
+                Ok(bytes)
+            }
+            StdioFraming::Binary => {
+                let frame = GapWireFrame {
+                    payload: Some(gap_wire_frame::Payload::Request(GapWireRequest {
+                        stream_id: id,
+                        query: String::new(),
+                        operation_name: method.to_owned(),
+                        variables_json: Bytes::from(req.encode_to_vec()),
+                        extensions_json: Bytes::new(),
+                        idempotency_key: String::new(),
+                        headers: Vec::new(),
+                        media_type: CONTENT_TYPE_PROTOBUF.to_owned(),
+                    })),
+                };
+                encode_frame(&frame, self.max_request_bytes)
+                    .map(|b| b.to_vec())
+                    .map_err(|e| NgcErrorInfo::new(NgcErrorCode::InvalidArgument, e.to_string()))
+            }
         }
-        Ok(line)
     }
 
     fn send_cancel_notification(&self, id: u64) {
-        let cancel_msg = format!(
-            "{{\"jsonrpc\":\"2.0\",\"method\":\"gap.ngc.cancel\",\"params\":{{\"id\":{id}}}}}"
-        );
-        let _ = self.write_tx.try_send(cancel_msg);
+        let bytes = encode_cancel_payload(id, self.framing, self.max_request_bytes);
+        if !bytes.is_empty() {
+            let _ = self.write_tx.try_send(bytes);
+        }
     }
 
-    async fn call_unary<Req: ProtoMessage, Resp: ProtoMessage>(
+    async fn call_unary<
+        Req: ProtoMessage + prost::Message,
+        Resp: ProtoMessage + prost::Message + Default,
+    >(
         &self,
         method: &str,
         req: &Req,
@@ -1439,13 +2350,13 @@ impl StdioRpcClient {
         };
 
         let id = self.alloc_id();
-        let line = self.encode_request(id, method, req)?;
+        let frame_bytes = self.encode_request_bytes(id, method, req)?;
         let (tx, rx) = oneshot::channel();
         if let Ok(mut guard) = self.demux.lock() {
             guard.unary.insert(id, tx);
         }
 
-        if self.write_tx.send(line).await.is_err() {
+        if self.write_tx.send(frame_bytes).await.is_err() {
             if let Ok(mut guard) = self.demux.lock() {
                 guard.unary.remove(&id);
             }
@@ -1488,10 +2399,21 @@ impl StdioRpcClient {
                 })??
             }
         };
-        from_json_value(res)
+        match res {
+            RpcPayloadValue::Json(val) => from_json_value(val),
+            RpcPayloadValue::Proto(raw) => Resp::decode(raw.as_ref()).map_err(|e| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::Internal,
+                    format!("invalid Protobuf response payload: {e}"),
+                )
+            }),
+        }
     }
 
-    async fn call_stream<Req: ProtoMessage, Item: ProtoMessage + Unpin + Send + 'static>(
+    async fn call_stream<
+        Req: ProtoMessage + prost::Message,
+        Item: ProtoMessage + prost::Message + Default + Unpin + Send + 'static,
+    >(
         &self,
         method: &str,
         req: &Req,
@@ -1504,13 +2426,13 @@ impl StdioRpcClient {
         };
 
         let id = self.alloc_id();
-        let line = self.encode_request(id, method, req)?;
+        let frame_bytes = self.encode_request_bytes(id, method, req)?;
         let (tx, rx) = mpsc::channel(64);
         if let Ok(mut demux_guard) = self.demux.lock() {
             demux_guard.streams.insert(id, tx);
         }
 
-        if self.write_tx.send(line).await.is_err() {
+        if self.write_tx.send(frame_bytes).await.is_err() {
             if let Ok(mut demux_guard) = self.demux.lock() {
                 demux_guard.streams.remove(&id);
             }
@@ -1527,6 +2449,8 @@ impl StdioRpcClient {
         let sleep = Box::pin(sleep_until(scope.deadline));
         Ok(Box::pin(RpcClientStream {
             id,
+            framing: self.framing,
+            max_request_bytes: self.max_request_bytes,
             rx,
             write_tx: self.write_tx.clone(),
             demux: Arc::clone(&self.demux),

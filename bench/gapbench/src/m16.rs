@@ -91,7 +91,7 @@ use crate::synth::BenchError;
 /// Fixed deterministic seed for all M16 GAP-Bench workloads (`ADR-021`).
 pub const M16_SEED: u64 = 0x4741_504D_3136_0001;
 
-const M16_API_KEY: &str = "gap_m16_bench_api_key_01";
+pub(crate) const M16_API_KEY: &str = "gap_m16_bench_api_key_01";
 const SHOP_UID_STR: &str = "018bcfe5-6c01-7010-8101-010101010101";
 const CRM_UID_STR: &str = "018bcfe5-6c02-7020-8202-020202020202";
 
@@ -127,12 +127,12 @@ impl SplitMix64 {
     }
 }
 
-struct ShortSocketDir {
+pub(crate) struct ShortSocketDir {
     path: PathBuf,
 }
 
 impl ShortSocketDir {
-    fn new(tag: &str) -> Result<Self, BenchError> {
+    pub(crate) fn new(tag: &str) -> Result<Self, BenchError> {
         let seq = SHORT_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("gm16-{tag}-{}-{seq}", std::process::id()));
         if path.exists() {
@@ -142,7 +142,7 @@ impl ShortSocketDir {
         Ok(Self { path })
     }
 
-    fn socket_path(&self, name: &str) -> PathBuf {
+    pub(crate) fn socket_path(&self, name: &str) -> PathBuf {
         self.path.join("r").join(name)
     }
 }
@@ -397,11 +397,11 @@ pub struct M16SuitesBundle {
     pub m16_gates: M16GateSummary,
 }
 
-fn bench_err(msg: impl Into<String>) -> BenchError {
+pub(crate) fn bench_err(msg: impl Into<String>) -> BenchError {
     BenchError::Cli(msg.into())
 }
 
-fn capture_git_commit() -> String {
+pub(crate) fn capture_git_commit() -> String {
     Command::new("git")
         .args(["rev-parse", "--short=7", "HEAD"])
         .output()
@@ -412,20 +412,20 @@ fn capture_git_commit() -> String {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn throughput(ops: usize, elapsed: Duration) -> f64 {
+pub(crate) fn throughput(ops: usize, elapsed: Duration) -> f64 {
     let secs = elapsed.as_secs_f64();
     if secs > 0.0 { (ops as f64) / secs } else { 0.0 }
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn mean(samples: &[f64]) -> f64 {
+pub(crate) fn mean(samples: &[f64]) -> f64 {
     if samples.is_empty() {
         return 0.0;
     }
     samples.iter().sum::<f64>() / (samples.len() as f64)
 }
 
-fn shop_uid() -> Result<BranchUid, BenchError> {
+pub(crate) fn shop_uid() -> Result<BranchUid, BenchError> {
     BranchUid::parse(SHOP_UID_STR).map_err(|e| bench_err(format!("invalid shop uid: {e:?}")))
 }
 
@@ -458,7 +458,7 @@ fn make_op_desc(
     }
 }
 
-fn shop_branch_input(uid: BranchUid) -> Result<BranchInput, BenchError> {
+pub(crate) fn shop_branch_input(uid: BranchUid) -> Result<BranchInput, BenchError> {
     let sdl = r#"
 type Order {
     id: ID!
@@ -627,7 +627,7 @@ fn complete_chunk() -> QueryResponse {
     }
 }
 
-fn build_shop_mock(
+pub(crate) fn build_shop_mock(
     query_calls: Arc<AtomicUsize>,
     mut_calls: Arc<AtomicUsize>,
     drain_gate: Option<(mpsc::UnboundedSender<()>, watch::Receiver<u64>)>,
@@ -725,7 +725,7 @@ fn build_crm_mock(query_calls: Arc<AtomicUsize>) -> MockConnector {
     })
 }
 
-fn permissive_cedar_policy_store() -> Result<Arc<PolicyStore>, BenchError> {
+pub(crate) fn permissive_cedar_policy_store() -> Result<Arc<PolicyStore>, BenchError> {
     let policy_src = r#"
         permit(
             principal,
@@ -748,13 +748,13 @@ fn permissive_cedar_policy_store() -> Result<Arc<PolicyStore>, BenchError> {
     Ok(Arc::new(PolicyStore::new(compiled)))
 }
 
-struct M16TransportHarness {
-    state: Arc<AppState>,
+pub(crate) struct M16TransportHarness {
+    pub(crate) state: Arc<AppState>,
     _shop_grpc: InMemoryGrpcHandle,
     _crm_grpc: InMemoryGrpcHandle,
 }
 
-fn build_transport_harness(
+pub(crate) fn build_transport_harness(
     shop_mock: MockConnector,
     crm_mock: Option<MockConnector>,
     response_cache: Option<Arc<ResponseCache>>,
@@ -831,7 +831,7 @@ fn build_transport_harness(
     })
 }
 
-fn make_in_process_ctx(
+pub(crate) fn make_in_process_ctx(
     snapshot: Arc<Snapshot>,
     principal_id: &str,
     origin: TransportOrigin,
@@ -857,14 +857,17 @@ fn make_in_process_ctx(
     .map_err(BenchError::from)
 }
 
-struct Http1KeepAliveClient {
+pub(crate) struct Http1KeepAliveClient {
     reader: BufReader<TcpStream>,
     host_header: String,
     auth_header: String,
 }
 
 impl Http1KeepAliveClient {
-    async fn connect(addr: std::net::SocketAddr, bearer_key: &str) -> Result<Self, BenchError> {
+    pub(crate) async fn connect(
+        addr: std::net::SocketAddr,
+        bearer_key: &str,
+    ) -> Result<Self, BenchError> {
         let stream = TcpStream::connect(addr).await?;
         stream.set_nodelay(true)?;
         Ok(Self {
@@ -874,7 +877,7 @@ impl Http1KeepAliveClient {
         })
     }
 
-    async fn post_graphql(&mut self, body: &[u8]) -> Result<(u16, Value), BenchError> {
+    pub(crate) async fn post_graphql(&mut self, body: &[u8]) -> Result<(u16, Value), BenchError> {
         let header = format!(
             "POST /graphql HTTP/1.1\r\nHost: {}\r\nAuthorization: {}\r\nContent-Type: application/json\r\nAccept: application/graphql-response+json\r\nConnection: keep-alive\r\nContent-Length: {}\r\n\r\n",
             self.host_header,
@@ -968,7 +971,7 @@ impl Http1KeepAliveClient {
     }
 }
 
-fn verify_order_graphql_data(data: Option<&Value>) -> bool {
+pub(crate) fn verify_order_graphql_data(data: Option<&Value>) -> bool {
     let Some(obj) = data else {
         return false;
     };

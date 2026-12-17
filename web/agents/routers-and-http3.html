@@ -14,10 +14,10 @@
     } catch (_e) {}
   </script>
   <title>System-1 Routers &amp; HTTP/3 QUIC — GAP Docs</title>
-  <meta name="description" content="Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport." />
+  <meta name="description" content="Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev 1.16.0 LTSafe, Gemini Decision 1 &amp; 2 over native gap-net HTTPS TLS) and dual-stack HTTP/3 QUIC transport." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="System-1 Routers &amp; HTTP/3 QUIC — GAP Docs" />
-  <meta property="og:description" content="Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev, Gemini Decision 1) and dual-stack HTTP/3 QUIC transport." />
+  <meta property="og:description" content="Compare measured BASELINE_FALLBACK vs System-1 providers (Laya, Jev 1.16.0 LTSafe, Gemini Decision 1 &amp; 2 over native gap-net HTTPS TLS) and dual-stack HTTP/3 QUIC transport." />
   <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html" />
   <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html" />
@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
-          <span class="badge-ver">v1.3.0</span>
+          <span class="badge-ver">v1.4.1</span>
         </a>
       </div>
 
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 50 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 54 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M16) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M18) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 50 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Concepts &amp; 54 ADRs</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Error Codes &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M16) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M18) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -216,7 +216,7 @@
 
 ## System-1 vs Baseline (`G-S1`, `INV-17`)
 - Baseline lexical+structural router achieves **97.22%** held-out / **95.24%** test top-1 at **0.887 ms** p95 and ships as default.
-- Optional `[router]` providers (`laya_candle`, `laya_http`, `jev`, `gemini_decision_1`) fail open to baseline on timeout or error (`INV-17`).
+- Optional `[router]` providers (`laya_candle`, `laya_ort`, `http_sidecar`, `receptron_laya`, `jev` incl. `jev-1.16.0` LTSafe, `gemini_decisions` `gemini-decision-2`, `gemini_decision_1`) route `https://` natively via `gap-net` (`tls_ca_secret`, `use_system_ca_bundle`, `pqc_tls_mode`), invalidate `CalibrationTable` across model versions (`RTE-067`), and fail closed to `BaselineRouter` (`INV-17`).
 
 ## HTTP/3 QUIC (`OPS-005`, `ADR-026`)
 - Dual-stack TCP HTTP/1.1+2 (`Alt-Svc`) + UDP QUIC `h3` via `quinn` + `h3`.
@@ -256,30 +256,33 @@
 <tr><th scope="row"><code>laya-candle:f32</code> (zero-shot)</th><td>Below G-S1 gate</td><td>14.29%</td><td>73.85 ms</td><td>Opt-in via <code>[router]</code> (<code>INV-17</code>)</td></tr></tbody>
   </table>
 </div><aside class="callout callout-important">
-  <p class="callout-title">INV-17 Fail-Open Safety &amp; Plane Separation</p>
-  <div class="callout-body"><p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) or discovery embedding provider (<a href="../getting-started/production-config.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>) times out or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 routing with <code>GAP_DISCOVERY_DEGRADED</code> while authorization stays untouched.</p></div>
+  <p class="callout-title">INV-17 Fail-Open Safety, TLS &amp; Plane Separation</p>
+  <div class="callout-body"><p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> incl. <code>Jev 1.16.0 LTSafe</code> <code>jev-1.16.0</code>, or Google <code>gemini_decisions</code> <code>gemini-decision-2</code> / legacy <code>gemini_decision_1</code>) or discovery embedding provider (<a href="../getting-started/production-config.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>) times out, lacks trusted <code>https://</code> CA roots (<code>router.tls_ca_secret</code> / <code>router.use_system_ca_bundle</code>), or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 routing (<code>BASELINE_FALLBACK</code>) with <code>GAP_DISCOVERY_DEGRADED</code> while authorization stays untouched. Distinct <code>model_id()</code> prefixes invalidate <code>CalibrationTable</code> (<code>RTE-067</code>), and <code>gap doctor</code> warns in <code>prod</code> on rolling <code>jev-latest</code> or legacy <code>gemini_decision_1</code> (<code>RTE-051</code>).</p></div>
 </aside><details class="going-deeper">
-  <summary>Spec details: [router] TOML &amp; why gap-s1 omits chat LLM adapters (ADR-028, ADR-042)</summary>
-  <div class="details-body"><p>Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama chat/streaming adapters and raw LLM keys. Agent reasoning loops stay external, while optional schema enrichment (<a href="../getting-started/production-config.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) runs strictly inside the ingestion control plane.</p><figure class="code-figure">
+  <summary>Spec details: [router] v2, NOUL criteria, native HTTPS TLS &amp; why gap-s1 omits chat LLM adapters (ADR-028, ADR-042, ADR-054)</summary>
+  <div class="details-body"><p>Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals), <code>ADR-028</code>, <code>ADR-042</code>, and <code>ADR-054</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama chat/streaming adapters and raw LLM keys. <code>gemini_decisions</code> (alias <code>gemini_decision_2</code>, default <code>gemini-decision-2</code>) handles full <code>[0.0, 1.0]</code> <code>noul</code> probabilities, spread-aware <code>score.confidence</code>, and <code>usage.total_input_tokens</code> (<code>total_output_tokens == 0</code>), while TypeSafe <code>jev</code> supports <code>jev-1.16.0</code> LTSafe, optional 2-key <code>{"true","false"}</code> <code>NOUL</code> criteria (<code>DecisionQuestion::NoulWithCriteria</code>), and object or string <code>score.legend</code>. Optional schema enrichment (<a href="../getting-started/production-config.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) stays inside the ingestion control plane.</p><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">toml</span>
-      <span class="code-title">gap.toml — Optional [router] Config</span>
+      <span class="code-title">gap.toml — Optional [router] v2 &amp; Native gap-net HTTPS TLS Config</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="rt-s1-toml" aria-label="Copy toml code snippet (gap.toml — Optional [router] Config)">
+      <button type="button" class="copy-button" command="--copy" commandfor="rt-s1-toml" aria-label="Copy toml code snippet (gap.toml — Optional [router] v2 &amp; Native gap-net HTTPS TLS Config)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="gap.toml — Optional [router] Config" tabindex="0"><code id="rt-s1-toml" class="language-toml">[router]
-# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1
-provider = &quot;gemini_decision_1&quot;
+  <pre role="region" aria-label="gap.toml — Optional [router] v2 &amp; Native gap-net HTTPS TLS Config" tabindex="0"><code id="rt-s1-toml" class="language-toml">[router]
+# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1 | gemini_decisions (alias gemini_decision_2)
+provider = &quot;gemini_decisions&quot;
 endpoint = &quot;https://generativelanguage.googleapis.com&quot;
-model = &quot;gemini-decision-1&quot;
+model = &quot;gemini-decision-2&quot;   # or provider = &quot;jev&quot;, model = &quot;jev-1.16.0&quot; (LTSafe)
 api_key_secret = &quot;env://GEMINI_API_KEY&quot;
-timeout_ms = 400</code></pre>
+timeout_ms = 400
+use_system_ca_bundle = true
+pqc_tls_mode = &quot;hybrid_preferred&quot; # &quot;hybrid_preferred&quot; | &quot;hybrid_strict&quot; | &quot;classical_only&quot;
+# tls_ca_secret = &quot;file:///etc/gap/secrets/router-ca.pem&quot;</code></pre>
 </figure></div>
 </details>
 </section><section id="http3-dual-stack" tabindex="-1" class="doc-section">
@@ -345,7 +348,7 @@ tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-17, ADR-021..050, and measured M8/M9/M16 benchmarks &amp; M8-M16 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-18, ADR-021..054, and measured M8/M9/M16/M17 benchmarks &amp; M8-M18 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>

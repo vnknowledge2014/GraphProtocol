@@ -95,6 +95,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: 'line-tables-only'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -110,6 +113,8 @@ jobs:
       - name: Install Linux sandbox & Prometheus tools (SEC-070, G-20)
         if: runner.os == 'Linux'
         run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap prometheus
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -119,15 +124,15 @@ jobs:
       - name: Build workspace targets
         run: cargo build --workspace --all-targets
       - name: Run workspace test suite (excluding stress, conformance, and release-latency gates)
-        run: cargo nextest run --workspace --exclude gap-snapshot --exclude gap-conformance --exclude gapbench -E 'not test(e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks)'
+        run: cargo nextest run --workspace -E 'not package(gap-snapshot) and not package(gap-conformance) and not package(gapbench) and not test(e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks)'
       - name: Run gap-conformance suite serially
-        run: CI=1 cargo nextest run --no-pager -j 1 -p gap-conformance
+        run: CI=1 cargo nextest run --no-pager -j 1 --workspace -E 'package(gap-conformance)'
       - name: Run gap-snapshot composition and handle tests
-        run: cargo nextest run -p gap-snapshot --lib --test compose --test handle
+        run: cargo nextest run --workspace -E 'package(gap-snapshot) and (kind(lib) or binary(compose) or binary(handle))'
       - name: Run release-mode timing & swap-stress gates
         run: |
           cargo test --release -p gap-server --test e2e -- --exact e2e_typed_path_overhead_p99_under_10ms_with_zero_io_mocks
-          cargo test --release -p gapbench --bin gapbench
+          cargo test --release -p gapbench --bin gapbench -- --test-threads=1
           cargo test --release -p gap-snapshot --test swap_stress -- --test-threads=1 || cargo test --release -p gap-snapshot --test swap_stress -- --test-threads=1
       - name: Run offline protocol conformance & graphql-js differential suite (G-1)
         run: |

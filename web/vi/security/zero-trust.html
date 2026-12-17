@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
-          <span class="badge-ver">v1.3.0</span>
+          <span class="badge-ver">v1.4.1</span>
         </a>
       </div>
 
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 54 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M18) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 54 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M18) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -302,7 +302,7 @@ forbid (
     <thead><tr><th scope="col">Mối đe dọa</th><th scope="col">Cơ chế Bảo vệ trong GAP</th><th scope="col">Hành vi Cô lập Tất định</th></tr></thead>
     <tbody><tr><th scope="row"><strong>MCP Tool Rug Pull</strong></th><td><code>DriftMonitor</code> (<code>SEC-082</code>, <code>INV-08</code>)</td><td>Tính lại JCS BLAKE3 <code>desc_hash</code>; sai lệch lập tức đóng băng nhánh sang <code>BranchStatus::Drift</code> và giữ nguyên mô tả đã ghim.</td></tr>
 <tr><th scope="row"><strong>Prompt Injection Gián tiếp</strong></th><td><code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)</td><td>Bọc mọi chuỗi từ nhánh T1/T2 và escape HTML các thẻ đóng giả mạo bên trong payload.</td></tr>
-<tr><th scope="row"><strong>SSRF / DNS Rebinding &amp; LAN Giới hạn</strong></th><td><code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>FED-026</code>)</td><td>Bảng chặn IANA duy nhất + <code>tokio-rustls</code> ghim SPIFFE (<code>0/455</code> vi phạm CI); <code>offline_lan</code> chỉ mở tới dải <code>lan_allow_cidrs</code> khớp peer đã ghép cặp, vẫn chặn tuyệt đối IMDS.</td></tr>
+<tr><th scope="row"><strong>SSRF / DNS Rebinding &amp; LAN Giới hạn</strong></th><td><code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>FED-026</code>)</td><td>Bảng chặn IANA duy nhất + <code>tokio-rustls</code> ghim SPIFFE (<code>0/464</code> vi phạm CI); <code>offline_lan</code> chỉ mở tới dải <code>lan_allow_cidrs</code> khớp peer đã ghép cặp, vẫn chặn tuyệt đối IMDS.</td></tr>
 <tr><th scope="row"><strong>IPC Cục bộ &amp; Chống Tiêm Lệnh</strong></th><td><code>EndpointUri</code> + Peercred + Fixed Argv (<code>OPS-052</code>, <code>FED-020</code>..<code>022</code>)</td><td>9 scheme hợp lệ chặn ký tự shell/<code>..</code>/<code>user:pass@</code>/dấu <code>-</code> đầu; UDS <code>0700/0600</code> + UID, npipe DACL, stdio sandbox, SSH fixed-argv, gắn <code>TransportOrigin</code> từ server.</td></tr>
 <tr><th scope="row"><strong>Ghép Cặp LAN PQC &amp; Cô Lập Cache</strong></th><td>RFC 10073 SAS/QR TOFU + <code>ResponseCache</code> (<code>FED-024</code>, <code>RUN-097</code>..<code>099</code>)</td><td>Khóa lai <code>ML-DSA-65 + Ed25519</code> SAS/QR mặc định hạ peer mới về <code>T2</code> (chỉ đọc, <code>&lt;gap:untrusted&gt;</code>); <code>ResponseCache</code> Moka khóa theo tenant/snapshot/policy/quyền nhìn/<code>transport_origin</code> và chặn lỗi/<code>T2</code>.</td></tr>
 <tr><th scope="row"><strong>Rò rỉ Token / Bí mật</strong></th><td>Bộ che <code>SEC-041</code> + Vault <code>0600</code> (<code>ADR-034</code>)</td><td>Bộ che tuyến tính lũy đẳng gắn vào mọi log, trace OTel, lỗi, metrics, Enricher và kiểm tra điểm bất động <code>REC-005</code>; đọc tệp bí mật <code>0600</code>.</td></tr>
@@ -366,7 +366,7 @@ python3 tools/check_egress.py</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-17, ADR-021..050 và số liệu thực nghiệm M8/M9/M16 cùng cổng kiểm chứng M8-M16.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-18, ADR-021..054 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M18.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

@@ -2049,6 +2049,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     transport_config.graphql_field_suggestions = cfg.gateway.graphql_field_suggestions;
     transport_config.graphql_disable_introspection = cfg.gateway.graphql_disable_introspection;
     transport_config.local_ipc = cfg.transport_modes.local_ipc.clone();
+    transport_config.fast_path = cfg.gateway.fast_path.clone();
 
     let default_cache_cfg = TransportResponseCacheConfig::default();
     let max_weight_bytes = default_cache_cfg

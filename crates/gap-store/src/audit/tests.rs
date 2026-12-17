@@ -306,3 +306,151 @@ fn audit_tenant_and_system_chains_are_strictly_isolated_with_startup_and_nightly
         AuditVerifyReport::Intact { head_seq: 5, .. }
     ));
 }
+
+// spec: RUN-103, RUN-101, RUN-102, INV-02, INV-14
+#[test]
+fn non_blocking_sequencer_disruptor_8_producer_smart_batching_and_cursor() {
+    use gap_core::ring::{SequenceBarrier, WaitStrategy};
+
+    let dir = tempdir().expect("tempdir");
+    let db_path = dir.path().join("audit-disruptor-mpsc.db");
+    let mut cfg = AuditSequencerConfig::file(&db_path).with_wait_strategy(WaitStrategy::Adaptive);
+    cfg.batch_window_ms = 20;
+    cfg.max_batch_len = 16;
+    cfg.standard_queue_capacity = 100; // non-power-of-two rounds cleanly to 128
+    cfg.sync_receipt_queue_capacity = 64;
+    cfg.privileged_queue_capacity = 128;
+
+    let seq = Arc::new(NonBlockingAuditSequencer::open(cfg).expect("open sequencer"));
+    let cursor = seq.committed_cursor();
+    let barrier = SequenceBarrier::new(vec![cursor.clone()]);
+    assert_eq!(cursor.get(), 0);
+    assert_eq!(seq.committed_batches(), 0);
+
+    let tenant = TenantId::new("acme").expect("tenant").scope();
+    let chain = AuditChain::Tenant(tenant);
+
+    let mut joins = Vec::with_capacity(8);
+    for tid in 0..8_i64 {
+        let s = Arc::clone(&seq);
+        let ch = chain.clone();
+        joins.push(std::thread::spawn(move || {
+            let mut async_handles = Vec::new();
+            for j in 0..25_i64 {
+                let ts = 20_000 + tid * 100 + j;
+                if j % 10 == 0 {
+                    s.append_privileged(
+                        &ch,
+                        &sample_entry(ts, "mutate.order", "crm.Order", "ALLOW"),
+                    )
+                    .expect("priv");
+                } else {
+                    let out = s
+                        .append_standard_async(
+                            &ch,
+                            &sample_entry(ts, "execute.read", "crm.Order", "ALLOW"),
+                            format!("req-{tid}-{j}"),
+                            "f".repeat(64),
+                            format!("urn:gap:receipt:{tid}-{j}"),
+                            None,
+                        )
+                        .expect("async read");
+                    async_handles.push(out.completion);
+                }
+            }
+            for h in async_handles {
+                h.wait().expect("async committed");
+            }
+        }));
+    }
+
+    let observed = barrier
+        .wait_for(200, WaitStrategy::Adaptive, Some(Duration::from_secs(10)))
+        .expect("committed_cursor reaches 200");
+    assert!(observed >= 200);
+
+    for j in joins {
+        j.join().expect("producer joins");
+    }
+    seq.flush().expect("flush");
+
+    assert_eq!(cursor.get(), 200);
+    let batches = seq.committed_batches();
+    assert!(
+        (1..200).contains(&batches),
+        "expected Smart Batching to coalesce into < 200 WAL commits, got {batches}"
+    );
+
+    let rep = seq.verify_chain(&chain, None).expect("verify intact");
+    assert!(
+        matches!(rep, AuditVerifyReport::Intact { head_seq: 200, .. }),
+        "expected intact 200-record chain, got {rep:?}"
+    );
+}
+
+// spec: RUN-103, RUN-101, RUN-102, INV-02, INV-14
+#[test]
+fn non_blocking_sequencer_supports_blocking_adaptive_and_yield_wait_strategies() {
+    use gap_core::ring::WaitStrategy;
+
+    let tenant = TenantId::new("beta").expect("tenant").scope();
+    let chain = AuditChain::Tenant(tenant);
+
+    for (idx, strategy) in [
+        WaitStrategy::Blocking,
+        WaitStrategy::Adaptive,
+        WaitStrategy::Yield,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut cfg = AuditSequencerConfig::in_memory().with_wait_strategy(strategy);
+        cfg.batch_window_ms = 10;
+        cfg.max_batch_len = 8;
+        let seq = NonBlockingAuditSequencer::open(cfg).expect("open sequencer");
+
+        let mut handles = Vec::new();
+        for j in 0..10_i64 {
+            let out = seq
+                .append_standard_async(
+                    &chain,
+                    &sample_entry(
+                        50_000 + (idx as i64) * 100 + j,
+                        "discover.list",
+                        "crm.Item",
+                        "ALLOW",
+                    ),
+                    format!("req-{idx}-{j}"),
+                    "a".repeat(64),
+                    format!("urn:gap:receipt:{idx}-{j}"),
+                    None,
+                )
+                .expect("enqueue async");
+            handles.push(out.completion);
+        }
+        let priv_rec = seq
+            .append_privileged(
+                &chain,
+                &sample_entry(50_500 + (idx as i64), "mutate.close", "crm.Item", "ALLOW"),
+            )
+            .expect("privileged");
+        assert!((1..=11).contains(&priv_rec.seq));
+
+        let mut seqs = vec![priv_rec.seq];
+        for h in handles {
+            let rec = h.wait().expect("standard committed");
+            seqs.push(rec.seq);
+        }
+        seqs.sort_unstable();
+        assert_eq!(seqs, (1..=11).collect::<Vec<_>>());
+        seq.flush().expect("flush");
+        assert_eq!(seq.committed_cursor().get(), 11);
+        assert!(seq.committed_batches() >= 1);
+
+        let rep = seq.verify_chain(&chain, None).expect("verify");
+        assert!(matches!(
+            rep,
+            AuditVerifyReport::Intact { head_seq: 11, .. }
+        ));
+    }
+}

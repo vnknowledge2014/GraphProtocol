@@ -15,9 +15,9 @@ use gap_core::traits::GraphqlRequest;
 use serde_json::{Map as JsonMap, Value, json};
 
 use super::peer::{
-    CliExecError, ExecTargetArgs, ExecutionOutcome, ResolvedTarget, build_cli_redactor,
-    classify_graphql_exit_code, execute_graphql_target, read_bounded_regular_file,
-    redact_json_value, resolve_api_key, resolve_target,
+    CliExecError, ExecTargetArgs, ExecutionOutcome, FramingMode, ResolvedTarget,
+    build_cli_redactor, classify_graphql_exit_code, execute_graphql_target_with_framing,
+    read_bounded_regular_file, redact_json_value, resolve_api_key, resolve_target,
 };
 use super::{EXIT_CONFIG_ERROR, EXIT_OK, EXIT_RUNTIME_ERROR, emit_err, emit_json};
 
@@ -202,6 +202,7 @@ pub async fn handle_exec_with_reader(
             &target,
             api_key.as_deref(),
             cmd.target.timeout_ms,
+            cmd.target.framing,
             json_mode,
             reader,
             stdout,
@@ -267,6 +268,7 @@ pub async fn handle_exec_with_reader(
         &request,
         api_key.as_deref(),
         cmd.target.timeout_ms,
+        cmd.target.framing,
         json_mode,
         stdout,
         stderr,
@@ -281,6 +283,7 @@ async fn handle_exec_ndjson(
     target: &ResolvedTarget,
     api_key: Option<&str>,
     timeout_ms: u64,
+    framing: FramingMode,
     json_mode: bool,
     reader: &mut dyn BufRead,
     stdout: &mut dyn Write,
@@ -363,38 +366,85 @@ async fn handle_exec_ndjson(
 
         #[cfg(unix)]
         if let Some(ref mut uds) = persistent_uds {
-            if let Some(token) = api_key
-                && let Value::Object(ref mut map) = req_val
-                && !map.contains_key("authorization")
-            {
-                map.insert(
-                    "authorization".to_owned(),
-                    Value::String(format!("Bearer {token}")),
-                );
-            }
-            let raw_line = match serde_json::to_string(&req_val) {
-                Ok(s) => s,
-                Err(err) => {
-                    return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string());
+            let resp = if framing == FramingMode::Binary {
+                let gql_req: GraphqlRequest = match serde_json::from_value(req_val) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        return emit_err(
+                            stderr,
+                            json_mode,
+                            EXIT_CONFIG_ERROR,
+                            &format!("invalid GraphQL object on NDJSON line {line_num}: {err}"),
+                        );
+                    }
+                };
+                let mut headers = Vec::new();
+                if let Some(token) = api_key {
+                    headers.push(gap_server::proto_wire::GapWireHeader {
+                        key: "authorization".to_owned(),
+                        value: format!("Bearer {token}"),
+                    });
                 }
-            };
-            let resp = match tokio::time::timeout(timeout, uds.execute_raw_json(&raw_line)).await {
-                Ok(Ok(r)) => r,
-                Ok(Err(err)) => {
-                    return emit_err(
-                        stderr,
-                        json_mode,
-                        EXIT_RUNTIME_ERROR,
-                        &redactor.redact_text(&err.to_string()),
+                match tokio::time::timeout(
+                    timeout,
+                    uds.execute_binary_with_headers(&gql_req, headers, None),
+                )
+                .await
+                {
+                    Ok(Ok(r)) => r,
+                    Ok(Err(err)) => {
+                        return emit_err(
+                            stderr,
+                            json_mode,
+                            EXIT_RUNTIME_ERROR,
+                            &redactor.redact_text(&err.to_string()),
+                        );
+                    }
+                    Err(_) => {
+                        return emit_err(
+                            stderr,
+                            json_mode,
+                            EXIT_RUNTIME_ERROR,
+                            &format!(
+                                "NDJSON binary line {line_num} timed out after {timeout_ms}ms"
+                            ),
+                        );
+                    }
+                }
+            } else {
+                if let Some(token) = api_key
+                    && let Value::Object(ref mut map) = req_val
+                    && !map.contains_key("authorization")
+                {
+                    map.insert(
+                        "authorization".to_owned(),
+                        Value::String(format!("Bearer {token}")),
                     );
                 }
-                Err(_) => {
-                    return emit_err(
-                        stderr,
-                        json_mode,
-                        EXIT_RUNTIME_ERROR,
-                        &format!("NDJSON line {line_num} timed out after {timeout_ms}ms"),
-                    );
+                let raw_line = match serde_json::to_string(&req_val) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        return emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string());
+                    }
+                };
+                match tokio::time::timeout(timeout, uds.execute_raw_json(&raw_line)).await {
+                    Ok(Ok(r)) => r,
+                    Ok(Err(err)) => {
+                        return emit_err(
+                            stderr,
+                            json_mode,
+                            EXIT_RUNTIME_ERROR,
+                            &redactor.redact_text(&err.to_string()),
+                        );
+                    }
+                    Err(_) => {
+                        return emit_err(
+                            stderr,
+                            json_mode,
+                            EXIT_RUNTIME_ERROR,
+                            &format!("NDJSON line {line_num} timed out after {timeout_ms}ms"),
+                        );
+                    }
                 }
             };
             let code = classify_graphql_exit_code(&resp);
@@ -419,13 +469,16 @@ async fn handle_exec_ndjson(
                 );
             }
         };
-        let outcome =
-            match execute_graphql_target(target, &gql_req, api_key, timeout_ms, redactor).await {
-                Ok(o) => o,
-                Err(err) => {
-                    return emit_err(stderr, json_mode, err.exit_code, &err.message);
-                }
-            };
+        let outcome = match execute_graphql_target_with_framing(
+            target, &gql_req, api_key, timeout_ms, framing, redactor,
+        )
+        .await
+        {
+            Ok(o) => o,
+            Err(err) => {
+                return emit_err(stderr, json_mode, err.exit_code, &err.message);
+            }
+        };
         if worst_code == EXIT_OK && outcome.exit_code != EXIT_OK {
             worst_code = outcome.exit_code;
         }
@@ -483,6 +536,7 @@ pub async fn handle_ls(
         &req,
         api_key.as_deref(),
         cmd.target.timeout_ms,
+        cmd.target.framing,
         json_mode,
         stdout,
         stderr,
@@ -547,6 +601,7 @@ pub async fn handle_search(
         &req,
         api_key.as_deref(),
         cmd.target.timeout_ms,
+        cmd.target.framing,
         json_mode,
         stdout,
         stderr,
@@ -604,6 +659,7 @@ pub async fn handle_schema(
         &req,
         api_key.as_deref(),
         cmd.target.timeout_ms,
+        cmd.target.framing,
         json_mode,
         stdout,
         stderr,
@@ -693,6 +749,7 @@ pub async fn handle_decide(
         &req,
         api_key.as_deref(),
         cmd.target.timeout_ms,
+        cmd.target.framing,
         json_mode,
         stdout,
         stderr,
@@ -710,17 +767,21 @@ async fn run_and_emit(
     req: &GraphqlRequest,
     api_key: Option<&str>,
     timeout_ms: u64,
+    framing: FramingMode,
     json_mode: bool,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
     redactor: &std::sync::Arc<gap_sec::vault::Redactor>,
     post_process: Option<PostProcessHook>,
 ) -> i32 {
-    let outcome: ExecutionOutcome =
-        match execute_graphql_target(target, req, api_key, timeout_ms, redactor).await {
-            Ok(o) => o,
-            Err(err) => return emit_err(stderr, json_mode, err.exit_code, &err.message),
-        };
+    let outcome: ExecutionOutcome = match execute_graphql_target_with_framing(
+        target, req, api_key, timeout_ms, framing, redactor,
+    )
+    .await
+    {
+        Ok(o) => o,
+        Err(err) => return emit_err(stderr, json_mode, err.exit_code, &err.message),
+    };
 
     let mut payload = serde_json::to_value(&outcome.response).unwrap_or_else(|_| json!({}));
     if let Some(hook) = post_process {

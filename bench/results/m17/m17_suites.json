@@ -1,0 +1,307 @@
+{
+  "schema_version": "gapbench-m17/v1",
+  "environment": {
+    "git_commit": "ee23f7a",
+    "os": "macos",
+    "arch": "x86_64",
+    "build_profile": "release",
+    "seed": 5134473342647468033
+  },
+  "ring_throughput_rows": [
+    {
+      "suite": "ring_throughput",
+      "variant": "baseline_mutex_vecdeque",
+      "topology": "4P-1C",
+      "ops_count": 16384,
+      "p50_ns": 61.0,
+      "p95_ns": 7680.0,
+      "p99_ns": 16093.0,
+      "throughput_ops_per_sec": 2847143.2990299836,
+      "speedup_vs_mutex": 1.0,
+      "passed": true
+    },
+    {
+      "suite": "ring_throughput",
+      "variant": "baseline_tokio_mpsc",
+      "topology": "4P-1C",
+      "ops_count": 16384,
+      "p50_ns": 99.0,
+      "p95_ns": 113.0,
+      "p99_ns": 316.0,
+      "throughput_ops_per_sec": 4317261.8272789605,
+      "speedup_vs_mutex": 1.5163486252166667,
+      "passed": true
+    },
+    {
+      "suite": "ring_throughput",
+      "variant": "spsc_ring_smart_batch",
+      "topology": "1P-1C",
+      "ops_count": 32768,
+      "p50_ns": 306.0,
+      "p95_ns": 428.0,
+      "p99_ns": 491.0,
+      "throughput_ops_per_sec": 2600810.3721282785,
+      "speedup_vs_mutex": 0.9134806713151283,
+      "passed": true
+    },
+    {
+      "suite": "ring_throughput",
+      "variant": "mpsc_ring_adaptive",
+      "topology": "4P-1C",
+      "ops_count": 16384,
+      "p50_ns": 1174.0,
+      "p95_ns": 4103.0,
+      "p99_ns": 22600.0,
+      "throughput_ops_per_sec": 1677582.6263710994,
+      "speedup_vs_mutex": 0.5892160843968228,
+      "passed": true
+    },
+    {
+      "suite": "ring_throughput",
+      "variant": "mpsc_ring_busyspin",
+      "topology": "4P-1C",
+      "ops_count": 16384,
+      "p50_ns": 1211.0,
+      "p95_ns": 8872.0,
+      "p99_ns": 21762.0,
+      "throughput_ops_per_sec": 1663646.3321848041,
+      "speedup_vs_mutex": 0.5843212502692103,
+      "passed": true
+    },
+    {
+      "suite": "ring_throughput",
+      "variant": "spmc_broadcast_ring",
+      "topology": "1P-4C",
+      "ops_count": 65536,
+      "p50_ns": 354.0,
+      "p95_ns": 487.0,
+      "p99_ns": 2002.0,
+      "throughput_ops_per_sec": 7610178.985984525,
+      "speedup_vs_mutex": 2.672917442749474,
+      "passed": true
+    }
+  ],
+  "audit_diamond_rows": [
+    {
+      "suite": "audit_diamond",
+      "workload": "async_standard_wal_batch",
+      "ops_count": 4000,
+      "enqueue_p50_us": 3.804,
+      "enqueue_p95_us": 6.387,
+      "enqueue_p99_us": 23.502,
+      "enqueue_ops_per_sec": 748157.1953083063,
+      "sustained_wal_commit_ops_per_sec": 98593.47777031343,
+      "committed_batches": 32,
+      "avg_records_per_batch": 125.0,
+      "chain_verified": true,
+      "m16_reference_ops_per_sec": 49478.7,
+      "passed": true
+    },
+    {
+      "suite": "audit_diamond",
+      "workload": "privileged_sync",
+      "ops_count": 4,
+      "enqueue_p50_us": 548.001,
+      "enqueue_p95_us": 675.592,
+      "enqueue_p99_us": 675.592,
+      "enqueue_ops_per_sec": 1801.632188681336,
+      "sustained_wal_commit_ops_per_sec": 1801.632188681336,
+      "committed_batches": 4,
+      "avg_records_per_batch": 1.0,
+      "chain_verified": true,
+      "m16_reference_ops_per_sec": 49478.7,
+      "passed": true
+    }
+  ],
+  "fast_path_rows": [
+    {
+      "suite": "fast_path_pipeline",
+      "mode": "baseline_uncached",
+      "ops_count": 400,
+      "p50_us": 323.986,
+      "p95_us": 464.804,
+      "p99_us": 592.5649999999999,
+      "mean_us": 339.9706775000003,
+      "throughput_ops_per_sec": 2928.1896695035043,
+      "operation_cache_hits": 0,
+      "response_cache_hits": 0,
+      "speedup_vs_baseline": 1.0,
+      "cedar_isolation_verified": true,
+      "passed": true
+    },
+    {
+      "suite": "fast_path_pipeline",
+      "mode": "fast_path_operation_cache",
+      "ops_count": 400,
+      "p50_us": 239.375,
+      "p95_us": 368.735,
+      "p99_us": 479.77099999999996,
+      "mean_us": 256.08160999999996,
+      "throughput_ops_per_sec": 3883.935878082942,
+      "operation_cache_hits": 400,
+      "response_cache_hits": 0,
+      "speedup_vs_baseline": 1.3263949116866776,
+      "cedar_isolation_verified": true,
+      "passed": true
+    },
+    {
+      "suite": "fast_path_pipeline",
+      "mode": "baseline_response_cache_post_parse",
+      "ops_count": 400,
+      "p50_us": 130.437,
+      "p95_us": 162.041,
+      "p99_us": 274.135,
+      "mean_us": 135.61687000000003,
+      "throughput_ops_per_sec": 7316.417459123085,
+      "operation_cache_hits": 0,
+      "response_cache_hits": 400,
+      "speedup_vs_baseline": 2.498614599772028,
+      "cedar_isolation_verified": true,
+      "passed": true
+    },
+    {
+      "suite": "fast_path_pipeline",
+      "mode": "fast_path_pre_parse_response_cache",
+      "ops_count": 400,
+      "p50_us": 8.838000000000001,
+      "p95_us": 9.049,
+      "p99_us": 12.096,
+      "mean_us": 8.94928,
+      "throughput_ops_per_sec": 102921.39815631753,
+      "operation_cache_hits": 0,
+      "response_cache_hits": 400,
+      "speedup_vs_baseline": 35.14847389437331,
+      "cedar_isolation_verified": true,
+      "passed": true
+    }
+  ],
+  "ipc_gapb_rows": [
+    {
+      "suite": "ipc_gapb_vs_ndjson",
+      "mode": "uds_ndjson_seq",
+      "ops_count": 320,
+      "concurrency_width": 1,
+      "p50_us": 41.25,
+      "p95_us": 47.597,
+      "p99_us": 79.798,
+      "throughput_ops_per_sec": 22813.52340040129,
+      "speedup_vs_ndjson": 1.0,
+      "passed": true
+    },
+    {
+      "suite": "ipc_gapb_vs_ndjson",
+      "mode": "uds_gapb_seq",
+      "ops_count": 320,
+      "concurrency_width": 1,
+      "p50_us": 47.134,
+      "p95_us": 62.944,
+      "p99_us": 130.066,
+      "throughput_ops_per_sec": 19576.571004528916,
+      "speedup_vs_ndjson": 0.8581125616126689,
+      "passed": true
+    },
+    {
+      "suite": "ipc_gapb_vs_ndjson",
+      "mode": "uds_gapb_pipelined_16",
+      "ops_count": 320,
+      "concurrency_width": 16,
+      "p50_us": 20.0731875,
+      "p95_us": 23.7136875,
+      "p99_us": 23.7136875,
+      "throughput_ops_per_sec": 47147.31487938317,
+      "speedup_vs_ndjson": 2.0666388988626743,
+      "passed": true
+    },
+    {
+      "suite": "ipc_gapb_vs_ndjson",
+      "mode": "uds_gapb_batch_16",
+      "ops_count": 320,
+      "concurrency_width": 16,
+      "p50_us": 21.296375,
+      "p95_us": 29.350375,
+      "p99_us": 29.350375,
+      "throughput_ops_per_sec": 43345.76182750066,
+      "speedup_vs_ndjson": 1.9000029529300244,
+      "passed": true
+    }
+  ],
+  "micro_batch_spmc_rows": [
+    {
+      "suite": "micro_batch_and_spmc",
+      "workload": "micro_batch_disabled_baseline",
+      "ops_count": 128,
+      "upstream_dispatches": 128,
+      "coalesced_or_delivered": 0,
+      "p50_us": 0.6789999999999999,
+      "p95_us": 3.038,
+      "throughput_ops_per_sec": 237256.71918443,
+      "isolation_verified": true,
+      "passed": true
+    },
+    {
+      "suite": "micro_batch_and_spmc",
+      "workload": "micro_batch_coalescer_2_tenants",
+      "ops_count": 128,
+      "upstream_dispatches": 8,
+      "coalesced_or_delivered": 120,
+      "p50_us": 2554.9190000000003,
+      "p95_us": 2607.198,
+      "throughput_ops_per_sec": 15639.576191922035,
+      "isolation_verified": true,
+      "passed": true
+    },
+    {
+      "suite": "micro_batch_and_spmc",
+      "workload": "spmc_fast_slow_isolation",
+      "ops_count": 256,
+      "upstream_dispatches": 256,
+      "coalesced_or_delivered": 256,
+      "p50_us": 0.987,
+      "p95_us": 1.2389999999999999,
+      "throughput_ops_per_sec": 123744.13000867658,
+      "isolation_verified": true,
+      "passed": true
+    }
+  ],
+  "thread_per_core_rows": [
+    {
+      "suite": "thread_per_core_http",
+      "topology": "work_stealing_single_listener",
+      "shards": 1,
+      "concurrent_clients": 8,
+      "total_requests": 1200,
+      "failed_requests": 0,
+      "p50_us": 124.41899999999998,
+      "p95_us": 188.796,
+      "p99_us": 261.54200000000003,
+      "throughput_ops_per_sec": 53867.56309473998,
+      "speedup_vs_single_listener": 1.0,
+      "drain_ms": 0.062383,
+      "passed": true
+    },
+    {
+      "suite": "thread_per_core_http",
+      "topology": "thread_per_core_4_shards",
+      "shards": 4,
+      "concurrent_clients": 8,
+      "total_requests": 1200,
+      "failed_requests": 0,
+      "p50_us": 319.92,
+      "p95_us": 387.898,
+      "p99_us": 554.49,
+      "throughput_ops_per_sec": 23544.45898227585,
+      "speedup_vs_single_listener": 0.43708045490877057,
+      "drain_ms": 0.28776399999999996,
+      "passed": true
+    }
+  ],
+  "m17_gates": {
+    "ring_throughput_pass": true,
+    "audit_diamond_pass": true,
+    "fast_path_pipeline_pass": true,
+    "ipc_gapb_pass": true,
+    "micro_batch_spmc_pass": true,
+    "thread_per_core_pass": true,
+    "all_m17_gates_pass": true
+  }
+}

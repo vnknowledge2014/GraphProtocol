@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
-          <span class="badge-ver">v1.3.0</span>
+          <span class="badge-ver">v1.4.1</span>
         </a>
       </div>
 
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 54 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M18) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 50 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 54 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M16) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M18) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -212,7 +212,9 @@
 
     <main id="main-content" class="doc-main">
       <article class="doc-article">
-        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Đa Chế độ, Cache, Embeddings &amp; PQC (GAP v1.3.0)
+        <textarea id="page-markdown-src" class="visually-hidden" readonly tabindex="-1" aria-hidden="true"># Đa Chế độ, Cache, Embeddings, `[router]` &amp; PQC (GAP v1.4.1)
+
+- **`[router]` System-1 v2 &amp; HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Hỗ trợ `provider = &quot;gemini_decisions&quot;` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), tiêu chí `NOUL` 2 khóa `{&quot;true&quot;,&quot;false&quot;}`, `score.legend` object/string, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, hạ cấp fail-closed `INV-17`, xóa hiệu chuẩn `RTE-067` và kiểm tra `gap doctor`.
 
 - **Đa Chế độ &amp; Scale Cụm (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 scheme `EndpointUri`, `SnapshotCache` khởi động ấm, `[gateway.response_cache]` (Moka theo quyền Cedar, tự xóa khi mutate nhánh), `[limits.cluster_quota]` (`cluster_replicas`), và `DistributedStore` 4 trait CAS / `store-surreal`.
 - **PQC &amp; SurrealDB v4:** `pqc_tls_mode = &quot;hybrid_preferred&quot; | &quot;strict_pqc_only&quot;`, `gap receipt verify --require-pqc` và SurrealDB v4 `path_scoped_v4` (`DATA-015`).
@@ -746,7 +748,7 @@ gap hub unpair edge-1</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-17, ADR-021..050 và số liệu thực nghiệm M8/M9/M16 cùng cổng kiểm chứng M8-M16.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-18, ADR-021..054 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M18.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 pub use gap_core::config::{LimitsConfig, OperationMode, Profile};
 use gap_core::ids::TenantId;
+pub use gap_core::runtime_profile::FastPathConfig;
 use gap_core::secret::REDACTED_MARKER;
 pub use gap_core::transport_mode::LocalIpcModeConfig;
 use gap_core::transport_mode::{EndpointScheme, EndpointUri};
@@ -301,6 +302,8 @@ pub struct TransportConfig {
     pub graphql_disable_introspection: bool,
     /// Local IPC (`unix://`, `npipe://`, `stdio`) transport settings (`OPS-050`, `FED-020`, `FED-021`).
     pub local_ipc: LocalIpcModeConfig,
+    /// Validated AST `OperationCache` and pre-parse `ResponseCache` fast-path tuning (`RUN-107`, `RUN-108`).
+    pub fast_path: FastPathConfig,
 }
 
 impl fmt::Debug for TransportConfig {
@@ -324,6 +327,7 @@ impl fmt::Debug for TransportConfig {
                 &self.graphql_disable_introspection,
             )
             .field("local_ipc", &self.local_ipc)
+            .field("fast_path", &self.fast_path)
             .finish()
     }
 }
@@ -355,6 +359,7 @@ impl TransportConfig {
             graphql_field_suggestions: None,
             graphql_disable_introspection: false,
             local_ipc: LocalIpcModeConfig::default(),
+            fast_path: FastPathConfig::default(),
         }
     }
 
@@ -391,6 +396,7 @@ impl TransportConfig {
             graphql_field_suggestions: None,
             graphql_disable_introspection: false,
             local_ipc: LocalIpcModeConfig::default(),
+            fast_path: FastPathConfig::default(),
         };
         cfg.validated()
     }
@@ -512,6 +518,10 @@ impl TransportConfig {
                 ));
             }
         }
+
+        self.fast_path
+            .validate()
+            .map_err(|err| ConfigValidationError::new("fast_path", err.to_string()))?;
 
         Ok(())
     }

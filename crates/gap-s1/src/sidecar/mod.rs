@@ -23,7 +23,8 @@ use http::header::{ACCEPT, CONTENT_TYPE};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
 use crate::providers::types::{
-    choice_answer_from_logits, noul_answer_from_logits, score_answer_from_logits,
+    choice_answer_from_logits, noul_answer_from_logits, noul_prompt_and_options,
+    score_answer_from_logits,
 };
 use crate::providers::{DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend};
 pub use egress::{EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate};
@@ -331,19 +332,20 @@ impl MultiHeadDecisionBackend for HttpSidecar {
                     answers.insert(key.clone(), score_answer_from_logits(criteria, &logits));
                 }
                 DecisionQuestion::Noul { instructions } => {
-                    let opts = [
-                        GroupOption {
-                            key: "yes".to_owned(),
-                            text: "affirmative true supported".to_owned(),
-                            prior: 0.0,
-                        },
-                        GroupOption {
-                            key: "no".to_owned(),
-                            text: "negative false unsupported".to_owned(),
-                            prior: 0.0,
-                        },
-                    ];
-                    let logits = self.score_choice_sync(state_jcs, instructions, &opts, timeout)?;
+                    let (prompt, opts) = noul_prompt_and_options(instructions, None);
+                    let logits = self.score_choice_sync(state_jcs, &prompt, &opts, timeout)?;
+                    answers.insert(key.clone(), noul_answer_from_logits(&logits));
+                }
+                DecisionQuestion::NoulWithCriteria {
+                    instructions,
+                    true_criteria,
+                    false_criteria,
+                } => {
+                    let (prompt, opts) = noul_prompt_and_options(
+                        instructions,
+                        Some((true_criteria, false_criteria)),
+                    );
+                    let logits = self.score_choice_sync(state_jcs, &prompt, &opts, timeout)?;
                     answers.insert(key.clone(), noul_answer_from_logits(&logits));
                 }
             }
@@ -353,6 +355,10 @@ impl MultiHeadDecisionBackend for HttpSidecar {
             answers,
             input_tokens: 0,
             output_tokens: 0,
+            answer_meta: BTreeMap::new(),
+            routing_model: None,
+            truncated: false,
+            state_tokens_dropped: 0,
         })
     }
 }

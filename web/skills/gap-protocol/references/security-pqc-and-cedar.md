@@ -2,11 +2,11 @@
 
 ## 1. Post-Quantum Cryptography & Key Deprecations (`SEC-112`, `SEC-113`, `REC-011`)
 
-GAP `v1.3.0` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
+GAP `v1.4.1` ships pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
 
 - **RSA-2048 Banned:** `MIN_RSA_MODULUS_BITS = 4096`. `RS256` JWT validation is **disabled by default** in `JwtValidationConfig::new()`; opt-in legacy `RS256` requires `>= 4096`-bit RSA modulus via `JwtValidationConfig::with_legacy_rsa4096_rs256(...)`.
 - **PQ & Hybrid JWT/JWKS (`gap-sec::authn`):** Supports `ML-DSA-65`, `ML-DSA-87`, and hybrid `Ed25519+ML-DSA-65` tokens with IETF `kty: "AKP"` and `kty: "GAP-HYBRID"` JWKs, or `JwtValidationConfig::strict_pqc(...)`.
-- **PQ TLS 1.3 & HTTP/3 QUIC (`gap-net::pqc`):** `gap_pqc_crypto_provider(mode)` configures `NamedGroup::X25519MLKEM768` (`0x11EC`) and strips 128-bit cipher suites (`TLS13_AES_128_GCM_SHA256` disabled). Set `[server] pqc_tls_mode = "hybrid_preferred"` (default, keeps `X25519` fallback) or `"strict_pqc_only"` (requires `X25519MLKEM768` + TLS 1.3 256-bit AEADs; classical-only peers fail closed).
+- **PQ TLS 1.3 & HTTP/3 QUIC (`gap-net::pqc`):** `gap_pqc_crypto_provider(mode)` configures `NamedGroup::X25519MLKEM768` (`0x11EC`) and strips 128-bit cipher suites (`TLS13_AES_128_GCM_SHA256` disabled). Set `[server] pqc_tls_mode = "hybrid_preferred"` (default, keeps `X25519` fallback) or `"strict_pqc_only"` (requires `X25519MLKEM768` + TLS 1.3 256-bit AEADs; classical-only peers fail closed). Remote `[router]` System-1 endpoints also traverse `gap-net` native `https://` TLS via `router.tls_ca_secret`, `router.use_system_ca_bundle`, and `router.pqc_tls_mode` (`hybrid_preferred` | `hybrid_strict` | `classical_only`), failing closed to `BaselineRouter` (`INV-17`) if `https://` lacks trusted CA roots (`RTE-049`).
 - **W3C VC v2.0 Receipts (`gap-sec::audit`, `REC-011`):** Sign with `sign_execution_receipt_mldsa65` (`mldsa65-jcs-2026`) or `sign_execution_receipt_hybrid` (`proof: [eddsa-jcs-2022, mldsa65-jcs-2026]`). Verify offline via CLI:
   ```bash
   gap receipt pubkey export --pqc --key pqc.seed --kid gw-pqc --out pqc.jwk

@@ -1,4 +1,4 @@
-# GAP v1.3.0 Starter Configuration (Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v1.4.1 Starter Configuration (System-1 Decision v2 + Native HTTPS TLS + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -107,3 +107,35 @@ scopes = ["read"]
 #
 # [limits.cluster_quota]
 # cluster_replicas = 1
+#
+# Optional v1.4.0 LMAX High-Throughput Tuning (`ADR-051`..`ADR-053`, `OPS-059`, `RUN-105..108`)
+# [server.runtime]
+# topology = "work_stealing" # or "thread_per_core" with SO_REUSEPORT shards
+# wait_strategy = "adaptive" # "blocking" | "adaptive" | "yield" | "busy_spin"
+# tcp_nodelay = true
+# listen_backlog = 1024
+#
+# [gateway.fast_path]
+# operation_cache_enabled = true
+# operation_cache_max_entries = 4096
+# pre_parse_response_cache = true
+#
+# [exec.micro_batch]
+# enabled = false
+# window_us = 250
+# max_batch = 64
+# ring_capacity = 1024
+# wait_strategy = "adaptive"
+#
+# Optional v1.4.1 System-1 Decision Router v2, Laya 0.6.0 / Vega-U & Native gap-net HTTPS TLS (`ADR-054`, `RTE-047`..`051`, `INV-17`)
+# [router]
+# provider = "gemini_decisions"  # alias "gemini_decision_2"; or "jev_lts" / "laya_serve" (legacy: "gemini_decision_1", "jev", "receptron_laya")
+# endpoint = "https://generativelanguage.googleapis.com"
+# model = "gemini-decision-2"    # or "jev-1.16.0" ("jev_lts"), "convaiinnovations/laya" / "vega" ("laya_serve")
+# api_key_secret = "env://GEMINI_API_KEY"  # optional for self-hosted `laya_serve`
+# min_confidence = 0.70          # optional conformal abstention threshold (laya_serve)
+# max_len = 73728                # optional token budget override (e.g. Vega-U)
+# timeout_ms = 400
+# use_system_ca_bundle = true
+# pqc_tls_mode = "hybrid_preferred" # "hybrid_preferred" | "hybrid_strict" | "classical_only"
+# tls_ca_secret = "file:///etc/gap/secrets/router-ca.pem"

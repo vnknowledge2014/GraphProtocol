@@ -886,6 +886,504 @@ api_key_secret = "file://{}"
     }
 }
 
+// spec: RTE-049, RTE-051, INV-15
+#[tokio::test]
+async fn doctor_validates_s1_router_diagnostics_tls_and_prod_warnings() {
+    const TEST_CA_PEM: &str = "\
+-----BEGIN CERTIFICATE-----\n\
+MIIBbDCCARKgAwIBAgIUfO4MmJSZdGGYRN3a41JHAAPEQAEwCgYIKoZIzj0EAwIw\n\
+HDEaMBgGA1UEAwwRZ2FwLXRlc3QtZHVtbXktY2EwHhcNMjYxMjA2MDYyNjU5WhcN\n\
+MzYxMjAzMDYyNjU5WjAcMRowGAYDVQQDDBFnYXAtdGVzdC1kdW1teS1jYTBZMBMG\n\
+ByqGSM49AgEGCCqGSM49AwEHA0IABH8/Uf0AnWemgQNbbl6kn1uV2rME63o6pclG\n\
+YhJMq3Z5M/lQyHvuDFzmnozVUwQwNT6HO4hABWGy9klsHnqL7Q6jMjAwMB0GA1Ud\n\
+DgQWBBQA8ifzbFot/Jx0CNnJqDWrgegogjAPBgNVHRMBAf8EBTADAQH/MAoGCCqG\n\
+SM49BAMCA0gAMEUCIErCmyyh3OSJMyoPNkhTSD3mUQjqC1WUXZpn4Sm6z6g4AiEA\n\
++gMpDDfDrjWUTfC0iyN8ILv8pFe2VWUR74jX1NM0RZw=\n\
+-----END CERTIFICATE-----\n";
+
+    let tmp = TempDir::new().unwrap();
+    let key_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    let api_canary = "canary-router-secret-998877";
+    let key_file = tmp.path().join("router-api.key");
+    fs::write(&key_file, format!("{api_canary}\n")).unwrap();
+    let ca_file = tmp.path().join("router-ca.pem");
+    fs::write(&ca_file, TEST_CA_PEM).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(&ca_file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    // 1. Prod with `gemini_decisions` (`gemini-decision-2`), custom TLS CA, and 0600 key passes `s1.router` with `ok`.
+    let prod_v2_toml = tmp.path().join("prod-gemini-v2.toml");
+    fs::write(
+        &prod_v2_toml,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "gemini_decisions"
+endpoint = "https://generativelanguage.googleapis.com"
+api_key_secret = "file://{}"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+pqc_tls_mode = "hybrid_strict"
+"#,
+            key_file.display(),
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (c_v2, out_v2, err_v2) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_v2_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert!(
+        !out_v2.contains(api_canary) && !err_v2.contains(api_canary),
+        "doctor output must never leak router secret canary"
+    );
+    let j_v2: Value = serde_json::from_str(&out_v2).unwrap();
+    let r_v2 = j_v2["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .expect("s1.router check present");
+    assert_eq!(r_v2["status"], "ok", "check={r_v2}\ncode={c_v2}");
+    let msg_v2 = r_v2["message"].as_str().unwrap();
+    assert!(msg_v2.contains("provider=gemini_decisions"));
+    assert!(msg_v2.contains("model=gemini-decision-2"));
+    assert!(msg_v2.contains("tls=custom(tls_ca_secret)"));
+    assert!(msg_v2.contains("pqc_tls_mode=hybrid_strict"));
+
+    // 2. Prod with `jev` + rolling/default `jev-latest` emits `warn` recommending `jev-1.16.0`.
+    let prod_jev_latest = tmp.path().join("prod-jev-latest.toml");
+    fs::write(
+        &prod_jev_latest,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "jev"
+endpoint = "https://api.typesafe.ai"
+api_key_secret = "file://{}"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            key_file.display(),
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_jl, out_jl, err_jl) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_jev_latest.to_str().unwrap(),
+    ])
+    .await;
+    assert!(!out_jl.contains(api_canary) && !err_jl.contains(api_canary));
+    let j_jl: Value = serde_json::from_str(&out_jl).unwrap();
+    let r_jl = j_jl["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_jl["status"], "warn", "check={r_jl}");
+    assert!(r_jl["message"].as_str().unwrap().contains("jev-latest"));
+    assert!(r_jl["fix"].as_str().unwrap().contains("jev-1.16.0"));
+
+    // 3. Prod with `jev` pinned to `jev-1.16.0` passes cleanly with `ok`.
+    let prod_jev_lts = tmp.path().join("prod-jev-lts.toml");
+    fs::write(
+        &prod_jev_lts,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "jev"
+model = "jev-1.16.0"
+endpoint = "https://api.typesafe.ai"
+api_key_secret = "file://{}"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            key_file.display(),
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_lts, out_lts, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_jev_lts.to_str().unwrap(),
+    ])
+    .await;
+    let j_lts: Value = serde_json::from_str(&out_lts).unwrap();
+    let r_lts = j_lts["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_lts["status"], "ok", "check={r_lts}");
+    assert!(
+        r_lts["message"]
+            .as_str()
+            .unwrap()
+            .contains("model=jev-1.16.0")
+    );
+
+    // 4. Prod with `gemini_decision_1` emits `warn` recommending `gemini_decisions` / `gemini-decision-2`.
+    let prod_gem_v1 = tmp.path().join("prod-gemini-v1.toml");
+    fs::write(
+        &prod_gem_v1,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "gemini_decision_1"
+endpoint = "https://generativelanguage.googleapis.com"
+api_key_secret = "file://{}"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            key_file.display(),
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_v1, out_v1, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_gem_v1.to_str().unwrap(),
+    ])
+    .await;
+    let j_v1: Value = serde_json::from_str(&out_v1).unwrap();
+    let r_v1 = j_v1["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_v1["status"], "warn", "check={r_v1}");
+    assert!(
+        r_v1["fix"].as_str().unwrap().contains("gemini_decisions")
+            && r_v1["fix"].as_str().unwrap().contains("gemini-decision-2")
+    );
+
+    // 5. HTTPS endpoint with `use_system_ca_bundle = false` and no `tls_ca_secret` fails `s1.router`.
+    let https_no_ca = tmp.path().join("https-no-ca.toml");
+    fs::write(
+        &https_no_ca,
+        r#"
+profile = "dev"
+[router]
+provider = "gemini_decisions"
+endpoint = "https://generativelanguage.googleapis.com"
+use_system_ca_bundle = false
+"#,
+    )
+    .unwrap();
+    let (c_noca, out_noca, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        https_no_ca.to_str().unwrap(),
+    ])
+    .await;
+    assert_ne!(c_noca, 0);
+    let j_noca: Value = serde_json::from_str(&out_noca).unwrap();
+    let r_noca = j_noca["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_noca["status"], "fail", "check={r_noca}");
+    assert!(
+        r_noca["message"]
+            .as_str()
+            .unwrap()
+            .contains("tls_ca_secret")
+    );
+
+    // 6. Invalid PEM in `tls_ca_secret` and insecure 0644 `api_key_secret` fail `s1.router` without leaking secrets.
+    let bad_ca_file = tmp.path().join("bad-ca.pem");
+    fs::write(&bad_ca_file, "not-a-valid-pem").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&bad_ca_file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let bad_ca_toml = tmp.path().join("bad-ca.toml");
+    fs::write(
+        &bad_ca_toml,
+        format!(
+            r#"
+profile = "dev"
+[router]
+provider = "gemini_decisions"
+endpoint = "https://generativelanguage.googleapis.com"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            bad_ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (c_bca, out_bca, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        bad_ca_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert_ne!(c_bca, 0);
+    let j_bca: Value = serde_json::from_str(&out_bca).unwrap();
+    let r_bca = j_bca["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_bca["status"], "fail", "check={r_bca}");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o644)).unwrap();
+        let (c_perm, out_perm, err_perm) = run_gap_full(&[
+            "--json",
+            "doctor",
+            "--config",
+            prod_v2_toml.to_str().unwrap(),
+        ])
+        .await;
+        assert_ne!(c_perm, 0);
+        assert!(!out_perm.contains(api_canary) && !err_perm.contains(api_canary));
+        let j_perm: Value = serde_json::from_str(&out_perm).unwrap();
+        let r_perm = j_perm["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "s1.router")
+            .unwrap();
+        assert_eq!(r_perm["status"], "fail", "check={r_perm}");
+    }
+
+    // 7. Invalid `pqc_tls_mode` fails `gap doctor` with non-zero exit code.
+    let bad_pqc_toml = tmp.path().join("bad-pqc.toml");
+    fs::write(
+        &bad_pqc_toml,
+        r#"
+profile = "dev"
+[router]
+provider = "gemini_decisions"
+endpoint = "https://generativelanguage.googleapis.com"
+pqc_tls_mode = "invalid_mode"
+"#,
+    )
+    .unwrap();
+    let (c_pqc, out_pqc, err_pqc) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        bad_pqc_toml.to_str().unwrap(),
+    ])
+    .await;
+    assert_ne!(
+        c_pqc, 0,
+        "invalid pqc_tls_mode must fail doctor: out={out_pqc} err={err_pqc}"
+    );
+
+    // 8. Prod with `provider = "jev_lts"` (default `jev-1.16.0`) passes cleanly with `ok`.
+    let prod_jev_lts_provider = tmp.path().join("prod-jev-lts-provider.toml");
+    fs::write(
+        &prod_jev_lts_provider,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "jev_lts"
+endpoint = "https://api.typesafe.ai"
+api_key_secret = "file://{}"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            key_file.display(),
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let (_c_jlts, out_jlts, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_jev_lts_provider.to_str().unwrap(),
+    ])
+    .await;
+    let j_jlts: Value = serde_json::from_str(&out_jlts).unwrap();
+    let r_jlts = j_jlts["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_jlts["status"], "ok", "check={r_jlts}");
+    assert!(
+        r_jlts["message"]
+            .as_str()
+            .unwrap()
+            .contains("provider=jev_lts")
+    );
+    assert!(
+        r_jlts["message"]
+            .as_str()
+            .unwrap()
+            .contains("model=jev-1.16.0")
+    );
+
+    // 9. Prod with `provider = "laya_serve"` + `vega` + optional `min_confidence`/`max_len` passes `ok`.
+    let prod_laya_serve = tmp.path().join("prod-laya-serve.toml");
+    fs::write(
+        &prod_laya_serve,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "laya_serve"
+model = "vega"
+endpoint = "https://laya.example.com"
+min_confidence = 0.7
+max_len = 73728
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_ls, out_ls, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_laya_serve.to_str().unwrap(),
+    ])
+    .await;
+    let j_ls: Value = serde_json::from_str(&out_ls).unwrap();
+    let r_ls = j_ls["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_ls["status"], "ok", "check={r_ls}");
+    assert!(
+        r_ls["message"]
+            .as_str()
+            .unwrap()
+            .contains("provider=laya_serve")
+    );
+    assert!(r_ls["message"].as_str().unwrap().contains("model=vega"));
+
+    // 10. Prod with legacy `receptron_laya` emits `warn` recommending `laya_serve`.
+    let prod_legacy_laya = tmp.path().join("prod-receptron-laya.toml");
+    fs::write(
+        &prod_legacy_laya,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "receptron_laya"
+endpoint = "https://laya.example.com"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_rl, out_rl, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_legacy_laya.to_str().unwrap(),
+    ])
+    .await;
+    let j_rl: Value = serde_json::from_str(&out_rl).unwrap();
+    let r_rl = j_rl["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_rl["status"], "warn", "check={r_rl}");
+    assert!(r_rl["fix"].as_str().unwrap().contains("laya_serve"));
+}
+
 // spec: OPS-044, RTE-007, RTE-008, ING-039, INV-17
 #[tokio::test]
 async fn ingest_once_reports_embedding_status_and_fails_closed_on_blocked_cloud_endpoint() {

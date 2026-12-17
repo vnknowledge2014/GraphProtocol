@@ -52,12 +52,14 @@ pub use assemble::{
     assemble_default, derive_branch_uid, wrap_connector, wrap_connector_with_redactor,
     wrap_in_process_connector, wrap_in_process_connector_with_redactor,
 };
+pub use bytes::Bytes;
 pub use embed::{EmbeddedGateway, EmbeddedGatewayBuilder};
 pub use gap_a2a::inbound::{A2aTaskBackend, InboundSendRequest};
 pub use gap_a2a::wire::{
     A2aArtifact, A2aMessage, A2aPart, A2aRole, A2aTask, A2aTaskState, A2aTaskStatus,
 };
 pub use gap_net::{http_client as net_http_client, lan_peer as net_lan_peer, tls as net_tls};
+pub use gap_proto::wire as proto_wire;
 #[cfg(feature = "embed-ipc")]
 pub use gap_transport::local_ipc;
 pub use gap_transport::{ResponseCache, ResponseCacheConfig, TransportMetrics};

@@ -10,6 +10,7 @@ description = "Generated Protobuf/gRPC wire types for NGC, GAP Gateway, and A2A 
 a2a = []
 
 [dependencies]
+bytes.workspace = true
 gap-core.workspace = true
 prost.workspace = true
 prost-types.workspace = true

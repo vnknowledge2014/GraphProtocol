@@ -108,14 +108,31 @@ async fn run_with_attribution(
     promote_non_null_vars: std::collections::BTreeSet<String>,
 ) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
     clamp_deadline_to_context(ctx, &mut req);
-    let body = match serde_json::to_vec(&req) {
-        Ok(bytes) => Bytes::from(bytes),
-        Err(_) => {
-            return (
-                error_response(GapError::new(ErrorCode::Internal, "cannot encode request")),
-                None,
-            );
-        }
+    let GraphqlRequest {
+        query,
+        operation_name,
+        variables,
+        extensions,
+    } = req;
+    let raw_bytes = query.as_ref().map_or(0, String::len)
+        + operation_name.as_ref().map_or(0, String::len)
+        + if variables.is_empty() { 0 } else { 64 }
+        + if extensions.is_empty() { 0 } else { 64 };
+    let direct_req = crate::operation::ParsedHttpGraphqlRequest {
+        query: query.filter(|s| !s.is_empty()),
+        operation_name,
+        variables: if variables.is_empty() {
+            None
+        } else {
+            Some(variables)
+        },
+        extensions: if extensions.is_empty() {
+            None
+        } else {
+            Some(extensions)
+        },
+        raw_bytes,
+        is_get: false,
     };
 
     // Dropping this future (the facade gave up, the client went away) cancels the connector calls (`INV-12`).
@@ -157,11 +174,13 @@ async fn run_with_attribution(
             snapshot: Arc::clone(&ctx.snapshot),
             is_get: false,
             raw_uri_query: None,
-            body_bytes: body,
+            body_bytes: Bytes::new(),
             cancel,
             idempotency_key: ctx.idempotency_key.as_ref().map(|k| k.as_str().to_owned()),
             auth_session_id: format!("facade:{}:{}", ctx.tenant.as_str(), ctx.principal.id),
             promote_non_null_vars,
+            direct_request: Some(direct_req),
+            skip_wire_serialization: true,
         })
         .await;
     response_from_with_attribution(result, &secret_redactor)
@@ -208,12 +227,16 @@ fn response_from_with_attribution(
     match result {
         Ok(PipelineOutput::Assembled(payload)) => {
             let attr = payload.runtime_attribution;
-            let resp = parse_wire_body(&payload.body_bytes).unwrap_or_else(|| {
-                error_response(GapError::new(
-                    ErrorCode::Internal,
-                    "the pipeline produced a response that is not a GraphQL object",
-                ))
-            });
+            let resp = payload
+                .direct_response
+                .map(|b| *b)
+                .or_else(|| parse_wire_body(&payload.body_bytes))
+                .unwrap_or_else(|| {
+                    error_response(GapError::new(
+                        ErrorCode::Internal,
+                        "the pipeline produced a response that is not a GraphQL object",
+                    ))
+                });
             (resp, attr)
         }
         Ok(PipelineOutput::Sse(_)) => (

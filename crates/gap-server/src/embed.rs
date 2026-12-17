@@ -680,7 +680,7 @@ impl EmbeddedGateway {
         &self,
         modes: TransportModesConfig,
     ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
-        self.transport_controller.set_transport_modes(modes).await
+        Box::pin(self.transport_controller.set_transport_modes(modes)).await
     }
 
     /// Hot-toggles `local_ipc` while preserving other active modes (`OPS-050`, `FED-020`).
@@ -692,7 +692,7 @@ impl EmbeddedGateway {
         &self,
         cfg: LocalIpcModeConfig,
     ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
-        self.transport_controller.enable_local_ipc(cfg).await
+        Box::pin(self.transport_controller.enable_local_ipc(cfg)).await
     }
 
     /// Hot-toggles `offline_lan` while preserving other active modes (`OPS-050`, `FED-023`).
@@ -704,7 +704,7 @@ impl EmbeddedGateway {
         &self,
         cfg: OfflineLanModeConfig,
     ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
-        self.transport_controller.enable_offline_lan(cfg).await
+        Box::pin(self.transport_controller.enable_offline_lan(cfg)).await
     }
 
     /// Hot-toggles `http_server` while preserving other active modes (`OPS-050`).
@@ -716,7 +716,7 @@ impl EmbeddedGateway {
         &self,
         cfg: HttpServerModeConfig,
     ) -> Result<TransportModesStatusSnapshot, TransportControllerError> {
-        self.transport_controller.enable_http_server(cfg).await
+        Box::pin(self.transport_controller.enable_http_server(cfg)).await
     }
 
     /// Borrows the warm-start [`SnapshotCache`] attached to this gateway (`OPS-054`).

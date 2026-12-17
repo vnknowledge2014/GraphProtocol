@@ -69,5 +69,7 @@ pub use response_cache::{
     DEFAULT_RESPONSE_CACHE_TTL, ResponseCache, ResponseCacheConfig, ResponseCacheEntryMeta,
     ResponseCacheKey, ResponseCacheStats, ResponseCacheStatus,
 };
-pub use serve::{ServeOptions, TcpTlsConfig, serve, serve_tls};
+pub use serve::{
+    ServeOptions, TcpTlsConfig, ThreadPerCoreHandle, serve, serve_thread_per_core, serve_tls,
+};
 pub use sse::{SseBodyStream, SseStreamHandle, format_sse_complete, format_sse_next};

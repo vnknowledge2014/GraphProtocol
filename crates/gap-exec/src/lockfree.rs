@@ -6,14 +6,16 @@ const CHUNK_CAP: usize = 64;
 
 #[derive(Debug)]
 struct LogChunk<T> {
-    slots: [OnceLock<T>; CHUNK_CAP],
+    slots: Box<[OnceLock<T>]>,
     next: OnceLock<Box<LogChunk<T>>>,
 }
 
 impl<T> Default for LogChunk<T> {
     fn default() -> Self {
+        let mut slots = Vec::with_capacity(CHUNK_CAP);
+        slots.resize_with(CHUNK_CAP, OnceLock::new);
         Self {
-            slots: std::array::from_fn(|_| OnceLock::new()),
+            slots: slots.into_boxed_slice(),
             next: OnceLock::new(),
         }
     }
@@ -44,7 +46,7 @@ impl<T> LockFreeLog<T> {
     pub(crate) fn push(&self, mut value: T) {
         let mut chunk = &self.head;
         loop {
-            for slot in &chunk.slots {
+            for slot in chunk.slots.iter() {
                 if slot.get().is_none() {
                     match slot.set(value) {
                         Ok(()) => return,
@@ -63,7 +65,7 @@ impl<T> LockFreeLog<T> {
     {
         let mut chunk = &self.head;
         loop {
-            for slot in &chunk.slots {
+            for slot in chunk.slots.iter() {
                 if let Some(existing) = slot.get() {
                     if *existing == value {
                         return false;
@@ -94,7 +96,7 @@ impl<T> LockFreeLog<T> {
         let mut candidate: Option<T> = None;
         let mut chunk = &self.head;
         loop {
-            for slot in &chunk.slots {
+            for slot in chunk.slots.iter() {
                 if let Some(existing) = slot.get() {
                     if pred(existing) {
                         return existing;
@@ -177,10 +179,9 @@ impl<'a, T> Iterator for LockFreeIter<'a, T> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let chunk = self.chunk?;
-            while self.index < CHUNK_CAP {
-                let idx = self.index;
+            while let Some(slot) = chunk.slots.get(self.index) {
                 self.index += 1;
-                if let Some(val) = chunk.slots[idx].get() {
+                if let Some(val) = slot.get() {
                     return Some(val);
                 }
             }
@@ -212,5 +213,15 @@ mod tests {
         let inserted = log.get_or_insert_with(|v| *v == 999, || 999);
         assert_eq!(*inserted, 999);
         assert_eq!(log.len(), 141);
+    }
+
+    // spec: INV-02
+    #[test]
+    fn lock_free_log_keeps_chunk_storage_off_stack_for_large_items() {
+        assert!(std::mem::size_of::<LockFreeLog<[u8; 4096]>>() <= 64);
+        let log = LockFreeLog::new();
+        log.push([7u8; 4096]);
+        assert_eq!(log.len(), 1);
+        assert_eq!(log.nth(0), Some(&[7u8; 4096]));
     }
 }

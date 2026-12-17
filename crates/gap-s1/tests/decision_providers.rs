@@ -35,10 +35,16 @@ use gap_core::error::ErrorCode;
 use gap_core::secret::SecretString;
 use gap_route::GroupOption;
 use gap_route::s1_adapter::DecisionBackend;
+use gap_s1::sidecar::ParsedEndpoint;
 use gap_s1::{
-    DecisionAnswer, DecisionQuestion, GeminiDecisionBackend, GeminiDecisionConfig, JevBackend,
-    JevConfig, ReceptronLayaBackend, ReceptronLayaConfig, align_choice_probabilities_to_logits,
-    prob_to_logit, resolve_receptron_laya_cache_dir,
+    AnswerCalibratedMeta, DecisionAnswer, DecisionHttpTransport, DecisionQuestion,
+    GEMINI_DECISION_1_DEFAULT_MODEL, GEMINI_DECISION_2_DEFAULT_MODEL,
+    GEMINI_MAX_QUESTIONS_PER_CALL, GeminiDecisionBackend, GeminiDecisionConfig, JEV_DEFAULT_MODEL,
+    JEV_LTS_DEFAULT_MODEL, JevBackend, JevConfig, LAYA_SERVE_DEFAULT_MODEL,
+    LAYA_SERVE_VEGA_HEAD_MAX_LEN, LAYA_SERVE_VEGA_MODEL, LayaServeBackend, LayaServeConfig,
+    MultiHeadDecisionBackend, QuestionKind, ReceptronLayaBackend, ReceptronLayaConfig,
+    TcpHttpDecisionTransport, align_choice_probabilities_to_logits, prob_to_logit,
+    resolve_receptron_laya_cache_dir,
 };
 
 fn spawn_one_shot_http(
@@ -309,4 +315,520 @@ fn gemini_decision_1_handles_decisions_redacts_key_and_enforces_egress_and_limit
     assert!(req_wire.contains("\"model\":\"gemini-decision-1\""));
     assert!(req_wire.contains("\"input\":"));
     assert!(logits[0] > logits[1]);
+}
+
+// spec: RTE-048
+#[test]
+fn gemini_decision_2_supports_total_input_tokens_noul_extremes_and_spread_aware_score_confidence() {
+    let strict_v2 =
+        GeminiDecisionConfig::strict_v2("https://generativelanguage.googleapis.com", None);
+    assert_eq!(strict_v2.model, GEMINI_DECISION_2_DEFAULT_MODEL);
+    assert_eq!(GEMINI_DECISION_2_DEFAULT_MODEL, "gemini-decision-2");
+
+    let (url, rx, h) = spawn_one_shot_http(
+        "/v1beta/decisions",
+        Some("x-goog-api-key: canary_gemini_v2_key"),
+        200,
+        r#"{
+          "model": "gemini-decision-2",
+          "answers": {
+            "n_zero": { "type": "noul", "noul": 0.0 },
+            "n_low": { "type": "noul", "noul": 0.004 },
+            "n_high": { "type": "noul", "noul": 0.997 },
+            "n_one": { "type": "noul", "noul": 1.0 },
+            "frustration": {
+              "type": "score",
+              "score": 2.5,
+              "probabilities": { "0": 0.0, "1": 0.50, "2": 0.50 },
+              "confidence": 0.73
+            }
+          },
+          "usage": { "total_input_tokens": 256, "total_output_tokens": 0 }
+        }"#,
+    );
+
+    let cfg = GeminiDecisionConfig::loopback_v2(
+        url,
+        Some(SecretString::new("canary_gemini_v2_key".to_owned())),
+    );
+    assert_eq!(cfg.model, "gemini-decision-2");
+    let backend = GeminiDecisionBackend::new(cfg);
+
+    let mut qs = BTreeMap::new();
+    for key in ["n_zero", "n_low", "n_high", "n_one"] {
+        qs.insert(
+            key.to_owned(),
+            DecisionQuestion::Noul {
+                instructions: format!("Evaluate predicate `{key}`"),
+            },
+        );
+    }
+    qs.insert(
+        "frustration".to_owned(),
+        DecisionQuestion::Score {
+            instructions: "Rate user frustration".to_owned(),
+            criteria: vec![
+                "Calm".to_owned(),
+                "Mildly annoyed".to_owned(),
+                "Highly frustrated".to_owned(),
+            ],
+        },
+    );
+
+    let resp = backend
+        .evaluate_batch(
+            "Customer repeated request three times",
+            &qs,
+            Duration::from_secs(2),
+        )
+        .expect("gemini-decision-2 batch");
+    h.join().unwrap();
+
+    let wire = rx.recv().unwrap();
+    assert!(wire.contains("\"model\":\"gemini-decision-2\""));
+    assert_eq!(resp.model, "gemini-decision-2");
+    assert_eq!(resp.input_tokens, 256);
+    assert_eq!(resp.output_tokens, 0);
+
+    let expected_extremes = [
+        ("n_zero", 0.0_f32),
+        ("n_low", 0.004_f32),
+        ("n_high", 0.997_f32),
+        ("n_one", 1.0_f32),
+    ];
+    let mut logits = Vec::new();
+    for (key, expected) in expected_extremes {
+        match resp.answers.get(key) {
+            Some(DecisionAnswer::Noul { noul, confidence }) => {
+                assert!(
+                    (*noul - expected).abs() < 1e-6,
+                    "unexpected noul probability for {key}: {noul} vs {expected}"
+                );
+                assert!(confidence.is_finite());
+                let logit = prob_to_logit(*noul);
+                assert!(logit.is_finite(), "prob_to_logit({noul}) must be finite");
+                logits.push(logit);
+            }
+            other => panic!("expected Noul answer for {key}, got {other:?}"),
+        }
+    }
+    assert!(logits[0] < logits[1] && logits[1] < logits[2] && logits[2] < logits[3]);
+
+    match resp.answers.get("frustration") {
+        Some(DecisionAnswer::Score {
+            score,
+            probabilities,
+            confidence,
+            ..
+        }) => {
+            assert!((*score - 2.5).abs() < 1e-4);
+            assert_eq!(probabilities.len(), 3);
+            assert!(
+                (*confidence - 0.73).abs() < 1e-4,
+                "spread-aware provider confidence 0.73 must be preserved, got {confidence}"
+            );
+        }
+        other => panic!("expected Score answer, got {other:?}"),
+    }
+
+    // Verify > GEMINI_MAX_QUESTIONS_PER_CALL error interpolates the configured model name.
+    let mut too_many = BTreeMap::new();
+    for idx in 0..=GEMINI_MAX_QUESTIONS_PER_CALL {
+        too_many.insert(
+            format!("q_{idx}"),
+            DecisionQuestion::Noul {
+                instructions: "check".to_owned(),
+            },
+        );
+    }
+    let limit_err = backend
+        .create_decisions("payload", &too_many, Duration::from_millis(200))
+        .expect_err("over-limit batch rejected");
+    assert_eq!(limit_err.code(), ErrorCode::ValidationError);
+    assert!(
+        limit_err.message().contains("gemini-decision-2"),
+        "expected configured model in limit error, got: {}",
+        limit_err.message()
+    );
+}
+
+// spec: RTE-047
+#[test]
+fn jev_lts_serializes_noul_with_criteria_and_parses_string_score_legend() {
+    let strict_lts = JevConfig::strict_lts("https://api.typesafe.ai", None);
+    assert_eq!(strict_lts.model, JEV_LTS_DEFAULT_MODEL);
+    assert_eq!(JEV_LTS_DEFAULT_MODEL, "jev-1.16.0");
+
+    let (url, rx, h) = spawn_one_shot_http(
+        "/v1/systemone",
+        Some("authorization: bearer canary_jev_lts_key"),
+        200,
+        r#"{
+          "model": "jev-1.16.0",
+          "answers": {
+            "escalate": { "type": "noul", "noul": 0.94, "confidence": 0.94 },
+            "frustration": {
+              "type": "score",
+              "score": 2.0,
+              "legend": "2 = Highly frustrated, escalates immediately",
+              "probabilities": { "0": 0.05, "1": 0.15, "2": 0.80 },
+              "confidence": 0.80
+            }
+          },
+          "usage": { "totalInputTokens": 192, "totalOutputTokens": 0 }
+        }"#,
+    );
+
+    let cfg = JevConfig::loopback_lts(
+        url,
+        Some(SecretString::new("canary_jev_lts_key".to_owned())),
+    );
+    assert_eq!(cfg.model, "jev-1.16.0");
+    let backend = JevBackend::new(cfg);
+
+    let noul_q = DecisionQuestion::noul_with_criteria(
+        "Should this ticket escalate immediately?",
+        "Customer reports production outage or requests escalation",
+        "Routine informational inquiry",
+    );
+    assert_eq!(noul_q.kind(), QuestionKind::Noul);
+
+    let mut qs = BTreeMap::new();
+    qs.insert("escalate".to_owned(), noul_q);
+    qs.insert(
+        "frustration".to_owned(),
+        DecisionQuestion::Score {
+            instructions: "Rate frustration".to_owned(),
+            criteria: vec![
+                "Calm".to_owned(),
+                "Annoyed".to_owned(),
+                "Highly frustrated".to_owned(),
+            ],
+        },
+    );
+
+    let resp = backend
+        .evaluate_questions("Prod API down, escalate now!", &qs, Duration::from_secs(2))
+        .expect("Jev LTS batch response");
+    h.join().unwrap();
+
+    let wire = rx.recv().unwrap();
+    assert!(wire.contains("\"model\":\"jev-1.16.0\""));
+    assert!(
+        wire.contains(
+            r#""criteria":{"true":"Customer reports production outage or requests escalation","false":"Routine informational inquiry"}"#
+        ),
+        "wire JSON missing noul criteria object: {wire}"
+    );
+    assert_eq!(resp.model, "jev-1.16.0");
+    assert_eq!(resp.input_tokens, 192);
+    assert_eq!(resp.output_tokens, 0);
+
+    assert!(matches!(
+        resp.answers.get("escalate"),
+        Some(DecisionAnswer::Noul { noul, .. }) if (*noul - 0.94).abs() < 1e-4
+    ));
+    match resp.answers.get("frustration") {
+        Some(DecisionAnswer::Score { score, legend, .. }) => {
+            assert!((*score - 2.0).abs() < 1e-4);
+            assert_eq!(
+                legend,
+                &vec![(
+                    "selected".to_owned(),
+                    "2 = Highly frustrated, escalates immediately".to_owned(),
+                )]
+            );
+        }
+        other => panic!("expected Score answer, got {other:?}"),
+    }
+}
+
+// spec: RTE-049
+#[test]
+fn tcp_http_decision_transport_fails_closed_on_https_without_tls_config() {
+    let strict_transport = TcpHttpDecisionTransport::strict();
+    assert!(strict_transport.tls.is_none());
+    let err = strict_transport
+        .post_json(
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+            &[],
+            "{}",
+            Duration::from_millis(200),
+        )
+        .expect_err("https:// without TlsClientConfig must fail closed");
+    assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
+    assert!(err.message().contains("TlsClientConfig"));
+
+    let loopback_transport = TcpHttpDecisionTransport::loopback().with_optional_tls(None);
+    assert!(loopback_transport.tls.is_none());
+    let loopback_err = loopback_transport
+        .post_json(
+            "https://127.0.0.1:8443/v1/systemone",
+            &[],
+            "{}",
+            Duration::from_millis(200),
+        )
+        .expect_err("loopback https:// without TlsClientConfig must fail closed");
+    assert_eq!(loopback_err.code(), ErrorCode::DiscoveryDegraded);
+
+    let mut qs = BTreeMap::new();
+    qs.insert(
+        "ok".to_owned(),
+        DecisionQuestion::Noul {
+            instructions: "Safe?".to_owned(),
+        },
+    );
+    let gemini_https = GeminiDecisionBackend::new(
+        GeminiDecisionConfig::strict_v2("https://generativelanguage.googleapis.com", None)
+            .with_optional_tls(None),
+    );
+    let gemini_err = gemini_https
+        .evaluate_batch("state", &qs, Duration::from_millis(200))
+        .expect_err("Gemini https:// without TLS must fail closed");
+    assert_eq!(gemini_err.code(), ErrorCode::DiscoveryDegraded);
+
+    let jev_https = JevBackend::new(
+        JevConfig::strict_lts("https://api.typesafe.ai", None).with_optional_tls(None),
+    );
+    let jev_err = jev_https
+        .evaluate_batch("state", &qs, Duration::from_millis(200))
+        .expect_err("Jev https:// without TLS must fail closed");
+    assert_eq!(jev_err.code(), ErrorCode::DiscoveryDegraded);
+
+    let laya_https = ReceptronLayaBackend::new(
+        ReceptronLayaConfig::strict("https://laya.example.com").with_optional_tls(None),
+    );
+    let laya_err = laya_https
+        .evaluate_batch("state", &qs, Duration::from_millis(200))
+        .expect_err("ReceptronLaya https:// without TLS must fail closed");
+    assert_eq!(laya_err.code(), ErrorCode::DiscoveryDegraded);
+
+    // ParsedEndpoint::parse remains http://-only while parse_http_or_https supports both schemes.
+    assert!(ParsedEndpoint::parse("https://api.example.com:8443/v1beta/decisions").is_err());
+    let https_ep =
+        ParsedEndpoint::parse_http_or_https("https://api.example.com/v1beta/decisions").unwrap();
+    assert_eq!(https_ep.port, 443);
+    assert_eq!(
+        https_ep.canonical_url,
+        "https://api.example.com:443/v1beta/decisions"
+    );
+}
+
+// spec: RTE-051, RTE-067
+#[test]
+fn decision_provider_model_ids_differ_across_versions_for_calibration_invalidation() {
+    let gemini_v1 = GeminiDecisionBackend::new(GeminiDecisionConfig::strict(
+        "https://generativelanguage.googleapis.com",
+        None,
+    ));
+    let gemini_v2 = GeminiDecisionBackend::new(GeminiDecisionConfig::strict_v2(
+        "https://generativelanguage.googleapis.com",
+        None,
+    ));
+    assert_eq!(
+        DecisionBackend::model_id(&gemini_v1),
+        format!("gemini:{GEMINI_DECISION_1_DEFAULT_MODEL}")
+    );
+    assert_eq!(
+        DecisionBackend::model_id(&gemini_v2),
+        format!("gemini:{GEMINI_DECISION_2_DEFAULT_MODEL}")
+    );
+    assert_ne!(
+        DecisionBackend::model_id(&gemini_v1),
+        DecisionBackend::model_id(&gemini_v2)
+    );
+    assert_ne!(
+        MultiHeadDecisionBackend::model_id(&gemini_v1),
+        MultiHeadDecisionBackend::model_id(&gemini_v2)
+    );
+
+    let mut jev_14_cfg = JevConfig::strict("https://api.typesafe.ai", None);
+    assert_eq!(jev_14_cfg.model, JEV_DEFAULT_MODEL);
+    jev_14_cfg.model = "jev-1.14.0".to_owned();
+    let jev_14 = JevBackend::new(jev_14_cfg);
+    let jev_16 = JevBackend::new(JevConfig::strict_lts("https://api.typesafe.ai", None));
+    assert_eq!(DecisionBackend::model_id(&jev_14), "jev:jev-1.14.0");
+    assert_eq!(
+        DecisionBackend::model_id(&jev_16),
+        format!("jev:{JEV_LTS_DEFAULT_MODEL}")
+    );
+    assert_ne!(
+        DecisionBackend::model_id(&jev_14),
+        DecisionBackend::model_id(&jev_16)
+    );
+    assert_ne!(
+        MultiHeadDecisionBackend::model_id(&jev_14),
+        MultiHeadDecisionBackend::model_id(&jev_16)
+    );
+}
+
+// spec: RTE-047, RTE-050, INV-15
+#[test]
+fn laya_serve_evaluates_strict_and_vega_u_conformal_payloads() {
+    let vega_resp = r#"{
+        "model": "nandakishorm/vega-U",
+        "routing": { "model": "vega", "repo": "nandakishorm/vega-U", "reason": "pinned" },
+        "answers": {
+            "route": {
+                "type": "choice",
+                "choice": "billing",
+                "confidence": 0.42,
+                "answer_confidence": 0.88,
+                "probabilities": { "billing": 0.88, "shipping": 0.12 },
+                "prediction_set": ["billing", "shipping"],
+                "abstain": false,
+                "unbound": true,
+                "route": "review",
+                "route_reason": "conformal prediction set size > 1",
+                "low_confidence": false,
+                "abstention": "passed",
+                "abstention_threshold": 0.7
+            }
+        },
+        "usage": { "input_tokens": 120, "output_tokens": 0, "truncated": true, "state_tokens_dropped": 48 }
+    }"#;
+    let (ep, rx, h) = spawn_one_shot_http(
+        "/v1/systemone",
+        Some("authorization: bearer laya-canary-secret-77"),
+        200,
+        vega_resp,
+    );
+    let api_key = Some(SecretString::new("laya-canary-secret-77".to_owned()));
+    let cfg = LayaServeConfig::loopback_vega(&ep, api_key)
+        .with_min_confidence(Some(0.7))
+        .with_max_len(Some(73_728));
+    assert_eq!(cfg.head_max_len, LAYA_SERVE_VEGA_HEAD_MAX_LEN);
+    let dbg = format!("{cfg:?}");
+    assert!(!dbg.contains("laya-canary-secret-77"));
+    assert!(dbg.contains("[REDACTED]"));
+
+    let backend = LayaServeBackend::new(cfg);
+    assert_eq!(
+        DecisionBackend::model_id(&backend),
+        format!("laya-serve:{LAYA_SERVE_VEGA_MODEL}")
+    );
+    let mut qs = BTreeMap::new();
+    qs.insert(
+        "route".to_owned(),
+        DecisionQuestion::Choice {
+            instructions: "Select domain".to_owned(),
+            criteria: vec![
+                ("billing".to_owned(), "Invoices and refunds".to_owned()),
+                ("shipping".to_owned(), "Parcels and labels".to_owned()),
+            ],
+        },
+    );
+    let resp = backend
+        .evaluate_questions("customer invoice discrepancy", &qs, Duration::from_secs(2))
+        .expect("laya-serve Vega-U response must succeed");
+    h.join().unwrap();
+
+    let wire = rx.recv().unwrap();
+    assert!(wire.contains("\"model\":\"vega\""));
+    assert!(wire.contains("\"min_confidence\":0.7"));
+    assert!(wire.contains("\"max_len\":73728"));
+    assert_eq!(resp.model, "nandakishorm/vega-U");
+    assert_eq!(resp.routing_model.as_deref(), Some("vega"));
+    assert_eq!(resp.input_tokens, 120);
+    assert_eq!(resp.output_tokens, 0);
+    assert!(resp.truncated);
+    assert_eq!(resp.state_tokens_dropped, 48);
+
+    // Must prefer calibrated `answer_confidence` (0.88) over entropy `confidence` (0.42).
+    assert!(matches!(
+        resp.answers.get("route"),
+        Some(DecisionAnswer::Choice { confidence, .. }) if (*confidence - 0.88).abs() < 1e-4
+    ));
+    let expected_meta = AnswerCalibratedMeta {
+        prediction_set: vec!["billing".to_owned(), "shipping".to_owned()],
+        abstain: Some(false),
+        unbound: Some(true),
+        route: Some("review".to_owned()),
+        route_reason: Some("conformal prediction set size > 1".to_owned()),
+        low_confidence: Some(false),
+        abstention: Some("passed".to_owned()),
+        abstention_threshold: Some(0.7),
+    };
+    assert_eq!(resp.answer_meta.get("route"), Some(&expected_meta));
+
+    // Strict LAYA_JEV_STRICT=1 mode omits conformal fields -> answer_meta remains empty.
+    let strict_resp = r#"{
+        "model": "convaiinnovations/laya",
+        "answers": {
+            "approve": { "type": "noul", "noul": 0.91 }
+        },
+        "usage": { "input_tokens": 36, "output_tokens": 0 }
+    }"#;
+    let (ep_s, rx_s, hs) = spawn_one_shot_http("/v1/systemone", None, 200, strict_resp);
+    let backend_strict = LayaServeBackend::new(LayaServeConfig::loopback(&ep_s, None));
+    assert_eq!(
+        DecisionBackend::model_id(&backend_strict),
+        format!("laya-serve:{LAYA_SERVE_DEFAULT_MODEL}")
+    );
+    let mut qs_s = BTreeMap::new();
+    qs_s.insert(
+        "approve".to_owned(),
+        DecisionQuestion::Noul {
+            instructions: "Safe?".to_owned(),
+        },
+    );
+    let strict_out = backend_strict
+        .evaluate_batch("read-only invoice status", &qs_s, Duration::from_secs(2))
+        .expect("LAYA_JEV_STRICT=1 payload must succeed without Bearer token");
+    hs.join().unwrap();
+    let wire_s = rx_s.recv().unwrap();
+    assert!(!wire_s.contains("\"min_confidence\""));
+    assert!(!wire_s.contains("\"max_len\""));
+    assert!(strict_out.answer_meta.is_empty());
+    assert!(strict_out.routing_model.is_none());
+    assert!(!strict_out.truncated);
+    assert_eq!(strict_out.state_tokens_dropped, 0);
+}
+
+// spec: RTE-047, RTE-049, RTE-051, RTE-067
+#[test]
+fn laya_serve_https_fails_closed_without_tls_and_preserves_legacy_receptron_laya() {
+    let mut qs = BTreeMap::new();
+    qs.insert(
+        "ok".to_owned(),
+        DecisionQuestion::Noul {
+            instructions: "Proceed?".to_owned(),
+        },
+    );
+    let https_no_tls = LayaServeBackend::new(
+        LayaServeConfig::strict_vega("https://laya.example.com", None).with_optional_tls(None),
+    );
+    let err = https_no_tls
+        .evaluate_batch("state", &qs, Duration::from_millis(200))
+        .expect_err("laya_serve https:// without TLS must fail closed");
+    assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
+
+    let legacy = ReceptronLayaBackend::new(ReceptronLayaConfig::loopback("http://127.0.0.1:4100"));
+    let laya_default =
+        LayaServeBackend::new(LayaServeConfig::loopback("http://127.0.0.1:8000", None));
+    assert_ne!(
+        DecisionBackend::model_id(&legacy),
+        DecisionBackend::model_id(&laya_default)
+    );
+    assert_eq!(
+        DecisionBackend::model_id(&legacy),
+        "receptron-laya:convaiinnovations/laya"
+    );
+
+    // Legacy ReceptronLayaBackend continues dispatching to `/systemOne` without new v0.6 controls.
+    let legacy_json = r#"{
+        "model": "convaiinnovations/laya",
+        "answers": { "ok": { "type": "noul", "noul": 0.8 } },
+        "usage": { "input_tokens": 12, "output_tokens": 0 }
+    }"#;
+    let (ep_leg, rx_leg, h_leg) = spawn_one_shot_http("/systemOne", None, 200, legacy_json);
+    let legacy_live = ReceptronLayaBackend::new(ReceptronLayaConfig::loopback(&ep_leg));
+    let leg_out = legacy_live
+        .system_one("check health", &qs, Duration::from_secs(2))
+        .expect("legacy receptron/laya /systemOne must remain backwards compatible");
+    h_leg.join().unwrap();
+    let wire_leg = rx_leg.recv().unwrap();
+    assert!(!wire_leg.contains("\"min_confidence\""));
+    assert!(!wire_leg.contains("\"max_len\""));
+    assert!(leg_out.answer_meta.is_empty());
 }

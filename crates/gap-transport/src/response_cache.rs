@@ -12,9 +12,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use arc_swap::ArcSwap;
+use bytes::Bytes;
+use gap_core::config::OperationMode;
 use gap_core::ids::{BranchId, TenantId};
 use gap_core::snapshot::{OpKind, TrustTier};
 use gap_exec::ExecResponse;
@@ -171,9 +174,60 @@ pub struct BranchEpochSnapshot {
     fallback_epoch: u64,
 }
 
+/// Pre-parse fast-path cache key bypassing AST parsing & Cedar entity reconstruction (`RUN-108`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PreParseFastPathKey {
+    /// Authenticated caller tenant (`INV-09`).
+    pub tenant: TenantId,
+    /// Pinned supergraph snapshot generation (`INV-01`).
+    pub snapshot_gen: u64,
+    /// Compiled Cedar policy version (`INV-04`).
+    pub policy_version: u64,
+    /// Digest of pre-execution caller identity, scopes, attributes, delegation & origin.
+    pub caller_pre_vis_hash: [u8; 32],
+    /// Digest of raw GraphQL query document text or persisted query id (`pq:<id>`).
+    pub doc_blake3: [u8; 32],
+    /// Requested GraphQL operation name.
+    pub operation_name: Option<String>,
+    /// BLAKE3 digest of canonicalized incoming GraphQL variables JSON.
+    pub canonical_variables_hash: [u8; 32],
+    /// Whether caller requested `extensions.gap.includeTokensEstimate`.
+    pub ext_tokens_estimate: bool,
+    /// Transport/media origin label (`http:graphql`, `ipc:unix`, etc.).
+    pub transport_origin: String,
+    /// Effective [`OperationMode`] (`Open`, `Hybrid`, `RegisteredOnly`).
+    pub operation_mode: OperationMode,
+    /// Whether resolved via registered persisted query (`pq:<id>`).
+    pub is_registered: bool,
+}
+
+/// Cached entry served by the pre-parse fast path (`RUN-108`).
+#[derive(Debug, Clone)]
+pub struct PreParseCachedEntry {
+    /// Clean executed read-only response (`Arc` for zero-copy in-process engine hits).
+    pub response: Arc<ExecResponse>,
+    /// Pre-serialized wire JSON bytes (after `@format` and redaction) for O(1) wire hits.
+    pub wire_bytes: Bytes,
+    /// Effective `include_tokens_estimate` flag.
+    pub include_tokens_estimate: bool,
+    /// Planned query cost charged to [`crate::gateway::AdmissionGuard`] on fast-path hit.
+    pub planned_cost: u64,
+    /// Whether this operation read `@pii` / sensitive data for monotonic Rule-of-Two session risk.
+    pub accesses_sensitive: bool,
+    /// Optional preserved runtime attribution for task-step VC receipts (`REC-001`).
+    pub runtime_attribution: Option<crate::m8_runtime::RuntimeExecAttribution>,
+    /// Touched branches for invalidation tracking.
+    pub branches: BTreeSet<BranchId>,
+    /// Branch mutation epochs captured when caching.
+    pub branch_epochs: BTreeMap<BranchId, u64>,
+    /// Serialized payload byte weight.
+    pub byte_len: usize,
+}
+
 #[derive(Debug, Clone)]
 struct CachedResponse {
     response: Arc<ExecResponse>,
+    wire_bytes: Option<Bytes>,
     branches: BTreeSet<BranchId>,
     branch_epochs: BTreeMap<BranchId, u64>,
     byte_len: usize,
@@ -195,14 +249,19 @@ pub struct ResponseCacheStats {
 }
 
 type BranchIndexMap = Arc<RwLock<HashMap<(TenantId, BranchId), BTreeSet<Arc<ResponseCacheKey>>>>>;
-type BranchEpochMap = Arc<RwLock<HashMap<(TenantId, BranchId), Arc<AtomicU64>>>>;
+type FastPathBranchIndexMap =
+    Arc<RwLock<HashMap<(TenantId, BranchId), BTreeSet<Arc<PreParseFastPathKey>>>>>;
+type BranchEpochMapData = HashMap<(TenantId, BranchId), Arc<AtomicU64>>;
 
 /// Bounded, branch-tracked, authorization-safe GraphQL [`ResponseCache`].
 pub struct ResponseCache {
     config: ResponseCacheConfig,
     cache: Option<Cache<Arc<ResponseCacheKey>, CachedResponse>>,
+    fast_path: Option<Cache<Arc<PreParseFastPathKey>, PreParseCachedEntry>>,
     branch_index: BranchIndexMap,
-    branch_epochs: BranchEpochMap,
+    fast_path_branch_index: FastPathBranchIndexMap,
+    branch_epochs: Arc<ArcSwap<BranchEpochMapData>>,
+    epoch_write_mu: Mutex<()>,
     hits: AtomicU64,
     misses: AtomicU64,
     inserts: AtomicU64,
@@ -234,8 +293,11 @@ impl ResponseCache {
         Self {
             config: ResponseCacheConfig::default(),
             cache: None,
+            fast_path: None,
             branch_index: Arc::new(RwLock::new(HashMap::new())),
-            branch_epochs: Arc::new(RwLock::new(HashMap::new())),
+            fast_path_branch_index: Arc::new(RwLock::new(HashMap::new())),
+            branch_epochs: Arc::new(ArcSwap::from_pointee(HashMap::new())),
+            epoch_write_mu: Mutex::new(()),
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
             inserts: AtomicU64::new(0),
@@ -279,11 +341,38 @@ impl ResponseCache {
             })
             .build();
 
+        let fast_path_branch_index: FastPathBranchIndexMap = Arc::new(RwLock::new(HashMap::new()));
+        let fp_idx_for_evict = Arc::clone(&fast_path_branch_index);
+        let fast_path = Cache::builder()
+            .max_capacity(config.max_weight_bytes.max(config.max_entries))
+            .weigher(|_k: &Arc<PreParseFastPathKey>, v: &PreParseCachedEntry| {
+                u32::try_from(v.byte_len).unwrap_or(u32::MAX).max(1)
+            })
+            .time_to_live(config.ttl)
+            .eviction_listener(move |key, val: PreParseCachedEntry, _cause| {
+                if let Ok(mut map) = fp_idx_for_evict.write() {
+                    let key_ref: &Arc<PreParseFastPathKey> = key.as_ref();
+                    for bid in &val.branches {
+                        let bkey = (key_ref.tenant.clone(), bid.clone());
+                        if let Some(set) = map.get_mut(&bkey) {
+                            set.remove(key_ref);
+                            if set.is_empty() {
+                                map.remove(&bkey);
+                            }
+                        }
+                    }
+                }
+            })
+            .build();
+
         Ok(Self {
             config,
             cache: Some(cache),
+            fast_path: Some(fast_path),
             branch_index,
-            branch_epochs: Arc::new(RwLock::new(HashMap::new())),
+            fast_path_branch_index,
+            branch_epochs: Arc::new(ArcSwap::from_pointee(HashMap::new())),
+            epoch_write_mu: Mutex::new(()),
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
             inserts: AtomicU64::new(0),
@@ -356,6 +445,14 @@ impl ResponseCache {
     /// Looks up a cached read-only GraphQL response if caching is enabled and no referenced branch
     /// was invalidated after insertion.
     pub fn get(&self, key: &ResponseCacheKey) -> Option<ExecResponse> {
+        self.get_with_wire(key).map(|(resp, _)| (*resp).clone())
+    }
+
+    /// Looks up a cached response along with optional pre-serialized wire JSON `Bytes` (`RUN-108`).
+    pub fn get_with_wire(
+        &self,
+        key: &ResponseCacheKey,
+    ) -> Option<(Arc<ExecResponse>, Option<Bytes>)> {
         let cache = self.cache.as_ref()?;
         if !self.config.enabled {
             return None;
@@ -375,7 +472,96 @@ impl ResponseCache {
         }
 
         self.hits.fetch_add(1, Ordering::Relaxed);
-        Some((*entry.response).clone())
+        Some((entry.response, entry.wire_bytes))
+    }
+
+    /// Wait-free read-path lookup for pre-parse fast-path hits (`RUN-108`, `INV-02`).
+    pub fn get_fast_path(&self, key: &PreParseFastPathKey) -> Option<PreParseCachedEntry> {
+        let cache = self.fast_path.as_ref()?;
+        if !self.config.enabled {
+            return None;
+        }
+        let lookup_key = Arc::new(key.clone());
+        let Some(entry) = cache.get(&lookup_key) else {
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+
+        for (bid, cached_epoch) in &entry.branch_epochs {
+            if self.current_branch_epoch(&key.tenant, bid) != *cached_epoch {
+                cache.invalidate(&lookup_key);
+                self.misses.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+        }
+
+        self.hits.fetch_add(1, Ordering::Relaxed);
+        Some(entry)
+    }
+
+    fn validate_cacheable_and_collect_epochs(
+        &self,
+        tenant: &TenantId,
+        response: &ExecResponse,
+        meta: &ResponseCacheEntryMeta,
+        pre_exec_epochs: Option<&BranchEpochSnapshot>,
+        override_bytes: Option<usize>,
+    ) -> Option<(usize, BTreeSet<BranchId>, BTreeMap<BranchId, u64>)> {
+        if meta.op_kind != OpKind::Query
+            || meta.tainted
+            || meta.request_receipt
+            || !response.errors.is_empty()
+            || response.extensions.partial
+            || response.data.is_none()
+            || response.extensions.receipt.is_some()
+        {
+            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+
+        if meta.branch_trust_tiers.contains(&TrustTier::T2)
+            || response
+                .extensions
+                .provenance
+                .iter()
+                .any(|p| p.trust == "T2")
+        {
+            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+
+        let measured_bytes = match override_bytes.or(meta.byte_len) {
+            Some(len) => len,
+            None => serde_json::to_vec(response).map_or(usize::MAX, |v| v.len()),
+        };
+        if measured_bytes == 0 || measured_bytes > self.config.max_entry_bytes {
+            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+
+        let mut branches = meta.branches.clone();
+        for prov in &response.extensions.provenance {
+            if let Ok(bid) = BranchId::new(&prov.branch) {
+                branches.insert(bid);
+            }
+        }
+
+        let mut branch_epochs = BTreeMap::new();
+        for bid in &branches {
+            let current = self.current_branch_epoch(tenant, bid);
+            if let Some(pre) = pre_exec_epochs
+                && pre.tenant.as_ref() == Some(tenant)
+            {
+                let expected = pre.epochs.get(bid).copied().unwrap_or(pre.fallback_epoch);
+                if current != expected {
+                    self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+            }
+            branch_epochs.insert(bid.clone(), current);
+        }
+
+        Some((measured_bytes, branches, branch_epochs))
     }
 
     /// Inserts `response` under `key` iff ALL safety & authorization guards pass:
@@ -394,6 +580,18 @@ impl ResponseCache {
         meta: &ResponseCacheEntryMeta,
         pre_exec_epochs: Option<&BranchEpochSnapshot>,
     ) -> bool {
+        self.insert_if_cacheable_with_wire(key, response, None, meta, pre_exec_epochs)
+    }
+
+    /// Inserts `response` alongside optional pre-serialized wire JSON `Bytes` (`RUN-108`).
+    pub fn insert_if_cacheable_with_wire(
+        &self,
+        key: ResponseCacheKey,
+        response: &ExecResponse,
+        wire_bytes: Option<Bytes>,
+        meta: &ResponseCacheEntryMeta,
+        pre_exec_epochs: Option<&BranchEpochSnapshot>,
+    ) -> bool {
         let Some(ref cache) = self.cache else {
             return false;
         };
@@ -401,66 +599,24 @@ impl ResponseCache {
             return false;
         }
 
-        if meta.op_kind != OpKind::Query
-            || meta.tainted
-            || meta.request_receipt
-            || !response.errors.is_empty()
-            || response.extensions.partial
-            || response.data.is_none()
-            || response.extensions.receipt.is_some()
-        {
-            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
+        let override_len = wire_bytes.as_ref().map(Bytes::len);
+        let Some((measured_bytes, branches, branch_epochs)) = self
+            .validate_cacheable_and_collect_epochs(
+                &key.tenant,
+                response,
+                meta,
+                pre_exec_epochs,
+                override_len,
+            )
+        else {
             return false;
-        }
-
-        if meta.branch_trust_tiers.contains(&TrustTier::T2)
-            || response
-                .extensions
-                .provenance
-                .iter()
-                .any(|p| p.trust == "T2")
-        {
-            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
-            return false;
-        }
-
-        let measured_bytes = match meta.byte_len {
-            Some(len) => len,
-            None => serde_json::to_vec(response).map_or(usize::MAX, |v| v.len()),
         };
-        if measured_bytes == 0 || measured_bytes > self.config.max_entry_bytes {
-            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
-            return false;
-        }
 
         // Enforce entry count cap deterministically in case weight capacity exceeds max_entries.
         cache.run_pending_tasks();
         if cache.entry_count() >= self.config.max_entries {
-            // Keep Moka bounded cleanly without blocking; allow replacement or drop overflow cleanly.
             self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
             return false;
-        }
-
-        let mut branches = meta.branches.clone();
-        for prov in &response.extensions.provenance {
-            if let Ok(bid) = BranchId::new(&prov.branch) {
-                branches.insert(bid);
-            }
-        }
-
-        let mut branch_epochs = BTreeMap::new();
-        for bid in &branches {
-            let current = self.current_branch_epoch(&key.tenant, bid);
-            if let Some(pre) = pre_exec_epochs
-                && pre.tenant.as_ref() == Some(&key.tenant)
-            {
-                let expected = pre.epochs.get(bid).copied().unwrap_or(pre.fallback_epoch);
-                if current != expected {
-                    self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
-                    return false;
-                }
-            }
-            branch_epochs.insert(bid.clone(), current);
         }
 
         let key_arc = Arc::new(key);
@@ -476,6 +632,7 @@ impl ResponseCache {
             key_arc,
             CachedResponse {
                 response: Arc::new(response.clone()),
+                wire_bytes,
                 branches,
                 branch_epochs,
                 byte_len: measured_bytes,
@@ -485,57 +642,134 @@ impl ResponseCache {
         true
     }
 
-    /// Invalidates all cached entries referencing `(tenant, branch_id)` and advances the branch
-    /// invalidation epoch so any concurrent in-flight read query targeting this branch refuses
-    /// stale cache insertion.
+    /// Inserts a pre-serialized clean read response into the pre-parse fast path (`RUN-108`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_fast_path_if_cacheable(
+        &self,
+        key: PreParseFastPathKey,
+        response: &ExecResponse,
+        wire_bytes: Bytes,
+        include_tokens_estimate: bool,
+        planned_cost: u64,
+        accesses_sensitive: bool,
+        runtime_attribution: Option<crate::m8_runtime::RuntimeExecAttribution>,
+        meta: &ResponseCacheEntryMeta,
+        pre_exec_epochs: Option<&BranchEpochSnapshot>,
+    ) -> bool {
+        let Some(ref cache) = self.fast_path else {
+            return false;
+        };
+        if !self.config.enabled || wire_bytes.is_empty() {
+            return false;
+        }
+
+        let Some((measured_bytes, branches, branch_epochs)) = self
+            .validate_cacheable_and_collect_epochs(
+                &key.tenant,
+                response,
+                meta,
+                pre_exec_epochs,
+                Some(wire_bytes.len()),
+            )
+        else {
+            return false;
+        };
+
+        cache.run_pending_tasks();
+        if cache.entry_count() >= self.config.max_entries {
+            return false;
+        }
+
+        let key_arc = Arc::new(key);
+        if let Ok(mut idx) = self.fast_path_branch_index.write() {
+            for bid in &branches {
+                idx.entry((key_arc.tenant.clone(), bid.clone()))
+                    .or_default()
+                    .insert(Arc::clone(&key_arc));
+            }
+        }
+
+        cache.insert(
+            key_arc,
+            PreParseCachedEntry {
+                response: Arc::new(response.clone()),
+                wire_bytes,
+                include_tokens_estimate,
+                planned_cost,
+                accesses_sensitive,
+                runtime_attribution,
+                branches,
+                branch_epochs,
+                byte_len: measured_bytes,
+            },
+        );
+        true
+    }
+
+    /// Invalidates all cached entries referencing `(tenant, branch_id)` and advances the wait-free
+    /// branch invalidation epoch so concurrent in-flight reads refuse stale cache insertion.
     pub fn invalidate_branch(&self, tenant: &TenantId, branch_id: &BranchId) -> usize {
         self.bump_branch_epoch(tenant, branch_id);
-        let Some(ref cache) = self.cache else {
-            return 0;
-        };
 
-        let keys_to_remove = self
-            .branch_index
-            .write()
-            .ok()
-            .and_then(|mut idx| idx.remove(&(tenant.clone(), branch_id.clone())));
-
-        let Some(keys) = keys_to_remove else {
-            return 0;
-        };
-
-        let count = keys.len();
-        for key in &keys {
-            cache.invalidate(key);
+        let mut count = 0usize;
+        if let Some(ref cache) = self.cache {
+            let keys_to_remove = self
+                .branch_index
+                .write()
+                .ok()
+                .and_then(|mut idx| idx.remove(&(tenant.clone(), branch_id.clone())));
+            if let Some(keys) = keys_to_remove {
+                count = keys.len();
+                for key in &keys {
+                    cache.invalidate(key);
+                }
+                cache.run_pending_tasks();
+            }
         }
+
+        if let Some(ref fast_cache) = self.fast_path {
+            let fp_keys = self
+                .fast_path_branch_index
+                .write()
+                .ok()
+                .and_then(|mut idx| idx.remove(&(tenant.clone(), branch_id.clone())));
+            if let Some(keys) = fp_keys {
+                for key in &keys {
+                    fast_cache.invalidate(key);
+                }
+                fast_cache.run_pending_tasks();
+            }
+        }
+
         if count > 0 {
             self.invalidations
                 .fetch_add(u64::try_from(count).unwrap_or(u64::MAX), Ordering::Relaxed);
         }
-        cache.run_pending_tasks();
         count
     }
 
     fn epoch_handle(&self, tenant: &TenantId, branch_id: &BranchId) -> Option<Arc<AtomicU64>> {
-        if let Ok(map) = self.branch_epochs.read()
-            && let Some(counter) = map.get(&(tenant.clone(), branch_id.clone()))
-        {
+        let map = self.branch_epochs.load();
+        if let Some(counter) = map.get(&(tenant.clone(), branch_id.clone())) {
             return Some(Arc::clone(counter));
         }
-        let mut map = self.branch_epochs.write().ok()?;
-        let counter = map
-            .entry((tenant.clone(), branch_id.clone()))
-            .or_insert_with(|| Arc::new(AtomicU64::new(0)));
-        Some(Arc::clone(counter))
+
+        let _guard = self.epoch_write_mu.lock().ok()?;
+        let current = self.branch_epochs.load();
+        if let Some(counter) = current.get(&(tenant.clone(), branch_id.clone())) {
+            return Some(Arc::clone(counter));
+        }
+        let mut next = (**current).clone();
+        let counter = Arc::new(AtomicU64::new(0));
+        next.insert((tenant.clone(), branch_id.clone()), Arc::clone(&counter));
+        self.branch_epochs.store(Arc::new(next));
+        Some(counter)
     }
 
     fn current_branch_epoch(&self, tenant: &TenantId, branch_id: &BranchId) -> u64 {
-        if let Ok(map) = self.branch_epochs.read() {
-            return map
-                .get(&(tenant.clone(), branch_id.clone()))
-                .map_or(0, |c| c.load(Ordering::Acquire));
-        }
-        0
+        let map = self.branch_epochs.load();
+        map.get(&(tenant.clone(), branch_id.clone()))
+            .map_or(0, |c| c.load(Ordering::Acquire))
     }
 
     fn bump_branch_epoch(&self, tenant: &TenantId, branch_id: &BranchId) {
@@ -726,5 +960,99 @@ mod tests {
         assert!(!cache.insert_if_cacheable(k_a1.clone(), &r_a1, &meta, Some(&pre_exec)));
         assert!(cache.get(&k_a1).is_none());
         let _ = tenant_b;
+    }
+
+    // spec: RUN-108, INV-02
+    #[test]
+    fn fast_path_preserves_wire_bytes_wait_free_epochs_and_strict_key_isolation() {
+        let cache = ResponseCache::try_new(ResponseCacheConfig::enabled_default()).expect("cache");
+        let tenant_a = TenantId::new("acme").expect("acme");
+        let tenant_b = TenantId::new("beta").expect("beta");
+        let branch_shop = BranchId::new("shop").expect("shop");
+
+        let resp_a = mk_ok_response(json!({ "shopVersion": "1.4.0" }), "shop", "T0");
+        let wire_a = Bytes::from_static(br#"{"data":{"shopVersion":"1.4.0"}}"#);
+        let meta = mk_query_meta("shop", TrustTier::T0);
+
+        let key_a = PreParseFastPathKey {
+            tenant: tenant_a.clone(),
+            snapshot_gen: 7,
+            policy_version: 3,
+            caller_pre_vis_hash: [0x11; 32],
+            doc_blake3: [0x22; 32],
+            operation_name: Some("ShopOp".to_owned()),
+            canonical_variables_hash: [0x33; 32],
+            ext_tokens_estimate: false,
+            transport_origin: "http:graphql".to_owned(),
+            operation_mode: OperationMode::Hybrid,
+            is_registered: false,
+        };
+
+        assert!(cache.insert_fast_path_if_cacheable(
+            key_a.clone(),
+            &resp_a,
+            wire_a.clone(),
+            false,
+            12,
+            false,
+            None,
+            &meta,
+            None,
+        ));
+
+        let hit = cache.get_fast_path(&key_a).expect("fast-path hit");
+        assert_eq!(hit.wire_bytes, wire_a);
+        assert_eq!(hit.planned_cost, 12);
+
+        // Changing tenant, policy_version, snapshot_gen, pre_vis_hash, transport_origin, or mode misses cleanly.
+        let mut wrong_tenant = key_a.clone();
+        wrong_tenant.tenant = tenant_b;
+        assert!(cache.get_fast_path(&wrong_tenant).is_none());
+
+        let mut wrong_policy = key_a.clone();
+        wrong_policy.policy_version = 4;
+        assert!(cache.get_fast_path(&wrong_policy).is_none());
+
+        let mut wrong_vis = key_a.clone();
+        wrong_vis.caller_pre_vis_hash = [0x99; 32];
+        assert!(cache.get_fast_path(&wrong_vis).is_none());
+
+        let mut wrong_origin = key_a.clone();
+        wrong_origin.transport_origin = "ipc:unix".to_owned();
+        assert!(cache.get_fast_path(&wrong_origin).is_none());
+
+        let mut wrong_mode = key_a.clone();
+        wrong_mode.operation_mode = OperationMode::Safelist;
+        assert!(cache.get_fast_path(&wrong_mode).is_none());
+
+        // Pre-serialized ResponseCache store/get_with_wire works too.
+        let k_wire = mk_key("acme", 7);
+        assert!(cache.insert_if_cacheable_with_wire(
+            k_wire.clone(),
+            &resp_a,
+            Some(wire_a.clone()),
+            &meta,
+            None,
+        ));
+        let (cached_arc, cached_bytes) = cache.get_with_wire(&k_wire).expect("wire hit");
+        assert_eq!(*cached_arc, resp_a);
+        assert_eq!(cached_bytes, Some(wire_a));
+
+        // Branch invalidation bumps wait-free epoch and evicts fast-path entry cleanly.
+        let pre_exec = cache.capture_branch_epochs(&tenant_a, [&branch_shop]);
+        let _ = cache.invalidate_branch(&tenant_a, &branch_shop);
+        assert!(cache.get_fast_path(&key_a).is_none());
+        assert!(cache.get_with_wire(&k_wire).is_none());
+        assert!(!cache.insert_fast_path_if_cacheable(
+            key_a,
+            &resp_a,
+            Bytes::from_static(br#"{"data":{}}"#),
+            false,
+            12,
+            false,
+            None,
+            &meta,
+            Some(&pre_exec),
+        ));
     }
 }

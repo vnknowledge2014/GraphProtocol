@@ -17,6 +17,8 @@ otel = [
 
 [dependencies]
 apollo-compiler.workspace = true
+arc-swap.workspace = true
+crossbeam-utils.workspace = true
 opentelemetry = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true, default-features = false, features = ["grpc-tonic", "trace"] }
 opentelemetry_sdk = { workspace = true, optional = true }
