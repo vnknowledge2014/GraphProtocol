@@ -17,9 +17,10 @@ pub mod sidecar;
 pub use candle::{LayaCandle, LayaConfig, LayaForwardOutput, LayaTokenizer, Precision};
 pub use providers::{
     DecisionAnswer, DecisionBatchResponse, DecisionHttpResponse, DecisionHttpTransport,
-    DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL, GEMINI_MAX_QUESTIONS_PER_CALL,
-    GeminiDecisionBackend, GeminiDecisionConfig, JEV_DEFAULT_MODEL, JevBackend, JevConfig,
-    MultiHeadDecisionBackend, QuestionKind, RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend,
-    ReceptronLayaConfig, TcpHttpDecisionTransport, align_choice_probabilities_to_logits,
-    prob_to_logit, resolve_receptron_laya_cache_dir, softmax_logits,
+    DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL, GEMINI_DECISION_2_DEFAULT_MODEL,
+    GEMINI_MAX_QUESTIONS_PER_CALL, GeminiDecisionBackend, GeminiDecisionConfig, JEV_DEFAULT_MODEL,
+    JEV_LTS_DEFAULT_MODEL, JevBackend, JevConfig, MultiHeadDecisionBackend, QuestionKind,
+    RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend, ReceptronLayaConfig,
+    TcpHttpDecisionTransport, align_choice_probabilities_to_logits, prob_to_logit,
+    resolve_receptron_laya_cache_dir, softmax_logits,
 };

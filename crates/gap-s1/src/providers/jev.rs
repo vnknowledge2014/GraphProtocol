@@ -8,13 +8,14 @@ use std::time::Duration;
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::secret::SecretString;
 use gap_core::traits::BoxFuture;
+use gap_net::tls::TlsClientConfig;
 use gap_route::s1_adapter::DecisionBackend;
 use gap_route::{GroupOption, sanitize_default};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
 use crate::providers::http_client::{
-    DecisionBatchParams, DecisionHttpTransport, TcpHttpDecisionTransport, build_routing_questions,
-    dispatch_decision_batch, resolve_provider_url,
+    DecisionBatchParams, DecisionHttpTransport, TcpHttpDecisionTransport, apply_optional_tls,
+    build_routing_questions, dispatch_decision_batch, resolve_provider_url,
 };
 use crate::providers::types::{
     DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
@@ -23,6 +24,9 @@ use crate::providers::types::{
 
 /// Default TypeSafe Jev model name (`typesafe.ai/blog/introducing-system-one-models-and-jev`).
 pub const JEV_DEFAULT_MODEL: &str = "jev-latest";
+
+/// Long-term support TypeSafe Jev 1.16.0 LTSafe model identifier (`RTE-047`).
+pub const JEV_LTS_DEFAULT_MODEL: &str = "jev-1.16.0";
 
 /// Configuration for [`JevBackend`] (`RTE-047`, `RTE-049`).
 #[derive(Clone)]
@@ -74,6 +78,37 @@ impl JevConfig {
             transport: Arc::new(TcpHttpDecisionTransport::loopback()),
             ..Self::strict(endpoint, api_key)
         }
+    }
+
+    /// Builds a strict egress-guarded `JevConfig` defaulting to [`JEV_LTS_DEFAULT_MODEL`] (`RTE-047`, `RTE-049`).
+    #[must_use]
+    pub fn strict_lts(endpoint: impl Into<String>, api_key: Option<SecretString>) -> Self {
+        Self {
+            model: JEV_LTS_DEFAULT_MODEL.to_owned(),
+            ..Self::strict(endpoint, api_key)
+        }
+    }
+
+    /// Builds a loopback-permitted `JevConfig` defaulting to [`JEV_LTS_DEFAULT_MODEL`] (`RTE-047`, `INV-17`).
+    #[must_use]
+    pub fn loopback_lts(endpoint: impl Into<String>, api_key: Option<SecretString>) -> Self {
+        Self {
+            model: JEV_LTS_DEFAULT_MODEL.to_owned(),
+            ..Self::loopback(endpoint, api_key)
+        }
+    }
+
+    /// Attaches a [`TlsClientConfig`] for `https://` endpoints when backed by [`TcpHttpDecisionTransport`] (`RTE-049`).
+    #[must_use]
+    pub fn with_tls(self, tls: TlsClientConfig) -> Self {
+        self.with_optional_tls(Some(tls))
+    }
+
+    /// Attaches an optional [`TlsClientConfig`] for `https://` endpoints (`RTE-049`).
+    #[must_use]
+    pub fn with_optional_tls(mut self, tls: Option<TlsClientConfig>) -> Self {
+        apply_optional_tls(&mut self.transport, tls);
+        self
     }
 }
 

@@ -10,14 +10,16 @@ use gap_sec::egress::{
     parse_target_url,
 };
 
-/// Parsed `http://` sidecar base endpoint validated through [`gap_sec::egress::parse_target_url`].
+/// Parsed `http://` or `https://` decision/sidecar base endpoint validated through [`gap_sec::egress::parse_target_url`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedEndpoint {
+    /// Validated wire scheme (`Scheme::Http` or `Scheme::Https`).
+    pub scheme: Scheme,
     /// Original sanitized endpoint URL without trailing slash.
     pub canonical_url: String,
     /// Normalized lowercase hostname or IP literal (without IPv6 brackets).
     pub host: String,
-    /// Explicit or default (`80`) TCP port.
+    /// Explicit or default (`80` / `443`) TCP port.
     pub port: u16,
     /// Optional base path prefix (always starts with `'/'` or is empty; never has `/v1/systemone` suffix).
     pub base_path: String,
@@ -34,6 +36,24 @@ impl ParsedEndpoint {
     ///
     /// Returns [`GapError`] (`ErrorCode::DiscoveryDegraded`) when `raw` violates endpoint URL syntax rules.
     pub fn parse(raw: &str) -> GapResult<Self> {
+        Self::parse_with_schemes(raw, false)
+    }
+
+    /// Parses and validates an `http://` or `https://` decision endpoint URL via
+    /// [`gap_sec::egress::parse_target_url`] (`RTE-049`, `SEC-075`).
+    ///
+    /// Rejects non-HTTP(S) schemes, embedded userinfo (`@`), query strings (`?`), URL fragments
+    /// (`#`), control characters, IPv6 zone IDs, non-canonical numeric IPv4 spellings, path
+    /// traversal (`..`), and empty hosts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] (`ErrorCode::DiscoveryDegraded`) when `raw` violates endpoint URL syntax rules.
+    pub fn parse_http_or_https(raw: &str) -> GapResult<Self> {
+        Self::parse_with_schemes(raw, true)
+    }
+
+    fn parse_with_schemes(raw: &str, allow_https: bool) -> GapResult<Self> {
         let trimmed = raw.trim();
         if trimmed.contains('?') || trimmed.contains('#') {
             return Err(GapError::new(
@@ -48,11 +68,15 @@ impl ParsedEndpoint {
                 format!("invalid sidecar endpoint: {err}"),
             )
         })?;
-        if parsed.scheme != Scheme::Http {
-            return Err(GapError::new(
-                ErrorCode::DiscoveryDegraded,
-                "invalid sidecar endpoint: scheme must be `http://`",
-            ));
+        match parsed.scheme {
+            Scheme::Http => {}
+            Scheme::Https if allow_https => {}
+            Scheme::Https => {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    "invalid sidecar endpoint: scheme must be `http://`",
+                ));
+            }
         }
 
         let mut base_path = parsed.path_and_query.trim_end_matches('/').to_owned();
@@ -68,6 +92,8 @@ impl ParsedEndpoint {
             base_path = prefix.to_owned();
         }
 
+        let scheme = parsed.scheme;
+        let scheme_str = scheme.as_str();
         let host = parsed.normalized_host;
         let port = parsed.port;
         let host_display = if host.contains(':') {
@@ -76,12 +102,13 @@ impl ParsedEndpoint {
             host.clone()
         };
         let canonical_url = if base_path.is_empty() {
-            format!("http://{host_display}:{port}")
+            format!("{scheme_str}://{host_display}:{port}")
         } else {
-            format!("http://{host_display}:{port}{base_path}")
+            format!("{scheme_str}://{host_display}:{port}{base_path}")
         };
 
         Ok(Self {
+            scheme,
             canonical_url,
             host,
             port,

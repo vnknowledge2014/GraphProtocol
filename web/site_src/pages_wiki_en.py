@@ -1,4 +1,4 @@
-"""English Deep-Wiki pages: Knowledge Hub (Concepts & 53 ADRs) + Error Codes & Crates Matrix."""
+"""English Deep-Wiki pages: Knowledge Hub (Concepts & 54 ADRs) + Error Codes & Crates Matrix."""
 from __future__ import annotations
 
 from .nav import link_to_page
@@ -20,19 +20,19 @@ def build_wiki_en() -> dict[str, dict]:
 
     wiki_hub = {
         "lead": (
-            "Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 53 Architecture Decision Records (ADR-001 through ADR-053)."
+            "Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 54 Architecture Decision Records (ADR-001 through ADR-054)."
         ),
         "learn_bullets": [
             "Click any hub inside the interactive Knowledge Graph SVG to filter concepts and architecture decisions together.",
             "Browse A-Z canonical GAP concepts linked directly to their deep-dive guides and runnable labs.",
-            "Search all 53 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.",
+            "Search all 54 Architecture Decision Records parsed directly from docs/01-DECISIONS.md at build time.",
         ],
         "sections": [
             {
                 "id": "knowledge-graph",
                 "h2": "1. Interactive Architecture Knowledge Graph",
                 "subheadings": [],
-                "html": """<p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 53-ADR ledger to that architectural pillar:</p>"""
+                "html": """<p>Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 54-ADR ledger to that architectural pillar:</p>"""
                 + render_wiki_graph_svg("en"),
             },
             {
@@ -44,7 +44,7 @@ def build_wiki_en() -> dict[str, dict]:
             },
             {
                 "id": "adr-ledger",
-                "h2": "3. Complete Ledger: All 53 ADRs (ADR-001..ADR-053)",
+                "h2": "3. Complete Ledger: All 54 ADRs (ADR-001..ADR-054)",
                 "subheadings": [],
                 "html": """<p>Parsed live from <code>docs/01-DECISIONS.md</code> during static site generation—zero manual summaries that can drift from repository truth:</p>"""
                 + render_adr_ledger_table("en")
@@ -55,13 +55,13 @@ def build_wiki_en() -> dict[str, dict]:
                 ),
             },
         ],
-        "markdown": """# GAP Wiki — Concepts & All 53 ADRs
+        "markdown": """# GAP Wiki — Concepts & All 54 ADRs
 
 Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/00..18`, and `tools/layers.toml`:
 
 - **Section 1:** Interactive Knowledge Graph (`#wiki-graph-svg`).
 - **Section 2:** Filterable A-Z Concept Cards with backlinks across docs pages.
-- **Section 3:** Complete 53-row ADR Ledger (`ADR-001`..`ADR-053`).
+- **Section 3:** Complete 54-row ADR Ledger (`ADR-001`..`ADR-054`).
 - **Companion Page:** `wiki/errors-and-crates.html` (49 `GAP_*` error codes, 13 protocols, 38 Rust crates).
 """,
     }
@@ -94,7 +94,7 @@ Interactive bilingual encyclopedia generated from `docs/01-DECISIONS.md`, `spec/
                 "id": "crate-matrix",
                 "h2": "3. 38 Layered Workspace Crates (`ARC-001` & `ARC-002`)",
                 "subheadings": [],
-                "html": f"""<p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Concepts &amp; 53 ADRs</a>.</p>"""
+                "html": f"""<p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Concepts &amp; 54 ADRs</a>.</p>"""
                 + crate_html,
             },
         ],

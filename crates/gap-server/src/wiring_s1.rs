@@ -32,10 +32,10 @@ pub use gap_s1::Precision;
 use gap_s1::sidecar::{HttpSidecar, SidecarConfig};
 #[cfg(feature = "s1")]
 use gap_s1::{
-    DecisionAnswer, DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL, GeminiDecisionBackend,
-    GeminiDecisionConfig, JEV_DEFAULT_MODEL, JevBackend, JevConfig, LayaCandle, LayaTokenizer,
-    MultiHeadDecisionBackend, RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend,
-    ReceptronLayaConfig,
+    DecisionAnswer, DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL,
+    GEMINI_DECISION_2_DEFAULT_MODEL, GeminiDecisionBackend, GeminiDecisionConfig,
+    JEV_DEFAULT_MODEL, JevBackend, JevConfig, LayaCandle, LayaTokenizer, MultiHeadDecisionBackend,
+    RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend, ReceptronLayaConfig,
 };
 #[cfg(not(feature = "s1"))]
 /// Quantization precision selector for System-1 weights (`RTE-044`).
@@ -119,6 +119,17 @@ pub enum S1BackendMode {
         /// Permit loopback destinations when true.
         allow_loopback: bool,
     },
+    /// Google `Gemini Decisions` v2 (`POST /v1beta/decisions`, defaults to `gemini-decision-2`, zero output tokens, `RTE-048`).
+    GeminiDecisions {
+        /// Base URL of Gemini Decisions endpoint or local TLS proxy.
+        endpoint: String,
+        /// Optional model override (`gemini-decision-2` default).
+        model: Option<String>,
+        /// Optional redacted `x-goog-api-key` credential (`INV-15`).
+        api_key: Option<SecretString>,
+        /// Permit loopback destinations when true.
+        allow_loopback: bool,
+    },
 }
 
 /// Complete configuration bundle for wiring GAP's discovery service with optional System-1
@@ -137,6 +148,12 @@ pub struct S1WiringConfig {
     pub embedder: Option<Arc<dyn Embedder>>,
     /// Optional principal-aware schema visibility policy factory (`INV-05`).
     pub visibility_factory: Option<VisibilityFactory>,
+    /// Resolved custom PEM CA certificate(s) for `https://` router endpoints (`RTE-049`, `INV-15`).
+    pub tls_ca_pem: Option<Vec<u8>>,
+    /// Whether to load host system root CA certificates when `tls_ca_pem` is `None` (`RTE-049`).
+    pub use_system_ca_bundle: bool,
+    /// Post-quantum TLS 1.3 mode for outbound decision HTTPS (`hybrid_preferred`, `hybrid_strict`, or `classical_only`, `SEC-112`, `RTE-049`).
+    pub pqc_tls_mode: String,
 }
 
 impl fmt::Debug for S1WiringConfig {
@@ -148,6 +165,9 @@ impl fmt::Debug for S1WiringConfig {
             .field("profile", &self.profile)
             .field("has_embedder", &self.embedder.is_some())
             .field("has_visibility_factory", &self.visibility_factory.is_some())
+            .field("has_tls_ca_pem", &self.tls_ca_pem.is_some())
+            .field("use_system_ca_bundle", &self.use_system_ca_bundle)
+            .field("pqc_tls_mode", &self.pqc_tls_mode)
             .finish()
     }
 }
@@ -174,6 +194,9 @@ impl S1WiringConfig {
             profile,
             embedder: None,
             visibility_factory: None,
+            tls_ca_pem: None,
+            use_system_ca_bundle: true,
+            pqc_tls_mode: "hybrid_preferred".to_owned(),
         }
     }
 
@@ -222,6 +245,15 @@ impl S1WiringConfig {
         let mut out = Self::from_profile(cfg.profile);
         out.discovery.s1_timeout_ms = cfg.router.timeout_ms;
         out.embedder = embedder;
+        out.use_system_ca_bundle = cfg.router.use_system_ca_bundle;
+        out.pqc_tls_mode = cfg.router.pqc_tls_mode.clone();
+        out.tls_ca_pem = match &cfg.router.tls_ca_secret {
+            Some(secret_ref) => {
+                let ca_secret = server_file.resolve_secret(secret_ref, "router.tls_ca_secret")?;
+                Some(ca_secret.expose_secret().as_bytes().to_vec())
+            }
+            None => None,
+        };
         let allow_loopback = matches!(cfg.profile, Profile::Dev);
         let api_key = match &cfg.router.api_key_secret {
             Some(secret_ref) => {
@@ -275,6 +307,12 @@ impl S1WiringConfig {
                 allow_loopback,
             },
             RouterProviderConfig::GeminiDecision1 => S1BackendMode::GeminiDecision1 {
+                endpoint: cfg.router.endpoint.clone().unwrap_or_default(),
+                model: trimmed_model.map(ToOwned::to_owned),
+                api_key,
+                allow_loopback,
+            },
+            RouterProviderConfig::GeminiDecisions => S1BackendMode::GeminiDecisions {
                 endpoint: cfg.router.endpoint.clone().unwrap_or_default(),
                 model: trimmed_model.map(ToOwned::to_owned),
                 api_key,
@@ -406,9 +444,48 @@ impl<B: MultiHeadDecisionBackend + 'static> DecisionEvaluationService for S1Deci
                         instructions: q.instructions.clone(),
                         criteria: q.criteria.iter().map(|c| c.description.clone()).collect(),
                     },
-                    DecisionQuestionKind::Noul => DecisionQuestion::Noul {
-                        instructions: q.instructions.clone(),
-                    },
+                    DecisionQuestionKind::Noul => {
+                        if q.criteria.is_empty() {
+                            DecisionQuestion::Noul {
+                                instructions: q.instructions.clone(),
+                            }
+                        } else if q.criteria.len() == 2 {
+                            let true_desc = q
+                                .criteria
+                                .iter()
+                                .find(|c| c.key == "true")
+                                .map(|c| c.description.as_str());
+                            let false_desc = q
+                                .criteria
+                                .iter()
+                                .find(|c| c.key == "false")
+                                .map(|c| c.description.as_str());
+                            match (true_desc, false_desc) {
+                                (Some(t), Some(f)) => DecisionQuestion::noul_with_criteria(
+                                    q.instructions.clone(),
+                                    t,
+                                    f,
+                                ),
+                                _ => {
+                                    return Err(GapError::new(
+                                        ErrorCode::ValidationError,
+                                        format!(
+                                            "NOUL question `{}` criteria must contain exact keys `true` and `false` (`GQL-025`, `RTE-047`)",
+                                            q.key
+                                        ),
+                                    ));
+                                }
+                            }
+                        } else {
+                            return Err(GapError::new(
+                                ErrorCode::ValidationError,
+                                format!(
+                                    "NOUL question `{}` criteria must be empty or contain exact 2 keys `true` and `false` (`GQL-025`, `RTE-047`)",
+                                    q.key
+                                ),
+                            ));
+                        }
+                    }
                 };
                 question_map.insert(q.key.clone(), wire_q);
             }
@@ -618,17 +695,145 @@ fn build_service(
     Arc::new(service)
 }
 
+#[derive(Debug, Clone)]
+struct StartupDegradedDecisionService {
+    model: String,
+    warning: String,
+}
+
+impl DecisionEvaluationService for StartupDegradedDecisionService {
+    fn evaluate_decisions<'a>(
+        &'a self,
+        _ctx: &'a RequestContext,
+        _req: DecideBatchRequest,
+    ) -> BoxFuture<'a, GapResult<DecisionBatchView>> {
+        let model = self.model.clone();
+        let warning = self.warning.clone();
+        Box::pin(async move {
+            Ok(DecisionBatchView {
+                status: DecisionStatus::Degraded,
+                model,
+                router: "baseline".to_owned(),
+                input_tokens: 0,
+                output_tokens: 0,
+                answers: Vec::new(),
+                warning: Some(warning),
+            })
+        })
+    }
+}
+
+fn configured_model_label(mode: &S1BackendMode) -> String {
+    match mode {
+        S1BackendMode::Disabled => "none".to_owned(),
+        S1BackendMode::CalibratedInMemory { .. } => "laya-candle".to_owned(),
+        S1BackendMode::LayaOrt { model } => model.clone().unwrap_or_else(|| "laya-ort".to_owned()),
+        S1BackendMode::Safetensors { weights_path, .. } => {
+            format!("safetensors:{}", weights_path.display())
+        }
+        S1BackendMode::HttpSidecar { endpoint, .. } => format!("http-sidecar:{endpoint}"),
+        S1BackendMode::ReceptronLaya { model, .. } => {
+            format!(
+                "receptron-laya:{}",
+                model.as_deref().unwrap_or("convaiinnovations/laya")
+            )
+        }
+        S1BackendMode::Jev { model, .. } => {
+            format!("jev:{}", model.as_deref().unwrap_or("jev-latest"))
+        }
+        S1BackendMode::GeminiDecision1 { model, .. } => {
+            format!("gemini:{}", model.as_deref().unwrap_or("gemini-decision-1"))
+        }
+        S1BackendMode::GeminiDecisions { model, .. } => {
+            format!("gemini:{}", model.as_deref().unwrap_or("gemini-decision-2"))
+        }
+    }
+}
+
 fn baseline_fallback(cfg: &S1WiringConfig, warning: Option<String>) -> WiredS1Discovery {
     let router: Arc<dyn RoutingModel> = Arc::new(BaselineRouter::default());
     let router_id = router.id().to_owned();
     let discovery = build_service(router, cfg);
+    let scrubbed_warning =
+        warning.map(|w| gap_sec::vault::Redactor::new().redact_error_message(&w));
+    let decision_service: Arc<dyn DecisionEvaluationService> = match &scrubbed_warning {
+        Some(warn_msg) => Arc::new(StartupDegradedDecisionService {
+            model: configured_model_label(&cfg.mode),
+            warning: warn_msg.clone(),
+        }),
+        None => Arc::new(DisabledDecisionService),
+    };
     WiredS1Discovery {
         discovery,
-        decision_service: Arc::new(DisabledDecisionService),
+        decision_service,
         router_id,
         using_s1: false,
-        degraded_startup_warning: warning,
+        degraded_startup_warning: scrubbed_warning,
     }
+}
+
+#[cfg(feature = "s1")]
+fn resolve_remote_tls_config(
+    provider_name: &str,
+    endpoint: &str,
+    cfg: &S1WiringConfig,
+) -> Result<Option<gap_net::tls::TlsClientConfig>, String> {
+    let trimmed = endpoint.trim();
+    let is_https = trimmed
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
+    if !is_https {
+        if let Some(ca_pem) = cfg.tls_ca_pem.as_deref()
+            && let Ok(pqc_mode) = crate::enrich_wiring::parse_pqc_tls_mode(&cfg.pqc_tls_mode)
+        {
+            return Ok(gap_net::tls::TlsClientConfig::from_pem_with_pqc(
+                ca_pem, None, None, pqc_mode,
+            )
+            .ok());
+        }
+        return Ok(None);
+    }
+
+    let pqc_mode = crate::enrich_wiring::parse_pqc_tls_mode(&cfg.pqc_tls_mode).map_err(|_| {
+        format!(
+            "GAP_DISCOVERY_DEGRADED: invalid `router.pqc_tls_mode` `{}` for `{provider_name}`; falling back to baseline router",
+            cfg.pqc_tls_mode.trim()
+        )
+    })?;
+
+    if let Some(ca_pem) = cfg.tls_ca_pem.as_deref() {
+        return gap_net::tls::TlsClientConfig::from_pem_with_pqc(ca_pem, None, None, pqc_mode)
+            .map(Some)
+            .map_err(|err| {
+                format!(
+                    "GAP_DISCOVERY_DEGRADED: failed to decode `router.tls_ca_secret` PEM for `{provider_name}` `{endpoint}`: {err}; falling back to baseline router"
+                )
+            });
+    }
+
+    if cfg.use_system_ca_bundle {
+        let Some(bundle_pem) = crate::enrich_wiring::resolve_system_ca_bundle_pem() else {
+            return Err(format!(
+                "GAP_DISCOVERY_DEGRADED: `{provider_name}` https:// endpoint `{endpoint}` requires `router.tls_ca_secret` or a readable system CA bundle; falling back to baseline router"
+            ));
+        };
+        return gap_net::tls::TlsClientConfig::from_pem_bundle_with_pqc(
+            &bundle_pem,
+            None,
+            None,
+            pqc_mode,
+        )
+        .map(Some)
+        .map_err(|err| {
+            format!(
+                "GAP_DISCOVERY_DEGRADED: system CA bundle contains no valid WebPKI roots for `{provider_name}` `{endpoint}`: {err}; falling back to baseline router"
+            )
+        });
+    }
+
+    Err(format!(
+        "GAP_DISCOVERY_DEGRADED: `{provider_name}` https:// endpoint `{endpoint}` requires `router.tls_ca_secret` when `router.use_system_ca_bundle = false`; falling back to baseline router"
+    ))
 }
 
 #[cfg(feature = "s1")]
@@ -718,11 +923,23 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             model,
             allow_loopback,
         } => {
+            let tls = match resolve_remote_tls_config("receptron_laya", endpoint, cfg) {
+                Ok(tls) => tls,
+                Err(msg) => {
+                    tracing::warn!(
+                        provider = "receptron_laya",
+                        error = %msg,
+                        "S1 TLS setup failed; falling back to BaselineRouter"
+                    );
+                    return baseline_fallback(cfg, Some(msg));
+                }
+            };
             let mut rc = if *allow_loopback {
                 ReceptronLayaConfig::loopback(endpoint)
             } else {
                 ReceptronLayaConfig::strict(endpoint)
-            };
+            }
+            .with_optional_tls(tls);
             rc.model = model
                 .clone()
                 .unwrap_or_else(|| RECEPTON_LAYA_DEFAULT_MODEL.to_owned());
@@ -734,11 +951,23 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             api_key,
             allow_loopback,
         } => {
+            let tls = match resolve_remote_tls_config("jev", endpoint, cfg) {
+                Ok(tls) => tls,
+                Err(msg) => {
+                    tracing::warn!(
+                        provider = "jev",
+                        error = %msg,
+                        "S1 TLS setup failed; falling back to BaselineRouter"
+                    );
+                    return baseline_fallback(cfg, Some(msg));
+                }
+            };
             let mut jc = if *allow_loopback {
                 JevConfig::loopback(endpoint, api_key.clone())
             } else {
                 JevConfig::strict(endpoint, api_key.clone())
-            };
+            }
+            .with_optional_tls(tls);
             jc.model = model
                 .clone()
                 .unwrap_or_else(|| JEV_DEFAULT_MODEL.to_owned());
@@ -750,14 +979,54 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             api_key,
             allow_loopback,
         } => {
+            let tls = match resolve_remote_tls_config("gemini_decision_1", endpoint, cfg) {
+                Ok(tls) => tls,
+                Err(msg) => {
+                    tracing::warn!(
+                        provider = "gemini_decision_1",
+                        error = %msg,
+                        "S1 TLS setup failed; falling back to BaselineRouter"
+                    );
+                    return baseline_fallback(cfg, Some(msg));
+                }
+            };
             let mut gc = if *allow_loopback {
                 GeminiDecisionConfig::loopback(endpoint, api_key.clone())
             } else {
                 GeminiDecisionConfig::strict(endpoint, api_key.clone())
-            };
+            }
+            .with_optional_tls(tls);
             gc.model = model
                 .clone()
                 .unwrap_or_else(|| GEMINI_DECISION_1_DEFAULT_MODEL.to_owned());
+            wire_s1_with_multihead(GeminiDecisionBackend::new(gc), cfg)
+        }
+        S1BackendMode::GeminiDecisions {
+            endpoint,
+            model,
+            api_key,
+            allow_loopback,
+        } => {
+            let tls = match resolve_remote_tls_config("gemini_decisions", endpoint, cfg) {
+                Ok(tls) => tls,
+                Err(msg) => {
+                    tracing::warn!(
+                        provider = "gemini_decisions",
+                        error = %msg,
+                        "S1 TLS setup failed; falling back to BaselineRouter"
+                    );
+                    return baseline_fallback(cfg, Some(msg));
+                }
+            };
+            let mut gc = if *allow_loopback {
+                GeminiDecisionConfig::loopback_v2(endpoint, api_key.clone())
+            } else {
+                GeminiDecisionConfig::strict_v2(endpoint, api_key.clone())
+            }
+            .with_optional_tls(tls);
+            gc.model = model
+                .clone()
+                .unwrap_or_else(|| GEMINI_DECISION_2_DEFAULT_MODEL.to_owned());
             wire_s1_with_multihead(GeminiDecisionBackend::new(gc), cfg)
         }
     }

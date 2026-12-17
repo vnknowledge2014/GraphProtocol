@@ -139,6 +139,10 @@ name = "m17_lmax_e2e"
 required-features = ["full"]
 
 [[test]]
+name = "m18_s1_decision_v2"
+required-features = ["full"]
+
+[[test]]
 name = "sandbox_smoke"
 required-features = ["full"]
 

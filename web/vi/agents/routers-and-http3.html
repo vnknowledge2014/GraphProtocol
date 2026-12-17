@@ -14,10 +14,10 @@
     } catch (_e) {}
   </script>
   <title>Định tuyến System-1 &amp; HTTP/3 QUIC — Tài liệu GAP</title>
-  <meta name="description" content="So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC." />
+  <meta name="description" content="So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev 1.16.0 LTSafe, Gemini Decision 1 &amp; 2 qua HTTPS TLS gap-net) và tầng truyền tải HTTP/3 QUIC." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Định tuyến System-1 &amp; HTTP/3 QUIC — Tài liệu GAP" />
-  <meta property="og:description" content="So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev, Gemini) và tầng truyền tải HTTP/3 QUIC." />
+  <meta property="og:description" content="So sánh thực nghiệm BASELINE_FALLBACK với các adapter System-1 (Laya, Jev 1.16.0 LTSafe, Gemini Decision 1 &amp; 2 qua HTTPS TLS gap-net) và tầng truyền tải HTTP/3 QUIC." />
   <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/vi/agents/routers-and-http3.html" />
   <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/agents/routers-and-http3.html" />
@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
-          <span class="badge-ver">v1.4.0</span>
+          <span class="badge-ver">v1.4.1</span>
         </a>
       </div>
 
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 53 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 54 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M17) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M18) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 53 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
+    <li><a class="nav-link" href="../wiki/index.html">GAP Wiki — Khái niệm &amp; 54 ADR</a></li><li><a class="nav-link" href="../wiki/errors-and-crates.html">Wiki — 49 Mã lỗi &amp; 38 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M17) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 38 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M18) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -216,7 +216,7 @@
 
 ## System-1 so với Baseline (`G-S1`, `INV-17`)
 - Baseline từ vựng + cấu trúc đạt **97,22%** held-out / **95,24%** test top-1 ở **0,887 ms** p95 (mặc định).
-- Các adapter `[router]` tùy chọn (`laya_candle`, `laya_http`, `jev`, `gemini_decision_1`) luôn có cơ chế fallback an toàn về baseline (`INV-17`).
+- Các adapter `[router]` tùy chọn (`laya_candle`, `laya_ort`, `http_sidecar`, `receptron_laya`, `jev` gồm `jev-1.16.0` LTSafe, `gemini_decisions` `gemini-decision-2`, `gemini_decision_1`) đi qua `gap-net` `https://` (`tls_ca_secret`, `use_system_ca_bundle`, `pqc_tls_mode`), tự xóa `CalibrationTable` khi đổi model (`RTE-067`) và fail-closed về `BaselineRouter` (`INV-17`).
 
 ## HTTP/3 QUIC (`OPS-005`, `ADR-026`)
 - Chạy song song TCP HTTP/1.1+2 (`Alt-Svc`) và UDP QUIC `h3` (`quinn` + `h3`).
@@ -256,30 +256,33 @@
 <tr><th scope="row"><code>laya-candle:f32</code> (zero-shot)</th><td>Không đạt cổng G-S1</td><td>14,29%</td><td>73,85 ms</td><td>Chỉ bật khi chọn trong <code>[router]</code> (<code>INV-17</code>)</td></tr></tbody>
   </table>
 </div><aside class="callout callout-important">
-  <p class="callout-title">An toàn Dự phòng INV-17 &amp; Tách Biệt Mặt phẳng</p>
-  <div class="callout-body"><p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> hoặc Google <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding (<a href="../getting-started/production-config.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>) quá hạn hay lệch model trên snapshot, GAP tự rơi êm về tìm kiếm BM25 tất định kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không ảnh hưởng Cedar.</p></div>
+  <p class="callout-title">An toàn Dự phòng INV-17, TLS &amp; Tách Biệt Mặt phẳng</p>
+  <div class="callout-body"><p>Nếu bất kỳ provider System-1 nào (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> gồm <code>Jev 1.16.0 LTSafe</code> <code>jev-1.16.0</code>, hoặc Google <code>gemini_decisions</code> <code>gemini-decision-2</code> / <code>gemini_decision_1</code>) hoặc nhà cung cấp embedding (<a href="../getting-started/production-config.html#universal-embeddings"><code>[embeddings]</code></a>, <code>ADR-045</code>) quá hạn, thiếu chứng chỉ CA cho <code>https://</code> (<code>router.tls_ca_secret</code> / <code>router.use_system_ca_bundle</code>), hay lệch model trên snapshot, GAP tự rơi êm về tìm kiếm BM25 tất định (<code>BASELINE_FALLBACK</code>) kèm cảnh báo <code>GAP_DISCOVERY_DEGRADED</code> mà không ảnh hưởng Cedar. Tiền tố <code>model_id()</code> tách biệt tự xóa <code>CalibrationTable</code> (<code>RTE-067</code>) và <code>gap doctor</code> cảnh báo ở <code>prod</code> với <code>jev-latest</code> hoặc <code>gemini_decision_1</code> (<code>RTE-051</code>).</p></div>
 </aside><details class="going-deeper">
-  <summary>Chi tiết đặc tả: cấu hình [router] &amp; lý do gap-s1 không chứa adapter chat LLM (ADR-028, ADR-042)</summary>
-  <div class="details-body"><p>Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals), <code>ADR-028</code> và <code>ADR-042</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/streaming tới OpenAI/Anthropic/Ollama; bộ làm giàu schema (<a href="../getting-started/production-config.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion.</p><figure class="code-figure">
+  <summary>Chi tiết đặc tả: [router] v2, tiêu chí NOUL, HTTPS TLS gap-net &amp; lý do gap-s1 không chứa adapter chat LLM (ADR-028, ADR-042, ADR-054)</summary>
+  <div class="details-body"><p>Theo <code>spec/01-architecture.md</code> (Mục 1 Non-goals), <code>ADR-028</code>, <code>ADR-042</code> và <code>ADR-054</code>, <code>gap-s1</code> chủ đích không chứa adapter chat/streaming tới OpenAI/Anthropic/Ollama. <code>gemini_decisions</code> (alias <code>gemini_decision_2</code>, mặc định <code>gemini-decision-2</code>) hỗ trợ xác suất <code>noul</code> đầy đủ <code>[0.0, 1.0]</code>, <code>score.confidence</code> theo độ trải và <code>usage.total_input_tokens</code> (<code>total_output_tokens == 0</code>), còn TypeSafe <code>jev</code> hỗ trợ <code>jev-1.16.0</code> LTSafe, tiêu chí <code>NOUL</code> 2 khóa <code>{"true","false"}</code> (<code>DecisionQuestion::NoulWithCriteria</code>) và <code>score.legend</code> dạng object hoặc chuỗi. Bộ làm giàu schema (<a href="../getting-started/production-config.html#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) nằm trọn trong mặt phẳng điều khiển ingestion.</p><figure class="code-figure">
   <div class="code-toolbar">
     <div class="code-meta">
       <span class="code-lang">toml</span>
-      <span class="code-title">gap.toml — Cấu hình [router] Tùy chọn</span>
+      <span class="code-title">gap.toml — Cấu hình [router] v2 &amp; HTTPS TLS qua gap-net</span>
     </div>
     <span class="copy">
-      <button type="button" class="copy-button" command="--copy" commandfor="rt-s1-toml" aria-label="Sao chép đoạn mã toml (gap.toml — Cấu hình [router] Tùy chọn)">
+      <button type="button" class="copy-button" command="--copy" commandfor="rt-s1-toml" aria-label="Sao chép đoạn mã toml (gap.toml — Cấu hình [router] v2 &amp; HTTPS TLS qua gap-net)">
         <span class="icon" aria-hidden="true"></span>
       </button>
       <span class="tip" role="status"></span>
     </span>
   </div>
-  <pre role="region" aria-label="gap.toml — Cấu hình [router] Tùy chọn" tabindex="0"><code id="rt-s1-toml" class="language-toml">[router]
-# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1
-provider = &quot;gemini_decision_1&quot;
+  <pre role="region" aria-label="gap.toml — Cấu hình [router] v2 &amp; HTTPS TLS qua gap-net" tabindex="0"><code id="rt-s1-toml" class="language-toml">[router]
+# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1 | gemini_decisions (alias gemini_decision_2)
+provider = &quot;gemini_decisions&quot;
 endpoint = &quot;https://generativelanguage.googleapis.com&quot;
-model = &quot;gemini-decision-1&quot;
+model = &quot;gemini-decision-2&quot;   # hoặc provider = &quot;jev&quot;, model = &quot;jev-1.16.0&quot; (LTSafe)
 api_key_secret = &quot;env://GEMINI_API_KEY&quot;
-timeout_ms = 400</code></pre>
+timeout_ms = 400
+use_system_ca_bundle = true
+pqc_tls_mode = &quot;hybrid_preferred&quot; # &quot;hybrid_preferred&quot; | &quot;hybrid_strict&quot; | &quot;classical_only&quot;
+# tls_ca_secret = &quot;file:///etc/gap/secrets/router-ca.pem&quot;</code></pre>
 </figure></div>
 </details>
 </section><section id="http3-dual-stack" tabindex="-1" class="doc-section">
@@ -345,7 +348,7 @@ tls_key_secret = &quot;file:///etc/gap/key.pem&quot;</code></pre>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-18, ADR-021..053 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M17.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-18, ADR-021..054 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M18.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

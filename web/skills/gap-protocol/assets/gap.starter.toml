@@ -1,4 +1,4 @@
-# GAP v1.4.0 Starter Configuration (LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v1.4.1 Starter Configuration (System-1 Decision v2 + Native HTTPS TLS + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -126,3 +126,14 @@ scopes = ["read"]
 # max_batch = 64
 # ring_capacity = 1024
 # wait_strategy = "adaptive"
+#
+# Optional v1.4.1 System-1 Decision Router v2 & Native gap-net HTTPS TLS (`ADR-054`, `RTE-047`..`051`, `INV-17`)
+# [router]
+# provider = "gemini_decisions"  # alias "gemini_decision_2" (defaults to "gemini-decision-2"); or "jev" / "receptron_laya"
+# endpoint = "https://generativelanguage.googleapis.com"
+# model = "gemini-decision-2"    # or "jev-1.16.0" (Jev 1.16.0 LTSafe) with provider = "jev"
+# api_key_secret = "env://GEMINI_API_KEY"
+# timeout_ms = 400
+# use_system_ca_bundle = true
+# pqc_tls_mode = "hybrid_preferred" # "hybrid_preferred" | "hybrid_strict" | "classical_only"
+# tls_ca_secret = "file:///etc/gap/secrets/router-ca.pem"

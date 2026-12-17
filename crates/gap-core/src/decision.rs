@@ -50,7 +50,7 @@ pub struct DecisionQuestionInput {
     pub kind: DecisionQuestionKind,
     /// Sanitized instructions/predicate text.
     pub instructions: String,
-    /// Ordered criteria (`>= 2` for `CHOICE`/`SCORE`, empty for `NOUL`).
+    /// Ordered criteria (`>= 2` for `CHOICE`/`SCORE`, empty or 2-entry `true`/`false` criteria for `NOUL`).
     pub criteria: Vec<DecisionCriterionInput>,
 }
 

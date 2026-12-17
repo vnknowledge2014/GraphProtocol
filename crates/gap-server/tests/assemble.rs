@@ -954,6 +954,36 @@ base_url = "http://127.0.0.1:9101"
         "s1:gemini:gemini-decision-1"
     );
 
+    // 2b. `gemini_decisions` wires `gemini-decision-2` by default (`RTE-048`).
+    let gemini_v2_toml = tmp.path().join("gap-gemini-v2.toml");
+    fs::write(
+        &gemini_v2_toml,
+        r#"profile = "dev"
+
+[router]
+provider = "gemini_decisions"
+endpoint = "http://127.0.0.1:19999"
+timeout_ms = 250
+
+[[branches]]
+id = "shop"
+protocol = "openapi"
+trust = "T1"
+
+[branches.openapi]
+spec = "shop.openapi.json"
+base_url = "http://127.0.0.1:9101"
+"#,
+    )
+    .unwrap();
+    let sf_gemini_v2 = ServerFile::load(&gemini_v2_toml).unwrap();
+    let assembled_gemini_v2 = assemble(&sf_gemini_v2, &FakeBranchFactory).await.unwrap();
+    assert!(assembled_gemini_v2.discovery.using_s1);
+    assert_eq!(
+        assembled_gemini_v2.discovery.router_id(),
+        "s1:gemini:gemini-decision-2"
+    );
+
     // 3. `laya_ort` degrades fail-open to baseline with startup warning (`INV-17`).
     let ort_toml = tmp.path().join("gap-ort.toml");
     fs::write(

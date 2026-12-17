@@ -159,8 +159,10 @@
       "description": "Discovery System-1 decision router configuration (`ADR-028`, `INV-17`).",
       "$ref": "#/$defs/RouterSectionConfig",
       "default": {
+        "pqc_tls_mode": "hybrid_preferred",
         "provider": "disabled",
-        "timeout_ms": 400
+        "timeout_ms": 400,
+        "use_system_ca_bundle": true
       }
     },
     "security": {
@@ -3199,7 +3201,7 @@
       "additionalProperties": false
     },
     "RouterProviderConfig": {
-      "description": "Optional System-1 decision model provider configured under `[router]` (`ADR-028`, `RTE-047`..`049`).",
+      "description": "Optional System-1 decision model provider configured under `[router]` (`ADR-028`, `ADR-054`, `RTE-047`..`049`).",
       "oneOf": [
         {
           "description": "Default deterministic BM25+HNSW baseline router (`BASELINE_FALLBACK`, `INV-17`).",
@@ -3232,9 +3234,14 @@
           "const": "jev"
         },
         {
-          "description": "Google `Gemini Decision 1` (`POST /v1beta/decisions`).",
+          "description": "Legacy Google `Gemini Decision 1` (`POST /v1beta/decisions`).",
           "type": "string",
           "const": "gemini_decision_1"
+        },
+        {
+          "description": "Google `Gemini Decisions` v2 (`POST /v1beta/decisions`, defaults to `gemini-decision-2`, `ADR-054`).",
+          "type": "string",
+          "const": "gemini_decisions"
         }
       ]
     },
@@ -3254,18 +3261,23 @@
           ]
         },
         "endpoint": {
-          "description": "Optional provider base or full endpoint URL (`http://127.0.0.1:4000` or proxy).",
+          "description": "Optional provider base or full endpoint URL (`http://127.0.0.1:4000` or `https://...`).",
           "type": [
             "string",
             "null"
           ]
         },
         "model": {
-          "description": "Optional provider model override (e.g. `jev-latest`, `gemini-decision-1`, `convaiinnovations/laya`).",
+          "description": "Optional provider model override (e.g. `jev-1.16.0`, `jev-latest`, `gemini-decision-2`, `gemini-decision-1`, `convaiinnovations/laya`).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "pqc_tls_mode": {
+          "description": "Post-quantum TLS 1.3 mode for outbound decision HTTPS (`hybrid_preferred`, `hybrid_strict`, or `classical_only`, `SEC-112`, `RTE-049`).",
+          "type": "string",
+          "default": "hybrid_preferred"
         },
         "provider": {
           "description": "Selected System-1 decision provider (`disabled` by default per `G-S1` / `INV-17`).",
@@ -3278,6 +3290,22 @@
           "format": "uint64",
           "default": 400,
           "minimum": 0
+        },
+        "tls_ca_secret": {
+          "description": "Optional custom PEM CA certificate bundle secret reference for native `https://` (`INV-15`, `RTE-049`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "use_system_ca_bundle": {
+          "description": "Load host system root CA certificates when `tls_ca_secret` is omitted (`true` default, `RTE-049`).",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false

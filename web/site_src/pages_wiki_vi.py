@@ -1,4 +1,4 @@
-"""Vietnamese Deep-Wiki pages: Knowledge Hub (Concepts & 53 ADRs) + Error Codes & Crates Matrix."""
+"""Vietnamese Deep-Wiki pages: Knowledge Hub (Concepts & 54 ADRs) + Error Codes & Crates Matrix."""
 from __future__ import annotations
 
 from .nav import link_to_page
@@ -20,19 +20,19 @@ def build_wiki_vi() -> dict[str, dict]:
 
     wiki_hub = {
         "lead": (
-            "Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 53 Quyết định Kiến trúc (ADR-001 tới ADR-053)."
+            "Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 54 Quyết định Kiến trúc (ADR-001 tới ADR-054)."
         ),
         "learn_bullets": [
             "Nhấn từng khối trên Đồ thị Tri thức SVG để lọc đồng thời mục khái niệm và các ADR liên quan.",
             "Đọc bộ thẻ khái niệm A-Z kèm liên kết ngược (backlinks) trỏ thẳng tới bài hướng dẫn và phòng Lab.",
-            "Tra cứu đầy đủ 53 ADR trích xuất tự động từ docs/01-DECISIONS.md mỗi lần build tài liệu.",
+            "Tra cứu đầy đủ 54 ADR trích xuất tự động từ docs/01-DECISIONS.md mỗi lần build tài liệu.",
         ],
         "sections": [
             {
                 "id": "knowledge-graph",
                 "h2": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác",
                 "subheadings": [],
-                "html": """<p>Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 53 ADR theo đúng trụ cột đó:</p>"""
+                "html": """<p>Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 54 ADR theo đúng trụ cột đó:</p>"""
                 + render_wiki_graph_svg("vi"),
             },
             {
@@ -44,7 +44,7 @@ def build_wiki_vi() -> dict[str, dict]:
             },
             {
                 "id": "adr-ledger",
-                "h2": "3. Bảng Tra Toàn Bộ 53 ADR (ADR-001..ADR-053)",
+                "h2": "3. Bảng Tra Toàn Bộ 54 ADR (ADR-001..ADR-054)",
                 "subheadings": [],
                 "html": """<p>Phân tích trực tiếp từ tệp gốc <code>docs/01-DECISIONS.md</code> khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại:</p>"""
                 + render_adr_ledger_table("vi")
@@ -55,13 +55,13 @@ def build_wiki_vi() -> dict[str, dict]:
                 ),
             },
         ],
-        "markdown": """# GAP Wiki — Khái Niệm & 53 ADR
+        "markdown": """# GAP Wiki — Khái Niệm & 54 ADR
 
 Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DECISIONS.md`, `spec/00..18` và `tools/layers.toml`:
 
 - **Mục 1:** Đồ thị Tri thức Tương tác (`#wiki-graph-svg`).
 - **Mục 2:** Bộ thẻ Khái niệm A-Z kèm liên kết ngược (backlinks) tới mọi trang hướng dẫn.
-- **Mục 3:** Đầy đủ 53 ADR từ `ADR-001` tới `ADR-053`.
+- **Mục 3:** Đầy đủ 54 ADR từ `ADR-001` tới `ADR-054`.
 - **Trang song hành:** `vi/wiki/errors-and-crates.html` (49 mã lỗi `GAP_*`, 13 giao thức, 38 crate Rust).
 """,
     }
@@ -94,7 +94,7 @@ Bách khoa tương tác song ngữ trích xuất trực tiếp từ `docs/01-DEC
                 "id": "crate-matrix",
                 "h2": "3. Ma Trận Phân Tầng 38 Crate Rust (`ARC-001` & `ARC-002`)",
                 "subheadings": [],
-                "html": f"""<p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Khái niệm &amp; 53 ADR</a>.</p>"""
+                "html": f"""<p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="{esc(u_err('wiki-hub'))}">GAP Wiki Khái niệm &amp; 54 ADR</a>.</p>"""
                 + crate_html,
             },
         ],

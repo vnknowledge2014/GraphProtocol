@@ -570,7 +570,7 @@ impl Default for TelemetryConfig {
     }
 }
 
-/// Optional System-1 decision model provider configured under `[router]` (`ADR-028`, `RTE-047`..`049`).
+/// Optional System-1 decision model provider configured under `[router]` (`ADR-028`, `ADR-054`, `RTE-047`..`049`).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RouterProviderConfig {
@@ -587,9 +587,20 @@ pub enum RouterProviderConfig {
     ReceptronLaya,
     /// TypeSafe AI `Jev` (`POST /v1/systemone`).
     Jev,
-    /// Google `Gemini Decision 1` (`POST /v1beta/decisions`).
+    /// Legacy Google `Gemini Decision 1` (`POST /v1beta/decisions`).
     #[serde(rename = "gemini_decision_1")]
     GeminiDecision1,
+    /// Google `Gemini Decisions` v2 (`POST /v1beta/decisions`, defaults to `gemini-decision-2`, `ADR-054`).
+    #[serde(rename = "gemini_decisions", alias = "gemini_decision_2")]
+    GeminiDecisions,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+fn default_router_pqc_tls_mode() -> String {
+    "hybrid_preferred".to_owned()
 }
 
 /// Optional discovery-plane router configuration (`[router]`, `RTE-044`, `RTE-049`, `INV-17`).
@@ -598,10 +609,10 @@ pub enum RouterProviderConfig {
 pub struct RouterSectionConfig {
     /// Selected System-1 decision provider (`disabled` by default per `G-S1` / `INV-17`).
     pub provider: RouterProviderConfig,
-    /// Optional provider base or full endpoint URL (`http://127.0.0.1:4000` or proxy).
+    /// Optional provider base or full endpoint URL (`http://127.0.0.1:4000` or `https://...`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
-    /// Optional provider model override (e.g. `jev-latest`, `gemini-decision-1`, `convaiinnovations/laya`).
+    /// Optional provider model override (e.g. `jev-1.16.0`, `jev-latest`, `gemini-decision-2`, `gemini-decision-1`, `convaiinnovations/laya`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Optional secret reference for provider API key (`env://...` or `file://...`, `INV-15`).
@@ -609,6 +620,15 @@ pub struct RouterSectionConfig {
     pub api_key_secret: Option<SecretRef>,
     /// Per-call S1 inference preemption budget in milliseconds (`RTE-044`, default `400`).
     pub timeout_ms: u64,
+    /// Optional custom PEM CA certificate bundle secret reference for native `https://` (`INV-15`, `RTE-049`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls_ca_secret: Option<SecretRef>,
+    /// Load host system root CA certificates when `tls_ca_secret` is omitted (`true` default, `RTE-049`).
+    #[serde(default = "default_true")]
+    pub use_system_ca_bundle: bool,
+    /// Post-quantum TLS 1.3 mode for outbound decision HTTPS (`hybrid_preferred`, `hybrid_strict`, or `classical_only`, `SEC-112`, `RTE-049`).
+    #[serde(default = "default_router_pqc_tls_mode")]
+    pub pqc_tls_mode: String,
 }
 
 impl Default for RouterSectionConfig {
@@ -619,6 +639,9 @@ impl Default for RouterSectionConfig {
             model: None,
             api_key_secret: None,
             timeout_ms: 400,
+            tls_ca_secret: None,
+            use_system_ca_bundle: true,
+            pqc_tls_mode: default_router_pqc_tls_mode(),
         }
     }
 }
@@ -1009,6 +1032,7 @@ fn is_bool_leaf(path: &[String]) -> bool {
                 Some("embeddings"),
                 Some("normalize_l2" | "allow_cloud_embeddings" | "allow_insecure_http"),
             )
+            | (Some("router"), Some("use_system_ca_bundle"))
             | (Some("federation"), Some("inbound_enabled"))
             | (
                 Some("audit"),
@@ -1455,6 +1479,7 @@ impl GapConfig {
                 | RouterProviderConfig::ReceptronLaya
                 | RouterProviderConfig::Jev
                 | RouterProviderConfig::GeminiDecision1
+                | RouterProviderConfig::GeminiDecisions
         );
         if remote_provider {
             let empty_ep = self
@@ -1474,13 +1499,25 @@ impl GapConfig {
         if self.profile == Profile::Prod
             && matches!(
                 self.router.provider,
-                RouterProviderConfig::Jev | RouterProviderConfig::GeminiDecision1
+                RouterProviderConfig::Jev
+                    | RouterProviderConfig::GeminiDecision1
+                    | RouterProviderConfig::GeminiDecisions
             )
             && self.router.api_key_secret.is_none()
         {
             return Err(ConfigError::Validation {
                 field: "router.api_key_secret",
-                reason: "`router.api_key_secret` is required for Jev / Gemini Decision 1 in `prod` (`RTE-049`, `INV-15`)"
+                reason: "`router.api_key_secret` is required for Jev / Gemini Decisions in `prod` (`RTE-049`, `INV-15`)"
+                    .to_owned(),
+            });
+        }
+        if !matches!(
+            self.router.pqc_tls_mode.trim(),
+            "hybrid_preferred" | "hybrid_strict" | "classical_only"
+        ) {
+            return Err(ConfigError::Validation {
+                field: "router.pqc_tls_mode",
+                reason: "must be `hybrid_preferred`, `hybrid_strict`, or `classical_only` (`SEC-112`, `RTE-049`)"
                     .to_owned(),
             });
         }
@@ -2090,6 +2127,17 @@ max_cost_units = 10000
                 "docs/config.schema.json missing M17 schema token {m17_tok}"
             );
         }
+        for m18_tok in [
+            "\"gemini_decisions\"",
+            "\"tls_ca_secret\"",
+            "\"use_system_ca_bundle\"",
+            "\"pqc_tls_mode\"",
+        ] {
+            assert!(
+                committed.contains(m18_tok),
+                "docs/config.schema.json missing M18 schema token {m18_tok}"
+            );
+        }
     }
 
     // spec: OPS-005, INV-15
@@ -2184,6 +2232,107 @@ max_cost_units = 10000
         .expect("prod router with env secret ref must validate");
         assert_eq!(valid.router.provider, RouterProviderConfig::GeminiDecision1);
         assert_eq!(valid.router.timeout_ms, 250);
+    }
+
+    // spec: RTE-048, RTE-049, RTE-051
+    #[test]
+    fn router_gemini_decisions_v2_and_legacy_v1_compat() {
+        let missing_ep = GapConfig::from_toml_str(
+            "profile = \"dev\"\n[router]\nprovider = \"gemini_decisions\"\n",
+        );
+        assert!(matches!(
+            missing_ep,
+            Err(ConfigError::Validation {
+                field: "router.endpoint",
+                ..
+            })
+        ));
+
+        let prod_missing_key = GapConfig::from_toml_str(
+            "profile = \"prod\"\n[router]\nprovider = \"gemini_decisions\"\nendpoint = \"https://generativelanguage.googleapis.com\"\n",
+        );
+        assert!(matches!(
+            prod_missing_key,
+            Err(ConfigError::Validation {
+                field: "router.api_key_secret",
+                ..
+            })
+        ));
+
+        let v2_primary = GapConfig::from_toml_str(
+            "profile = \"prod\"\n[router]\nprovider = \"gemini_decisions\"\nendpoint = \"https://generativelanguage.googleapis.com\"\napi_key_secret = \"env://GEMINI_API_KEY\"\n",
+        )
+        .expect("gemini_decisions validates in prod");
+        assert_eq!(
+            v2_primary.router.provider,
+            RouterProviderConfig::GeminiDecisions
+        );
+        let serialized_provider = toml::to_string(&v2_primary.router).expect("serialize router");
+        assert!(serialized_provider.contains("provider = \"gemini_decisions\""));
+
+        let v2_alias = GapConfig::from_toml_str(
+            "profile = \"prod\"\n[router]\nprovider = \"gemini_decision_2\"\nendpoint = \"https://generativelanguage.googleapis.com\"\nmodel = \"gemini-decision-2\"\napi_key_secret = \"env://GEMINI_API_KEY\"\n",
+        )
+        .expect("gemini_decision_2 alias must map to GeminiDecisions");
+        assert_eq!(
+            v2_alias.router.provider,
+            RouterProviderConfig::GeminiDecisions
+        );
+        assert_eq!(v2_alias.router.model.as_deref(), Some("gemini-decision-2"));
+
+        let v1_compat = GapConfig::from_toml_str(
+            "profile = \"dev\"\n[router]\nprovider = \"gemini_decision_1\"\nendpoint = \"http://127.0.0.1:4200\"\n",
+        )
+        .expect("legacy gemini_decision_1 stays backwards compatible");
+        assert_eq!(
+            v1_compat.router.provider,
+            RouterProviderConfig::GeminiDecision1
+        );
+    }
+
+    // spec: RTE-049, RTE-051, SEC-112, INV-15
+    #[test]
+    fn router_tls_defaults_overrides_and_pqc_mode_validation() {
+        let defaults = GapConfig::from_toml_str("").expect("default config validates");
+        assert_eq!(defaults.router.tls_ca_secret, None);
+        assert!(defaults.router.use_system_ca_bundle);
+        assert_eq!(defaults.router.pqc_tls_mode, "hybrid_preferred");
+
+        for mode in ["hybrid_preferred", "hybrid_strict", "classical_only"] {
+            let cfg = GapConfig::from_toml_and_env(
+                &format!(
+                    "profile = \"prod\"\n[router]\nprovider = \"jev\"\nendpoint = \"https://api.typesafe.ai\"\nmodel = \"jev-1.16.0\"\napi_key_secret = \"env://JEV_API_KEY\"\ntls_ca_secret = \"file:///etc/gap/ca.pem\"\npqc_tls_mode = \"{mode}\"\n"
+                ),
+                [("GAP_ROUTER__USE_SYSTEM_CA_BUNDLE", "false")],
+            )
+            .expect("valid router TLS config and env override must validate");
+            assert_eq!(
+                cfg.router.tls_ca_secret,
+                Some(SecretRef::File {
+                    path: "/etc/gap/ca.pem".to_owned()
+                })
+            );
+            assert!(!cfg.router.use_system_ca_bundle);
+            assert_eq!(cfg.router.pqc_tls_mode, mode);
+        }
+
+        for bad_mode in ["", "mlkem_only", "tls12_only"] {
+            let err =
+                GapConfig::from_toml_str(&format!("[router]\npqc_tls_mode = \"{bad_mode}\"\n"))
+                    .expect_err("invalid router.pqc_tls_mode must fail");
+            assert!(matches!(
+                err,
+                ConfigError::Validation {
+                    field: "router.pqc_tls_mode",
+                    ..
+                }
+            ));
+        }
+
+        let canary = "inline-ca-pem-canary";
+        let err = GapConfig::from_toml_str(&format!("[router]\ntls_ca_secret = \"{canary}\"\n"))
+            .expect_err("inline router.tls_ca_secret must fail");
+        assert!(!err.to_string().contains(canary));
     }
 
     // spec: OPS-001, REC-007, FED-002, FED-009, INV-20

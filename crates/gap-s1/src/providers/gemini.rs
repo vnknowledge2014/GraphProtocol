@@ -1,5 +1,5 @@
-//! Google `Gemini Decision 1` (`POST /v1beta/decisions`) zero-output-token adapter
-//! (`ADR-028`, `RTE-048`, `RTE-049`, `INV-15`).
+//! Google `Gemini Decision 1` & `Gemini Decision 2` (`POST /v1beta/decisions`) zero-output-token
+//! adapter (`ADR-028`, `RTE-048`, `RTE-049`, `INV-15`).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -9,21 +9,25 @@ use std::time::Duration;
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::secret::SecretString;
 use gap_core::traits::BoxFuture;
+use gap_net::tls::TlsClientConfig;
 use gap_route::s1_adapter::DecisionBackend;
 use gap_route::{GroupOption, sanitize_default};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
 use crate::providers::http_client::{
-    DecisionBatchParams, DecisionHttpTransport, TcpHttpDecisionTransport, build_routing_questions,
-    dispatch_decision_batch, resolve_provider_url,
+    DecisionBatchParams, DecisionHttpTransport, TcpHttpDecisionTransport, apply_optional_tls,
+    build_routing_questions, dispatch_decision_batch, resolve_provider_url,
 };
 use crate::providers::types::{
     DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
     align_choice_probabilities_to_logits,
 };
 
-/// Official Gemini Decisions API model identifier (`aistudio.google.com/docs/models/gemini-decision-1`).
+/// Official Gemini Decision 1 API model identifier (`aistudio.google.com/docs/models/gemini-decision-1`).
 pub const GEMINI_DECISION_1_DEFAULT_MODEL: &str = "gemini-decision-1";
+
+/// Official Gemini Decision 2 API model identifier (`RTE-048`).
+pub const GEMINI_DECISION_2_DEFAULT_MODEL: &str = "gemini-decision-2";
 
 /// Maximum independent questions accepted per shared input batch by Google's Decisions API (`RTE-048`).
 pub const GEMINI_MAX_QUESTIONS_PER_CALL: usize = 1_000;
@@ -31,9 +35,9 @@ pub const GEMINI_MAX_QUESTIONS_PER_CALL: usize = 1_000;
 /// Configuration for [`GeminiDecisionBackend`] (`RTE-048`, `RTE-049`, `INV-15`).
 #[derive(Clone)]
 pub struct GeminiDecisionConfig {
-    /// Base proxy/endpoint URL (e.g. `http://127.0.0.1:4200` for Envoy/proxy or custom TLS transport).
+    /// Base proxy/endpoint URL (e.g. `https://generativelanguage.googleapis.com` or `http://127.0.0.1:4200`).
     pub endpoint: String,
-    /// Model identifier (`"gemini-decision-1"` by default).
+    /// Model identifier (`"gemini-decision-1"` or `"gemini-decision-2"`).
     pub model: String,
     /// Gemini API credential passed via `x-goog-api-key` (`SecretString`, redacted per `INV-15`).
     pub api_key: Option<SecretString>,
@@ -79,9 +83,40 @@ impl GeminiDecisionConfig {
             ..Self::strict(endpoint, api_key)
         }
     }
+
+    /// Builds a strict egress-guarded `GeminiDecisionConfig` defaulting to [`GEMINI_DECISION_2_DEFAULT_MODEL`] (`RTE-048`, `RTE-049`).
+    #[must_use]
+    pub fn strict_v2(endpoint: impl Into<String>, api_key: Option<SecretString>) -> Self {
+        Self {
+            model: GEMINI_DECISION_2_DEFAULT_MODEL.to_owned(),
+            ..Self::strict(endpoint, api_key)
+        }
+    }
+
+    /// Builds a loopback-permitted `GeminiDecisionConfig` defaulting to [`GEMINI_DECISION_2_DEFAULT_MODEL`] (`RTE-048`).
+    #[must_use]
+    pub fn loopback_v2(endpoint: impl Into<String>, api_key: Option<SecretString>) -> Self {
+        Self {
+            model: GEMINI_DECISION_2_DEFAULT_MODEL.to_owned(),
+            ..Self::loopback(endpoint, api_key)
+        }
+    }
+
+    /// Attaches a [`TlsClientConfig`] for `https://` endpoints when backed by [`TcpHttpDecisionTransport`] (`RTE-049`).
+    #[must_use]
+    pub fn with_tls(self, tls: TlsClientConfig) -> Self {
+        self.with_optional_tls(Some(tls))
+    }
+
+    /// Attaches an optional [`TlsClientConfig`] for `https://` endpoints (`RTE-049`).
+    #[must_use]
+    pub fn with_optional_tls(mut self, tls: Option<TlsClientConfig>) -> Self {
+        apply_optional_tls(&mut self.transport, tls);
+        self
+    }
 }
 
-/// Google `gemini-decision-1` (`POST /v1beta/decisions`) adapter implementing [`DecisionBackend`]
+/// Google Gemini Decisions (`POST /v1beta/decisions`) adapter implementing [`DecisionBackend`]
 /// and multi-question batch evaluation with zero output tokens (`RTE-048`, `INV-15`, `INV-17`).
 #[derive(Clone)]
 pub struct GeminiDecisionBackend {
@@ -130,7 +165,8 @@ impl GeminiDecisionBackend {
             return Err(GapError::new(
                 ErrorCode::ValidationError,
                 format!(
-                    "gemini-decision-1 accepts at most {GEMINI_MAX_QUESTIONS_PER_CALL} questions per request (got {})",
+                    "{} accepts at most {GEMINI_MAX_QUESTIONS_PER_CALL} questions per request (got {})",
+                    self.config.model,
                     questions.len()
                 ),
             ));

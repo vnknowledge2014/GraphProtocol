@@ -11,7 +11,8 @@ use gap_core::traits::BoxFuture;
 use gap_route::{DecisionBackend, GroupOption, SINK_OPTION_KEY};
 
 use crate::providers::types::{
-    choice_answer_from_logits, noul_answer_from_logits, score_answer_from_logits,
+    choice_answer_from_logits, noul_answer_from_logits, noul_prompt_and_options,
+    score_answer_from_logits,
 };
 use crate::providers::{DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend};
 
@@ -711,21 +712,23 @@ impl MultiHeadDecisionBackend for LayaCandle {
                     answers.insert(key.clone(), score_answer_from_logits(criteria, logits));
                 }
                 DecisionQuestion::Noul { instructions } => {
-                    let opts = [
-                        GroupOption {
-                            key: "yes".to_owned(),
-                            text: "affirmative true supported".to_owned(),
-                            prior: 0.0,
-                        },
-                        GroupOption {
-                            key: "no".to_owned(),
-                            text: "negative false unsupported".to_owned(),
-                            prior: 0.0,
-                        },
-                    ];
-                    let seq = self
-                        .sequence_builder()
-                        .build(state_jcs, instructions, &opts)?;
+                    let (prompt, opts) = noul_prompt_and_options(instructions, None);
+                    let seq = self.sequence_builder().build(state_jcs, &prompt, &opts)?;
+                    total_tokens = total_tokens
+                        .saturating_add(u64::try_from(seq.input_ids.len()).unwrap_or(0));
+                    let out = self.forward_sequence(&seq)?;
+                    answers.insert(key.clone(), noul_answer_from_logits(&out.noul_logits));
+                }
+                DecisionQuestion::NoulWithCriteria {
+                    instructions,
+                    true_criteria,
+                    false_criteria,
+                } => {
+                    let (prompt, opts) = noul_prompt_and_options(
+                        instructions,
+                        Some((true_criteria, false_criteria)),
+                    );
+                    let seq = self.sequence_builder().build(state_jcs, &prompt, &opts)?;
                     total_tokens = total_tokens
                         .saturating_add(u64::try_from(seq.input_ids.len()).unwrap_or(0));
                     let out = self.forward_sequence(&seq)?;
@@ -1741,6 +1744,14 @@ mod tests {
                 instructions: "Is this a read-only billing query?".to_owned(),
             },
         );
+        questions.insert(
+            "safe_with_criteria".to_owned(),
+            DecisionQuestion::noul_with_criteria(
+                "Is this safe to execute automatically?",
+                "Read-only billing lookup with no state mutation",
+                "Modifies or deletes customer data",
+            ),
+        );
 
         let batch = model
             .evaluate_batch(
@@ -1751,7 +1762,7 @@ mod tests {
             .expect("multi-head batch succeeds");
         assert_eq!(batch.output_tokens, 0);
         assert!(batch.input_tokens > 0);
-        assert_eq!(batch.answers.len(), 3);
+        assert_eq!(batch.answers.len(), 4);
 
         match batch.answers.get("route").expect("choice answer") {
             DecisionAnswer::Choice {
@@ -1789,6 +1800,18 @@ mod tests {
                 assert!((0.5..=1.0).contains(confidence));
             }
             other => panic!("expected Noul answer, got {other:?}"),
+        }
+
+        match batch
+            .answers
+            .get("safe_with_criteria")
+            .expect("noul_with_criteria answer")
+        {
+            DecisionAnswer::Noul { noul, confidence } => {
+                assert!((0.0..=1.0).contains(noul));
+                assert!((0.5..=1.0).contains(confidence));
+            }
+            other => panic!("expected Noul answer for NoulWithCriteria, got {other:?}"),
         }
     }
 }

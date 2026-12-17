@@ -7,10 +7,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_net::tls::TlsClientConfig;
 use gap_net::{GapNetError, HttpClient, HttpRequest as NetHttpRequest};
 use gap_route::GroupOption;
 use gap_route::{SINK_OPTION_KEY, SINK_OPTION_TEXT, sanitize_default};
-use gap_sec::egress::EgressPolicy;
+use gap_sec::egress::{EgressPolicy, Scheme};
 use http::header::{ACCEPT, CONTENT_TYPE};
 
 use crate::candle::json::{JsonValue, escape_json_str, parse_json};
@@ -41,9 +42,26 @@ pub trait DecisionHttpTransport: Send + Sync + fmt::Debug {
         json_body: &str,
         timeout: Duration,
     ) -> GapResult<DecisionHttpResponse>;
+
+    /// Returns a cloned transport configured with `tls` when backed by a TLS-capable transport.
+    fn with_tls_config(
+        &self,
+        _tls: Option<TlsClientConfig>,
+    ) -> Option<Arc<dyn DecisionHttpTransport>> {
+        None
+    }
 }
 
-/// Pure-std synchronous HTTP/1.1 transport enforcing [`EgressGuardHook`] SSRF validation (`RTE-049`).
+pub(crate) fn apply_optional_tls(
+    transport: &mut Arc<dyn DecisionHttpTransport>,
+    tls: Option<TlsClientConfig>,
+) {
+    if let Some(updated) = transport.with_tls_config(tls) {
+        *transport = updated;
+    }
+}
+
+/// Pure-std synchronous HTTP/HTTPS transport enforcing [`EgressGuardHook`] SSRF validation (`RTE-049`).
 #[derive(Debug, Clone)]
 pub struct TcpHttpDecisionTransport {
     /// TCP connect timeout budget.
@@ -52,6 +70,8 @@ pub struct TcpHttpDecisionTransport {
     pub max_response_bytes: usize,
     /// Fail-closed egress policy invoked prior to socket connection (`INV-07` / SSRF defense).
     pub egress_guard: Arc<dyn EgressGuardHook>,
+    /// Optional TLS trust configuration required for `https://` endpoints (`RTE-049`).
+    pub tls: Option<TlsClientConfig>,
 }
 
 impl TcpHttpDecisionTransport {
@@ -62,6 +82,7 @@ impl TcpHttpDecisionTransport {
             connect_timeout: crate::sidecar::DEFAULT_SIDECAR_CONNECT_TIMEOUT,
             max_response_bytes: crate::sidecar::DEFAULT_MAX_RESPONSE_BYTES,
             egress_guard: GapSecEgressHook::strict().into_hook(),
+            tls: None,
         }
     }
 
@@ -72,6 +93,19 @@ impl TcpHttpDecisionTransport {
             egress_guard: GapSecEgressHook::loopback_allowed().into_hook(),
             ..Self::strict()
         }
+    }
+
+    /// Configures TLS trust roots (and optional mTLS client identity) for `https://` endpoints (`RTE-049`).
+    #[must_use]
+    pub fn with_tls(self, tls: TlsClientConfig) -> Self {
+        self.with_optional_tls(Some(tls))
+    }
+
+    /// Configures an optional [`TlsClientConfig`] (`None` fails closed on `https://`, `RTE-049`).
+    #[must_use]
+    pub fn with_optional_tls(mut self, tls: Option<TlsClientConfig>) -> Self {
+        self.tls = tls;
+        self
     }
 }
 
@@ -84,24 +118,25 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
         timeout: Duration,
     ) -> GapResult<DecisionHttpResponse> {
         let trimmed = url.trim();
-        if trimmed.starts_with("https://") {
+        let parsed = ParsedEndpoint::parse_http_or_https(trimmed)?;
+        if parsed.scheme == Scheme::Https && self.tls.is_none() {
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
-                "native TcpHttpDecisionTransport handles `http://` sidecars/proxies cleanly; supply a TLS-capable DecisionHttpTransport or local TLS proxy for `https://`",
+                "https:// decision endpoint requires TLS trust configuration (TlsClientConfig)",
             ));
         }
 
-        let parsed = ParsedEndpoint::parse(trimmed)?;
         let raw_path = trimmed
-            .strip_prefix("http://")
-            .and_then(|rest| rest.find('/').map(|idx| &rest[idx..]))
+            .split_once("://")
+            .and_then(|(_, rest)| rest.find('/').map(|idx| &rest[idx..]))
             .filter(|p| !p.is_empty())
             .unwrap_or("/");
         let effective_total = timeout.max(Duration::from_millis(1));
         let mut pinned = resolve_and_validate(&parsed, self.egress_guard.as_ref())?;
         pinned.path_and_query = raw_path.to_owned();
 
-        let target_url = format!("http://{}{raw_path}", pinned.host_header);
+        let scheme_str = parsed.scheme.as_str();
+        let target_url = format!("{scheme_str}://{}{raw_path}", pinned.host_header);
         let mut req = NetHttpRequest::post(target_url, json_body.as_bytes().to_vec())
             .with_header(
                 CONTENT_TYPE,
@@ -127,10 +162,13 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
             })?;
         }
 
-        let client = HttpClient::new(EgressPolicy::default())
+        let mut client = HttpClient::new(EgressPolicy::default())
             .with_timeout(effective_total)
             .with_max_response_bytes(self.max_response_bytes)
             .with_max_redirects(0);
+        if let Some(tls) = self.tls.as_ref() {
+            client = client.with_tls(tls.clone());
+        }
         let resp = client
             .send_pinned_blocking(&pinned, req)
             .map_err(|err| match err {
@@ -156,6 +194,13 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
             status_code: resp.status.as_u16(),
             body,
         })
+    }
+
+    fn with_tls_config(
+        &self,
+        tls: Option<TlsClientConfig>,
+    ) -> Option<Arc<dyn DecisionHttpTransport>> {
+        Some(Arc::new(self.clone().with_optional_tls(tls)))
     }
 }
 
@@ -258,6 +303,19 @@ pub(crate) fn encode_decision_request_json(
                 out.push_str(&escape_json_str(instructions));
                 out.push_str("\"}");
             }
+            DecisionQuestion::NoulWithCriteria {
+                instructions,
+                true_criteria,
+                false_criteria,
+            } => {
+                out.push_str("{\"type\":\"noul\",\"instructions\":\"");
+                out.push_str(&escape_json_str(instructions));
+                out.push_str("\",\"criteria\":{\"true\":\"");
+                out.push_str(&escape_json_str(true_criteria));
+                out.push_str("\",\"false\":\"");
+                out.push_str(&escape_json_str(false_criteria));
+                out.push_str("\"}}");
+            }
         }
     }
     out.push_str("}}");
@@ -331,12 +389,20 @@ fn parse_single_answer(qid: &str, val: &JsonValue) -> GapResult<DecisionAnswer> 
                 None => Vec::new(),
             };
             let mut legend = Vec::new();
-            if let Some(leg_obj) = val.get("legend").and_then(JsonValue::as_object) {
-                for (k, v) in leg_obj {
-                    if let Some(s) = v.as_str() {
-                        legend.push((k.clone(), s.to_owned()));
+            match val.get("legend") {
+                Some(JsonValue::Object(leg_obj)) => {
+                    for (k, v) in leg_obj {
+                        if let Some(s) = v.as_str() {
+                            legend.push((k.clone(), s.to_owned()));
+                        }
                     }
                 }
+                Some(JsonValue::String(s)) => {
+                    // Providers such as Jev 1.16 LTSafe / Gemini Decision 2 may return `legend`
+                    // as a single selected-level summary string; store under key `"selected"`.
+                    legend.push((String::from("selected"), s.to_owned()));
+                }
+                _ => {}
             }
             let max_p = probs.iter().map(|(_, p)| *p).fold(0.0_f32, f32::max);
             Ok(DecisionAnswer::Score {
@@ -474,14 +540,24 @@ pub(crate) fn dispatch_decision_batch(
         .unwrap_or(params.model)
         .to_owned();
     let usage = val.get("usage");
-    let input_tokens = usage
-        .and_then(|u| u.get("input_tokens").or_else(|| u.get("inputTokens")))
-        .and_then(JsonValue::as_usize)
-        .unwrap_or(0) as u64;
-    let output_tokens = usage
-        .and_then(|u| u.get("output_tokens").or_else(|| u.get("outputTokens")))
-        .and_then(JsonValue::as_usize)
-        .unwrap_or(0) as u64;
+    let input_tokens = extract_usage_tokens(
+        usage,
+        &[
+            "input_tokens",
+            "inputTokens",
+            "total_input_tokens",
+            "totalInputTokens",
+        ],
+    );
+    let output_tokens = extract_usage_tokens(
+        usage,
+        &[
+            "output_tokens",
+            "outputTokens",
+            "total_output_tokens",
+            "totalOutputTokens",
+        ],
+    );
 
     Ok(DecisionBatchResponse {
         model: echoed_model,
@@ -489,4 +565,11 @@ pub(crate) fn dispatch_decision_batch(
         input_tokens,
         output_tokens,
     })
+}
+
+fn extract_usage_tokens(usage: Option<&JsonValue>, keys: &[&str]) -> u64 {
+    usage
+        .and_then(|u| keys.iter().find_map(|k| u.get(k)))
+        .and_then(JsonValue::as_usize)
+        .unwrap_or(0) as u64
 }

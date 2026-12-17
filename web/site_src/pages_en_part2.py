@@ -125,18 +125,18 @@ GAP simultaneously exposes:
                 )
                 + callout(
                     "important",
-                    "INV-17 Fail-Open Safety & Plane Separation",
-                    f"<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code>, or Google <code>gemini_decision_1</code>) or discovery embedding provider (<a href=\"{esc(u('production-config'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>) times out or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 routing with <code>GAP_DISCOVERY_DEGRADED</code> while authorization stays untouched.</p>",
+                    "INV-17 Fail-Open Safety, TLS & Plane Separation",
+                    f"<p>If any configured external System-1 provider (<code>@receptron/laya</code>, TypeSafe <code>jev</code> <code>/v1/systemone</code> incl. <code>Jev 1.16.0 LTSafe</code> <code>jev-1.16.0</code>, or Google <code>gemini_decisions</code> <code>gemini-decision-2</code> / legacy <code>gemini_decision_1</code>) or discovery embedding provider (<a href=\"{esc(u('production-config'))}#universal-embeddings\"><code>[embeddings]</code></a>, <code>ADR-045</code>) times out, lacks trusted <code>https://</code> CA roots (<code>router.tls_ca_secret</code> / <code>router.use_system_ca_bundle</code>), or mismatches the pinned snapshot model, discovery degrades cleanly to deterministic BM25 routing (<code>BASELINE_FALLBACK</code>) with <code>GAP_DISCOVERY_DEGRADED</code> while authorization stays untouched. Distinct <code>model_id()</code> prefixes invalidate <code>CalibrationTable</code> (<code>RTE-067</code>), and <code>gap doctor</code> warns in <code>prod</code> on rolling <code>jev-latest</code> or legacy <code>gemini_decision_1</code> (<code>RTE-051</code>).</p>",
                 )
                 + going_deeper(
-                    "Spec details: [router] TOML & why gap-s1 omits chat LLM adapters (ADR-028, ADR-042)",
-                    f"""<p>Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals), <code>ADR-028</code>, and <code>ADR-042</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama chat/streaming adapters and raw LLM keys. Agent reasoning loops stay external, while optional schema enrichment (<a href="{esc(u('production-config'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) runs strictly inside the ingestion control plane.</p>"""
+                    "Spec details: [router] v2, NOUL criteria, native HTTPS TLS & why gap-s1 omits chat LLM adapters (ADR-028, ADR-042, ADR-054)",
+                    f"""<p>Per <code>spec/01-architecture.md</code> (&sect;1 Non-goals), <code>ADR-028</code>, <code>ADR-042</code>, and <code>ADR-054</code>, <code>gap-s1</code> intentionally omits OpenAI/Anthropic/Ollama chat/streaming adapters and raw LLM keys. <code>gemini_decisions</code> (alias <code>gemini_decision_2</code>, default <code>gemini-decision-2</code>) handles full <code>[0.0, 1.0]</code> <code>noul</code> probabilities, spread-aware <code>score.confidence</code>, and <code>usage.total_input_tokens</code> (<code>total_output_tokens == 0</code>), while TypeSafe <code>jev</code> supports <code>jev-1.16.0</code> LTSafe, optional 2-key <code>{{"true","false"}}</code> <code>NOUL</code> criteria (<code>DecisionQuestion::NoulWithCriteria</code>), and object or string <code>score.legend</code>. Optional schema enrichment (<a href="{esc(u('production-config'))}#control-plane-llm-enricher"><code>[ingest.enricher]</code></a>) stays inside the ingestion control plane.</p>"""
                     + code_block(
-                        '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1\nprovider = "gemini_decision_1"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-1"\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400',
+                        '[router]\n# disabled | laya_candle | laya_ort | http_sidecar | receptron_laya | jev | gemini_decision_1 | gemini_decisions (alias gemini_decision_2)\nprovider = "gemini_decisions"\nendpoint = "https://generativelanguage.googleapis.com"\nmodel = "gemini-decision-2"   # or provider = "jev", model = "jev-1.16.0" (LTSafe)\napi_key_secret = "env://GEMINI_API_KEY"\ntimeout_ms = 400\nuse_system_ca_bundle = true\npqc_tls_mode = "hybrid_preferred" # "hybrid_preferred" | "hybrid_strict" | "classical_only"\n# tls_ca_secret = "file:///etc/gap/secrets/router-ca.pem"',
                         "toml",
                         "rt-s1-toml",
                         "en",
-                        title="gap.toml — Optional [router] Config",
+                        title="gap.toml — Optional [router] v2 & Native gap-net HTTPS TLS Config",
                     ),
                 ),
             },
@@ -183,7 +183,7 @@ GAP simultaneously exposes:
 
 ## System-1 vs Baseline (`G-S1`, `INV-17`)
 - Baseline lexical+structural router achieves **97.22%** held-out / **95.24%** test top-1 at **0.887 ms** p95 and ships as default.
-- Optional `[router]` providers (`laya_candle`, `laya_http`, `jev`, `gemini_decision_1`) fail open to baseline on timeout or error (`INV-17`).
+- Optional `[router]` providers (`laya_candle`, `laya_ort`, `http_sidecar`, `receptron_laya`, `jev` incl. `jev-1.16.0` LTSafe, `gemini_decisions` `gemini-decision-2`, `gemini_decision_1`) route `https://` natively via `gap-net` (`tls_ca_secret`, `use_system_ca_bundle`, `pqc_tls_mode`), invalidate `CalibrationTable` across model versions (`RTE-067`), and fail closed to `BaselineRouter` (`INV-17`).
 
 ## HTTP/3 QUIC (`OPS-005`, `ADR-026`)
 - Dual-stack TCP HTTP/1.1+2 (`Alt-Svc`) + UDP QUIC `h3` via `quinn` + `h3`.
@@ -244,7 +244,7 @@ GAP simultaneously exposes:
                     [
                         ["<strong>MCP Tool Rug Pull</strong>", "<code>DriftMonitor</code> (<code>SEC-082</code>, <code>INV-08</code>)", "Recomputes JCS BLAKE3 <code>desc_hash</code>; mismatch freezes branch in <code>BranchStatus::Drift</code> while serving only pinned text."],
                         ["<strong>Indirect Prompt Injection</strong>", "<code>&lt;gap:untrusted&gt;</code> (<code>SEC-080</code>)", "Wraps T1/T2 payloads and HTML-escapes any fake closing tags inside upstream output."],
-                        ["<strong>SSRF / DNS Rebinding &amp; Scoped LAN</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>FED-026</code>)", "Single declarative IANA guard + <code>tokio-rustls</code> SPIFFE pin (<code>0/455</code> CI violations); <code>offline_lan</code> permits private dials ONLY inside <code>lan_allow_cidrs</code> AND matching paired peers while keeping IMDS blocked."],
+                        ["<strong>SSRF / DNS Rebinding &amp; Scoped LAN</strong>", "<code>gap-net</code> + <code>gap_sec::egress</code> (<code>SEC-075</code>, <code>FED-026</code>)", "Single declarative IANA guard + <code>tokio-rustls</code> SPIFFE pin (<code>0/464</code> CI violations); <code>offline_lan</code> permits private dials ONLY inside <code>lan_allow_cidrs</code> AND matching paired peers while keeping IMDS blocked."],
                         ["<strong>Local IPC &amp; Command Injection</strong>", "<code>EndpointUri</code> + Peercred + Fixed Argv (<code>OPS-052</code>, <code>FED-020</code>..<code>022</code>)", "Parses 9 schemes blocking metacharacters/<code>..</code>/<code>user:pass@</code>/leading <code>-</code>; <code>0700/0600</code> UDS + OS UID checks, owner-only npipe DACL, sandboxed idle-TTL stdio, fixed-argv SSH, server-stamped <code>TransportOrigin</code>."],
                         ["<strong>Offline PQC LAN Pairing &amp; Cache Safety</strong>", "RFC 10073 SAS/QR TOFU + <code>ResponseCache</code> (<code>FED-024</code>, <code>RUN-097</code>..<code>099</code>)", "Hybrid <code>ML-DSA-65 + Ed25519</code> SAS/QR pairing defaults new peers to <code>T2</code> (read-only, <code>&lt;gap:untrusted&gt;</code>); Moka <code>ResponseCache</code> keys on tenant/snapshot/policy/visibility/<code>transport_origin</code> and excludes errors/<code>T2</code>/taint."],
                         ["<strong>Bearer / Secret Leaks</strong>", "Bounded <code>SEC-041</code> Redactor + <code>0600</code> Vault (<code>ADR-034</code>)", "Linear-time idempotent redactor wired into tracing logs, OTel traces, errors, metrics, Enricher inputs, and fixed-point <code>REC-005</code> receipts; strict <code>0600</code> secret reads."],
@@ -477,7 +477,7 @@ Use this interactive page (`lab/playground.html`) in the browser to:
                 "id": "crate-layer-map",
                 "h2": "38-Crate Rust Architecture Map (Layers L0-L6)",
                 "subheadings": [],
-                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 455 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
+                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 38 crates; outbound egress verified across 464 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Filter crates by architectural layer"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
@@ -555,7 +555,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.4.0 (Milestone M17: Safe-Rust LMAX Disruptor Rings, Non-Blocking WAL Audit, Pre-Parse ResponseCache, GAPB v1 Binary IPC/LAN Framing, MicroBatch Coalescer, ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports & Caches; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.4.1 (Milestone M18: System-1 Decision v2 gemini-decision-2, Jev 1.16.0 LTSafe, NOUL Criteria & Native gap-net HTTPS TLS; M17: Safe-Rust LMAX Disruptor Rings, Non-Blocking WAL Audit, Pre-Parse ResponseCache, GAPB v1 Binary IPC/LAN Framing, MicroBatch Coalescer, ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports & Caches; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -813,7 +813,9 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
                 ),
             },
         ],
-        "markdown": """# Multi-Mode Transports, Cache, Embeddings & PQC (GAP v1.3.0)
+        "markdown": """# Multi-Mode Transports, Cache, Embeddings, `[router]` & PQC (GAP v1.4.1)
+
+- **`[router]` System-1 v2 & Native HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Supports `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), optional 2-key `{"true","false"}` `NOUL` criteria, object/string `score.legend`, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, fail-closed `INV-17` fallback, `RTE-067` recalibration, and `gap doctor` checks.
 
 - **Multi-Mode & Scale (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 canonical `EndpointUri` schemes, `SnapshotCache` warm starts, `[gateway.response_cache]` (Moka, Cedar-scoped, auto-invalidated on branch mutation), `[limits.cluster_quota]` (`cluster_replicas`), and 4-trait distributed `gap-store` / `store-surreal` parity.
 - **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc`, and SurrealDB v4 `path_scoped_v4` (`DATA-015`).
@@ -826,19 +828,20 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Chronological release notes across milestones M8 through M17 (v1.1 through v1.4.0) and verified local release benchmark tables from bench/results/."
+            "Chronological release notes across milestones M8 through M18 (v1.1 through v1.4.1) and verified local release benchmark tables from bench/results/."
         ),
         "learn_bullets": [
-            "Trace every capability shipped from M8 (v1.1) to M17 (v1.4.0) with exact ADR and invariant IDs.",
+            "Trace every capability shipped from M8 (v1.1) to M18 (v1.4.1) with exact ADR and invariant IDs.",
             "Inspect measured throughput and p50/p95 latencies across all M8, M9, M16, M17 LMAX, and local transport benchmarks.",
             "Review egress, redaction, fuzzing, and recovery gates enforced before release.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.4.0 (M17)",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.4.1 (M18)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v1.4.1 (Milestone M18 · <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Added Google <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, full <code>[0.0, 1.0]</code> <code>noul</code> probabilities, spread-aware <code>score.confidence</code>, and <code>usage.total_input_tokens</code> / <code>total_output_tokens == 0</code>) alongside <code>gemini_decision_1</code> compat; added TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>) + optional 2-key <code>{{"true","false"}}</code> <code>NOUL</code> criteria (<code>DecisionQuestion::NoulWithCriteria</code>) and object/string <code>score.legend</code>; routed System-1 <code>https://</code> calls natively through <code>gap-net</code> TLS (<code>router.tls_ca_secret</code>, <code>router.use_system_ca_bundle</code>, <code>router.pqc_tls_mode</code>) with fail-closed <code>INV-17</code> fallback (<code>GAP_DISCOVERY_DEGRADED</code>), deterministic <code>RTE-067</code> <code>CalibrationTable</code> invalidation across model versions, and <code>gap doctor</code> <code>[router]</code> production deprecation warnings.</li>
   <li><strong>GAP v1.4.0 (Milestone M17 · <code>ADR-051</code>..<code>ADR-053</code>, <code>spec/18-lmax-high-throughput.md</code>):</strong> Delivered <strong>100% safe-Rust LMAX Disruptor rings</strong> (<code>SpscRing</code>, <code>MpscRing</code> Smart Batching, <code>SpmcBroadcastRing</code>, <code>SequenceCursor</code>, <code>WaitStrategy</code>), rebuilt <code>NonBlockingAuditSequencer</code> onto lock-free lanes coalescing SQLite WAL <code>fsync</code> commits (<strong>125.0x</strong> batching with intact BLAKE3 hash chains), added Cedar-isolated <code>OperationCache</code> + pre-parse <code>ResponseCache</code> fast-path (<strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong>), shipped auto-negotiated 10-byte <code>"GAPB"</code> v1 binary pipelined &amp; batched framing across <code>unix://</code>, <code>stdio://</code>, and <code>lan+pqc://</code> (<strong>47,147.3 ops/s</strong>, <strong>2.07x</strong> vs NDJSON, plus <code>gap exec --framing auto|json|binary</code>), added tenant-isolated <code>MicroBatchCoalescer</code> (<strong>93.75%</strong> call reduction) &amp; <code>DisruptorSubscriptionHub</code>, and added <code>ThreadPerCore</code> <code>SO_REUSEPORT</code> HTTP serving (<code>23,544.5 ops/s</code> 4 shards / <code>53,867.6 ops/s</code> single-listener, <code>0</code> failures).</li>
   <li><strong>GAP v1.3.0 (Milestone M16 · <code>ADR-048</code>..<code>ADR-050</code>, <code>spec/17-local-lan-and-scale.md</code>):</strong> Shipped <strong>0–3 hot-toggle <code>[transport_modes]</code></strong> (<code>TransportModeController</code>, uniform GAP-QL across all modes), validated 9-scheme <code>EndpointUri</code> parser + server-stamped <code>TransportOrigin</code> provenance, hardened local IPC (<code>0700/0600</code> UDS + <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, owner-only Windows named pipes, sandboxed idle-TTL <code>StdioPeerTransport</code>, fixed-argv <code>SshPeerTransport</code>, and modular <code>embed-ipc</code> feature), offline PQC LAN mesh (<code>lan+pqc://</code> hybrid <code>ML-DSA-65 + Ed25519</code> over <code>X25519MLKEM768</code>, RFC 10073 SAS/QR TOFU pairing defaulting to <code>T2</code>, and scoped LAN <code>EgressGuard</code>), BLAKE3-verified atomic <code>SnapshotCache</code>, opt-in Cedar-scoped Moka <code>ResponseCache</code> + <code>cluster_replicas</code> quota divisor + 4-trait CAS <code>DistributedStore</code> / <code>store-surreal</code> parity, and <code>gap {{exec, ls, search, schema, decide, hub}}</code> local CLI workflows (<code>22</code> total subcommands).</li>
   <li><strong>GAP v1.2.6 (Milestone M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Added modular Cargo features (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 <code>adapter-*</code> features, synchronized <code>rusqlite 0.43.0</code> keeping <code>rustls 0.23.46</code>), upgraded <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> with lock-free <code>ConnectorRegistryHandle</code> (<code>ArcSwap</code>), <code>InProcess</code> / <code>InProcessTaskTransport</code>, <code>routes_explicit()</code> / <code>into_routes_explicit()</code> SPA compatibility, dynamic <code>register_branch()</code> / <code>unregister_branch()</code> with rollback, direct <code>execute()</code> / <code>decide()</code>, and dual-mode <code>with_a2a_text_agent()</code> hook; removed all <code>node:*</code> / <code>process.*</code> imports from <code>sdks/typescript/src/</code> using pure-JS FIPS 180-4 SHA-256 + WebCrypto <code>SubtleCrypto</code>, synced Python SDK APIs, and closed all <code>5</code> remaining <code>LOW</code> items in <code>docs/known-issues.md</code>.</li>
@@ -918,7 +921,9 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </div>""",
             },
         ],
-        "markdown": """# Releases (M8-M17) & Measured Benchmarks
+        "markdown": """# Releases (M8-M18) & Measured Benchmarks
+
+- **v1.4.1 (M18):** System-1 Decision v2 (`ADR-054`, `RTE-047`..`051`, `RTE-067`): `gemini_decisions` (`gemini-decision-2`, full `[0, 1]` `noul`, spread-aware `score.confidence`, `usage.total_input_tokens`), TypeSafe `Jev 1.16.0 LTSafe` (`jev-1.16.0`), optional 2-key `{"true","false"}` `NOUL` criteria (`NoulWithCriteria`), object/string `score.legend`, native `gap-net` `https://` TLS (`tls_ca_secret`, `use_system_ca_bundle`, `pqc_tls_mode`), fail-closed `INV-17` fallback, `CalibrationTable` invalidation, and `gap doctor` `[router]` checks.
 
 - **v1.4.0 (M17):** 100%-safe-Rust LMAX Disruptor rings (`SpmcBroadcastRing` **7,610,179.0 ops/s**, `SpscRing` **2,600,810.4 ops/s**), `NonBlockingAuditSequencer` (**748,157.2 ops/s** enqueue / **98,593.5 ops/s** WAL commit, **125.0x** `fsync` batching), Cedar-isolated `OperationCache` + pre-parse `ResponseCache` (**8.8 us** p50 / **102,921.4 ops/s**, **35.15x** vs uncached), auto-negotiated `"GAPB"` v1 binary pipelining (**47,147.3 ops/s**, **2.07x** vs NDJSON), `MicroBatchCoalescer` (**93.75%** batch collapse), and `ThreadPerCore` `SO_REUSEPORT` (`23,544.5 ops/s` 4 shards / `53,867.6 ops/s` single-listener, **0** failed).
 - **v1.3.0 (M16):** 0-3 hot-toggle `[transport_modes]`, `embed-ipc`, `lan+pqc://` SAS/QR TOFU pairing, `SnapshotCache` (**3.5x** startup at 16 ops), Cedar-scoped `ResponseCache` (**99.2%** DB offload, **2.68x** throughput), `DistributedStore` 4-trait CAS parity (**90,534.2 ops/s** 4-replica dedup), `gap {exec, ls, search, schema, decide, hub}` (`22` subcommands), and **2,516.2 ops/s** 3-cycle hot-toggle drain (**0/300** torn).

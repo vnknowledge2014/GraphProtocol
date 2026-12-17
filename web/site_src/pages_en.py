@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.4.0 · LMAX High-Throughput AI Gateway</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.4.1 · System-1 Decision v2 &amp; LMAX AI Gateway</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -69,9 +69,9 @@ def build_en_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v1.4.0</span>
+        <span>gap-cli v1.4.1</span>
       </div>
-      <span>LMAX Rings · GAPB v1 · ThreadPerCore</span>
+      <span>System-1 v2 · LMAX · GAPB v1</span>
     </div>
     <pre><code><span class="t-prompt">$</span> <span class="t-cmd">gap init my-shop-gw &amp;&amp; cd my-shop-gw</span>
 <span class="t-prompt">$</span> <span class="t-cmd">gap doctor --config gap.toml</span>
@@ -110,7 +110,7 @@ def build_en_part1() -> dict[str, dict]:
     <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.4.0 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.4.1 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
     <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
@@ -348,18 +348,18 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v1.4.0 changelog, LMAX M17 &amp; audits.</p>
+    <p>v1.1–v1.4.1 changelog, M18 S1 v2, LMAX M17 &amp; audits.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v1.4.0 (M17 — LMAX & Binary IPC)",
+                "h2": "Latest Release: GAP v1.4.1 (M18 — System-1 Decision v2 & Native HTTPS TLS)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>100% Safe-Rust LMAX Disruptor &amp; Diamond Audit (<code>ADR-051</code>):</strong> Lock-free <code>SpscRing</code>, <code>MpscRing</code>, and <code>SpmcBroadcastRing</code> deliver up to <strong>7,610,179.0 ops/s</strong> (<strong>2.67x</strong> vs <code>Mutex&lt;VecDeque&gt;</code>); <code>NonBlockingAuditSequencer</code> hits <strong>748,157.2 ops/s</strong> enqueue (<strong>3.80 us</strong> p50) and <strong>98,593.5 ops/s</strong> durable SQLite WAL commits (<strong>125.0x</strong> <code>fsync</code> batching).</li>
-  <li><strong>Pre-Parse Fast-Path &amp; <code>GAPB</code> v1 Pipelined IPC (<code>ADR-052</code>, <code>ADR-053</code>):</strong> Pre-parse <code>ResponseCache</code> reaches <strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong> (<strong>35.15x</strong> vs uncached; <strong>58.5x</strong> vs M16), while 16-wide pipelined <code>"GAPB"</code> v1 frames hit <strong>47,147.3 ops/s</strong> (<strong>20.1 us</strong> p50, <strong>2.07x</strong> vs NDJSON) across <code>unix://</code>, <code>stdio://</code>, and <code>lan+pqc://</code>.</li>
-  <li><strong>MicroBatch Coalescer, SPMC &amp; <code>ThreadPerCore</code> (<code>OPS-059..060</code>):</strong> Tenant-isolated <code>MicroBatchCoalescer</code> collapses <code>128</code> reads into <code>8</code> upstream batches (<strong>93.75%</strong> call reduction); <code>serve_thread_per_core</code> (<code>SO_REUSEPORT</code>) achieves <strong>23,544.5 ops/s</strong> across 4 shards (<strong>0</strong> failures, <strong>0.29 ms</strong> drain; single-listener <strong>53,867.6 ops/s</strong>), building on M16's <code>0–3</code> hot-toggle modes &amp; <code>SnapshotCache</code>.</li>
+  <li><strong>System-1 Decision v2 &amp; Native <code>gap-net</code> HTTPS TLS (<code>M18</code>, <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Adds <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, full <code>[0, 1]</code> <code>noul</code>, spread-aware <code>score.confidence</code>, <code>usage.total_input_tokens</code>) with <code>gemini_decision_1</code> compat; TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>, optional 2-key <code>true</code>/<code>false</code> <code>NOUL</code> criteria, object/string <code>score.legend</code>); and native <code>gap-net</code> <code>https://</code> TLS (<code>tls_ca_secret</code>, <code>use_system_ca_bundle</code>, <code>pqc_tls_mode</code>) with fail-closed <code>INV-17</code> fallback, <code>RTE-067</code> recalibration, and <code>gap doctor</code> checks.</li>
+  <li><strong>100% Safe-Rust LMAX Disruptor &amp; Diamond Audit (<code>M17</code>, <code>ADR-051</code>):</strong> Lock-free <code>SpscRing</code>, <code>MpscRing</code>, and <code>SpmcBroadcastRing</code> deliver up to <strong>7,610,179.0 ops/s</strong> (<strong>2.67x</strong> vs <code>Mutex&lt;VecDeque&gt;</code>); <code>NonBlockingAuditSequencer</code> hits <strong>748,157.2 ops/s</strong> enqueue (<strong>3.80 us</strong> p50) and <strong>98,593.5 ops/s</strong> durable SQLite WAL commits (<strong>125.0x</strong> <code>fsync</code> batching).</li>
+  <li><strong>Pre-Parse Fast-Path, <code>GAPB</code> v1 IPC &amp; <code>ThreadPerCore</code> (<code>ADR-052</code>, <code>ADR-053</code>):</strong> Pre-parse <code>ResponseCache</code> reaches <strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong> (<strong>35.15x</strong> vs uncached), 16-wide pipelined <code>"GAPB"</code> v1 frames hit <strong>47,147.3 ops/s</strong>, <code>MicroBatchCoalescer</code> collapses <code>128 &rarr; 8</code> reads (<strong>93.75%</strong>), and <code>serve_thread_per_core</code> achieves <strong>23,544.5 ops/s</strong> (4 shards, <code>0</code> failures).</li>
 </ul>
 <div class="hero-actions">
   <a class="btn btn-primary" href="{esc(u('install-and-rust-sdk'))}">Install CLI &amp; Embed SDK</a>
@@ -401,12 +401,12 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.4.0) gives AI agents one safe, typed GraphQL-profile gateway with LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 13 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
+Graph Agent Protocol (GAP v1.4.1) gives AI agents one safe, typed GraphQL-profile gateway with System-1 Decision v2 over native PQC HTTPS, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 13 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
 - **CLI, Embed SDK & Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
-- **Releases & Benchmarks:** Full M8–M17 changelog and tables in `reference/releases-and-benchmarks.html`.
+- **Releases & Benchmarks:** Full M8–M18 changelog and tables in `reference/releases-and-benchmarks.html`.
 """,
     }
 
@@ -530,7 +530,7 @@ Graph Agent Protocol (GAP v1.4.0) gives AI agents one safe, typed GraphQL-profil
                 ),
             },
         ],
-        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.4.0)
+        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.4.1)
 
 1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
@@ -788,7 +788,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>38 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>455</code> production Rust files by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>38 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>464</code> production Rust files by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",

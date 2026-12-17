@@ -3493,3 +3493,122 @@ acceptance = [
   "python3 tools/spec_trace.py --strict",
   "python3 web/build_site.py --check",
 ]
+
+
+# ===========================================================================
+# Milestone 18 — System-1 Decision Models v2 (Gemini Decision 2, Jev 1.16
+# LTSafe) & Native gap-net PQC HTTPS TLS (GAP v1.4.1)
+# ===========================================================================
+
+[[wp]]
+id = "WP-M18-01"
+title = "ADR-054, RTE-047..049/051 spec updates, M18 WPs & gap-core router v2/TLS config"
+milestone = "M18"
+role = "coder"
+size = "M"
+depends_on = ["WP-M17-07"]
+owns = [
+  "spec/04-routing.md",
+  "docs/01-DECISIONS.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-core/src/decision.rs",
+]
+spec_refs = ["ADR-054", "ADR-028", "ADR-046", "RTE-047", "RTE-048", "RTE-049", "RTE-051", "RTE-067", "SEC-112", "INV-15", "INV-17"]
+deliverables = [
+  "ADR-054 in docs/01-DECISIONS.md and updated RTE-047..049 + new RTE-051 in spec/04-routing.md",
+  "WP-M18-01..WP-M18-04 registered in work/work-packages.toml and work/status.toml",
+  "RouterProviderConfig::GeminiDecisions (alias gemini_decision_2), RouterSectionConfig TLS/PQC fields, validation, unit tests, and DecisionQuestionInput::criteria doc update",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+  "cargo test -p gap-core --lib --offline --locked router_",
+]
+
+[[wp]]
+id = "WP-M18-02"
+title = "gap-s1 Gemini Decision 2, Jev 1.16.0 LTSafe, NoulWithCriteria, score.legend string & native gap-net HTTPS"
+milestone = "M18"
+role = "coder"
+size = "M"
+depends_on = ["WP-M17-07"]
+owns = [
+  "crates/gap-s1/**",
+]
+spec_refs = ["ADR-054", "ADR-028", "ADR-033", "ADR-041", "RTE-047", "RTE-048", "RTE-049", "RTE-050", "RTE-051", "RTE-067", "SEC-075", "SEC-112", "INV-15", "INV-17"]
+deliverables = [
+  "ParsedEndpoint::parse_http_or_https and TcpHttpDecisionTransport native gap-net HTTPS with fail-closed missing TLS CA",
+  "DecisionQuestion::NoulWithCriteria across types/candle/sidecar/HTTP codecs plus score.legend object/string and usage.total_input_tokens/total_output_tokens",
+  "GEMINI_DECISION_2_DEFAULT_MODEL (gemini-decision-2) and JEV_LTS_DEFAULT_MODEL (jev-1.16.0) configs and provider unit/integration tests",
+]
+acceptance = [
+  "cargo clippy -p gap-s1 --all-targets --offline --locked -- -D warnings",
+  "cargo test -p gap-s1 --offline --locked",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M18-03"
+title = "gap-server TLS wiring & NoulWithCriteria dispatch, gap doctor [router] checks, schema regen & E2E tests"
+milestone = "M18"
+role = "coder"
+size = "M"
+depends_on = ["WP-M18-01", "WP-M18-02"]
+owns = [
+  "crates/gap-server/src/wiring_s1.rs",
+  "crates/gap-server/src/runtime_m8/builtin_dispatch.rs",
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-server/tests/m18_s1_decision_v2.rs",
+  "crates/gap-server/tests/assemble.rs",
+  "crates/gap-cli/src/commands/doctor_full.rs",
+  "crates/gap-cli/tests/**",
+  "docs/config.schema.json",
+  "crates/gap-core/src/config.rs",
+]
+spec_refs = ["ADR-054", "ADR-041", "ADR-046", "RTE-047", "RTE-048", "RTE-049", "RTE-050", "RTE-051", "RTE-067", "GQL-025", "SEC-112", "INV-15", "INV-17", "OPS-044"]
+deliverables = [
+  "gap-server wiring_s1 GeminiDecisions + gap-net TlsClientConfig assembly from router.{use_system_ca_bundle,tls_ca_secret,pqc_tls_mode} and NoulWithCriteria forwarding",
+  "gap doctor [router] diagnostics warning on prod jev-latest/gemini_decision_1 and checking HTTPS CA/PQC config",
+  "Regenerated docs/config.schema.json and M18 server/CLI integration tests",
+]
+acceptance = [
+  "cargo nextest run -p gap-core -p gap-server -p gap-cli --offline --locked",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M18-04"
+title = "GAP v1.4.1 docs, bilingual portal, skill, traceability, full CI & M18 release gate"
+milestone = "M18"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M18-03"]
+owns = [
+  "docs/traceability.md",
+  "docs/gates/M18.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "book/src/**",
+  "web/**",
+  "skills/gap-protocol/**",
+  "DESIGN.md",
+  "work/status.toml",
+  "work/handoffs/**",
+]
+spec_refs = ["ADR-054", "ADR-021", "RTE-047", "RTE-048", "RTE-049", "RTE-051", "RTE-067", "SEC-112", "INV-17"]
+deliverables = [
+  "Regenerated docs/traceability.md, measured docs/gates/M18.md, updated README/README.vi/CHANGELOG/book/web/skills/DESIGN.md and M18 handoff",
+  "Full offline verification (fmt, clippy, deny, spec_trace --strict, layers, egress, refs, wp validate, nextest)",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+  "python3 tools/spec_trace.py --strict",
+  "python3 web/build_site.py --check",
+]

@@ -9,7 +9,9 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use gap_core::config::{EnricherProviderKind, GapConfig, McpTransportKind, Profile, SecretRef};
+use gap_core::config::{
+    EnricherProviderKind, GapConfig, McpTransportKind, Profile, RouterProviderConfig, SecretRef,
+};
 use gap_core::ring::wait::WaitStrategy;
 use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::secret::SecretString;
@@ -254,6 +256,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
     // 4. SEC-062: ExecAllowList live canonical + SHA-256 verification for stdio MCP branches.
     if let Some(cfg) = loaded_cfg.as_ref() {
         check_exec_allowlist(&mut report, cfg);
+        check_s1_router(&mut report, &opts.config_path, cfg);
         check_ingest_enricher(&mut report, &opts.config_path, cfg);
         check_embeddings_provider(&mut report, &opts.config_path, cfg);
         check_vault_posture(&mut report, cfg);
@@ -503,6 +506,312 @@ fn resolve_enricher_doctor_secret(
                 .map_err(|err| err.to_string())
         }
     }
+}
+
+fn push_s1_router(
+    report: &mut DoctorReport,
+    status: DoctorStatus,
+    message: String,
+    fix: Option<String>,
+) {
+    report.push(DoctorCheckEntry {
+        id: "s1.router".to_owned(),
+        status,
+        message,
+        fix,
+    });
+}
+
+fn check_s1_router(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfig) {
+    let router = &cfg.router;
+    let trimmed_model = router
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let (provider_label, effective_model, is_remote) = match router.provider {
+        RouterProviderConfig::Disabled => {
+            push_s1_router(
+                report,
+                DoctorStatus::Ok,
+                "provider=disabled (BaselineRouter active; INV-17)".to_owned(),
+                None,
+            );
+            return;
+        }
+        RouterProviderConfig::LayaCandle => (
+            "laya_candle",
+            trimmed_model.unwrap_or("calibrated_default"),
+            false,
+        ),
+        RouterProviderConfig::LayaOrt => ("laya_ort", trimmed_model.unwrap_or("default"), false),
+        RouterProviderConfig::HttpSidecar => (
+            "http_sidecar",
+            trimmed_model.unwrap_or("http-sidecar"),
+            true,
+        ),
+        RouterProviderConfig::ReceptronLaya => (
+            "receptron_laya",
+            trimmed_model.unwrap_or("convaiinnovations/laya"),
+            true,
+        ),
+        RouterProviderConfig::Jev => ("jev", trimmed_model.unwrap_or("jev-latest"), true),
+        RouterProviderConfig::GeminiDecision1 => (
+            "gemini_decision_1",
+            trimmed_model.unwrap_or("gemini-decision-1"),
+            true,
+        ),
+        RouterProviderConfig::GeminiDecisions => (
+            "gemini_decisions",
+            trimmed_model.unwrap_or("gemini-decision-2"),
+            true,
+        ),
+    };
+
+    if let Err(err) = parse_pqc_tls_mode(&router.pqc_tls_mode) {
+        push_s1_router(
+            report,
+            DoctorStatus::Fail,
+            format!(
+                "provider={provider_label} model={effective_model} invalid `router.pqc_tls_mode`: {err}"
+            ),
+            Some(
+                "set `router.pqc_tls_mode` to `hybrid_preferred`, `hybrid_strict`, or `classical_only`"
+                    .to_owned(),
+            ),
+        );
+        return;
+    }
+
+    if !is_remote {
+        push_s1_router(
+            report,
+            DoctorStatus::Ok,
+            format!(
+                "provider={provider_label} model={effective_model} pqc_tls_mode={}",
+                router.pqc_tls_mode.trim()
+            ),
+            None,
+        );
+        return;
+    }
+
+    let Some(endpoint) = router
+        .endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        push_s1_router(
+            report,
+            DoctorStatus::Fail,
+            format!(
+                "provider={provider_label} model={effective_model} missing `router.endpoint` (RTE-049)"
+            ),
+            Some("set `router.endpoint` to an http:// (local) or https:// URL".to_owned()),
+        );
+        return;
+    };
+
+    let parsed = match parse_target_url(endpoint) {
+        Ok(p) => p,
+        Err(err) => {
+            push_s1_router(
+                report,
+                DoctorStatus::Fail,
+                format!("provider={provider_label} invalid `router.endpoint` `{endpoint}`: {err}"),
+                Some(
+                    "use a valid http:// or https:// URL without userinfo or odd IP encodings"
+                        .to_owned(),
+                ),
+            );
+            return;
+        }
+    };
+
+    if let Some(ip) = parsed.literal_ip
+        && let Some(reason) = classify_blocked_ip(ip)
+        && matches!(
+            reason,
+            BlockedIpReason::CloudMetadata
+                | BlockedIpReason::LinkLocal
+                | BlockedIpReason::Unspecified
+                | BlockedIpReason::Multicast
+                | BlockedIpReason::EmbeddedTunnelAddress
+        )
+    {
+        push_s1_router(
+            report,
+            DoctorStatus::Fail,
+            format!(
+                "provider={provider_label} endpoint `{endpoint}` targets blocked SSRF range ({reason}, RTE-049, SEC-075)"
+            ),
+            Some("target a trusted local or https:// decision endpoint".to_owned()),
+        );
+        return;
+    }
+
+    if parsed.blocked_internal_hostname {
+        push_s1_router(
+            report,
+            DoctorStatus::Fail,
+            format!(
+                "provider={provider_label} endpoint `{endpoint}` targets blocked internal/metadata hostname (RTE-049, SEC-075)"
+            ),
+            Some("target a trusted local or https:// decision endpoint".to_owned()),
+        );
+        return;
+    }
+
+    if cfg.profile == Profile::Prod
+        && matches!(
+            router.provider,
+            RouterProviderConfig::Jev
+                | RouterProviderConfig::GeminiDecision1
+                | RouterProviderConfig::GeminiDecisions
+        )
+        && router.api_key_secret.is_none()
+    {
+        push_s1_router(
+            report,
+            DoctorStatus::Fail,
+            format!(
+                "provider={provider_label} model={effective_model} requires `router.api_key_secret` when `profile = \"prod\"` (RTE-049, INV-15)"
+            ),
+            Some(
+                "set `router.api_key_secret` to an `env://`, `file://`, or `secret://` reference"
+                    .to_owned(),
+            ),
+        );
+        return;
+    }
+
+    let secret_status = if let Some(ref sec_ref) = router.api_key_secret {
+        if let Err(reason) =
+            resolve_enricher_doctor_secret(config_path, sec_ref, "router.api_key_secret")
+        {
+            push_s1_router(
+                report,
+                DoctorStatus::Fail,
+                reason,
+                Some(
+                    "configure the referenced environment variable, 0600 secret file, or vault entry"
+                        .to_owned(),
+                ),
+            );
+            return;
+        }
+        "configured(verified)"
+    } else {
+        "none"
+    };
+
+    let tls_note = if parsed.scheme == Scheme::Https {
+        if let Some(ref ca_ref) = router.tls_ca_secret {
+            let ca_sec =
+                match resolve_enricher_doctor_secret(config_path, ca_ref, "router.tls_ca_secret") {
+                    Ok(sec) => sec,
+                    Err(reason) => {
+                        push_s1_router(
+                            report,
+                            DoctorStatus::Fail,
+                            reason,
+                            Some("fix `router.tls_ca_secret`".to_owned()),
+                        );
+                        return;
+                    }
+                };
+            if let Err(err) = validate_enricher_tls_pem_mode(
+                ca_sec.expose_secret().as_bytes(),
+                false,
+                None,
+                None,
+                &router.pqc_tls_mode,
+            ) {
+                push_s1_router(
+                    report,
+                    DoctorStatus::Fail,
+                    format!("invalid `router.tls_ca_secret` PEM: {err}"),
+                    Some("supply valid PEM-encoded CA certificate(s)".to_owned()),
+                );
+                return;
+            }
+            "custom(tls_ca_secret)"
+        } else if router.use_system_ca_bundle {
+            let Some(bundle) = resolve_system_ca_bundle_pem() else {
+                push_s1_router(
+                    report,
+                    DoctorStatus::Fail,
+                    "https:// router endpoint could not locate a readable system CA bundle and `router.tls_ca_secret` is unset (RTE-049)".to_owned(),
+                    Some("set `router.tls_ca_secret` or `SSL_CERT_FILE`".to_owned()),
+                );
+                return;
+            };
+            if let Err(err) =
+                validate_enricher_tls_pem_mode(&bundle, true, None, None, &router.pqc_tls_mode)
+            {
+                push_s1_router(
+                    report,
+                    DoctorStatus::Fail,
+                    format!("system CA bundle contains no valid WebPKI roots: {err}"),
+                    Some("set `router.tls_ca_secret` to a valid PEM CA bundle".to_owned()),
+                );
+                return;
+            }
+            "system_ca_bundle"
+        } else {
+            push_s1_router(
+                report,
+                DoctorStatus::Fail,
+                "https:// router endpoint requires `router.tls_ca_secret` when `use_system_ca_bundle = false` (RTE-049)".to_owned(),
+                Some(
+                    "set `router.tls_ca_secret` or enable `router.use_system_ca_bundle = true`"
+                        .to_owned(),
+                ),
+            );
+            return;
+        }
+    } else {
+        "none(cleartext)"
+    };
+
+    let (status, deprecation_note, fix) = match (cfg.profile, router.provider, effective_model) {
+        (Profile::Prod, RouterProviderConfig::Jev, "jev-latest") => (
+            DoctorStatus::Warn,
+            " warning=rolling `jev-latest` in prod (RTE-051)",
+            Some(
+                "pin `[router].model = \"jev-1.16.0\"` (Jev 1.16.0 LTSafe) for production stability (RTE-051)"
+                    .to_owned(),
+            ),
+        ),
+        (Profile::Prod, RouterProviderConfig::GeminiDecision1, _) => (
+            DoctorStatus::Warn,
+            " warning=legacy `gemini_decision_1` in prod (RTE-051)",
+            Some(
+                "upgrade `[router].provider = \"gemini_decisions\"` (`gemini-decision-2`, RTE-048, RTE-051)"
+                    .to_owned(),
+            ),
+        ),
+        (Profile::Prod, RouterProviderConfig::GeminiDecisions, "gemini-decision-1") => (
+            DoctorStatus::Warn,
+            " warning=legacy `gemini-decision-1` in prod (RTE-051)",
+            Some(
+                "upgrade `[router].model = \"gemini-decision-2\"` (RTE-048, RTE-051)".to_owned(),
+            ),
+        ),
+        _ => (DoctorStatus::Ok, "", None),
+    };
+
+    push_s1_router(
+        report,
+        status,
+        format!(
+            "provider={provider_label} model={effective_model} endpoint={endpoint} tls={tls_note} pqc_tls_mode={} secret={secret_status}{deprecation_note}",
+            router.pqc_tls_mode.trim()
+        ),
+        fix,
+    );
 }
 
 fn push_enricher_fail(report: &mut DoctorReport, message: String, fix: &str) {
@@ -936,6 +1245,12 @@ fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
     if let Some(ref sec) = cfg.embeddings.api_key_secret {
         refs.push(("embeddings.api_key_secret", sec));
     }
+    if let Some(ref sec) = cfg.router.api_key_secret {
+        refs.push(("router.api_key_secret", sec));
+    }
+    if let Some(ref sec) = cfg.router.tls_ca_secret {
+        refs.push(("router.tls_ca_secret", sec));
+    }
     for branch in &cfg.branches {
         if let Some(ref openapi) = branch.openapi
             && let Some(ref sec) = openapi.auth.secret
@@ -1175,5 +1490,33 @@ fn check_models(report: &mut DoctorReport, opts: &DoctorOptions) {
             ),
             fix: Some("run `gap models pull` in an online environment to populate cache".to_owned()),
         }),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    // spec: RTE-049, RTE-051
+    #[test]
+    fn check_s1_router_validates_pqc_tls_mode_and_local_providers() {
+        let mut cfg = GapConfig::default();
+        let cfg_path = PathBuf::from("gap.toml");
+
+        let mut rep_disabled = DoctorReport::new(&cfg_path);
+        check_s1_router(&mut rep_disabled, &cfg_path, &cfg);
+        assert_eq!(rep_disabled.fail_count, 0);
+        assert_eq!(rep_disabled.checks[0].id, "s1.router");
+        assert_eq!(rep_disabled.checks[0].status, DoctorStatus::Ok);
+
+        cfg.router.provider = RouterProviderConfig::GeminiDecisions;
+        cfg.router.endpoint = Some("https://generativelanguage.googleapis.com".to_owned());
+        cfg.router.pqc_tls_mode = "unsupported_pqc".to_owned();
+        let mut rep_bad_pqc = DoctorReport::new(&cfg_path);
+        check_s1_router(&mut rep_bad_pqc, &cfg_path, &cfg);
+        assert_eq!(rep_bad_pqc.fail_count, 1);
+        assert_eq!(rep_bad_pqc.checks[0].status, DoctorStatus::Fail);
+        assert!(rep_bad_pqc.checks[0].message.contains("pqc_tls_mode"));
     }
 }

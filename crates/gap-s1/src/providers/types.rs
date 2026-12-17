@@ -52,16 +52,40 @@ pub enum DecisionQuestion {
         /// Predicate statement/question.
         instructions: String,
     },
+    /// Binary yes/no evaluation with explicit `"true"` / `"false"` criteria (`RTE-047`).
+    NoulWithCriteria {
+        /// Predicate statement/question.
+        instructions: String,
+        /// Criterion description for the `"true"` / affirmative outcome.
+        true_criteria: String,
+        /// Criterion description for the `"false"` / negative outcome.
+        false_criteria: String,
+    },
 }
 
 impl DecisionQuestion {
+    /// Builds a [`DecisionQuestion::NoulWithCriteria`] predicate with explicit `"true"` and
+    /// `"false"` criteria (`RTE-047`).
+    #[must_use]
+    pub fn noul_with_criteria(
+        instructions: impl Into<String>,
+        true_criteria: impl Into<String>,
+        false_criteria: impl Into<String>,
+    ) -> Self {
+        Self::NoulWithCriteria {
+            instructions: instructions.into(),
+            true_criteria: true_criteria.into(),
+            false_criteria: false_criteria.into(),
+        }
+    }
+
     /// Returns the wire question kind.
     #[must_use]
     pub const fn kind(&self) -> QuestionKind {
         match self {
             Self::Choice { .. } => QuestionKind::Choice,
             Self::Score { .. } => QuestionKind::Score,
-            Self::Noul { .. } => QuestionKind::Noul,
+            Self::Noul { .. } | Self::NoulWithCriteria { .. } => QuestionKind::Noul,
         }
     }
 }
@@ -82,7 +106,7 @@ pub enum DecisionAnswer {
     Score {
         /// Probability-weighted expected score.
         score: f32,
-        /// Optional level index legend (`"0"`, `"1"`, ...).
+        /// Optional level index legend (`"0"`, `"1"`, ..., or `"selected"` when returned as a single string).
         legend: Vec<(String, String)>,
         /// Per-level probability distribution.
         probabilities: Vec<(String, f32)>,
@@ -267,5 +291,56 @@ pub(crate) fn noul_answer_from_logits(logits: &[f32]) -> DecisionAnswer {
     DecisionAnswer::Noul {
         noul,
         confidence: noul.max(1.0 - noul),
+    }
+}
+
+pub(crate) fn noul_prompt_and_options(
+    instructions: &str,
+    criteria: Option<(&str, &str)>,
+) -> (String, [GroupOption; 2]) {
+    match criteria {
+        None => (
+            instructions.to_owned(),
+            [
+                GroupOption {
+                    key: "yes".to_owned(),
+                    text: "affirmative true supported".to_owned(),
+                    prior: 0.0,
+                },
+                GroupOption {
+                    key: "no".to_owned(),
+                    text: "negative false unsupported".to_owned(),
+                    prior: 0.0,
+                },
+            ],
+        ),
+        Some((true_criteria, false_criteria)) => {
+            let prompt = format!("{instructions} (true: {true_criteria}; false: {false_criteria})");
+            let yes_text = if true_criteria.trim().is_empty() {
+                "affirmative true supported".to_owned()
+            } else {
+                true_criteria.to_owned()
+            };
+            let no_text = if false_criteria.trim().is_empty() {
+                "negative false unsupported".to_owned()
+            } else {
+                false_criteria.to_owned()
+            };
+            (
+                prompt,
+                [
+                    GroupOption {
+                        key: "yes".to_owned(),
+                        text: yes_text,
+                        prior: 0.0,
+                    },
+                    GroupOption {
+                        key: "no".to_owned(),
+                        text: no_text,
+                        prior: 0.0,
+                    },
+                ],
+            )
+        }
     }
 }

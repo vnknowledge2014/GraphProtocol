@@ -10,6 +10,24 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-17
+
+### Added & Changed — GAP `v1.4.1` (`Milestone M18`, `WP-M18-01`..`WP-M18-04`, `ADR-054`, `RTE-047`..`051`, `RTE-067`)
+
+- **Specs, `ADR-054` & `gap-core` Router v2 / TLS Config (`WP-M18-01`, `ADR-054`, `RTE-047`..`049`, `RTE-051`):**
+  - Updated [`spec/04-routing.md`](spec/04-routing.md) (`RTE-047`..`049`, added `RTE-051`) and appended [`ADR-054`](docs/01-DECISIONS.md#adr-054) for `Gemini Decision 2`, `Jev 1.16.0 LTSafe`, and native `gap-net` PQC HTTPS TLS.
+  - Added `RouterProviderConfig::GeminiDecisions` (`#[serde(rename = "gemini_decisions", alias = "gemini_decision_2")]`) while preserving `RouterProviderConfig::GeminiDecision1` (`"gemini_decision_1"`).
+  - Extended `RouterSectionConfig` (`[router]`) with `tls_ca_secret: Option<SecretRef>`, `use_system_ca_bundle: bool` (default `true`), and `pqc_tls_mode: String` (default `"hybrid_preferred"`, validated as `"hybrid_preferred"`, `"hybrid_strict"`, or `"classical_only"`), env override support, `GapConfig::validate()` rules, and updated `DecisionQuestionInput::criteria` docs.
+- **`gap-s1` Multi-Head v2, `Jev 1.16.0 LTSafe`, `NOUL` Criteria & Native `gap-net` HTTPS (`WP-M18-02`, `ADR-033`, `ADR-054`, `RTE-047`..`049`, `RTE-067`):**
+  - Added `ParsedEndpoint::parse_http_or_https` in `sidecar/egress.rs` (`http://` & `https://` canonical URLs with `80`/`443` defaults, preserving `http://`-only `ParsedEndpoint::parse`), `TcpHttpDecisionTransport::{with_tls, with_optional_tls}`, and `DecisionHttpTransport::with_tls_config`, routing `https://` through `EgressGuardHook` + `gap_net::HttpClient::with_tls` and failing closed (`ErrorCode::DiscoveryDegraded`) when `https://` lacks `TlsClientConfig`.
+  - Added `GEMINI_DECISION_2_DEFAULT_MODEL` (`"gemini-decision-2"`), `GeminiDecisionConfig::{strict_v2, loopback_v2, with_tls, with_optional_tls}`, `JEV_LTS_DEFAULT_MODEL` (`"jev-1.16.0"`), and `JevConfig::{strict_lts, loopback_lts, with_tls, with_optional_tls}` (plus `ReceptronLayaConfig::{with_tls, with_optional_tls}`), exposing distinct `model_id()` prefixes (`gemini:gemini-decision-2` vs `gemini:gemini-decision-1`, `jev:jev-1.16.0` vs `jev:jev-1.14.0`) for deterministic `CalibrationTable` invalidation (`RTE-067`).
+  - Added `DecisionQuestion::NoulWithCriteria` (`noul_with_criteria`) with shared `LayaCandle` and `HttpSidecar` handling, HTTP JSON encoding `{"type":"noul","instructions":...,"criteria":{"true":...,"false":...}}`, object & selected-level string `score.legend` parsing, full `[0.0, 1.0]` `noul` probabilities with preserved `score.confidence`, and `usage.total_input_tokens` / `total_output_tokens` accounting (`output_tokens == 0`).
+- **`gap-server` Wiring, `Query.gap.decide` Criteria, `gap doctor` & E2E Verification (`WP-M18-03`, `GQL-025`, `OPS-044`, `SEC-112`, `INV-17`):**
+  - Wired `RouterProviderConfig::GeminiDecisions` (`S1BackendMode::GeminiDecisions`) and `[router]` TLS fields (`tls_ca_pem`, `use_system_ca_bundle`, `pqc_tls_mode`) into `crates/gap-server/src/wiring_s1.rs`, assembling `gap_net::tls::TlsClientConfig` across all 4 remote providers (`ReceptronLaya`, `Jev`, `GeminiDecision1`, `GeminiDecisions`) with fail-closed `INV-17` degradation to `BaselineRouter` + `StartupDegradedDecisionService` (`DecisionStatus::Degraded`, `GAP_DISCOVERY_DEGRADED`), and validated empty or exact 2-key `{"true","false"}` `NOUL` criteria in `builtin_dispatch.rs`.
+  - Added `check_s1_router` and `[router]` vault posture checks in `gap doctor` (`crates/gap-cli/src/commands/doctor_full.rs`) warning in `profile = "prod"` on rolling `jev-latest` or legacy `gemini_decision_1` and verifying HTTPS CA trust roots + `pqc_tls_mode`; regenerated [`docs/config.schema.json`](docs/config.schema.json); and added `crates/gap-server/tests/m18_s1_decision_v2.rs` loopback PQC `https://` & `CalibrationTable` invalidation tests.
+- **Docs, Skill, Bilingual Portal, Traceability & Release Gate (`WP-M18-04`):**
+  - Regenerated [`docs/traceability.md`](docs/traceability.md), authored [`docs/gates/M18.md`](docs/gates/M18.md) and [`work/handoffs/M18.md`](work/handoffs/M18.md), flipped `WP-M18-02`..`WP-M18-04` to `done` (`168/168` total WPs), and updated `README.md`, `README.vi.md`, `DESIGN.md`, `book/src/`, [`skills/gap-protocol/`](skills/gap-protocol/SKILL.md), and the `56`-page bilingual web portal (`54` ADRs in Deep-Wiki).
+
 ## [1.4.0] - 2026-12-16
 
 ### Added & Changed — GAP `v1.4.0` (`Milestone M17`, `WP-M17-01`..`WP-M17-07`, `ADR-051`..`ADR-053`, `RUN-100`..`108`, `OPS-057`..`061`, `FED-028`..`029`)

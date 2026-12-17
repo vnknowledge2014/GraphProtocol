@@ -8,13 +8,14 @@ use std::time::Duration;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::traits::BoxFuture;
+use gap_net::tls::TlsClientConfig;
 use gap_route::s1_adapter::DecisionBackend;
 use gap_route::{GroupOption, sanitize_default};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
 use crate::providers::http_client::{
-    DecisionBatchParams, DecisionHttpTransport, TcpHttpDecisionTransport, build_routing_questions,
-    dispatch_decision_batch, resolve_provider_url,
+    DecisionBatchParams, DecisionHttpTransport, TcpHttpDecisionTransport, apply_optional_tls,
+    build_routing_questions, dispatch_decision_batch, resolve_provider_url,
 };
 use crate::providers::types::{
     DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
@@ -76,6 +77,19 @@ impl ReceptronLayaConfig {
             transport: Arc::new(TcpHttpDecisionTransport::strict()),
             ..Self::loopback(endpoint)
         }
+    }
+
+    /// Attaches a [`TlsClientConfig`] for `https://` endpoints when backed by [`TcpHttpDecisionTransport`] (`RTE-049`).
+    #[must_use]
+    pub fn with_tls(self, tls: TlsClientConfig) -> Self {
+        self.with_optional_tls(Some(tls))
+    }
+
+    /// Attaches an optional [`TlsClientConfig`] for `https://` endpoints (`RTE-049`).
+    #[must_use]
+    pub fn with_optional_tls(mut self, tls: Option<TlsClientConfig>) -> Self {
+        apply_optional_tls(&mut self.transport, tls);
+        self
     }
 }
 
