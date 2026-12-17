@@ -1295,22 +1295,26 @@ timeout_ms = 500
 // spec: RTE-051, RTE-067
 #[tokio::test]
 async fn calibration_table_invalidates_across_jev_lts_and_laya_generations() {
-    let mut jev_lts_cfg = S1WiringConfig::default();
-    jev_lts_cfg.mode = S1BackendMode::JevLts {
-        endpoint: "http://127.0.0.1:19999".to_owned(),
-        model: None,
-        api_key: None,
-        allow_loopback: true,
+    let jev_lts_cfg = S1WiringConfig {
+        mode: S1BackendMode::JevLts {
+            endpoint: "http://127.0.0.1:19999".to_owned(),
+            model: None,
+            api_key: None,
+            allow_loopback: true,
+        },
+        ..S1WiringConfig::default()
     };
     let wired_jev_lts = wire_s1_discovery(&jev_lts_cfg);
     assert_eq!(wired_jev_lts.router_id(), "s1:jev:jev-1.16.0");
 
-    let mut jev_legacy_cfg = S1WiringConfig::default();
-    jev_legacy_cfg.mode = S1BackendMode::Jev {
-        endpoint: "http://127.0.0.1:19999".to_owned(),
-        model: None,
-        api_key: None,
-        allow_loopback: true,
+    let jev_legacy_cfg = S1WiringConfig {
+        mode: S1BackendMode::Jev {
+            endpoint: "http://127.0.0.1:19999".to_owned(),
+            model: None,
+            api_key: None,
+            allow_loopback: true,
+        },
+        ..S1WiringConfig::default()
     };
     let wired_jev_legacy = wire_s1_discovery(&jev_legacy_cfg);
     assert_eq!(wired_jev_legacy.router_id(), "s1:jev:jev-latest");

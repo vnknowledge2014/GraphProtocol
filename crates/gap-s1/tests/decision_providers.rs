@@ -693,7 +693,7 @@ fn laya_serve_evaluates_strict_and_vega_u_conformal_payloads() {
         200,
         vega_resp,
     );
-    let api_key = Some(SecretString::from("laya-canary-secret-77"));
+    let api_key = Some(SecretString::new("laya-canary-secret-77".to_owned()));
     let cfg = LayaServeConfig::loopback_vega(&ep, api_key)
         .with_min_confidence(Some(0.7))
         .with_max_len(Some(73_728));

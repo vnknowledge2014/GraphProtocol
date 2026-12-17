@@ -586,7 +586,12 @@ pub enum RouterProviderConfig {
     /// `@receptron/laya` ONNX HTTP bridge (`github.com/receptron/laya`).
     ReceptronLaya,
     /// Official `NandhaKishorM/laya` `0.6.0` / `Vega-U` HTTP server (`laya-serve`, `POST /v1/systemone`, `ADR-054`).
-    #[serde(rename = "laya_serve", alias = "laya", alias = "laya_v06", alias = "laya_vega")]
+    #[serde(
+        rename = "laya_serve",
+        alias = "laya",
+        alias = "laya_v06",
+        alias = "laya_vega"
+    )]
     LayaServe,
     /// TypeSafe AI `Jev` (`POST /v1/systemone`).
     Jev,
