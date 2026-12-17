@@ -34,7 +34,8 @@ use gap_s1::sidecar::{HttpSidecar, SidecarConfig};
 use gap_s1::{
     DecisionAnswer, DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL,
     GEMINI_DECISION_2_DEFAULT_MODEL, GeminiDecisionBackend, GeminiDecisionConfig,
-    JEV_DEFAULT_MODEL, JevBackend, JevConfig, LayaCandle, LayaTokenizer, MultiHeadDecisionBackend,
+    JEV_DEFAULT_MODEL, JEV_LTS_DEFAULT_MODEL, JevBackend, JevConfig, LAYA_SERVE_DEFAULT_MODEL,
+    LayaCandle, LayaServeBackend, LayaServeConfig, LayaTokenizer, MultiHeadDecisionBackend,
     RECEPTON_LAYA_DEFAULT_MODEL, ReceptronLayaBackend, ReceptronLayaConfig,
 };
 #[cfg(not(feature = "s1"))]
@@ -97,11 +98,37 @@ pub enum S1BackendMode {
         /// Permit loopback destinations when true.
         allow_loopback: bool,
     },
+    /// Official `NandhaKishorM/laya` `0.6.0` / `Vega-U` HTTP server (`POST /v1/systemone`).
+    LayaServe {
+        /// Base URL of `laya-serve` endpoint or local TLS proxy.
+        endpoint: String,
+        /// Optional model override (`convaiinnovations/laya` default; supports `vega`, `multilingual`, etc.).
+        model: Option<String>,
+        /// Optional redacted bearer API credential (`LAYA_API_KEY`, `INV-15`).
+        api_key: Option<SecretString>,
+        /// Permit loopback destinations when true.
+        allow_loopback: bool,
+        /// Optional provider-side conformal abstention threshold in `[0.0, 1.0]`.
+        min_confidence: Option<f64>,
+        /// Optional provider-side token budget override (`64..=131_072`).
+        max_len: Option<usize>,
+    },
     /// TypeSafe AI `Jev` (`POST /v1/systemone`, `model: "jev-latest"`).
     Jev {
         /// Base URL of Jev endpoint or local TLS proxy.
         endpoint: String,
         /// Optional model override (`jev-latest` default).
+        model: Option<String>,
+        /// Optional redacted bearer API credential (`INV-15`).
+        api_key: Option<SecretString>,
+        /// Permit loopback destinations when true.
+        allow_loopback: bool,
+    },
+    /// TypeSafe AI `Jev 1.16.0 LTSafe` (`POST /v1/systemone`, defaults to `jev-1.16.0`).
+    JevLts {
+        /// Base URL of Jev endpoint or local TLS proxy.
+        endpoint: String,
+        /// Optional model override (`jev-1.16.0` default).
         model: Option<String>,
         /// Optional redacted bearer API credential (`INV-15`).
         api_key: Option<SecretString>,
@@ -300,7 +327,21 @@ impl S1WiringConfig {
                 model: trimmed_model.map(ToOwned::to_owned),
                 allow_loopback,
             },
+            RouterProviderConfig::LayaServe => S1BackendMode::LayaServe {
+                endpoint: cfg.router.endpoint.clone().unwrap_or_default(),
+                model: trimmed_model.map(ToOwned::to_owned),
+                api_key,
+                allow_loopback,
+                min_confidence: cfg.router.min_confidence,
+                max_len: cfg.router.max_len,
+            },
             RouterProviderConfig::Jev => S1BackendMode::Jev {
+                endpoint: cfg.router.endpoint.clone().unwrap_or_default(),
+                model: trimmed_model.map(ToOwned::to_owned),
+                api_key,
+                allow_loopback,
+            },
+            RouterProviderConfig::JevLts => S1BackendMode::JevLts {
                 endpoint: cfg.router.endpoint.clone().unwrap_or_default(),
                 model: trimmed_model.map(ToOwned::to_owned),
                 api_key,
@@ -606,6 +647,29 @@ impl<B: MultiHeadDecisionBackend + 'static> DecisionEvaluationService for S1Deci
                 }
             }
 
+            let mut warning_parts = Vec::new();
+            for q in &req.questions {
+                if let Some(meta) = batch.answer_meta.get(&q.key) {
+                    if meta.abstain == Some(true) {
+                        warning_parts.push(format!("GAP_DECISION_ABSTAIN({})", q.key));
+                    } else if meta.route.as_deref() == Some("review") {
+                        warning_parts.push(format!("GAP_DECISION_REVIEW({})", q.key));
+                    }
+                    // Intentionally never gate or warn solely on informational `meta.unbound`.
+                }
+            }
+            if batch.truncated {
+                warning_parts.push(format!(
+                    "GAP_DECISION_TRUNCATED(dropped={})",
+                    batch.state_tokens_dropped
+                ));
+            }
+            let warning = if warning_parts.is_empty() {
+                None
+            } else {
+                Some(warning_parts.join("; "))
+            };
+
             Ok(DecisionBatchView {
                 status: DecisionStatus::Completed,
                 model: batch.model,
@@ -613,7 +677,7 @@ impl<B: MultiHeadDecisionBackend + 'static> DecisionEvaluationService for S1Deci
                 input_tokens: batch.input_tokens,
                 output_tokens: 0,
                 answers,
-                warning: None,
+                warning,
             })
         })
     }
@@ -738,8 +802,17 @@ fn configured_model_label(mode: &S1BackendMode) -> String {
                 model.as_deref().unwrap_or("convaiinnovations/laya")
             )
         }
+        S1BackendMode::LayaServe { model, .. } => {
+            format!(
+                "laya-serve:{}",
+                model.as_deref().unwrap_or("convaiinnovations/laya")
+            )
+        }
         S1BackendMode::Jev { model, .. } => {
             format!("jev:{}", model.as_deref().unwrap_or("jev-latest"))
+        }
+        S1BackendMode::JevLts { model, .. } => {
+            format!("jev:{}", model.as_deref().unwrap_or("jev-1.16.0"))
         }
         S1BackendMode::GeminiDecision1 { model, .. } => {
             format!("gemini:{}", model.as_deref().unwrap_or("gemini-decision-1"))
@@ -945,6 +1018,40 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
                 .unwrap_or_else(|| RECEPTON_LAYA_DEFAULT_MODEL.to_owned());
             wire_s1_with_multihead(ReceptronLayaBackend::new(rc), cfg)
         }
+        S1BackendMode::LayaServe {
+            endpoint,
+            model,
+            api_key,
+            allow_loopback,
+            min_confidence,
+            max_len,
+        } => {
+            let tls = match resolve_remote_tls_config("laya_serve", endpoint, cfg) {
+                Ok(tls) => tls,
+                Err(msg) => {
+                    tracing::warn!(
+                        provider = "laya_serve",
+                        error = %msg,
+                        "S1 TLS setup failed; falling back to BaselineRouter"
+                    );
+                    return baseline_fallback(cfg, Some(msg));
+                }
+            };
+            let base = if *allow_loopback {
+                LayaServeConfig::loopback(endpoint, api_key.clone())
+            } else {
+                LayaServeConfig::strict(endpoint, api_key.clone())
+            };
+            let effective_model = model
+                .clone()
+                .unwrap_or_else(|| LAYA_SERVE_DEFAULT_MODEL.to_owned());
+            let lc = base
+                .with_optional_tls(tls)
+                .with_model(effective_model)
+                .with_min_confidence(*min_confidence)
+                .with_max_len(*max_len);
+            wire_s1_with_multihead(LayaServeBackend::new(lc), cfg)
+        }
         S1BackendMode::Jev {
             endpoint,
             model,
@@ -971,6 +1078,34 @@ pub fn wire_s1_discovery(cfg: &S1WiringConfig) -> WiredS1Discovery {
             jc.model = model
                 .clone()
                 .unwrap_or_else(|| JEV_DEFAULT_MODEL.to_owned());
+            wire_s1_with_multihead(JevBackend::new(jc), cfg)
+        }
+        S1BackendMode::JevLts {
+            endpoint,
+            model,
+            api_key,
+            allow_loopback,
+        } => {
+            let tls = match resolve_remote_tls_config("jev_lts", endpoint, cfg) {
+                Ok(tls) => tls,
+                Err(msg) => {
+                    tracing::warn!(
+                        provider = "jev_lts",
+                        error = %msg,
+                        "S1 TLS setup failed; falling back to BaselineRouter"
+                    );
+                    return baseline_fallback(cfg, Some(msg));
+                }
+            };
+            let mut jc = if *allow_loopback {
+                JevConfig::loopback_lts(endpoint, api_key.clone())
+            } else {
+                JevConfig::strict_lts(endpoint, api_key.clone())
+            }
+            .with_optional_tls(tls);
+            jc.model = model
+                .clone()
+                .unwrap_or_else(|| JEV_LTS_DEFAULT_MODEL.to_owned());
             wire_s1_with_multihead(JevBackend::new(jc), cfg)
         }
         S1BackendMode::GeminiDecision1 {

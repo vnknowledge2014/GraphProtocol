@@ -1232,6 +1232,156 @@ pqc_tls_mode = "invalid_mode"
         c_pqc, 0,
         "invalid pqc_tls_mode must fail doctor: out={out_pqc} err={err_pqc}"
     );
+
+    // 8. Prod with `provider = "jev_lts"` (default `jev-1.16.0`) passes cleanly with `ok`.
+    let prod_jev_lts_provider = tmp.path().join("prod-jev-lts-provider.toml");
+    fs::write(
+        &prod_jev_lts_provider,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "jev_lts"
+endpoint = "https://api.typesafe.ai"
+api_key_secret = "file://{}"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            key_file.display(),
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let (_c_jlts, out_jlts, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_jev_lts_provider.to_str().unwrap(),
+    ])
+    .await;
+    let j_jlts: Value = serde_json::from_str(&out_jlts).unwrap();
+    let r_jlts = j_jlts["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_jlts["status"], "ok", "check={r_jlts}");
+    assert!(
+        r_jlts["message"]
+            .as_str()
+            .unwrap()
+            .contains("provider=jev_lts")
+    );
+    assert!(
+        r_jlts["message"]
+            .as_str()
+            .unwrap()
+            .contains("model=jev-1.16.0")
+    );
+
+    // 9. Prod with `provider = "laya_serve"` + `vega` + optional `min_confidence`/`max_len` passes `ok`.
+    let prod_laya_serve = tmp.path().join("prod-laya-serve.toml");
+    fs::write(
+        &prod_laya_serve,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "laya_serve"
+model = "vega"
+endpoint = "https://laya.example.com"
+min_confidence = 0.7
+max_len = 73728
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_ls, out_ls, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_laya_serve.to_str().unwrap(),
+    ])
+    .await;
+    let j_ls: Value = serde_json::from_str(&out_ls).unwrap();
+    let r_ls = j_ls["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_ls["status"], "ok", "check={r_ls}");
+    assert!(
+        r_ls["message"]
+            .as_str()
+            .unwrap()
+            .contains("provider=laya_serve")
+    );
+    assert!(r_ls["message"].as_str().unwrap().contains("model=vega"));
+
+    // 10. Prod with legacy `receptron_laya` emits `warn` recommending `laya_serve`.
+    let prod_legacy_laya = tmp.path().join("prod-receptron-laya.toml");
+    fs::write(
+        &prod_legacy_laya,
+        format!(
+            r#"
+profile = "prod"
+[server]
+listen = "127.0.0.1:8080"
+[[api_keys]]
+id = "prod-key"
+key_hash = "{key_hash}"
+scopes = ["read"]
+
+[router]
+provider = "receptron_laya"
+endpoint = "https://laya.example.com"
+tls_ca_secret = "file://{}"
+use_system_ca_bundle = false
+"#,
+            ca_file.display()
+        ),
+    )
+    .unwrap();
+    let (_c_rl, out_rl, _) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        prod_legacy_laya.to_str().unwrap(),
+    ])
+    .await;
+    let j_rl: Value = serde_json::from_str(&out_rl).unwrap();
+    let r_rl = j_rl["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "s1.router")
+        .unwrap();
+    assert_eq!(r_rl["status"], "warn", "check={r_rl}");
+    assert!(r_rl["fix"].as_str().unwrap().contains("laya_serve"));
 }
 
 // spec: OPS-044, RTE-007, RTE-008, ING-039, INV-17

@@ -185,6 +185,8 @@ impl GeminiDecisionBackend {
                 input_field: "input",
                 state_json_or_text: &safe_input,
                 questions,
+                min_confidence: None,
+                max_len: None,
                 timeout,
                 provider_label: "Gemini /v1beta/decisions",
             },

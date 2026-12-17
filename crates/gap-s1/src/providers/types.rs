@@ -122,6 +122,31 @@ pub enum DecisionAnswer {
     },
 }
 
+/// Optional conformal prediction and abstention metadata returned by calibrated System-1 servers
+/// such as `Laya 0.6.0` / `Vega-U` (`laya-serve`) (`RTE-047`, `ADR-054`).
+///
+/// NOTE: `unbound` is strictly an informational out-of-distribution flag from the server and MUST
+/// NOT be used as a standalone routing gate.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AnswerCalibratedMeta {
+    /// Conformal prediction set labels returned by the provider (empty if omitted).
+    pub prediction_set: Vec<String>,
+    /// Provider-reported abstention decision (`true` when confidence falls below threshold).
+    pub abstain: Option<bool>,
+    /// Informational OOD flag from upstream Laya/Vega-U (never use alone for routing decisions).
+    pub unbound: Option<bool>,
+    /// Upstream routing hint (`"auto"` or `"review"`).
+    pub route: Option<String>,
+    /// Optional human-readable explanation for `route`.
+    pub route_reason: Option<String>,
+    /// Provider-reported low-confidence flag.
+    pub low_confidence: Option<bool>,
+    /// Conformal abstention state (`"passed"`, `"abstained"`, or `"unevaluated"`).
+    pub abstention: Option<String>,
+    /// Effective abstention confidence threshold echoed by the provider.
+    pub abstention_threshold: Option<f32>,
+}
+
 /// Aggregated response from a multi-question single-pass System-1 evaluation (`RTE-047`, `RTE-048`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecisionBatchResponse {
@@ -133,6 +158,14 @@ pub struct DecisionBatchResponse {
     pub input_tokens: u64,
     /// Generated prose tokens (always `0` for non-generative Decision APIs).
     pub output_tokens: u64,
+    /// Optional per-question conformal/abstention metadata keyed by question id (`RTE-047`).
+    pub answer_meta: BTreeMap<String, AnswerCalibratedMeta>,
+    /// Optional resolved sub-model reported by a routing gateway such as `laya-serve` `routing.model`.
+    pub routing_model: Option<String>,
+    /// Whether the provider reported state truncation (`usage.truncated`).
+    pub truncated: bool,
+    /// Count of state tokens dropped due to context truncation (`usage.state_tokens_dropped`).
+    pub state_tokens_dropped: u64,
 }
 
 /// Converts a calibrated probability `p in [0.0, 1.0]` into raw log-odds `ln(clamp(p, 1e-6, 1.0))`

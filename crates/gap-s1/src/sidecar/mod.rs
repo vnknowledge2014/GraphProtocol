@@ -355,6 +355,10 @@ impl MultiHeadDecisionBackend for HttpSidecar {
             answers,
             input_tokens: 0,
             output_tokens: 0,
+            answer_meta: BTreeMap::new(),
+            routing_model: None,
+            truncated: false,
+            state_tokens_dropped: 0,
         })
     }
 }

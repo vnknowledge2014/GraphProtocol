@@ -26,6 +26,15 @@ pub enum JsonValue {
 }
 
 impl JsonValue {
+    /// Returns boolean value if `Self::Bool`.
+    #[must_use]
+    pub const fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
+
     /// Returns string slice if `Self::String`.
     #[must_use]
     pub fn as_str(&self) -> Option<&str> {

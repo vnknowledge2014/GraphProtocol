@@ -556,7 +556,13 @@ fn check_s1_router(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfi
             trimmed_model.unwrap_or("convaiinnovations/laya"),
             true,
         ),
+        RouterProviderConfig::LayaServe => (
+            "laya_serve",
+            trimmed_model.unwrap_or("convaiinnovations/laya"),
+            true,
+        ),
         RouterProviderConfig::Jev => ("jev", trimmed_model.unwrap_or("jev-latest"), true),
+        RouterProviderConfig::JevLts => ("jev_lts", trimmed_model.unwrap_or("jev-1.16.0"), true),
         RouterProviderConfig::GeminiDecision1 => (
             "gemini_decision_1",
             trimmed_model.unwrap_or("gemini-decision-1"),
@@ -668,6 +674,7 @@ fn check_s1_router(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfi
         && matches!(
             router.provider,
             RouterProviderConfig::Jev
+                | RouterProviderConfig::JevLts
                 | RouterProviderConfig::GeminiDecision1
                 | RouterProviderConfig::GeminiDecisions
         )
@@ -781,7 +788,23 @@ fn check_s1_router(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfi
             DoctorStatus::Warn,
             " warning=rolling `jev-latest` in prod (RTE-051)",
             Some(
+                "upgrade `[router].provider = \"jev_lts\"` / pin `model = \"jev-1.16.0\"` (Jev 1.16.0 LTSafe) for production stability (RTE-051)"
+                    .to_owned(),
+            ),
+        ),
+        (Profile::Prod, RouterProviderConfig::JevLts, "jev-latest") => (
+            DoctorStatus::Warn,
+            " warning=rolling `jev-latest` in prod (RTE-051)",
+            Some(
                 "pin `[router].model = \"jev-1.16.0\"` (Jev 1.16.0 LTSafe) for production stability (RTE-051)"
+                    .to_owned(),
+            ),
+        ),
+        (Profile::Prod, RouterProviderConfig::ReceptronLaya, _) => (
+            DoctorStatus::Warn,
+            " warning=legacy `receptron_laya` in prod (RTE-051)",
+            Some(
+                "upgrade `[router].provider = \"laya_serve\"` (`NandhaKishorM/laya` 0.6.0 / `Vega-U`, RTE-047, RTE-051)"
                     .to_owned(),
             ),
         ),

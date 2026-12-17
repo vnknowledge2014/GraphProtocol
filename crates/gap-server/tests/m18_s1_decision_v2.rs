@@ -38,7 +38,10 @@ use gap_route::calibration_job::{
     CalibrationVersionKey, OptionsBucket, VersionedCalibrationRecord, is_snapshot_calibration_valid,
 };
 use gap_route::s1_adapter::{DecisionBackend, OPTION_FORMAT_VERSION};
-use gap_s1::{GeminiDecisionBackend, GeminiDecisionConfig, JevBackend, JevConfig};
+use gap_s1::{
+    GeminiDecisionBackend, GeminiDecisionConfig, JevBackend, JevConfig, LayaServeBackend,
+    LayaServeConfig,
+};
 use gap_server::assemble::{
     BranchBuildError, BranchFactory, BranchRuntime, ServerFile, assemble, wrap_connector,
 };
@@ -1080,4 +1083,340 @@ async fn calibration_table_invalidates_across_gemini_v1_v2_and_jev_versions() {
         "gemini:gemini-decision-2"
     );
     assert_eq!(DecisionBackend::model_id(&jev_b), "jev:jev-1.16.0");
+}
+
+// spec: RTE-047, RTE-049, RTE-050, GQL-025, INV-17
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn laya_serve_https_e2e_vega_u_conformal_and_unbound_safety() {
+    let (cert_pem, key_pem) =
+        Http3TlsConfig::self_signed_pem_for_dev(&["localhost".to_owned(), "127.0.0.1".to_owned()])
+            .unwrap();
+    let acceptor = TlsServerAcceptor::from_pem_with_pqc(
+        cert_pem.as_bytes(),
+        key_pem.as_bytes(),
+        None,
+        false,
+        vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+        PqcTlsMode::HybridPreferred,
+    )
+    .unwrap();
+
+    let captured: Arc<Mutex<Vec<CapturedHttpCall>>> = Arc::new(Mutex::new(Vec::new()));
+    let cap_clone = Arc::clone(&captured);
+    let kx_log = Arc::new(Mutex::new(Vec::new()));
+    let proto_log = Arc::new(Mutex::new(Vec::new()));
+
+    let app = Router::new().route(
+        "/v1/systemone",
+        post(move |req: AxumRequest| {
+            let cap = Arc::clone(&cap_clone);
+            async move {
+                let (parts, body) = req.into_parts();
+                let bytes = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();
+                let synthetic = AxumRequest::from_parts(parts, axum::body::Body::empty());
+                let call_index = {
+                    let mut guard = cap.lock().unwrap();
+                    guard.push(capture_call(&synthetic, &bytes));
+                    guard.len()
+                };
+
+                let resp = if call_index == 1 {
+                    // First call: informational `unbound: true` with `abstain: false`, `route: "auto"`
+                    // must NOT trigger a conformal warning on `DecisionBatchView`.
+                    json!({
+                        "model": "nandakishorm/vega-U",
+                        "routing": { "model": "vega", "repo": "nandakishorm/vega-U", "reason": "pinned" },
+                        "answers": {
+                            "safe": {
+                                "type": "noul",
+                                "noul": 0.91,
+                                "answer_confidence": 0.91,
+                                "prediction_set": ["true"],
+                                "abstain": false,
+                                "unbound": true,
+                                "route": "auto",
+                                "abstention": "passed"
+                            }
+                        },
+                        "usage": { "input_tokens": 96, "output_tokens": 0, "truncated": false }
+                    })
+                } else {
+                    // Second call: `abstain: true`, `route: "review"`, and `truncated: true`
+                    // must emit non-fatal GAP_DECISION_* warnings while staying COMPLETED.
+                    json!({
+                        "model": "nandakishorm/vega-U",
+                        "routing": { "model": "vega", "repo": "nandakishorm/vega-U", "reason": "pinned" },
+                        "answers": {
+                            "safe": {
+                                "type": "noul",
+                                "noul": 0.52,
+                                "answer_confidence": 0.52,
+                                "prediction_set": ["true", "false"],
+                                "abstain": true,
+                                "unbound": false,
+                                "route": "review",
+                                "route_reason": "below min_confidence",
+                                "low_confidence": true,
+                                "abstention": "abstained",
+                                "abstention_threshold": 0.7
+                            }
+                        },
+                        "usage": {
+                            "input_tokens": 110,
+                            "output_tokens": 0,
+                            "truncated": true,
+                            "state_tokens_dropped": 24
+                        }
+                    })
+                };
+                (StatusCode::OK, axum::Json(resp))
+            }
+        }),
+    );
+
+    let (addr, stop_tx, srv_task) = spawn_tls_server(app, acceptor, kx_log, proto_log).await;
+
+    let api_canary = "laya-serve-canary-7788";
+    let router_toml = format!(
+        r#"
+[router]
+provider = "laya_serve"
+endpoint = "https://127.0.0.1:{}"
+model = "vega"
+min_confidence = 0.7
+max_len = 73728
+api_key_secret = "env://M18_LAYA_KEY"
+tls_ca_secret = "env://M18_LAYA_CA"
+use_system_ca_bundle = false
+pqc_tls_mode = "hybrid_preferred"
+timeout_ms = 2000
+"#,
+        addr.port()
+    );
+    let (_tmp, sf) = load_isolated_with_router(
+        &router_toml,
+        vec![
+            ("M18_LAYA_KEY", api_canary),
+            ("M18_LAYA_CA", cert_pem.as_str()),
+        ],
+    );
+
+    let assembled = assemble(&sf, &FakeBranchFactory).await.unwrap();
+    assert!(assembled.discovery.using_s1);
+    assert_eq!(assembled.discovery.router_id(), "s1:laya-serve:vega");
+
+    let gateway = gap_transport::router(Arc::clone(&assembled.app_state));
+    let query = r#"
+        {
+          gap {
+            decide(input: {
+              state: { query: "list invoice totals" },
+              questions: [{ key: "safe", kind: NOUL, instructions: "Safe read-only query?" }]
+            }) {
+              status
+              model
+              router
+              inputTokens
+              outputTokens
+              warning
+              answers {
+                key
+                kind
+                noul
+                yes
+                confidence
+              }
+            }
+          }
+        }
+    "#;
+
+    let (st1, b1) = post_graphql(&gateway, query).await;
+    assert_eq!(st1, StatusCode::OK, "b1={b1}");
+    assert!(!b1.to_string().contains(api_canary));
+    let d1 = &b1["data"]["gap"]["decide"];
+    assert_eq!(d1["status"], json!("COMPLETED"), "b1={b1}");
+    assert_eq!(d1["model"], json!("nandakishorm/vega-U"));
+    assert_eq!(d1["router"], json!("s1:laya-serve:vega"));
+    assert_eq!(d1["outputTokens"], json!(0));
+    assert!(
+        d1["warning"].is_null(),
+        "unbound alone must never emit warning: {d1}"
+    );
+
+    let (st2, b2) = post_graphql(&gateway, query).await;
+    assert_eq!(st2, StatusCode::OK, "b2={b2}");
+    let d2 = &b2["data"]["gap"]["decide"];
+    assert_eq!(d2["status"], json!("COMPLETED"), "b2={b2}");
+    let warn2 = d2["warning"].as_str().unwrap_or("");
+    assert!(
+        warn2.contains("GAP_DECISION_ABSTAIN(safe)")
+            && warn2.contains("GAP_DECISION_TRUNCATED(dropped=24)"),
+        "expected abstain + truncated warning, got {d2}"
+    );
+
+    {
+        let calls = captured.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        for call in calls.iter() {
+            assert_eq!(call.path_and_query, "/v1/systemone");
+            assert_eq!(
+                call.headers.get("authorization").map(String::as_str),
+                Some("Bearer laya-serve-canary-7788")
+            );
+            let wire: Value = serde_json::from_str(&call.body).unwrap();
+            assert_eq!(wire["model"], json!("vega"));
+            assert_eq!(wire["min_confidence"], json!(0.7));
+            assert_eq!(wire["max_len"], json!(73_728));
+        }
+    }
+
+    let _ = stop_tx.send(());
+    let _ = srv_task.await;
+
+    // Also verify fail-closed degradation when `laya_serve` https:// lacks trusted CA roots.
+    let no_ca_toml = r#"
+[router]
+provider = "laya_serve"
+endpoint = "https://127.0.0.1:19444"
+use_system_ca_bundle = false
+timeout_ms = 500
+"#;
+    let (_tmp_nc, sf_nc) = load_isolated_with_router(no_ca_toml, Vec::new());
+    let assembled_nc = assemble(&sf_nc, &FakeBranchFactory).await.unwrap();
+    assert!(!assembled_nc.discovery.using_s1);
+    assert_eq!(assembled_nc.discovery.router_id(), "baseline");
+    let gw_nc = gap_transport::router(Arc::clone(&assembled_nc.app_state));
+    let (st_nc, b_nc) = post_graphql(&gw_nc, query).await;
+    assert_eq!(st_nc, StatusCode::OK, "b_nc={b_nc}");
+    assert_eq!(b_nc["data"]["gap"]["decide"]["status"], json!("DEGRADED"));
+}
+
+// spec: RTE-051, RTE-067
+#[tokio::test]
+async fn calibration_table_invalidates_across_jev_lts_and_laya_generations() {
+    let mut jev_lts_cfg = S1WiringConfig::default();
+    jev_lts_cfg.mode = S1BackendMode::JevLts {
+        endpoint: "http://127.0.0.1:19999".to_owned(),
+        model: None,
+        api_key: None,
+        allow_loopback: true,
+    };
+    let wired_jev_lts = wire_s1_discovery(&jev_lts_cfg);
+    assert_eq!(wired_jev_lts.router_id(), "s1:jev:jev-1.16.0");
+
+    let mut jev_legacy_cfg = S1WiringConfig::default();
+    jev_legacy_cfg.mode = S1BackendMode::Jev {
+        endpoint: "http://127.0.0.1:19999".to_owned(),
+        model: None,
+        api_key: None,
+        allow_loopback: true,
+    };
+    let wired_jev_legacy = wire_s1_discovery(&jev_legacy_cfg);
+    assert_eq!(wired_jev_legacy.router_id(), "s1:jev:jev-latest");
+
+    let legacy_laya_snap = build_calibration_test_snapshot(make_calibration_table_for_router(
+        "s1:receptron-laya:convaiinnovations/laya",
+    ));
+    let mut laya_serve_cfg = S1WiringConfig::default();
+    laya_serve_cfg.discovery.enforce_calibration_for_s1 = true;
+    laya_serve_cfg.mode = S1BackendMode::LayaServe {
+        endpoint: "http://127.0.0.1:19999".to_owned(),
+        model: None,
+        api_key: None,
+        allow_loopback: true,
+        min_confidence: None,
+        max_len: None,
+    };
+    let wired_laya_serve = wire_s1_discovery(&laya_serve_cfg);
+    assert_eq!(
+        wired_laya_serve.router_id(),
+        "s1:laya-serve:convaiinnovations/laya"
+    );
+
+    let tenant = TenantId::default_tenant();
+    let ctx_laya = RequestContext::try_new(
+        BranchUid::new_v7().as_uuid(),
+        tenant.clone(),
+        Principal::new("agent-cal-laya", PrincipalKind::Agent, tenant.clone()),
+        Instant::now() + Duration::from_secs(10),
+        Budget::new(1000),
+        TraceCtx::generate_root(false),
+        0,
+        None,
+        legacy_laya_snap,
+    )
+    .unwrap();
+    let res_laya = wired_laya_serve
+        .discovery
+        .resolve_detailed(
+            &ctx_laya,
+            ResolveConstraints::default(),
+            "find billing invoice status",
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_laya.router, "baseline");
+    assert!(
+        res_laya
+            .warnings
+            .iter()
+            .any(|w| w == "GAP_CALIBRATION_INVALID"),
+        "expected GAP_CALIBRATION_INVALID across receptron-laya -> laya-serve, got {:?}",
+        res_laya.warnings
+    );
+
+    let laya_default_snap = build_calibration_test_snapshot(make_calibration_table_for_router(
+        "s1:laya-serve:convaiinnovations/laya",
+    ));
+    let mut vega_cfg = S1WiringConfig::default();
+    vega_cfg.discovery.enforce_calibration_for_s1 = true;
+    vega_cfg.mode = S1BackendMode::LayaServe {
+        endpoint: "http://127.0.0.1:19999".to_owned(),
+        model: Some("vega".to_owned()),
+        api_key: None,
+        allow_loopback: true,
+        min_confidence: None,
+        max_len: None,
+    };
+    let wired_vega = wire_s1_discovery(&vega_cfg);
+    assert_eq!(wired_vega.router_id(), "s1:laya-serve:vega");
+
+    let ctx_vega = RequestContext::try_new(
+        BranchUid::new_v7().as_uuid(),
+        tenant.clone(),
+        Principal::new("agent-cal-vega", PrincipalKind::Agent, tenant),
+        Instant::now() + Duration::from_secs(10),
+        Budget::new(1000),
+        TraceCtx::generate_root(false),
+        0,
+        None,
+        laya_default_snap,
+    )
+    .unwrap();
+    let res_vega = wired_vega
+        .discovery
+        .resolve_detailed(
+            &ctx_vega,
+            ResolveConstraints::default(),
+            "find billing invoice status",
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_vega.router, "baseline");
+    assert!(
+        res_vega
+            .warnings
+            .iter()
+            .any(|w| w == "GAP_CALIBRATION_INVALID"),
+        "expected GAP_CALIBRATION_INVALID across laya-serve -> vega, got {:?}",
+        res_vega.warnings
+    );
+
+    let vega_cfg = LayaServeConfig::strict_vega("https://laya.example.com", None);
+    let laya_vega_backend = LayaServeBackend::new(vega_cfg);
+    assert_eq!(
+        DecisionBackend::model_id(&laya_vega_backend),
+        "laya-serve:vega"
+    );
 }

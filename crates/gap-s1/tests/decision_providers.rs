@@ -37,9 +37,11 @@ use gap_route::GroupOption;
 use gap_route::s1_adapter::DecisionBackend;
 use gap_s1::sidecar::ParsedEndpoint;
 use gap_s1::{
-    DecisionAnswer, DecisionHttpTransport, DecisionQuestion, GEMINI_DECISION_1_DEFAULT_MODEL,
-    GEMINI_DECISION_2_DEFAULT_MODEL, GEMINI_MAX_QUESTIONS_PER_CALL, GeminiDecisionBackend,
-    GeminiDecisionConfig, JEV_DEFAULT_MODEL, JEV_LTS_DEFAULT_MODEL, JevBackend, JevConfig,
+    AnswerCalibratedMeta, DecisionAnswer, DecisionHttpTransport, DecisionQuestion,
+    GEMINI_DECISION_1_DEFAULT_MODEL, GEMINI_DECISION_2_DEFAULT_MODEL,
+    GEMINI_MAX_QUESTIONS_PER_CALL, GeminiDecisionBackend, GeminiDecisionConfig, JEV_DEFAULT_MODEL,
+    JEV_LTS_DEFAULT_MODEL, JevBackend, JevConfig, LAYA_SERVE_DEFAULT_MODEL,
+    LAYA_SERVE_VEGA_HEAD_MAX_LEN, LAYA_SERVE_VEGA_MODEL, LayaServeBackend, LayaServeConfig,
     MultiHeadDecisionBackend, QuestionKind, ReceptronLayaBackend, ReceptronLayaConfig,
     TcpHttpDecisionTransport, align_choice_probabilities_to_logits, prob_to_logit,
     resolve_receptron_laya_cache_dir,
@@ -658,4 +660,175 @@ fn decision_provider_model_ids_differ_across_versions_for_calibration_invalidati
         MultiHeadDecisionBackend::model_id(&jev_14),
         MultiHeadDecisionBackend::model_id(&jev_16)
     );
+}
+
+// spec: RTE-047, RTE-050, INV-15
+#[test]
+fn laya_serve_evaluates_strict_and_vega_u_conformal_payloads() {
+    let vega_resp = r#"{
+        "model": "nandakishorm/vega-U",
+        "routing": { "model": "vega", "repo": "nandakishorm/vega-U", "reason": "pinned" },
+        "answers": {
+            "route": {
+                "type": "choice",
+                "choice": "billing",
+                "confidence": 0.42,
+                "answer_confidence": 0.88,
+                "probabilities": { "billing": 0.88, "shipping": 0.12 },
+                "prediction_set": ["billing", "shipping"],
+                "abstain": false,
+                "unbound": true,
+                "route": "review",
+                "route_reason": "conformal prediction set size > 1",
+                "low_confidence": false,
+                "abstention": "passed",
+                "abstention_threshold": 0.7
+            }
+        },
+        "usage": { "input_tokens": 120, "output_tokens": 0, "truncated": true, "state_tokens_dropped": 48 }
+    }"#;
+    let (ep, rx, h) = spawn_one_shot_http(
+        "/v1/systemone",
+        Some("authorization: bearer laya-canary-secret-77"),
+        200,
+        vega_resp,
+    );
+    let api_key = Some(SecretString::from("laya-canary-secret-77"));
+    let cfg = LayaServeConfig::loopback_vega(&ep, api_key)
+        .with_min_confidence(Some(0.7))
+        .with_max_len(Some(73_728));
+    assert_eq!(cfg.head_max_len, LAYA_SERVE_VEGA_HEAD_MAX_LEN);
+    let dbg = format!("{cfg:?}");
+    assert!(!dbg.contains("laya-canary-secret-77"));
+    assert!(dbg.contains("[REDACTED]"));
+
+    let backend = LayaServeBackend::new(cfg);
+    assert_eq!(
+        DecisionBackend::model_id(&backend),
+        format!("laya-serve:{LAYA_SERVE_VEGA_MODEL}")
+    );
+    let mut qs = BTreeMap::new();
+    qs.insert(
+        "route".to_owned(),
+        DecisionQuestion::Choice {
+            instructions: "Select domain".to_owned(),
+            criteria: vec![
+                ("billing".to_owned(), "Invoices and refunds".to_owned()),
+                ("shipping".to_owned(), "Parcels and labels".to_owned()),
+            ],
+        },
+    );
+    let resp = backend
+        .evaluate_questions("customer invoice discrepancy", &qs, Duration::from_secs(2))
+        .expect("laya-serve Vega-U response must succeed");
+    h.join().unwrap();
+
+    let wire = rx.recv().unwrap();
+    assert!(wire.contains("\"model\":\"vega\""));
+    assert!(wire.contains("\"min_confidence\":0.7"));
+    assert!(wire.contains("\"max_len\":73728"));
+    assert_eq!(resp.model, "nandakishorm/vega-U");
+    assert_eq!(resp.routing_model.as_deref(), Some("vega"));
+    assert_eq!(resp.input_tokens, 120);
+    assert_eq!(resp.output_tokens, 0);
+    assert!(resp.truncated);
+    assert_eq!(resp.state_tokens_dropped, 48);
+
+    // Must prefer calibrated `answer_confidence` (0.88) over entropy `confidence` (0.42).
+    assert!(matches!(
+        resp.answers.get("route"),
+        Some(DecisionAnswer::Choice { confidence, .. }) if (*confidence - 0.88).abs() < 1e-4
+    ));
+    let expected_meta = AnswerCalibratedMeta {
+        prediction_set: vec!["billing".to_owned(), "shipping".to_owned()],
+        abstain: Some(false),
+        unbound: Some(true),
+        route: Some("review".to_owned()),
+        route_reason: Some("conformal prediction set size > 1".to_owned()),
+        low_confidence: Some(false),
+        abstention: Some("passed".to_owned()),
+        abstention_threshold: Some(0.7),
+    };
+    assert_eq!(resp.answer_meta.get("route"), Some(&expected_meta));
+
+    // Strict LAYA_JEV_STRICT=1 mode omits conformal fields -> answer_meta remains empty.
+    let strict_resp = r#"{
+        "model": "convaiinnovations/laya",
+        "answers": {
+            "approve": { "type": "noul", "noul": 0.91 }
+        },
+        "usage": { "input_tokens": 36, "output_tokens": 0 }
+    }"#;
+    let (ep_s, rx_s, hs) = spawn_one_shot_http("/v1/systemone", None, 200, strict_resp);
+    let backend_strict = LayaServeBackend::new(LayaServeConfig::loopback(&ep_s, None));
+    assert_eq!(
+        DecisionBackend::model_id(&backend_strict),
+        format!("laya-serve:{LAYA_SERVE_DEFAULT_MODEL}")
+    );
+    let mut qs_s = BTreeMap::new();
+    qs_s.insert(
+        "approve".to_owned(),
+        DecisionQuestion::Noul {
+            instructions: "Safe?".to_owned(),
+        },
+    );
+    let strict_out = backend_strict
+        .evaluate_batch("read-only invoice status", &qs_s, Duration::from_secs(2))
+        .expect("LAYA_JEV_STRICT=1 payload must succeed without Bearer token");
+    hs.join().unwrap();
+    let wire_s = rx_s.recv().unwrap();
+    assert!(!wire_s.contains("\"min_confidence\""));
+    assert!(!wire_s.contains("\"max_len\""));
+    assert!(strict_out.answer_meta.is_empty());
+    assert!(strict_out.routing_model.is_none());
+    assert!(!strict_out.truncated);
+    assert_eq!(strict_out.state_tokens_dropped, 0);
+}
+
+// spec: RTE-047, RTE-049, RTE-051, RTE-067
+#[test]
+fn laya_serve_https_fails_closed_without_tls_and_preserves_legacy_receptron_laya() {
+    let mut qs = BTreeMap::new();
+    qs.insert(
+        "ok".to_owned(),
+        DecisionQuestion::Noul {
+            instructions: "Proceed?".to_owned(),
+        },
+    );
+    let https_no_tls = LayaServeBackend::new(
+        LayaServeConfig::strict_vega("https://laya.example.com", None).with_optional_tls(None),
+    );
+    let err = https_no_tls
+        .evaluate_batch("state", &qs, Duration::from_millis(200))
+        .expect_err("laya_serve https:// without TLS must fail closed");
+    assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
+
+    let legacy = ReceptronLayaBackend::new(ReceptronLayaConfig::loopback("http://127.0.0.1:4100"));
+    let laya_default =
+        LayaServeBackend::new(LayaServeConfig::loopback("http://127.0.0.1:8000", None));
+    assert_ne!(
+        DecisionBackend::model_id(&legacy),
+        DecisionBackend::model_id(&laya_default)
+    );
+    assert_eq!(
+        DecisionBackend::model_id(&legacy),
+        "receptron-laya:convaiinnovations/laya"
+    );
+
+    // Legacy ReceptronLayaBackend continues dispatching to `/systemOne` without new v0.6 controls.
+    let legacy_json = r#"{
+        "model": "convaiinnovations/laya",
+        "answers": { "ok": { "type": "noul", "noul": 0.8 } },
+        "usage": { "input_tokens": 12, "output_tokens": 0 }
+    }"#;
+    let (ep_leg, rx_leg, h_leg) = spawn_one_shot_http("/systemOne", None, 200, legacy_json);
+    let legacy_live = ReceptronLayaBackend::new(ReceptronLayaConfig::loopback(&ep_leg));
+    let leg_out = legacy_live
+        .system_one("check health", &qs, Duration::from_secs(2))
+        .expect("legacy receptron/laya /systemOne must remain backwards compatible");
+    h_leg.join().unwrap();
+    let wire_leg = rx_leg.recv().unwrap();
+    assert!(!wire_leg.contains("\"min_confidence\""));
+    assert!(!wire_leg.contains("\"max_len\""));
+    assert!(leg_out.answer_meta.is_empty());
 }

@@ -174,6 +174,8 @@ impl JevBackend {
                 input_field: "state",
                 state_json_or_text: &safe_state,
                 questions,
+                min_confidence: None,
+                max_len: None,
                 timeout,
                 provider_label: "Jev /v1/systemone",
             },

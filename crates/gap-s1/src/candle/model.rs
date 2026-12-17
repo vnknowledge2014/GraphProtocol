@@ -742,6 +742,10 @@ impl MultiHeadDecisionBackend for LayaCandle {
             answers,
             input_tokens: total_tokens,
             output_tokens: 0,
+            answer_meta: BTreeMap::new(),
+            routing_model: None,
+            truncated: false,
+            state_tokens_dropped: 0,
         })
     }
 }

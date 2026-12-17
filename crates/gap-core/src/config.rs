@@ -585,8 +585,14 @@ pub enum RouterProviderConfig {
     HttpSidecar,
     /// `@receptron/laya` ONNX HTTP bridge (`github.com/receptron/laya`).
     ReceptronLaya,
+    /// Official `NandhaKishorM/laya` `0.6.0` / `Vega-U` HTTP server (`laya-serve`, `POST /v1/systemone`, `ADR-054`).
+    #[serde(rename = "laya_serve", alias = "laya", alias = "laya_v06", alias = "laya_vega")]
+    LayaServe,
     /// TypeSafe AI `Jev` (`POST /v1/systemone`).
     Jev,
+    /// TypeSafe AI `Jev 1.16.0 LTSafe` (`POST /v1/systemone`, defaults to `jev-1.16.0`, `ADR-054`).
+    #[serde(rename = "jev_lts", alias = "jev_1_16", alias = "jev_ltsafe")]
+    JevLts,
     /// Legacy Google `Gemini Decision 1` (`POST /v1beta/decisions`).
     #[serde(rename = "gemini_decision_1")]
     GeminiDecision1,
@@ -604,7 +610,7 @@ fn default_router_pqc_tls_mode() -> String {
 }
 
 /// Optional discovery-plane router configuration (`[router]`, `RTE-044`, `RTE-049`, `INV-17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RouterSectionConfig {
     /// Selected System-1 decision provider (`disabled` by default per `G-S1` / `INV-17`).
@@ -612,7 +618,7 @@ pub struct RouterSectionConfig {
     /// Optional provider base or full endpoint URL (`http://127.0.0.1:4000` or `https://...`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
-    /// Optional provider model override (e.g. `jev-1.16.0`, `jev-latest`, `gemini-decision-2`, `gemini-decision-1`, `convaiinnovations/laya`).
+    /// Optional provider model override (e.g. `jev-1.16.0`, `jev-latest`, `gemini-decision-2`, `gemini-decision-1`, `convaiinnovations/laya`, `vega`, `multilingual`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Optional secret reference for provider API key (`env://...` or `file://...`, `INV-15`).
@@ -629,6 +635,12 @@ pub struct RouterSectionConfig {
     /// Post-quantum TLS 1.3 mode for outbound decision HTTPS (`hybrid_preferred`, `hybrid_strict`, or `classical_only`, `SEC-112`, `RTE-049`).
     #[serde(default = "default_router_pqc_tls_mode")]
     pub pqc_tls_mode: String,
+    /// Optional provider-side abstention confidence threshold in `[0.0, 1.0]` (e.g. Laya `0.6.0` `laya-serve` `min_confidence`, `RTE-047`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_confidence: Option<f64>,
+    /// Optional provider-side token budget override (`64..=131_072`, e.g. Laya `0.6.0` `laya-serve` `max_len`, `Vega-U` up to `73_728`, `RTE-047`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_len: Option<usize>,
 }
 
 impl Default for RouterSectionConfig {
@@ -642,6 +654,8 @@ impl Default for RouterSectionConfig {
             tls_ca_secret: None,
             use_system_ca_bundle: true,
             pqc_tls_mode: default_router_pqc_tls_mode(),
+            min_confidence: None,
+            max_len: None,
         }
     }
 }
@@ -1118,7 +1132,7 @@ fn is_int_leaf(path: &[String]) -> bool {
                 Some("blocking_pool_threads" | "blocking_queue_capacity")
             )
             | (Some("telemetry"), Some("slow_ms"))
-            | (Some("router"), Some("timeout_ms"))
+            | (Some("router"), Some("timeout_ms" | "max_len"))
             | (
                 Some("embeddings"),
                 Some(
@@ -1138,7 +1152,11 @@ fn is_int_leaf(path: &[String]) -> bool {
 }
 
 fn is_float_leaf(path: &[String]) -> bool {
-    path.len() == 2 && path[0] == "telemetry" && path[1] == "head_sample_ratio"
+    path.len() == 2
+        && matches!(
+            (path[0].as_str(), path[1].as_str()),
+            ("telemetry", "head_sample_ratio") | ("router", "min_confidence")
+        )
 }
 
 fn coerce_env_value(path: &[String], raw: &str) -> toml::Value {
@@ -1473,11 +1491,24 @@ impl GapConfig {
             });
         }
         check_range("router.timeout_ms", self.router.timeout_ms, 10, 10_000)?;
+        if let Some(min_confidence) = self.router.min_confidence
+            && !(0.0..=1.0).contains(&min_confidence)
+        {
+            return Err(ConfigError::Validation {
+                field: "router.min_confidence",
+                reason: "must be finite and within 0.0..=1.0 (`RTE-047`)".to_owned(),
+            });
+        }
+        if let Some(max_len) = self.router.max_len {
+            check_range("router.max_len", max_len, 64, 131_072)?;
+        }
         let remote_provider = matches!(
             self.router.provider,
             RouterProviderConfig::HttpSidecar
                 | RouterProviderConfig::ReceptronLaya
+                | RouterProviderConfig::LayaServe
                 | RouterProviderConfig::Jev
+                | RouterProviderConfig::JevLts
                 | RouterProviderConfig::GeminiDecision1
                 | RouterProviderConfig::GeminiDecisions
         );
@@ -1500,6 +1531,7 @@ impl GapConfig {
             && matches!(
                 self.router.provider,
                 RouterProviderConfig::Jev
+                    | RouterProviderConfig::JevLts
                     | RouterProviderConfig::GeminiDecision1
                     | RouterProviderConfig::GeminiDecisions
             )
@@ -2288,6 +2320,92 @@ max_cost_units = 10000
             v1_compat.router.provider,
             RouterProviderConfig::GeminiDecision1
         );
+    }
+
+    // spec: RTE-047, RTE-049, RTE-051
+    #[test]
+    fn router_laya_serve_and_jev_lts_preserve_legacy_compat_and_validate_bounds() {
+        let missing_laya_ep =
+            GapConfig::from_toml_str("profile = \"dev\"\n[router]\nprovider = \"laya_serve\"\n");
+        assert!(matches!(
+            missing_laya_ep,
+            Err(ConfigError::Validation {
+                field: "router.endpoint",
+                ..
+            })
+        ));
+
+        for alias in ["laya_serve", "laya", "laya_v06", "laya_vega"] {
+            let parsed = GapConfig::from_toml_and_env(
+                &format!(
+                    "profile = \"prod\"\n[router]\nprovider = \"{alias}\"\nendpoint = \"https://laya.example.com\"\nmodel = \"vega\"\n"
+                ),
+                [
+                    ("GAP_ROUTER__MIN_CONFIDENCE", "0.75"),
+                    ("GAP_ROUTER__MAX_LEN", "73728"),
+                ],
+            )
+            .expect("laya_serve alias validates in prod without required api_key_secret");
+            assert_eq!(parsed.router.provider, RouterProviderConfig::LayaServe);
+            assert_eq!(parsed.router.model.as_deref(), Some("vega"));
+            assert_eq!(parsed.router.min_confidence, Some(0.75));
+            assert_eq!(parsed.router.max_len, Some(73_728));
+            let serialized = toml::to_string(&parsed.router).expect("serialize laya_serve");
+            assert!(serialized.contains("provider = \"laya_serve\""));
+        }
+
+        let legacy_laya = GapConfig::from_toml_str(
+            "profile = \"dev\"\n[router]\nprovider = \"receptron_laya\"\nendpoint = \"http://127.0.0.1:4100\"\n",
+        )
+        .expect("legacy receptron_laya stays backwards compatible");
+        assert_eq!(
+            legacy_laya.router.provider,
+            RouterProviderConfig::ReceptronLaya
+        );
+
+        let prod_jev_lts_missing_key = GapConfig::from_toml_str(
+            "profile = \"prod\"\n[router]\nprovider = \"jev_lts\"\nendpoint = \"https://api.typesafe.ai\"\n",
+        );
+        assert!(matches!(
+            prod_jev_lts_missing_key,
+            Err(ConfigError::Validation {
+                field: "router.api_key_secret",
+                ..
+            })
+        ));
+
+        for alias in ["jev_lts", "jev_1_16", "jev_ltsafe"] {
+            let parsed = GapConfig::from_toml_str(&format!(
+                "profile = \"prod\"\n[router]\nprovider = \"{alias}\"\nendpoint = \"https://api.typesafe.ai\"\napi_key_secret = \"env://JEV_API_KEY\"\n"
+            ))
+            .expect("jev_lts alias validates in prod with api_key_secret");
+            assert_eq!(parsed.router.provider, RouterProviderConfig::JevLts);
+            let serialized = toml::to_string(&parsed.router).expect("serialize jev_lts");
+            assert!(serialized.contains("provider = \"jev_lts\""));
+        }
+
+        for bad_mc in [-0.01, 1.01] {
+            let err = GapConfig::from_toml_str(&format!("[router]\nmin_confidence = {bad_mc}\n"))
+                .expect_err("out-of-range router.min_confidence must fail");
+            assert!(matches!(
+                err,
+                ConfigError::Validation {
+                    field: "router.min_confidence",
+                    ..
+                }
+            ));
+        }
+        for bad_len in [32_usize, 200_000_usize] {
+            let err = GapConfig::from_toml_str(&format!("[router]\nmax_len = {bad_len}\n"))
+                .expect_err("out-of-range router.max_len must fail");
+            assert!(matches!(
+                err,
+                ConfigError::Validation {
+                    field: "router.max_len",
+                    ..
+                }
+            ));
+        }
     }
 
     // spec: RTE-049, RTE-051, SEC-112, INV-15

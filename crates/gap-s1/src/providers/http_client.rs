@@ -15,7 +15,9 @@ use gap_sec::egress::{EgressPolicy, Scheme};
 use http::header::{ACCEPT, CONTENT_TYPE};
 
 use crate::candle::json::{JsonValue, escape_json_str, parse_json};
-use crate::providers::types::{DecisionAnswer, DecisionBatchResponse, DecisionQuestion};
+use crate::providers::types::{
+    AnswerCalibratedMeta, DecisionAnswer, DecisionBatchResponse, DecisionQuestion,
+};
 use crate::sidecar::egress::{
     EgressGuardHook, GapSecEgressHook, ParsedEndpoint, resolve_and_validate,
 };
@@ -232,11 +234,31 @@ pub(crate) fn build_routing_questions(
 }
 
 /// Writes shared JSON `{ "model": ..., "<input_field>": ..., "questions": { ... } }` request body.
+#[allow(dead_code)]
 pub(crate) fn encode_decision_request_json(
     model: &str,
     input_field: &str,
     state_json_or_text: &str,
     questions: &BTreeMap<String, DecisionQuestion>,
+) -> String {
+    encode_decision_request_json_with_controls(
+        model,
+        input_field,
+        state_json_or_text,
+        questions,
+        None,
+        None,
+    )
+}
+
+/// Writes shared JSON request body with optional `laya-serve` body controls (`min_confidence`, `max_len`).
+pub(crate) fn encode_decision_request_json_with_controls(
+    model: &str,
+    input_field: &str,
+    state_json_or_text: &str,
+    questions: &BTreeMap<String, DecisionQuestion>,
+    min_confidence: Option<f64>,
+    max_len: Option<usize>,
 ) -> String {
     let mut out = String::with_capacity(512);
     out.push_str("{\"model\":\"");
@@ -318,7 +340,18 @@ pub(crate) fn encode_decision_request_json(
             }
         }
     }
-    out.push_str("}}");
+    out.push('}');
+    if let Some(mc) = min_confidence
+        && mc.is_finite()
+    {
+        out.push_str(",\"min_confidence\":");
+        out.push_str(&mc.to_string());
+    }
+    if let Some(ml) = max_len {
+        out.push_str(",\"max_len\":");
+        out.push_str(&ml.to_string());
+    }
+    out.push('}');
     out
 }
 
@@ -477,11 +510,13 @@ pub(crate) struct DecisionBatchParams<'a> {
     pub(crate) input_field: &'a str,
     pub(crate) state_json_or_text: &'a str,
     pub(crate) questions: &'a BTreeMap<String, DecisionQuestion>,
+    pub(crate) min_confidence: Option<f64>,
+    pub(crate) max_len: Option<usize>,
     pub(crate) timeout: Duration,
     pub(crate) provider_label: &'a str,
 }
 
-/// Shared batch decision execution across Laya, Jev, and Gemini Decision 1 providers (`ADR-028`).
+/// Shared batch decision execution across Laya, Jev, and Gemini Decision providers (`ADR-028`).
 pub(crate) fn dispatch_decision_batch(
     transport: &dyn DecisionHttpTransport,
     params: &DecisionBatchParams<'_>,
@@ -495,11 +530,13 @@ pub(crate) fn dispatch_decision_batch(
             ),
         ));
     }
-    let body = encode_decision_request_json(
+    let body = encode_decision_request_json_with_controls(
         params.model,
         params.input_field,
         params.state_json_or_text,
         params.questions,
+        params.min_confidence,
+        params.max_len,
     );
     let resp = transport.post_json(params.post_url, params.headers, &body, params.timeout)?;
     if !(200..300).contains(&resp.status_code) {
@@ -533,12 +570,18 @@ pub(crate) fn dispatch_decision_batch(
             )
         })?;
     let answers = parse_answers_map(answers_val)?;
+    let answer_meta = parse_answer_meta_map(answers_val);
     let echoed_model = val
         .get("model")
         .or_else(|| val.get("model_id"))
         .and_then(JsonValue::as_str)
         .unwrap_or(params.model)
         .to_owned();
+    let routing_model = val
+        .get("routing")
+        .and_then(|r| r.get("model"))
+        .and_then(JsonValue::as_str)
+        .map(str::to_owned);
     let usage = val.get("usage");
     let input_tokens = extract_usage_tokens(
         usage,
@@ -558,13 +601,88 @@ pub(crate) fn dispatch_decision_batch(
             "totalOutputTokens",
         ],
     );
+    let truncated = usage
+        .and_then(|u| u.get("truncated"))
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(false);
+    let state_tokens_dropped =
+        extract_usage_tokens(usage, &["state_tokens_dropped", "stateTokensDropped"]);
 
     Ok(DecisionBatchResponse {
         model: echoed_model,
         answers,
         input_tokens,
         output_tokens,
+        answer_meta,
+        routing_model,
+        truncated,
+        state_tokens_dropped,
     })
+}
+
+fn parse_answer_meta_map(answers_val: &JsonValue) -> BTreeMap<String, AnswerCalibratedMeta> {
+    let mut out = BTreeMap::new();
+    let Some(obj) = answers_val.as_object() else {
+        return out;
+    };
+    for (qid, ans_val) in obj {
+        let prediction_set: Vec<String> = ans_val
+            .get("prediction_set")
+            .and_then(JsonValue::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(JsonValue::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let abstain = ans_val.get("abstain").and_then(JsonValue::as_bool);
+        let unbound = ans_val.get("unbound").and_then(JsonValue::as_bool);
+        let route = ans_val
+            .get("route")
+            .and_then(JsonValue::as_str)
+            .map(str::to_owned);
+        let route_reason = ans_val
+            .get("route_reason")
+            .and_then(JsonValue::as_str)
+            .map(str::to_owned);
+        let low_confidence = ans_val.get("low_confidence").and_then(JsonValue::as_bool);
+        let abstention = ans_val
+            .get("abstention")
+            .and_then(JsonValue::as_str)
+            .map(str::to_owned);
+        let abstention_threshold = ans_val
+            .get("abstention_threshold")
+            .and_then(JsonValue::as_f64)
+            .filter(|v| v.is_finite())
+            .map(|v| v as f32);
+
+        if !prediction_set.is_empty()
+            || abstain.is_some()
+            || unbound.is_some()
+            || route.is_some()
+            || route_reason.is_some()
+            || low_confidence.is_some()
+            || abstention.is_some()
+            || abstention_threshold.is_some()
+        {
+            out.insert(
+                qid.clone(),
+                AnswerCalibratedMeta {
+                    prediction_set,
+                    abstain,
+                    unbound,
+                    route,
+                    route_reason,
+                    low_confidence,
+                    abstention,
+                    abstention_threshold,
+                },
+            );
+        }
+    }
+    out
 }
 
 fn extract_usage_tokens(usage: Option<&JsonValue>, keys: &[&str]) -> u64 {

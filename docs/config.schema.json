@@ -3229,9 +3229,19 @@
           "const": "receptron_laya"
         },
         {
+          "description": "Official `NandhaKishorM/laya` `0.6.0` / `Vega-U` HTTP server (`laya-serve`, `POST /v1/systemone`, `ADR-054`).",
+          "type": "string",
+          "const": "laya_serve"
+        },
+        {
           "description": "TypeSafe AI `Jev` (`POST /v1/systemone`).",
           "type": "string",
           "const": "jev"
+        },
+        {
+          "description": "TypeSafe AI `Jev 1.16.0 LTSafe` (`POST /v1/systemone`, defaults to `jev-1.16.0`, `ADR-054`).",
+          "type": "string",
+          "const": "jev_lts"
         },
         {
           "description": "Legacy Google `Gemini Decision 1` (`POST /v1beta/decisions`).",
@@ -3267,8 +3277,25 @@
             "null"
           ]
         },
+        "max_len": {
+          "description": "Optional provider-side token budget override (`64..=131_072`, e.g. Laya `0.6.0` `laya-serve` `max_len`, `Vega-U` up to `73_728`, `RTE-047`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "min_confidence": {
+          "description": "Optional provider-side abstention confidence threshold in `[0.0, 1.0]` (e.g. Laya `0.6.0` `laya-serve` `min_confidence`, `RTE-047`).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
         "model": {
-          "description": "Optional provider model override (e.g. `jev-1.16.0`, `jev-latest`, `gemini-decision-2`, `gemini-decision-1`, `convaiinnovations/laya`).",
+          "description": "Optional provider model override (e.g. `jev-1.16.0`, `jev-latest`, `gemini-decision-2`, `gemini-decision-1`, `convaiinnovations/laya`, `vega`, `multilingual`).",
           "type": [
             "string",
             "null"
