@@ -144,14 +144,14 @@ window.GAP_DATA = {
     {
       id: "s1-fallback",
       plane: "Mặt phẳng 2 — Khám phá Lũy tiến",
-      title: "System-1 (Laya, Jev, Gemini Dec. 1) & BASELINE_FALLBACK",
+      title: "System-1 (Laya, Jev 1.16.0 LTSafe, Gemini Dec. 2) & BASELINE_FALLBACK",
       crates: "gap-route, gap-s1, gap-models",
-      invariants: "INV-15, INV-17, RTE-044, RTE-047..049",
+      invariants: "INV-15, INV-17, RTE-044, RTE-047..051, RTE-067",
       latency: "Baseline 95.24% top-1 @ 0.887 ms p95",
       summary:
-        "GAP tách riêng bộ định tuyến S1 tùy chọn (Candle, @receptron/laya, TypeSafe Jev /v1/systemone, Google gemini-decision-1 /v1beta/decisions). Trên RouteBench, baseline từ vựng + cấu trúc đạt 95.24% top-1 ở 0.887 ms, vượt xa laya-candle:f32 mặc định (14.29%).",
+        "GAP tách riêng bộ định tuyến S1 tùy chọn (Candle, @receptron/laya, TypeSafe Jev 1.16.0 LTSafe /v1/systemone, Google gemini_decisions / gemini-decision-2 & gemini-decision-1 /v1beta/decisions qua TLS HTTPS PQC của gap-net). Trên RouteBench, baseline từ vựng + cấu trúc đạt 95.24% top-1 ở 0.887 ms, vượt xa laya-candle:f32 mặc định (14.29%).",
       details:
-        "Nhờ thiết kế INV-17 và cổng G-S1, mọi provider ngoài đều chịu kiểm soát EgressGuard SSRF, giấu SecretString và tự động rơi về BASELINE_FALLBACK khi quá hạn mà không ảnh hưởng Cedar hoặc thực thi.",
+        "Nhờ INV-17, ADR-054 và cổng G-S1, mọi endpoint từ xa đi qua EgressGuard + gap-net HTTPS TLS (tls_ca_secret, use_system_ca_bundle, pqc_tls_mode), hỗ trợ tiêu chí NOUL 2 khóa {true,false} & score.legend dạng object/chuỗi, xóa CalibrationTable khi đổi model (RTE-067) và fail-closed về BASELINE_FALLBACK mà không ảnh hưởng Cedar.",
       files: ["docs/decisions/G-S1.md", "crates/gap-s1/src/providers/", "crates/gap-server/src/wiring_s1.rs"]
     },
     {
@@ -797,7 +797,7 @@ window.GAP_DATA = {
     { name: "gap-ngc-sdk", layer: "L2", role: "SDK chuẩn NGC (SlotRows, into_bounded_query_stream, ForeachCollector, ADR-035)" },
     { name: "gap-snapshot", layer: "L3", role: "ArcSwap SnapshotHandle, SnapshotCache BLAKE3 khởi động ấm & RollbackWatcher" },
     { name: "gap-exec", layer: "L3", role: "Bộ thực thi truy vấn & static dataflow pipeline, gom batch FOREACH (INV-18) & ResponseAccumulator (GQL-051)" },
-    { name: "gap-s1", layer: "L3", role: "Adapter Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 qua gap-net (INV-17)" },
+    { name: "gap-s1", layer: "L3", role: "Candle S1 + @receptron/laya, TypeSafe Jev 1.16.0 LTSafe & Gemini Decision 1 & 2 qua TLS HTTPS gap-net (ADR-054, INV-17)" },
     { name: "gap-transport", layer: "L4", role: "HTTP/1.1+2, HTTP/3 QUIC, embed-ipc (UDS/npipe/stdio), ResponseCache Cedar & chia hạn mức cluster_replicas" },
     { name: "gap-mcp", layer: "L4", role: "Facade MCP 2026-07-28 phía vào (5 tools) & outbound MCP client" },
     { name: "gap-a2a", layer: "L4", role: "Facade A2A v1.0, Agent Card & chống vòng lặp hop (INV-20)" },

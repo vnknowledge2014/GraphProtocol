@@ -144,14 +144,14 @@ window.GAP_DATA = {
     {
       id: "s1-fallback",
       plane: "Plane 2 — Progressive Discovery",
-      title: "System-1 (Laya, Jev, Gemini Dec. 1) & BASELINE_FALLBACK",
+      title: "System-1 (Laya, Jev 1.16.0 LTSafe, Gemini Dec. 2) & BASELINE_FALLBACK",
       crates: "gap-route, gap-s1, gap-models",
-      invariants: "INV-15, INV-17, RTE-044, RTE-047..049",
+      invariants: "INV-15, INV-17, RTE-044, RTE-047..051, RTE-067",
       latency: "Baseline 95.24% top-1 @ 0.887 ms p95",
       summary:
-        "Isolates optional System-1 neural routers (Candle, @receptron/laya, TypeSafe Jev /v1/systemone, Google gemini-decision-1 /v1beta/decisions). On RouteBench, deterministic lexical+structural retrieval achieves 95.24% top-1 at 0.887 ms vs 14.29% for uncalibrated laya-candle:f32.",
+        "Isolates optional System-1 neural routers (Candle, @receptron/laya, TypeSafe Jev 1.16.0 LTSafe /v1/systemone, Google gemini_decisions / gemini-decision-2 & legacy gemini-decision-1 /v1beta/decisions over native gap-net PQC HTTPS TLS). On RouteBench, deterministic lexical+structural retrieval achieves 95.24% top-1 at 0.887 ms vs 14.29% for uncalibrated laya-candle:f32.",
       details:
-        "Under INV-17 and the G-S1 gate, all external decision endpoints remain constrained by EgressGuard SSRF rules, SecretString redaction, and fail-open BASELINE_FALLBACK without touching authorization or query execution.",
+        "Under INV-17, ADR-054, and the G-S1 gate, remote decision endpoints traverse EgressGuard + gap-net HTTPS TLS (tls_ca_secret, use_system_ca_bundle, pqc_tls_mode), support optional 2-key {true,false} NOUL criteria & object/string score.legend, invalidate CalibrationTable across model versions (RTE-067), and fail closed to BASELINE_FALLBACK without touching authorization or query execution.",
       files: ["docs/decisions/G-S1.md", "crates/gap-s1/src/providers/", "crates/gap-server/src/wiring_s1.rs"]
     },
     {
@@ -797,7 +797,7 @@ window.GAP_DATA = {
     { name: "gap-ngc-sdk", layer: "L2", role: "Authoring SDK for Native Graph Connectors (SlotRows, into_bounded_query_stream, ForeachCollector, ADR-035)" },
     { name: "gap-snapshot", layer: "L3", role: "ArcSwap SnapshotHandle, BLAKE3-verified SnapshotCache warm startup & RollbackWatcher" },
     { name: "gap-exec", layer: "L3", role: "Query & static dataflow pipeline executor, bounded FOREACH batching (INV-18) & ResponseAccumulator (GQL-051)" },
-    { name: "gap-s1", layer: "L3", role: "Candle S1 + @receptron/laya, TypeSafe Jev & Gemini Decision 1 adapters over gap-net (INV-17)" },
+    { name: "gap-s1", layer: "L3", role: "Candle S1 + @receptron/laya, TypeSafe Jev 1.16.0 LTSafe & Gemini Decision 1 & 2 over native gap-net HTTPS TLS (ADR-054, INV-17)" },
     { name: "gap-transport", layer: "L4", role: "HTTP/1.1+2, HTTP/3 QUIC, embed-ipc (UDS/npipe/stdio), Cedar ResponseCache & cluster_replicas rate divisor" },
     { name: "gap-mcp", layer: "L4", role: "Inbound MCP 2026-07-28 five-tool facade & outbound MCP connector" },
     { name: "gap-a2a", layer: "L4", role: "Inbound A2A v1.0 Agent Card, durable tasks & hop-cycle guard (INV-20)" },

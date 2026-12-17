@@ -1,6 +1,6 @@
-# All 13 Branch Protocols, Multi-Mode Transports & LMAX Scale Config (`v1.4.0`)
+# All 13 Branch Protocols, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v1.4.1`)
 
-GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, and `[limits.cluster_quota]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
+GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[router]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
 ## 1. SurrealDB v3 & v4 (`protocol = "surreal"`, Zero BSL Crates)
 
@@ -250,3 +250,46 @@ cluster_replicas = 4   # 1..=10_000
 - **`[gateway.fast_path]` (`RUN-106`..`RUN-108`):** Enables Cedar-isolated `OperationCache` (`operation_cache_enabled = true`, `operation_cache_max_entries = 4096`) and pre-parse `ResponseCache` lookup (`pre_parse_response_cache = true`) when `response_cache.enabled = true`.
 - **`[exec.micro_batch]` (`RUN-105`, `INV-18`):** Opt-in (`enabled = false` default) tenant-isolated cross-request read coalescing (`window_us = 250`, `max_batch = 64`, power-of-two `ring_capacity = 1024`).
 - **Auto-Negotiated `GAPB` v1 Framing (`OPS-057`..`058`, `FED-028`..`029`):** Automatically handles both `{` JSON/NDJSON and 10-byte `"GAPB"` v1 `prost` frames (including pipelining and bounded `GapWireBatchRequest`) across `unix://`, `stdio://`, and `lan+pqc://`; select explicitly via `gap exec --framing auto|json|binary`.
+
+---
+
+## 10. System-1 Decision Router Config (`[router]`, `ADR-054`, `RTE-047`..`RTE-051`)
+
+Optional non-generative System-1 decision models (`Query.gap.decide` & discovery reranking) default to `provider = "disabled"` (`BaselineRouter`, `INV-17`). Remote endpoints traverse `EgressGuardHook` + `gap-net` native `https://` PQC TLS (`RTE-049`), failing closed to `BaselineRouter` (`GAP_DISCOVERY_DEGRADED`) if an `https://` endpoint lacks trusted CA roots.
+
+| Field | Default | Valid Values / Constraints |
+|---|---|---|
+| `provider` | `"disabled"` | `"disabled"` \| `"laya_candle"` \| `"laya_ort"` \| `"http_sidecar"` \| `"receptron_laya"` \| `"jev"` \| `"gemini_decision_1"` \| `"gemini_decisions"` (alias `"gemini_decision_2"`) |
+| `endpoint` | unset | Required non-empty `http://` (local) or `https://` URL for remote providers |
+| `model` | provider default | `"gemini-decision-2"` (`gemini_decisions`), `"gemini-decision-1"` (`gemini_decision_1`), `"jev-1.16.0"` (LTSafe) or `"jev-latest"` (`jev`), `"convaiinnovations/laya"` |
+| `api_key_secret` | unset | `SecretRef` (`env://...`, `file://...`); required in `profile = "prod"` for `jev`, `gemini_decision_1`, and `gemini_decisions` (`INV-15`) |
+| `timeout_ms` | `400` | `10..=10_000` ms preemption budget (`RTE-044`) |
+| `tls_ca_secret` | unset | Optional PEM CA `SecretRef` for `https://` endpoints (`RTE-049`) |
+| `use_system_ca_bundle` | `true` | Load host root CA certificates when `tls_ca_secret` is unset (`RTE-049`) |
+| `pqc_tls_mode` | `"hybrid_preferred"` | `"hybrid_preferred"` \| `"hybrid_strict"` \| `"classical_only"` (`SEC-112`, `RTE-049`) |
+
+```toml
+# Google Gemini Decisions v2 (full [0, 1] noul, spread-aware score.confidence, native PQC HTTPS)
+[router]
+provider = "gemini_decisions"
+endpoint = "https://generativelanguage.googleapis.com"
+model = "gemini-decision-2"
+api_key_secret = "env://GEMINI_API_KEY"
+timeout_ms = 400
+use_system_ca_bundle = true
+pqc_tls_mode = "hybrid_preferred"
+```
+
+```toml
+# TypeSafe Jev 1.16.0 LTSafe (24-month lifespan, optional 2-key {"true","false"} NOUL criteria)
+[router]
+provider = "jev"
+endpoint = "https://api.typesafe.ai"
+model = "jev-1.16.0"
+api_key_secret = "env://JEV_API_KEY"
+tls_ca_secret = "file:///etc/gap/secrets/jev-ca.pem"
+pqc_tls_mode = "hybrid_strict"
+```
+
+- **Multi-Head & Calibration Rules (`RTE-047`, `RTE-048`, `RTE-067`):** `NOUL` questions accept omitted/empty criteria or exact 2-key `{"true": ..., "false": ...}` criteria; `score.legend` accepts JSON objects or selected-level strings; Gemini v2 reads `usage.total_input_tokens` / `total_output_tokens == 0`; distinct `model_id()` prefixes (`gemini:gemini-decision-2`, `jev:jev-1.16.0`) invalidate `CalibrationTable` deterministically.
+- **`gap doctor` `[router]` Diagnostics (`RTE-051`):** Emits `Warn` in `profile = "prod"` when rolling `"jev-latest"` or legacy `"gemini_decision_1"` is selected, and validates `https://` CA trust roots and `pqc_tls_mode`.
