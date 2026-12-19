@@ -1,0 +1,24 @@
+[package]
+name = "gap-ngc-browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Semantic-first Browser AXTree & W3C WebMCP Native Graph Connector adapter over pinned RFC 6455 CDP WebSocket (L4)."
+
+[dependencies]
+futures-util.workspace = true
+gap-core.workspace = true
+gap-net.workspace = true
+gap-ngc-sdk.workspace = true
+gap-proto.workspace = true
+gap-sec.workspace = true
+prost-types.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "time"] }
+tokio-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time", "test-util"] }
