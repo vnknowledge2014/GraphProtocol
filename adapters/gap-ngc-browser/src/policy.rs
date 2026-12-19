@@ -268,11 +268,7 @@ pub struct SetOfMarkOverlay {
 /// Derives deterministic Set-of-Mark overlays sorted by `node_id` without mutating page state (`CUA-007`).
 #[must_use]
 pub fn derive_set_of_mark(snapshot: &AxSnapshot) -> Vec<SetOfMarkOverlay> {
-    let mut candidates: Vec<&AxNode> = snapshot
-        .nodes
-        .iter()
-        .filter(|n| n.interactive)
-        .collect();
+    let mut candidates: Vec<&AxNode> = snapshot.nodes.iter().filter(|n| n.interactive).collect();
     candidates.sort_by(|a, b| a.node_id.cmp(&b.node_id));
     candidates
         .into_iter()
@@ -499,9 +495,7 @@ pub fn is_destructive_action(
             "format disk",
             "reset all",
         ];
-        if lower == "pay"
-            || lower == "wire"
-            || DESTRUCTIVE_WORDS.iter().any(|w| lower.contains(w))
+        if lower == "pay" || lower == "wire" || DESTRUCTIVE_WORDS.iter().any(|w| lower.contains(w))
         {
             return true;
         }
@@ -647,7 +641,9 @@ impl ActionPermit {
     /// Returns [`CuaError::Cancelled`] or [`CuaError::DeadlineExceeded`].
     pub fn check_alive(&self) -> Result<(), CuaError> {
         if self.cancel.is_cancelled() {
-            return Err(CuaError::Cancelled("kill switch or caller cancelled".to_owned()));
+            return Err(CuaError::Cancelled(
+                "kill switch or caller cancelled".to_owned(),
+            ));
         }
         if Instant::now() >= self.deadline {
             return Err(CuaError::DeadlineExceeded);
@@ -689,12 +685,18 @@ pub struct BrowserPolicy {
 impl std::fmt::Debug for BrowserPolicy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BrowserPolicy")
-            .field("cdp_endpoint", &self.redactor.redact_text(&self.spec.cdp_endpoint))
+            .field(
+                "cdp_endpoint",
+                &self.redactor.redact_text(&self.spec.cdp_endpoint),
+            )
             .field("allowed_hosts", &self.spec.allowed_hosts)
             .field("webmcp_enabled", &self.spec.webmcp_enabled)
             .field("allow_screenshots", &self.spec.allow_screenshots)
             .field("max_screenshot_bytes", &self.spec.max_screenshot_bytes)
-            .field("max_actions_per_session", &self.spec.max_actions_per_session)
+            .field(
+                "max_actions_per_session",
+                &self.spec.max_actions_per_session,
+            )
             .field("allow_set_of_mark", &self.spec.allow_set_of_mark)
             .field(
                 "require_approval_for_destructive",
@@ -845,12 +847,22 @@ impl BrowserPolicy {
                 "embedded URL userinfo is forbidden (CUA-003, INV-15)".to_owned(),
             ));
         }
-        let http_equiv = if trimmed.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("ws://")) {
+        let http_equiv = if trimmed
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+        {
             format!("http://{}", &trimmed[5..])
-        } else if trimmed.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("wss://")) {
+        } else if trimmed
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
+        {
             format!("https://{}", &trimmed[6..])
-        } else if trimmed.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("http://"))
-            || trimmed.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        } else if trimmed
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+            || trimmed
+                .get(..8)
+                .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
         {
             trimmed.to_owned()
         } else {
@@ -913,7 +925,9 @@ impl BrowserPolicy {
         }
         let authority = extract_authority(after_scheme);
         let host_only = strip_port(authority);
-        if !self.spec.allowed_hosts.is_empty() && !host_matches_allowlist(authority, host_only, &self.spec.allowed_hosts) {
+        if !self.spec.allowed_hosts.is_empty()
+            && !host_matches_allowlist(authority, host_only, &self.spec.allowed_hosts)
+        {
             return Err(CuaError::HostNotAllowed(host_only.to_owned()));
         }
         Ok(())
@@ -926,8 +940,9 @@ impl BrowserPolicy {
     ///
     /// Returns [`CuaError::SecretError`] without echoing raw input or secret material.
     pub fn resolve_secret_ref(&self, raw_ref: &str) -> Result<SecretString, CuaError> {
-        let parsed = SecretRef::from_str(raw_ref.trim())
-            .map_err(|_| CuaError::SecretError("expected secret://, env://, or file:/// SecretRef".to_owned()))?;
+        let parsed = SecretRef::from_str(raw_ref.trim()).map_err(|_| {
+            CuaError::SecretError("expected secret://, env://, or file:/// SecretRef".to_owned())
+        })?;
         let secret = match &parsed {
             SecretRef::Vault { provider, name } => {
                 let vault = self
@@ -956,8 +971,9 @@ impl BrowserPolicy {
                 {
                     found
                 } else {
-                    read_secret_file_strict(std::path::Path::new(path))
-                        .map_err(|_| CuaError::SecretError("file secret lookup failed".to_owned()))?
+                    read_secret_file_strict(std::path::Path::new(path)).map_err(|_| {
+                        CuaError::SecretError("file secret lookup failed".to_owned())
+                    })?
                 }
             }
         };
@@ -1051,7 +1067,10 @@ impl BrowserPolicy {
                 "allow_screenshots is false (CUA-007)".to_owned(),
             ));
         }
-        let max_bytes = (self.spec.max_screenshot_bytes.min(MAX_CUA_MAX_SCREENSHOT_BYTES)) as usize;
+        let max_bytes = (self
+            .spec
+            .max_screenshot_bytes
+            .min(MAX_CUA_MAX_SCREENSHOT_BYTES)) as usize;
         if bytes.len() > max_bytes {
             return Err(CuaError::ScreenshotDenied(format!(
                 "screenshot size {} exceeds max_screenshot_bytes {max_bytes} (CUA-007)",
@@ -1112,13 +1131,25 @@ pub fn approval_signing_bytes(
 
 fn default_egress_policy(spec: &BrowserBranchSpec) -> EgressPolicy {
     let trimmed = spec.cdp_endpoint.trim();
-    let (is_cleartext, after) = if trimmed.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("ws://")) {
+    let (is_cleartext, after) = if trimmed
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+    {
         (true, &trimmed[5..])
-    } else if trimmed.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("http://")) {
+    } else if trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+    {
         (true, &trimmed[7..])
-    } else if trimmed.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("wss://")) {
+    } else if trimmed
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
+    {
         (false, &trimmed[6..])
-    } else if trimmed.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) {
+    } else if trimmed
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
         (false, &trimmed[8..])
     } else {
         return EgressPolicy::default();

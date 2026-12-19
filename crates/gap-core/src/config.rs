@@ -38,9 +38,8 @@ pub use branches::{
     OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
     OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, SqlBranchSpec,
     SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
-    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec,
-    SurrealSqlEndpointModeConfig, VectorBackendKind, VectorBranchSpec, has_forbidden_cua_scheme,
-    validate_branches_and_keys,
+    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
+    VectorBackendKind, VectorBranchSpec, has_forbidden_cua_scheme, validate_branches_and_keys,
 };
 use branches::{has_embedded_userinfo, is_http_url};
 pub use embeddings::{
@@ -1350,8 +1349,9 @@ impl GapConfig {
                 {
                     return Err(ConfigError::InvalidEntry {
                         path: format!("branches[{i}].computer.isolation"),
-                        reason: "local_desktop isolation is forbidden when profile = \"prod\" (CUA-008)"
-                            .to_owned(),
+                        reason:
+                            "local_desktop isolation is forbidden when profile = \"prod\" (CUA-008)"
+                                .to_owned(),
                     });
                 }
             }

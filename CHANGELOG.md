@@ -10,6 +10,20 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-19
+
+### Added & Changed — GAP `v1.5.0` (`Milestone M19`, `WP-M19-01`..`WP-M19-05`, `ADR-055`, `ADR-056`, `CUA-001`..`CUA-016`)
+
+- **Normative Spec, ADRs & `gap-core` Computer-Use Config (`WP-M19-01`, `ADR-055`, `ADR-056`):**
+  - Added [`spec/19-computer-use.md`](spec/19-computer-use.md) (`CUA-001`..`CUA-016`; MUST: `CUA-001`..`CUA-011`, `CUA-016`; SHOULD: `CUA-012`..`CUA-015`), [`ADR-055`](docs/01-DECISIONS.md) (`gap-ngc-browser`), and [`ADR-056`](docs/01-DECISIONS.md) (`gap-ngc-computer`) bringing the repository to `56` ADRs.
+  - Added `BranchProtocol::Browser` and `BranchProtocol::Computer` (`15` protocols across `13` NGC crates + MCP + A2A; default `TrustTier::T2`, `Protocol::Custom` tags `"browser"`/`"computer"`), `CuaIsolationMode`, `ComputerDriverKind`, `BrowserBranchSpec`, `ComputerBranchSpec`, forbidden URL scheme/userinfo/denylist/mandatory-`allowed_apps` validation, `profile = "prod"` fail-closed rules on `local_desktop`, regenerated `docs/config.schema.json`, and updated `tools/layers.toml` (`40` workspace crates, both `L4` and `[forbidden].no_ml`).
+- **Semantic-First Adapters (`WP-M19-02`, `WP-M19-03`, `CUA-001`..`CUA-014`):**
+  - Added `adapters/gap-ngc-browser` (`#![forbid(unsafe_code)]`, zero new external crates): pure-Rust RFC 6455 CDP WebSocket over `gap-net::stream::connect_pinned_stream`, semantic `AXTree` UI graph, W3C WebMCP (`navigator.modelContext`) hint mapping + `Permissions-Policy: tools=()` enforcement, `typeSecret(SecretRef)`, destructive `ApprovalProof` + `IdempotencyKey` gate + Rule-of-Two escalation, bounded non-cacheable screenshots (`[0..1000]`, BLAKE3, opt-in Set-of-Mark), `KillSwitch` + `SessionBudget` + RAII drop guard, `<gap:untrusted>` spotlighting, incremental AX diffs, and `browserCompileMacro`.
+  - Added `adapters/gap-ngc-computer` (`#![forbid(unsafe_code)]`, zero new external crates): sandboxed desktop accessibility connector with fixed-argv non-shell OS drivers (`MacOsAxDriver`, `LinuxAtSpiDriver`, `WindowsUiaDriver`), unconditional secret-manager/shell denylist, `prod` fail-closed `local_desktop` rules, `typeSecret(SecretRef)`, destructive label/hotkey approval gates + Rule-of-Two escalation, bounded non-cacheable screenshots, `KillSwitch` + `SessionBudget` + RAII deadline guard, and `computerCompileMacro`.
+- **Gateway Wiring, Routing Priority, Doctor & Portal (`WP-M19-04`, `WP-M19-05`, `CUA-014`..`CUA-016`):**
+  - Wired `adapter-browser` / `adapter-computer` features and `DefaultBranchFactory` builders in `gap-server`, `ResponseCache` exclusion for live `browser`/`computer` branches (`CUA-007`, `CUA-014`), deterministic `execution_tier_priority` tie-breaker in `gap-route` (`CUA-015`), and `check_cua_branches` in `gap doctor` (`CUA-016`).
+  - Updated bilingual portal (`web/`), `skills/gap-protocol/` (`web/skills/gap-protocol.zip`), `README.md`, `README.vi.md`, `DESIGN.md`, `book/src/`, `docs/traceability.md`, `docs/gates/M19.md`, and `work/handoffs/M19.md`.
+
 ## [1.4.1] - 2026-12-17
 
 ### Added & Changed — GAP `v1.4.1` (`Milestone M18`, `WP-M18-01`..`WP-M18-04`, `ADR-054`, `RTE-047`..`051`, `RTE-067`)

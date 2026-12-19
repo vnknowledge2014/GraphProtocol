@@ -93,7 +93,9 @@ pub fn compile_browser_macro(
 ) -> Result<CompiledBrowserMacro, CuaError> {
     let id = macro_id.trim();
     if id.is_empty() {
-        return Err(CuaError::InvalidMacro("macro_id must be non-empty".to_owned()));
+        return Err(CuaError::InvalidMacro(
+            "macro_id must be non-empty".to_owned(),
+        ));
     }
     if trace.is_empty() {
         return Err(CuaError::InvalidMacro(

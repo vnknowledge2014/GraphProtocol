@@ -293,7 +293,9 @@ impl BrowserDriver for CdpBrowserDriver {
             if let Some(err_text) = res.get("errorText").and_then(Value::as_str)
                 && !err_text.is_empty()
             {
-                return Err(CuaError::Transport(format!("navigation failed: {err_text}")));
+                return Err(CuaError::Transport(format!(
+                    "navigation failed: {err_text}"
+                )));
             }
             let title = res
                 .get("title")
@@ -402,10 +404,9 @@ impl BrowserDriver for CdpBrowserDriver {
                     deadline,
                 )
                 .await?;
-            let b64 = res
-                .get("data")
-                .and_then(Value::as_str)
-                .ok_or_else(|| CuaError::Transport("CDP captureScreenshot omitted `data`".to_owned()))?;
+            let b64 = res.get("data").and_then(Value::as_str).ok_or_else(|| {
+                CuaError::Transport("CDP captureScreenshot omitted `data`".to_owned())
+            })?;
             let data = gap_sec::crypto::base64_decode(b64)
                 .map_err(|_| CuaError::Protocol("invalid base64 screenshot from CDP".to_owned()))?;
             Ok(RawScreenshot {
@@ -444,7 +445,8 @@ impl BrowserDriver for CdpBrowserDriver {
                 .pointer("/result/value")
                 .and_then(Value::as_str)
                 .unwrap_or("{\"tools\":[]}");
-            let parsed: Value = serde_json::from_str(raw_json).unwrap_or_else(|_| json!({ "tools": [] }));
+            let parsed: Value =
+                serde_json::from_str(raw_json).unwrap_or_else(|_| json!({ "tools": [] }));
             let tools = parsed
                 .get("tools")
                 .cloned()
@@ -468,9 +470,7 @@ impl BrowserDriver for CdpBrowserDriver {
                 .map_err(|err| CuaError::InvalidArgument(err.to_string()))?;
             let args_lit = serde_json::to_string(&args)
                 .map_err(|err| CuaError::InvalidArgument(err.to_string()))?;
-            let expr = format!(
-                "navigator.modelContext.executeTool({name_lit}, {args_lit})"
-            );
+            let expr = format!("navigator.modelContext.executeTool({name_lit}, {args_lit})");
             let res = client
                 .call(
                     "Runtime.evaluate",
@@ -543,12 +543,8 @@ fn parse_cdp_ax_nodes(ax_res: &Value, vw: f64, vh: f64) -> Vec<AxNode> {
                 .pointer("/bounds/height")
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0);
-            let sensitive = is_sensitive_node(
-                &role,
-                input_type.as_deref(),
-                autocomplete.as_deref(),
-                &name,
-            );
+            let sensitive =
+                is_sensitive_node(&role, input_type.as_deref(), autocomplete.as_deref(), &name);
             let interactive = matches!(
                 role.to_ascii_lowercase().as_str(),
                 "button" | "link" | "textbox" | "checkbox" | "radio" | "combobox" | "menuitem"
@@ -700,7 +696,11 @@ impl BrowserDriver for MockBrowserDriver {
             st.snapshot.snapshot_id = format!("mock-snap-{}", st.seq);
             if req.kind == BrowserActionKind::TypeText
                 && let Some(target_id) = &req.node_id
-                && let Some(node) = st.snapshot.nodes.iter_mut().find(|n| &n.node_id == target_id)
+                && let Some(node) = st
+                    .snapshot
+                    .nodes
+                    .iter_mut()
+                    .find(|n| &n.node_id == target_id)
             {
                 node.value.clone_from(&req.value);
             }

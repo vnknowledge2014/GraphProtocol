@@ -21,11 +21,11 @@ use crate::assemble::{BranchBuildError, BranchRuntime, ServerFile, wrap_connecto
 use gap_core::clock::SystemClock;
 #[allow(unused_imports)]
 use gap_core::config::{
-    BranchAuthKind, BranchAuthSpec, CliBranchSpec, CliOpKind, CliSideEffectKind, CodeBranchSpec,
-    GraphqlAuthBranchKind, GraphqlBatchKind, GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec,
-    NdcBranchSpec, OlapAuthBranchKind, OlapBranchSpec, OlapScalarBranchKind, SqlBranchSpec,
-    SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SurrealAuthBranchKind, SurrealBranchSpec,
-    SurrealSqlEndpointModeConfig,
+    BranchAuthKind, BranchAuthSpec, BrowserBranchSpec, CliBranchSpec, CliOpKind, CliSideEffectKind,
+    CodeBranchSpec, ComputerBranchSpec, GraphqlAuthBranchKind, GraphqlBatchKind, GraphqlBranchSpec,
+    GrpcBranchSpec, HasuraJwtAlgSpec, NdcBranchSpec, OlapAuthBranchKind, OlapBranchSpec,
+    OlapScalarBranchKind, SqlBranchSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind,
+    SurrealAuthBranchKind, SurrealBranchSpec, SurrealSqlEndpointModeConfig,
 };
 #[allow(unused_imports)]
 use gap_core::ids::{BranchId, TenantId, TenantScope};
@@ -1252,6 +1252,84 @@ pub async fn build_default_olap_branch(
     Err(BranchBuildError::ConnectorInit {
         branch_id: branch_id.clone(),
         reason: "branch protocol `olap` requires `gap-server` feature `adapter-olap` (`FED-014`)"
+            .to_owned(),
+    })
+}
+
+/// Builds a semantic-first `gap-ngc-browser` branch (`CUA-001`..`CUA-014`).
+#[cfg(feature = "adapter-browser")]
+pub async fn build_default_browser_branch(
+    server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    spec: &BrowserBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let (redactor, vault) = redacting_vault(server_file);
+    let policy = gap_ngc_browser::BrowserPolicy::from_spec(spec.clone())
+        .with_vault(vault)
+        .with_redactor(Arc::clone(&redactor));
+    let driver = Arc::new(gap_ngc_browser::CdpBrowserDriver::new(policy.clone()));
+    let connector = gap_ngc_browser::BrowserConnector::new(branch_id.as_str(), policy, driver);
+    wrap_connector_with_redactor(branch_id, connector, &redactor).await
+}
+
+/// Stub error constructor when `adapter-browser` feature is disabled (`CUA-001`).
+#[cfg(not(feature = "adapter-browser"))]
+pub async fn build_default_browser_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &BrowserBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason:
+            "branch protocol `browser` requires `gap-server` feature `adapter-browser` (`CUA-001`)"
+                .to_owned(),
+    })
+}
+
+/// Builds a sandboxed `gap-ngc-computer` branch (`CUA-001`..`CUA-014`).
+#[cfg(feature = "adapter-computer")]
+pub async fn build_default_computer_branch(
+    server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    trust_tier: TrustTier,
+    spec: &ComputerBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    let (redactor, vault) = redacting_vault(server_file);
+    let cfg = gap_ngc_computer::ComputerConnectorConfig {
+        connector_id: branch_id.as_str().to_owned(),
+        connector_version: "0.1.0".to_owned(),
+        spec: spec.clone(),
+        profile: server_file.config().profile,
+        trust_tier: Some(trust_tier),
+        driver: None,
+        vault: Some(vault),
+        redactor: Arc::clone(&redactor),
+        kill_switch: gap_ngc_computer::KillSwitch::new(),
+        snapshot_generation: 1,
+    };
+    let connector = gap_ngc_computer::ComputerConnector::new(cfg)
+        .map_err(|e| init_err(branch_id, &redactor, e.to_string()))?;
+    wrap_connector_with_redactor(branch_id, connector, &redactor).await
+}
+
+/// Stub error constructor when `adapter-computer` feature is disabled (`CUA-001`).
+#[cfg(not(feature = "adapter-computer"))]
+pub async fn build_default_computer_branch(
+    _server_file: &ServerFile,
+    _branch_index: usize,
+    branch_id: &BranchId,
+    _trust_tier: TrustTier,
+    _spec: &ComputerBranchSpec,
+) -> Result<BranchRuntime, BranchBuildError> {
+    Err(BranchBuildError::ConnectorInit {
+        branch_id: branch_id.clone(),
+        reason: "branch protocol `computer` requires `gap-server` feature `adapter-computer` (`CUA-001`)"
             .to_owned(),
     })
 }

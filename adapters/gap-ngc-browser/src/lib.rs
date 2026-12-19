@@ -16,7 +16,7 @@ pub mod macro_distill;
 pub mod policy;
 pub mod webmcp;
 
-pub use cdp_ws::{CdpWsClient, DEFAULT_MAX_FRAME_BYTES, ws_accept_key, sha1};
+pub use cdp_ws::{CdpWsClient, DEFAULT_MAX_FRAME_BYTES, sha1, ws_accept_key};
 pub use connector::{
     BROWSER_PROTOCOL_TAG, BrowserConnector, OP_BROWSER_ACT, OP_BROWSER_CAPTURE_SCREEN,
     OP_BROWSER_COMPILE_MACRO, OP_BROWSER_NAVIGATE, OP_BROWSER_QUERY_NODES,

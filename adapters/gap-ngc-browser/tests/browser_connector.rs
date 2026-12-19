@@ -199,14 +199,22 @@ fn scope_for(tenant: &str) -> CallScope {
     s
 }
 
-async fn run_query(conn: &BrowserConnector, op: &str, args: Value, tenant: &str) -> Result<Value, NgcErrorCode> {
+async fn run_query(
+    conn: &BrowserConnector,
+    op: &str,
+    args: Value,
+    tenant: &str,
+) -> Result<Value, NgcErrorCode> {
     let req = QueryRequest {
         ctx: None,
         operation: op.to_owned(),
         arguments: Some(json_to_proto_struct(&args)),
         ..QueryRequest::default()
     };
-    let mut stream = conn.query(req, scope_for(tenant)).await.map_err(|e| e.code)?;
+    let mut stream = conn
+        .query(req, scope_for(tenant))
+        .await
+        .map_err(|e| e.code)?;
     let first = stream
         .next()
         .await
@@ -299,9 +307,18 @@ async fn describe_exposes_custom_browser_t2_and_all_ops() {
         assert!(names.contains(&expected), "missing op {expected}");
     }
     for op in &desc.operations {
-        assert_eq!(op.annotations.get("gap.trustTier").map(String::as_str), Some("T2"));
-        assert_eq!(op.annotations.get("gap.protocolTag").map(String::as_str), Some("browser"));
-        assert_eq!(op.annotations.get("gap.cacheable").map(String::as_str), Some("false"));
+        assert_eq!(
+            op.annotations.get("gap.trustTier").map(String::as_str),
+            Some("T2")
+        );
+        assert_eq!(
+            op.annotations.get("gap.protocolTag").map(String::as_str),
+            Some("browser")
+        );
+        assert_eq!(
+            op.annotations.get("gap.cacheable").map(String::as_str),
+            Some("false")
+        );
     }
 }
 
@@ -392,7 +409,12 @@ async fn masks_password_and_otp_and_redacts_type_secret() {
     assert!(!serialized.contains(secret_val));
     assert!(serialized.contains("[MASKED]"));
     assert_eq!(
-        driver.state().await.injected_secrets.get("n-pass").map(String::as_str),
+        driver
+            .state()
+            .await
+            .injected_secrets
+            .get("n-pass")
+            .map(String::as_str),
         Some(secret_val)
     );
 
@@ -431,14 +453,22 @@ async fn webmcp_hints_and_permissions_policy_enforced() {
     )
     .await
     .unwrap_or_else(|e| panic!("list failed: {e:?}"));
-    let tools = listed["tools"].as_array().unwrap_or_else(|| panic!("missing tools"));
+    let tools = listed["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing tools"));
     assert_eq!(tools.len(), 3);
     assert_eq!(tools[0]["kind"], "QUERY");
     assert_eq!(tools[0]["annotations"]["gap.untrustedContent"], "true");
     assert_eq!(tools[1]["kind"], "MUTATION");
-    assert_eq!(tools[1]["sideEffectHint"], SideEffectHint::SeReversible as i32);
+    assert_eq!(
+        tools[1]["sideEffectHint"],
+        SideEffectHint::SeReversible as i32
+    );
     assert_eq!(tools[2]["kind"], "MUTATION");
-    assert_eq!(tools[2]["sideEffectHint"], SideEffectHint::SeIrreversible as i32);
+    assert_eq!(
+        tools[2]["sideEffectHint"],
+        SideEffectHint::SeIrreversible as i32
+    );
     assert_eq!(tools[2]["annotations"]["gap.requiresApproval"], "true");
 
     // Read-only tool executes with Rule-of-Two escalation surfaced
@@ -468,16 +498,26 @@ async fn webmcp_hints_and_permissions_policy_enforced() {
     assert_eq!(denied.0, NgcErrorCode::PermissionDenied);
 
     // Origin Permissions-Policy: tools=() suppresses listing and calling
-    driver.set_permissions_policy(Some("tools=()".to_owned())).await;
+    driver
+        .set_permissions_policy(Some("tools=()".to_owned()))
+        .await;
     assert_eq!(
-        run_query(&conn, OP_WEBMCP_LIST_TOOLS, json!({}), "tenant-a").await.err(),
+        run_query(&conn, OP_WEBMCP_LIST_TOOLS, json!({}), "tenant-a")
+            .await
+            .err(),
         Some(NgcErrorCode::PermissionDenied)
     );
     assert_eq!(
-        run_mutate(&conn, OP_WEBMCP_CALL_TOOL, json!({"name": "readCart"}), "", None)
-            .await
-            .err()
-            .map(|e| e.0),
+        run_mutate(
+            &conn,
+            OP_WEBMCP_CALL_TOOL,
+            json!({"name": "readCart"}),
+            "",
+            None
+        )
+        .await
+        .err()
+        .map(|e| e.0),
         Some(NgcErrorCode::PermissionDenied)
     );
 }
@@ -565,7 +605,9 @@ async fn screenshot_opt_in_bounds_blake3_non_cacheable_and_som() {
     assert_eq!(shot["coord_space_max"], 1000);
     let expected_digest = hex_encode(&blake3_hash(b"\x89PNG\r\n\x1a\nfake-png-bytes"));
     assert_eq!(shot["blake3_digest"], expected_digest);
-    let marks = shot["marks"].as_array().unwrap_or_else(|| panic!("missing marks"));
+    let marks = shot["marks"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing marks"));
     assert_eq!(marks.len(), 4);
     assert_eq!(marks[0]["mark_id"], 1);
     assert_eq!(marks[0]["node_id"], "n-email");
@@ -598,7 +640,10 @@ async fn kill_switch_action_cap_and_raii_permit_drop() {
     // RAII permit cancels child token and decrements in_flight on drop
     let tok = {
         let permit = policy
-            .begin_action(&CancellationToken::new(), Instant::now() + Duration::from_secs(5))
+            .begin_action(
+                &CancellationToken::new(),
+                Instant::now() + Duration::from_secs(5),
+            )
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(policy.in_flight_count(), 1);
         permit.cancel_token()
@@ -608,9 +653,15 @@ async fn kill_switch_action_cap_and_raii_permit_drop() {
 
     // Second action succeeds; third exceeds max_actions_per_session=2
     let conn = BrowserConnector::new("b-cap", policy.clone(), driver.clone());
-    assert!(run_query(&conn, OP_BROWSER_SNAPSHOT_TREE, json!({}), "tenant-a").await.is_ok());
+    assert!(
+        run_query(&conn, OP_BROWSER_SNAPSHOT_TREE, json!({}), "tenant-a")
+            .await
+            .is_ok()
+    );
     assert_eq!(
-        run_query(&conn, OP_BROWSER_SNAPSHOT_TREE, json!({}), "tenant-a").await.err(),
+        run_query(&conn, OP_BROWSER_SNAPSHOT_TREE, json!({}), "tenant-a")
+            .await
+            .err(),
         Some(NgcErrorCode::ResourceExhausted)
     );
 
@@ -622,7 +673,9 @@ async fn kill_switch_action_cap_and_raii_permit_drop() {
     );
     conn_k.kill_switch().trip();
     assert_eq!(
-        run_query(&conn_k, OP_BROWSER_SNAPSHOT_TREE, json!({}), "tenant-a").await.err(),
+        run_query(&conn_k, OP_BROWSER_SNAPSHOT_TREE, json!({}), "tenant-a")
+            .await
+            .err(),
         Some(NgcErrorCode::Cancelled)
     );
     let h = conn_k
@@ -749,7 +802,10 @@ async fn incremental_ax_diff_is_compact_and_tenant_scoped() {
     .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(diff_resp["mode"], "diff");
     assert_eq!(diff_resp["diff"]["added"].as_array().map(Vec::len), Some(1));
-    assert_eq!(diff_resp["diff"]["updated"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        diff_resp["diff"]["updated"].as_array().map(Vec::len),
+        Some(1)
+    );
     assert_eq!(diff_resp["diff"]["removed"], json!(["n-otp"]));
 }
 
@@ -801,28 +857,42 @@ async fn cdp_websocket_loopback_handshake_and_json_rpc_roundtrip() {
         let resp = format!(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
         );
-        sock.write_all(resp.as_bytes()).await.unwrap_or_else(|e| panic!("{e}"));
+        sock.write_all(resp.as_bytes())
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
 
         // Read masked client text frame helper and reply with an event then matching response
         for expected_method in ["Accessibility.getFullAXTree", "Page.navigate"] {
             let mut h2 = [0_u8; 2];
-            sock.read_exact(&mut h2).await.unwrap_or_else(|e| panic!("{e}"));
+            sock.read_exact(&mut h2)
+                .await
+                .unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(h2[0] & 0x0F, 0x1, "expected text opcode");
-            assert_ne!(h2[1] & 0x80, 0, "client frame MUST be masked (RFC 6455 §5.1)");
+            assert_ne!(
+                h2[1] & 0x80,
+                0,
+                "client frame MUST be masked (RFC 6455 §5.1)"
+            );
             let len_code = h2[1] & 0x7F;
             let len: usize = match len_code {
                 0..=125 => usize::from(len_code),
                 126 => {
                     let mut b = [0_u8; 2];
-                    sock.read_exact(&mut b).await.unwrap_or_else(|e| panic!("{e}"));
+                    sock.read_exact(&mut b)
+                        .await
+                        .unwrap_or_else(|e| panic!("{e}"));
                     usize::from(u16::from_be_bytes(b))
                 }
                 _ => panic!("unexpected length code"),
             };
             let mut mask = [0_u8; 4];
-            sock.read_exact(&mut mask).await.unwrap_or_else(|e| panic!("{e}"));
+            sock.read_exact(&mut mask)
+                .await
+                .unwrap_or_else(|e| panic!("{e}"));
             let mut payload = vec![0_u8; len];
-            sock.read_exact(&mut payload).await.unwrap_or_else(|e| panic!("{e}"));
+            sock.read_exact(&mut payload)
+                .await
+                .unwrap_or_else(|e| panic!("{e}"));
             for (i, b) in payload.iter_mut().enumerate() {
                 *b ^= mask[i % 4];
             }
@@ -862,19 +932,20 @@ async fn cdp_websocket_loopback_handshake_and_json_rpc_roundtrip() {
         }
     });
 
-    let spec = base_spec(&format!("ws://127.0.0.1:{}/devtools/browser/1", addr.port()));
+    let spec = base_spec(&format!(
+        "ws://127.0.0.1:{}/devtools/browser/1",
+        addr.port()
+    ));
     let policy = BrowserPolicy::from_spec(spec).with_egress_policy(EgressPolicy::loopback_dev());
     let pinned = policy
-        .check_and_pin_endpoint(&format!("ws://127.0.0.1:{}/devtools/browser/1", addr.port()))
+        .check_and_pin_endpoint(&format!(
+            "ws://127.0.0.1:{}/devtools/browser/1",
+            addr.port()
+        ))
         .unwrap_or_else(|e| panic!("pin failed: {e}"));
-    let client = CdpWsClient::connect_pinned(
-        &pinned,
-        None,
-        Duration::from_secs(5),
-        1024 * 1024,
-    )
-    .await
-    .unwrap_or_else(|e| panic!("connect failed: {e}"));
+    let client = CdpWsClient::connect_pinned(&pinned, None, Duration::from_secs(5), 1024 * 1024)
+        .await
+        .unwrap_or_else(|e| panic!("connect failed: {e}"));
     let driver = CdpBrowserDriver::with_client(policy.clone(), client);
     let cancel = CancellationToken::new();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -894,7 +965,9 @@ async fn cdp_websocket_loopback_handshake_and_json_rpc_roundtrip() {
         .unwrap_or_else(|e| panic!("navigate failed: {e}"));
     assert_eq!(page.title, "After Nav");
 
-    server.await.unwrap_or_else(|e| panic!("server task failed: {e}"));
+    server
+        .await
+        .unwrap_or_else(|e| panic!("server task failed: {e}"));
 }
 
 async fn write_server_text(sock: &mut tokio::net::TcpStream, payload: &[u8]) {
@@ -911,6 +984,8 @@ async fn write_server_text(sock: &mut tokio::net::TcpStream, payload: &[u8]) {
         hdr.extend_from_slice(&(payload.len() as u64).to_be_bytes());
     }
     sock.write_all(&hdr).await.unwrap_or_else(|e| panic!("{e}"));
-    sock.write_all(payload).await.unwrap_or_else(|e| panic!("{e}"));
+    sock.write_all(payload)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
     sock.flush().await.unwrap_or_else(|e| panic!("{e}"));
 }

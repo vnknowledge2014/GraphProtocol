@@ -189,9 +189,10 @@ pub use audit_and_policy::{
     ServerAuditSequencerHook, TracingDecisionLogger, load_auto_approve_policies, load_policy_store,
 };
 pub use branches_v12::{
-    build_default_cli_branch, build_default_code_branch, build_default_graphql_branch,
-    build_default_grpc_branch, build_default_ndc_branch, build_default_olap_branch,
-    build_default_sql_branch, build_default_surreal_branch,
+    build_default_browser_branch, build_default_cli_branch, build_default_code_branch,
+    build_default_computer_branch, build_default_graphql_branch, build_default_grpc_branch,
+    build_default_ndc_branch, build_default_olap_branch, build_default_sql_branch,
+    build_default_surreal_branch,
 };
 pub use builtin_dispatch::ServerBuiltinDispatcher;
 pub use peer_inbound::{ServerPeerInboundHandler, build_peer_inbound_handler};

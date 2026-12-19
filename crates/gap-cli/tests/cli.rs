@@ -1483,3 +1483,64 @@ allow_cloud_embeddings = false
         "blocked cloud endpoint in ingest must exit 2, stderr={err_blk}"
     );
 }
+
+// spec: CUA-016
+#[tokio::test]
+async fn doctor_check_cua_branches_reports_ok_and_fails_prod_local_desktop() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ok_cfg = dir.path().join("gap-cua-ok.toml");
+    std::fs::write(
+        &ok_cfg,
+        r#"
+profile = "dev"
+
+[[branches]]
+id = "web"
+protocol = "browser"
+[branches.browser]
+cdp_endpoint = "ws://127.0.0.1:9222/devtools/browser/abc"
+allowed_hosts = ["example.com"]
+
+[[branches]]
+id = "desk"
+protocol = "computer"
+[branches.computer]
+allowed_apps = ["Notes"]
+"#,
+    )
+    .expect("write ok cfg");
+    let (code_ok, out_ok, err_ok) =
+        run_gap_full(&["doctor", "--config", ok_cfg.to_str().expect("utf8 path")]).await;
+    assert_eq!(code_ok, 0, "doctor ok failed: out={out_ok} err={err_ok}");
+    assert!(
+        out_ok.contains("branches.cua") && out_ok.contains("2 browser/computer branch(es) pass"),
+        "missing branches.cua ok line: {out_ok}"
+    );
+
+    let bad_cfg = dir.path().join("gap-cua-bad.toml");
+    std::fs::write(
+        &bad_cfg,
+        r#"
+profile = "prod"
+
+[[branches]]
+id = "desk"
+protocol = "computer"
+[branches.computer]
+isolation = "local_desktop"
+allow_local_desktop = true
+allowed_apps = ["Notes"]
+"#,
+    )
+    .expect("write bad cfg");
+    let (code_bad, out_bad, _err_bad) =
+        run_gap_full(&["doctor", "--config", bad_cfg.to_str().expect("utf8 path")]).await;
+    assert_ne!(
+        code_bad, 0,
+        "prod local_desktop must fail doctor: {out_bad}"
+    );
+    assert!(
+        out_bad.contains("local_desktop"),
+        "doctor failure should mention local_desktop: {out_bad}"
+    );
+}

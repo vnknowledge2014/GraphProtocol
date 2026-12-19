@@ -112,7 +112,7 @@ pub enum ComputerDriverKind {
 pub struct BrowserBranchSpec {
     /// Chrome DevTools Protocol endpoint (`ws://`, `wss://`, `http://`, or `https://`).
     pub cdp_endpoint: String,
-    /// Optional host[:port] allowlist constraining browser egress (`CUA-003`).
+    /// Optional `host[:port]` allowlist constraining browser egress (`CUA-003`).
     #[serde(default)]
     pub allowed_hosts: Vec<String>,
     /// Enable W3C WebMCP (`navigator.modelContext`) discovery and dispatch (`CUA-004`).
@@ -240,7 +240,9 @@ fn check_cua_bounds(
     if !(MIN_CUA_SESSION_TIMEOUT_MS..=MAX_CUA_SESSION_TIMEOUT_MS).contains(&session_timeout_ms) {
         return Err(invalid(
             format!("{path}.session_timeout_ms"),
-            format!("must be within {MIN_CUA_SESSION_TIMEOUT_MS}..={MAX_CUA_SESSION_TIMEOUT_MS} (CUA-010)"),
+            format!(
+                "must be within {MIN_CUA_SESSION_TIMEOUT_MS}..={MAX_CUA_SESSION_TIMEOUT_MS} (CUA-010)"
+            ),
         ));
     }
     Ok(())
@@ -332,7 +334,9 @@ pub(super) fn check_computer(path: &str, spec: &ComputerBranchSpec) -> Result<()
         if denied.contains(&norm) {
             return Err(invalid(
                 format!("{path}.allowed_apps[{i}]"),
-                format!("application `{norm}` is denied by secret-manager/shell or denied_apps policy (CUA-008)"),
+                format!(
+                    "application `{norm}` is denied by secret-manager/shell or denied_apps policy (CUA-008)"
+                ),
             ));
         }
     }

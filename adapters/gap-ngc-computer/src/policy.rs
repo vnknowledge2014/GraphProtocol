@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gap_core::config::{
-    ComputerBranchSpec, CuaIsolationMode, DEFAULT_CUA_DENIED_APPS,
-    MAX_CUA_MAX_ACTIONS_PER_SESSION, MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS,
-    MIN_CUA_SESSION_TIMEOUT_MS, Profile, has_forbidden_cua_scheme,
+    ComputerBranchSpec, CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, MAX_CUA_MAX_ACTIONS_PER_SESSION,
+    MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS, MIN_CUA_SESSION_TIMEOUT_MS, Profile,
+    has_forbidden_cua_scheme,
 };
 use gap_core::ids::IdempotencyKey;
 use gap_core::snapshot::TrustTier;
@@ -108,7 +108,9 @@ pub enum ComputerPolicyError {
         value: String,
     },
     /// Application is unconditionally denied by the secret-manager/shell or configured denylist (`CUA-008`).
-    #[error("application `{app}` is denied by secret-manager/shell or denied_apps policy (CUA-008)")]
+    #[error(
+        "application `{app}` is denied by secret-manager/shell or denied_apps policy (CUA-008)"
+    )]
     DeniedApp {
         /// Normalized offending application token.
         app: String,
@@ -157,7 +159,9 @@ pub enum ComputerPolicyError {
     #[error("screenshot capture is disabled (allow_screenshots = false, CUA-007)")]
     ScreenshotsDisabled,
     /// Screenshot payload exceeded `max_screenshot_bytes` (`CUA-007`).
-    #[error("screenshot payload ({bytes} bytes) exceeds max_screenshot_bytes ({max_bytes}, CUA-007)")]
+    #[error(
+        "screenshot payload ({bytes} bytes) exceeds max_screenshot_bytes ({max_bytes}, CUA-007)"
+    )]
     ScreenshotTooLarge {
         /// Actual byte length.
         bytes: usize,
@@ -180,7 +184,9 @@ pub enum ComputerPolicyError {
         reason: String,
     },
     /// Rule-of-Two escalation triggered by combining untrusted UI content (`T2`) with sensitive/egress state change (`CUA-006`).
-    #[error("rule-of-two escalation (risk_score={risk_score}) requires ApprovalProof: {reason} (CUA-006)")]
+    #[error(
+        "rule-of-two escalation (risk_score={risk_score}) requires ApprovalProof: {reason} (CUA-006)"
+    )]
     RuleOfTwoEscalationRequired {
         /// Computed Rule-of-Two risk score (`0`, `30`, `60`, or `100`).
         risk_score: i64,
@@ -418,8 +424,8 @@ impl ComputerPolicy {
         &self,
         req: &ActionGateRequest<'_>,
     ) -> Result<(RuleOfTwoFlags, bool), ComputerPolicyError> {
-        let destructive = is_destructive_label(req.target_label)
-            || req.hotkey.is_some_and(is_destructive_hotkey);
+        let destructive =
+            is_destructive_label(req.target_label) || req.hotkey.is_some_and(is_destructive_hotkey);
         let action_flags = RuleOfTwoFlags {
             a_ingested_untrusted: !matches!(self.trust_tier, TrustTier::T0),
             b_accessed_sensitive: req.accesses_sensitive,
@@ -518,10 +524,8 @@ pub fn is_destructive_label(label: &str) -> bool {
         while let Some(offset) = lower[start..].find(token) {
             let idx = start + offset;
             let end = idx + token.len();
-            let before_ok = idx == 0
-                || !lower.as_bytes()[idx - 1].is_ascii_alphanumeric();
-            let after_ok = end == lower.len()
-                || !lower.as_bytes()[end].is_ascii_alphanumeric();
+            let before_ok = idx == 0 || !lower.as_bytes()[idx - 1].is_ascii_alphanumeric();
+            let after_ok = end == lower.len() || !lower.as_bytes()[end].is_ascii_alphanumeric();
             if before_ok && after_ok {
                 return true;
             }
@@ -859,11 +863,11 @@ impl SessionBudget {
     /// Checks kill switch & deadline and atomically consumes one action slot (`CUA-010`).
     pub fn acquire_action(&self) -> Result<u32, ComputerPolicyError> {
         self.check_alive()?;
-        let updated = self.used_actions.try_update(
-            Ordering::AcqRel,
-            Ordering::Acquire,
-            |current| (current < self.max_actions).then_some(current + 1),
-        );
+        let updated =
+            self.used_actions
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                    (current < self.max_actions).then_some(current + 1)
+                });
         match updated {
             Ok(prev) => Ok(prev + 1),
             Err(_) => Err(ComputerPolicyError::SessionActionCapExceeded {

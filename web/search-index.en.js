@@ -40,14 +40,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "index.html#core-capabilities",
     "snippet": "01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block",
-    "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 13 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
+    "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 15 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "Latest Release: GAP v1.4.1 (M18 — System-1 Decision v2 & Native HTTPS TLS) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v1.5.0 (M18 — System-1 Decision v2 & Native HTTPS TLS) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
     "snippet": "System-1 Decision v2 &amp; Native gap-net HTTPS TLS ( M18 , ADR-054 , RTE-047 .. 051 , RTE-067 ): Adds provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , ful",
-    "keywords": "Latest Release: GAP v1.4.1 (M18 — System-1 Decision v2 & Native HTTPS TLS) GAP Documentation Hub System-1 Decision v2 &amp; Native gap-net HTTPS TLS ( M18 , ADR-054 , RTE-047 .. 051 , RTE-067 ): Adds provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0, 1] noul , spread-aware score.confidence , usage.total_input_tokens ) with gemini_decision_1 compat; TypeSafe Jev 1.16.0 LTSafe ( jev-1.16.0 , optional 2-key true / false NOUL criteria, object/string score.legend ); and native gap-net https:// TLS ( tls_c"
+    "keywords": "Latest Release: GAP v1.5.0 (M18 — System-1 Decision v2 & Native HTTPS TLS) GAP Documentation Hub System-1 Decision v2 &amp; Native gap-net HTTPS TLS ( M18 , ADR-054 , RTE-047 .. 051 , RTE-067 ): Adds provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0, 1] noul , spread-aware score.confidence , usage.total_input_tokens ) with gemini_decision_1 compat; TypeSafe Jev 1.16.0 LTSafe ( jev-1.16.0 , optional 2-key true / false NOUL criteria, object/string score.legend ); and native gap-net https:// TLS ( tls_c"
   },
   {
     "title": "Product Walkthrough Videos (1080p) — GAP Documentation Hub",
@@ -460,7 +460,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "GAP Academy (Courses)",
     "href": "academy/enterprise-zero-trust.html#sec-lesson-4",
     "snippet": "Ready for production deployment? Enable dual-stack HTTP/2 + HTTP/3 over UDP QUIC (which measured 5,013 req/s at 2.36 ms p95 with zero errors and recovered /readyz in 28.86 ms after SIGKILL )",
-    "keywords": "Lesson 4: HTTP/3 QUIC, BLAKE3 Audit Ledger & Crash Recovery (28.86 ms) Course 4: Zero-Trust, Cedar & HTTP/3 Ready for production deployment? Enable dual-stack HTTP/2 + HTTP/3 over UDP QUIC (which measured 5,013 req/s at 2.36 ms p95 with zero errors and recovered /readyz in 28.86 ms after SIGKILL ), with max_early_data_size = 0 disabling 0-RTT replay risks: AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols. AI Hosts &amp; UI Claude · Cursor Anti"
+    "keywords": "Lesson 4: HTTP/3 QUIC, BLAKE3 Audit Ledger & Crash Recovery (28.86 ms) Course 4: Zero-Trust, Cedar & HTTP/3 Ready for production deployment? Enable dual-stack HTTP/2 + HTTP/3 over UDP QUIC (which measured 5,013 req/s at 2.36 ms p95 with zero errors and recovered /readyz in 28.86 ms after SIGKILL ), with max_early_data_size = 0 disabling 0-RTT replay risks: AI Host Integration via MCP, A2A, AG-UI, and 15 Protocols Connecting desktop/web AI clients over encrypted transport into 13 NGC adapters covering 15 protocols. AI Hosts &amp; UI Claude · Cursor Anti"
   },
   {
     "title": "Three-Plane Architecture",
@@ -540,32 +540,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "GraphQL-Native Static Dataflow Pipelines (ADR-031, FLOW-001..012) GAP-QL, Joins & Dataflow Pipelines GAP v1.1 extends builtin.graphql with bounded, acyclic static DAGs— GapQuery.pipeline , GapMutation.runPipeline , and TaskStepInput.bindings —using RFC 6901 JSON Pointer bindings with zero embedded scripting or loops ( ADR-019 ). All requests validate upfront before any side effect and fold every step through one ResponseAccumulator ( GQL-051 , ADR-035 ): FOREACH_ITEM Batching ( FLOW-006 , INV-18 ): Compresses 200 unbatched calls to 8 calls in 1 "
   },
   {
-    "title": "13 Protocols & 11 Connectors (NGC)",
+    "title": "15 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html",
     "snippet": "Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes.",
-    "keywords": "13 Protocols & 11 Connectors (NGC) Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes. Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers."
+    "keywords": "15 Protocols & 11 Connectors (NGC) Connect OpenAPI, SQL, GraphQL, gRPC, sandboxed CLIs, Code ASTs, Vector stores, Hasura NDC, OLAP, SurrealDB 3/4, MCP, A2A v1.0, and peer GAP nodes. Native Graph Connectors (NGC) let you project existing REST APIs, SQL databases, gRPC services, GraphQL subgraphs, CLIs, and AST codebases into one unified graph without hand-writing glue resolvers."
   },
   {
-    "title": "How a REST API Becomes a Graph Branch — 13 Protocols & 11 Connectors (NGC)",
+    "title": "How a REST API Becomes a Graph Branch — 15 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#rest-to-gap-walkthrough",
     "snippet": "Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim f",
-    "keywords": "How a REST API Becomes a Graph Branch 13 Protocols & 11 Connectors (NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
+    "keywords": "How a REST API Becomes a Graph Branch 15 Protocols & 11 Connectors (NGC) Given an upstream REST endpoint like GET /customers/{id} paired with list batching GET /customers?ids=1,2,3 , declare the \"x-gap-in-param\" extension inside your OpenAPI operation (verbatim from examples/walking-skeleton/shop.openapi.json ): json examples/walking-skeleton/shop.openapi.json Then wire the OpenAPI file into gap.toml : toml gap.toml — OpenAPI Branch id = \"shop\" : Stable branch identifier scoping generated GraphQL types ( shop_Customer"
   },
   {
-    "title": "All 11 Shipped NGC Adapters (13 Unified Protocols) — 13 Protocols & 11 Connectors (NGC)",
+    "title": "All 11 Shipped NGC Adapters (15 Unified Protocols) — 15 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#six-connectors",
-    "snippet": "Capabilities of the 11 reference Native Graph Connectors (13 protocols with MCP &amp; A2A) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSO",
-    "keywords": "All 11 Shipped NGC Adapters (13 Unified Protocols) 13 Protocols & 11 Connectors (NGC) Capabilities of the 11 reference Native Graph Connectors (13 protocols with MCP &amp; A2A) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Hasura _in f"
+    "snippet": "Capabilities of the 13 reference Native Graph Connectors (15 protocols with MCP &amp; A2A) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSO",
+    "keywords": "All 11 Shipped NGC Adapters (15 Unified Protocols) 15 Protocols & 11 Connectors (NGC) Capabilities of the 13 reference Native Graph Connectors (15 protocols with MCP &amp; A2A) Adapter Crate Backend Source Batching &amp; Safety Mechanism gap-ngc-openapi OpenAPI 3.0 / REST JSON Supports x-gap-in-param key batching + gap-net DNS/IP pinning. gap-ngc-sql SQLite / PostgreSQL schemas Projects foreign keys into joinable graph edges with IN (...) parameterized batches. gap-ngc-graphql GraphQL subgraphs, Fed v2, Hasura, Prisma Hasura _in f"
   },
   {
-    "title": "Safe Activation: Propose-Not-Activate & @join Verification — 13 Protocols & 11 Connectors (NGC)",
+    "title": "Safe Activation: Propose-Not-Activate & @join Verification — 15 Protocols & 11 Connectors (NGC)",
     "section": "Connect Data & Tools (NGC)",
     "href": "connectors/overview.html#propose-not-activate",
     "snippet": "Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on pr",
-    "keywords": "Safe Activation: Propose-Not-Activate & @join Verification 13 Protocols & 11 Connectors (NGC) Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed @join edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review: terminal Terminal — Ingest, Diff &amp; Proposal Approval"
+    "keywords": "Safe Activation: Propose-Not-Activate & @join Verification 15 Protocols & 11 Connectors (NGC) Newly ingested schemas never auto-publish directly into request execution. Instead, gap ingest once compiles a Candidate Intermediate Schema Graph (CISG), runs sample data verification on proposed @join edges (checking containment &amp; null rates, never LLM guesswork), and queues a Proposal for operator review: terminal Terminal — Ingest, Diff &amp; Proposal Approval"
   },
   {
     "title": "MCP, A2A & AG-UI Facades",
@@ -578,8 +578,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "Three-Axis Interoperability Stack — MCP, A2A & AG-UI Facades",
     "section": "AI Agent Hosts & Routers",
     "href": "agents/facades-and-hosts.html#three-axis-flow",
-    "snippet": "AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols. AI Hosts &amp; UI Claude · Cu",
-    "keywords": "Three-Axis Interoperability Stack MCP, A2A & AG-UI Facades AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols. AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A v1.0 GAP Gateway (gap-server) Cedar · ArcSwap DataLoader · BLAKE3 5,013 req/s · 28.86ms 11 NGC (13 Protocols) REST · SQL · GraphQL gRPC · CLI · Code AST Vector"
+    "snippet": "AI Host Integration via MCP, A2A, AG-UI, and 15 Protocols Connecting desktop/web AI clients over encrypted transport into 13 NGC adapters covering 15 protocols. AI Hosts &amp; UI Claude · Cu",
+    "keywords": "Three-Axis Interoperability Stack MCP, A2A & AG-UI Facades AI Host Integration via MCP, A2A, AG-UI, and 15 Protocols Connecting desktop/web AI clients over encrypted transport into 13 NGC adapters covering 15 protocols. AI Hosts &amp; UI Claude · Cursor Antigravity AG-UI Clients HTTP/2 + HTTP/3 QUIC TLS 1.3 (0-RTT off) /graphql · /mcp /ag-ui · A2A v1.0 GAP Gateway (gap-server) Cedar · ArcSwap DataLoader · BLAKE3 5,013 req/s · 28.86ms 13 NGC (15 Protocols) REST · SQL · GraphQL gRPC · CLI · Code AST Vector"
   },
   {
     "title": "Vertical Tool Facade: MCP 2026-07-28 (651 Tokens) — MCP, A2A & AG-UI Facades",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v1.4.1—including System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, embed-minimal/embed-ipc Rust setup, gap.toml across 13 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v1.5.0—including System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, embed-minimal/embed-ipc Rust setup, gap.toml across 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -722,95 +722,95 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "6-Question Architecture & Security Quiz Interactive Lab & Calculator Current score: 0 / 6"
   },
   {
-    "title": "GAP Wiki — Concepts & 54 ADRs",
+    "title": "GAP Wiki — Concepts & 56 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html",
     "snippet": "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 54 Architecture Decision Records (ADR-001..054).",
-    "keywords": "GAP Wiki — Concepts & 54 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 54 Architecture Decision Records (ADR-001..054). Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 54 Architecture Decision Records (ADR-001 through ADR-054)."
+    "keywords": "GAP Wiki — Concepts & 56 ADRs Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 54 Architecture Decision Records (ADR-001..054). Interactive encyclopedia of Graph Agent Protocol: explore the 6 architecture domains visually, search A-Z concepts with direct backlinks, and audit all 54 Architecture Decision Records (ADR-001 through ADR-054)."
   },
   {
-    "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 54 ADRs",
+    "title": "1. Interactive Architecture Knowledge Graph — GAP Wiki — Concepts & 56 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#knowledge-graph",
     "snippet": "Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 54-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any nod",
-    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 54 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 54-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 13 Protocols, Multi-Mode &amp; Embed Mesh, and 54 ADRs / 49 Errors / 38 Crates. 1. Execution Plane LMAX Rings · ArcSwap · Cedar 2. Discovery (651 tok) L0/L1/"
+    "keywords": "1. Interactive Architecture Knowledge Graph GAP Wiki — Concepts & 56 ADRs Select any domain box below (or use keyboard Tab + Enter) to cross-filter the concept cards and the 54-ADR ledger to that architectural pillar: GAP Interactive Knowledge Graph (Click any node to filter Wiki) Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 15 Protocols, Multi-Mode &amp; Embed Mesh, and 56 ADRs / 49 Errors / 40 Crates. 1. Execution Plane LMAX Rings · ArcSwap · Cedar 2. Discovery (651 tok) L0/L1/"
   },
   {
-    "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 54 ADRs",
+    "title": "2. A-Z Concept Explorer & Backlinks — GAP Wiki — Concepts & 56 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#concepts-az",
     "snippet": "Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp",
-    "keywords": "2. A-Z Concept Explorer & Backlinks GAP Wiki — Concepts & 54 ADRs Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp; 38 Crates . Filter concepts &amp; 54 ADRs by keyword, spec ID, or crate Showing 14 concepts &amp; 54 ADRs All Domains Execution &amp; Caches Discovery &amp; S1 Security &amp; PQC 13 Protocols Multi-Mode &amp; Skill Errors &amp; Contracts Architecture Plane A"
+    "keywords": "2. A-Z Concept Explorer & Backlinks GAP Wiki — Concepts & 56 ADRs Every concept summarizes the normative rule from spec/ and links directly to the canonical tutorial or reference section. Need error codes or workspace crates? Open Wiki: 49 Error Codes &amp; 40 Crates . Filter concepts &amp; 56 ADRs by keyword, spec ID, or crate Showing 14 concepts &amp; 56 ADRs All Domains Execution &amp; Caches Discovery &amp; S1 Security &amp; PQC 15 Protocols Multi-Mode &amp; Skill Errors &amp; Contracts Architecture Plane A"
   },
   {
-    "title": "3. Complete Ledger: All 54 ADRs (ADR-001..ADR-054) — GAP Wiki — Concepts & 54 ADRs",
+    "title": "3. Complete Ledger: All 56 ADRs (ADR-001..ADR-054) — GAP Wiki — Concepts & 56 ADRs",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/index.html#adr-ledger",
     "snippet": "Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-",
-    "keywords": "3. Complete Ledger: All 54 ADRs (ADR-001..ADR-054) GAP Wiki — Concepts & 54 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-054) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
+    "keywords": "3. Complete Ledger: All 56 ADRs (ADR-001..ADR-054) GAP Wiki — Concepts & 56 ADRs Parsed live from docs/01-DECISIONS.md during static site generation—zero manual summaries that can drift from repository truth: Complete Architecture Decision Records Ledger (ADR-001 to ADR-056) ADR Title Status Key Architecture Decision ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL SDL (plus GAP directives). "
   },
   {
-    "title": "Wiki — 49 Error Codes & 38 Crates",
+    "title": "Wiki — 49 Error Codes & 40 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html",
-    "snippet": "Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates.",
-    "keywords": "Wiki — 49 Error Codes & 38 Crates Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 13 unified backend protocols, and 38 layered Rust workspace crates. Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 13 unified backend protocols, and the 38-crate layered workspace graph."
+    "snippet": "Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 15 unified backend protocols, and 40 layered Rust workspace crates.",
+    "keywords": "Wiki — 49 Error Codes & 40 Crates Filterable encyclopedic reference of all 49 canonical GAP_* wire error codes, 12 error classes, 15 unified backend protocols, and 40 layered Rust workspace crates. Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 15 unified backend protocols, and the 38-crate layered workspace graph."
   },
   {
-    "title": "1. All 49 Canonical Wire Error Codes (ErrorCode) — Wiki — 49 Error Codes & 38 Crates",
+    "title": "1. All 49 Canonical Wire Error Codes (ErrorCode) — Wiki — 49 Error Codes & 40 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html#error-codes",
     "snippet": "Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failu",
-    "keywords": "1. All 49 Canonical Wire Error Codes (ErrorCode) Wiki — 49 Error Codes & 38 Crates Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failures return their mapped HTTP status code: Filter all 49 GAP_* error codes by code, ErrorClass, HTTP status, or description 49 / 49 All 49 Codes (12 Classes) Request Limits Load Time Security Discovery Execution Joins Mutation TasksPeers Composition Internal Ca"
+    "keywords": "1. All 49 Canonical Wire Error Codes (ErrorCode) Wiki — 49 Error Codes & 40 Crates Parsed live from crates/gap-core/src/error.rs ( ADR-023 ). Note that GraphQL operation-level errors serialize inside errors[].extensions.code on HTTP 200, while request-level transport failures return their mapped HTTP status code: Filter all 49 GAP_* error codes by code, ErrorClass, HTTP status, or description 49 / 49 All 49 Codes (12 Classes) Request Limits Load Time Security Discovery Execution Joins Mutation TasksPeers Composition Internal Ca"
   },
   {
-    "title": "2. 13 Unified Protocols across 11 NGC Adapters + MCP & A2A — Wiki — 49 Error Codes & 38 Crates",
+    "title": "2. 15 Unified Protocols across 13 NGC Adapters + MCP & A2A — Wiki — 49 Error Codes & 40 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html#protocol-matrix",
     "snippet": "Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview ",
-    "keywords": "2. 13 Unified Protocols across 11 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 38 Crates Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 13 Unified Backend Protocols across 11 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API key G"
+    "keywords": "2. 15 Unified Protocols across 13 NGC Adapters + MCP & A2A Wiki — 49 Error Codes & 40 Crates Eleven standalone Native Graph Connector crates ( adapters/gap-ngc-* ) plus gap-mcp and gap-a2a deliver all 13 runtime BranchProtocol variants declared in gap-core . See Connectors Overview for configuration walkthroughs. 15 Unified Backend Protocols across 13 NGC Adapters + MCP &amp; A2A Protocol Config Kind Adapter Crate Default Trust Key Capabilities OpenAPI 3.x REST openapi gap-ngc-openapi T0 / T1 / T2 x-gap-in-param batching, OAuth/API key G"
   },
   {
-    "title": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) — Wiki — 49 Error Codes & 38 Crates",
+    "title": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) — Wiki — 49 Error Codes & 40 Crates",
     "section": "Wiki & Knowledge Base",
     "href": "wiki/errors-and-crates.html#crate-matrix",
     "snippet": "Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weig",
-    "keywords": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) Wiki — 49 Error Codes & 38 Crates Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weights transitively. Back to GAP Wiki Concepts &amp; 54 ADRs . All 38 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Execution 38 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml) Crate Layer ARC-002 Path Role gap-core L0 infra / facade crates/gap-core Shared"
+    "keywords": "3. 38 Layered Workspace Crates (ARC-001 & ARC-002) Wiki — 49 Error Codes & 40 Crates Enforced on every PR by python3 tools/check_layers.py reading tools/layers.toml : crates may depend strictly on lower layers, and no_ml execution-plane crates never link ML or discovery weights transitively. Back to GAP Wiki Concepts &amp; 56 ADRs . All 40 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Execution 40 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml) Crate Layer ARC-002 Path Role gap-core L0 infra / facade crates/gap-core Shared"
   },
   {
-    "title": "CLI, Runbooks & 38 Crates",
+    "title": "CLI, Runbooks & 40 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html",
     "snippet": "Reference all 22 gap CLI subcommands (incl. exec, ls, search, schema, decide, hub, receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map.",
-    "keywords": "CLI, Runbooks & 38 Crates Reference all 22 gap CLI subcommands (incl. exec, ls, search, schema, decide, hub, receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map. Operate GAP in production using one self-contained binary exposing 22 deterministic subcommands (including `exec`, `ls`, `search`, `schema`, `decide`, `hub`, and offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
+    "keywords": "CLI, Runbooks & 40 Crates Reference all 22 gap CLI subcommands (incl. exec, ls, search, schema, decide, hub, receipt), 9 Prometheus incident runbooks, 28.86 ms SIGKILL recovery, and the 38-crate DAG map. Operate GAP in production using one self-contained binary exposing 22 deterministic subcommands (including `exec`, `ls`, `search`, `schema`, `decide`, `hub`, and offline `gap receipt verify`), standard exit codes (`OPS-044`), 9 Prometheus alert runbooks, and 38 strictly layered crates."
   },
   {
-    "title": "22 CLI Subcommands & 9 Incident Runbooks — CLI, Runbooks & 38 Crates",
+    "title": "22 CLI Subcommands & 9 Incident Runbooks — CLI, Runbooks & 40 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html#cli-and-runbooks",
     "snippet": "Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 22 Subcommands of the gap Binary 9 Operational Runbook",
-    "keywords": "22 CLI Subcommands & 9 Incident Runbooks CLI, Runbooks & 38 Crates Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 22 Subcommands of the gap Binary 9 Operational Runbooks (Prometheus Alerts) Expand all Collapse all"
+    "keywords": "22 CLI Subcommands & 9 Incident Runbooks CLI, Runbooks & 40 Crates Standard process exit codes ( OPS-044 ): 0 success · 1 runtime error · 2 config/usage error · 3 policy/integrity failure · 4 not found. 22 Subcommands of the gap Binary 9 Operational Runbooks (Prometheus Alerts) Expand all Collapse all"
   },
   {
-    "title": "38-Crate Rust Architecture Map (Layers L0-L6) — CLI, Runbooks & 38 Crates",
+    "title": "38-Crate Rust Architecture Map (Layers L0-L6) — CLI, Runbooks & 40 Crates",
     "section": "Operations & Reference",
     "href": "reference/cli-and-ops.html#crate-layer-map",
-    "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py across 38 crates; outbound egress verified across 464 production files by tools/check_egress.py ). Select a layer ",
-    "keywords": "38-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 38 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 38 crates; outbound egress verified across 464 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
+    "snippet": "Higher-layer crates only depend downward (enforced by tools/check_layers.py across 40 crates; outbound egress verified across 464 production files by tools/check_egress.py ). Select a layer ",
+    "keywords": "38-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 40 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 40 crates; outbound egress verified across 464 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
   },
   {
     "title": "Releases (M8–M18) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v1.4.1 (M18), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M18) & Benchmarks Complete release history from GAP v1.1 (M8) through v1.4.1 (M18), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M18 (v1.1 through v1.4.1) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v1.5.0 (M19), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M18) & Benchmarks Complete release history from GAP v1.1 (M8) through v1.5.0 (M19), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M18 (v1.1 through v1.4.1) and verified local release benchmark tables from bench/results/."
   },
   {
     "title": "1. Release Changelog: GAP v1.1 (M8) to v1.4.1 (M18) — Releases (M8–M18) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v1.4.1 (Milestone M18 · ADR-054 , RTE-047 .. 051 , RTE-067 ): Added Google provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0.0, 1.0] noul probab",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v1.4.1 (M18) Releases (M8–M18) & Benchmarks GAP v1.4.1 (Milestone M18 · ADR-054 , RTE-047 .. 051 , RTE-067 ): Added Google provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0.0, 1.0] noul probabilities, spread-aware score.confidence , and usage.total_input_tokens / total_output_tokens == 0 ) alongside gemini_decision_1 compat; added TypeSafe Jev 1.16.0 LTSafe ( jev-1.16.0 ) + optional 2-key {\"true\",\"false\"} NOUL criteria ( DecisionQuestion::NoulWithC"
+    "snippet": "GAP v1.5.0 (Milestone M18 · ADR-054 , RTE-047 .. 051 , RTE-067 ): Added Google provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0.0, 1.0] noul probab",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v1.4.1 (M18) Releases (M8–M18) & Benchmarks GAP v1.5.0 (Milestone M18 · ADR-054 , RTE-047 .. 051 , RTE-067 ): Added Google provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0.0, 1.0] noul probabilities, spread-aware score.confidence , and usage.total_input_tokens / total_output_tokens == 0 ) alongside gemini_decision_1 compat; added TypeSafe Jev 1.16.0 LTSafe ( jev-1.16.0 ) + optional 2-key {\"true\",\"false\"} NOUL criteria ( DecisionQuestion::NoulWithC"
   },
   {
     "title": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) — Releases (M8–M18) & Benchmarks",

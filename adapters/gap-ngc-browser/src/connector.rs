@@ -15,7 +15,9 @@ use gap_proto::ngc::v1::{
     SideEffectHint, query_response,
 };
 use gap_sec::crypto::{blake3_hash, hex_encode};
-use prost_types::{ListValue, Struct as ProtoStruct, Value as ProtoValue, value::Kind as ProtoKind};
+use prost_types::{
+    ListValue, Struct as ProtoStruct, Value as ProtoValue, value::Kind as ProtoKind,
+};
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -122,7 +124,10 @@ impl BrowserConnector {
     fn describe_operations(&self) -> Vec<OperationDescriptor> {
         let base_ann = || {
             let mut m = HashMap::new();
-            m.insert("gap.protocolTag".to_owned(), BROWSER_PROTOCOL_TAG.to_owned());
+            m.insert(
+                "gap.protocolTag".to_owned(),
+                BROWSER_PROTOCOL_TAG.to_owned(),
+            );
             m.insert("gap.trustTier".to_owned(), "T2".to_owned());
             m.insert("gap.cacheable".to_owned(), "false".to_owned());
             m.insert("gap.untrustedContent".to_owned(), "true".to_owned());
@@ -359,8 +364,9 @@ impl BrowserConnector {
                         snap_opt.as_ref(),
                     )
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                serde_json::to_value(result)
-                    .map_err(|e| CuaError::Transport(e.to_string()).into_ngc_redacted(&self.policy.redactor))?
+                serde_json::to_value(result).map_err(|e| {
+                    CuaError::Transport(e.to_string()).into_ngc_redacted(&self.policy.redactor)
+                })?
             }
             OP_WEBMCP_LIST_TOOLS => {
                 if !self.policy.spec.webmcp_enabled {
@@ -408,16 +414,24 @@ impl BrowserConnector {
                 })
             }
             other => {
-                return Err(CuaError::NotFound(format!("unknown browser query `{other}`"))
-                    .into_ngc_redacted(&self.policy.redactor));
+                return Err(
+                    CuaError::NotFound(format!("unknown browser query `{other}`"))
+                        .into_ngc_redacted(&self.policy.redactor),
+                );
             }
         };
 
-        self.policy.redactor.redact_json_registered_secrets(&mut val);
+        self.policy
+            .redactor
+            .redact_json_registered_secrets(&mut val);
         Ok(val)
     }
 
-    async fn exec_mutate(&self, request: MutateRequest, scope: CallScope) -> NgcResult<MutateResponse> {
+    async fn exec_mutate(
+        &self,
+        request: MutateRequest,
+        scope: CallScope,
+    ) -> NgcResult<MutateResponse> {
         let permit = self
             .policy
             .begin_action(&scope.cancel, scope.deadline)
@@ -512,7 +526,9 @@ impl BrowserConnector {
                 let node_id = args
                     .get("nodeId")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| CuaError::InvalidArgument("missing `nodeId` argument".to_owned()))
+                    .ok_or_else(|| {
+                        CuaError::InvalidArgument("missing `nodeId` argument".to_owned())
+                    })
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 let secret_ref = args
                     .get("secretRef")
@@ -587,7 +603,9 @@ impl BrowserConnector {
                 let tool = tools
                     .iter()
                     .find(|t| t.name == tool_name)
-                    .ok_or_else(|| CuaError::NotFound(format!("WebMCP tool `{tool_name}` not found")))
+                    .ok_or_else(|| {
+                        CuaError::NotFound(format!("WebMCP tool `{tool_name}` not found"))
+                    })
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 let destructive = is_destructive_action(
                     Some(tool_name),
@@ -617,7 +635,8 @@ impl BrowserConnector {
                     )
                     .into_ngc_redacted(&self.policy.redactor));
                 }
-                let serialized = serde_json::to_string(&result_val).unwrap_or_else(|_| "null".to_owned());
+                let serialized =
+                    serde_json::to_string(&result_val).unwrap_or_else(|_| "null".to_owned());
                 let spotlighted = spotlight_untrusted(
                     &format!("webmcp:{tool_name}"),
                     &self.policy.redactor.redact_text(&serialized),
@@ -640,8 +659,11 @@ impl BrowserConnector {
                     .cloned()
                     .ok_or_else(|| CuaError::InvalidMacro("missing `trace` array".to_owned()))
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                let trace: Vec<ActionTraceEntry> = serde_json::from_value(trace_val)
-                    .map_err(|e| CuaError::InvalidMacro(e.to_string()).into_ngc_redacted(&self.policy.redactor))?;
+                let trace: Vec<ActionTraceEntry> =
+                    serde_json::from_value(trace_val).map_err(|e| {
+                        CuaError::InvalidMacro(e.to_string())
+                            .into_ngc_redacted(&self.policy.redactor)
+                    })?;
                 let compiled = compile_browser_macro(macro_id, &trace)
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 serde_json::to_value(compiled)
@@ -764,11 +786,7 @@ impl Connector for BrowserConnector {
                 let deadline = scope
                     .deadline
                     .min(Instant::now() + std::time::Duration::from_secs(5));
-                match this
-                    .driver
-                    .health_check(scope.cancel, deadline)
-                    .await
-                {
+                match this.driver.health_check(scope.cancel, deadline).await {
                     Ok(true) => ServingStatus::Serving,
                     Ok(false) | Err(_) => ServingStatus::Degraded,
                 }
@@ -802,7 +820,10 @@ fn parse_action_request(args: &Value) -> Result<BrowserActionRequest, CuaError> 
         }
     };
     Ok(BrowserActionRequest {
-        node_id: args.get("nodeId").and_then(Value::as_str).map(str::to_owned),
+        node_id: args
+            .get("nodeId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         kind,
         value: args.get("value").and_then(Value::as_str).map(str::to_owned),
         key_combo: args

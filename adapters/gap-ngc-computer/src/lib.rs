@@ -29,9 +29,9 @@ pub use driver::{
 pub use macro_distill::{ActionTraceEntry, CompiledMacro, MacroStep, compile_macro};
 pub use policy::{
     ActionGateRequest, AxNodeChange, AxTreeDiff, AxTreeSnapshot, COMPUTER_PROTOCOL_TAG,
-    ComputerPolicy, ComputerPolicyError, DEFAULT_COMPUTER_TRUST_TIER, DESTRUCTIVE_HOTKEYS, DESTRUCTIVE_LABEL_TOKENS,
-    DeadlineGuard, KillSwitch, NORMALIZED_COORD_MAX, NormalizedRect, SECRET_MASK, SECURE_ROLES,
-    ScreenCapture, SessionBudget, SetOfMarkEntry, diff_ax_trees, escape_spotlight_tags,
-    is_builtin_denied_app, is_destructive_hotkey, is_destructive_label, is_secure_node,
-    mask_node_if_sensitive, normalize_app_token, spotlight_text,
+    ComputerPolicy, ComputerPolicyError, DEFAULT_COMPUTER_TRUST_TIER, DESTRUCTIVE_HOTKEYS,
+    DESTRUCTIVE_LABEL_TOKENS, DeadlineGuard, KillSwitch, NORMALIZED_COORD_MAX, NormalizedRect,
+    SECRET_MASK, SECURE_ROLES, ScreenCapture, SessionBudget, SetOfMarkEntry, diff_ax_trees,
+    escape_spotlight_tags, is_builtin_denied_app, is_destructive_hotkey, is_destructive_label,
+    is_secure_node, mask_node_if_sensitive, normalize_app_token, spotlight_text,
 };

@@ -14,10 +14,10 @@ use super::{ConfigError, SecretRef};
 use crate::ids::{BranchId, BranchUid, TenantId};
 use crate::snapshot::{Protocol, TrustTier};
 
-#[path = "branches_v12.rs"]
-mod branches_v12;
 #[path = "branches_cua.rs"]
 mod branches_cua;
+#[path = "branches_v12.rs"]
+mod branches_v12;
 pub use branches_cua::{
     BrowserBranchSpec, CUA_FORBIDDEN_SCHEMES, ComputerBranchSpec, ComputerDriverKind,
     CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, DEFAULT_CUA_MAX_ACTIONS_PER_SESSION,
@@ -1562,7 +1562,10 @@ allowed_apps = ["Notes", "Calculator"]
             browser.max_actions_per_session,
             DEFAULT_CUA_MAX_ACTIONS_PER_SESSION
         );
-        assert_eq!(browser.max_screenshot_bytes, DEFAULT_CUA_MAX_SCREENSHOT_BYTES);
+        assert_eq!(
+            browser.max_screenshot_bytes,
+            DEFAULT_CUA_MAX_SCREENSHOT_BYTES
+        );
 
         assert_eq!(ok.branches[1].trust_tier(), TrustTier::T2);
         assert_eq!(

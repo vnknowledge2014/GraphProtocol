@@ -1,4 +1,4 @@
-"""Live repository parsers and shared bilingual Wiki renderers (54 ADRs, 49 errors, 13 protocols, 38 crates)."""
+"""Live repository parsers and shared bilingual Wiki renderers (56 ADRs, 49 errors, 15 protocols, 40 crates)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -59,7 +59,7 @@ def _classify_adr_topic(num: int, title: str) -> str:
         return "discovery"
     if num in (13, 14, 15, 18, 29, 33, 34, 36, 41, 43, 49):
         return "security"
-    if num in (12, 30, 37, 38, 39, 40):
+    if num in (12, 30, 37, 38, 39, 40, 55, 56):
         return "connectors"
     if num in (16, 26, 27, 32, 46, 47, 48, 53):
         return "federation"
@@ -126,7 +126,7 @@ def parse_adrs() -> list[AdrEntry]:
                 topic=_classify_adr_topic(num, title),
             )
         )
-    assert len(entries) == 54, f"Expected 54 ADRs in docs/01-DECISIONS.md, got {len(entries)}"
+    assert len(entries) == 56, f"Expected 56 ADRs in docs/01-DECISIONS.md, got {len(entries)}"
     return entries
 
 
@@ -232,6 +232,8 @@ CRATE_ROLES: dict[str, tuple[str, str]] = {
     "gap-ngc-code": ("Multi-language tree-sitter AST & symbol graph connector", "Connector phân tích đồ thị ký hiệu & cây AST đa ngôn ngữ"),
     "gap-ngc-vector": ("Zero-ML vector store connector (Qdrant/pgvector/Chroma) + Cedar pushdown", "Connector vector 0-ML (Qdrant/pgvector/Chroma) đẩy lọc Cedar trước ANN"),
     "gap-ngc-peer": ("Zero-ML NGC-042 multi-node peer connector with Sketch & hop trace", "Connector liên kết nhiều node GAP (NGC-042) với Sketch & vết hop INV-20"),
+    "gap-ngc-browser": ("Zero-ML semantic-first browser AXTree & W3C WebMCP connector over pinned CDP WS", "Connector trình duyệt 0-ML ngữ nghĩa AXTree & W3C WebMCP qua CDP WS ghim DNS"),
+    "gap-ngc-computer": ("Zero-ML sandboxed desktop accessibility connector (fixed-argv non-shell OS drivers)", "Connector desktop 0-ML cô lập theo AX tree (driver OS argv cố định không dùng shell)"),
     "gap-server": ("Gateway assembler, TransportModeController (0-3 modes), embed-minimal & embed-ipc", "Bộ lắp ráp gateway, TransportModeController (0-3 chế độ), embed-minimal & embed-ipc"),
     "gap-cli": ("Unified `gap` binary (22 subcommands incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`)", "Binary `gap` hợp nhất (22 lệnh con gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`)"),
     "gap-conformance": ("Multi-protocol conformance harness & NGC certification kit", "Bộ kiểm tra tuân thủ đa giao thức & chứng nhận NGC"),
@@ -290,11 +292,11 @@ def parse_crates_matrix() -> list[dict]:
             }
         )
     rows.sort(key=lambda r: (r["layer_num"], r["name"]))
-    assert len(rows) == 38, f"Expected 38 workspace crates, got {len(rows)}"
+    assert len(rows) == 40, f"Expected 40 workspace crates, got {len(rows)}"
     return rows
 
 
-# 13 unified backend protocols across 11 NGC crates + MCP + A2A (gap-core/src/config.rs + ADR-040..047)
+# 15 unified backend protocols across 13 NGC crates + MCP + A2A (gap-core/src/config.rs + ADR-040..056)
 PROTOCOL_MATRIX = [
     ("OpenAPI 3.x REST", "`openapi`", "`gap-ngc-openapi`", "T0 / T1 / T2", "`x-gap-in-param` batching, OAuth/API key"),
     ("GraphQL Subgraph", "`graphql`", "`gap-ngc-graphql`", "T0 / T1 / T2", "Federation v2 ingest + batched entity/root fetch"),
@@ -309,6 +311,8 @@ PROTOCOL_MATRIX = [
     ("Federated Peer GAP", "`peer`", "`gap-ngc-peer`", "T2 default", "mTLS/SPIFFE + zero token passthrough + `INV-20` (`ADR-032`)"),
     ("Model Context Protocol", "`mcp`", "`gap-mcp`", "T1 / T2", "Outbound MCP client + inbound 651-token 5-tool server"),
     ("Agent2Agent (A2A v1.0)", "`a2a`", "`gap-a2a`", "T2 default", "JSON-RPC v1.0 & v0.2 slash aliases + AgentCard (`ADR-046`)"),
+    ("Browser AXTree & WebMCP", "`browser`", "`gap-ngc-browser`", "T2 default", "Pinned RFC 6455 CDP WS, WebMCP hints, `typeSecret` (`ADR-055`)"),
+    ("Desktop Accessibility", "`computer`", "`gap-ngc-computer`", "T2 default", "Sandboxed default, non-shell AX drivers, denylist (`ADR-056`)"),
 ]
 
 
@@ -325,7 +329,7 @@ CONCEPT_ENTRIES = [
         "specs": ["ARC-001", "ARC-002", "ADR-003", "INV-03"],
         "backlinks": [
             ("architecture", "three-planes-diagram", "Three-Plane Architecture", "Kiến trúc 3 Mặt phẳng"),
-            ("wiki-errors-and-crates", "crate-matrix", "38-Crate Layer Matrix", "Ma trận 38 Crate"),
+            ("wiki-errors-and-crates", "crate-matrix", "38-Crate Layer Matrix", "Ma trận 40 Crate"),
         ],
     },
     {
@@ -438,14 +442,14 @@ CONCEPT_ENTRIES = [
         "topic": "connectors",
         "cat_en": "Connectivity",
         "cat_vi": "Kết nối Dữ liệu",
-        "title_en": "13 Unified Protocols across 11 NGC Adapters + MCP & A2A",
-        "title_vi": "13 Giao Thức Hợp Nhất Qua 11 Adapter NGC, MCP & A2A",
+        "title_en": "15 Unified Protocols across 13 NGC Adapters + MCP & A2A",
+        "title_vi": "15 Giao Thức Hợp Nhất Qua 13 Adapter NGC, MCP & A2A",
         "body_en": "Every backend protocol—OpenAPI, GraphQL, SQL, gRPC, sandboxed CLI, Code AST, Vector, Hasura NDC v0.2, OLAP, BSL-free SurrealDB 3/4, Federated Peer, MCP, and A2A v1.0—streams bounded frames over L2 gap-net with deadline propagation (INV-12).",
         "body_vi": "Mọi nguồn dữ liệu—OpenAPI, GraphQL, SQL, gRPC, CLI sandbox, AST mã nguồn, Vector, Hasura NDC, OLAP, SurrealDB 3/4, Peer GAP, MCP và A2A v1.0—đều đi qua L2 gap-net với giới hạn deadline chặt chẽ (INV-12).",
         "specs": ["ADR-030", "ADR-038", "ADR-039", "ADR-040"],
         "backlinks": [
-            ("connectors-overview", "six-connectors", "NGC Connectors Overview", "Tổng quan 11 NGC Adapter"),
-            ("wiki-errors-and-crates", "protocol-matrix", "13-Protocol Comparison Matrix", "Ma trận 13 Giao thức"),
+            ("connectors-overview", "six-connectors", "NGC Connectors Overview", "Tổng quan 13 NGC Adapter"),
+            ("wiki-errors-and-crates", "protocol-matrix", "13-Protocol Comparison Matrix", "Ma trận 15 Giao thức"),
         ],
     },
     {
@@ -515,7 +519,7 @@ CONCEPT_ENTRIES = [
         "cat_vi": "Công cụ Cho AI Agent",
         "title_en": "agentskills.io Developer Skill Bundle (gap-protocol.zip)",
         "title_vi": "Gói Skill Cho AI Coding Agent (gap-protocol.zip)",
-        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v1.4.1 starter configs, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
+        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v1.5.0 starter configs, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
         "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml, [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust v1.4.1—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
         "specs": ["CMP-029", "SEC-114", "OPS-053"],
         "backlinks": [
@@ -530,28 +534,28 @@ def render_wiki_graph_svg(lang: str) -> str:
     """Render an interactive 6-hub Knowledge Graph SVG (`#wiki-graph-svg`) with strict 4px geometry."""
     if lang == "en":
         title = "GAP Interactive Knowledge Graph (Click any node to filter Wiki)"
-        desc = "Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 13 Protocols, Multi-Mode & Embed Mesh, and 54 ADRs / 49 Errors / 38 Crates."
+        desc = "Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 15 Protocols, Multi-Mode & Embed Mesh, and 56 ADRs / 49 Errors / 40 Crates."
         cap = "Interactive Knowledge Graph: click any domain node (or press Enter) to filter both Concepts and Architecture Decision Records below."
         nodes = [
             ("plane", 24, 20, "1. Execution Plane", "LMAX Rings · ArcSwap · Cedar"),
             ("discovery", 328, 20, "2. Discovery (651 tok)", "L0/L1/L2 · Fast-Path · S1 v2"),
             ("security", 632, 20, "3. Zero-Trust & PQC", "T0/T1/T2 · SAS/QR TOFU"),
-            ("connectors", 24, 196, "4. 13 Protocols (11 NGC)", "REST, SQL, gRPC, Surreal, A2A"),
+            ("connectors", 24, 196, "4. 15 Protocols (13 NGC)", "REST, SQL, gRPC, Surreal, A2A"),
             ("federation", 328, 196, "5. Multi-Mode & GAPB", "0-3 modes · GAPB · Thread/Core"),
-            ("decisions", 632, 196, "6. 54 ADRs · 49 Errors", "38 Crates · INV-01..20"),
+            ("decisions", 632, 196, "6. 56 ADRs · 49 Errors", "40 Crates · INV-01..20"),
         ]
         reset_lbl = "Reset Filter (Show All)"
     else:
         title = "Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)"
-        desc = "Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 13 Giao thức, Đa Chế độ & GAPB, và 54 ADR / 49 Mã lỗi / 38 Crates."
-        cap = "Đồ thị Tri thức Tương tác: nhấn vào từng khối miền kiến trúc để lọc đồng thời Mục từ Khái niệm và Bảng 54 ADR bên dưới."
+        desc = "Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 15 Giao thức, Đa Chế độ & GAPB, và 56 ADR / 49 Mã lỗi / 40 Crates."
+        cap = "Đồ thị Tri thức Tương tác: nhấn vào từng khối miền kiến trúc để lọc đồng thời Mục từ Khái niệm và Bảng 56 ADR bên dưới."
         nodes = [
             ("plane", 24, 20, "1. Thực thi (0-ML)", "LMAX Rings · ArcSwap · Cedar"),
             ("discovery", 328, 20, "2. Khám phá (651 tok)", "L0/L1/L2 · Fast-Path · S1 v2"),
             ("security", 632, 20, "3. Bảo mật & PQC", "T0/T1/T2 · SAS/QR TOFU"),
-            ("connectors", 24, 196, "4. 13 Giao thức (11 NGC)", "REST, SQL, gRPC, Surreal, A2A"),
+            ("connectors", 24, 196, "4. 15 Giao thức (13 NGC)", "REST, SQL, gRPC, Surreal, A2A"),
             ("federation", 328, 196, "5. Đa Chế độ & GAPB", "0-3 chế độ · GAPB · Thread/Core"),
-            ("decisions", 632, 196, "6. 54 ADR · 49 Mã lỗi", "38 Crates · INV-01..20"),
+            ("decisions", 632, 196, "6. 56 ADR · 49 Mã lỗi", "40 Crates · INV-01..20"),
         ]
         reset_lbl = "Bỏ lọc (Hiện tất cả)"
 
@@ -599,14 +603,14 @@ def render_wiki_concept_explorer(lang: str) -> str:
     """Render searchable filter controls + A-Z concept cards with backlinks (`#wiki-concept-grid`)."""
     adrs = parse_adrs()
     if lang == "en":
-        lbl_search = "Filter concepts & 54 ADRs by keyword, spec ID, or crate"
+        lbl_search = "Filter concepts & 56 ADRs by keyword, spec ID, or crate"
         placeholder = "Filter e.g. Gemini Decision 2, Jev 1.16, LMAX, GAPB, ADR-054..."
         topics = [
             ("all", "All Domains"),
             ("plane", "Execution & Caches"),
             ("discovery", "Discovery & S1"),
             ("security", "Security & PQC"),
-            ("connectors", "13 Protocols"),
+            ("connectors", "15 Protocols"),
             ("federation", "Multi-Mode & Skill"),
             ("decisions", "Errors & Contracts"),
         ]
@@ -614,14 +618,14 @@ def render_wiki_concept_explorer(lang: str) -> str:
         links_lbl = "Explore linked pages:"
         title_key, cat_key, body_key, back_idx = "title_en", "cat_en", "body_en", 2
     else:
-        lbl_search = "Lọc mục từ khái niệm & 54 ADR theo từ khóa, mã đặc tả hoặc crate"
+        lbl_search = "Lọc mục từ khái niệm & 56 ADR theo từ khóa, mã đặc tả hoặc crate"
         placeholder = "Tìm nhanh ví dụ: Gemini Decision 2, Jev 1.16, LMAX, ADR-054..."
         topics = [
             ("all", "Tất cả Miền"),
             ("plane", "Thực thi & Cache"),
             ("discovery", "Khám phá & S1"),
             ("security", "Bảo mật & PQC"),
-            ("connectors", "13 Giao thức"),
+            ("connectors", "15 Giao thức"),
             ("federation", "Đa Chế độ & Skill"),
             ("decisions", "Mã lỗi & Hợp đồng"),
         ]
@@ -669,13 +673,13 @@ def render_wiki_concept_explorer(lang: str) -> str:
 
 
 def render_adr_ledger_table(lang: str) -> str:
-    """Render filterable `<table id="wiki-adr-table">` covering all 54 ADRs."""
+    """Render filterable `<table id="wiki-adr-table">` covering all 56 ADRs."""
     adrs = parse_adrs()
     if lang == "en":
-        cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-054)"
+        cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-056)"
         headers = ["ADR", "Title", "Status", "Key Architecture Decision"]
     else:
-        cap = "Toàn bộ 54 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-054)"
+        cap = "Toàn bộ 56 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-056)"
         headers = ["ADR", "Tiêu đề (Nhân bản từ 01-DECISIONS.md)", "Trạng thái", "Quyết định Kiến trúc Chính"]
 
     col_vars = " ".join(
@@ -768,21 +772,21 @@ def render_protocol_and_crate_matrices(lang: str) -> tuple[str, str]:
     from .render import data_table
 
     if lang == "en":
-        pcap = "13 Unified Backend Protocols across 11 NGC Adapters + MCP & A2A"
+        pcap = "15 Unified Backend Protocols across 13 NGC Adapters + MCP & A2A"
         pheaders = ["Protocol", "Config Kind", "Adapter Crate", "Default Trust", "Key Capabilities"]
     else:
-        pcap = "13 Giao thức Hợp nhất Trên 11 Adapter NGC, MCP & A2A"
+        pcap = "15 Giao thức Hợp nhất Trên 13 Adapter NGC, MCP & A2A"
         pheaders = ["Giao thức", "Mã Cấu hình", "Crate Adapter", "Mức Tin cậy", "Năng lực Chính"]
     prows = [[esc(p[0]), _md_inline_to_html(p[1]), _md_inline_to_html(p[2]), esc(p[3]), _md_inline_to_html(p[4])] for p in PROTOCOL_MATRIX]
     prot_html = data_table(pcap, pheaders, prows)
 
     crates = parse_crates_matrix()
     if lang == "en":
-        ccap = "38 Workspace Rust Crates & Dependency Layering (tools/layers.toml)"
+        ccap = "40 Workspace Rust Crates & Dependency Layering (tools/layers.toml)"
         cheaders = ["Crate", "Layer", "ARC-002", "Path", "Role"]
         layer_lbls = [("all", f"All {len(crates)} Crates"), ("L0", "L0"), ("L1", "L1"), ("L2", "L2"), ("L3", "L3"), ("L4", "L4"), ("L5", "L5/L6"), ("no_ml", "0-ML Execution")]
     else:
-        ccap = "Ma trận Phân tầng 38 Crate Rust Trong Workspace (tools/layers.toml)"
+        ccap = "Ma trận Phân tầng 40 Crate Rust Trong Workspace (tools/layers.toml)"
         cheaders = ["Crate", "Tầng", "ARC-002", "Đường dẫn", "Vai trò Cốt lõi"]
         layer_lbls = [("all", f"Cả {len(crates)} Crates"), ("L0", "L0"), ("L1", "L1"), ("L2", "L2"), ("L3", "L3"), ("L4", "L4"), ("L5", "L5/L6"), ("no_ml", "0-ML Hot-Path")]
 

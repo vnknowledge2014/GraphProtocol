@@ -306,3 +306,35 @@ use_system_ca_bundle = true
 
 - **Multi-Head & Calibration Rules (`RTE-047`, `RTE-048`, `RTE-067`):** `NOUL` questions accept omitted/empty criteria or exact 2-key `{"true": ..., "false": ...}` criteria; `score.legend` accepts JSON objects or selected-level strings; Gemini v2 reads `usage.total_input_tokens` / `total_output_tokens == 0`; `laya_serve` parses conformal `prediction_set`, `abstain`, `route`, `route_reason`, `routing.model`, `usage.truncated` and informational `unbound` (never gating solely on `unbound`); distinct `model_id()` prefixes (`gemini:gemini-decision-2`, `jev:jev-1.16.0`, `laya-serve:vega`, `receptron-laya:...`) invalidate `CalibrationTable` deterministically.
 - **`gap doctor` `[router]` Diagnostics (`RTE-051`):** Emits `Warn` in `profile = "prod"` when rolling `"jev-latest"`, legacy `"gemini_decision_1"`, or legacy `"receptron_laya"` is selected, and validates `https://` CA trust roots and `pqc_tls_mode`.
+
+## Computer-Use Branches (`[branches.browser]`, `[branches.computer]`, `CUA-001`..`CUA-016`, `v1.5.0`)
+
+```toml
+# Semantic-first Browser AXTree & W3C WebMCP (`gap-ngc-browser`, default T2, pinned CDP WS)
+[[branches]]
+id = "web"
+protocol = "browser"
+[branches.browser]
+cdp_endpoint = "ws://127.0.0.1:9222/devtools/browser/abc"
+allowed_hosts = ["example.com:443"]
+webmcp_enabled = true
+allow_screenshots = false
+max_screenshot_bytes = 2097152
+max_actions_per_session = 100
+require_approval_for_destructive = true
+mask_sensitive_fields = true
+
+# Sandboxed Desktop Accessibility (`gap-ngc-computer`, default T2, fixed-argv non-shell OS drivers)
+[[branches]]
+id = "desk"
+protocol = "computer"
+[branches.computer]
+isolation = "sandboxed" # local_desktop forbidden when profile = "prod"
+driver = "sandboxed"    # sandboxed | mac_os_ax | linux_at_spi | windows_uia
+allowed_apps = ["Notes"] # non-empty; secret managers & shells denied unconditionally
+allow_screenshots = false
+max_actions_per_session = 100
+```
+
+- **Secret & Destructive Safety (`CUA-005`, `CUA-006`, `CUA-010`, `CUA-014`):** Password/OTP fields are masked and populated strictly via `typeSecret(SecretRef)`; destructive UI/WebMCP/hotkey actions require `ApprovalProof` + `IdempotencyKey` (plus Rule-of-Two escalation); every session enforces `KillSwitch`, `max_actions_per_session`, and RAII cancel-on-drop deadlines; live UI/screenshot queries bypass `ResponseCache`.
+- **`gap doctor` (`CUA-016`):** `check_cua_branches` validates isolation mode, non-empty `allowed_apps`, unconditional secret-manager/shell denylist, forbidden URL schemes (`file:`, `javascript:`, `data:`, `chrome:`, `about:`), screenshot bounds, and `prod` fail-closed `local_desktop` rules.

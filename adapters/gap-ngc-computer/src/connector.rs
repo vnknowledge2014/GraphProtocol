@@ -232,7 +232,11 @@ impl ComputerConnector {
         COMPUTER_PROTOCOL_TAG
     }
 
-    fn session_key(tenant_id: &str, request_id: &str, metadata: &BTreeMap<String, String>) -> String {
+    fn session_key(
+        tenant_id: &str,
+        request_id: &str,
+        metadata: &BTreeMap<String, String>,
+    ) -> String {
         let session = metadata
             .get("x-gap-session-id")
             .or_else(|| metadata.get("session-id"))
@@ -251,22 +255,22 @@ impl ComputerConnector {
         session_key: &str,
         scope: &CallScope,
     ) -> NgcResult<(DeadlineGuard, RuleOfTwoFlags)> {
-        let mut sessions = self
-            .inner
-            .sessions
-            .lock()
-            .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned"))?;
-        let state = sessions.entry(session_key.to_owned()).or_insert_with(|| SessionState {
-            budget: SessionBudget::new(
-                self.inner.kill_switch.clone(),
-                self.inner.policy.max_actions_per_session,
-                self.inner.policy.session_timeout(),
-            ),
-            risk_flags: RuleOfTwoFlags::default(),
-            snapshots: BTreeMap::new(),
-            snapshot_seq: 0,
-            traces: Vec::new(),
-        });
+        let mut sessions = self.inner.sessions.lock().map_err(|_| {
+            NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned")
+        })?;
+        let state = sessions
+            .entry(session_key.to_owned())
+            .or_insert_with(|| SessionState {
+                budget: SessionBudget::new(
+                    self.inner.kill_switch.clone(),
+                    self.inner.policy.max_actions_per_session,
+                    self.inner.policy.session_timeout(),
+                ),
+                risk_flags: RuleOfTwoFlags::default(),
+                snapshots: BTreeMap::new(),
+                snapshot_seq: 0,
+                traces: Vec::new(),
+            });
         let guard = state
             .budget
             .start_guard(Some(scope.deadline.into_std()), scope.cancel.is_cancelled())
@@ -275,18 +279,19 @@ impl ComputerConnector {
     }
 
     fn consume_action(&self, session_key: &str) -> NgcResult<u32> {
-        let sessions = self
-            .inner
-            .sessions
-            .lock()
-            .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned"))?;
+        let sessions = self.inner.sessions.lock().map_err(|_| {
+            NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned")
+        })?;
         let Some(state) = sessions.get(session_key) else {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::Internal,
                 "missing session budget state",
             ));
         };
-        state.budget.acquire_action().map_err(|e| self.policy_err(e))
+        state
+            .budget
+            .acquire_action()
+            .map_err(|e| self.policy_err(e))
     }
 
     fn record_session_flags(&self, session_key: &str, flags: RuleOfTwoFlags) {
@@ -314,22 +319,22 @@ impl ComputerConnector {
         nodes: Vec<AxNode>,
         diff_from: Option<&str>,
     ) -> NgcResult<Value> {
-        let mut sessions = self
-            .inner
-            .sessions
-            .lock()
-            .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned"))?;
-        let state = sessions.entry(session_key.to_owned()).or_insert_with(|| SessionState {
-            budget: SessionBudget::new(
-                self.inner.kill_switch.clone(),
-                self.inner.policy.max_actions_per_session,
-                self.inner.policy.session_timeout(),
-            ),
-            risk_flags: RuleOfTwoFlags::default(),
-            snapshots: BTreeMap::new(),
-            snapshot_seq: 0,
-            traces: Vec::new(),
-        });
+        let mut sessions = self.inner.sessions.lock().map_err(|_| {
+            NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned")
+        })?;
+        let state = sessions
+            .entry(session_key.to_owned())
+            .or_insert_with(|| SessionState {
+                budget: SessionBudget::new(
+                    self.inner.kill_switch.clone(),
+                    self.inner.policy.max_actions_per_session,
+                    self.inner.policy.session_timeout(),
+                ),
+                risk_flags: RuleOfTwoFlags::default(),
+                snapshots: BTreeMap::new(),
+                snapshot_seq: 0,
+                traces: Vec::new(),
+            });
         state.snapshot_seq += 1;
         let snapshot_id = format!("{window_id}:snap-{}", state.snapshot_seq);
         let snap = AxTreeSnapshot {
@@ -404,7 +409,10 @@ impl ComputerConnector {
             | ComputerPolicyError::InvalidSecretRef { .. }
             | ComputerPolicyError::InvalidMacroTrace { .. } => NgcErrorCode::InvalidArgument,
         };
-        NgcErrorInfo::new(code, self.inner.redactor.redact_error_message(&err.to_string()))
+        NgcErrorInfo::new(
+            code,
+            self.inner.redactor.redact_error_message(&err.to_string()),
+        )
     }
 
     fn driver_err(&self, err: crate::driver::DriverError) -> NgcErrorInfo {
@@ -419,18 +427,17 @@ impl ComputerConnector {
             crate::driver::DriverError::ExecutionFailed { .. }
             | crate::driver::DriverError::InvalidOutput { .. } => NgcErrorCode::Unavailable,
         };
-        NgcErrorInfo::new(code, self.inner.redactor.redact_error_message(&err.to_string()))
+        NgcErrorInfo::new(
+            code,
+            self.inner.redactor.redact_error_message(&err.to_string()),
+        )
     }
 
     fn sanitize_node(&self, raw: &AxNode, window_id: &str) -> AxNode {
         let mut node = mask_node_if_sensitive(raw, self.inner.policy.mask_sensitive_fields);
         let source = format!("{COMPUTER_PROTOCOL_TAG}:{window_id}:{}", node.node_id);
         let trust = self.inner.policy.trust_tier;
-        node.name = spotlight_text(
-            trust,
-            &source,
-            &self.inner.redactor.redact_text(&node.name),
-        );
+        node.name = spotlight_text(trust, &source, &self.inner.redactor.redact_text(&node.name));
         if !node.description.is_empty() {
             node.description = spotlight_text(
                 trust,
@@ -466,39 +473,33 @@ impl ComputerConnector {
         let resolved = match &parsed {
             SecretRef::Vault { provider, name } => {
                 let uri = format!("secret://{provider}/{name}");
-                vault
-                    .get_secret_redacted(&uri, redactor)
-                    .or_else(|err| {
-                        if is_vault_miss(&err) {
-                            vault.get_secret_redacted(name, redactor)
-                        } else {
-                            Err(err)
-                        }
-                    })
+                vault.get_secret_redacted(&uri, redactor).or_else(|err| {
+                    if is_vault_miss(&err) {
+                        vault.get_secret_redacted(name, redactor)
+                    } else {
+                        Err(err)
+                    }
+                })
             }
             SecretRef::Env { var } => {
                 let uri = format!("env://{var}");
-                vault
-                    .get_secret_redacted(&uri, redactor)
-                    .or_else(|err| {
-                        if is_vault_miss(&err) {
-                            vault.get_secret_redacted(var, redactor)
-                        } else {
-                            Err(err)
-                        }
-                    })
+                vault.get_secret_redacted(&uri, redactor).or_else(|err| {
+                    if is_vault_miss(&err) {
+                        vault.get_secret_redacted(var, redactor)
+                    } else {
+                        Err(err)
+                    }
+                })
             }
             SecretRef::File { path } => {
                 let uri = format!("file://{path}");
-                vault
-                    .get_secret_redacted(&uri, redactor)
-                    .or_else(|err| {
-                        if is_vault_miss(&err) {
-                            vault.get_secret_redacted(path, redactor)
-                        } else {
-                            Err(err)
-                        }
-                    })
+                vault.get_secret_redacted(&uri, redactor).or_else(|err| {
+                    if is_vault_miss(&err) {
+                        vault.get_secret_redacted(path, redactor)
+                    } else {
+                        Err(err)
+                    }
+                })
             }
         }
         .map_err(|err| {
@@ -801,7 +802,10 @@ impl ComputerConnector {
                 let window_id = required_str(&args, "windowId")?;
                 let action_str = required_str(&args, "action")?;
                 let kind = parse_action_kind(action_str)?;
-                let node_id = args.get("nodeId").and_then(Value::as_str).map(str::to_owned);
+                let node_id = args
+                    .get("nodeId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 let text = args.get("text").and_then(Value::as_str).map(str::to_owned);
                 let external_egress = args
                     .get("externalEgress")
@@ -1258,9 +1262,12 @@ impl Connector for ComputerConnector {
                 let payload = this.run_query_op(&op, &args, &scope).await?;
                 let wrapper = json!({ "rows": [payload] });
                 let chunk: RowSetChunk = from_json_str(&wrapper.to_string())?;
-                let run = foreach(vec![single_set], ForeachConfig::new(1, 1), &scope, move |_| {
-                    std::future::ready(Ok(vec![Ok(chunk.rows.clone())]))
-                })?;
+                let run = foreach(
+                    vec![single_set],
+                    ForeachConfig::new(1, 1),
+                    &scope,
+                    move |_| std::future::ready(Ok(vec![Ok(chunk.rows.clone())])),
+                )?;
                 return Ok(run.into_query_stream());
             }
             let sets = request.foreach;
@@ -1281,14 +1288,11 @@ impl Connector for ComputerConnector {
                                         _ => None,
                                     })
                                     .unwrap_or_default();
-                                this.run_query_op(&op, &args, &scope)
-                                    .await
-                                    .and_then(|val| {
-                                        let wrapper = json!({ "rows": [val] });
-                                        let chunk: RowSetChunk =
-                                            from_json_str(&wrapper.to_string())?;
-                                        Ok(chunk.rows)
-                                    })
+                                this.run_query_op(&op, &args, &scope).await.and_then(|val| {
+                                    let wrapper = json!({ "rows": [val] });
+                                    let chunk: RowSetChunk = from_json_str(&wrapper.to_string())?;
+                                    Ok(chunk.rows)
+                                })
                             }
                             Err(err) => Err(err),
                         };

@@ -1051,16 +1051,34 @@ impl BranchFactory for DefaultBranchFactory {
                     )
                     .await
                 }
-                BranchProtocol::Browser => Err(BranchBuildError::ConnectorInit {
-                    branch_id: branch.id.clone(),
-                    reason: "branch protocol `browser` is wired in WP-M19-04 (`CUA-001`)"
-                        .to_owned(),
-                }),
-                BranchProtocol::Computer => Err(BranchBuildError::ConnectorInit {
-                    branch_id: branch.id.clone(),
-                    reason: "branch protocol `computer` is wired in WP-M19-04 (`CUA-001`)"
-                        .to_owned(),
-                }),
+                BranchProtocol::Browser => {
+                    let spec = branch
+                        .browser
+                        .as_ref()
+                        .ok_or_else(|| missing_table("browser"))?;
+                    crate::runtime_m8::build_default_browser_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
+                BranchProtocol::Computer => {
+                    let spec = branch
+                        .computer
+                        .as_ref()
+                        .ok_or_else(|| missing_table("computer"))?;
+                    crate::runtime_m8::build_default_computer_branch(
+                        server_file,
+                        branch_index,
+                        &branch.id,
+                        branch.trust_tier(),
+                        spec,
+                    )
+                    .await
+                }
             }
         })
     }

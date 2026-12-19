@@ -33,7 +33,7 @@ def svg_mental_model(lang: str) -> str:
         g_tag, g_head = "VỚI GAP", "Siêu đồ thị Thống nhất (5 tool)"
         g_box1, g_box2 = "Cố định 651 tokens (L0 -> L1 -> L2)", "Chỉ mở đúng 1 schema khi cần gọi"
         g_arr = "Gom lô DataLoader + ArcSwap (2 lượt)"
-        g_box3, g_sub = "13 giao thức · 11 NGC Connectors", "Cedar mặc định từ chối + EgressGuard"
+        g_box3, g_sub = "15 giao thức · 13 NGC Connectors", "Cedar mặc định từ chối + EgressGuard"
     else:
         title = "Flat Direct-MCP vs Unified GAP Supergraph"
         desc = "Side-by-side comparison showing 203,421-token prompt bloat in Direct-MCP versus fixed 651-token discovery in GAP."
@@ -44,7 +44,7 @@ def svg_mental_model(lang: str) -> str:
         g_tag, g_head = "WITH GAP", "Typed Supergraph (5 static tools)"
         g_box1, g_box2 = "Fixed 651 tokens (L0 -> L1 -> L2)", "Hydrate only 1 schema on demand"
         g_arr = "DataLoader Batch + ArcSwap (2 turns)"
-        g_box3, g_sub = "13 protocols · 11 NGC Connectors", "Cedar default-deny + EgressGuard"
+        g_box3, g_sub = "15 protocols · 13 NGC Connectors", "Cedar default-deny + EgressGuard"
 
     inner = f"""{_arrow_defs("mm")}
     <!-- Zones drawn before connectors and nodes -->
@@ -229,21 +229,21 @@ def svg_batch_join(lang: str) -> str:
 
 
 def svg_facade_flow(lang: str) -> str:
-    """Three-axis host integration (MCP, A2A, AG-UI) + 13 Protocols / 11 NGC flow."""
+    """Three-axis host integration (MCP, A2A, AG-UI) + 15 Protocols / 13 NGC flow."""
     if lang == "vi":
-        title = "Luồng kết nối AI Host qua MCP, A2A, AG-UI và 13 Giao thức"
+        title = "Luồng kết nối AI Host qua MCP, A2A, AG-UI và 15 Giao thức"
         desc = "Sơ đồ kết nối các trợ lý AI qua tầng truyền tải bảo mật vào 11 connector NGC."
         hosts, h1, h2, h3 = "AI Hosts & UI", "Claude · Cursor", "Antigravity", "Web AG-UI"
         trans, t1 = "HTTP/2 + HTTP/3 QUIC", "TLS 1.3 (tắt 0-RTT)"
         gw1, gw2, gwl1, gwl2 = "Cổng GAP", "(gap-server)", "Cedar · ArcSwap", "DataLoader · BLAKE3"
-        ngc, n1, n2, n3 = "11 NGC (13 Giao thức)", "REST · SQL · GraphQL", "gRPC · CLI · Code AST", "Vector · Surreal · A2A"
+        ngc, n1, n2, n3 = "13 NGC (15 Giao thức)", "REST · SQL · GraphQL", "gRPC · CLI · Code AST", "Vector · Surreal · A2A"
     else:
-        title = "AI Host Integration via MCP, A2A, AG-UI, and 13 Protocols"
-        desc = "Connecting desktop/web AI clients over encrypted transport into 11 NGC adapters covering 13 protocols."
+        title = "AI Host Integration via MCP, A2A, AG-UI, and 15 Protocols"
+        desc = "Connecting desktop/web AI clients over encrypted transport into 13 NGC adapters covering 15 protocols."
         hosts, h1, h2, h3 = "AI Hosts & UI", "Claude · Cursor", "Antigravity", "AG-UI Clients"
         trans, t1 = "HTTP/2 + HTTP/3 QUIC", "TLS 1.3 (0-RTT off)"
         gw1, gw2, gwl1, gwl2 = "GAP Gateway", "(gap-server)", "Cedar · ArcSwap", "DataLoader · BLAKE3"
-        ngc, n1, n2, n3 = "11 NGC (13 Protocols)", "REST · SQL · GraphQL", "gRPC · CLI · Code AST", "Vector · Surreal · A2A"
+        ngc, n1, n2, n3 = "13 NGC (15 Protocols)", "REST · SQL · GraphQL", "gRPC · CLI · Code AST", "Vector · Surreal · A2A"
 
     inner = f"""{_arrow_defs("ff")}
     <line x1="204" y1="100" x2="224" y2="100" stroke="var(--accent)" stroke-width="2" marker-end="url(#ff-arr-accent)"/>

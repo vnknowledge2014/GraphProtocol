@@ -57,8 +57,7 @@ pub const FORBIDDEN_SHELL_BINARIES: &[&str] = &[
 ];
 
 /// Boxed `Send` future returned by [`DesktopDriver`] operations.
-pub type DriverFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, DriverError>> + Send + 'a>>;
+pub type DriverFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DriverError>> + Send + 'a>>;
 
 /// Typed desktop driver errors (`CUA-009`, `CUA-010`, `INV-15`).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -586,7 +585,11 @@ impl DesktopDriver for SandboxedDesktopDriver {
                 .map_err(|_| DriverError::ExecutionFailed {
                     reason: "sandbox lock poisoned".to_owned(),
                 })?;
-            if !guard.windows.iter().any(|s| s.window.window_id == window_id) {
+            if !guard
+                .windows
+                .iter()
+                .any(|s| s.window.window_id == window_id)
+            {
                 return Err(DriverError::WindowNotFound {
                     window_id: window_id.to_owned(),
                 });
@@ -599,7 +602,7 @@ impl DesktopDriver for SandboxedDesktopDriver {
                 height: 720,
                 mime_type: "image/png".to_owned(),
                 data: b"\x89PNG\r\n\x1a\nGAP_SANDBOX_FRAME".to_vec(),
-                })
+            })
         })
     }
 
@@ -735,7 +738,10 @@ async fn exec_fixed_argv_json<T: for<'de> Deserialize<'de>>(
         cmd.stdin(Stdio::piped());
     }
     let mut child = cmd.spawn().map_err(|err| DriverError::ExecutionFailed {
-        reason: format!("failed to spawn helper `{}`: {err}", cmd_spec.program.display()),
+        reason: format!(
+            "failed to spawn helper `{}`: {err}",
+            cmd_spec.program.display()
+        ),
     })?;
 
     if let Some(payload) = stdin_payload
@@ -772,9 +778,12 @@ async fn exec_fixed_argv_json<T: for<'de> Deserialize<'de>>(
         }
     }
 
-    let status = child.wait().await.map_err(|err| DriverError::ExecutionFailed {
-        reason: format!("failed waiting for helper: {err}"),
-    })?;
+    let status = child
+        .wait()
+        .await
+        .map_err(|err| DriverError::ExecutionFailed {
+            reason: format!("failed waiting for helper: {err}"),
+        })?;
     if !status.success() {
         return Err(DriverError::ExecutionFailed {
             reason: format!("helper exited with status {status}"),
@@ -790,7 +799,12 @@ fn build_helper_command(
     op: &str,
     extra_args: &[(&str, &str)],
 ) -> Result<FixedArgvCommand, DriverError> {
-    let mut args = vec!["--op".to_owned(), op.to_owned(), "--format".to_owned(), "json".to_owned()];
+    let mut args = vec![
+        "--op".to_owned(),
+        op.to_owned(),
+        "--format".to_owned(),
+        "json".to_owned(),
+    ];
     for (flag, val) in extra_args {
         args.push((*flag).to_owned());
         args.push((*val).to_owned());
@@ -871,7 +885,8 @@ macro_rules! impl_os_fixed_argv_driver {
                 cancel: &'a AtomicBool,
             ) -> DriverFuture<'a, RawScreenCapture> {
                 Box::pin(async move {
-                    let cmd = self.build_command("capture-screen", &[("--window-id", window_id)])?;
+                    let cmd =
+                        self.build_command("capture-screen", &[("--window-id", window_id)])?;
                     exec_fixed_argv_json(cmd, None, cancel).await
                 })
             }

@@ -7,7 +7,8 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use gap_core::config::{
-    BranchProtocol, EmbeddingProviderKind, GapConfig, McpTransportKind, Profile, SecretRef,
+    BranchProtocol, CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, EmbeddingProviderKind, GapConfig,
+    MAX_CUA_MAX_SCREENSHOT_BYTES, McpTransportKind, Profile, SecretRef, has_forbidden_cua_scheme,
 };
 use gap_core::secret::SecretString;
 use gap_core::snapshot::TrustTier;
@@ -386,6 +387,125 @@ fn check_stdio_mcp_branches(cfg: &GapConfig, stdout: &mut dyn Write, fail_count:
             "branches.mcp_stdio",
             &format!("verified {stdio_count} stdio MCP executable(s)"),
             None,
+        );
+    }
+}
+
+fn check_cua_branches(cfg: &GapConfig, stdout: &mut dyn Write, fail_count: &mut usize) {
+    let mut cua_count = 0_usize;
+    let mut failures = Vec::new();
+    for branch in &cfg.branches {
+        match branch.protocol {
+            BranchProtocol::Browser => {
+                cua_count = cua_count.saturating_add(1);
+                if let Some(browser) = branch.browser.as_ref() {
+                    if has_forbidden_cua_scheme(&browser.cdp_endpoint) {
+                        failures.push(format!(
+                            "branch `{}` uses a forbidden URL scheme in `cdp_endpoint` (CUA-003)",
+                            branch.id
+                        ));
+                    }
+                    if browser.max_screenshot_bytes == 0
+                        || browser.max_screenshot_bytes > MAX_CUA_MAX_SCREENSHOT_BYTES
+                    {
+                        failures.push(format!(
+                            "branch `{}` has invalid `max_screenshot_bytes` (CUA-007)",
+                            branch.id
+                        ));
+                    }
+                }
+            }
+            BranchProtocol::Computer => {
+                cua_count = cua_count.saturating_add(1);
+                if let Some(computer) = branch.computer.as_ref() {
+                    if computer.allowed_apps.is_empty() {
+                        failures.push(format!(
+                            "branch `{}` has empty `allowed_apps` (CUA-008)",
+                            branch.id
+                        ));
+                    }
+                    for app in &computer.allowed_apps {
+                        let norm = app
+                            .trim()
+                            .to_ascii_lowercase()
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or_default()
+                            .trim_end_matches(".app")
+                            .to_owned();
+                        if DEFAULT_CUA_DENIED_APPS.contains(&norm.as_str()) {
+                            failures.push(format!(
+                                "branch `{}` allows denied secret-manager/shell app `{norm}` (CUA-008)",
+                                branch.id
+                            ));
+                        }
+                    }
+                    if computer.isolation == CuaIsolationMode::LocalDesktop
+                        && !computer.allow_local_desktop
+                    {
+                        failures.push(format!(
+                            "branch `{}` sets `isolation = \"local_desktop\"` without `allow_local_desktop = true` (CUA-008)",
+                            branch.id
+                        ));
+                    }
+                    if cfg.profile == Profile::Prod
+                        && (computer.isolation == CuaIsolationMode::LocalDesktop
+                            || computer.allow_local_desktop)
+                    {
+                        failures.push(format!(
+                            "branch `{}` enables `local_desktop` while `profile = \"prod\"` (CUA-008)",
+                            branch.id
+                        ));
+                    }
+                    if let Some(ep) = &computer.sandbox_endpoint
+                        && has_forbidden_cua_scheme(ep)
+                    {
+                        failures.push(format!(
+                            "branch `{}` uses a forbidden URL scheme in `sandbox_endpoint` (CUA-003)",
+                            branch.id
+                        ));
+                    }
+                    if computer.max_screenshot_bytes == 0
+                        || computer.max_screenshot_bytes > MAX_CUA_MAX_SCREENSHOT_BYTES
+                    {
+                        failures.push(format!(
+                            "branch `{}` has invalid `max_screenshot_bytes` (CUA-007)",
+                            branch.id
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if cua_count == 0 {
+        emit_check(
+            stdout,
+            fail_count,
+            CheckStatus::Ok,
+            "branches.cua",
+            "no browser/computer branches configured",
+            None,
+        );
+    } else if failures.is_empty() {
+        emit_check(
+            stdout,
+            fail_count,
+            CheckStatus::Ok,
+            "branches.cua",
+            &format!("{cua_count} browser/computer branch(es) pass isolation and scheme checks"),
+            None,
+        );
+    } else {
+        emit_check(
+            stdout,
+            fail_count,
+            CheckStatus::Fail,
+            "branches.cua",
+            &failures.join("; "),
+            Some(
+                "use isolation = \"sandboxed\", non-empty allowed_apps without shells/secret managers, and ws/wss/http/https URLs (CUA-003, CUA-008, CUA-016)",
+            ),
         );
     }
 }
@@ -858,6 +978,7 @@ pub fn run_doctor(config_path: &Path, stdout: &mut dyn Write, _stderr: &mut dyn 
     check_api_keys(&cfg, stdout, &mut fail_count);
     check_t2_branches(&cfg, stdout, &mut fail_count);
     check_stdio_mcp_branches(&cfg, stdout, &mut fail_count);
+    check_cua_branches(&cfg, stdout, &mut fail_count);
     check_anti_recon_posture(&cfg, stdout, &mut fail_count);
     let (emb_status, emb_detail, emb_fix) =
         evaluate_embeddings_provider_check(&cfg, config_path, &base_dir);

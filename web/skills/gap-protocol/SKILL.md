@@ -1,15 +1,15 @@
 ---
 name: gap-protocol
-description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v1.4.1) — System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, Laya 0.6.0 / Vega-U laya_serve + legacy compat, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN pipelining, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, typed GAP-QL (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, distributed stores, gap CLI, 13 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI.
+description: Use when installing, configuring, embedding, or operating Graph Agent Protocol (GAP v1.5.0) — Semantic-First Computer Use & Browser UI Graph (gap-ngc-browser, gap-ngc-computer, W3C WebMCP, typeSecret, KillSwitch), System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, Laya 0.6.0 / Vega-U laya_serve + legacy compat, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN pipelining, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, typed GAP-QL (651 tokens), Query.gap.decide, embed-minimal & embed-ipc Rust SDKs, distributed stores, gap CLI, 15 NGC protocols, PQC TLS 1.3, and MCP/A2A/AG-UI.
 license: Apache-2.0
 compatibility: Requires Rust 1.98.1+ (edition 2024) and Cargo; optional Docker Engine for integration databases (SurrealDB v4.0, ClickHouse, Qdrant, Postgres).
 metadata:
   author: Duy Duc Nguyen <office@infiniteagentlabs.com>
-  version: "1.4.1"
+  version: "1.5.0"
   repository: https://github.com/vnknowledge2014/GraphProtocol
 ---
 
-# Graph Agent Protocol (`GAP v1.4.1`) Integration Skill
+# Graph Agent Protocol (`GAP v1.5.0`) Integration Skill
 
 Use this skill when building, deploying, or connecting applications and AI agents to **Graph Agent Protocol (`GAP`)** — a Rust-built, typed GraphQL-profile gateway and zero-trust execution plane (`spec/00`–`spec/18`, `ADR-001`..`ADR-054`) unifying **`13` backend protocols** behind constant-token progressive discovery (`651` tokens vs `203,421` Direct-MCP at `N=1,000` tools), **LMAX Disruptor Mechanical Sympathy** (`100%`-safe-Rust `SpscRing`/`MpscRing`/`SpmcBroadcastRing`, `NonBlockingAuditSequencer`, Cedar-isolated `OperationCache` + pre-parse `ResponseCache`, auto-negotiated `"GAPB"` v1 binary pipelined framing, tenant-isolated `MicroBatchCoalescer`, `ThreadPerCore` `SO_REUSEPORT`), **0–3 hot-toggle runtime transport modes** (`local_ipc`, `offline_lan`, `http_server`, `OPS-050`), **offline PQC LAN pairing** (`lan+pqc://` + RFC 10073 SAS/QR TOFU, `FED-023`..`FED-029`), **`embed-minimal` / `embed-ipc` Rust embedding**, **browser-isomorphic TypeScript/Python SDKs**, **System-1 `Query.gap.decide` v2** (`gemini-decision-2`, `jev_lts` / `jev-1.16.0` LTSafe, `laya_serve` / Laya `0.6.0` `Vega-U` + legacy `gemini_decision_1` / `jev` / `receptron_laya` compat, native `gap-net` HTTPS TLS), batched DataLoader joins, Cedar authorization, and pure-Rust post-quantum security.
 
@@ -92,7 +92,7 @@ At runtime over MCP, agents use the 5 fixed meta-tools (`651` tokens total: `gap
 ## 3. References and Validation
 
 - **Detailed crate/SDK guide (`embed-minimal`, `embed-ipc`, `SnapshotCache`, `DistributedStore`):** [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md)
-- **All 13 protocols, `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, `[router]`:** [references/config-12-protocols.md](references/config-12-protocols.md)
+- **All 15 protocols, `[branches.browser]`, `[branches.computer]`, `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, `[embeddings]`, `[ingest.enricher]`, `[router]`:** [references/config-12-protocols.md](references/config-12-protocols.md)
 - **PQC cryptography, `EndpointUri`, RFC 10073 TOFU pairing & Cedar hardening:** [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md)
 - **MCP / A2A / AG-UI, Uniform GAP-QL & CLI Hub integration:** [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md)
 - **Validate this skill bundle locally:** `python3 skills/gap-protocol/scripts/validate-gap-skill.py`

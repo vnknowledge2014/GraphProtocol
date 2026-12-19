@@ -7,7 +7,9 @@ use gap_sec::authn::crypto::{blake3_hash, hex_encode};
 use gap_sec::vault::Redactor;
 use serde::{Deserialize, Serialize};
 
-use crate::policy::{ComputerPolicyError, is_destructive_hotkey, is_destructive_label, is_secure_node};
+use crate::policy::{
+    ComputerPolicyError, is_destructive_hotkey, is_destructive_label, is_secure_node,
+};
 
 /// Single recorded action trace entry feeding [`compile_macro`] (`CUA-012`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,10 +132,9 @@ pub fn compile_macro(
         let is_secret_step = entry.op == "computerTypeSecret"
             || entry.action_kind == "type_secret"
             || entry.secret_ref.is_some()
-            || entry
-                .node_role
-                .as_deref()
-                .is_some_and(|r| is_secure_node(r, false, entry.node_label.as_deref().unwrap_or("")));
+            || entry.node_role.as_deref().is_some_and(|r| {
+                is_secure_node(r, false, entry.node_label.as_deref().unwrap_or(""))
+            });
 
         let validated_secret_ref = match &entry.secret_ref {
             Some(raw_ref) => {
@@ -186,12 +187,11 @@ pub fn compile_macro(
         });
     }
 
-    let canonical_bytes =
-        serde_json::to_vec(&(&clean_app, &steps)).map_err(|err| {
-            ComputerPolicyError::InvalidMacroTrace {
-                reason: format!("failed serializing canonical macro steps: {err}"),
-            }
-        })?;
+    let canonical_bytes = serde_json::to_vec(&(&clean_app, &steps)).map_err(|err| {
+        ComputerPolicyError::InvalidMacroTrace {
+            reason: format!("failed serializing canonical macro steps: {err}"),
+        }
+    })?;
     let digest_blake3 = hex_encode(&blake3_hash(&canonical_bytes));
     let macro_id = format!("macro-{}", &digest_blake3[..16]);
 

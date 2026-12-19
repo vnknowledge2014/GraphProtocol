@@ -86,6 +86,38 @@ pub struct BuiltSkeleton {
     pub field_sdl: String,
 }
 
+/// Deterministic execution-tier preference used as a tie-breaker when capabilities overlap (`CUA-015`).
+///
+/// Lower values are preferred:
+/// `0` = structured API/SQL/gRPC/CLI/etc., `1` = W3C WebMCP, `2` = Browser AX,
+/// `3` = Computer AX, `4` = screenshot fallback.
+#[must_use]
+pub fn execution_tier_priority(branch: &BranchDescriptor, op: &OperationDescriptor) -> u8 {
+    let op_name = op
+        .id
+        .as_str()
+        .rsplit('.')
+        .next()
+        .unwrap_or_else(|| op.id.as_str());
+    if op_name.ends_with("CaptureScreen") {
+        return 4;
+    }
+    if branch.protocol == gap_core::snapshot::Protocol::Custom {
+        return match branch.endpoint.transport.as_str() {
+            "browser" => {
+                if op_name.starts_with("webmcp") {
+                    1
+                } else {
+                    2
+                }
+            }
+            "computer" => 3,
+            _ => 0,
+        };
+    }
+    0
+}
+
 /// Converts [`SideEffectLevel`] to an explicit severity rank treating `Unknown` as equivalent to
 /// `Irreversible` (`RTE-032`).
 #[must_use]
@@ -284,6 +316,10 @@ pub fn build_group_options(
 
         eligible.sort_by(|a, b| {
             cmp_f32_desc(a.hit_score, b.hit_score)
+                .then_with(|| {
+                    execution_tier_priority(&a.branch, &a.op)
+                        .cmp(&execution_tier_priority(&b.branch, &b.op))
+                })
                 .then_with(|| a.op.id.as_str().cmp(b.op.id.as_str()))
                 .then_with(|| a.branch.uid.cmp(&b.branch.uid))
         });
@@ -1341,5 +1377,67 @@ mod tests {
                 cn.score
             );
         }
+    }
+
+    // spec: CUA-015
+    #[test]
+    fn cua_execution_tier_priority_order() {
+        use gap_core::ids::OperationId;
+        use gap_core::snapshot::{
+            BranchLimits, Capabilities, CostHint, Endpoint, Protocol, SideEffect,
+        };
+
+        let make_branch = |id: &str, proto: Protocol, transport: &str| BranchDescriptor {
+            uid: BranchUid::new_v7(),
+            id: BranchId::new(id).expect("branch id"),
+            protocol: proto,
+            trust: TrustTier::T2,
+            endpoint: Endpoint {
+                uri: "http://127.0.0.1:1".to_owned(),
+                transport: transport.to_owned(),
+            },
+            spec_hash: [0u8; 32],
+            pinned_desc_hash: [0u8; 32],
+            capabilities: Capabilities::default(),
+            limits: BranchLimits::default(),
+            synopsis: "test".to_owned(),
+            operations: Vec::new(),
+            status: BranchStatus::Active,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
+        };
+        let make_op = |branch: &BranchId, name: &str| OperationDescriptor {
+            id: OperationId::from_parts(branch, name).expect("op id"),
+            group: GroupId::from_bytes([1u8; 16]),
+            kind: OpKind::Query,
+            side_effect: SideEffect {
+                level: SideEffectLevel::None,
+                verified: true,
+                requires_approval: false,
+            },
+            idempotent: true,
+            cost: CostHint::default(),
+            desc_hash: [0u8; 32],
+            sdl: Arc::from("x: String"),
+            examples: Vec::new(),
+        };
+
+        let b_sql = make_branch("sqlb", Protocol::Sql, "postgres");
+        let b_web = make_branch("webb", Protocol::Custom, "browser");
+        let b_cmp = make_branch("cmpb", Protocol::Custom, "computer");
+
+        let p_sql = execution_tier_priority(&b_sql, &make_op(&b_sql.id, "listUsers"));
+        let p_mcp = execution_tier_priority(&b_web, &make_op(&b_web.id, "webmcpCallTool"));
+        let p_bax = execution_tier_priority(&b_web, &make_op(&b_web.id, "browserSnapshotTree"));
+        let p_cax = execution_tier_priority(&b_cmp, &make_op(&b_cmp.id, "computerSnapshotTree"));
+        let p_scr = execution_tier_priority(&b_cmp, &make_op(&b_cmp.id, "computerCaptureScreen"));
+        let p_bscr = execution_tier_priority(&b_web, &make_op(&b_web.id, "browserCaptureScreen"));
+
+        assert!(p_sql < p_mcp);
+        assert!(p_mcp < p_bax);
+        assert!(p_bax < p_cax);
+        assert!(p_cax < p_scr);
+        assert_eq!(p_scr, p_bscr);
     }
 }

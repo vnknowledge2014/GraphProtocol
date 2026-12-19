@@ -24,6 +24,8 @@ adapter-olap = ["dep:gap-ngc-olap"]
 adapter-surreal = ["dep:gap-ngc-surreal"]
 adapter-vector = ["dep:gap-ngc-vector"]
 adapter-peer = ["dep:gap-ngc-peer"]
+adapter-browser = ["dep:gap-ngc-browser"]
+adapter-computer = ["dep:gap-ngc-computer"]
 adapters-all = [
     "adapter-openapi",
     "adapter-grpc",
@@ -36,6 +38,8 @@ adapters-all = [
     "adapter-surreal",
     "adapter-vector",
     "adapter-peer",
+    "adapter-browser",
+    "adapter-computer",
 ]
 
 [[bin]]
@@ -60,8 +64,10 @@ gap-ingest.workspace = true
 gap-mcp.workspace = true
 gap-models.workspace = true
 gap-net.workspace = true
+gap-ngc-browser = { workspace = true, optional = true }
 gap-ngc-cli = { workspace = true, optional = true }
 gap-ngc-code = { workspace = true, optional = true }
+gap-ngc-computer = { workspace = true, optional = true }
 gap-ngc-graphql = { workspace = true, optional = true }
 gap-ngc-grpc = { workspace = true, optional = true }
 gap-ngc-ndc = { workspace = true, optional = true }
@@ -140,6 +146,10 @@ required-features = ["full"]
 
 [[test]]
 name = "m18_s1_decision_v2"
+required-features = ["full"]
+
+[[test]]
+name = "m19_computer_use"
 required-features = ["full"]
 
 [[test]]

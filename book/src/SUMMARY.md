@@ -85,6 +85,7 @@
 - [M16 Release Gate Report](../../docs/gates/M16.md)
 - [M17 Release Gate Report](../../docs/gates/M17.md)
 - [M18 Release Gate Report](../../docs/gates/M18.md)
+- [M19 Release Gate Report](../../docs/gates/M19.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

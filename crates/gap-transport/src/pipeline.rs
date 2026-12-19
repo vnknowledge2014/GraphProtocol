@@ -929,12 +929,20 @@ async fn execute_and_assemble(state: Arc<AppState>, req: ExecStageRequest) -> As
                     &req.authz_outcome,
                 );
                 let planned_has_t2 = planned_branches.iter().any(|b| b.trust_tier == "T2");
+                let planned_has_cua = planned_branches.iter().any(|b| {
+                    req.snapshot.branches.values().any(|desc| {
+                        desc.id.as_str() == b.branch_id
+                            && desc.protocol == gap_core::snapshot::Protocol::Custom
+                            && matches!(desc.endpoint.transport.as_str(), "browser" | "computer")
+                    })
+                });
                 let cache_eligible_pre = state.response_cache.is_enabled()
                     && is_query_op
                     && !req.request_receipt
                     && !req.authz_context.tainted_dataflow
                     && req.dry_run != Some(true)
-                    && !planned_has_t2;
+                    && !planned_has_t2
+                    && !planned_has_cua;
                 let planned_branch_ids: std::collections::BTreeSet<gap_core::ids::BranchId> =
                     planned_branches
                         .iter()

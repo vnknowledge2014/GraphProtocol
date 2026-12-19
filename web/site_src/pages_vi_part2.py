@@ -442,12 +442,12 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
     u, _ = _ctx("cli-and-ops")
     pages["cli-and-ops"] = {
         "lead": (
-            "Vận hành GAP bằng một file binary duy nhất gồm 22 lệnh con CLI (có `exec`, `ls`, `search`, `schema`, `decide`, `hub` và `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 38 crate Rust phân tầng."
+            "Vận hành GAP bằng một file binary duy nhất gồm 22 lệnh con CLI (có `exec`, `ls`, `search`, `schema`, `decide`, `hub` và `gap receipt verify`), bảng mã thoát chuẩn hóa (`OPS-044`), 9 runbook xử lý cảnh báo Prometheus và bản đồ 40 crate Rust phân tầng."
         ),
         "learn_bullets": [
             "Tra cứu trọn bộ 22 lệnh con `gap` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `receipt`) và chạy thử `--help` trực tiếp khi dùng `serve.py`.",
             "Xem 9 Runbook xử lý sự cố Prometheus Alerts kèm nút Mở/Thu gọn tất cả.",
-            "Lọc bản đồ 38 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
+            "Lọc bản đồ 40 crate Rust (gồm `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) theo từng tầng kiến trúc (`L0` đến `L6` và `Dev`).",
         ],
         "sections": [
             {
@@ -474,14 +474,14 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "Bản đồ Kiến trúc 38 Crates Rust (Phân tầng L0-L6)",
+                "h2": "Bản đồ Kiến trúc 40 Crates Rust (Phân tầng L0-L6)",
                 "subheadings": [],
-                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 38 crates; cổng egress kiểm định 464 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 40 crates; cổng egress kiểm định 464 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
         ],
-        "markdown": """# Tra cứu CLI, Runbooks & 38 Crates
+        "markdown": """# Tra cứu CLI, Runbooks & 40 Crates
 
 ## Bảng Mã thoát Chuẩn (`OPS-044`)
 - `0`: thành công
@@ -490,7 +490,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
 - `3`: từ chối bảo mật hoặc sai lệch chuỗi audit
 - `4`: không tìm thấy tài nguyên
 
-Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbook và 38 crate trong `vi/reference/cli-and-ops.html`.
+Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doctor`, `config`, `models`, `proposals`, `snapshot`, `policy`, `audit`, `receipt`, `calibrate`, `bench`, `ingest`, `tasks`, `purge`, `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `completions`), 9 runbook và 40 crate trong `vi/reference/cli-and-ops.html`.
 """,
     }
 
@@ -812,7 +812,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
                 ),
             },
         ],
-        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v1.4.1)
+        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v1.5.0)
 
 - **`[router]` System-1 v2 & HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Hỗ trợ `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), tiêu chí `NOUL` 2 khóa `{"true","false"}`, `score.legend` object/string, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, hạ cấp fail-closed `INV-17`, xóa hiệu chuẩn `RTE-067` và kiểm tra `gap doctor`.
 
@@ -840,7 +840,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
                 "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.4.1 (M18)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>GAP v1.4.1 (Cột mốc M18 · <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Bổ sung Google <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, xác suất <code>noul</code> đầy đủ <code>[0.0, 1.0]</code>, <code>score.confidence</code> theo độ trải và <code>usage.total_input_tokens</code> / <code>total_output_tokens == 0</code>) kèm tương thích <code>gemini_decision_1</code>; hỗ trợ TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>) + tiêu chí <code>NOUL</code> 2 khóa <code>{{"true","false"}}</code> tùy chọn (<code>DecisionQuestion::NoulWithCriteria</code>) và <code>score.legend</code> dạng object/string; truyền tải <code>https://</code> bản địa qua <code>gap-net</code> TLS (<code>router.tls_ca_secret</code>, <code>router.use_system_ca_bundle</code>, <code>router.pqc_tls_mode</code>) kèm hạ cấp fail-closed <code>INV-17</code> (<code>GAP_DISCOVERY_DEGRADED</code>), tự xóa <code>CalibrationTable</code> (<code>RTE-067</code>) khi đổi phiên bản model và cảnh báo deprecation trong <code>gap doctor</code> cho <code>prod</code>.</li>
+  <li><strong>GAP v1.5.0 (Cột mốc M18 · <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Bổ sung Google <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, xác suất <code>noul</code> đầy đủ <code>[0.0, 1.0]</code>, <code>score.confidence</code> theo độ trải và <code>usage.total_input_tokens</code> / <code>total_output_tokens == 0</code>) kèm tương thích <code>gemini_decision_1</code>; hỗ trợ TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>) + tiêu chí <code>NOUL</code> 2 khóa <code>{{"true","false"}}</code> tùy chọn (<code>DecisionQuestion::NoulWithCriteria</code>) và <code>score.legend</code> dạng object/string; truyền tải <code>https://</code> bản địa qua <code>gap-net</code> TLS (<code>router.tls_ca_secret</code>, <code>router.use_system_ca_bundle</code>, <code>router.pqc_tls_mode</code>) kèm hạ cấp fail-closed <code>INV-17</code> (<code>GAP_DISCOVERY_DEGRADED</code>), tự xóa <code>CalibrationTable</code> (<code>RTE-067</code>) khi đổi phiên bản model và cảnh báo deprecation trong <code>gap doctor</code> cho <code>prod</code>.</li>
   <li><strong>GAP v1.4.0 (Cột mốc M17 · <code>ADR-051</code>..<code>ADR-053</code>, <code>spec/18-lmax-high-throughput.md</code>):</strong> Phát hành <strong>vòng đệm LMAX Disruptor 100% Rust an toàn</strong> (<code>SpscRing</code>, <code>MpscRing</code> Smart Batching, <code>SpmcBroadcastRing</code>, <code>SequenceCursor</code>, <code>WaitStrategy</code>), tái thiết kế <code>NonBlockingAuditSequencer</code> qua ring cô lập giúp gom SQLite WAL <code>fsync</code> tới <strong>125,0x</strong> kèm chuỗi băm BLAKE3 nguyên vẹn, thêm đường nhanh tiền phân tích <code>ResponseCache</code> + <code>OperationCache</code> cô lập Cedar (<strong>8,8 us</strong> p50 / <strong>102.921,4 ops/s</strong>), hỗ trợ khung nhị phân tự thương lượng <code>"GAPB"</code> v1 pipelining &amp; batch trên <code>unix://</code>, <code>stdio://</code> và <code>lan+pqc://</code> (<strong>47.147,3 ops/s</strong>, <strong>2,07x</strong> vs NDJSON, kèm cờ <code>gap exec --framing auto|json|binary</code>), bổ sung bộ gom vi lô <code>MicroBatchCoalescer</code> (giảm <strong>93,75%</strong> batch upstream) &amp; <code>DisruptorSubscriptionHub</code>, cùng mô hình <code>ThreadPerCore</code> <code>SO_REUSEPORT</code> (<code>23.544,5 ops/s</code> 4 shard / <code>53.867,6 ops/s</code> single-listener, <code>0</code> lỗi).</li>
   <li><strong>GAP v1.3.0 (Cột mốc M16 · <code>ADR-048</code>..<code>ADR-050</code>, <code>spec/17-local-lan-and-scale.md</code>):</strong> Phát hành kiến trúc <strong>0–3 chế độ truyền tải động <code>[transport_modes]</code></strong> (<code>TransportModeController</code>, GAP-QL/Cedar đồng nhất trên mọi cổng), bộ phân tích 9 scheme chuẩn <code>EndpointUri</code> + gắn thuộc tính nguồn <code>TransportOrigin</code>, IPC cục bộ cứng hóa (UDS <code>0700/0600</code> + <code>SO_PEERCRED</code>/<code>LOCAL_PEERCRED</code>, Windows named pipe chủ sở hữu, <code>StdioPeerTransport</code> idle-TTL, <code>SshPeerTransport</code> fixed-argv và profile feature <code>embed-ipc</code>), lưới LAN PQC ngoại tuyến (<code>lan+pqc://</code> lai <code>ML-DSA-65 + Ed25519</code> qua <code>X25519MLKEM768</code>, ghép cặp RFC 10073 SAS/QR TOFU mặc định <code>T2</code> và <code>EgressGuard</code> giới hạn LAN), <code>SnapshotCache</code> BLAKE3 khởi động ấm, <code>ResponseCache</code> Moka theo quyền Cedar + chia hạn mức <code>cluster_replicas</code> + store phân tán 4 trait CAS (<code>DistributedStore</code> / <code>store-surreal</code>), và bộ lệnh CLI cục bộ <code>gap {{exec, ls, search, schema, decide, hub}}</code> (tổng cộng <code>22</code> lệnh con).</li>
   <li><strong>GAP v1.2.6 (Cột mốc M15 · <code>ADR-047</code>, <code>FED-014</code>, <code>CMP-029</code>):</strong> Bổ sung feature Cargo mô-đun hóa (<code>embed-minimal</code>, <code>http3</code>, <code>s1</code>, 11 crate <code>adapter-*</code>, đồng bộ <code>rusqlite 0.43.0</code> giữ nguyên <code>rustls 0.23.46</code>), nâng cấp <a href="{esc(u('install-and-rust-sdk'))}#embed-mesh-v2"><code>EmbeddedGateway</code> v2</a> với <code>InProcess</code> / <code>InProcessTaskTransport</code> không spawn tiến trình, <code>ConnectorRegistryHandle</code> không khóa (<code>ArcSwap</code>), <code>routes_explicit()</code> / <code>into_routes_explicit()</code> nhường fallback cho host SPA, gọi trực tiếp <code>execute()</code> / <code>decide()</code>, đăng ký nhánh nóng <code>register_branch()</code> / <code>unregister_branch()</code>, và hook <code>with_a2a_text_agent()</code>; loại bỏ import <code>node:*</code> / <code>process.*</code> khỏi <code>sdks/typescript/src/</code> bằng SHA-256 FIPS 180-4 + WebCrypto, đồng bộ Python SDK và đóng gọn toàn bộ <code>5</code> mục <code>LOW</code> tại <code>docs/known-issues.md</code>.</li>

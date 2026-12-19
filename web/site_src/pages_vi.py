@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.4.1 · System-1 v2 &amp; AI Gateway LMAX</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.5.0 · System-1 v2 &amp; AI Gateway LMAX</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -59,7 +59,7 @@ def build_vi_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v1.4.1</span>
+        <span>gap-cli v1.5.0</span>
       </div>
       <span>System-1 v2 · LMAX · GAPB v1</span>
     </div>
@@ -69,7 +69,7 @@ def build_vi_part1() -> dict[str, dict]:
 <span class="t-ok">[ok]</span> cedar.policy     mặc định từ chối đã biên dịch (0-ML)
 <span class="t-ok">[ok]</span> egress.guard     chống SSRF bật · chặn IMDS
 <span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
-<span class="t-ok">[ok]</span> mesh.ready       13 giao thức · <span class="t-val">651 tokens</span> cố định</code></pre>
+<span class="t-ok">[ok]</span> mesh.ready       15 giao thức · <span class="t-val">651 tokens</span> cố định</code></pre>
     <div class="hero-console-foot">
       <span><strong>651</strong> schema tokens</span>
       <span><strong>11</strong> NGC adapter</span>
@@ -100,7 +100,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p>Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.4.1 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.5.0 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
     <p>Triển khai <code>embed-ipc</code>, hub UDS cục bộ, LAN PQC, cache ấm &amp; luật Cedar.</p>
   </a>
@@ -328,7 +328,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p>Khám phá, đường chạy 0-ML và snapshot.</p>
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
-    <h3>13 Giao thức</h3>
+    <h3>15 Giao thức</h3>
     <p>REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
@@ -337,13 +337,13 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v1.4.1, M18 S1 v2, LMAX M17 &amp; kiểm định.</p>
+    <p>Lịch sử v1.1–v1.5.0, M18 S1 v2, LMAX M17 &amp; kiểm định.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v1.4.1 (M18 — System-1 Decision v2 & HTTPS TLS)",
+                "h2": "Bản Mới: GAP v1.5.0 (M18 — System-1 Decision v2 & HTTPS TLS)",
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>System-1 Decision v2 &amp; HTTPS TLS qua <code>gap-net</code> (<code>M18</code>, <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Hỗ trợ <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, <code>noul</code> đầy đủ <code>[0, 1]</code>, <code>score.confidence</code> theo phân bố, <code>usage.total_input_tokens</code>) kèm tương thích <code>gemini_decision_1</code>; TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>, tiêu chí <code>NOUL</code> 2 khóa <code>true</code>/<code>false</code>, <code>score.legend</code> dạng object/string); và TLS <code>https://</code> qua <code>gap-net</code> (<code>tls_ca_secret</code>, <code>use_system_ca_bundle</code>, <code>pqc_tls_mode</code>) kèm hạ cấp fail-closed <code>INV-17</code>, xóa <code>CalibrationTable</code> <code>RTE-067</code> và chẩn đoán <code>gap doctor</code>.</li>
@@ -390,7 +390,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v1.4.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt với System-1 Decision v2 qua HTTPS PQC, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
+GAP v1.5.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt với System-1 Decision v2 qua HTTPS PQC, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
 
 ## Số liệu Thực nghiệm Chính
 - Chi phí schema MCP: cố định **651 tokens** cho N=10..1.000 tools (so với Direct-MCP: 203.421 tokens)
@@ -446,7 +446,7 @@ GAP v1.4.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 "subheadings": [],
                 "html": """<p>Mọi crate không phải test của GAP đều bật <code>#![forbid(unsafe_code)]</code> (trừ <code>gap-s1</code> tùy chọn), hoàn toàn không dùng <code>aws-lc-rs</code> hay <code>webpki-roots</code> và sạch bóng crate BSL <code>surrealdb</code> trong <code>Cargo.lock</code>:</p>"""
                 + code_block(
-                    '[package]\nname = "my-agent-gateway"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.98.1"\n\n[dependencies]\n# L0: Schema cấu hình (PqcTlsMode, SurrealBranchSpec), ID, AVL Snapshot\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, JWK/JWT lai, Cedar authz, VC receipts\ngap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: EgressGuard HTTP/2 + client TLS 1.3 hậu lượng tử X25519MLKEM768 thuần Rust\ngap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L4-L5 (tùy chọn): Dual-stack HTTP/2 + HTTP/3 QUIC & lắp ráp server 13 giao thức\ngap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }',
+                    '[package]\nname = "my-agent-gateway"\nversion = "0.1.0"\nedition = "2024"\nrust-version = "1.98.1"\n\n[dependencies]\n# L0: Schema cấu hình (PqcTlsMode, SurrealBranchSpec), ID, AVL Snapshot\ngap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L1: FIPS 203 ML-KEM + FIPS 204 ML-DSA, JWK/JWT lai, Cedar authz, VC receipts\ngap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: EgressGuard HTTP/2 + client TLS 1.3 hậu lượng tử X25519MLKEM768 thuần Rust\ngap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L2: Native Graph Connector SDK (Connector, ForeachRun, ForeachCollector)\ngap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\n# L4-L5 (tùy chọn): Dual-stack HTTP/2 + HTTP/3 QUIC & lắp ráp server 15 giao thức\ngap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }\ngap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main" }',
                     "toml",
                     "sdk-cargo-toml",
                     "vi",
@@ -456,11 +456,11 @@ GAP v1.4.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                     "Bảng Vai trò Các Crate GAP cho Nhà phát triển Rust",
                     ["Crate", "Tầng", "Chức năng Cốt lõi"],
                     [
-                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, cấu hình 13 giao thức <code>gap.toml</code> (gồm <code>[branches.a2a]</code>), <code>TenantScope</code>, cây AVL <code>OrdMap</code>"],
+                        ["<code>gap-core</code>", "<code>L0</code>", "<code>ServerConfig</code>, <code>PqcTlsMode</code>, cấu hình 15 giao thức <code>gap.toml</code> (gồm <code>[branches.a2a]</code>), <code>TenantScope</code>, cây AVL <code>OrdMap</code>"],
                         ["<code>gap-sec</code>", "<code>L1</code>", "Thuần Rust <code>fips203</code>/<code>fips204</code> PQC, biên nhận &amp; JWK lai <code>Ed25519+ML-DSA-65</code>, <code>MIN_RSA_MODULUS_BITS = 4096</code>, Cedar, <code>EgressPolicy</code>, <code>Redactor</code>"],
                         ["<code>gap-net</code>", "<code>L2</code>", "<code>gap_pqc_crypto_provider</code> (<code>X25519MLKEM768</code> + AEAD 256-bit), <code>HttpClient</code>, ghim SPIFFE SAN trong handshake"],
                         ["<code>gap-ngc-sdk</code>", "<code>L2</code>", "Trait <code>Connector</code>, <code>SlotRows</code>, hợp đồng <code>ForeachCollector</code> dùng chung (<code>INV-18</code>, <code>ADR-035</code>)"],
-                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Truyền tải HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, tắt <code>0-RTT</code>), SDK <code>gap_server::embed</code> &amp; runtime gateway 13 giao thức"],
+                        ["<code>gap-transport</code> / <code>gap-server</code>", "<code>L4–L5</code>", "Truyền tải HTTP/2 + HTTP/3 QUIC (<code>RFC 9114</code>, tắt <code>0-RTT</code>), SDK <code>gap_server::embed</code> &amp; runtime gateway 15 giao thức"],
                     ],
                 ),
             },
@@ -468,7 +468,7 @@ GAP v1.4.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 "id": "embed-mesh-v2",
                 "h2": "3. Nhúng Mesh Trong Tiến trình (`embed-minimal` / `embed-ipc` & Đa Chế độ)",
                 "subheadings": [],
-                "html": """<p>GAP v1.4.1 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
+                "html": """<p>GAP v1.5.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
                     'gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet _modes = gw.enable_local_ipc(local_ipc_cfg).await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
                     "rust",
@@ -509,7 +509,7 @@ GAP v1.4.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 ),
             },
         ],
-        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v1.4.1)
+        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v1.5.0)
 
 1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Crate Rust & Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
@@ -577,7 +577,7 @@ GAP v1.4.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                     [
                         [f"<code>gateway</code> ({glossary_term('supergraph', 'siêu đồ thị', 'vi', 'what-sg')})", "Binary máy chủ duy nhất lắng nghe HTTP/3 QUIC, HTTP/2 hoặc stdio cho agent gọi vào.", "<code>gap-cli</code> / <code>gap-server</code>"],
                         [f"<code>branch</code> ({glossary_term('branch', 'nhánh', 'vi', 'what-br')})", "Một nguồn backend đã đăng ký (API REST, CSDL SQL, CLI, mã nguồn, MCP hoặc A2A).", "Khai báo qua <code>[[branches]]</code> trong <code>gap.toml</code>"],
-                        [f"<code>connector (NGC)</code> ({glossary_term('connector', 'bộ kết nối', 'vi', 'what-conn')})", "Adapter ánh xạ mọi giao thức ngoài về một hợp đồng protobuf + GraphQL thống nhất.", "11 adapter tại <code>adapters/gap-ngc-*</code> (13 giao thức gồm MCP &amp; A2A)"],
+                        [f"<code>connector (NGC)</code> ({glossary_term('connector', 'bộ kết nối', 'vi', 'what-conn')})", "Adapter ánh xạ mọi giao thức ngoài về một hợp đồng protobuf + GraphQL thống nhất.", "13 adapter tại <code>adapters/gap-ngc-*</code> (15 giao thức gồm MCP &amp; A2A)"],
                         [f"<code>snapshot</code> ({glossary_term('snapshot', 'snapshot', 'vi', 'what-snap')})", "Gói biên dịch bất biến gồm schema, chỉ mục tìm kiếm và luật Cedar được ghim cho từng request.", "<code>gap-snapshot</code> (<code>ArcSwap</code>)"],
                         [f"<code>principal</code> ({glossary_term('cedar', 'Cedar', 'vi', 'what-cedar')})", "Danh tính người dùng hoặc AI Agent đã xác thực được kiểm tra quyền qua Cedar default-deny.", "<code>gap-sec</code> + <code>policies/default.cedar</code>"],
                     ],
@@ -752,7 +752,7 @@ Khởi chạy Walking Skeleton kết hợp nhánh OpenAPI REST (`shop`) và nhá
                 "h2": "Phân tách Cứng 3 Mặt phẳng",
                 "subheadings": [],
                 "html": svg_three_planes("vi")
-                + """<p>Ranh giới biên dịch này được kiểm tra bắt buộc ở CI bằng <code>tools/check_layers.py</code> trên đủ <strong>38 crates</strong>: các crate thuộc đường thực thi nóng (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) sẽ báo lỗi ngay nếu bất kỳ thư viện ML nào lọt vào cây phụ thuộc. Mọi lưu lượng mạng đi ra đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm chứng trên <code>464</code> tệp Rust sản xuất bởi <code>tools/check_egress.py</code>), và khung giao thức cho cả <code>0</code>–<code>3</code> chế độ truyền tải được cô lập ở tầng <code>L4</code> (<code>OPS-051</code>).</p>""",
+                + """<p>Ranh giới biên dịch này được kiểm tra bắt buộc ở CI bằng <code>tools/check_layers.py</code> trên đủ <strong>40 crates</strong>: các crate thuộc đường thực thi nóng (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) sẽ báo lỗi ngay nếu bất kỳ thư viện ML nào lọt vào cây phụ thuộc. Mọi lưu lượng mạng đi ra đi qua tầng L2 <code>gap-net</code> (<code>ADR-033</code>, kiểm chứng trên <code>464</code> tệp Rust sản xuất bởi <code>tools/check_egress.py</code>), và khung giao thức cho cả <code>0</code>–<code>3</code> chế độ truyền tải được cô lập ở tầng <code>L4</code> (<code>OPS-051</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -986,7 +986,7 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
         ),
         "learn_bullets": [
             "Ví dụ trực quan đưa một endpoint OpenAPI REST vào `gap.toml` kèm gom batch `x-gap-in-param`.",
-            "So sánh toàn bộ 11 adapter NGC (hợp nhất 13 giao thức tính cả MCP và A2A v1.0).",
+            "So sánh toàn bộ 13 adapter NGC (hợp nhất 15 giao thức tính cả MCP và A2A v1.0).",
             "Quy trình kiểm duyệt Propose-Not-Activate trước khi xuất bản snapshot mới.",
         ],
         "sections": [
@@ -1017,10 +1017,10 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
             },
             {
                 "id": "six-connectors",
-                "h2": "Toàn bộ 11 Adapter NGC & 13 Giao thức (`ADR-030`, `ADR-032`..`046`)",
+                "h2": "Toàn bộ 13 Adapter NGC & 15 Giao thức (`ADR-030`, `ADR-032`..`046`)",
                 "subheadings": [],
                 "html": data_table(
-                    "11 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (13 giao thức tính cả MCP & A2A v1.0)",
+                    "11 Native Graph Connectors chuẩn hóa hợp đồng protobuf NGC v1 (15 giao thức tính cả MCP & A2A v1.0)",
                     ["Crate Adapter", "Nguồn Dữ liệu", "Cơ chế Batch & Bảo vệ"],
                     [
                         ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Hỗ trợ gom lô qua <code>x-gap-in-param</code> + ghim IP qua <code>gap-net</code>."],
@@ -1054,7 +1054,7 @@ GAP-QL tương thích 100% `apollo-compiler` và bộ kiểm thử `graphql-js 1
         ],
         "markdown": """# Kết nối Dữ liệu (NGC)
 
-11 adapter NGC (hợp nhất 13 giao thức tính cả MCP và A2A v1.0) dùng chung hợp đồng `proto/gap/ngc/v1/ngc.proto` (`Describe`, `BatchQuery`, `Mutate`, `StreamEvents`, `Ping`) và đi qua cổng duyệt `gap proposals approve`.
+13 adapter NGC (hợp nhất 15 giao thức tính cả MCP và A2A v1.0) dùng chung hợp đồng `proto/gap/ngc/v1/ngc.proto` (`Describe`, `BatchQuery`, `Mutate`, `StreamEvents`, `Ping`) và đi qua cổng duyệt `gap proposals approve`.
 """,
     }
 

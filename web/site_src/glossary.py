@@ -30,12 +30,12 @@ GLOSSARY: dict[str, dict[str, dict[str, str]]] = {
         "en": {
             "title": "Native Graph Connector (NGC)",
             "plain": "A built-in translator that converts REST, SQL, gRPC, GraphQL, CLI, SurrealDB, or agent protocols into uniform typed fields.",
-            "spec": "11 shipped adapters covering 13 protocols.",
+            "spec": "13 shipped adapters covering 15 protocols.",
         },
         "vi": {
             "title": "Native Graph Connector (NGC)",
             "plain": "Bộ chuyển đổi tích hợp sẵn giúp biến REST, SQL, gRPC, GraphQL, CLI, SurrealDB hay giao thức Agent thành các trường dữ liệu thống nhất.",
-            "spec": "11 adapter sẵn có phủ 13 giao thức.",
+            "spec": "13 adapter sẵn có phủ 15 giao thức.",
         },
     },
     "progressive-discovery": {

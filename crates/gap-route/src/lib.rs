@@ -50,8 +50,8 @@ pub use crate::groups::{
     BuiltSkeleton, DEFAULT_TOP_K_GROUPS, GroupOption, MAX_TOP_K_GROUPS, MIN_TOP_K_GROUPS,
     ResolvedGroup, SINK_OPTION_KEY, SINK_OPTION_TEXT, build_candidate_skeleton,
     build_group_options, build_sanitized_option_text, cmp_f32_desc, effective_side_effect,
-    is_operation_visible, op_kind_as_str, root_type_for_op_kind, side_effect_allows,
-    side_effect_as_str, side_effect_rank, trust_as_str,
+    execution_tier_priority, is_operation_visible, op_kind_as_str, root_type_for_op_kind,
+    side_effect_allows, side_effect_as_str, side_effect_rank, trust_as_str,
 };
 pub use crate::s1_adapter::{
     BaselineRouter, DEFAULT_BASELINE_SINK_LOGIT, DEFAULT_BASELINE_TAU, DecisionBackend,

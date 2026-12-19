@@ -42,7 +42,13 @@ static MASK_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// validation (never for security signatures or password hashing).
 #[must_use]
 pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
     let bit_len = (data.len() as u64).wrapping_mul(8);
 
     let mut padded = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
@@ -196,7 +202,9 @@ impl WsConn {
                 .await
                 .map_err(|err| CuaError::Transport(format!("WebSocket read failed: {err}")))?;
             if n == 0 {
-                return Err(CuaError::Transport("WebSocket closed unexpectedly".to_owned()));
+                return Err(CuaError::Transport(
+                    "WebSocket closed unexpectedly".to_owned(),
+                ));
             }
             self.read_buf.extend_from_slice(&chunk[..n]);
         }
@@ -208,7 +216,9 @@ impl WsConn {
         let fin = (hdr[0] & 0x80) != 0;
         let rsv = hdr[0] & 0x70;
         if rsv != 0 {
-            return Err(CuaError::Protocol("non-zero RSV bits in WebSocket frame".to_owned()));
+            return Err(CuaError::Protocol(
+                "non-zero RSV bits in WebSocket frame".to_owned(),
+            ));
         }
         let opcode = hdr[0] & 0x0F;
         let masked = (hdr[1] & 0x80) != 0;
@@ -230,12 +240,19 @@ impl WsConn {
                     ext[0], ext[1], ext[2], ext[3], ext[4], ext[5], ext[6], ext[7],
                 ]);
                 if (raw & (1_u64 << 63)) != 0 {
-                    return Err(CuaError::Protocol("invalid 64-bit WebSocket payload length".to_owned()));
+                    return Err(CuaError::Protocol(
+                        "invalid 64-bit WebSocket payload length".to_owned(),
+                    ));
                 }
-                usize::try_from(raw)
-                    .map_err(|_| CuaError::Protocol("WebSocket frame length overflows usize".to_owned()))?
+                usize::try_from(raw).map_err(|_| {
+                    CuaError::Protocol("WebSocket frame length overflows usize".to_owned())
+                })?
             }
-            _ => return Err(CuaError::Protocol("invalid payload length indicator".to_owned())),
+            _ => {
+                return Err(CuaError::Protocol(
+                    "invalid payload length indicator".to_owned(),
+                ));
+            }
         };
         if payload_len > self.max_frame_bytes {
             return Err(CuaError::Protocol(format!(
@@ -245,7 +262,9 @@ impl WsConn {
         }
         let is_control = opcode >= 0x8;
         if is_control && (!fin || payload_len > 125) {
-            return Err(CuaError::Protocol("invalid fragmented or oversized control frame".to_owned()));
+            return Err(CuaError::Protocol(
+                "invalid fragmented or oversized control frame".to_owned(),
+            ));
         }
         let payload = if payload_len == 0 {
             Vec::new()
@@ -409,7 +428,9 @@ impl CdpWsClient {
             let n = tokio::time::timeout(timeout, stream.read(&mut chunk))
                 .await
                 .map_err(|_| CuaError::DeadlineExceeded)?
-                .map_err(|err| CuaError::Transport(format!("WebSocket handshake read failed: {err}")))?;
+                .map_err(|err| {
+                    CuaError::Transport(format!("WebSocket handshake read failed: {err}"))
+                })?;
             if n == 0 {
                 return Err(CuaError::Protocol(
                     "EOF during WebSocket upgrade handshake".to_owned(),
@@ -449,7 +470,9 @@ impl CdpWsClient {
     ) -> Result<String, CuaError> {
         let mut conn = self.conn.lock().await;
         if conn.closed {
-            return Err(CuaError::Transport("WebSocket connection already closed".to_owned()));
+            return Err(CuaError::Transport(
+                "WebSocket connection already closed".to_owned(),
+            ));
         }
         tokio::select! {
             () = cancel.cancelled() => return Err(CuaError::Cancelled("CDP request cancelled".to_owned())),
@@ -492,7 +515,9 @@ impl CdpWsClient {
 
         let mut conn = self.conn.lock().await;
         if conn.closed {
-            return Err(CuaError::Transport("WebSocket connection already closed".to_owned()));
+            return Err(CuaError::Transport(
+                "WebSocket connection already closed".to_owned(),
+            ));
         }
         tokio::select! {
             () = cancel.cancelled() => return Err(CuaError::Cancelled("CDP command cancelled".to_owned())),
@@ -533,7 +558,9 @@ impl CdpWsClient {
         let mut conn = self.conn.lock().await;
         if !conn.closed {
             conn.closed = true;
-            let _ = conn.write_frame(OPCODE_CLOSE, &1000_u16.to_be_bytes()).await;
+            let _ = conn
+                .write_frame(OPCODE_CLOSE, &1000_u16.to_be_bytes())
+                .await;
         }
     }
 }

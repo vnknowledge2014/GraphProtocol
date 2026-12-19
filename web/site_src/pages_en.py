@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.4.1 · System-1 Decision v2 &amp; LMAX AI Gateway</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.5.0 · System-1 Decision v2 &amp; LMAX AI Gateway</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -69,7 +69,7 @@ def build_en_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v1.4.1</span>
+        <span>gap-cli v1.5.0</span>
       </div>
       <span>System-1 v2 · LMAX · GAPB v1</span>
     </div>
@@ -79,7 +79,7 @@ def build_en_part1() -> dict[str, dict]:
 <span class="t-ok">[ok]</span> cedar.policy     default-deny rules compiled (0-ML)
 <span class="t-ok">[ok]</span> egress.guard     SSRF rules active · IMDS blocked
 <span class="t-ok">[ok]</span> transport.modes  <span class="t-val">local_ipc</span> · <span class="t-val">offline_lan (PQC)</span> · <span class="t-val">http_server</span>
-<span class="t-ok">[ok]</span> mesh.ready       13 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
+<span class="t-ok">[ok]</span> mesh.ready       15 protocols · <span class="t-val">651 tokens</span> fixed</code></pre>
     <div class="hero-console-foot">
       <span><strong>651</strong> schema tokens</span>
       <span><strong>11</strong> NGC adapters</span>
@@ -110,7 +110,7 @@ def build_en_part1() -> dict[str, dict]:
     <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.4.1 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.5.0 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
     <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
@@ -339,7 +339,7 @@ def build_en_part1() -> dict[str, dict]:
     <p>Discovery, 0-ML execution, and signed snapshots.</p>
   </a>
   <a class="pillar-card" href="{esc(u('connectors-overview'))}">
-    <h3>13 Protocols</h3>
+    <h3>15 Protocols</h3>
     <p>REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A.</p>
   </a>
   <a class="pillar-card" href="{esc(u('zero-trust'))}">
@@ -348,13 +348,13 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v1.4.1 changelog, M18 S1 v2, LMAX M17 &amp; audits.</p>
+    <p>v1.1–v1.5.0 changelog, M18 S1 v2, LMAX M17 &amp; audits.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v1.4.1 (M18 — System-1 Decision v2 & Native HTTPS TLS)",
+                "h2": "Latest Release: GAP v1.5.0 (M18 — System-1 Decision v2 & Native HTTPS TLS)",
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>System-1 Decision v2 &amp; Native <code>gap-net</code> HTTPS TLS (<code>M18</code>, <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Adds <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, full <code>[0, 1]</code> <code>noul</code>, spread-aware <code>score.confidence</code>, <code>usage.total_input_tokens</code>) with <code>gemini_decision_1</code> compat; TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>, optional 2-key <code>true</code>/<code>false</code> <code>NOUL</code> criteria, object/string <code>score.legend</code>); and native <code>gap-net</code> <code>https://</code> TLS (<code>tls_ca_secret</code>, <code>use_system_ca_bundle</code>, <code>pqc_tls_mode</code>) with fail-closed <code>INV-17</code> fallback, <code>RTE-067</code> recalibration, and <code>gap doctor</code> checks.</li>
@@ -401,7 +401,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.4.1) gives AI agents one safe, typed GraphQL-profile gateway with System-1 Decision v2 over native PQC HTTPS, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 13 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
+Graph Agent Protocol (GAP v1.5.0) gives AI agents one safe, typed GraphQL-profile gateway with System-1 Decision v2 over native PQC HTTPS, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 13 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
@@ -530,7 +530,7 @@ Graph Agent Protocol (GAP v1.4.1) gives AI agents one safe, typed GraphQL-profil
                 ),
             },
         ],
-        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.4.1)
+        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.5.0)
 
 1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.
@@ -598,7 +598,7 @@ Graph Agent Protocol (GAP v1.4.1) gives AI agents one safe, typed GraphQL-profil
                     [
                         [glossary_term("supergraph", "supergraph", "en", "wig-sg"), "Unified typed menu sitting in front of every backend.", "Compiled by <code>gap-ingest</code>"],
                         [glossary_term("branch", "branch", "en", "wig-br"), "One upstream backend source (REST API, DB, CLI, codebase, or MCP).", "Declared via <code>[[branches]]</code> in <code>gap.toml</code>"],
-                        [glossary_term("connector", "connector (NGC)", "en", "wig-ngc"), "Built-in translator projecting any protocol into typed GraphQL fields.", "11 shipped adapters covering 13 protocols under <code>adapters/</code>"],
+                        [glossary_term("connector", "connector (NGC)", "en", "wig-ngc"), "Built-in translator projecting any protocol into typed GraphQL fields.", "13 shipped adapters covering 15 protocols under <code>adapters/</code>"],
                         [glossary_term("snapshot", "snapshot", "en", "wig-snap"), "Immutable compiled bundle of schemas, indexes, and Cedar rules pinned per request.", "<code>gap-snapshot</code> (<code>ArcSwap</code>)"],
                         [glossary_term("cedar", "Cedar principal policy", "en", "wig-cedar"), "Authenticated human, agent, or service caller checked by default-deny rules.", "<code>gap-sec</code> + <code>policies/default.cedar</code>"],
                     ],
@@ -788,7 +788,7 @@ Query `customer`, `orders` (OpenAPI) and `customer_notes` (MCP) in one HTTP call
                 "h2": "Strict Plane Separation",
                 "subheadings": [],
                 "html": svg_three_planes("en")
-                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>38 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>464</code> production Rust files by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
+                + """<p>Notice the hard compiler boundary enforced by <code>tools/check_layers.py</code> across all <strong>40 crates</strong>: execution-plane crates (<code>gap-exec</code>, <code>gap-plan</code>, <code>gap-net</code>, <code>gap-transport</code>, <code>gap-snapshot</code>, <code>gap-balance</code>, <code>gap-ngc-vector</code>, <code>gap-ngc-peer</code>, <code>gap-ngc-ndc</code>, <code>gap-ngc-olap</code>, <code>gap-ngc-surreal</code>) fail CI immediately if any ML crate ever enters their dependency tree. Outbound network calls route exclusively through L2 <code>gap-net</code> (<code>ADR-033</code>, verified across <code>464</code> production Rust files by <code>tools/check_egress.py</code>), and transport framing across all <code>0</code>–<code>3</code> active modes stays strictly isolated at Layer <code>L4</code> (<code>OPS-051</code>).</p>""",
             },
             {
                 "id": "interactive-inspector",
@@ -1022,7 +1022,7 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
         ),
         "learn_bullets": [
             "Walk through connecting an OpenAPI REST endpoint declaratively using `x-gap-in-param`.",
-            "Compare all 11 shipped NGC adapters (covering 13 backend protocols) and their batching/sandbox rules.",
+            "Compare all 13 shipped NGC adapters (covering 13 backend protocols) and their batching/sandbox rules.",
             "How Propose-Not-Activate validates joins before any live traffic sees a new schema.",
         ],
         "sections": [
@@ -1053,10 +1053,10 @@ GAP-QL is a strict GraphQL profile parsed by `apollo-compiler` and differentiall
             },
             {
                 "id": "six-connectors",
-                "h2": "All 11 Shipped NGC Adapters (13 Unified Protocols)",
+                "h2": "All 11 Shipped NGC Adapters (15 Unified Protocols)",
                 "subheadings": [],
                 "html": data_table(
-                    "Capabilities of the 11 reference Native Graph Connectors (13 protocols with MCP & A2A)",
+                    "Capabilities of the 13 reference Native Graph Connectors (15 protocols with MCP & A2A)",
                     ["Adapter Crate", "Backend Source", "Batching & Safety Mechanism"],
                     [
                         ["<code>gap-ngc-openapi</code>", "OpenAPI 3.0 / REST JSON", "Supports <code>x-gap-in-param</code> key batching + <code>gap-net</code> DNS/IP pinning."],
