@@ -259,10 +259,12 @@ Optional non-generative System-1 decision models (`Query.gap.decide` & discovery
 
 | Field | Default | Valid Values / Constraints |
 |---|---|---|
-| `provider` | `"disabled"` | `"disabled"` \| `"laya_candle"` \| `"laya_ort"` \| `"http_sidecar"` \| `"receptron_laya"` \| `"jev"` \| `"gemini_decision_1"` \| `"gemini_decisions"` (alias `"gemini_decision_2"`) |
+| `provider` | `"disabled"` | `"disabled"` \| `"laya_candle"` \| `"laya_ort"` \| `"http_sidecar"` \| `"receptron_laya"` \| `"laya_serve"` (aliases `"laya"`, `"laya_v06"`, `"laya_vega"`) \| `"jev"` \| `"jev_lts"` (aliases `"jev_1_16"`, `"jev_ltsafe"`) \| `"gemini_decision_1"` \| `"gemini_decisions"` (alias `"gemini_decision_2"`) |
 | `endpoint` | unset | Required non-empty `http://` (local) or `https://` URL for remote providers |
-| `model` | provider default | `"gemini-decision-2"` (`gemini_decisions`), `"gemini-decision-1"` (`gemini_decision_1`), `"jev-1.16.0"` (LTSafe) or `"jev-latest"` (`jev`), `"convaiinnovations/laya"` |
-| `api_key_secret` | unset | `SecretRef` (`env://...`, `file://...`); required in `profile = "prod"` for `jev`, `gemini_decision_1`, and `gemini_decisions` (`INV-15`) |
+| `model` | provider default | `"gemini-decision-2"` (`gemini_decisions`), `"gemini-decision-1"` (`gemini_decision_1`), `"jev-1.16.0"` (`jev_lts`) or `"jev-latest"` (`jev`), `"convaiinnovations/laya"` / `"english"` / `"multilingual"` / `"typed-decisions"` / `"vega"` / `"nandakishorm/vega-U"` (`laya_serve`) |
+| `api_key_secret` | unset | `SecretRef` (`env://...`, `file://...`); required in `profile = "prod"` for `jev`, `jev_lts`, `gemini_decision_1`, and `gemini_decisions` (optional for `laya_serve`, `INV-15`) |
+| `min_confidence` | unset | Optional provider-side conformal abstention threshold in `[0.0, 1.0]` (`laya_serve`) |
+| `max_len` | unset | Optional provider-side token budget override (`64..=131_072`, e.g. `73_728` for `Vega-U` in `laya_serve`) |
 | `timeout_ms` | `400` | `10..=10_000` ms preemption budget (`RTE-044`) |
 | `tls_ca_secret` | unset | Optional PEM CA `SecretRef` for `https://` endpoints (`RTE-049`) |
 | `use_system_ca_bundle` | `true` | Load host root CA certificates when `tls_ca_secret` is unset (`RTE-049`) |
@@ -283,7 +285,7 @@ pqc_tls_mode = "hybrid_preferred"
 ```toml
 # TypeSafe Jev 1.16.0 LTSafe (24-month lifespan, optional 2-key {"true","false"} NOUL criteria)
 [router]
-provider = "jev"
+provider = "jev_lts"
 endpoint = "https://api.typesafe.ai"
 model = "jev-1.16.0"
 api_key_secret = "env://JEV_API_KEY"
@@ -291,5 +293,48 @@ tls_ca_secret = "file:///etc/gap/secrets/jev-ca.pem"
 pqc_tls_mode = "hybrid_strict"
 ```
 
-- **Multi-Head & Calibration Rules (`RTE-047`, `RTE-048`, `RTE-067`):** `NOUL` questions accept omitted/empty criteria or exact 2-key `{"true": ..., "false": ...}` criteria; `score.legend` accepts JSON objects or selected-level strings; Gemini v2 reads `usage.total_input_tokens` / `total_output_tokens == 0`; distinct `model_id()` prefixes (`gemini:gemini-decision-2`, `jev:jev-1.16.0`) invalidate `CalibrationTable` deterministically.
-- **`gap doctor` `[router]` Diagnostics (`RTE-051`):** Emits `Warn` in `profile = "prod"` when rolling `"jev-latest"` or legacy `"gemini_decision_1"` is selected, and validates `https://` CA trust roots and `pqc_tls_mode`.
+```toml
+# Official Laya 0.6.0 / Vega-U (`laya-serve` POST /v1/systemone, conformal set & abstention metadata)
+[router]
+provider = "laya_serve"
+endpoint = "https://laya.example.com"
+model = "vega"
+min_confidence = 0.70
+max_len = 73728
+use_system_ca_bundle = true
+```
+
+- **Multi-Head & Calibration Rules (`RTE-047`, `RTE-048`, `RTE-067`):** `NOUL` questions accept omitted/empty criteria or exact 2-key `{"true": ..., "false": ...}` criteria; `score.legend` accepts JSON objects or selected-level strings; Gemini v2 reads `usage.total_input_tokens` / `total_output_tokens == 0`; `laya_serve` parses conformal `prediction_set`, `abstain`, `route`, `route_reason`, `routing.model`, `usage.truncated` and informational `unbound` (never gating solely on `unbound`); distinct `model_id()` prefixes (`gemini:gemini-decision-2`, `jev:jev-1.16.0`, `laya-serve:vega`, `receptron-laya:...`) invalidate `CalibrationTable` deterministically.
+- **`gap doctor` `[router]` Diagnostics (`RTE-051`):** Emits `Warn` in `profile = "prod"` when rolling `"jev-latest"`, legacy `"gemini_decision_1"`, or legacy `"receptron_laya"` is selected, and validates `https://` CA trust roots and `pqc_tls_mode`.
+
+## Computer-Use Branches (`[branches.browser]`, `[branches.computer]`, `CUA-001`..`CUA-016`, `v1.5.0`)
+
+```toml
+# Semantic-first Browser AXTree & W3C WebMCP (`gap-ngc-browser`, default T2, pinned CDP WS)
+[[branches]]
+id = "web"
+protocol = "browser"
+[branches.browser]
+cdp_endpoint = "ws://127.0.0.1:9222/devtools/browser/abc"
+allowed_hosts = ["example.com:443"]
+webmcp_enabled = true
+allow_screenshots = false
+max_screenshot_bytes = 2097152
+max_actions_per_session = 100
+require_approval_for_destructive = true
+mask_sensitive_fields = true
+
+# Sandboxed Desktop Accessibility (`gap-ngc-computer`, default T2, fixed-argv non-shell OS drivers)
+[[branches]]
+id = "desk"
+protocol = "computer"
+[branches.computer]
+isolation = "sandboxed" # local_desktop forbidden when profile = "prod"
+driver = "sandboxed"    # sandboxed | mac_os_ax | linux_at_spi | windows_uia
+allowed_apps = ["Notes"] # non-empty; secret managers & shells denied unconditionally
+allow_screenshots = false
+max_actions_per_session = 100
+```
+
+- **Secret & Destructive Safety (`CUA-005`, `CUA-006`, `CUA-010`, `CUA-014`):** Password/OTP fields are masked and populated strictly via `typeSecret(SecretRef)`; destructive UI/WebMCP/hotkey actions require `ApprovalProof` + `IdempotencyKey` (plus Rule-of-Two escalation); every session enforces `KillSwitch`, `max_actions_per_session`, and RAII cancel-on-drop deadlines; live UI/screenshot queries bypass `ResponseCache`.
+- **`gap doctor` (`CUA-016`):** `check_cua_branches` validates isolation mode, non-empty `allowed_apps`, unconditional secret-manager/shell denylist, forbidden URL schemes (`file:`, `javascript:`, `data:`, `chrome:`, `about:`), screenshot bounds, and `prod` fail-closed `local_desktop` rules.
