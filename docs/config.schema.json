@@ -839,7 +839,7 @@
           "default": false
         },
         "allowed_hosts": {
-          "description": "Optional host[:port] allowlist constraining browser egress (`CUA-003`).",
+          "description": "Optional `host[:port]` allowlist constraining browser egress (`CUA-003`).",
           "type": "array",
           "default": [],
           "items": {
