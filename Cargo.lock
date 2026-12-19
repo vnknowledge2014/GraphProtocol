@@ -1227,6 +1227,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "gap-ngc-browser"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "gap-core",
+ "gap-net",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "prost-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "gap-ngc-cli"
 version = "0.1.0"
 dependencies = [
@@ -1256,6 +1274,21 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "gap-ngc-computer"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "gap-core",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
