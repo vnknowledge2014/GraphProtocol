@@ -28,14 +28,19 @@ pub use crate::transport_mode::{
 };
 pub use branches::{
     A2aBranchSpec, ApiKeySpec, BranchAuthKind, BranchAuthSpec, BranchProtocol, BranchSpec,
-    CliBranchSpec, CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec,
-    GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec,
-    GrpcBranchSpec, HasuraJwtAlgSpec, McpBranchSpec, McpTransportKind, NdcBranchSpec,
-    OlapAuthBranchKind, OlapAuthBranchSpec, OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind,
-    OlapScalarBranchKind, OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec,
-    PeerTransportKind, SqlBranchSpec, SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind,
-    SqlOperationSpec, SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec,
-    SurrealSqlEndpointModeConfig, VectorBackendKind, VectorBranchSpec, validate_branches_and_keys,
+    BrowserBranchSpec, CUA_FORBIDDEN_SCHEMES, CliBranchSpec, CliOpKind, CliOperationBranchSpec,
+    CliSideEffectKind, CodeBranchSpec, ComputerBranchSpec, ComputerDriverKind, CuaIsolationMode,
+    DEFAULT_CUA_DENIED_APPS, DEFAULT_CUA_MAX_ACTIONS_PER_SESSION, DEFAULT_CUA_MAX_SCREENSHOT_BYTES,
+    DEFAULT_CUA_SESSION_TIMEOUT_MS, GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind,
+    GraphqlBranchSpec, GrpcBranchSpec, HasuraJwtAlgSpec, MAX_CUA_MAX_ACTIONS_PER_SESSION,
+    MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS, MIN_CUA_SESSION_TIMEOUT_MS,
+    McpBranchSpec, McpTransportKind, NdcBranchSpec, OlapAuthBranchKind, OlapAuthBranchSpec,
+    OlapBranchSpec, OlapColumnBranchSpec, OlapEngineKind, OlapScalarBranchKind,
+    OlapTableBranchSpec, OpenApiBranchSpec, PeerBranchSpec, PeerTransportKind, SqlBranchSpec,
+    SqlColumnSpec, SqlColumnTypeKind, SqlDialectKind, SqlOpKind, SqlOperationSpec,
+    SurrealAuthBranchKind, SurrealAuthBranchSpec, SurrealBranchSpec,
+    SurrealSqlEndpointModeConfig, VectorBackendKind, VectorBranchSpec, has_forbidden_cua_scheme,
+    validate_branches_and_keys,
 };
 use branches::{has_embedded_userinfo, is_http_url};
 pub use embeddings::{
@@ -1337,6 +1342,20 @@ impl GapConfig {
         }
 
         validate_branches_and_keys(&self.branches, &self.api_keys)?;
+        if self.profile == Profile::Prod {
+            for (i, branch) in self.branches.iter().enumerate() {
+                if let Some(computer) = &branch.computer
+                    && (computer.isolation == CuaIsolationMode::LocalDesktop
+                        || computer.allow_local_desktop)
+                {
+                    return Err(ConfigError::InvalidEntry {
+                        path: format!("branches[{i}].computer.isolation"),
+                        reason: "local_desktop isolation is forbidden when profile = \"prod\" (CUA-008)"
+                            .to_owned(),
+                    });
+                }
+            }
+        }
         check_range("gateway.max_hops", self.gateway.max_hops, 1, 16)?;
         check_range(
             "limits.max_selection_depth",
@@ -2113,6 +2132,8 @@ max_cost_units = 10000
             "\"ndc\"",
             "\"olap\"",
             "\"surreal\"",
+            "\"browser\"",
+            "\"computer\"",
         ] {
             assert!(
                 committed.contains(proto),
@@ -2173,6 +2194,18 @@ max_cost_units = 10000
             assert!(
                 committed.contains(m18_tok),
                 "docs/config.schema.json missing M18 schema token {m18_tok}"
+            );
+        }
+        for m19_tok in [
+            "\"cdp_endpoint\"",
+            "\"webmcp_enabled\"",
+            "\"local_desktop\"",
+            "\"allowed_apps\"",
+            "\"max_actions_per_session\"",
+        ] {
+            assert!(
+                committed.contains(m19_tok),
+                "docs/config.schema.json missing M19 schema token {m19_tok}"
             );
         }
     }

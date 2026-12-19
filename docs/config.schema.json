@@ -534,7 +534,7 @@
       "pattern": "^[a-z][a-z0-9_-]{1,62}$"
     },
     "BranchProtocol": {
-      "description": "Wire protocol of a configured branch (`DATA-012`, `CMP-024`: 13 runtime protocols).",
+      "description": "Wire protocol of a configured branch (`DATA-012`, `CMP-024`, `CUA-001`: 15 runtime protocols).",
       "oneOf": [
         {
           "description": "An OpenAPI 3.x REST service (`gap-ngc-openapi`).",
@@ -600,6 +600,16 @@
           "description": "A BSL-free SurrealDB 3.x HTTP/SQL endpoint (`gap-ngc-surreal`, `DATA-007`..`DATA-011`).",
           "type": "string",
           "const": "surreal"
+        },
+        {
+          "description": "A semantic-first browser AXTree & W3C WebMCP adapter (`gap-ngc-browser`, `CUA-001`..`CUA-016`).",
+          "type": "string",
+          "const": "browser"
+        },
+        {
+          "description": "A sandboxed desktop accessibility adapter (`gap-ngc-computer`, `CUA-001`..`CUA-016`).",
+          "type": "string",
+          "const": "computer"
         }
       ]
     },
@@ -612,6 +622,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/A2aBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "browser": {
+          "description": "Semantic-first browser AXTree & W3C WebMCP settings (`protocol = \"browser\"`, `CUA-001`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserBranchSpec"
             },
             {
               "type": "null"
@@ -634,6 +655,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/CodeBranchSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "computer": {
+          "description": "Sandboxed desktop accessibility settings (`protocol = \"computer\"`, `CUA-001`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComputerBranchSpec"
             },
             {
               "type": "null"
@@ -791,6 +823,81 @@
       "type": "string",
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "BrowserBranchSpec": {
+      "description": "`[branches.browser]`: semantic-first Browser AXTree & W3C WebMCP branch (`CUA-001`..`CUA-007`).",
+      "type": "object",
+      "properties": {
+        "allow_screenshots": {
+          "description": "Allow opt-in bounded non-cacheable screenshot fallback (`CUA-007`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_set_of_mark": {
+          "description": "Permit deterministic Set-of-Mark overlays anchored to AX node IDs (`CUA-007`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allowed_hosts": {
+          "description": "Optional host[:port] allowlist constraining browser egress (`CUA-003`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "auth": {
+          "description": "Optional upstream authentication (`SecretRef` only, `INV-15`).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "cdp_endpoint": {
+          "description": "Chrome DevTools Protocol endpoint (`ws://`, `wss://`, `http://`, or `https://`).",
+          "type": "string"
+        },
+        "mask_sensitive_fields": {
+          "description": "Mask password/OTP/secure fields in snapshots and diffs (`CUA-005`).",
+          "type": "boolean",
+          "default": true
+        },
+        "max_actions_per_session": {
+          "description": "Maximum actions permitted per session (`1..=10_000`, `CUA-010`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 100,
+          "minimum": 0
+        },
+        "max_screenshot_bytes": {
+          "description": "Maximum screenshot payload size in bytes (`1..=16_777_216`, `CUA-007`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 2097152,
+          "minimum": 0
+        },
+        "require_approval_for_destructive": {
+          "description": "Require `ApprovalProof` + `IdempotencyKey` on destructive actions (`CUA-006`).",
+          "type": "boolean",
+          "default": true
+        },
+        "session_timeout_ms": {
+          "description": "Per-session deadline timeout in milliseconds (`1_000..=300_000`, `CUA-010`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 30000,
+          "minimum": 0
+        },
+        "webmcp_enabled": {
+          "description": "Enable W3C WebMCP (`navigator.modelContext`) discovery and dispatch (`CUA-004`).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cdp_endpoint"
+      ]
     },
     "CliBranchSpec": {
       "description": "`[branches.cli]`: sandboxed, sha256-pinned local binary connector (`CMP-060`, `SEC-061`).",
@@ -996,6 +1103,165 @@
       "required": [
         "repo_id",
         "root_dir"
+      ]
+    },
+    "ComputerBranchSpec": {
+      "description": "`[branches.computer]`: sandboxed desktop accessibility branch (`CUA-001`..`CUA-010`).",
+      "type": "object",
+      "properties": {
+        "allow_local_desktop": {
+          "description": "Explicit opt-in required whenever `isolation = \"local_desktop\"` (`CUA-008`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_screenshots": {
+          "description": "Allow opt-in bounded non-cacheable screenshot fallback (`CUA-007`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allow_set_of_mark": {
+          "description": "Permit deterministic Set-of-Mark overlays anchored to AX node IDs (`CUA-007`).",
+          "type": "boolean",
+          "default": false
+        },
+        "allowed_apps": {
+          "description": "Mandatory non-empty application allowlist (`CUA-008`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auth": {
+          "description": "Optional upstream authentication (`SecretRef` only, `INV-15`).",
+          "$ref": "#/$defs/BranchAuthSpec",
+          "default": {
+            "kind": "none"
+          }
+        },
+        "denied_apps": {
+          "description": "Additional denied applications merged with [`DEFAULT_CUA_DENIED_APPS`] (`CUA-008`).",
+          "type": "array",
+          "default": [
+            "1password",
+            "bitwarden",
+            "keychain",
+            "keepass",
+            "keepassxc",
+            "dashlane",
+            "lastpass",
+            "gnome-keyring",
+            "kwallet",
+            "bash",
+            "sh",
+            "zsh",
+            "fish",
+            "powershell",
+            "pwsh",
+            "cmd",
+            "cmd.exe",
+            "terminal",
+            "iterm",
+            "iterm2",
+            "alacritty",
+            "kitty",
+            "wezterm"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "driver": {
+          "description": "Platform accessibility driver backend (`CUA-009`).",
+          "$ref": "#/$defs/ComputerDriverKind",
+          "default": "sandboxed"
+        },
+        "isolation": {
+          "description": "Execution isolation mode (`sandboxed` default; `local_desktop` forbidden in `prod`).",
+          "$ref": "#/$defs/CuaIsolationMode",
+          "default": "sandboxed"
+        },
+        "mask_sensitive_fields": {
+          "description": "Mask password/OTP/secure fields in snapshots and diffs (`CUA-005`).",
+          "type": "boolean",
+          "default": true
+        },
+        "max_actions_per_session": {
+          "description": "Maximum actions permitted per session (`1..=10_000`, `CUA-010`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 100,
+          "minimum": 0
+        },
+        "max_screenshot_bytes": {
+          "description": "Maximum screenshot payload size in bytes (`1..=16_777_216`, `CUA-007`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 2097152,
+          "minimum": 0
+        },
+        "require_approval_for_destructive": {
+          "description": "Require `ApprovalProof` + `IdempotencyKey` on destructive actions (`CUA-006`).",
+          "type": "boolean",
+          "default": true
+        },
+        "sandbox_endpoint": {
+          "description": "Optional sandbox control endpoint (`ws://`, `wss://`, `http://`, or `https://`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_timeout_ms": {
+          "description": "Per-session deadline timeout in milliseconds (`1_000..=300_000`, `CUA-010`).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 30000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "allowed_apps"
+      ]
+    },
+    "ComputerDriverKind": {
+      "description": "OS accessibility driver backend for `protocol = \"computer\"` (`CUA-009`).",
+      "oneOf": [
+        {
+          "description": "Sandboxed in-process/remote virtual accessibility driver (default).",
+          "type": "string",
+          "const": "sandboxed"
+        },
+        {
+          "description": "macOS `AXUIElement` fixed-argv accessibility driver (`MacOsAxDriver`).",
+          "type": "string",
+          "const": "mac_os_ax"
+        },
+        {
+          "description": "Linux `AT-SPI2` fixed-argv accessibility driver (`LinuxAtSpiDriver`).",
+          "type": "string",
+          "const": "linux_at_spi"
+        },
+        {
+          "description": "Windows UI Automation fixed-argv accessibility driver (`WindowsUiaDriver`).",
+          "type": "string",
+          "const": "windows_uia"
+        }
+      ]
+    },
+    "CuaIsolationMode": {
+      "description": "Isolation boundary for computer-use and browser automation (`CUA-008`).",
+      "oneOf": [
+        {
+          "description": "Isolated container, virtual display, or sandboxed browser/desktop session (default).",
+          "type": "string",
+          "const": "sandboxed"
+        },
+        {
+          "description": "Host local desktop session (requires explicit `allow_local_desktop = true`; forbidden in `prod`).",
+          "type": "string",
+          "const": "local_desktop"
+        }
       ]
     },
     "EmbeddingAuthHeaderKind": {

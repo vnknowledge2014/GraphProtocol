@@ -16,6 +16,16 @@ use crate::snapshot::{Protocol, TrustTier};
 
 #[path = "branches_v12.rs"]
 mod branches_v12;
+#[path = "branches_cua.rs"]
+mod branches_cua;
+pub use branches_cua::{
+    BrowserBranchSpec, CUA_FORBIDDEN_SCHEMES, ComputerBranchSpec, ComputerDriverKind,
+    CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, DEFAULT_CUA_MAX_ACTIONS_PER_SESSION,
+    DEFAULT_CUA_MAX_SCREENSHOT_BYTES, DEFAULT_CUA_SESSION_TIMEOUT_MS,
+    MAX_CUA_MAX_ACTIONS_PER_SESSION, MAX_CUA_MAX_SCREENSHOT_BYTES, MAX_CUA_SESSION_TIMEOUT_MS,
+    MIN_CUA_SESSION_TIMEOUT_MS, has_forbidden_cua_scheme,
+};
+use branches_cua::{check_browser, check_computer};
 pub use branches_v12::{
     CliBranchSpec, CliOpKind, CliOperationBranchSpec, CliSideEffectKind, CodeBranchSpec,
     GraphqlAuthBranchKind, GraphqlAuthBranchSpec, GraphqlBatchKind, GraphqlBranchSpec,
@@ -30,7 +40,7 @@ use branches_v12::{
     check_surreal,
 };
 
-/// Wire protocol of a configured branch (`DATA-012`, `CMP-024`: 13 runtime protocols).
+/// Wire protocol of a configured branch (`DATA-012`, `CMP-024`, `CUA-001`: 15 runtime protocols).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchProtocol {
@@ -60,6 +70,10 @@ pub enum BranchProtocol {
     Olap,
     /// A BSL-free SurrealDB 3.x HTTP/SQL endpoint (`gap-ngc-surreal`, `DATA-007`..`DATA-011`).
     Surreal,
+    /// A semantic-first browser AXTree & W3C WebMCP adapter (`gap-ngc-browser`, `CUA-001`..`CUA-016`).
+    Browser,
+    /// A sandboxed desktop accessibility adapter (`gap-ngc-computer`, `CUA-001`..`CUA-016`).
+    Computer,
 }
 
 impl BranchProtocol {
@@ -80,6 +94,8 @@ impl BranchProtocol {
             Self::Ndc => "ndc",
             Self::Olap => "olap",
             Self::Surreal => "surreal",
+            Self::Browser => "browser",
+            Self::Computer => "computer",
         }
     }
 
@@ -101,6 +117,8 @@ impl BranchProtocol {
             Self::Ndc => (Protocol::Custom, Some("ndc")),
             Self::Olap => (Protocol::Custom, Some("olap")),
             Self::Surreal => (Protocol::Custom, Some("surreal")),
+            Self::Browser => (Protocol::Custom, Some("browser")),
+            Self::Computer => (Protocol::Custom, Some("computer")),
         }
     }
 }
@@ -387,14 +405,23 @@ pub struct BranchSpec {
     /// BSL-free SurrealDB 3.x HTTP/SQL settings (`protocol = "surreal"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surreal: Option<SurrealBranchSpec>,
+    /// Semantic-first browser AXTree & W3C WebMCP settings (`protocol = "browser"`, `CUA-001`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<BrowserBranchSpec>,
+    /// Sandboxed desktop accessibility settings (`protocol = "computer"`, `CUA-001`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<ComputerBranchSpec>,
 }
 
 impl BranchSpec {
-    /// Effective trust tier (`T2` by default for `peer` per `FED-005`, `T1` otherwise when unset).
+    /// Effective trust tier (`T2` by default for `peer`, `a2a`, `browser`, and `computer` per `FED-005`/`CUA-002`; `T1` otherwise when unset).
     #[must_use]
     pub fn trust_tier(&self) -> TrustTier {
         self.trust.unwrap_or(match self.protocol {
-            BranchProtocol::Peer | BranchProtocol::A2a => TrustTier::T2,
+            BranchProtocol::Peer
+            | BranchProtocol::A2a
+            | BranchProtocol::Browser
+            | BranchProtocol::Computer => TrustTier::T2,
             BranchProtocol::Openapi
             | BranchProtocol::Mcp
             | BranchProtocol::Vector
@@ -409,7 +436,7 @@ impl BranchSpec {
         })
     }
 
-    fn present_tables(&self) -> [(&'static str, bool); 13] {
+    fn present_tables(&self) -> [(&'static str, bool); 15] {
         [
             ("openapi", self.openapi.is_some()),
             ("mcp", self.mcp.is_some()),
@@ -424,6 +451,8 @@ impl BranchSpec {
             ("ndc", self.ndc.is_some()),
             ("olap", self.olap.is_some()),
             ("surreal", self.surreal.is_some()),
+            ("browser", self.browser.is_some()),
+            ("computer", self.computer.is_some()),
         ]
     }
 }
@@ -917,6 +946,21 @@ pub fn validate_branches_and_keys(
                 check_surreal(
                     &format!("{path}.surreal"),
                     branch.surreal.as_ref().ok_or_else(|| missing("surreal"))?,
+                )?;
+            }
+            BranchProtocol::Browser => {
+                check_browser(
+                    &format!("{path}.browser"),
+                    branch.browser.as_ref().ok_or_else(|| missing("browser"))?,
+                )?;
+            }
+            BranchProtocol::Computer => {
+                check_computer(
+                    &format!("{path}.computer"),
+                    branch
+                        .computer
+                        .as_ref()
+                        .ok_or_else(|| missing("computer"))?,
                 )?;
             }
         }
@@ -1481,6 +1525,117 @@ max_hops = 6
                 "[[branches]]\nid = \"bad\"\nprotocol = \"a2a\"\n[branches.a2a]\nurl = \"https://agent.example.com/a2a\"\nmax_hops = 17\n"
             )),
             "branches[0].a2a.max_hops"
+        );
+    }
+
+    // spec: CUA-002, CUA-003, CUA-007, CUA-008, CUA-010
+    #[test]
+    fn cua_browser_and_computer_defaults_and_validation() {
+        let ok = parse(
+            r#"
+[[branches]]
+id = "web"
+protocol = "browser"
+[branches.browser]
+cdp_endpoint = "ws://127.0.0.1:9222/devtools/browser/abc"
+allowed_hosts = ["example.com:443"]
+
+[[branches]]
+id = "desk"
+protocol = "computer"
+[branches.computer]
+allowed_apps = ["Notes", "Calculator"]
+"#,
+        )
+        .expect("valid browser and computer branches");
+        assert_eq!(ok.branches[0].trust_tier(), TrustTier::T2);
+        assert_eq!(
+            ok.branches[0].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("browser"))
+        );
+        let browser = ok.branches[0].browser.as_ref().expect("browser");
+        assert!(browser.webmcp_enabled);
+        assert!(!browser.allow_screenshots);
+        assert!(browser.mask_sensitive_fields);
+        assert!(browser.require_approval_for_destructive);
+        assert_eq!(
+            browser.max_actions_per_session,
+            DEFAULT_CUA_MAX_ACTIONS_PER_SESSION
+        );
+        assert_eq!(browser.max_screenshot_bytes, DEFAULT_CUA_MAX_SCREENSHOT_BYTES);
+
+        assert_eq!(ok.branches[1].trust_tier(), TrustTier::T2);
+        assert_eq!(
+            ok.branches[1].protocol.snapshot_protocol(),
+            (Protocol::Custom, Some("computer"))
+        );
+        let computer = ok.branches[1].computer.as_ref().expect("computer");
+        assert_eq!(computer.isolation, CuaIsolationMode::Sandboxed);
+        assert_eq!(computer.driver, ComputerDriverKind::Sandboxed);
+        assert!(!computer.allow_local_desktop);
+        assert!(!computer.allow_screenshots);
+
+        for scheme in CUA_FORBIDDEN_SCHEMES {
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"bad\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"{scheme}//x\"\n"
+                ))),
+                "branches[0].browser.cdp_endpoint"
+            );
+        }
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"wss://user:pw@example.com/cdp\"\n"
+            )),
+            "branches[0].browser.cdp_endpoint"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"ws://127.0.0.1:9222\"\nmax_actions_per_session = 0\n"
+            )),
+            "branches[0].browser.max_actions_per_session"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"ws://127.0.0.1:9222\"\nmax_screenshot_bytes = 0\n"
+            )),
+            "branches[0].browser.max_screenshot_bytes"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nallowed_apps = []\n"
+            )),
+            "branches[0].computer.allowed_apps"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nallowed_apps = [\"1Password.app\"]\ndenied_apps = []\n"
+            )),
+            "branches[0].computer.allowed_apps[0]"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nallowed_apps = [\"/bin/bash\"]\n"
+            )),
+            "branches[0].computer.allowed_apps[0]"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nisolation = \"local_desktop\"\nallowed_apps = [\"Notes\"]\n"
+            )),
+            "branches[0].computer.allow_local_desktop"
+        );
+        assert_eq!(
+            path_of(parse(
+                "profile = \"prod\"\n[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nisolation = \"local_desktop\"\nallow_local_desktop = true\nallowed_apps = [\"Notes\"]\n"
+            )),
+            "branches[0].computer.isolation"
+        );
+        assert_eq!(
+            path_of(parse(
+                "profile = \"prod\"\n[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nallow_local_desktop = true\nallowed_apps = [\"Notes\"]\n"
+            )),
+            "branches[0].computer.isolation"
         );
     }
 }

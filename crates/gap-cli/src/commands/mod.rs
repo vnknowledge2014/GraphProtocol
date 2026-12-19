@@ -1137,6 +1137,25 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
                 "surreal".to_owned(),
                 [0u8; 32],
             ),
+            BranchProtocol::Browser => (
+                Protocol::Custom,
+                branch
+                    .browser
+                    .as_ref()
+                    .map_or_else(String::new, |b| b.cdp_endpoint.clone()),
+                "browser".to_owned(),
+                [0u8; 32],
+            ),
+            BranchProtocol::Computer => (
+                Protocol::Custom,
+                branch
+                    .computer
+                    .as_ref()
+                    .and_then(|c| c.sandbox_endpoint.clone())
+                    .unwrap_or_default(),
+                "computer".to_owned(),
+                [0u8; 32],
+            ),
         };
 
         let desc = Arc::new(BranchDescriptor {

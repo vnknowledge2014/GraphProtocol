@@ -240,6 +240,8 @@ async fn embed_minimal_disabled_adapter_returns_clear_feature_error() {
         ndc: None,
         olap: None,
         surreal: None,
+        browser: None,
+        computer: None,
     };
     let uid = gap_server::derive_branch_uid(&spec.id);
     let err = DefaultBranchFactory

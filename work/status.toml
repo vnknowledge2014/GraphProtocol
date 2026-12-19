@@ -337,3 +337,14 @@ state = "done"
 state = "done"
 ["WP-M18-04"]
 state = "done"
+
+["WP-M19-01"]
+state = "done"
+["WP-M19-02"]
+state = "pending"
+["WP-M19-03"]
+state = "pending"
+["WP-M19-04"]
+state = "pending"
+["WP-M19-05"]
+state = "pending"

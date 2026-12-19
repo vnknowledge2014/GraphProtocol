@@ -3494,12 +3494,6 @@ acceptance = [
   "python3 web/build_site.py --check",
 ]
 
-
-# ===========================================================================
-# Milestone 18 — System-1 Decision Models v2 (Gemini Decision 2, Jev 1.16
-# LTSafe) & Native gap-net PQC HTTPS TLS (GAP v1.4.1)
-# ===========================================================================
-
 [[wp]]
 id = "WP-M18-01"
 title = "ADR-054, RTE-047..049/051 spec updates, M18 WPs & gap-core router v2/TLS config"
@@ -3611,4 +3605,139 @@ acceptance = [
   "python3 tools/check_refs.py",
   "python3 tools/spec_trace.py --strict",
   "python3 web/build_site.py --check",
+]
+
+[[wp]]
+id = "WP-M19-01"
+title = "Spec 19, ADR-055/056, M19 WPs, gap-core CUA config, schema & layer registrations"
+milestone = "M19"
+role = "coder"
+size = "M"
+depends_on = ["WP-M18-04"]
+owns = [
+  "spec/19-computer-use.md",
+  "docs/01-DECISIONS.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/src/config/branches_cua.rs",
+  "crates/gap-core/src/config/branches.rs",
+  "crates/gap-core/src/config.rs",
+  "docs/config.schema.json",
+  "tools/layers.toml",
+  "tools/test_check_layers.py",
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/embed.rs",
+  "crates/gap-server/tests/v12_protocols_and_redactor.rs",
+  "adapters/gap-ngc-peer/tests/peer_connector.rs",
+  "crates/gap-cli/src/commands/mod.rs",
+]
+spec_refs = ["ADR-055", "ADR-056", "ADR-024", "ADR-033", "ARC-002", "ARC-003", "INV-01", "INV-04", "INV-09", "INV-12", "INV-15", "SEC-083"]
+deliverables = [
+  "Normative spec/19-computer-use.md (CUA-001..CUA-016) plus ADR-055 and ADR-056",
+  "WP-M19-01..WP-M19-05 registered in work/work-packages.toml and work/status.toml",
+  "BranchProtocol::Browser/Computer, CuaIsolationMode, ComputerDriverKind, BrowserBranchSpec, ComputerBranchSpec, validation, unit tests, and regenerated docs/config.schema.json",
+  "Layer L4 + no_ml entries in tools/layers.toml and minimal workspace stub match arms",
+]
+acceptance = [
+  "cargo test --offline -p gap-core",
+  "python3 tools/wp.py validate",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M19-02"
+title = "gap-ngc-browser adapter: CDP WS over gap-net, AXTree UI graph & W3C WebMCP"
+milestone = "M19"
+role = "coder"
+size = "L"
+depends_on = ["WP-M19-01"]
+owns = [
+  "adapters/gap-ngc-browser/**",
+  "Cargo.toml",
+]
+spec_refs = ["ADR-055", "ADR-002", "ADR-033", "ARC-002", "ARC-003", "INV-04", "INV-12", "INV-15", "SEC-083"]
+deliverables = [
+  "gap-ngc-browser crate (#![forbid(unsafe_code)], zero new external crates) with pure-Rust RFC 6455 CDP WS over gap-net::stream::connect_pinned_stream; workspace Cargo.toml registration for M19 adapters",
+  "Semantic AXTree UI graph, W3C WebMCP tool descriptors & Permissions-Policy enforcement, typeSecret(SecretRef), destructive ApprovalProof gate, bounded screenshots, and macro distillation",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-browser",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M19-03"
+title = "gap-ngc-computer adapter: sandboxed OS accessibility drivers & denylist"
+milestone = "M19"
+role = "coder"
+size = "L"
+depends_on = ["WP-M19-01"]
+owns = [
+  "adapters/gap-ngc-computer/**",
+]
+spec_refs = ["ADR-056", "ADR-002", "ADR-033", "ARC-002", "ARC-003", "INV-04", "INV-12", "INV-15", "SEC-083"]
+deliverables = [
+  "gap-ngc-computer crate (#![forbid(unsafe_code)], zero new external crates) with MacOsAxDriver, LinuxAtSpiDriver, WindowsUiaDriver using fixed-argv execution only",
+  "CuaIsolationMode enforcement, secret-manager/shell denylist, KillSwitch + max_actions_per_session + RAII cancel-on-drop guards, typeSecret, bounded screenshots, and macro distillation",
+]
+acceptance = [
+  "cargo test --offline -p gap-ngc-computer",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M19-04"
+title = "gap-server/gap-cli/gap-route CUA wiring, check_cua_branches & integration tests"
+milestone = "M19"
+role = "coder"
+size = "M"
+depends_on = ["WP-M19-02", "WP-M19-03"]
+owns = [
+  "crates/gap-server/src/assemble.rs",
+  "crates/gap-server/src/runtime_m8/**",
+  "crates/gap-server/Cargo.toml",
+  "crates/gap-route/src/**",
+  "crates/gap-cli/src/commands/**",
+  "crates/gap-cli/src/doctor.rs",
+  "crates/gap-server/tests/**",
+  "crates/gap-cli/tests/**",
+]
+spec_refs = ["ADR-055", "ADR-056", "INV-01", "INV-04", "INV-09", "INV-12", "SEC-083"]
+deliverables = [
+  "Server branch assembly for Browser/Computer, ResponseCache exclusion for live UI/screenshots, and deterministic gap-route priority preference",
+  "gap doctor check_cua_branches check and end-to-end M19 server/CLI integration tests",
+]
+acceptance = [
+  "cargo test --offline -p gap-server -p gap-cli -p gap-route",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+]
+
+[[wp]]
+id = "WP-M19-05"
+title = "GAP v1.5.0 docs, traceability, handoff & M19 release gate"
+milestone = "M19"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M19-04"]
+owns = [
+  "docs/traceability.md",
+  "docs/gates/M19.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "work/status.toml",
+  "work/handoffs/**",
+]
+spec_refs = ["ADR-055", "ADR-056", "ADR-021", "ARC-002", "INV-01", "INV-04", "INV-15"]
+deliverables = [
+  "Regenerated traceability, measured M19 gate report, updated changelog/docs, handoff, and full offline CI verification",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
 ]

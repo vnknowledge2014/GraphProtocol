@@ -134,6 +134,8 @@ fn embedded_branch_spec(id: BranchId, trust: TrustTier) -> BranchSpec {
         ndc: None,
         olap: None,
         surreal: None,
+        browser: None,
+        computer: None,
     }
 }
 
