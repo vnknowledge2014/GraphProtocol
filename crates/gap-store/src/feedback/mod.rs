@@ -10,7 +10,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -22,6 +21,9 @@ use serde_json::{Value, json};
 
 use crate::audit::{AuditChain, AuditEntry, AuditLog};
 use crate::error::StoreError;
+use crate::sqlite::{
+    ensure_private_parent_dir, precreate_private_file_0600, secure_sqlite_file_permissions,
+};
 
 /// Maximum elapsed window (`5 minutes`) between discovery and server-observed execution
 /// attribution (`RTE-110`).
@@ -207,13 +209,12 @@ impl SqliteFeedbackStore {
                 reason: "feedback sqlite path must not be empty",
             });
         }
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|_| StoreError::Backend)?;
-        }
+        ensure_private_parent_dir(path)?;
+        precreate_private_file_0600(path)?;
         let conn = Connection::open(path).map_err(|_| StoreError::Backend)?;
-        Self::configure_and_init(conn, true)
+        let store = Self::configure_and_init(conn, true)?;
+        secure_sqlite_file_permissions(path)?;
+        Ok(store)
     }
 
     /// Opens an isolated in-memory SQLite feedback database suitable for hermetic tests.
@@ -227,11 +228,22 @@ impl SqliteFeedbackStore {
     }
 
     fn configure_and_init(conn: Connection, enable_wal: bool) -> Result<Self, StoreError> {
-        conn.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
-            .map_err(|_| StoreError::Backend)?;
+        conn.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA trusted_schema = OFF;
+             PRAGMA cell_size_check = ON;
+             PRAGMA foreign_keys = ON;",
+        )
+        .map_err(|_| StoreError::Backend)?;
         if enable_wal {
-            let _ = conn.pragma_update(None, "journal_mode", "WAL");
-            let _ = conn.pragma_update(None, "synchronous", "FULL");
+            let mode: String = conn
+                .query_row("PRAGMA journal_mode = WAL;", [], |row| row.get(0))
+                .map_err(|_| StoreError::Backend)?;
+            if !mode.eq_ignore_ascii_case("wal") {
+                return Err(StoreError::Backend);
+            }
+            conn.execute_batch("PRAGMA synchronous = FULL;")
+                .map_err(|_| StoreError::Backend)?;
         }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS routing_feedback (

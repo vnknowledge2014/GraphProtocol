@@ -52,14 +52,21 @@ pub(crate) fn build_search_nodes_fts_sql(fts_table: &str) -> String {
     )
 }
 
+/// Maximum number of literal tokens emitted into an FTS5 `MATCH` query.
+pub(crate) const MAX_FTS5_TOKENS: usize = 64;
+
 /// Splits an untrusted user query into alphanumeric tokens (`unicode61`-aligned) and quotes each
 /// token so FTS5 operators (`"`, `*`, `NEAR(`, `-`, `:`, `OR`, `AND`, `NOT`, `^`, `(`, `)`) are
 /// never interpreted as syntax (`m2-01-design.md` §7).
 pub(crate) fn build_fts5_literal_query(raw: &str) -> Option<String> {
     let mut expr = String::new();
+    let mut count = 0_usize;
     for token in raw.split(|c: char| !c.is_alphanumeric()) {
         if token.is_empty() {
             continue;
+        }
+        if count >= MAX_FTS5_TOKENS {
+            break;
         }
         if !expr.is_empty() {
             expr.push(' ');
@@ -67,6 +74,7 @@ pub(crate) fn build_fts5_literal_query(raw: &str) -> Option<String> {
         expr.push('"');
         expr.push_str(token);
         expr.push('"');
+        count += 1;
     }
     if expr.is_empty() { None } else { Some(expr) }
 }

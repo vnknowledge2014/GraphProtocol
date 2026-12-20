@@ -7,7 +7,6 @@
 //! contending on `fsync`.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -35,7 +34,10 @@ use crate::audit::canonical::{
 use crate::audit::sqlite::SqliteAuditLog;
 use crate::audit::{AuditChain, AuditEntry, AuditLog, AuditRecord, AuditVerifyReport};
 use crate::error::StoreError;
-use crate::sqlite::{DEFAULT_BUSY_TIMEOUT_MS, Durability, lock_unpoisoned, map_sqlite_err};
+use crate::sqlite::{
+    DEFAULT_BUSY_TIMEOUT_MS, Durability, ensure_private_parent_dir, lock_unpoisoned,
+    map_sqlite_err, precreate_private_file_0600, secure_sqlite_file_permissions,
+};
 
 /// Configuration for [`NonBlockingAuditSequencer`] (`REC-007`, `SEC-090`).
 #[derive(Debug, Clone)]
@@ -401,7 +403,8 @@ impl ReadPool {
                 .map_err(map_sqlite_err)?;
             conn.execute_batch(
                 "PRAGMA query_only = ON;
-                 PRAGMA trusted_schema = OFF;",
+                 PRAGMA trusted_schema = OFF;
+                 PRAGMA cell_size_check = ON;",
             )
             .map_err(map_sqlite_err)?;
             conns.push(Mutex::new(conn));
@@ -470,11 +473,9 @@ impl Drop for NonBlockingAuditSequencer {
 }
 
 fn configure_writer_connection(config: &AuditSequencerConfig) -> Result<Connection, StoreError> {
-    if let Some(ref path) = config.path
-        && let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|_| StoreError::Backend)?;
+    if let Some(ref path) = config.path {
+        ensure_private_parent_dir(path)?;
+        precreate_private_file_0600(path)?;
     }
 
     let conn = match config.path {
@@ -485,18 +486,28 @@ fn configure_writer_connection(config: &AuditSequencerConfig) -> Result<Connecti
     conn.busy_timeout(Duration::from_millis(u64::from(config.busy_timeout_ms)))
         .map_err(map_sqlite_err)?;
 
+    conn.execute_batch(
+        "PRAGMA trusted_schema = OFF;
+         PRAGMA cell_size_check = ON;
+         PRAGMA foreign_keys = ON;",
+    )
+    .map_err(map_sqlite_err)?;
     let sync_sql = match config.durability {
         Durability::Full => "PRAGMA synchronous = FULL;",
         Durability::Normal => "PRAGMA synchronous = NORMAL;",
         Durability::Off => "PRAGMA synchronous = OFF;",
     };
     conn.execute_batch(sync_sql).map_err(map_sqlite_err)?;
+    if config.path.is_some() {
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode = WAL;", [], |row| row.get(0))
+            .map_err(map_sqlite_err)?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(StoreError::Backend);
+        }
+    }
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA trusted_schema = OFF;
-         PRAGMA cell_size_check = ON;
-         PRAGMA foreign_keys = ON;
-         CREATE TABLE IF NOT EXISTS audit (
+        "CREATE TABLE IF NOT EXISTS audit (
              chain_key TEXT NOT NULL,
              seq INTEGER NOT NULL,
              ts_unix_nanos TEXT NOT NULL,
@@ -514,6 +525,9 @@ fn configure_writer_connection(config: &AuditSequencerConfig) -> Result<Connecti
     )
     .map_err(map_sqlite_err)?;
     init_anchor_v2_schema(&conn)?;
+    if let Some(ref path) = config.path {
+        secure_sqlite_file_permissions(path)?;
+    }
     Ok(conn)
 }
 
@@ -934,7 +948,11 @@ impl NonBlockingAuditSequencer {
 
         let conn = configure_writer_connection(&config)?;
         let read_pool = match config.path {
-            Some(ref p) => Some(ReadPool::open(p, 4, config.busy_timeout_ms)?),
+            Some(ref p) => {
+                let pool = ReadPool::open(p, 4, config.busy_timeout_ms)?;
+                secure_sqlite_file_permissions(p)?;
+                Some(pool)
+            }
             None => None,
         };
 

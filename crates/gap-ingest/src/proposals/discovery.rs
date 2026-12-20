@@ -345,10 +345,11 @@ impl UnmappedEventIntake {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        purge_expired_locked(&mut guard.pending, now);
+        purge_expired_locked(&mut guard.pending, now, self.config.retention_secs);
 
         let sf_window_us =
             i128::from(self.config.singleflight_window_secs) * i128::from(MICROS_PER_SEC);
+        purge_stale_last_seen_locked(&mut guard.last_seen, now, sf_window_us);
         let sf_key = (tenant.tenant().clone(), query_hash.clone());
         if let Some(prev_ts) = guard.last_seen.get(&sf_key) {
             let delta = i128::from(now.unix_micros()) - i128::from(prev_ts.unix_micros());
@@ -358,18 +359,21 @@ impl UnmappedEventIntake {
         }
 
         let rate_window_us = i128::from(RATE_WINDOW_SECS) * i128::from(MICROS_PER_SEC);
+        guard.rate_buckets.retain(|_, q| {
+            while let Some(front) = q.front().copied() {
+                let age = i128::from(now.unix_micros()) - i128::from(front.unix_micros());
+                if age >= rate_window_us {
+                    let _ = q.pop_front();
+                } else {
+                    break;
+                }
+            }
+            !q.is_empty()
+        });
         let bucket = guard
             .rate_buckets
             .entry(tenant.tenant().clone())
             .or_default();
-        while let Some(front) = bucket.front().copied() {
-            let age = i128::from(now.unix_micros()) - i128::from(front.unix_micros());
-            if age >= rate_window_us {
-                let _ = bucket.pop_front();
-            } else {
-                break;
-            }
-        }
         if bucket.len() >= self.config.rate_limit_per_min {
             guard.dropped_total = guard.dropped_total.saturating_add(1);
             return Ok(IntakeOutcome::RateLimited {
@@ -403,17 +407,42 @@ impl UnmappedEventIntake {
     #[must_use]
     pub fn drain_pending(&self) -> Vec<UnmappedDomainEvent> {
         let now = self.clock.now_timestamp();
+        let sf_window_us =
+            i128::from(self.config.singleflight_window_secs) * i128::from(MICROS_PER_SEC);
         let mut guard = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        purge_expired_locked(&mut guard.pending, now);
+        purge_expired_locked(&mut guard.pending, now, self.config.retention_secs);
+        purge_stale_last_seen_locked(&mut guard.last_seen, now, sf_window_us);
         guard.pending.drain(..).collect()
     }
 }
 
-fn purge_expired_locked(pending: &mut VecDeque<UnmappedDomainEvent>, now: Timestamp) {
-    pending.retain(|ev| ev.expires_at.is_none_or(|exp| now < exp));
+fn purge_expired_locked(
+    pending: &mut VecDeque<UnmappedDomainEvent>,
+    now: Timestamp,
+    retention_secs: u64,
+) {
+    let max_age_us = i128::from(retention_secs) * i128::from(MICROS_PER_SEC);
+    pending.retain(|ev| match ev.expires_at {
+        Some(exp) => now < exp,
+        None => {
+            let age_us = i128::from(now.unix_micros()) - i128::from(ev.emitted_at.unix_micros());
+            age_us >= 0 && age_us < max_age_us
+        }
+    });
+}
+
+fn purge_stale_last_seen_locked(
+    last_seen: &mut BTreeMap<(TenantId, String), Timestamp>,
+    now: Timestamp,
+    sf_window_us: i128,
+) {
+    last_seen.retain(|_, prev_ts| {
+        let delta = i128::from(now.unix_micros()) - i128::from(prev_ts.unix_micros());
+        delta >= 0 && delta < sf_window_us
+    });
 }
 
 fn add_secs(ts: Timestamp, secs: u64) -> Result<Timestamp, ProposalError> {
@@ -557,12 +586,14 @@ impl DiscoveryWorker {
 
 fn extract_uri_host(uri: &str) -> Option<String> {
     let (_, after) = uri.split_once("://")?;
-    let authority = after.split('/').next()?;
-    let hostport = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
-    let host = if hostport.starts_with('[') {
-        hostport.find(']').map(|end| &hostport[..=end])?
+    let authority = after.split(['/', '?', '#']).next()?;
+    if authority.contains('@') || authority.contains('\\') {
+        return None;
+    }
+    let host = if authority.starts_with('[') {
+        authority.find(']').map(|end| &authority[..=end])?
     } else {
-        hostport.split(':').next().unwrap_or(hostport)
+        authority.split(':').next().unwrap_or(authority)
     };
     if host.is_empty() {
         None

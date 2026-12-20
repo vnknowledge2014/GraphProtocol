@@ -5,7 +5,7 @@
 //! embedded inline in [`crate::tasks::TaskRecord`] or [`crate::tasks::TaskEventRecord`].
 
 use std::fmt::Write as _;
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,7 @@ use gap_core::ids::{TaskId, TenantScope};
 use serde::{Deserialize, Serialize};
 
 use crate::error::StoreError;
+use crate::sqlite::ensure_private_dir;
 
 /// Inline artifact threshold (`1 MiB`, `RUN-086`).
 pub const INLINE_ARTIFACT_MAX_BYTES: usize = 1024 * 1024;
@@ -65,7 +66,7 @@ impl FsArtifactBlobStore {
     /// Returns [`StoreError::Backend`] if the root directory cannot be created.
     pub fn new(root: impl Into<PathBuf>) -> Result<Self, StoreError> {
         let root = root.into();
-        fs::create_dir_all(&root).map_err(|_| StoreError::Backend)?;
+        ensure_private_dir(&root)?;
         Ok(Self {
             root,
             inline_threshold_bytes: INLINE_ARTIFACT_MAX_BYTES,
@@ -121,13 +122,11 @@ impl FsArtifactBlobStore {
             .root
             .join(tenant_shard(tenant.tenant().as_str()))
             .join(task_id.to_string());
-        fs::create_dir_all(&dir).map_err(|_| StoreError::Backend)?;
+        ensure_private_dir(&dir)?;
 
         let blob_path = dir.join(format!("{digest_hex}.blob"));
         if !blob_path.exists() {
-            let mut file = File::create(&blob_path).map_err(|_| StoreError::Backend)?;
-            file.write_all(bytes).map_err(|_| StoreError::Backend)?;
-            file.sync_all().map_err(|_| StoreError::Backend)?;
+            write_blob_atomic_0600(&dir, &digest_hex, &blob_path, bytes)?;
         }
 
         Ok(StoredArtifact::Reference(ArtifactRef {
@@ -178,6 +177,50 @@ impl FsArtifactBlobStore {
         }
         Ok(bytes)
     }
+}
+
+fn write_blob_atomic_0600(
+    dir: &Path,
+    digest_hex: &str,
+    blob_path: &Path,
+    bytes: &[u8],
+) -> Result<(), StoreError> {
+    struct TempCleanup {
+        path: PathBuf,
+        armed: bool,
+    }
+    impl Drop for TempCleanup {
+        fn drop(&mut self) {
+            if self.armed {
+                let _ = fs::remove_file(&self.path);
+            }
+        }
+    }
+
+    let rand = gap_core::csprng_bytes_32();
+    let mut suffix = String::with_capacity(32);
+    for b in &rand[..16] {
+        let _ = write!(&mut suffix, "{b:02x}");
+    }
+    let tmp_path = dir.join(format!(".{digest_hex}.{suffix}.tmp"));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp_path).map_err(|_| StoreError::Backend)?;
+    let mut cleanup = TempCleanup {
+        path: tmp_path,
+        armed: true,
+    };
+    file.write_all(bytes).map_err(|_| StoreError::Backend)?;
+    file.sync_all().map_err(|_| StoreError::Backend)?;
+    drop(file);
+    fs::rename(&cleanup.path, blob_path).map_err(|_| StoreError::Backend)?;
+    cleanup.armed = false;
+    Ok(())
 }
 
 fn tenant_shard(tenant_id: &str) -> String {

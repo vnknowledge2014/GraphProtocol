@@ -627,7 +627,7 @@ fn proposal_two_person_rule_breaking_ack_and_14d_ttl_expiry() {
             "bot",
             ProposeSourceInput {
                 kind: Protocol::Cli,
-                location: "/opt/tools/slow-cli.json".to_owned(),
+                location: "https://tools.example/slow-cli.json".to_owned(),
                 branch: None,
                 trust: TrustTier::T1,
                 notes: None,
@@ -901,4 +901,203 @@ fn discovery_worker_intake_redaction_rate_limit_singleflight_and_allowlist() {
     assert_eq!(proposed_again.len(), 1);
     assert_eq!(proposed_again[0].id, proposed[0].id);
     assert_eq!(proposed_again[0].status, ProposalStatus::Proposed);
+}
+
+// spec: ING-002, ING-003, RTE-100, RTE-101, RTE-102
+#[test]
+fn proposal_location_traversal_local_gate_open_cap_registry_bypass_and_intake_pruning() {
+    use crate::proposals::service::MAX_OPEN_PROPOSALS_PER_TENANT;
+
+    let guard = TempDbGuard::new("hardening");
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let (svc, _) = open_service(&guard, clock.clone(), ApprovalPolicyConfig::default());
+    let tenant = TenantId::new("acme").unwrap().scope();
+
+    // 1. Reject file://, absolute local paths, and percent-encoded / double-encoded traversal.
+    for bad_loc in [
+        "file:///etc/passwd",
+        "FILE:///etc/shadow",
+        "/etc/passwd",
+        "C:\\Windows\\System32\\config",
+        "https://api.example.com/v1/%2e%2e/admin",
+        "https://api.example.com/v1/%2E%2E/admin",
+        "https://api.example.com/v1/%252e%252e/admin",
+        "https://api.example.com/v1/a%2fb",
+        "https://api.example.com/v1/a%5cb",
+        "https://api.example.com/v1/a%00b",
+    ] {
+        assert!(
+            canonicalize_location(bad_loc).is_err(),
+            "location `{bad_loc}` must be rejected"
+        );
+        assert!(
+            propose_source_graphql(
+                &svc,
+                &tenant,
+                "remote-user",
+                ProposeSourceInput {
+                    kind: Protocol::Rest,
+                    location: bad_loc.to_owned(),
+                    branch: None,
+                    trust: TrustTier::T1,
+                    notes: None,
+                },
+                "corr-bad",
+            )
+            .is_err(),
+            "propose_source_graphql must reject `{bad_loc}`"
+        );
+    }
+
+    // Explicit local helper requires admin:ingest and still rejects traversal.
+    let no_scope = AdminCaller::new("viewer", ["read:all"]);
+    let local_input = ProposeSourceInput {
+        kind: Protocol::Cli,
+        location: "/opt/tools/local-cli.json".to_owned(),
+        branch: None,
+        trust: TrustTier::T1,
+        notes: None,
+    };
+    assert!(matches!(
+        svc.propose_source_local(&tenant, &no_scope, local_input.clone()),
+        Err(ProposalError::Forbidden(_))
+    ));
+    let local_ok = svc
+        .propose_source_local(&tenant, &admin_ingest("local-admin"), local_input)
+        .expect("admin:ingest local source allowed");
+    assert_eq!(local_ok.location, "/opt/tools/local-cli.json");
+    assert!(
+        svc.propose_source_local(
+            &tenant,
+            &admin_ingest("local-admin"),
+            ProposeSourceInput {
+                kind: Protocol::Cli,
+                location: "/opt/tools/%2e%2e/etc/passwd".to_owned(),
+                branch: None,
+                trust: TrustTier::T1,
+                notes: None,
+            },
+        )
+        .is_err()
+    );
+
+    // 2. Per-tenant open-proposal cap (we already have 1 open proposal above).
+    for i in 1..MAX_OPEN_PROPOSALS_PER_TENANT {
+        svc.propose_source(
+            &tenant,
+            "bot",
+            ProposeSourceInput {
+                kind: Protocol::Rest,
+                location: format!("https://cap.example/spec-{i}.json"),
+                branch: None,
+                trust: TrustTier::T1,
+                notes: None,
+            },
+        )
+        .expect("within open proposal cap");
+    }
+    // Deduplicating an existing open proposal still succeeds at the cap.
+    let dedup = svc
+        .propose_source(
+            &tenant,
+            "bot",
+            ProposeSourceInput {
+                kind: Protocol::Rest,
+                location: "https://cap.example/spec-1.json".to_owned(),
+                branch: None,
+                trust: TrustTier::T1,
+                notes: None,
+            },
+        )
+        .expect("dedup allowed at cap");
+    assert_eq!(dedup.location, "https://cap.example/spec-1.json");
+    // Creating one more distinct open proposal fails cleanly.
+    assert!(
+        svc.propose_source(
+            &tenant,
+            "bot",
+            ProposeSourceInput {
+                kind: Protocol::Rest,
+                location: "https://cap.example/overflow.json".to_owned(),
+                branch: None,
+                trust: TrustTier::T1,
+                notes: None,
+            },
+        )
+        .is_err()
+    );
+
+    // 3. DiscoveryWorker blocks userinfo/@ query/fragment host spoofing.
+    let other_tenant = TenantId::new("beta").unwrap().scope();
+    let worker = DiscoveryWorker::new(
+        ["allowed.registry"],
+        vec![
+            RegistrySourceEntry {
+                registry_host: "allowed.registry".to_owned(),
+                kind: Protocol::Rest,
+                location: "https://untrusted.example?@allowed.registry".to_owned(),
+                branch: None,
+                trust: TrustTier::T2,
+                keywords: vec!["billing".to_owned()],
+                summary: "spoofed query".to_owned(),
+            },
+            RegistrySourceEntry {
+                registry_host: "allowed.registry".to_owned(),
+                kind: Protocol::Rest,
+                location: "https://untrusted.example#@allowed.registry".to_owned(),
+                branch: None,
+                trust: TrustTier::T2,
+                keywords: vec!["billing".to_owned()],
+                summary: "spoofed fragment".to_owned(),
+            },
+            RegistrySourceEntry {
+                registry_host: "allowed.registry".to_owned(),
+                kind: Protocol::Rest,
+                location: "https://user@allowed.registry/spec.json".to_owned(),
+                branch: None,
+                trust: TrustTier::T2,
+                keywords: vec!["billing".to_owned()],
+                summary: "userinfo rejected".to_owned(),
+            },
+        ],
+    );
+    let intake = UnmappedEventIntake::new(
+        UnmappedIntakeConfig {
+            privacy_store_queries: false,
+            retention_secs: 60,
+            singleflight_window_secs: 30,
+            rate_limit_per_min: 10,
+        },
+        clock.clone(),
+    )
+    .unwrap();
+    let IntakeOutcome::Accepted(ev) = intake
+        .record(
+            &other_tenant,
+            "billing query",
+            vec![("billing".to_owned(), 0.9)],
+        )
+        .unwrap()
+    else {
+        panic!("expected accepted");
+    };
+    assert!(ev.expires_at.is_none());
+    let bypassed = worker.process_event(&svc, &other_tenant, &ev).unwrap();
+    assert!(
+        bypassed.is_empty(),
+        "spoofed registry URLs must be rejected"
+    );
+
+    // 4. Pending entries expire even when privacy_store_queries == false, and stale last_seen is pruned.
+    clock.advance(Duration::from_secs(61));
+    assert!(intake.drain_pending().is_empty());
+    // Singleflight entry from >30s ago was pruned, so the same query is accepted again.
+    let reaccepted = intake
+        .record(
+            &other_tenant,
+            "billing query",
+            vec![("billing".to_owned(), 0.9)],
+        )
+        .unwrap();
+    assert!(matches!(reaccepted, IntakeOutcome::Accepted(_)));
 }

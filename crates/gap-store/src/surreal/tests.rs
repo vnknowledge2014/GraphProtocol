@@ -834,3 +834,143 @@ fn surreal_transport_mode_executes_idempotency_and_audit_surrealql_wire_protocol
     );
     let _ = AuditChain::System;
 }
+
+// spec: INV-15, SEC-075, ADR-020
+#[test]
+fn surreal_config_redacts_password_maps_conflicts_and_persists_remote_writes() {
+    use std::sync::Mutex;
+
+    // 1. SurrealConfig Debug redacts password.
+    let mut cfg = SurrealConfig::remote("https://db.example.com");
+    cfg.username = Some("root".to_owned());
+    cfg.password = Some("top-secret-pw-12345".to_owned());
+    let dbg = format!("{cfg:?}");
+    assert!(!dbg.contains("top-secret-pw-12345"));
+    assert!(dbg.contains("[REDACTED]"));
+
+    // 2. HttpSurrealTransport translates duplicate/already-exists/conflict ERR to StoreError::Conflict.
+    for (detail, expected) in [
+        ("Database index already exists", StoreError::Conflict),
+        (
+            "Database record duplicate key violation",
+            StoreError::Conflict,
+        ),
+        ("Transaction conflict detected", StoreError::Conflict),
+        ("Syntax error near SELECT", StoreError::Backend),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let body = serde_json::json!([{ "status": "ERR", "detail": detail }]).to_string();
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 2048];
+            let _ = sock.read(&mut buf);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(resp.as_bytes()).expect("write resp");
+        });
+        let http_transport: Arc<dyn gap_core::net::OutboundHttpTransport> = Arc::new(
+            gap_net::GapNetHttpTransport::from_policy(gap_sec::egress::EgressPolicy::loopback_dev()),
+        );
+        let t_cfg = SurrealConfig::remote(format!("http://{addr}"))
+            .with_allow_insecure_http_host("127.0.0.1");
+        let transport = HttpSurrealTransport::with_transport(&t_cfg, http_transport).expect("t");
+        let err = transport
+            .execute_surrealql("CREATE audit:1 CONTENT {};")
+            .expect_err("ERR statement must return Err");
+        assert_eq!(err, expected, "detail=`{detail}`");
+        server.join().expect("join server");
+    }
+
+    // 3. SurrealContextStore mirrors writes via self.remote and fails closed on remote error.
+    struct RecordingTransport {
+        stmts: Mutex<Vec<String>>,
+        fail_next: Mutex<bool>,
+    }
+    impl SurrealTransport for RecordingTransport {
+        fn execute_surrealql(&self, surrealql: &str) -> Result<Vec<serde_json::Value>, StoreError> {
+            if *self.fail_next.lock().map_err(|_| StoreError::Backend)? {
+                return Err(StoreError::Backend);
+            }
+            self.stmts
+                .lock()
+                .map_err(|_| StoreError::Backend)?
+                .push(surrealql.to_owned());
+            Ok(vec![serde_json::json!({ "status": "OK", "result": null })])
+        }
+    }
+    let rec = Arc::new(RecordingTransport {
+        stmts: Mutex::new(Vec::new()),
+        fail_next: Mutex::new(false),
+    });
+    let rec_dyn: Arc<dyn SurrealTransport> = Arc::clone(&rec) as Arc<dyn SurrealTransport>;
+    let clock: Arc<dyn Clock> = Arc::new(ManualClock::new(1_700_000_000_000));
+    let store =
+        SurrealContextStore::open_with_transport(SurrealConfig::in_memory(), clock, rec_dyn)
+            .expect("open with transport");
+    let tenant = TenantId::new("acme").expect("tenant").scope();
+    let caller = Caller::new("alice");
+    let node_id = NodeId::new("n:persisted").expect("id");
+    store
+        .put_batch(
+            &tenant,
+            &caller,
+            &[NewNode {
+                id: Some(node_id.clone()),
+                node_type: NodeType::new("Item").expect("type"),
+                label: "Persisted".to_owned(),
+                summary: None,
+                props: Default::default(),
+                scope: ScopeSpec::Global,
+                provenance: Provenance::new("test"),
+            }],
+            &[],
+        )
+        .expect("remote put_batch succeeds");
+    {
+        let recorded = rec.stmts.lock().expect("lock");
+        assert_eq!(recorded.len(), 1);
+        assert!(recorded[0].contains("BEGIN TRANSACTION;"));
+        assert!(recorded[0].contains("CREATE nodes:"));
+        assert!(recorded[0].contains("UPSERT tenant_stats:"));
+        assert!(recorded[0].contains("COMMIT TRANSACTION;"));
+    }
+
+    // Remote failure must NOT mutate local engine state.
+    *rec.fail_next.lock().expect("lock") = true;
+    let missing_id = NodeId::new("n:failed").expect("id");
+    let err = store.put_batch(
+        &tenant,
+        &caller,
+        &[NewNode {
+            id: Some(missing_id.clone()),
+            node_type: NodeType::new("Item").expect("type"),
+            label: "ShouldNotCommit".to_owned(),
+            summary: None,
+            props: Default::default(),
+            scope: ScopeSpec::Global,
+            provenance: Provenance::new("test"),
+        }],
+        &[],
+    );
+    assert_eq!(err, Err(StoreError::Backend));
+    assert!(
+        store
+            .get_node(&tenant, &caller, &missing_id, None)
+            .expect("get")
+            .is_none()
+    );
+    // Delete on failing transport keeps existing node intact.
+    assert_eq!(
+        store.delete_node(&tenant, &caller, &node_id),
+        Err(StoreError::Backend)
+    );
+    assert!(
+        store
+            .get_node(&tenant, &caller, &node_id, None)
+            .expect("get")
+            .is_some()
+    );
+}

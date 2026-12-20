@@ -2,7 +2,7 @@
 //! (`ING-064`, `INV-15`, `m2-01-design.md` §8).
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -13,8 +13,9 @@ use uuid::Uuid;
 
 use crate::error::StoreError;
 use crate::sqlite::{
-    DEFAULT_BUSY_TIMEOUT_MS, FORMAT_VERSION, SqliteContextStore, map_sqlite_err,
-    read_sqlite_header_prefix, schema,
+    DEFAULT_BUSY_TIMEOUT_MS, FORMAT_VERSION, SqliteContextStore, ensure_private_dir,
+    map_sqlite_err, precreate_private_file_0600, read_sqlite_header_prefix, schema,
+    secure_single_file_0600, secure_sqlite_file_permissions,
 };
 
 const SQLITE_HEADER_MIN_BYTES: usize = 100;
@@ -68,7 +69,7 @@ fn ensure_parent_dir(path: &Path) -> Result<PathBuf, StoreError> {
         _ => PathBuf::from("."),
     };
     if !parent.exists() {
-        fs::create_dir_all(&parent).map_err(|_| StoreError::Backend)?;
+        ensure_private_dir(&parent)?;
     }
     Ok(parent)
 }
@@ -154,6 +155,7 @@ impl SqliteContextStore {
         let parent = ensure_parent_dir(dest_path)?;
         let staging_path = parent.join(format!(".gap-backup-{}.tmp", Uuid::new_v4()));
         let mut guard = StagingCleanupGuard::new(staging_path.clone());
+        precreate_private_file_0600(&staging_path)?;
 
         {
             let reader_guard = self.readers.checkout();
@@ -198,7 +200,9 @@ impl SqliteContextStore {
             }
         }
 
-        link_staging_without_overwrite(&staging_path, dest_path, &mut guard)
+        secure_sqlite_file_permissions(&staging_path)?;
+        link_staging_without_overwrite(&staging_path, dest_path, &mut guard)?;
+        secure_single_file_0600(dest_path)
     }
 
     /// Restores a SQLite backup from `src` to `target` (`m2-01-design.md` §8).
@@ -220,13 +224,28 @@ impl SqliteContextStore {
         let staging_path = parent.join(format!(".gap-restore-{}.tmp", Uuid::new_v4()));
         let mut guard = StagingCleanupGuard::new(staging_path.clone());
 
-        fs::copy(src_path, &staging_path).map_err(|e| match e.kind() {
+        let mut src_file = fs::File::open(src_path).map_err(|e| match e.kind() {
             ErrorKind::NotFound => StoreError::NotFound,
             _ => StoreError::Backend,
         })?;
+        let mut dst_opts = fs::OpenOptions::new();
+        dst_opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            dst_opts.mode(0o600);
+        }
+        let mut dst_file = dst_opts
+            .open(&staging_path)
+            .map_err(|_| StoreError::Backend)?;
+        io::copy(&mut src_file, &mut dst_file).map_err(|_| StoreError::Backend)?;
+        dst_file.sync_all().map_err(|_| StoreError::Backend)?;
+        drop(dst_file);
 
         validate_staged_backup(&staging_path)?;
-        link_staging_without_overwrite(&staging_path, target_path, &mut guard)
+        secure_sqlite_file_permissions(&staging_path)?;
+        link_staging_without_overwrite(&staging_path, target_path, &mut guard)?;
+        secure_single_file_0600(target_path)
     }
 }
 

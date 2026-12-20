@@ -156,27 +156,34 @@ impl UntrustedText {
         let mut reasons: Vec<String> = Vec::new();
         let mut had_bidi = false;
         let mut had_control = false;
-
-        let mut cleaned = String::with_capacity(text.len().min(MAX_SANITIZED_BYTES));
+        let mut had_hidden_unicode = false;
         for ch in text.chars() {
             if is_bidi_control(ch) {
                 had_bidi = true;
-                continue;
-            }
-            if ch == '\0' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t')) {
+            } else if crate::lint::rules::is_zero_width_char(ch)
+                || crate::lint::rules::is_unicode_tag_char(ch)
+            {
+                had_hidden_unicode = true;
+            } else if ch == '\0' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t')) {
                 had_control = true;
-                continue;
             }
-            let normalized = if matches!(ch, '\r' | '\t') { ' ' } else { ch };
-            if cleaned.len() + normalized.len_utf8() > MAX_SANITIZED_BYTES {
+        }
+
+        let stripped = crate::lint::rules::strip_hidden_unicode(&text);
+        let mut cleaned = String::with_capacity(stripped.len().min(MAX_SANITIZED_BYTES));
+        for ch in stripped.chars() {
+            if cleaned.len() + ch.len_utf8() > MAX_SANITIZED_BYTES {
                 reasons.push("truncated_to_max_len".to_owned());
                 break;
             }
-            cleaned.push(normalized);
+            cleaned.push(ch);
         }
 
         if had_bidi {
             reasons.push("bidi_override_stripped".to_owned());
+        }
+        if had_hidden_unicode {
+            reasons.push("hidden_unicode_stripped".to_owned());
         }
         if had_control {
             reasons.push("control_chars_stripped".to_owned());
@@ -189,8 +196,13 @@ impl UntrustedText {
             }
         }
 
-        // Neutralize spoofed `<gap:untrusted>` / `</gap:untrusted>` delimiters ASCII case-insensitively.
-        let sanitized = neutralize_cisg_delimiter_tags(cleaned.trim());
+        // Neutralize spoofed `<gap:untrusted>` / `</gap:untrusted>` delimiters ASCII case-insensitively
+        // and whitespace/control-tolerantly (`SEC-083`).
+        let (sanitized, tag_neutralized) =
+            crate::lint::spotlight::neutralize_gap_untrusted_tags_with_style(cleaned.trim(), '-');
+        if tag_neutralized && !reasons.iter().any(|r| r == "spoofed_spotlight_tag") {
+            reasons.push("spoofed_spotlight_tag".to_owned());
+        }
 
         reasons.sort();
         reasons.dedup();
@@ -217,63 +229,8 @@ impl UntrustedText {
 }
 
 pub(crate) fn neutralize_cisg_delimiter_tags(text: &str) -> String {
-    const CLOSE_FULL: &[u8] = b"</gap:untrusted>";
-    const CLOSE_PREFIX: &[u8] = b"</gap:untrusted";
-    const OPEN_FULL: &[u8] = b"<gap:untrusted>";
-    const OPEN_PREFIX: &[u8] = b"<gap:untrusted";
-
-    let bytes = text.as_bytes();
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0_usize;
-    let mut last_flushed = 0_usize;
-
-    while cursor < bytes.len() {
-        if bytes[cursor] == b'<' {
-            let tail = &bytes[cursor..];
-            if tail.len() >= CLOSE_FULL.len()
-                && tail[..CLOSE_FULL.len()].eq_ignore_ascii_case(CLOSE_FULL)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[/gap-untrusted]");
-                cursor += CLOSE_FULL.len();
-                last_flushed = cursor;
-                continue;
-            }
-            if tail.len() >= CLOSE_PREFIX.len()
-                && tail[..CLOSE_PREFIX.len()].eq_ignore_ascii_case(CLOSE_PREFIX)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[/gap-untrusted");
-                cursor += CLOSE_PREFIX.len();
-                last_flushed = cursor;
-                continue;
-            }
-            if tail.len() >= OPEN_FULL.len()
-                && tail[..OPEN_FULL.len()].eq_ignore_ascii_case(OPEN_FULL)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[gap-untrusted]");
-                cursor += OPEN_FULL.len();
-                last_flushed = cursor;
-                continue;
-            }
-            if tail.len() >= OPEN_PREFIX.len()
-                && tail[..OPEN_PREFIX.len()].eq_ignore_ascii_case(OPEN_PREFIX)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[gap-untrusted");
-                cursor += OPEN_PREFIX.len();
-                last_flushed = cursor;
-                continue;
-            }
-        }
-        cursor += 1;
-    }
-
-    if last_flushed < text.len() {
-        out.push_str(&text[last_flushed..]);
-    }
-    out
+    let cleaned = crate::lint::rules::strip_hidden_unicode(text);
+    crate::lint::spotlight::neutralize_gap_untrusted_tags_with_style(&cleaned, '-').0
 }
 
 /// Canonical reference to the ingested source (`spec/05-ingestion.md` §3).

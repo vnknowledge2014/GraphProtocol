@@ -33,6 +33,9 @@ const PROPOSAL_WRITER_PRINCIPAL: &str = "gap-ingest-proposals";
 const PROPOSAL_CURSOR_FAMILY: &str = "gap.proposals";
 const PROPOSAL_CURSOR_SCHEMA_HASH: &str = "proposal.v1";
 
+/// Maximum concurrent open proposals permitted per tenant (`ING-002`).
+pub const MAX_OPEN_PROPOSALS_PER_TENANT: usize = 256;
+
 static PROPOSAL_ID_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Formats [`Protocol`] using GraphQL / CLI uppercase convention (`spec/02-gap-ql.md` §3).
@@ -91,14 +94,20 @@ pub fn parse_trust_tier(raw: &str) -> Result<TrustTier, ProposalError> {
     }
 }
 
-/// Canonicalizes a source URI or filesystem path for `(tenant, location, kind)` idempotency (`ING-002`).
-///
-/// For URIs (`scheme://...`), lowercases scheme and host, strips default ports (`:80` on `http`,
-/// `:443` on `https`), drops `#fragment`, collapses redundant slashes and `.` segments in the
-/// path, rejects `..` path traversal, and trims trailing slashes on non-root paths.
-/// For filesystem paths, converts `\` to `/`, collapses redundant slashes and `.` segments,
-/// rejects `..` traversal, and trims trailing slashes unless `/`.
+/// Canonicalizes a remote source URI or relative identifier for `(tenant, location, kind)`
+/// idempotency (`ING-002`), rejecting `file://` URIs, absolute local filesystem paths, and
+/// raw or percent-encoded path traversal segments.
 pub fn canonicalize_location(raw: &str) -> Result<String, ProposalError> {
+    canonicalize_location_inner(raw, false)
+}
+
+/// Canonicalizes a source URI or local filesystem path for explicit `admin:ingest` local/dev
+/// callers, while still rejecting raw and percent-encoded traversal segments (`ING-002`).
+pub fn canonicalize_location_allow_local(raw: &str) -> Result<String, ProposalError> {
+    canonicalize_location_inner(raw, true)
+}
+
+fn canonicalize_location_inner(raw: &str, allow_local: bool) -> Result<String, ProposalError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(ProposalError::Validation(
@@ -112,13 +121,17 @@ pub fn canonicalize_location(raw: &str) -> Result<String, ProposalError> {
     }
 
     if let Some(scheme_end) = trimmed.find("://") {
-        canonicalize_uri(trimmed, scheme_end)
+        canonicalize_uri(trimmed, scheme_end, allow_local)
     } else {
-        canonicalize_fs_path(trimmed)
+        canonicalize_fs_path(trimmed, allow_local)
     }
 }
 
-fn canonicalize_uri(trimmed: &str, scheme_end: usize) -> Result<String, ProposalError> {
+fn canonicalize_uri(
+    trimmed: &str,
+    scheme_end: usize,
+    allow_local: bool,
+) -> Result<String, ProposalError> {
     let scheme_raw = &trimmed[..scheme_end];
     if scheme_raw.is_empty()
         || !scheme_raw
@@ -130,6 +143,11 @@ fn canonicalize_uri(trimmed: &str, scheme_end: usize) -> Result<String, Proposal
         )));
     }
     let scheme = scheme_raw.to_ascii_lowercase();
+    if scheme == "file" && !allow_local {
+        return Err(ProposalError::Validation(
+            "`file://` proposal locations are forbidden for remote/non-admin callers".to_owned(),
+        ));
+    }
     let after_scheme = &trimmed[scheme_end + 3..];
     let without_fragment = after_scheme.split('#').next().unwrap_or(after_scheme);
     let (before_query, query_opt) = match without_fragment.split_once('?') {
@@ -245,10 +263,82 @@ fn strip_default_port(scheme: &str, host: &str, port_part: &str) -> Result<Strin
     }
 }
 
+fn percent_decode_once(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0_usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn reject_encoded_traversal(path_raw: &str) -> Result<(), ProposalError> {
+    let lower = path_raw.to_ascii_lowercase();
+    if lower.contains("%2e%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+    {
+        return Err(ProposalError::Validation(
+            "percent-encoded traversal or separator is not allowed in proposal location".to_owned(),
+        ));
+    }
+    let mut decoded = path_raw.to_owned();
+    for _ in 0..3 {
+        let next = percent_decode_once(&decoded);
+        if next == decoded {
+            break;
+        }
+        decoded = next;
+        let dec_lower = decoded.to_ascii_lowercase();
+        if dec_lower.contains("%2e%2e")
+            || dec_lower.contains("%2f")
+            || dec_lower.contains("%5c")
+            || decoded.contains('\0')
+            || decoded.contains('\\')
+            || decoded.split('/').any(|s| s == "..")
+        {
+            return Err(ProposalError::Validation(
+                "decoded path traversal or separator is not allowed in proposal location"
+                    .to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_windows_abs_path(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\')
+}
+
 fn normalize_uri_path(path_raw: &str) -> Result<String, ProposalError> {
     if path_raw.is_empty() || path_raw == "/" {
         return Ok(String::new());
     }
+    reject_encoded_traversal(path_raw)?;
     let mut segments: Vec<&str> = Vec::new();
     for seg in path_raw.split('/') {
         if seg.is_empty() || seg == "." {
@@ -268,7 +358,13 @@ fn normalize_uri_path(path_raw: &str) -> Result<String, ProposalError> {
     }
 }
 
-fn canonicalize_fs_path(raw: &str) -> Result<String, ProposalError> {
+fn canonicalize_fs_path(raw: &str, allow_local: bool) -> Result<String, ProposalError> {
+    if !allow_local && (raw.starts_with('/') || raw.starts_with('\\') || is_windows_abs_path(raw)) {
+        return Err(ProposalError::Validation(
+            "absolute local filesystem paths are forbidden for remote/non-admin callers".to_owned(),
+        ));
+    }
+    reject_encoded_traversal(raw)?;
     let slash_norm = raw.replace('\\', "/");
     let is_abs = slash_norm.starts_with('/');
     let mut segments: Vec<&str> = Vec::new();
@@ -420,14 +516,46 @@ impl ProposalService {
     }
 
     /// Proposes a new source or returns the existing open proposal with matching `(tenant, canonical_location, kind)` (`ING-002`).
+    ///
+    /// Rejects `file://` URIs, absolute local filesystem paths, and raw or percent-encoded traversal
+    /// segments, and enforces [`MAX_OPEN_PROPOSALS_PER_TENANT`].
     pub fn propose_source(
         &self,
         tenant: &TenantScope,
         actor: &str,
         input: ProposeSourceInput,
     ) -> Result<Proposal, ProposalError> {
-        let actor_clean = validate_non_empty(actor, "actor")?;
         let canonical = canonicalize_location(&input.location)?;
+        self.propose_source_with_canonical(tenant, actor, input, canonical)
+    }
+
+    /// Proposes a local filesystem or `file://` source on behalf of an explicit `admin:ingest`
+    /// caller, while still rejecting traversal segments and enforcing
+    /// [`MAX_OPEN_PROPOSALS_PER_TENANT`] (`ING-002`, `ING-003`).
+    pub fn propose_source_local(
+        &self,
+        tenant: &TenantScope,
+        caller: &AdminCaller,
+        input: ProposeSourceInput,
+    ) -> Result<Proposal, ProposalError> {
+        if !caller.has_scope(ADMIN_INGEST_SCOPE) {
+            return Err(ProposalError::Forbidden(
+                "scope `admin:ingest` is required to propose local filesystem or file:// sources"
+                    .to_owned(),
+            ));
+        }
+        let canonical = canonicalize_location_allow_local(&input.location)?;
+        self.propose_source_with_canonical(tenant, &caller.principal, input, canonical)
+    }
+
+    fn propose_source_with_canonical(
+        &self,
+        tenant: &TenantScope,
+        actor: &str,
+        input: ProposeSourceInput,
+        canonical: String,
+    ) -> Result<Proposal, ProposalError> {
+        let actor_clean = validate_non_empty(actor, "actor")?;
         if let Some(notes) = &input.notes
             && notes.chars().any(char::is_control)
         {
@@ -445,6 +573,7 @@ impl ProposalService {
         let _ = self.expire_stale_locked(tenant, actor_clean, now)?;
 
         let existing = self.load_all_proposals_locked(tenant)?;
+        let open_count = existing.iter().filter(|p| p.status.is_open()).count();
         if let Some(open) = existing
             .into_iter()
             .find(|p| p.status.is_open() && p.kind == input.kind && p.location == canonical)
@@ -470,6 +599,13 @@ impl ProposalService {
                 now,
             )?;
             return Ok(open);
+        }
+
+        if open_count >= MAX_OPEN_PROPOSALS_PER_TENANT {
+            return Err(ProposalError::Validation(format!(
+                "tenant `{}` reached open proposal cap ({MAX_OPEN_PROPOSALS_PER_TENANT})",
+                tenant.tenant()
+            )));
         }
 
         let id = mint_proposal_id(now);

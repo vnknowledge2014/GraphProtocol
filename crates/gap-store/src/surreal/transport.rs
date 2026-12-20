@@ -18,7 +18,7 @@ use crate::types::{DEFAULT_MAX_EDGES_PER_TENANT, DEFAULT_MAX_NODES_PER_TENANT};
 pub const DEFAULT_SURREAL_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Configuration for [`crate::surreal::SurrealContextStore`] (`ADR-020`, `ADR-033`, `SEC-075`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SurrealConfig {
     /// Optional HTTP(S) endpoint for an external SurrealDB 3.x server (e.g. `https://db.example.com`
     /// or local-dev allow-listed `http://127.0.0.1:8000`). When `None`, the backend operates purely
@@ -42,6 +42,22 @@ pub struct SurrealConfig {
     pub max_edges_per_tenant: u64,
     /// Request wall-clock timeout when `endpoint` is configured.
     pub timeout: Duration,
+}
+
+impl fmt::Debug for SurrealConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SurrealConfig")
+            .field("endpoint", &self.endpoint)
+            .field("namespace", &self.namespace)
+            .field("database", &self.database)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("allow_insecure_http_hosts", &self.allow_insecure_http_hosts)
+            .field("max_nodes_per_tenant", &self.max_nodes_per_tenant)
+            .field("max_edges_per_tenant", &self.max_edges_per_tenant)
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 impl Default for SurrealConfig {
@@ -227,8 +243,7 @@ impl SurrealTransport for HttpSurrealTransport {
                 .and_then(JsonValue::as_str)
                 .is_some_and(|status| status == "ERR")
         }) {
-            let _ = failed;
-            return Err(StoreError::Backend);
+            return Err(classify_surreal_error(failed));
         }
         Ok(statements)
     }
@@ -524,6 +539,25 @@ pub(crate) fn decode_hex_32(raw: &str) -> Result<[u8; 32], StoreError> {
     Ok(out)
 }
 
+fn classify_surreal_error(item: &JsonValue) -> StoreError {
+    let msg = item
+        .get("detail")
+        .or_else(|| item.get("result"))
+        .or_else(|| item.get("information"))
+        .and_then(JsonValue::as_str)
+        .unwrap_or_default();
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("already contains")
+        || lower.contains("already exists")
+        || lower.contains("duplicate")
+        || lower.contains("conflict")
+    {
+        StoreError::Conflict
+    } else {
+        StoreError::Backend
+    }
+}
+
 /// Validates and extracts statement `idx`'s `"result"` field from a SurrealDB `/sql` JSON array.
 pub(crate) fn surreal_statement_result(
     responses: &[JsonValue],
@@ -534,16 +568,7 @@ pub(crate) fn surreal_statement_result(
     if status == Some("OK") {
         return item.get("result").ok_or(StoreError::Backend);
     }
-    let msg = item
-        .get("detail")
-        .or_else(|| item.get("result"))
-        .and_then(JsonValue::as_str)
-        .unwrap_or_default();
-    if msg.contains("already contains") || msg.contains("already exists") {
-        Err(StoreError::Conflict)
-    } else {
-        Err(StoreError::Backend)
-    }
+    Err(classify_surreal_error(item))
 }
 
 /// Extracts an array of JSON rows from a SurrealDB statement `"result"` value.

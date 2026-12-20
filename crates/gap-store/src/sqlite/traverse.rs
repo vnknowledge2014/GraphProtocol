@@ -548,13 +548,25 @@ fn run_bfs_or_shortest(env: &TraverseEnv<'_>) -> Result<WalkOutput, StoreError> 
     })
 }
 
+const MAX_DFS_STACK_ENTRIES: usize = 65_536;
+
+enum DfsFrame {
+    Root(String),
+    Step {
+        parent_idx: usize,
+        edge_idx: usize,
+        depth: u32,
+    },
+}
+
 fn run_dfs(env: &TraverseEnv<'_>) -> Result<WalkOutput, StoreError> {
     let mut step_stmt = env
         .conn
         .prepare_cached(step_sql_for_direction(env.query.direction))
         .map_err(map_sqlite_err)?;
 
-    let mut neighbour_cache: HashMap<String, Vec<(String, Edge)>> = HashMap::new();
+    let mut neighbour_index: HashMap<String, usize> = HashMap::new();
+    let mut neighbour_lists: Vec<Vec<(String, Edge)>> = Vec::new();
     let mut emitted_nodes: Vec<(String, u32)> = Vec::new();
     let mut emitted_depth: HashMap<String, u32> = HashMap::new();
     let mut best_depth: HashMap<String, u32> = HashMap::new();
@@ -562,11 +574,54 @@ fn run_dfs(env: &TraverseEnv<'_>) -> Result<WalkOutput, StoreError> {
     let mut truncated = false;
 
     let cap_usize = env.visited_cap as usize;
-    let mut stack: Vec<(String, u32, Option<Edge>)> =
-        vec![(env.query.from.as_str().to_owned(), 0, None)];
+    let stack_cap = cap_usize
+        .saturating_mul(64)
+        .clamp(4_096, MAX_DFS_STACK_ENTRIES);
+    let mut stack: Vec<DfsFrame> = vec![DfsFrame::Root(env.query.from.as_str().to_owned())];
 
-    while let Some((u, d, via_edge)) = stack.pop() {
-        if !emitted_depth.contains_key(&u) {
+    while let Some(frame) = stack.pop() {
+        let (u, d, via_ref) = match frame {
+            DfsFrame::Root(root_id) => (root_id, 0, None),
+            DfsFrame::Step {
+                parent_idx,
+                edge_idx,
+                depth,
+            } => {
+                let (v_id, _) = neighbour_lists
+                    .get(parent_idx)
+                    .and_then(|list| list.get(edge_idx))
+                    .ok_or(StoreError::Backend)?;
+                (v_id.clone(), depth, Some((parent_idx, edge_idx)))
+            }
+        };
+
+        if let Some((parent_idx, edge_idx)) = via_ref {
+            let (_, edge_ref) = neighbour_lists
+                .get(parent_idx)
+                .and_then(|list| list.get(edge_idx))
+                .ok_or(StoreError::Backend)?;
+            if !emitted_depth.contains_key(&u) {
+                if emitted_nodes.len() == cap_usize {
+                    truncated = true;
+                    break;
+                }
+                emitted_depth.insert(u.clone(), d);
+                best_depth.insert(u.clone(), d);
+                emitted_nodes.push((u.clone(), d));
+                if !traversed_edges.contains_key(&edge_ref.id) {
+                    traversed_edges.insert(edge_ref.id.clone(), edge_ref.clone());
+                }
+            } else {
+                if !traversed_edges.contains_key(&edge_ref.id) {
+                    traversed_edges.insert(edge_ref.id.clone(), edge_ref.clone());
+                }
+                let prev_best = best_depth.get(&u).copied().unwrap_or(0);
+                if d >= prev_best {
+                    continue;
+                }
+                best_depth.insert(u.clone(), d);
+            }
+        } else if !emitted_depth.contains_key(&u) {
             if emitted_nodes.len() == cap_usize {
                 truncated = true;
                 break;
@@ -574,13 +629,7 @@ fn run_dfs(env: &TraverseEnv<'_>) -> Result<WalkOutput, StoreError> {
             emitted_depth.insert(u.clone(), d);
             best_depth.insert(u.clone(), d);
             emitted_nodes.push((u.clone(), d));
-            if let Some(edge) = via_edge {
-                traversed_edges.entry(edge.id.clone()).or_insert(edge);
-            }
         } else {
-            if let Some(edge) = via_edge {
-                traversed_edges.entry(edge.id.clone()).or_insert(edge);
-            }
             let prev_best = best_depth.get(&u).copied().unwrap_or(0);
             if d >= prev_best {
                 continue;
@@ -589,13 +638,29 @@ fn run_dfs(env: &TraverseEnv<'_>) -> Result<WalkOutput, StoreError> {
         }
 
         if d < env.query.max_depth {
-            if !neighbour_cache.contains_key(&u) {
+            let parent_idx = if let Some(&idx) = neighbour_index.get(&u) {
+                idx
+            } else {
                 let loaded = query_eligible_neighbours(&mut step_stmt, env, &u)?;
-                neighbour_cache.insert(u.clone(), loaded);
-            }
-            let steps = neighbour_cache.get(&u).ok_or(StoreError::Backend)?;
-            for (v, edge) in steps.iter().rev() {
-                stack.push((v.clone(), d + 1, Some(edge.clone())));
+                let idx = neighbour_lists.len();
+                neighbour_lists.push(loaded);
+                neighbour_index.insert(u, idx);
+                idx
+            };
+            let step_len = neighbour_lists.get(parent_idx).map_or(0, Vec::len);
+            let remaining = stack_cap.saturating_sub(stack.len());
+            let push_count = if step_len > remaining {
+                truncated = true;
+                remaining
+            } else {
+                step_len
+            };
+            for edge_idx in (0..push_count).rev() {
+                stack.push(DfsFrame::Step {
+                    parent_idx,
+                    edge_idx,
+                    depth: d + 1,
+                });
             }
         }
     }

@@ -76,6 +76,11 @@ pub struct StoredAnchorInclusion {
     pub sibling_hashes: Vec<[u8; 32]>,
 }
 
+/// Maximum number of audit leaves loaded into memory for a single epoch checkpoint or inclusion proof.
+pub const MAX_EPOCH_CHECKPOINT_LEAVES: usize = 65_536;
+
+// Matches `gap_sec::audit::merkle::hash_pair` (plain BLAKE3 over `left || right`, odd node promoted)
+// to preserve cross-crate Merkle root and proof parity (`REC-004`).
 fn hash_pair(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(left);
@@ -284,15 +289,32 @@ pub fn prepare_epoch_checkpoint(
     chain: &AuditChain,
     pseudonymous_chain_id: bool,
 ) -> Result<Option<PreparedEpochCheckpoint>, StoreError> {
+    prepare_epoch_checkpoint_with_limit(
+        conn,
+        chain,
+        pseudonymous_chain_id,
+        MAX_EPOCH_CHECKPOINT_LEAVES,
+    )
+}
+
+fn prepare_epoch_checkpoint_with_limit(
+    conn: &Connection,
+    chain: &AuditChain,
+    pseudonymous_chain_id: bool,
+    max_leaves: usize,
+) -> Result<Option<PreparedEpochCheckpoint>, StoreError> {
     let chain_key = chain_storage_key(chain);
     let (salt, last_anchored_seq) = load_or_create_chain_meta(conn, &chain_key)?;
     let last_i64 = i64::try_from(last_anchored_seq).map_err(|_| StoreError::QuotaExceeded)?;
+    let limit_i64 = i64::try_from(max_leaves.max(1)).unwrap_or(i64::MAX);
 
     let mut stmt = conn
-        .prepare("SELECT seq, hash FROM audit WHERE chain_key = ?1 AND seq > ?2 ORDER BY seq ASC")
+        .prepare(
+            "SELECT seq, hash FROM audit WHERE chain_key = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3",
+        )
         .map_err(map_sqlite_err)?;
     let rows = stmt
-        .query_map(params![chain_key, last_i64], |r| {
+        .query_map(params![chain_key, last_i64, limit_i64], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))
         })
         .map_err(map_sqlite_err)?;
@@ -489,6 +511,12 @@ pub fn inclusion_proof_for_seq(
     let chain_commitment: [u8; 32] = comm_blob.try_into().map_err(|_| StoreError::Corrupt)?;
     let anchored_at: Timestamp = anchored_raw.parse().map_err(|_| StoreError::Corrupt)?;
 
+    let expected_len =
+        usize::try_from(head_seq - epoch_start_seq + 1).map_err(|_| StoreError::QuotaExceeded)?;
+    if expected_len > MAX_EPOCH_CHECKPOINT_LEAVES {
+        return Err(StoreError::QuotaExceeded);
+    }
+
     let mut stmt = conn
         .prepare(
             "SELECT seq, hash FROM audit
@@ -502,7 +530,7 @@ pub fn inclusion_proof_for_seq(
         })
         .map_err(map_sqlite_err)?;
 
-    let mut leaves = Vec::new();
+    let mut leaves = Vec::with_capacity(expected_len);
     let mut expected = epoch_start_seq;
     for r in leaf_rows {
         let (s_i64, h_blob) = r.map_err(map_sqlite_err)?;
@@ -515,8 +543,6 @@ pub fn inclusion_proof_for_seq(
         expected = expected.checked_add(1).ok_or(StoreError::Corrupt)?;
     }
 
-    let expected_len =
-        usize::try_from(head_seq - epoch_start_seq + 1).map_err(|_| StoreError::QuotaExceeded)?;
     if leaves.len() != expected_len {
         return Err(StoreError::Corrupt);
     }
@@ -661,5 +687,61 @@ mod tests {
         assert_eq!(cp2.epoch_start_seq, 6);
         assert_eq!(cp2.head_seq, 7);
         assert_eq!(cp2.chain_id.as_deref(), Some("tenant:acme"));
+    }
+
+    // spec: REC-004
+    #[test]
+    fn epoch_checkpoint_chunks_and_inclusion_proof_enforces_max_leaves() {
+        let dir = tempdir().expect("tempdir");
+        let db_path = dir.path().join("audit_chunk.db");
+        let log = SqliteAuditLog::open(SqliteAuditConfig::file(&db_path)).expect("open");
+        let chain = AuditChain::System;
+        for i in 1..=5_i64 {
+            log.append_chain(&chain, &entry(i * 1000, "evt"))
+                .expect("append");
+        }
+        let mut conn = Connection::open(&db_path).expect("reopen");
+        init_anchor_v2_schema(&conn).expect("schema");
+
+        // Chunk size 2 anchors seq 1..=2 first, then seq 3..=4.
+        let cp1 = prepare_epoch_checkpoint_with_limit(&conn, &chain, false, 2)
+            .expect("prep 1")
+            .expect("some cp1");
+        assert_eq!((cp1.epoch_start_seq, cp1.head_seq), (1, 2));
+        commit_signed_anchor_v2(
+            &mut conn,
+            &StoredAnchorV2 {
+                chain_key: cp1.chain_key,
+                chain_commitment: cp1.chain_commitment,
+                chain_id: cp1.chain_id,
+                epoch_start_seq: cp1.epoch_start_seq,
+                head_seq: cp1.head_seq,
+                head_hash: cp1.head_hash,
+                epoch_merkle_root: cp1.epoch_merkle_root,
+                anchored_at: Timestamp::from_unix_millis(10_000).expect("ts"),
+                key_id: "gw-k1".to_owned(),
+                anchor_signature_b64: "c2ln".to_owned(),
+            },
+        )
+        .expect("commit 1");
+        let cp2 = prepare_epoch_checkpoint_with_limit(&conn, &chain, false, 2)
+            .expect("prep 2")
+            .expect("some cp2");
+        assert_eq!((cp2.epoch_start_seq, cp2.head_seq), (3, 4));
+
+        // Synthetic oversized anchor row must be rejected by inclusion_proof_for_seq.
+        let oversized_head = i64::try_from(MAX_EPOCH_CHECKPOINT_LEAVES + 100).expect("fit i64");
+        let valid_ts = Timestamp::from_unix_millis(10_000).expect("ts").to_string();
+        conn.execute(
+            "INSERT INTO audit_anchors_v2 (
+                chain_key, epoch_start_seq, head_seq, head_hash, epoch_merkle_root,
+                chain_commitment, chain_id, anchored_at, key_id, anchor_signature_b64
+             ) VALUES ('system', 100, ?1, ?2, ?2, ?2, 'system', ?3, 'k', 'sig')",
+            params![oversized_head, [0_u8; 32].as_slice(), valid_ts],
+        )
+        .expect("insert oversized");
+        let err = inclusion_proof_for_seq(&conn, &chain, 100)
+            .expect_err("oversized epoch must be rejected");
+        assert_eq!(err, StoreError::QuotaExceeded);
     }
 }

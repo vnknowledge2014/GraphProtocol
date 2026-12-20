@@ -1,6 +1,5 @@
 //! SQLite WAL-backed durable [`TaskStore`] (`RUN-080`..`RUN-086`, `INV-09`, `INV-13`).
 
-use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -10,7 +9,10 @@ use gap_core::ids::{TaskId, TenantScope};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::StoreError;
-use crate::sqlite::{DEFAULT_BUSY_TIMEOUT_MS, lock_unpoisoned, map_sqlite_err};
+use crate::sqlite::{
+    DEFAULT_BUSY_TIMEOUT_MS, ensure_private_parent_dir, lock_unpoisoned, map_sqlite_err,
+    precreate_private_file_0600, secure_sqlite_file_permissions,
+};
 
 use super::{
     TaskEventRecord, TaskQueryFilter, TaskRecord, TaskStatus, TaskStore, TaskTransitionRequest,
@@ -59,15 +61,13 @@ impl SqliteTaskStore {
     /// Returns [`StoreError`] if parent directory creation, WAL configuration, or DDL migration fails.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let path = path.as_ref();
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|_| StoreError::Backend)?;
-        }
+        ensure_private_parent_dir(path)?;
+        precreate_private_file_0600(path)?;
         let conn = Connection::open(path).map_err(map_sqlite_err)?;
         configure_task_connection(&conn)?;
         conn.execute_batch(TASKS_SCHEMA_SQL)
             .map_err(map_sqlite_err)?;
+        secure_sqlite_file_permissions(path)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -84,6 +84,7 @@ impl SqliteTaskStore {
             .map_err(map_sqlite_err)?;
         conn.execute_batch(
             "PRAGMA trusted_schema = OFF;
+             PRAGMA cell_size_check = ON;
              PRAGMA foreign_keys = ON;
              PRAGMA synchronous = FULL;",
         )

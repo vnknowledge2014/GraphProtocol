@@ -1,6 +1,5 @@
 //! SQLite WAL-backed durable [`IdempotencyStore`] partitioned by `(tenant, key)` (`RUN-072`, `INV-09`).
 
-use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,7 +9,10 @@ use gap_core::ids::TenantScope;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::StoreError;
-use crate::sqlite::{DEFAULT_BUSY_TIMEOUT_MS, lock_unpoisoned, map_sqlite_err};
+use crate::sqlite::{
+    DEFAULT_BUSY_TIMEOUT_MS, ensure_private_parent_dir, lock_unpoisoned, map_sqlite_err,
+    precreate_private_file_0600, secure_sqlite_file_permissions,
+};
 
 use super::{
     IdempotencyOutcome, IdempotencyRecord, IdempotencyStatus, IdempotencyStore,
@@ -60,15 +62,13 @@ impl SqliteIdempotencyStore {
         clock: Arc<dyn Clock>,
     ) -> Result<Self, StoreError> {
         let path = path.as_ref();
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|_| StoreError::Backend)?;
-        }
+        ensure_private_parent_dir(path)?;
+        precreate_private_file_0600(path)?;
         let conn = Connection::open(path).map_err(map_sqlite_err)?;
         configure_file_connection(&conn)?;
         conn.execute_batch(IDEMPOTENCY_SCHEMA_SQL)
             .map_err(map_sqlite_err)?;
+        secure_sqlite_file_permissions(path)?;
         Ok(Self {
             conn: Mutex::new(conn),
             clock,
@@ -95,6 +95,7 @@ impl SqliteIdempotencyStore {
             .map_err(map_sqlite_err)?;
         conn.execute_batch(
             "PRAGMA trusted_schema = OFF;
+             PRAGMA cell_size_check = ON;
              PRAGMA foreign_keys = ON;
              PRAGMA synchronous = FULL;",
         )
@@ -113,6 +114,7 @@ fn configure_file_connection(conn: &Connection) -> Result<(), StoreError> {
         .map_err(map_sqlite_err)?;
     conn.execute_batch(
         "PRAGMA trusted_schema = OFF;
+         PRAGMA cell_size_check = ON;
          PRAGMA foreign_keys = ON;",
     )
     .map_err(map_sqlite_err)?;

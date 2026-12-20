@@ -115,6 +115,87 @@ impl SqliteConfig {
     }
 }
 
+pub(crate) fn ensure_private_dir(dir: &Path) -> Result<(), StoreError> {
+    if dir.as_os_str().is_empty() || dir.exists() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|_| StoreError::Backend)?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(dir).map_err(|_| StoreError::Backend)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn ensure_private_parent_dir(path: &Path) -> Result<(), StoreError> {
+    if let Some(parent) = path.parent() {
+        ensure_private_dir(parent)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn precreate_private_file_0600(path: &Path) -> Result<(), StoreError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+        {
+            Ok(_) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => secure_single_file_0600(path),
+            Err(_) => Err(StoreError::Backend),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+pub(crate) fn secure_single_file_0600(path: &Path) -> Result<(), StoreError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = match fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(StoreError::Backend),
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(StoreError::Backend);
+        }
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            .map_err(|_| StoreError::Backend)?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
+pub(crate) fn secure_sqlite_file_permissions(path: &Path) -> Result<(), StoreError> {
+    secure_single_file_0600(path)?;
+    for suffix in ["-wal", "-shm"] {
+        let mut os = path.as_os_str().to_os_string();
+        os.push(suffix);
+        secure_single_file_0600(Path::new(&os))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
         Ok(guard) => guard,
@@ -346,14 +427,10 @@ impl SqliteContextStore {
     /// Returns [`StoreError::FormatTooNew`] without modifying the database file if its
     /// `PRAGMA user_version` exceeds [`FORMAT_VERSION`].
     pub fn open(config: SqliteConfig, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
-        if let Some(parent) = config.path.parent()
-            && !parent.as_os_str().is_empty()
-            && !parent.exists()
-        {
-            fs::create_dir_all(parent).map_err(|_| StoreError::Backend)?;
-        }
+        ensure_private_parent_dir(&config.path)?;
 
         probe_existing_file_readonly(&config.path)?;
+        precreate_private_file_0600(&config.path)?;
 
         let writer_flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
@@ -361,6 +438,7 @@ impl SqliteContextStore {
         let mut writer =
             Connection::open_with_flags(&config.path, writer_flags).map_err(map_sqlite_err)?;
         configure_writer_connection(&writer, &config)?;
+        secure_sqlite_file_permissions(&config.path)?;
         schema::apply_migrations(&mut writer)?;
         schema::verify_required_tables(&writer)?;
 
@@ -368,6 +446,7 @@ impl SqliteContextStore {
         for _ in 0..config.reader_pool_size.get() {
             reader_conns.push(open_configured_reader(&config)?);
         }
+        secure_sqlite_file_permissions(&config.path)?;
 
         Ok(Self {
             config,
@@ -1390,5 +1469,164 @@ mod tests {
             })
             .expect("purge on migrated v4 store");
         assert_eq!(report.purged_task_nodes, 1);
+    }
+
+    // spec: INV-15, ING-064, ING-065, ING-067, RUN-086
+    #[test]
+    fn sqlite_permissions_atomic_blobs_fts5_cap_and_dfs_cyclic_bounds() {
+        use crate::audit::{
+            AuditSequencerConfig, NonBlockingAuditSequencer, SqliteAuditConfig, SqliteAuditLog,
+        };
+        use crate::feedback::SqliteFeedbackStore;
+        use crate::idempotency::SqliteIdempotencyStore;
+        use crate::tasks::SqliteTaskStore;
+        use crate::tasks::blob::{FsArtifactBlobStore, INLINE_ARTIFACT_MAX_BYTES};
+        use crate::types::{
+            EdgeResolution, EdgeType, NewEdge, NewNode, NodeId, NodeType, Provenance, ScopeSpec,
+            TraverseQuery, TraverseStrategy,
+        };
+        use gap_core::ids::{TaskId, TenantId};
+
+        let dir = TempDir::new().expect("tempdir");
+        let priv_dir = dir.path().join("private");
+        let clock: Arc<dyn Clock> = Arc::new(ManualClock::new(1_700_000_000_000));
+
+        // 1. SQLite files (`.db`, `-wal`, `-shm`) and newly created parent dir permissions.
+        let ctx_path = priv_dir.join("context.db");
+        let ctx = SqliteContextStore::open(SqliteConfig::new(&ctx_path), Arc::clone(&clock))
+            .expect("open ctx");
+        let backup_path = priv_dir.join("backup.db");
+        ctx.backup_to(&backup_path).expect("backup");
+        let restore_path = priv_dir.join("restored.db");
+        SqliteContextStore::restore_from(&backup_path, &restore_path).expect("restore");
+
+        let audit_path = priv_dir.join("audit.db");
+        let _audit = SqliteAuditLog::open(SqliteAuditConfig::file(&audit_path)).expect("audit");
+
+        let seq_path = priv_dir.join("audit_seq.db");
+        let _seq =
+            NonBlockingAuditSequencer::open(AuditSequencerConfig::file(&seq_path)).expect("seq");
+
+        let idem_path = priv_dir.join("idempotency.db");
+        let _idem = SqliteIdempotencyStore::open(&idem_path).expect("idem");
+
+        let tasks_path = priv_dir.join("tasks.db");
+        let _tasks = SqliteTaskStore::open(&tasks_path).expect("tasks");
+
+        let fb_path = priv_dir.join("feedback.db");
+        let _fb = SqliteFeedbackStore::open(&fb_path).expect("feedback");
+
+        // 2. Atomic blob write creates 0o600 blob and leaves no .tmp artifacts.
+        let blob_root = priv_dir.join("blobs");
+        let blobs = FsArtifactBlobStore::new(&blob_root).expect("blobs");
+        let tenant = TenantId::new("acme").expect("tenant").scope();
+        let tid = TaskId::from_unix_ms(1_700_000_000_000, [0x77; 10]);
+        let payload = vec![b'z'; INLINE_ARTIFACT_MAX_BYTES + 128];
+        let stored = blobs
+            .put_artifact(&tenant, tid, "application/octet-stream", &payload)
+            .expect("put artifact");
+        let crate::tasks::blob::StoredArtifact::Reference(aref) = stored else {
+            panic!("expected offloaded reference");
+        };
+        let blob_file = PathBuf::from(aref.uri.trim_start_matches("file://"));
+        assert_eq!(
+            blobs.read_artifact(&tenant, tid, &aref).expect("read"),
+            payload
+        );
+        for entry in fs::read_dir(blob_file.parent().expect("blob parent")).expect("read_dir") {
+            let name = entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned();
+            assert!(
+                !name.ends_with(".tmp"),
+                "unexpected leftover temp file: {name}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir_mode = fs::metadata(&priv_dir).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(dir_mode, 0o700, "private dir must be 0o700");
+            let blob_dir_mode =
+                fs::metadata(&blob_root).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(blob_dir_mode, 0o700, "blob root dir must be 0o700");
+            let blob_mode = fs::metadata(&blob_file).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(blob_mode, 0o600, "blob file must be 0o600");
+            for db_path in [
+                &ctx_path,
+                &backup_path,
+                &restore_path,
+                &audit_path,
+                &seq_path,
+                &idem_path,
+                &tasks_path,
+                &fb_path,
+            ] {
+                let mode = fs::metadata(db_path).expect("db meta").permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "{} must be 0o600", db_path.display());
+                for suffix in ["-wal", "-shm"] {
+                    let sidecar = PathBuf::from(format!("{}{suffix}", db_path.display()));
+                    if sidecar.exists() {
+                        let smode = fs::metadata(&sidecar)
+                            .expect("sc meta")
+                            .permissions()
+                            .mode()
+                            & 0o777;
+                        assert_eq!(smode, 0o600, "{} must be 0o600", sidecar.display());
+                    }
+                }
+            }
+        }
+
+        // 3. FTS5 token query cap (`MAX_FTS5_TOKENS = 64`).
+        let many_tokens = (0..200)
+            .map(|i| format!("tok{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let fts_q = search::build_fts5_literal_query(&many_tokens).expect("fts query");
+        assert_eq!(fts_q.split_whitespace().count(), search::MAX_FTS5_TOKENS);
+
+        // 4. DFS traversal handles a dense cyclic graph cleanly under stack cap without cloning edges.
+        let caller = Caller::new("alice");
+        let n_count = 32_usize;
+        let nodes: Vec<NewNode> = (0..n_count)
+            .map(|i| NewNode {
+                id: Some(NodeId::new(format!("g{i:02}")).expect("id")),
+                node_type: NodeType::new("Node").expect("type"),
+                label: format!("g{i:02}"),
+                summary: None,
+                props: Default::default(),
+                scope: ScopeSpec::Global,
+                provenance: Provenance::new("test"),
+            })
+            .collect();
+        let mut edges = Vec::new();
+        for i in 0..n_count {
+            for j in 0..n_count {
+                edges.push(NewEdge {
+                    id: Some(EdgeId::new(format!("e_{i:02}_{j:02}")).expect("eid")),
+                    edge_type: EdgeType::new("LINK").expect("etype"),
+                    from: NodeId::new(format!("g{i:02}")).expect("from"),
+                    to: NodeId::new(format!("g{j:02}")).expect("to"),
+                    props: Default::default(),
+                    confidence: Some(1.0),
+                    resolution: EdgeResolution::Exact,
+                    provenance: Provenance::new("test"),
+                });
+            }
+        }
+        ctx.put_batch(&tenant, &caller, &nodes, &edges)
+            .expect("seed dense cycle");
+        let mut q = TraverseQuery::new(NodeId::new("g00").expect("id"));
+        q.strategy = TraverseStrategy::Dfs;
+        q.max_depth = 6;
+        q.visited_cap = Some(16);
+        q.first = 16;
+        let res = ctx.traverse(&tenant, &caller, &q).expect("dfs dense cycle");
+        assert_eq!(res.nodes.len(), 16);
+        assert!(res.truncated);
     }
 }

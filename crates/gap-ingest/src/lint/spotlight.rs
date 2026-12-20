@@ -87,49 +87,57 @@ pub fn spotlight_peer_description(
     format_result_with_provenance(peer_branch, trust, raw_description, cfg)
 }
 
-/// Neutralizes spoofed `<gap:untrusted>` / `</gap:untrusted>` closing tags inside untrusted data
-/// ASCII case-insensitively (`SEC-083`).
+/// Neutralizes spoofed `<gap:untrusted>` / `</gap:untrusted>` tags (case-insensitive,
+/// whitespace/control-tolerant, stripping hidden Unicode first) inside untrusted data (`SEC-083`).
 #[must_use]
 pub fn neutralize_delimiter_tags(text: &str) -> String {
-    const CLOSE_FULL: &[u8] = b"</gap:untrusted>";
-    const CLOSE_PREFIX: &[u8] = b"</gap:untrusted";
-    const OPEN_PREFIX: &[u8] = b"<gap:untrusted";
+    let cleaned = strip_hidden_unicode(text);
+    neutralize_gap_untrusted_tags_with_style(&cleaned, ':').0
+}
 
+pub(crate) fn neutralize_gap_untrusted_tags_with_style(
+    text: &str,
+    separator: char,
+) -> (String, bool) {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0_usize;
     let mut last_flushed = 0_usize;
+    let mut neutralized_any = false;
 
     while cursor < bytes.len() {
-        if bytes[cursor] == b'<' {
-            let tail = &bytes[cursor..];
-            if tail.len() >= CLOSE_FULL.len()
-                && tail[..CLOSE_FULL.len()].eq_ignore_ascii_case(CLOSE_FULL)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[/gap:untrusted]");
-                cursor += CLOSE_FULL.len();
-                last_flushed = cursor;
-                continue;
+        if bytes[cursor] == b'<'
+            && let Some((consumed, is_closing, has_gt)) =
+                match_delimited_tag(&bytes[cursor..], b"gap", b"untrusted")
+        {
+            out.push_str(&text[last_flushed..cursor]);
+            if is_closing {
+                out.push_str("[/gap");
+                out.push(separator);
+                out.push_str("untrusted");
+                if has_gt {
+                    out.push(']');
+                }
+                cursor += consumed;
+            } else {
+                out.push_str("[gap");
+                out.push(separator);
+                out.push_str("untrusted");
+                // Preserve existing `spotlight.rs` contract (`<gap:untrusted>` -> `[gap:untrusted>`)
+                // while `cisg/mod.rs` (`separator == '-'`) emits `[gap-untrusted]`.
+                if has_gt && separator == '-' {
+                    out.push(']');
+                    cursor += consumed;
+                } else if has_gt {
+                    // Stop right before the trailing `>` so it is copied verbatim.
+                    cursor += consumed - 1;
+                } else {
+                    cursor += consumed;
+                }
             }
-            if tail.len() >= CLOSE_PREFIX.len()
-                && tail[..CLOSE_PREFIX.len()].eq_ignore_ascii_case(CLOSE_PREFIX)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[/gap:untrusted");
-                cursor += CLOSE_PREFIX.len();
-                last_flushed = cursor;
-                continue;
-            }
-            if tail.len() >= OPEN_PREFIX.len()
-                && tail[..OPEN_PREFIX.len()].eq_ignore_ascii_case(OPEN_PREFIX)
-            {
-                out.push_str(&text[last_flushed..cursor]);
-                out.push_str("[gap:untrusted");
-                cursor += OPEN_PREFIX.len();
-                last_flushed = cursor;
-                continue;
-            }
+            last_flushed = cursor;
+            neutralized_any = true;
+            continue;
         }
         cursor += 1;
     }
@@ -137,7 +145,65 @@ pub fn neutralize_delimiter_tags(text: &str) -> String {
     if last_flushed < text.len() {
         out.push_str(&text[last_flushed..]);
     }
-    out
+    (out, neutralized_any)
+}
+
+pub(crate) fn match_delimited_tag(
+    tail: &[u8],
+    namespace: &[u8],
+    name: &[u8],
+) -> Option<(usize, bool, bool)> {
+    let mut i = 0_usize;
+    if tail.get(i).copied() != Some(b'<') {
+        return None;
+    }
+    i += 1;
+    while tail.get(i).is_some_and(|&b| is_ws_or_ctrl(b)) {
+        i += 1;
+    }
+    let is_closing = if tail.get(i).copied() == Some(b'/') {
+        i += 1;
+        while tail.get(i).is_some_and(|&b| is_ws_or_ctrl(b)) {
+            i += 1;
+        }
+        true
+    } else {
+        false
+    };
+    if tail.len() < i + namespace.len()
+        || !tail[i..i + namespace.len()].eq_ignore_ascii_case(namespace)
+    {
+        return None;
+    }
+    i += namespace.len();
+    while tail.get(i).is_some_and(|&b| is_ws_or_ctrl(b)) {
+        i += 1;
+    }
+    if tail.get(i).copied() != Some(b':') {
+        return None;
+    }
+    i += 1;
+    while tail.get(i).is_some_and(|&b| is_ws_or_ctrl(b)) {
+        i += 1;
+    }
+    if tail.len() < i + name.len() || !tail[i..i + name.len()].eq_ignore_ascii_case(name) {
+        return None;
+    }
+    i += name.len();
+    let mut after_name = i;
+    while tail.get(after_name).is_some_and(|&b| is_ws_or_ctrl(b)) {
+        after_name += 1;
+    }
+    let (consumed, has_gt) = if tail.get(after_name).copied() == Some(b'>') {
+        (after_name + 1, true)
+    } else {
+        (i, false)
+    };
+    Some((consumed, is_closing, has_gt))
+}
+
+const fn is_ws_or_ctrl(b: u8) -> bool {
+    b <= 0x20 || b == 0x7f
 }
 
 /// Output entry allowed to reach `S1` or `Enricher` prompts (`SEC-080`, `SEC-081`).

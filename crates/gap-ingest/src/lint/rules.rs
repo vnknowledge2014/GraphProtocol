@@ -284,19 +284,21 @@ fn push_folded_char(out: &mut String, ch: char, prev_space: &mut bool) {
 }
 
 fn contains_word_aligned(haystack: &str, needle: &str) -> bool {
-    let Some(start) = haystack.find(needle) else {
-        return false;
-    };
-    let before_ok = haystack[..start]
-        .chars()
-        .next_back()
-        .is_none_or(|c| !c.is_ascii_alphanumeric());
-    let after = start + needle.len();
-    let after_ok = haystack[after..]
-        .chars()
-        .next()
-        .is_none_or(|c| !c.is_ascii_alphanumeric());
-    before_ok && after_ok
+    for (start, _) in haystack.match_indices(needle) {
+        let before_ok = haystack[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        let after = start + needle.len();
+        let after_ok = haystack[after..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        if before_ok && after_ok {
+            return true;
+        }
+    }
+    false
 }
 
 fn contains_role_marker(folded: &str, needle: &str) -> bool {
@@ -360,7 +362,7 @@ const fn is_bidi_char(ch: char) -> bool {
     )
 }
 
-const fn is_zero_width_char(ch: char) -> bool {
+pub(crate) const fn is_zero_width_char(ch: char) -> bool {
     matches!(
         ch,
         '\u{200B}'..='\u{200D}'
@@ -372,7 +374,7 @@ const fn is_zero_width_char(ch: char) -> bool {
     )
 }
 
-const fn is_unicode_tag_char(ch: char) -> bool {
+pub(crate) const fn is_unicode_tag_char(ch: char) -> bool {
     matches!(ch as u32, 0xE0000..=0xE007F)
 }
 

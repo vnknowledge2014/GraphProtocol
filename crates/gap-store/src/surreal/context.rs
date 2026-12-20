@@ -1,6 +1,7 @@
 //! `ContextStore` and `ContextMaintenance` implementation backed by SurrealDB 3.x (`ADR-020`,
 //! `INV-09`, `ING-065`, `ING-066`, `ING-067`).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9,16 +10,19 @@ use gap_core::ids::{TaskId, TenantScope};
 use gap_core::net::OutboundHttpTransport;
 use uuid::Uuid;
 
+use crate::audit::canonical::hex_encode_32;
 use crate::error::StoreError;
 use crate::state_model::{
-    counts_on_state, delete_node_on_state, get_edge_on_state, get_node_on_state,
-    mint_uuid_v7_with_seq, purge_expired_on_state, put_batch_on_state, search_nodes_on_state,
-    tombstone_node_on_state, tombstone_task_nodes_on_state, traverse_on_state,
+    CoreState, StoredEdgeVersion, StoredNodeVersion, counts_on_state, delete_node_on_state,
+    get_edge_on_state, get_node_on_state, mint_uuid_v7_with_seq, purge_expired_on_state,
+    put_batch_on_state, search_nodes_on_state, tombstone_node_on_state,
+    tombstone_task_nodes_on_state, traverse_on_state,
 };
 use crate::store::{ContextMaintenance, ContextStore};
-use crate::surreal::schema::SURREAL_SCHEMA_SURREALQL;
+use crate::surreal::schema::{SURREAL_SCHEMA_SURREALQL, tenant_record_key};
 use crate::surreal::transport::{
     HttpSurrealTransport, InMemorySurrealEngine, SharedEngine, SurrealConfig, SurrealTransport,
+    surreal_statement_result,
 };
 use crate::types::{
     BatchResult, Caller, Edge, EdgeId, GraphCounts, NewEdge, NewNode, Node, NodeId, PurgePolicy,
@@ -155,18 +159,38 @@ impl ContextStore for SurrealContextStore {
         edges: &[NewEdge],
     ) -> Result<BatchResult, StoreError> {
         let now_us = timestamp_to_micros(normalize_timestamp(self.clock.now_timestamp())?);
+        let tenant_str = tenant.tenant().as_str();
         let mut guard = self.engine.write()?;
-        put_batch_on_state(
-            &mut guard.core,
-            tenant.tenant().as_str(),
-            writer,
-            nodes,
-            edges,
-            now_us,
-            self.config.max_nodes_per_tenant,
-            self.config.max_edges_per_tenant,
-            || self.mint_uuid_v7(),
-        )
+        if let Some(ref transport) = self.remote {
+            let mut staged = guard.core.clone();
+            let result = put_batch_on_state(
+                &mut staged,
+                tenant_str,
+                writer,
+                nodes,
+                edges,
+                now_us,
+                self.config.max_nodes_per_tenant,
+                self.config.max_edges_per_tenant,
+                || self.mint_uuid_v7(),
+            )?;
+            let stmts = build_tenant_diff_surrealql(&guard.core, &staged, tenant_str);
+            execute_remote_transaction(transport.as_ref(), &stmts)?;
+            guard.core = staged;
+            Ok(result)
+        } else {
+            put_batch_on_state(
+                &mut guard.core,
+                tenant_str,
+                writer,
+                nodes,
+                edges,
+                now_us,
+                self.config.max_nodes_per_tenant,
+                self.config.max_edges_per_tenant,
+                || self.mint_uuid_v7(),
+            )
+        }
     }
 
     fn get_node(
@@ -222,14 +246,18 @@ impl ContextStore for SurrealContextStore {
         id: &NodeId,
     ) -> Result<(), StoreError> {
         let now_us = timestamp_to_micros(normalize_timestamp(self.clock.now_timestamp())?);
+        let tenant_str = tenant.tenant().as_str();
         let mut guard = self.engine.write()?;
-        tombstone_node_on_state(
-            &mut guard.core,
-            tenant.tenant().as_str(),
-            writer,
-            id,
-            now_us,
-        )
+        if let Some(ref transport) = self.remote {
+            let mut staged = guard.core.clone();
+            tombstone_node_on_state(&mut staged, tenant_str, writer, id, now_us)?;
+            let stmts = build_tenant_diff_surrealql(&guard.core, &staged, tenant_str);
+            execute_remote_transaction(transport.as_ref(), &stmts)?;
+            guard.core = staged;
+            Ok(())
+        } else {
+            tombstone_node_on_state(&mut guard.core, tenant_str, writer, id, now_us)
+        }
     }
 
     fn delete_node(
@@ -239,14 +267,18 @@ impl ContextStore for SurrealContextStore {
         id: &NodeId,
     ) -> Result<(), StoreError> {
         let now_us = timestamp_to_micros(normalize_timestamp(self.clock.now_timestamp())?);
+        let tenant_str = tenant.tenant().as_str();
         let mut guard = self.engine.write()?;
-        delete_node_on_state(
-            &mut guard.core,
-            tenant.tenant().as_str(),
-            writer,
-            id,
-            now_us,
-        )
+        if let Some(ref transport) = self.remote {
+            let mut staged = guard.core.clone();
+            delete_node_on_state(&mut staged, tenant_str, writer, id, now_us)?;
+            let stmts = build_tenant_diff_surrealql(&guard.core, &staged, tenant_str);
+            execute_remote_transaction(transport.as_ref(), &stmts)?;
+            guard.core = staged;
+            Ok(())
+        } else {
+            delete_node_on_state(&mut guard.core, tenant_str, writer, id, now_us)
+        }
     }
 
     fn counts(
@@ -314,13 +346,218 @@ impl ContextMaintenance for SurrealContextStore {
         task_id: TaskId,
     ) -> Result<u64, StoreError> {
         let now_us = timestamp_to_micros(normalize_timestamp(self.clock.now_timestamp())?);
+        let tenant_str = tenant.tenant().as_str();
         let mut guard = self.engine.write()?;
-        tombstone_task_nodes_on_state(&mut guard.core, tenant.tenant().as_str(), task_id, now_us)
+        if let Some(ref transport) = self.remote {
+            let mut staged = guard.core.clone();
+            let count = tombstone_task_nodes_on_state(&mut staged, tenant_str, task_id, now_us)?;
+            let stmts = build_tenant_diff_surrealql(&guard.core, &staged, tenant_str);
+            execute_remote_transaction(transport.as_ref(), &stmts)?;
+            guard.core = staged;
+            Ok(count)
+        } else {
+            tombstone_task_nodes_on_state(&mut guard.core, tenant_str, task_id, now_us)
+        }
     }
 
     fn purge_expired(&self, policy: &PurgePolicy) -> Result<PurgeReport, StoreError> {
         let now_us = timestamp_to_micros(normalize_timestamp(self.clock.now_timestamp())?);
         let mut guard = self.engine.write()?;
-        purge_expired_on_state(&mut guard.core, policy, now_us)
+        if let Some(ref transport) = self.remote {
+            let mut staged = guard.core.clone();
+            let report = purge_expired_on_state(&mut staged, policy, now_us)?;
+            let mut tenants: BTreeSet<String> = guard
+                .core
+                .nodes_by_tenant
+                .keys()
+                .chain(guard.core.edges_by_tenant.keys())
+                .chain(staged.nodes_by_tenant.keys())
+                .chain(staged.edges_by_tenant.keys())
+                .cloned()
+                .collect();
+            let mut stmts = Vec::new();
+            for tenant_str in std::mem::take(&mut tenants) {
+                stmts.extend(build_tenant_diff_surrealql(
+                    &guard.core,
+                    &staged,
+                    &tenant_str,
+                ));
+            }
+            execute_remote_transaction(transport.as_ref(), &stmts)?;
+            guard.core = staged;
+            Ok(report)
+        } else {
+            purge_expired_on_state(&mut guard.core, policy, now_us)
+        }
     }
+}
+
+fn node_version_key(tenant: &str, id: &str, valid_from_us: i64) -> String {
+    tenant_record_key("nodes", tenant, &format!("{id}:{valid_from_us}"))
+}
+
+fn edge_version_key(tenant: &str, id: &str, valid_from_us: i64) -> String {
+    tenant_record_key("edges", tenant, &format!("{id}:{valid_from_us}"))
+}
+
+fn node_content_json(tenant: &str, node: &StoredNodeVersion) -> serde_json::Value {
+    serde_json::json!({
+        "tenant": tenant,
+        "id": node.id,
+        "node_type": node.node_type,
+        "label": node.label,
+        "summary": node.summary,
+        "props_json": node.props_json,
+        "scope": node.scope.as_str(),
+        "base_scope": node.base_scope.as_str(),
+        "owner_principal": node.owner_principal,
+        "task_id": node.task_id.map(|t| t.to_string()),
+        "group_name": node.group_name,
+        "expires_at_us": node.expires_at_us,
+        "prov_source": node.prov_source,
+        "prov_desc_hash": node.prov_desc_hash,
+        "prov_confidence": node.prov_confidence,
+        "prov_extracted_at_us": node.prov_extracted_at_us,
+        "prov_agent": node.prov_agent,
+        "valid_from_us": node.valid_from_us,
+        "valid_to_us": node.valid_to_us,
+        "content_hash": hex_encode_32(&node.content_hash),
+    })
+}
+
+fn edge_content_json(tenant: &str, edge: &StoredEdgeVersion) -> serde_json::Value {
+    serde_json::json!({
+        "tenant": tenant,
+        "id": edge.id,
+        "edge_type": edge.edge_type,
+        "from_id": edge.from_id,
+        "to_id": edge.to_id,
+        "props_json": edge.props_json,
+        "confidence": edge.confidence,
+        "resolution": edge.resolution.as_str(),
+        "prov_source": edge.prov_source,
+        "prov_desc_hash": edge.prov_desc_hash,
+        "prov_confidence": edge.prov_confidence,
+        "prov_extracted_at_us": edge.prov_extracted_at_us,
+        "prov_agent": edge.prov_agent,
+        "valid_from_us": edge.valid_from_us,
+        "valid_to_us": edge.valid_to_us,
+        "content_hash": hex_encode_32(&edge.content_hash),
+    })
+}
+
+fn build_tenant_diff_surrealql(before: &CoreState, after: &CoreState, tenant: &str) -> Vec<String> {
+    use std::collections::HashMap;
+
+    let mut stmts = Vec::new();
+
+    let before_nodes = before
+        .nodes_by_tenant
+        .get(tenant)
+        .map_or(&[][..], Vec::as_slice);
+    let after_nodes = after
+        .nodes_by_tenant
+        .get(tenant)
+        .map_or(&[][..], Vec::as_slice);
+    let mut after_node_map: HashMap<(&str, i64), &StoredNodeVersion> =
+        HashMap::with_capacity(after_nodes.len());
+    for n in after_nodes {
+        after_node_map.insert((n.id.as_str(), n.valid_from_us), n);
+    }
+    let mut before_node_keys: BTreeSet<(&str, i64)> = BTreeSet::new();
+    for b in before_nodes {
+        let key = (b.id.as_str(), b.valid_from_us);
+        before_node_keys.insert(key);
+        let rec_id = node_version_key(tenant, &b.id, b.valid_from_us);
+        match after_node_map.get(&key) {
+            None => stmts.push(format!("DELETE {rec_id};")),
+            Some(a) if a.valid_to_us != b.valid_to_us => match a.valid_to_us {
+                Some(vt) => stmts.push(format!("UPDATE {rec_id} SET valid_to_us = {vt};")),
+                None => stmts.push(format!("UPDATE {rec_id} SET valid_to_us = NONE;")),
+            },
+            Some(_) => {}
+        }
+    }
+    for a in after_nodes {
+        if !before_node_keys.contains(&(a.id.as_str(), a.valid_from_us)) {
+            let rec_id = node_version_key(tenant, &a.id, a.valid_from_us);
+            let content = node_content_json(tenant, a);
+            stmts.push(format!("CREATE {rec_id} CONTENT {content};"));
+        }
+    }
+
+    let before_edges = before
+        .edges_by_tenant
+        .get(tenant)
+        .map_or(&[][..], Vec::as_slice);
+    let after_edges = after
+        .edges_by_tenant
+        .get(tenant)
+        .map_or(&[][..], Vec::as_slice);
+    let mut after_edge_map: HashMap<(&str, i64), &StoredEdgeVersion> =
+        HashMap::with_capacity(after_edges.len());
+    for e in after_edges {
+        after_edge_map.insert((e.id.as_str(), e.valid_from_us), e);
+    }
+    let mut before_edge_keys: BTreeSet<(&str, i64)> = BTreeSet::new();
+    for b in before_edges {
+        let key = (b.id.as_str(), b.valid_from_us);
+        before_edge_keys.insert(key);
+        let rec_id = edge_version_key(tenant, &b.id, b.valid_from_us);
+        match after_edge_map.get(&key) {
+            None => stmts.push(format!("DELETE {rec_id};")),
+            Some(a) if a.valid_to_us != b.valid_to_us => match a.valid_to_us {
+                Some(vt) => stmts.push(format!("UPDATE {rec_id} SET valid_to_us = {vt};")),
+                None => stmts.push(format!("UPDATE {rec_id} SET valid_to_us = NONE;")),
+            },
+            Some(_) => {}
+        }
+    }
+    for a in after_edges {
+        if !before_edge_keys.contains(&(a.id.as_str(), a.valid_from_us)) {
+            let rec_id = edge_version_key(tenant, &a.id, a.valid_from_us);
+            let content = edge_content_json(tenant, a);
+            stmts.push(format!("CREATE {rec_id} CONTENT {content};"));
+        }
+    }
+
+    if !stmts.is_empty() {
+        let stats = after
+            .stats_by_tenant
+            .get(tenant)
+            .copied()
+            .unwrap_or_default();
+        let stats_key = tenant_record_key("tenant_stats", tenant, tenant);
+        let stats_json = serde_json::json!({
+            "tenant": tenant,
+            "active_nodes": stats.active_nodes,
+            "active_edges": stats.active_edges,
+        });
+        stmts.push(format!("UPSERT {stats_key} CONTENT {stats_json};"));
+    }
+
+    stmts
+}
+
+fn execute_remote_transaction(
+    transport: &dyn SurrealTransport,
+    stmts: &[String],
+) -> Result<(), StoreError> {
+    if stmts.is_empty() {
+        return Ok(());
+    }
+    let mut sql = String::from("BEGIN TRANSACTION;\n");
+    for stmt in stmts {
+        sql.push_str(stmt);
+        sql.push('\n');
+    }
+    sql.push_str("COMMIT TRANSACTION;");
+    let responses = transport.execute_surrealql(&sql)?;
+    if responses.is_empty() {
+        return Err(StoreError::Backend);
+    }
+    for idx in 0..responses.len() {
+        let _ = surreal_statement_result(&responses, idx)?;
+    }
+    Ok(())
 }

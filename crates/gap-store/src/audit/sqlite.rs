@@ -1,7 +1,6 @@
 //! Durable SQLite WAL BLAKE3 hash-chained [`AuditLog`] backend (`SEC-090`, `SEC-092`, `INV-09`, `INV-14`, `INV-15`).
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +20,10 @@ use crate::audit::canonical::{
 };
 use crate::audit::{AuditChain, AuditEntry, AuditLog, AuditRecord, AuditVerifyReport};
 use crate::error::StoreError;
-use crate::sqlite::{DEFAULT_BUSY_TIMEOUT_MS, Durability, lock_unpoisoned, map_sqlite_err};
+use crate::sqlite::{
+    DEFAULT_BUSY_TIMEOUT_MS, Durability, ensure_private_parent_dir, lock_unpoisoned,
+    map_sqlite_err, precreate_private_file_0600, secure_sqlite_file_permissions,
+};
 
 /// Configuration for [`SqliteAuditLog`] (`SEC-090`, `SEC-092`).
 #[derive(Debug, Clone)]
@@ -143,11 +145,9 @@ impl SqliteAuditLog {
         config.batch_window_ms = config.batch_window_ms.min(DEFAULT_BATCH_WINDOW_MS);
         config.max_batch_len = config.max_batch_len.max(1);
 
-        if let Some(ref path) = config.path
-            && let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|_| StoreError::Backend)?;
+        if let Some(ref path) = config.path {
+            ensure_private_parent_dir(path)?;
+            precreate_private_file_0600(path)?;
         }
 
         let conn = match config.path {
@@ -160,15 +160,28 @@ impl SqliteAuditLog {
         )))
         .map_err(map_sqlite_err)?;
 
+        conn.execute_batch(
+            "PRAGMA trusted_schema = OFF;
+             PRAGMA cell_size_check = ON;
+             PRAGMA foreign_keys = ON;",
+        )
+        .map_err(map_sqlite_err)?;
         let sync_sql = match config.durability {
             Durability::Full => "PRAGMA synchronous = FULL;",
             Durability::Normal => "PRAGMA synchronous = NORMAL;",
             Durability::Off => "PRAGMA synchronous = OFF;",
         };
         conn.execute_batch(sync_sql).map_err(map_sqlite_err)?;
+        if config.path.is_some() {
+            let mode: String = conn
+                .query_row("PRAGMA journal_mode = WAL;", [], |row| row.get(0))
+                .map_err(map_sqlite_err)?;
+            if !mode.eq_ignore_ascii_case("wal") {
+                return Err(StoreError::Backend);
+            }
+        }
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS audit (
+            "CREATE TABLE IF NOT EXISTS audit (
                  chain_key TEXT NOT NULL,
                  seq INTEGER NOT NULL,
                  ts_unix_nanos TEXT NOT NULL,
@@ -186,6 +199,9 @@ impl SqliteAuditLog {
         )
         .map_err(map_sqlite_err)?;
         init_anchor_v2_schema(&conn)?;
+        if let Some(ref path) = config.path {
+            secure_sqlite_file_permissions(path)?;
+        }
 
         Ok(Self {
             clock,
