@@ -1543,11 +1543,17 @@ async fn run_m8_federation_suite(
 
     let mut sub_scope = CallScope::for_test(TokioInstant::now() + Duration::from_secs(5));
     sub_scope.tenant_id = "acme".to_owned();
+    let mut sub_args = Map::new();
+    sub_args.insert(
+        "subqueries".to_owned(),
+        json!([{ "operation": "orders.list" }]),
+    );
     let mut sub_strm = connector
         .query(
             QueryRequest {
                 ctx: Some(base_peer_ctx.clone()),
                 operation: "gap.peer.subgraph_query".to_owned(),
+                arguments: Some(json_map_to_prost_struct(&sub_args)),
                 ..QueryRequest::default()
             },
             sub_scope,

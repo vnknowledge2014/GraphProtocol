@@ -1234,6 +1234,37 @@ async fn run_fast_path_pipeline_suite() -> Result<(Vec<M17FastPathRow>, bool), B
                 .into_iter()
                 .map(str::to_owned)
                 .collect();
+
+            // Layer 1 (`INV-09`): pinning a foreign tenant against `default`'s snapshot fails closed
+            // at context construction with `ErrorCode::TenantMismatch`.
+            let cross_snap_denied = matches!(
+                RequestContext::try_new(
+                    BranchUid::new_v7().as_uuid(),
+                    foreign_tenant.clone(),
+                    foreign_principal.clone(),
+                    Instant::now() + Duration::from_secs(30),
+                    gap_core::context::Budget::new(500_000),
+                    TraceCtx::generate_root(false),
+                    0,
+                    None,
+                    harness.state.snapshot.pin(),
+                ),
+                Err(ref e) if e.extensions.code == ErrorCode::TenantMismatch
+            );
+
+            // Layer 2 (`RUN-106..108`, Cedar): even with its own tenant snapshot on the same
+            // `TransportEngine`, `foreign_tenant` misses `OperationCache`/`ResponseCache` and is
+            // denied by Cedar (`principal.tenant == "default"`) with `ErrorCode::Forbidden`.
+            let foreign_base = Snapshot::empty_for_tenant(0, foreign_tenant.clone());
+            let foreign_comp = compose(&[shop_branch_input(shop_uid()?)?])?;
+            let foreign_ts = Timestamp::from_unix_millis(1_765_000_000_000)
+                .map_err(|e| bench_err(format!("timestamp: {e:?}")))?;
+            let foreign_snap = Arc::new(
+                SnapshotBuilder::new(&foreign_base, foreign_comp)
+                    .built_at(foreign_ts)
+                    .builder("gapbench-m17-foreign")
+                    .build(),
+            );
             let foreign_ctx = RequestContext::try_new(
                 BranchUid::new_v7().as_uuid(),
                 foreign_tenant,
@@ -1243,15 +1274,16 @@ async fn run_fast_path_pipeline_suite() -> Result<(Vec<M17FastPathRow>, bool), B
                 TraceCtx::generate_root(false),
                 0,
                 None,
-                harness.state.snapshot.pin(),
+                foreign_snap,
             )
             .map_err(BenchError::from)?;
             let denied = engine.execute(&foreign_ctx, queries[0].clone()).await;
-            denied.data.is_none()
+            let cedar_denied = denied.data.is_none()
                 && denied
                     .errors
                     .iter()
-                    .any(|e| e.extensions.code == ErrorCode::Forbidden)
+                    .any(|e| e.extensions.code == ErrorCode::Forbidden);
+            cross_snap_denied && cedar_denied
         } else {
             true
         };
