@@ -22,9 +22,18 @@ fn block_on_ready<F: std::future::Future>(fut: F) -> F::Output {
     let mut fut = std::pin::pin!(fut);
     let waker = Waker::noop();
     let mut cx = Context::from_waker(waker);
-    match fut.as_mut().poll(&mut cx) {
-        Poll::Ready(val) => val,
-        Poll::Pending => panic!("expected synchronous sidecar future to complete immediately"),
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(val) => return val,
+            Poll::Pending => {
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out polling sidecar future"
+                );
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
     }
 }
 
@@ -520,4 +529,47 @@ fn parsed_endpoint_http_or_https_validates_both_schemes_and_rejects_traversal() 
             "parse_http_or_https must reject `{bad}`"
         );
     }
+}
+
+// spec: RTE-044, INV-15
+#[test]
+fn loopback_sidecar_server_rejects_duplicate_or_malformed_content_length_and_oversized_batch() {
+    use std::net::TcpStream;
+
+    let candle = Arc::new(LayaCandle::calibrated_default(Precision::F32));
+    let server = LoopbackSidecarServer::start(candle).expect("start oracle");
+    let addr = server.socket_addr();
+
+    let send_raw = |raw: &str| -> String {
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        stream.write_all(raw.as_bytes()).expect("write");
+        let mut resp = String::new();
+        let _ = stream.read_to_string(&mut resp);
+        resp
+    };
+
+    let dup = "POST /v1/systemone HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+    assert!(
+        send_raw(dup).is_empty(),
+        "duplicate Content-Length must fail connection"
+    );
+
+    let bad_cl = "POST /v1/systemone HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\nConnection: close\r\n\r\n";
+    assert!(
+        send_raw(bad_cl).is_empty(),
+        "malformed Content-Length must fail connection"
+    );
+
+    let items = vec!["{}"; 129].join(",");
+    let body = format!("{{\"requests\":[{items}]}}");
+    let big_batch = format!(
+        "POST /v1/systemone/batch HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let resp = send_raw(&big_batch);
+    assert!(
+        resp.starts_with("HTTP/1.1 400"),
+        "oversized batch must return 400, got: {resp}"
+    );
 }

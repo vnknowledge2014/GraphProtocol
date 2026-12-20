@@ -12,11 +12,14 @@ pub use metrics::{
 };
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gap_core::ids::{GroupId, TenantId};
 use gap_ql::sha256_bytes;
 
 use crate::sanitize::sanitize_default;
+
+static NEXT_EVENT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Coalescing window for identical `(tenant, query_hash)` unmapped events (`10 minutes`, `RTE-101`).
 pub const UNMAPPED_COALESCE_WINDOW_SECS: u64 = 600;
@@ -133,16 +136,165 @@ pub struct RoutingFeedbackRow {
     pub outcome: FeedbackOutcome,
 }
 
-/// Redacts emails, phone numbers, `>= 8`-digit runs, and secret-like vendor tokens from `raw` (`RTE-100`).
+/// Redacts emails, phone numbers, `>= 8`-digit runs, `Bearer <token>`, sensitive headers/key-values,
+/// URL userinfo, and secret-like vendor tokens from `raw` (`RTE-100`).
 #[must_use]
 pub fn redact_query(raw: &str) -> String {
     let cleaned = sanitize_default(raw);
-    let tokens: Vec<String> = cleaned
+    let pre_scrubbed = redact_structured_secrets(&cleaned);
+    let tokens: Vec<String> = pre_scrubbed
         .split(' ')
         .filter(|t| !t.is_empty())
         .map(redact_token)
         .collect();
     tokens.join(" ")
+}
+
+fn redact_structured_secrets(input: &str) -> String {
+    let mut s = redact_url_userinfo(input);
+    s = redact_bearer_phrases(&s);
+    s = redact_sensitive_kv(&s);
+    s
+}
+
+fn redact_url_userinfo(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find("://") {
+        let prefix_end = pos + 3;
+        out.push_str(&rest[..prefix_end]);
+        let after = &rest[prefix_end..];
+        let authority_end = after
+            .find(['/', '?', '#', ' ', '\t', '\n'])
+            .unwrap_or(after.len());
+        let authority = &after[..authority_end];
+        if let Some(at_pos) = authority.rfind('@') {
+            out.push_str("[REDACTED_SECRET]@");
+            out.push_str(&authority[at_pos + 1..]);
+        } else {
+            out.push_str(authority);
+        }
+        rest = &after[authority_end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn redact_bearer_phrases(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() {
+        let rest = &input[idx..];
+        let is_boundary =
+            idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric() && bytes[idx - 1] != b'_';
+        if is_boundary
+            && rest.len() > 7
+            && rest[..6].eq_ignore_ascii_case("bearer")
+            && (rest.as_bytes()[6] == b' ' || rest.as_bytes()[6] == b'\t')
+        {
+            let mut after_ws = 7;
+            while after_ws < rest.len() && matches!(rest.as_bytes()[after_ws], b' ' | b'\t') {
+                after_ws += 1;
+            }
+            if after_ws < rest.len() {
+                let tok_len = rest[after_ws..]
+                    .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | ')'))
+                    .unwrap_or(rest.len() - after_ws);
+                if tok_len > 0 {
+                    out.push_str("[REDACTED_SECRET]");
+                    idx += after_ws + tok_len;
+                    continue;
+                }
+            }
+        }
+        if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            idx += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn redact_sensitive_kv(input: &str) -> String {
+    const KEYS: &[&str] = &[
+        "proxy-authorization",
+        "authorization",
+        "x-goog-api-key",
+        "x-api-key",
+        "api_key",
+        "api-key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "bearer_token",
+        "client_secret",
+        "private_key",
+        "secret_key",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "cookie",
+        "set-cookie",
+    ];
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() {
+        let rest = &input[idx..];
+        let is_boundary = idx == 0
+            || !bytes[idx - 1].is_ascii_alphanumeric()
+                && bytes[idx - 1] != b'_'
+                && bytes[idx - 1] != b'-';
+        if is_boundary
+            && let Some(key) = KEYS.iter().find(|k| {
+                rest.get(..k.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(k))
+            })
+        {
+            let mut pos = key.len();
+            if pos < rest.len() && matches!(rest.as_bytes()[pos], b'"' | b'\'') {
+                pos += 1;
+            }
+            while pos < rest.len() && matches!(rest.as_bytes()[pos], b' ' | b'\t') {
+                pos += 1;
+            }
+            if pos < rest.len() && matches!(rest.as_bytes()[pos], b'=' | b':') {
+                pos += 1;
+                while pos < rest.len() && matches!(rest.as_bytes()[pos], b' ' | b'\t') {
+                    pos += 1;
+                }
+                let quote = if pos < rest.len() && matches!(rest.as_bytes()[pos], b'"' | b'\'') {
+                    let q = rest.as_bytes()[pos] as char;
+                    pos += 1;
+                    Some(q)
+                } else {
+                    None
+                };
+                let val_end = match quote {
+                    Some(q) => rest[pos..].find(q).unwrap_or(rest.len() - pos),
+                    None => rest[pos..]
+                        .find(|c: char| c.is_whitespace() || matches!(c, '&' | ';' | ',' | ')'))
+                        .unwrap_or(rest.len() - pos),
+                };
+                out.push_str(&rest[..pos]);
+                out.push_str("[REDACTED_SECRET]");
+                idx += pos + val_end;
+                continue;
+            }
+        }
+        if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            idx += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
 }
 
 fn redact_token(tok: &str) -> String {
@@ -247,9 +399,19 @@ impl UnmappedDomainTracker {
         let query_hash = sha256_bytes(sanitized.as_bytes());
         let key = (tenant.clone(), query_hash);
 
-        // Prune expired coalesced entries older than 10 minutes.
+        // Prune expired coalesced entries older than 10 minutes and stale per-tenant rate windows.
         self.coalesced.retain(|_, existing| {
             now_epoch_secs.saturating_sub(existing.at_epoch_secs) < UNMAPPED_COALESCE_WINDOW_SECS
+        });
+        self.minute_windows.retain(|_, dq| {
+            while let Some(&front) = dq.front() {
+                if now_epoch_secs.saturating_sub(front) >= 60 {
+                    dq.pop_front();
+                } else {
+                    break;
+                }
+            }
+            !dq.is_empty()
         });
 
         if let Some(existing) = self.coalesced.get_mut(&key) {
@@ -258,13 +420,6 @@ impl UnmappedDomainTracker {
         }
 
         let window = self.minute_windows.entry(tenant.clone()).or_default();
-        while let Some(&front) = window.front() {
-            if now_epoch_secs.saturating_sub(front) >= 60 {
-                window.pop_front();
-            } else {
-                break;
-            }
-        }
         if window.len() >= UNMAPPED_TENANT_RATE_PER_MIN {
             self.dropped_total = self.dropped_total.saturating_add(1);
             return None;
@@ -272,8 +427,12 @@ impl UnmappedDomainTracker {
         window.push_back(now_epoch_secs);
 
         let query_redacted = privacy.store_queries.then(|| redact_query(raw_query));
+        let seq = NEXT_EVENT_SEQ.fetch_add(1, Ordering::Relaxed);
         let event = UnmappedDomainEvent {
-            event_id: format!("unmapped:{}:{generation}:{now_epoch_secs}", tenant.as_str()),
+            event_id: format!(
+                "unmapped:{}:{generation}:{now_epoch_secs}:{seq}",
+                tenant.as_str()
+            ),
             tenant: tenant.clone(),
             principal_class: principal_class.to_owned(),
             generation,

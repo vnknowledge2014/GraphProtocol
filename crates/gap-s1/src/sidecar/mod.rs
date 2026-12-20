@@ -135,7 +135,7 @@ impl HttpSidecar {
         let path = self.parsed.request_path("/v1/systemone");
         let frame = self.post_json(&path, &body, timeout)?;
         if frame.status_code != 200 {
-            let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&frame.body);
+            let scrubbed = crate::providers::http_client::scrub_error_snippet(&frame.body, &[]);
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
                 format!(
@@ -179,7 +179,7 @@ impl HttpSidecar {
         let path = self.parsed.request_path("/v1/systemone/batch");
         let frame = self.post_json(&path, &body, timeout)?;
         if frame.status_code != 200 {
-            let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&frame.body);
+            let scrubbed = crate::providers::http_client::scrub_error_snippet(&frame.body, &[]);
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
                 format!(
@@ -198,7 +198,13 @@ impl HttpSidecar {
         json_body: &str,
         timeout: Duration,
     ) -> GapResult<HttpResponseFrame> {
-        let effective_total = timeout.max(Duration::from_millis(1));
+        // Note: `gap_net::HttpClient` only exposes total wall-clock `with_timeout` (no separate
+        // `with_connect_timeout`); honor `connect_timeout` as fallback if caller passes zero timeout.
+        let effective_total = if timeout.is_zero() {
+            self.config.connect_timeout.max(Duration::from_millis(1))
+        } else {
+            timeout.max(Duration::from_millis(1))
+        };
         let mut pinned = resolve_and_validate(&self.parsed, self.config.egress_guard.as_ref())?;
         pinned.path_and_query = path.to_owned();
 
@@ -226,8 +232,10 @@ impl HttpSidecar {
                 ),
                 other => GapError::new(
                     ErrorCode::DiscoveryDegraded,
-                    gap_sec::vault::Redactor::new()
-                        .redact_error_message(&format!("sidecar HTTP request failed: {other}")),
+                    crate::providers::http_client::scrub_error_snippet(
+                        &format!("sidecar HTTP request failed: {other}"),
+                        &[],
+                    ),
                 ),
             })?;
 
@@ -270,7 +278,13 @@ impl DecisionBackend for HttpSidecar {
         options: &'a [GroupOption],
         timeout: Duration,
     ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
-        Box::pin(async move { self.score_choice_sync(state_jcs, question, options, timeout) })
+        let this = self.clone();
+        let state_owned = state_jcs.to_owned();
+        let question_owned = question.to_owned();
+        let options_owned = options.to_vec();
+        crate::providers::http_client::spawn_bounded_blocking(move || {
+            this.score_choice_sync(&state_owned, &question_owned, &options_owned, timeout)
+        })
     }
 }
 
@@ -285,8 +299,9 @@ impl MultiHeadDecisionBackend for HttpSidecar {
         questions: &BTreeMap<String, DecisionQuestion>,
         timeout: Duration,
     ) -> GapResult<DecisionBatchResponse> {
+        let clean_questions = crate::providers::http_client::sanitize_decision_questions(questions);
         let mut answers = BTreeMap::new();
-        for (key, question) in questions {
+        for (key, question) in &clean_questions {
             match question {
                 DecisionQuestion::Choice {
                     instructions,

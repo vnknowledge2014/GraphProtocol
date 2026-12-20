@@ -627,3 +627,62 @@ fn rte_009_cached_resilient_embedder_preempts_hung_future_and_trips_rolling_brea
     assert_eq!(recovered.len(), 1);
     assert_eq!(recovered[0].len(), 4);
 }
+
+// spec: INV-15, SEC-041, RTE-007
+#[test]
+fn http_providers_reject_query_fragment_bad_api_version_and_scrub_error_keys() {
+    let profile = resolve_model_profile("text-embedding-3-small", Some(2), None, None, None, true)
+        .expect("profile");
+    let transport = RecordingTransport::new(vec![Ok(EmbeddingHttpResponse {
+        status_code: 401,
+        body: "invalid key canary_gemini_emb_key_42 Bearer bearer_emb_tok_99".to_owned(),
+        locality: EndpointLocality::Cloud,
+    })]);
+
+    // 1. Reject ?query and #fragment in endpoint URLs.
+    for bad_ep in [
+        "https://api.example.com/v1?key=secret",
+        "https://api.example.com/v1#frag",
+    ] {
+        let cfg = HttpEmbedderConfig::new(bad_ep, profile.clone());
+        assert!(
+            OpenAiCompatEmbedder::new(cfg, Arc::clone(&transport)).is_err(),
+            "endpoint `{bad_ep}` must be rejected"
+        );
+    }
+
+    // 2. Reject invalid api_version characters.
+    let bad_ver_cfg = HttpEmbedderConfig::new("https://api.example.com/v1", profile.clone())
+        .with_api_version(Some("2024-06-01&evil=1".to_owned()));
+    assert!(OpenAiCompatEmbedder::new(bad_ver_cfg, Arc::clone(&transport)).is_err());
+
+    // 3. Scrub active API key + Bearer token from HTTP error responses.
+    let secret = "canary_gemini_emb_key_42";
+    let cfg = HttpEmbedderConfig::new("https://generativelanguage.googleapis.com", profile)
+        .with_auth(EmbeddingAuth::x_goog_api_key(secret))
+        .with_allow_cloud_embeddings(true);
+    let gemini = GeminiEmbedder::new(cfg, transport).expect("gemini");
+    let err =
+        block_on(gemini.embed_queries(&["hello world"])).expect_err("HTTP 401 must return error");
+    let msg = err.to_string();
+    assert!(!msg.contains(secret), "error leaked x-goog-api-key: {msg}");
+    assert!(
+        !msg.contains("bearer_emb_tok_99"),
+        "error leaked Bearer token: {msg}"
+    );
+    let req_dbg = format!(
+        "{:?}",
+        EmbeddingHttpRequest {
+            url: "https://example.com/v1?key=hidden_param".to_owned(),
+            headers: vec![("x-goog-api-key".to_owned(), secret.to_owned())],
+            body: "{}".to_owned(),
+            timeout: Duration::from_secs(1),
+            max_response_bytes: 1024,
+            allow_cloud_embeddings: false,
+        }
+    );
+    assert!(
+        !req_dbg.contains("hidden_param") && !req_dbg.contains(secret),
+        "Debug leaked query or header secret: {req_dbg}"
+    );
+}

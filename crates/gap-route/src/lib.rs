@@ -504,23 +504,102 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
             if let Some(warning) = embed_warning {
                 push_warning_unique(&mut warnings, warning);
             }
-            let raw_hits = match (
-                query_emb.as_deref(),
-                snapshot.index.search(
-                    &ctx.tenant_scope(),
-                    sanitized.as_str(),
+            let raw_hits = {
+                let vis_ref = visibility.as_ref();
+                let bf_ref = branch_filter.as_ref();
+                let max_se = constraints.max_side_effect;
+                let pred = |b_uid: Option<gap_core::ids::BranchUid>,
+                            op_id: Option<&gap_core::ids::OperationId>,
+                            root_type: &str,
+                            field_name: &str| {
+                    let branch_opt =
+                        b_uid
+                            .and_then(|uid| snapshot.branches.get(&uid))
+                            .or_else(|| {
+                                op_id.and_then(|oid| {
+                                    snapshot
+                                        .branches
+                                        .values()
+                                        .find(|b| b.id.as_str() == oid.branch_str())
+                                })
+                            });
+                    if let Some(branch) = branch_opt {
+                        if let Some(oid) = op_id
+                            && let Some(op) = branch.operations.iter().find(|o| &o.id == oid)
+                        {
+                            let self_eligible = branch.status == BranchStatus::Active
+                                && bf_ref.is_none_or(|bf| bf.contains(&branch.id))
+                                && is_operation_visible(op, vis_ref)
+                                && side_effect_allows(
+                                    max_se,
+                                    effective_side_effect(branch.trust, op.side_effect.level),
+                                );
+                            if self_eligible {
+                                return true;
+                            }
+                            // Keep a group representative hit iff another replica in the same
+                            // capability group is active, allowed, visible, and side-effect compliant.
+                            return snapshot.groups.get(&op.group).is_some_and(|cap_group| {
+                                cap_group.members.iter().any(|(m_uid, m_op_id)| {
+                                    snapshot.branches.get(m_uid).is_some_and(|mb| {
+                                        mb.status == BranchStatus::Active
+                                            && bf_ref.is_none_or(|bf| bf.contains(&mb.id))
+                                            && mb
+                                                .operations
+                                                .iter()
+                                                .find(|mo| &mo.id == m_op_id)
+                                                .is_some_and(|mo| {
+                                                    is_operation_visible(mo, vis_ref)
+                                                        && side_effect_allows(
+                                                            max_se,
+                                                            effective_side_effect(
+                                                                mb.trust,
+                                                                mo.side_effect.level,
+                                                            ),
+                                                        )
+                                                })
+                                    })
+                                })
+                            });
+                        }
+                        if branch.status != BranchStatus::Active {
+                            return false;
+                        }
+                        if let Some(bf) = bf_ref
+                            && !bf.contains(&branch.id)
+                        {
+                            return false;
+                        }
+                    }
+                    if let Some(oid) = op_id {
+                        return vis_ref.can_see_field(root_type, oid.name());
+                    }
+                    vis_ref.can_see_field(root_type, field_name)
+                        || (root_type == field_name && vis_ref.can_see_type(root_type))
+                };
+                match (
                     query_emb.as_deref(),
-                    64,
-                ),
-            ) {
-                (_, Ok(hits)) => hits,
-                (Some(_), Err(_)) => {
-                    push_warning_unique(&mut warnings, DISCOVERY_DEGRADED_WARNING);
-                    snapshot
-                        .index
-                        .search(&ctx.tenant_scope(), sanitized.as_str(), None, 64)?
+                    snapshot.index.search_visible(
+                        &ctx.tenant_scope(),
+                        sanitized.as_str(),
+                        query_emb.as_deref(),
+                        64,
+                        &pred,
+                    ),
+                ) {
+                    (_, Ok(hits)) => hits,
+                    (Some(_), Err(_)) => {
+                        push_warning_unique(&mut warnings, DISCOVERY_DEGRADED_WARNING);
+                        snapshot.index.search_visible(
+                            &ctx.tenant_scope(),
+                            sanitized.as_str(),
+                            None,
+                            64,
+                            &pred,
+                        )?
+                    }
+                    (None, Err(err)) => return Err(err),
                 }
-                (None, Err(err)) => return Err(err),
             };
 
             let primary_is_s1 = self.router.id() != "baseline";
@@ -578,6 +657,7 @@ impl<R: RoutingModel> RouteDiscoveryService<R> {
             }
 
             let rank_ctx = RankCtx {
+                tenant_id: ctx.tenant.clone(),
                 max_side_effect: constraints.max_side_effect,
                 request_id: ctx.request_id.to_string(),
                 timeout_ms: self.config.s1_timeout_ms,
@@ -915,7 +995,7 @@ pub fn search_snapshot(
 ) -> GapResult<SearchResponse> {
     let snapshot = ctx.snapshot.as_ref();
     let sanitized = sanitize_default(&req.query);
-    let first = if req.first == 0 { 5 } else { req.first };
+    let first = if req.first == 0 { 5 } else { req.first }.min(512);
     let branch_filter: Option<BTreeSet<BranchId>> = if req.branches.is_empty() {
         None
     } else {
@@ -927,15 +1007,51 @@ pub fn search_snapshot(
         Some(req.kinds.iter().copied().collect())
     };
 
-    let fetch_limit = snapshot
-        .index
-        .element_count()
-        .clamp(first.saturating_mul(8), 512);
-    let raw_hits = snapshot.index.search(
+    let upper_fetch = 512usize;
+    let min_fetch = first.saturating_mul(8).min(upper_fetch);
+    let fetch_limit = snapshot.index.element_count().clamp(min_fetch, upper_fetch);
+    let bf_ref = branch_filter.as_ref();
+    let vis_pred = |b_uid: Option<gap_core::ids::BranchUid>,
+                    op_id: Option<&gap_core::ids::OperationId>,
+                    root_type: &str,
+                    field_name: &str| {
+        let branch_opt = b_uid
+            .and_then(|uid| snapshot.branches.get(&uid))
+            .or_else(|| {
+                op_id.and_then(|oid| {
+                    snapshot
+                        .branches
+                        .values()
+                        .find(|b| b.id.as_str() == oid.branch_str())
+                })
+            });
+        if let Some(branch) = branch_opt {
+            if branch.status != BranchStatus::Active {
+                return false;
+            }
+            if let Some(bf) = bf_ref
+                && !bf.contains(&branch.id)
+            {
+                return false;
+            }
+            if let Some(oid) = op_id
+                && let Some(op) = branch.operations.iter().find(|o| &o.id == oid)
+            {
+                return is_operation_visible(op, visibility);
+            }
+        }
+        if let Some(oid) = op_id {
+            return visibility.can_see_field(root_type, oid.name());
+        }
+        visibility.can_see_field(root_type, field_name)
+            || (root_type == field_name && visibility.can_see_type(root_type))
+    };
+    let raw_hits = snapshot.index.search_visible(
         &ctx.tenant_scope(),
         &sanitized,
         query_embedding,
         fetch_limit,
+        &vis_pred,
     )?;
 
     let projected = project_visible_schema(

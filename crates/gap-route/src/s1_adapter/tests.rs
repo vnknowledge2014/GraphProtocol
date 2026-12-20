@@ -276,6 +276,7 @@ fn s1_adapter_formats_canonical_jcs_state_g0_keys_sink_text_and_token_budget() {
     let adapter = S1RouterAdapter::new(Arc::clone(&backend), S1AdapterConfig::default());
     let q = SanitizedQuery::new("check\t\"recent\" [MASK] invoice");
     let ctx = RankCtx {
+        tenant_id: gap_core::ids::TenantId::default_tenant(),
         max_side_effect: SideEffectLevel::Reversible,
         request_id: "req-format".to_owned(),
         timeout_ms: 400,
@@ -666,6 +667,7 @@ fn s1_adapter_timeout_and_rolling_failure_rate_trip_cooldown_and_fallback_inv_17
         },
     ];
     let tight_ctx = RankCtx {
+        tenant_id: gap_core::ids::TenantId::default_tenant(),
         max_side_effect: SideEffectLevel::None,
         request_id: "req-timeout".to_owned(),
         timeout_ms: 5,
@@ -701,4 +703,153 @@ fn s1_adapter_timeout_and_rolling_failure_rate_trip_cooldown_and_fallback_inv_17
     let core_out = degraded.into_core_resolution();
     assert_eq!(core_out.outcome, DiscoveryOutcome::Degraded);
     assert!(!core_out.candidates.is_empty());
+}
+
+// spec: INV-09, RTE-043, RTE-044, RTE-065
+#[test]
+fn s1_adapter_isolates_tenant_cache_rejects_nan_and_anchors_sink_on_debias() {
+    #[derive(Debug)]
+    struct NanOrSinkBackend {
+        calls: AtomicUsize,
+        emit_nan: bool,
+        saw_sink_last: std::sync::Mutex<Vec<bool>>,
+    }
+    impl DecisionBackend for NanOrSinkBackend {
+        fn model_id(&self) -> &str {
+            "test-nan-sink"
+        }
+        fn score_choice<'a>(
+            &'a self,
+            _state_jcs: &'a str,
+            _question: &'a str,
+            options: &'a [GroupOption],
+        ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let sink_last = options.last().is_some_and(|o| o.key == SINK_OPTION_KEY);
+            self.saw_sink_last.lock().expect("lock").push(sink_last);
+            let vals = if self.emit_nan {
+                vec![f32::NAN; options.len()]
+            } else {
+                options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, _)| (i + 1) as f32)
+                    .collect()
+            };
+            Box::pin(async move { Ok(vals) })
+        }
+    }
+
+    let q = SanitizedQuery::new("list orders");
+    let opts = vec![
+        GroupOption {
+            key: "a".to_owned(),
+            text: "alpha".to_owned(),
+            prior: 0.9,
+        },
+        GroupOption {
+            key: "b".to_owned(),
+            text: "beta".to_owned(),
+            prior: 0.7,
+        },
+        GroupOption {
+            key: SINK_OPTION_KEY.to_owned(),
+            text: SINK_OPTION_TEXT.to_owned(),
+            prior: 0.1,
+        },
+    ];
+
+    // 1. Non-finite logits are rejected and NOT cached.
+    let nan_backend = Arc::new(NanOrSinkBackend {
+        calls: AtomicUsize::new(0),
+        emit_nan: true,
+        saw_sink_last: std::sync::Mutex::new(Vec::new()),
+    });
+    let nan_adapter = S1RouterAdapter::new(Arc::clone(&nan_backend), S1AdapterConfig::default());
+    let ctx_a = RankCtx::default();
+    assert_eq!(
+        poll_ready(nan_adapter.rank(&q, &opts, &ctx_a))
+            .expect_err("NaN logits rejected")
+            .code(),
+        ErrorCode::DiscoveryDegraded
+    );
+    assert!(
+        poll_ready(nan_adapter.rank(&q, &opts, &ctx_a)).is_err(),
+        "NaN output must not be cached"
+    );
+    assert_eq!(nan_backend.calls.load(Ordering::SeqCst), 2);
+
+    // 2. Different tenants miss cache independently (`INV-09`) and debias keeps sink last.
+    let ok_backend = Arc::new(NanOrSinkBackend {
+        calls: AtomicUsize::new(0),
+        emit_nan: false,
+        saw_sink_last: std::sync::Mutex::new(Vec::new()),
+    });
+    let ok_cfg = S1AdapterConfig {
+        debias: true,
+        ..S1AdapterConfig::default()
+    };
+    let ok_adapter = S1RouterAdapter::new(Arc::clone(&ok_backend), ok_cfg);
+    let _ = poll_ready(ok_adapter.rank(&q, &opts, &ctx_a)).expect("tenant A");
+    assert_eq!(ok_backend.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *ok_backend.saw_sink_last.lock().expect("lock"),
+        vec![true, true],
+        "sink option must stay anchored in last position during reversed debias pass"
+    );
+    let ctx_b = RankCtx {
+        tenant_id: gap_core::ids::TenantId::new("tenant-b").expect("tenant"),
+        ..RankCtx::default()
+    };
+    let _ = poll_ready(ok_adapter.rank(&q, &opts, &ctx_b)).expect("tenant B misses A's cache");
+    assert_eq!(ok_backend.calls.load(Ordering::SeqCst), 4);
+
+    // 3. Conformal decision abstains on NaN probability.
+    let decision = crate::calibration_job::conformal_decide(
+        &[f32::NAN, 0.9, 0.1],
+        &opts,
+        crate::calibration_job::OptionsBucket::ThreeToFive,
+        Some(0.2),
+        5,
+    );
+    assert_eq!(decision.outcome, DiscoveryOutcome::Abstained);
+
+    // 4. `search_snapshot` never panics for `first >= 65` or `usize::MAX`.
+    let snap = Arc::new(Snapshot::empty(9));
+    let ctx = RequestContext::try_new(
+        gap_core::ids::BranchUid::new_v7().as_uuid(),
+        gap_core::ids::TenantId::default_tenant(),
+        Principal::new(
+            "agent-route",
+            PrincipalKind::Agent,
+            gap_core::ids::TenantId::default_tenant(),
+        ),
+        Instant::now() + Duration::from_secs(30),
+        Budget::new(10_000),
+        TraceCtx::generate_root(false),
+        0,
+        None,
+        snap,
+    )
+    .expect("ctx");
+    for first in [65usize, 512, usize::MAX] {
+        let req = crate::SearchRequest {
+            query: "orders".to_owned(),
+            first,
+            ..crate::SearchRequest::default()
+        };
+        let resp = crate::search_snapshot(
+            &ctx,
+            &req,
+            None,
+            &gap_ql::AllowAllVisibility::default(),
+            0.15,
+        )
+        .expect("search_snapshot must not panic on large first");
+        assert!(resp.abstained);
+    }
+
+    // 5. Linear marker stripping handles deep nesting cleanly.
+    let deep = format!("{}{}{}", "<|".repeat(200), "inner", "|>".repeat(200));
+    assert_eq!(crate::sanitize::sanitize(&deep, 200), "");
 }

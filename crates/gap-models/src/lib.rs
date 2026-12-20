@@ -15,15 +15,22 @@ pub mod resilient;
 pub mod safetensors_bert;
 
 use std::collections::{HashMap, VecDeque};
-use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gap_core::clock::{Clock, SystemClock};
+use gap_core::csprng_bytes_32;
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_core::ids::TenantId;
 use gap_core::traits::{BoxFuture, Embedder};
+
+/// Maximum permitted model artifact file size (`2 GiB`).
+pub const MAX_MODEL_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Maximum permitted HuggingFace `tokenizer.json` file size (`64 MiB`).
+pub const MAX_TOKENIZER_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub use http_providers::{
     CohereEmbedder, DEFAULT_HTTP_BATCH_SIZE, DEFAULT_HTTP_TIMEOUT, DEFAULT_MAX_RESPONSE_BYTES,
@@ -87,6 +94,7 @@ pub struct ModelArtifactSpec {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelManifest {
     models: Vec<ModelArtifactSpec>,
+    tokenizer_sha256s: HashMap<String, String>,
 }
 
 impl ModelManifest {
@@ -165,6 +173,7 @@ impl ModelManifest {
 
         let mut models = Vec::with_capacity(drafts.len());
         let mut seen_ids: HashMap<String, usize> = HashMap::new();
+        let mut tokenizer_sha256s: HashMap<String, String> = HashMap::new();
 
         for (idx, draft) in drafts.into_iter().enumerate() {
             let req_str = |k: &str| -> GapResult<String> {
@@ -199,10 +208,27 @@ impl ModelManifest {
             validate_sha256_hex(&sha256)?;
 
             let url = req_str("url")?;
+            validate_manifest_url(&url)?;
             let size = req_int("size")?;
             let license = req_str("license")?;
             let source_commit = req_str("source_commit")?;
             let training_data_note = req_str("training_data_note")?;
+
+            if let Some(val) = draft.fields.get("tokenizer_sha256") {
+                match val {
+                    TomlVal::Str(s) => {
+                        let tok_sha = s.to_ascii_lowercase();
+                        validate_sha256_hex(&tok_sha)?;
+                        tokenizer_sha256s.insert(id.clone(), tok_sha);
+                    }
+                    TomlVal::Int(_) => {
+                        return Err(GapError::new(
+                            ErrorCode::ValidationError,
+                            "field `tokenizer_sha256` must be a hex string",
+                        ));
+                    }
+                }
+            }
 
             let dimension = match draft.fields.get("dimension") {
                 Some(TomlVal::Int(n)) => Some(usize::try_from(*n).map_err(|_| {
@@ -241,7 +267,10 @@ impl ModelManifest {
             });
         }
 
-        Ok(Self { models })
+        Ok(Self {
+            models,
+            tokenizer_sha256s,
+        })
     }
 
     /// Loads and parses `models/manifest.toml` from `path`.
@@ -261,6 +290,7 @@ impl ModelManifest {
         for (i, spec) in models.iter().enumerate() {
             validate_model_id(&spec.id)?;
             validate_sha256_hex(&spec.sha256)?;
+            validate_manifest_url(&spec.url)?;
             if seen.insert(spec.id.as_str(), i).is_some() {
                 return Err(GapError::new(
                     ErrorCode::ValidationError,
@@ -268,7 +298,16 @@ impl ModelManifest {
                 ));
             }
         }
-        Ok(Self { models })
+        Ok(Self {
+            models,
+            tokenizer_sha256s: HashMap::new(),
+        })
+    }
+
+    /// Returns an optional pinned lowercase SHA-256 digest for `id`'s `tokenizer.json`, if supplied.
+    #[must_use]
+    pub fn tokenizer_sha256(&self, id: &str) -> Option<&str> {
+        self.tokenizer_sha256s.get(id).map(String::as_str)
     }
 
     /// Looks up a pinned artifact specification by `id`.
@@ -341,6 +380,7 @@ fn parse_toml_string(raw: &str, line_no: usize) -> GapResult<String> {
 
 fn validate_model_id(id: &str) -> GapResult<()> {
     let valid = !id.is_empty()
+        && id != "."
         && id.len() <= 128
         && !id.contains("..")
         && id
@@ -354,6 +394,171 @@ fn validate_model_id(id: &str) -> GapResult<()> {
             format!("invalid model id `{id}`"),
         ))
     }
+}
+
+fn validate_manifest_url(url: &str) -> GapResult<()> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "model manifest URL must be non-empty without control characters",
+        ));
+    }
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "model manifest URL must use `https://` scheme",
+        ));
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "model manifest URL must specify a host without embedded credentials",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_no_follow(open_opts: &mut OpenOptions) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        const O_NOFOLLOW: i32 = 0x0100;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            not(any(target_arch = "aarch64", target_arch = "arm"))
+        ))]
+        const O_NOFOLLOW: i32 = 0o0400_000;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "aarch64", target_arch = "arm")
+        ))]
+        const O_NOFOLLOW: i32 = 0o0100_000;
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly",
+            target_os = "linux",
+            target_os = "android"
+        ))]
+        open_opts.custom_flags(O_NOFOLLOW);
+    }
+}
+
+pub(crate) fn open_regular_file_no_follow(path: &Path) -> GapResult<(File, fs::Metadata)> {
+    let lmeta = fs::symlink_metadata(path).map_err(|err| {
+        GapError::new(
+            ErrorCode::BranchUnavailable,
+            format!("cannot stat model file `{}`: {err}", path.display()),
+        )
+    })?;
+    if lmeta.file_type().is_symlink() {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!("model file `{}` must not be a symlink", path.display()),
+        ));
+    }
+    if !lmeta.file_type().is_file() {
+        return Err(GapError::new(
+            ErrorCode::BranchUnavailable,
+            format!("model file `{}` is not a regular file", path.display()),
+        ));
+    }
+    let mut open_opts = OpenOptions::new();
+    open_opts.read(true);
+    apply_no_follow(&mut open_opts);
+    let file = open_opts.open(path).map_err(|err| {
+        GapError::new(
+            ErrorCode::BranchUnavailable,
+            format!("cannot open model file `{}`: {err}", path.display()),
+        )
+    })?;
+    let fmeta = file.metadata().map_err(|err| {
+        GapError::new(
+            ErrorCode::BranchUnavailable,
+            format!("cannot stat open model file `{}`: {err}", path.display()),
+        )
+    })?;
+    if !fmeta.is_file() {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!("model file `{}` is not a regular file", path.display()),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        if fmeta.dev() != lmeta.dev() || fmeta.ino() != lmeta.ino() {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "model file `{}` changed identity while opening",
+                    path.display()
+                ),
+            ));
+        }
+    }
+    Ok((file, fmeta))
+}
+
+pub(crate) fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> GapResult<Vec<u8>> {
+    let (file, fmeta) = open_regular_file_no_follow(path)?;
+    if fmeta.len() > max_bytes {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!(
+                "model file `{}` exceeds {max_bytes}-byte limit",
+                path.display()
+            ),
+        ));
+    }
+    let initial_cap = usize::try_from(fmeta.len())
+        .unwrap_or(0)
+        .min(16 * 1024 * 1024);
+    let mut bytes = Vec::with_capacity(initial_cap);
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|err| {
+            GapError::new(
+                ErrorCode::Internal,
+                format!("failed to read model file `{}`: {err}", path.display()),
+            )
+        })?;
+    if (bytes.len() as u64) > max_bytes {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!(
+                "model file `{}` grew past {max_bytes}-byte limit while reading",
+                path.display()
+            ),
+        ));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn validate_sha256_hex(hex: &str) -> GapResult<()> {
@@ -407,7 +612,8 @@ impl ModelManager {
         Ok(self.cache_dir.join(format!("{id}.safetensors")))
     }
 
-    /// Verifies that model `id` exists on disk and matches its pinned byte length and SHA-256 digest (`SEC-102`).
+    /// Verifies that model `id` exists on disk as a non-symlink regular file and matches its
+    /// pinned byte length and SHA-256 digest (`SEC-102`).
     pub fn verify(&self, id: &str) -> GapResult<PathBuf> {
         let spec = self.manifest.get(id).ok_or_else(|| {
             GapError::new(
@@ -416,14 +622,79 @@ impl ModelManager {
             )
         })?;
         let path = self.artifact_path(id)?;
-        if !path.is_file() {
+        let lmeta = fs::symlink_metadata(&path).map_err(|err| {
+            GapError::new(
+                ErrorCode::BranchUnavailable,
+                format!(
+                    "model artifact `{id}` missing at `{}`: {err}",
+                    path.display()
+                ),
+            )
+        })?;
+        if lmeta.file_type().is_symlink() {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("model artifact `{}` must not be a symlink", path.display()),
+            ));
+        }
+        if !lmeta.file_type().is_file() {
             return Err(GapError::new(
                 ErrorCode::BranchUnavailable,
-                format!("model artifact `{id}` missing at `{}`", path.display()),
+                format!(
+                    "model artifact `{id}` at `{}` is not a regular file",
+                    path.display()
+                ),
             ));
         }
         verify_file_sha256_and_size(&path, &spec.sha256, spec.size)?;
         Ok(path)
+    }
+
+    /// Reads model `id` directly into memory (bounded, symlink-rejected) and verifies exact byte
+    /// size and SHA-256 over the returned buffer itself, eliminating verify-then-read TOCTOU
+    /// (`SEC-102`).
+    pub fn read_verified_bytes(&self, id: &str) -> GapResult<(PathBuf, Vec<u8>)> {
+        let spec = self.manifest.get(id).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                format!("model `{id}` not registered in manifest"),
+            )
+        })?;
+        let path = self.artifact_path(id)?;
+        if spec.size > MAX_MODEL_ARTIFACT_BYTES {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "model artifact `{id}` size {} exceeds hard cap {MAX_MODEL_ARTIFACT_BYTES}",
+                    spec.size
+                ),
+            ));
+        }
+        let bytes = read_regular_file_bounded(&path, spec.size)?;
+        if (bytes.len() as u64) != spec.size {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "corrupt model artifact `{}` size mismatch: expected {}, got {}",
+                    path.display(),
+                    spec.size,
+                    bytes.len()
+                ),
+            ));
+        }
+        let expected = spec.sha256.to_ascii_lowercase();
+        validate_sha256_hex(&expected)?;
+        let actual_hex = sha256_hex(&bytes);
+        if !ct_eq_bytes(actual_hex.as_bytes(), expected.as_bytes()) {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "corrupt model artifact `{}` sha256 mismatch: expected {expected}, got {actual_hex}",
+                    path.display()
+                ),
+            ));
+        }
+        Ok((path, bytes))
     }
 
     /// Verifies every entry in the manifest, failing on the first missing or corrupt artifact.
@@ -495,13 +766,28 @@ impl ModelManager {
                 format!("failed to create model cache dir: {err}"),
             )
         })?;
-        let tmp_path = self.cache_dir.join(format!("{id}.safetensors.part"));
-        fs::write(&tmp_path, &bytes).map_err(|err| {
+        let rand_hex = encode_hex(&csprng_bytes_32());
+        let tmp_path = self
+            .cache_dir
+            .join(format!("{id}.safetensors.{rand_hex}.part"));
+        let mut open_opts = OpenOptions::new();
+        open_opts.write(true).create_new(true);
+        apply_no_follow(&mut open_opts);
+        let mut tmp_file = open_opts.open(&tmp_path).map_err(|err| {
             GapError::new(
                 ErrorCode::Internal,
-                format!("failed to stage model artifact: {err}"),
+                format!("failed to create staging model artifact: {err}"),
             )
         })?;
+        if let Err(err) = tmp_file.write_all(&bytes).and_then(|()| tmp_file.flush()) {
+            drop(tmp_file);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(GapError::new(
+                ErrorCode::Internal,
+                format!("failed to stage model artifact: {err}"),
+            ));
+        }
+        drop(tmp_file);
         fs::rename(&tmp_path, &path).map_err(|err| {
             let _ = fs::remove_file(&tmp_path);
             GapError::new(
@@ -527,7 +813,8 @@ impl ModelManager {
     }
 }
 
-/// Verifies a file's exact byte size and lowercase SHA-256 digest via buffered streaming.
+/// Verifies a regular non-symlink file's exact byte size and lowercase SHA-256 digest via
+/// `O_NOFOLLOW` open, `(dev, ino)` identity verification, and buffered streaming.
 pub fn verify_file_sha256_and_size(
     path: &Path,
     expected_sha256: &str,
@@ -536,12 +823,7 @@ pub fn verify_file_sha256_and_size(
     let expected = expected_sha256.to_ascii_lowercase();
     validate_sha256_hex(&expected)?;
 
-    let meta = fs::metadata(path).map_err(|err| {
-        GapError::new(
-            ErrorCode::BranchUnavailable,
-            format!("cannot stat model artifact `{}`: {err}", path.display()),
-        )
-    })?;
+    let (file, meta) = open_regular_file_no_follow(path)?;
     if meta.len() != expected_size {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -553,14 +835,9 @@ pub fn verify_file_sha256_and_size(
         ));
     }
 
-    let file = File::open(path).map_err(|err| {
-        GapError::new(
-            ErrorCode::BranchUnavailable,
-            format!("cannot open model artifact `{}`: {err}", path.display()),
-        )
-    })?;
-    let mut reader = BufReader::new(file);
+    let mut reader = BufReader::new(file.take(expected_size.saturating_add(1)));
     let mut hasher = Sha256::new();
+    let mut total_read = 0_u64;
     let mut buf = [0_u8; 8192];
     loop {
         let n = reader.read(&mut buf).map_err(|err| {
@@ -572,10 +849,20 @@ pub fn verify_file_sha256_and_size(
         if n == 0 {
             break;
         }
+        total_read = total_read.saturating_add(n as u64);
         hasher.update(&buf[..n]);
     }
+    if total_read != expected_size {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!(
+                "corrupt model artifact `{}` size changed while verifying: expected {expected_size}, read {total_read}",
+                path.display()
+            ),
+        ));
+    }
     let actual_hex = encode_hex(&hasher.finalize());
-    if actual_hex != expected {
+    if !ct_eq_bytes(actual_hex.as_bytes(), expected.as_bytes()) {
         return Err(GapError::new(
             ErrorCode::ValidationError,
             format!(
@@ -917,14 +1204,25 @@ impl QueryEmbeddingCache {
         }
     }
 
-    /// Computes or retrieves the cached normalized query embedding (`model_id`, normalized text).
+    /// Computes or retrieves the cached normalized query embedding scoped to the default tenant
+    /// (`tenant_id`, `model_id`, normalized text).
     pub fn get_or_embed<E: EmbeddingModel + ?Sized>(
         &self,
         model: &E,
         query: &str,
     ) -> GapResult<Vec<f32>> {
+        self.get_or_embed_for_tenant(&TenantId::default_tenant(), model, query)
+    }
+
+    /// Computes or retrieves the cached normalized query embedding isolated by `tenant` (`INV-09`).
+    pub fn get_or_embed_for_tenant<E: EmbeddingModel + ?Sized>(
+        &self,
+        tenant: &TenantId,
+        model: &E,
+        query: &str,
+    ) -> GapResult<Vec<f32>> {
         let norm_q = normalize_query_text(query);
-        let cache_key = format!("{}:{norm_q}", model.model_id());
+        let cache_key = tenant_model_query_key(tenant, model.model_id(), &norm_q);
         let now = self.clock.now_instant();
 
         {
@@ -934,16 +1232,12 @@ impl QueryEmbeddingCache {
             if let Some(entry) = guard.entries.get(&cache_key).cloned() {
                 if now < entry.expires_at {
                     guard.hits = guard.hits.saturating_add(1);
-                    if let Some(pos) = guard.order.iter().position(|k| k == &cache_key) {
-                        guard.order.remove(pos);
-                    }
+                    guard.order.retain(|k| k != &cache_key);
                     guard.order.push_back(cache_key);
                     return Ok(entry.vector);
                 }
                 guard.entries.remove(&cache_key);
-                if let Some(pos) = guard.order.iter().position(|k| k == &cache_key) {
-                    guard.order.remove(pos);
-                }
+                guard.order.retain(|k| k != &cache_key);
             }
             guard.misses = guard.misses.saturating_add(1);
         }
@@ -955,11 +1249,15 @@ impl QueryEmbeddingCache {
             .inner
             .lock()
             .map_err(|_| GapError::new(ErrorCode::Internal, "embedding cache mutex poisoned"))?;
-        while guard.entries.len() >= self.max_entries {
-            if let Some(oldest) = guard.order.pop_front() {
-                guard.entries.remove(&oldest);
-            } else {
-                break;
+        if guard.entries.contains_key(&cache_key) {
+            guard.order.retain(|k| k != &cache_key);
+        } else {
+            while guard.entries.len() >= self.max_entries {
+                if let Some(oldest) = guard.order.pop_front() {
+                    guard.entries.remove(&oldest);
+                } else {
+                    break;
+                }
             }
         }
         guard.entries.insert(
@@ -981,6 +1279,11 @@ impl QueryEmbeddingCache {
             .map_err(|_| GapError::new(ErrorCode::Internal, "embedding cache mutex poisoned"))?;
         Ok((guard.hits, guard.misses))
     }
+}
+
+pub(crate) fn tenant_model_query_key(tenant: &TenantId, model_id: &str, norm_q: &str) -> String {
+    let t = tenant.as_str();
+    format!("{}:{t}|{}:{model_id}|{norm_q}", t.len(), model_id.len())
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -1353,6 +1656,91 @@ mod tests {
         let _c = cache
             .get_or_embed(&model, "get customer invoices")
             .expect("expired miss");
+        assert_eq!(cache.stats().expect("stats"), (1, 2));
+    }
+
+    // spec: SEC-102, INV-09
+    #[test]
+    fn manifest_hardening_symlink_verify_overlap_safetensors_and_tenant_cache() {
+        // 1. Reject "." model id, http:// URL, and credentialed URL.
+        assert!(validate_model_id(".").is_err());
+        let bad_http = r#"
+[[model]]
+id = "m1"
+url = "http://example.invalid/model.safetensors"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+size = 4
+license = "MIT"
+source_commit = "abc"
+training_data_note = "fixture"
+"#;
+        assert!(ModelManifest::parse(bad_http).is_err());
+        let bad_creds = bad_http.replace(
+            "http://example.invalid",
+            "https://user:pass@example.invalid",
+        );
+        assert!(ModelManifest::parse(&bad_creds).is_err());
+
+        // 2. Symlink artifact rejected on verify() and read_verified_bytes().
+        #[cfg(unix)]
+        {
+            let payload = b"safe-bytes";
+            let sha = sha256_hex(payload);
+            let manifest = ModelManifest::from_specs(vec![ModelArtifactSpec {
+                id: "sym-test".to_owned(),
+                url: "https://example.invalid/sym.safetensors".to_owned(),
+                sha256: sha,
+                size: payload.len() as u64,
+                license: "MIT".to_owned(),
+                source_commit: "abc".to_owned(),
+                training_data_note: "fixture".to_owned(),
+                dimension: None,
+                query_prefix: None,
+            }])
+            .expect("manifest");
+            let dir = temp_test_dir("sym");
+            let target = dir.join("real.bin");
+            fs::write(&target, payload).expect("write target");
+            let link = dir.join("sym-test.safetensors");
+            std::os::unix::fs::symlink(&target, &link).expect("symlink");
+            let mgr = ModelManager::new(manifest, &dir, true);
+            assert!(mgr.verify("sym-test").is_err());
+            assert!(mgr.read_verified_bytes("sym-test").is_err());
+            let _ = fs::remove_dir_all(&dir);
+        }
+
+        // 3. SafeTensorsFile rejects overlapping byte intervals.
+        let header = r#"{"a":{"dtype":"F32","shape":[2],"data_offsets":[0,8]},"b":{"dtype":"F32","shape":[2],"data_offsets":[4,12]}}"#;
+        let hb = header.as_bytes();
+        let mut raw = Vec::with_capacity(8 + hb.len() + 12);
+        raw.extend_from_slice(&(hb.len() as u64).to_le_bytes());
+        raw.extend_from_slice(hb);
+        raw.extend_from_slice(&[0u8; 12]);
+        assert_eq!(
+            SafeTensorsFile::from_bytes(&raw)
+                .expect_err("overlapping spans rejected")
+                .code(),
+            ErrorCode::ValidationError
+        );
+
+        // 4. QueryEmbeddingCache isolates tenants (`INV-09`).
+        let model = BgeSmallEnV15Model::new(
+            "3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad",
+        )
+        .expect("bge");
+        let cache = QueryEmbeddingCache::new(4, Duration::from_secs(60));
+        let t1 = TenantId::new("tenant-one").expect("t1");
+        let t2 = TenantId::new("tenant-two").expect("t2");
+        let _ = cache
+            .get_or_embed_for_tenant(&t1, &model, "list invoices")
+            .expect("t1 miss");
+        let _ = cache
+            .get_or_embed_for_tenant(&t2, &model, "list invoices")
+            .expect("t2 miss");
+        assert_eq!(cache.stats().expect("stats"), (0, 2));
+        let _ = cache
+            .get_or_embed_for_tenant(&t1, &model, "list invoices")
+            .expect("t1 hit");
         assert_eq!(cache.stats().expect("stats"), (1, 2));
     }
 }

@@ -3,16 +3,226 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_core::traits::BoxFuture;
 use gap_net::tls::TlsClientConfig;
 use gap_net::{GapNetError, HttpClient, HttpRequest as NetHttpRequest};
 use gap_route::GroupOption;
 use gap_route::{SINK_OPTION_KEY, SINK_OPTION_TEXT, sanitize_default};
 use gap_sec::egress::{EgressPolicy, Scheme};
+use gap_sec::vault::{Redactor, SecretString};
 use http::header::{ACCEPT, CONTENT_TYPE};
+
+const MAX_ERROR_SNIPPET_CHARS: usize = 256;
+const MAX_BLOCKING_HTTP_REQUESTS: usize = 64;
+
+static BLOCKING_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+struct BlockingPermitGuard;
+
+impl BlockingPermitGuard {
+    fn try_acquire() -> GapResult<Self> {
+        let mut current = BLOCKING_IN_FLIGHT.load(Ordering::Relaxed);
+        loop {
+            if current >= MAX_BLOCKING_HTTP_REQUESTS {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    "S1 HTTP blocking offload pool saturated",
+                ));
+            }
+            match BLOCKING_IN_FLIGHT.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(Self),
+                Err(actual) => current = actual,
+            }
+        }
+    }
+}
+
+impl Drop for BlockingPermitGuard {
+    fn drop(&mut self) {
+        BLOCKING_IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+struct OneshotState<T> {
+    value: Option<GapResult<T>>,
+    waker: Option<Waker>,
+}
+
+struct BlockingTaskFuture<T> {
+    state: Arc<Mutex<OneshotState<T>>>,
+}
+
+impl<T> Future for BlockingTaskFuture<T> {
+    type Output = GapResult<T>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut guard = match self.state.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(val) = guard.value.take() {
+            return Poll::Ready(val);
+        }
+        guard.waker = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+/// Offloads blocking DNS resolution and `gap-net` synchronous HTTP calls onto a bounded OS
+/// thread so Tokio async worker threads are never stalled (`INV-02`, `RTE-044`).
+pub(crate) fn spawn_bounded_blocking<T, F>(work: F) -> BoxFuture<'static, GapResult<T>>
+where
+    T: Send + 'static,
+    F: FnOnce() -> GapResult<T> + Send + 'static,
+{
+    let permit = match BlockingPermitGuard::try_acquire() {
+        Ok(p) => p,
+        Err(err) => return Box::pin(async move { Err(err) }),
+    };
+    let state: Arc<Mutex<OneshotState<T>>> = Arc::new(Mutex::new(OneshotState {
+        value: None,
+        waker: None,
+    }));
+    let worker_state = Arc::clone(&state);
+    let spawned = std::thread::Builder::new()
+        .name("gap-s1-http".to_owned())
+        .spawn(move || {
+            let _permit = permit;
+            let result = work();
+            let waker = {
+                let mut guard = match worker_state.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard.value = Some(result);
+                guard.waker.take()
+            };
+            if let Some(w) = waker {
+                w.wake();
+            }
+        });
+    if let Err(err) = spawned {
+        return Box::pin(async move {
+            Err(GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                format!("failed to spawn S1 HTTP offload thread: {err}"),
+            ))
+        });
+    }
+    Box::pin(BlockingTaskFuture { state })
+}
+
+fn is_sensitive_header_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "authorization" | "proxy-authorization" | "x-goog-api-key" | "x-api-key" | "api-key"
+    ) || lower.contains("auth")
+        || lower.contains("key")
+        || lower.contains("token")
+        || lower.contains("secret")
+        || lower.contains("cookie")
+}
+
+/// Builds a [`Redactor`] seeded with every sensitive outbound header value (and stripped
+/// `"Bearer "` token) so provider error messages can never echo credentials (`SEC-041`, `INV-15`).
+pub(crate) fn build_redactor_for_headers(headers: &[(&str, &str)]) -> Redactor {
+    let redactor = Redactor::new();
+    for &(name, value) in headers {
+        if !is_sensitive_header_name(name) {
+            continue;
+        }
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            redactor.register_secret(&SecretString::new(trimmed.to_owned()));
+            if trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
+                let bare = trimmed[7..].trim();
+                if !bare.is_empty() {
+                    redactor.register_secret(&SecretString::new(bare.to_owned()));
+                }
+            }
+        }
+    }
+    redactor
+}
+
+fn cap_chars(input: &str, max_chars: usize) -> &str {
+    match input.char_indices().nth(max_chars) {
+        Some((byte_idx, _)) => &input[..byte_idx],
+        None => input,
+    }
+}
+
+/// Caps `raw` to `<= 256` Unicode scalar values before scrubbing with [`Redactor`] (`INV-15`).
+pub(crate) fn scrub_error_snippet(raw: &str, headers: &[(&str, &str)]) -> String {
+    let bounded = cap_chars(raw, MAX_ERROR_SNIPPET_CHARS);
+    let scrubbed = build_redactor_for_headers(headers).redact_error_message(bounded);
+    cap_chars(&scrubbed, MAX_ERROR_SNIPPET_CHARS).to_owned()
+}
+
+/// Sanitizes every untrusted string field inside a `DecisionQuestion` map (`RTE-020`, `INV-15`).
+#[must_use]
+pub(crate) fn sanitize_decision_questions(
+    questions: &BTreeMap<String, DecisionQuestion>,
+) -> BTreeMap<String, DecisionQuestion> {
+    questions
+        .iter()
+        .map(|(k, q)| {
+            let clean_q = match q {
+                DecisionQuestion::Choice {
+                    instructions,
+                    criteria,
+                } => DecisionQuestion::Choice {
+                    instructions: sanitize_default(instructions),
+                    criteria: criteria
+                        .iter()
+                        .map(|(ck, desc)| {
+                            let clean_desc = if ck == SINK_OPTION_KEY {
+                                SINK_OPTION_TEXT.to_owned()
+                            } else {
+                                sanitize_default(desc)
+                            };
+                            (ck.clone(), clean_desc)
+                        })
+                        .collect(),
+                },
+                DecisionQuestion::Score {
+                    instructions,
+                    criteria,
+                } => DecisionQuestion::Score {
+                    instructions: sanitize_default(instructions),
+                    criteria: criteria.iter().map(|c| sanitize_default(c)).collect(),
+                },
+                DecisionQuestion::Noul { instructions } => DecisionQuestion::Noul {
+                    instructions: sanitize_default(instructions),
+                },
+                DecisionQuestion::NoulWithCriteria {
+                    instructions,
+                    true_criteria,
+                    false_criteria,
+                } => DecisionQuestion::NoulWithCriteria {
+                    instructions: sanitize_default(instructions),
+                    true_criteria: sanitize_default(true_criteria),
+                    false_criteria: sanitize_default(false_criteria),
+                },
+            };
+            (k.clone(), clean_q)
+        })
+        .collect()
+}
 
 use crate::candle::json::{JsonValue, escape_json_str, parse_json};
 use crate::providers::types::{
@@ -133,7 +343,13 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
             .and_then(|(_, rest)| rest.find('/').map(|idx| &rest[idx..]))
             .filter(|p| !p.is_empty())
             .unwrap_or("/");
-        let effective_total = timeout.max(Duration::from_millis(1));
+        // Note: `gap_net::HttpClient` only exposes a total wall-clock `with_timeout` (no separate
+        // `with_connect_timeout`); honor `connect_timeout` as fallback if caller passes zero timeout.
+        let effective_total = if timeout.is_zero() {
+            self.connect_timeout.max(Duration::from_millis(1))
+        } else {
+            timeout.max(Duration::from_millis(1))
+        };
         let mut pinned = resolve_and_validate(&parsed, self.egress_guard.as_ref())?;
         pinned.path_and_query = raw_path.to_owned();
 
@@ -180,9 +396,10 @@ impl DecisionHttpTransport for TcpHttpDecisionTransport {
                 ),
                 other => GapError::new(
                     ErrorCode::DiscoveryDegraded,
-                    gap_sec::vault::Redactor::new().redact_error_message(&format!(
-                        "decision provider HTTP request failed: {other}"
-                    )),
+                    scrub_error_snippet(
+                        &format!("decision provider HTTP request failed: {other}"),
+                        extra_headers,
+                    ),
                 ),
             })?;
 
@@ -386,19 +603,38 @@ fn parse_single_answer(qid: &str, val: &JsonValue) -> GapResult<DecisionAnswer> 
             }
         });
 
-    let confidence_opt = val
+    let confidence_opt = match val
         .get("answer_confidence")
         .or_else(|| val.get("confidence"))
         .and_then(JsonValue::as_f64)
-        .map(|v| v as f32);
+    {
+        Some(raw) => {
+            let narrowed = raw as f32;
+            if !narrowed.is_finite() || !(0.0_f32..=1.0_f32).contains(&narrowed) {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!("decision answer `{qid}` confidence is non-finite or out of [0, 1]"),
+                ));
+            }
+            Some(narrowed)
+        }
+        None => None,
+    };
 
     match kind {
         "choice" => {
             let choice = val
                 .get("choice")
                 .and_then(JsonValue::as_str)
-                .map(str::to_owned)
-                .unwrap_or_default();
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    GapError::new(
+                        ErrorCode::DiscoveryDegraded,
+                        format!("choice answer `{qid}` missing non-empty `choice`"),
+                    )
+                })?
+                .to_owned();
             let probs = parse_prob_object(qid, val.get("probabilities"))?;
             let max_p = probs.iter().map(|(_, p)| *p).fold(0.0_f32, f32::max);
             Ok(DecisionAnswer::Choice {
@@ -417,6 +653,12 @@ fn parse_single_answer(qid: &str, val: &JsonValue) -> GapResult<DecisionAnswer> 
                         format!("score answer `{qid}` missing numeric `score`"),
                     )
                 })? as f32;
+            if !score.is_finite() {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!("score answer `{qid}` score is non-finite after f32 narrowing"),
+                ));
+            }
             let probs = match val.get("probabilities") {
                 Some(p) => parse_prob_object(qid, Some(p))?,
                 None => Vec::new(),
@@ -452,6 +694,12 @@ fn parse_single_answer(qid: &str, val: &JsonValue) -> GapResult<DecisionAnswer> 
                     format!("noul answer `{qid}` missing numeric `noul` probability"),
                 )
             })? as f32;
+            if !noul.is_finite() {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!("noul answer `{qid}` probability is non-finite after f32 narrowing"),
+                ));
+            }
             let clamped = noul.clamp(0.0_f32, 1.0_f32);
             Ok(DecisionAnswer::Noul {
                 noul: clamped,
@@ -472,6 +720,12 @@ fn parse_prob_object(qid: &str, raw: Option<&JsonValue>) -> GapResult<Vec<(Strin
             format!("decision answer `{qid}` missing `probabilities` object"),
         )
     })?;
+    if map.is_empty() {
+        return Err(GapError::new(
+            ErrorCode::DiscoveryDegraded,
+            format!("decision answer `{qid}` returned empty `probabilities` object"),
+        ));
+    }
     let mut out = Vec::with_capacity(map.len());
     for (k, v) in map {
         let p = v.as_f64().ok_or_else(|| {
@@ -480,10 +734,10 @@ fn parse_prob_object(qid: &str, raw: Option<&JsonValue>) -> GapResult<Vec<(Strin
                 format!("decision probability `{qid}.{k}` is not a finite number"),
             )
         })? as f32;
-        if !p.is_finite() {
+        if !p.is_finite() || !(0.0_f32..=1.0_f32).contains(&p) {
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
-                format!("decision probability `{qid}.{k}` overflowed f32"),
+                format!("decision probability `{qid}.{k}` must be finite and within [0.0, 1.0]"),
             ));
         }
         out.push((k.clone(), p));
@@ -530,18 +784,19 @@ pub(crate) fn dispatch_decision_batch(
             ),
         ));
     }
+    let clean_questions = sanitize_decision_questions(params.questions);
     let body = encode_decision_request_json_with_controls(
         params.model,
         params.input_field,
         params.state_json_or_text,
-        params.questions,
+        &clean_questions,
         params.min_confidence,
         params.max_len,
     );
     let resp = transport.post_json(params.post_url, params.headers, &body, params.timeout)?;
     if !(200..300).contains(&resp.status_code) {
         // Never include outbound auth headers or echoed secrets in errors (`SEC-041`, `INV-15`).
-        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&resp.body);
+        let scrubbed = scrub_error_snippet(&resp.body, params.headers);
         return Err(GapError::new(
             ErrorCode::DiscoveryDegraded,
             format!(
@@ -551,10 +806,10 @@ pub(crate) fn dispatch_decision_batch(
         ));
     }
     let val = parse_json(&resp.body).map_err(|err| {
-        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(&format!(
-            "invalid {} response JSON: {err}",
-            params.provider_label
-        ));
+        let scrubbed = scrub_error_snippet(
+            &format!("invalid {} response JSON: {err}", params.provider_label),
+            params.headers,
+        );
         GapError::new(ErrorCode::DiscoveryDegraded, scrubbed)
     })?;
     let answers_val = val
@@ -655,8 +910,8 @@ fn parse_answer_meta_map(answers_val: &JsonValue) -> BTreeMap<String, AnswerCali
         let abstention_threshold = ans_val
             .get("abstention_threshold")
             .and_then(JsonValue::as_f64)
-            .filter(|v| v.is_finite())
-            .map(|v| v as f32);
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite() && (0.0_f32..=1.0_f32).contains(v));
 
         if !prediction_set.is_empty()
             || abstain.is_some()

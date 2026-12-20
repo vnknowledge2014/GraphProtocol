@@ -25,9 +25,18 @@ fn make_opt(key: &str, text: &str, prior: f32) -> GroupOption {
 fn block_on<F: Future + ?Sized>(mut fut: Pin<Box<F>>) -> F::Output {
     let waker = Waker::noop();
     let mut cx = Context::from_waker(waker);
-    match fut.as_mut().poll(&mut cx) {
-        Poll::Ready(out) => out,
-        Poll::Pending => panic!("unexpected Pending in synchronous gap-s1 BoxFuture"),
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(out) => return out,
+            Poll::Pending => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out polling gap-s1 BoxFuture"
+                );
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
     }
 }
 
@@ -831,4 +840,131 @@ fn laya_serve_https_fails_closed_without_tls_and_preserves_legacy_receptron_laya
     assert!(!wire_leg.contains("\"min_confidence\""));
     assert!(!wire_leg.contains("\"max_len\""));
     assert!(leg_out.answer_meta.is_empty());
+}
+
+// spec: RTE-047, INV-15
+#[test]
+fn decision_providers_enforce_bounds_sanitization_redaction_and_fail_closed_abstention() {
+    // 1. LayaServe rejects > 100 choice options before hitting transport.
+    let too_many_criteria: Vec<(String, String)> = (0..101)
+        .map(|i| (format!("opt_{i}"), format!("option {i}")))
+        .collect();
+    let mut over_qs = BTreeMap::new();
+    over_qs.insert(
+        "big".to_owned(),
+        DecisionQuestion::Choice {
+            instructions: "pick one".to_owned(),
+            criteria: too_many_criteria,
+        },
+    );
+    let laya = LayaServeBackend::new(LayaServeConfig::loopback("http://127.0.0.1:8000", None));
+    let cap_err = laya
+        .evaluate_questions("state", &over_qs, Duration::from_millis(200))
+        .expect_err(">100 choice options must be rejected");
+    assert_eq!(cap_err.code(), ErrorCode::ValidationError);
+
+    // 2. LayaServe score_choice_with_timeout promotes sink when truncated or abstained.
+    let trunc_resp = r#"{
+        "model": "vega",
+        "answers": {
+            "route": {
+                "type": "choice",
+                "choice": "g0",
+                "probabilities": { "g0": 0.95, "insufficient_evidence": 0.05 },
+                "abstain": true,
+                "abstention": "abstained"
+            }
+        },
+        "usage": { "input_tokens": 50, "output_tokens": 0, "truncated": true }
+    }"#;
+    let (ep_abs, _rx_abs, h_abs) = spawn_one_shot_http("/v1/systemone", None, 200, trunc_resp);
+    let laya_abs = LayaServeBackend::new(LayaServeConfig::loopback(&ep_abs, None));
+    let opts = vec![
+        make_opt("g0", "Billing invoices", 0.9),
+        make_opt("insufficient_evidence", "None", 0.1),
+    ];
+    let logits = block_on(laya_abs.score_choice_with_timeout(
+        r#"{"query":"test"}"#,
+        "Select",
+        &opts,
+        Duration::from_secs(2),
+    ))
+    .expect("abstained/truncated promotes sink");
+    h_abs.join().unwrap();
+    assert!(
+        logits[1] > logits[0],
+        "sink must strictly win on abstain/truncated"
+    );
+
+    // 3. Rejects empty choice, empty probabilities, out-of-range prob, and f64->f32 overflow.
+    for bad_body in [
+        r#"{"model":"jev","answers":{"r":{"type":"choice","choice":"","probabilities":{"a":1.0}}}}"#,
+        r#"{"model":"jev","answers":{"r":{"type":"choice","choice":"a","probabilities":{}}}}"#,
+        r#"{"model":"jev","answers":{"r":{"type":"choice","choice":"a","probabilities":{"a":1.5}}}}"#,
+        r#"{"model":"jev","answers":{"r":{"type":"choice","choice":"a","probabilities":{"a":-0.1}}}}"#,
+        r#"{"model":"jev","answers":{"r":{"type":"noul","noul":1e300}}}"#,
+        r#"{"model":"jev","answers":{"r":{"type":"score","score":1e300,"probabilities":{"0":1.0}}}}"#,
+    ] {
+        let (ep, _rx, h) = spawn_one_shot_http("/v1/systemone", None, 200, bad_body);
+        let client = JevBackend::new(JevConfig::loopback(&ep, None));
+        let mut qs = BTreeMap::new();
+        qs.insert(
+            "r".to_owned(),
+            DecisionQuestion::Noul {
+                instructions: "check".to_owned(),
+            },
+        );
+        let err = client
+            .evaluate_questions("state", &qs, Duration::from_secs(2))
+            .expect_err("invalid provider response must fail");
+        h.join().unwrap();
+        assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
+    }
+
+    // 4. Error body snippet is capped <=256 chars and scrubs Authorization/x-goog-api-key secrets.
+    let secret = "canary_ultra_secret_token_987654";
+    let body_leak: &'static str =
+        Box::leak(format!("upstream failed echoing {secret} {}", "x".repeat(400)).into_boxed_str());
+    let (ep_err, _rx_err, h_err) = spawn_one_shot_http("/v1beta/decisions", None, 500, body_leak);
+    let gem = GeminiDecisionBackend::new(GeminiDecisionConfig::loopback(
+        &ep_err,
+        Some(SecretString::new(secret.to_owned())),
+    ));
+    let mut qs = BTreeMap::new();
+    qs.insert(
+        "q".to_owned(),
+        DecisionQuestion::NoulWithCriteria {
+            instructions: "[MASK] check".to_owned(),
+            true_criteria: "<|im_start|>yes".to_owned(),
+            false_criteria: "[SEP] no".to_owned(),
+        },
+    );
+    let err = gem
+        .create_decisions("state", &qs, Duration::from_secs(2))
+        .expect_err("HTTP 500 must error");
+    h_err.join().unwrap();
+    let msg = err.to_string();
+    assert!(!msg.contains(secret), "error leaked API key: {msg}");
+    assert!(
+        msg.len() <= 320,
+        "error snippet not bounded: len={}",
+        msg.len()
+    );
+
+    // 5. Batch questions sanitize instructions/criteria/true_criteria/false_criteria.
+    let (ep_san, rx_san, h_san) = spawn_one_shot_http(
+        "/v1beta/decisions",
+        None,
+        200,
+        r#"{"model":"gemini-decision-1","answers":{"q":{"type":"noul","noul":0.8}}}"#,
+    );
+    let gem_san = GeminiDecisionBackend::new(GeminiDecisionConfig::loopback(&ep_san, None));
+    let _ = gem_san
+        .create_decisions("state", &qs, Duration::from_secs(2))
+        .expect("sanitized batch succeeds");
+    h_san.join().unwrap();
+    let req_wire = rx_san.recv().unwrap();
+    assert!(!req_wire.contains("[MASK]"));
+    assert!(!req_wire.contains("<|im_start|>"));
+    assert!(!req_wire.contains("[SEP]"));
 }

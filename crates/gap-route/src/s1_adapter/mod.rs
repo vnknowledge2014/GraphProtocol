@@ -10,11 +10,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_core::ids::TenantId;
 use gap_core::snapshot::SideEffectLevel;
 use gap_core::traits::BoxFuture;
 use gap_ql::sha256_hex;
 
-use crate::debias::{average_reversed_logits, reverse_options};
+use crate::debias::{average_non_sink_reversed_logits, reverse_non_sink_options};
 use crate::groups::{
     GroupOption, SINK_OPTION_KEY, SINK_OPTION_TEXT, cmp_f32_desc, escape_json_str,
     side_effect_as_str,
@@ -39,6 +40,8 @@ pub const S1_CHOICE_QUESTION: &str =
 /// Contextual inputs supplied to [`RoutingModel::rank`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RankCtx {
+    /// Owning tenant included in S1 cache keys (`INV-09`).
+    pub tenant_id: TenantId,
     /// Maximum side-effect constraint from caller request (`RTE-042`).
     pub max_side_effect: SideEffectLevel,
     /// Request correlation identifier for tracing.
@@ -50,6 +53,7 @@ pub struct RankCtx {
 impl Default for RankCtx {
     fn default() -> Self {
         Self {
+            tenant_id: TenantId::default_tenant(),
             max_side_effect: SideEffectLevel::None,
             request_id: String::new(),
             timeout_ms: 400,
@@ -502,7 +506,12 @@ impl<B: DecisionBackend> RoutingModel for S1RouterAdapter<B> {
             let (formatted_opts, formatted_to_caller) =
                 format_s1_options_indexed(opts, self.backend.head_max_len());
             let state_jcs = format_s1_state_jcs(sanitized_query, ctx.max_side_effect);
-            let cache_key = build_cache_key(self.backend.model_id(), &state_jcs, &formatted_opts);
+            let cache_key = build_cache_key(
+                &ctx.tenant_id,
+                self.backend.model_id(),
+                &state_jcs,
+                &formatted_opts,
+            );
             let ttl = Duration::from_secs(self.config.cache_ttl_secs);
 
             // Check cooldown circuit + TTL cache synchronously without holding mutex across `.await`.
@@ -555,6 +564,13 @@ impl<B: DecisionBackend> RoutingModel for S1RouterAdapter<B> {
 
             let raw_formatted_logits = match forward_res {
                 Ok(logits) if logits.len() == formatted_opts.len() => {
+                    if !logits.iter().all(|v| v.is_finite()) {
+                        self.record_outcome(Instant::now(), false);
+                        return Err(GapError::new(
+                            ErrorCode::DiscoveryDegraded,
+                            "S1 backend returned non-finite logit values",
+                        ));
+                    }
                     if started.elapsed() > timeout_budget {
                         self.record_outcome(Instant::now(), false);
                         return Err(GapError::new(
@@ -567,7 +583,10 @@ impl<B: DecisionBackend> RoutingModel for S1RouterAdapter<B> {
                         if debias_rem.is_zero() {
                             logits
                         } else {
-                            let rev_opts = reverse_options(&formatted_opts);
+                            let has_trailing_sink = formatted_opts
+                                .last()
+                                .is_some_and(|o| o.key == SINK_OPTION_KEY);
+                            let rev_opts = reverse_non_sink_options(&formatted_opts);
                             match self
                                 .backend
                                 .score_choice_with_timeout(
@@ -580,9 +599,14 @@ impl<B: DecisionBackend> RoutingModel for S1RouterAdapter<B> {
                             {
                                 Ok(rev_logits)
                                     if rev_logits.len() == rev_opts.len()
+                                        && rev_logits.iter().all(|v| v.is_finite())
                                         && started.elapsed() <= timeout_budget =>
                                 {
-                                    average_reversed_logits(&logits, &rev_logits)
+                                    average_non_sink_reversed_logits(
+                                        &logits,
+                                        &rev_logits,
+                                        has_trailing_sink,
+                                    )
                                 }
                                 _ => logits,
                             }
@@ -688,18 +712,30 @@ fn align_logits_to_caller(
     aligned
 }
 
-fn build_cache_key(model_id: &str, state_jcs: &str, opts: &[GroupOption]) -> String {
-    let mut payload = String::with_capacity(model_id.len() + state_jcs.len() + opts.len() * 64);
-    payload.push_str(model_id);
-    payload.push('\n');
-    payload.push_str(state_jcs);
+fn push_len_prefixed(buf: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+    buf.extend_from_slice(bytes);
+}
+
+fn build_cache_key(
+    tenant_id: &TenantId,
+    model_id: &str,
+    state_jcs: &str,
+    opts: &[GroupOption],
+) -> String {
+    let mut payload = Vec::with_capacity(
+        tenant_id.as_str().len() + model_id.len() + state_jcs.len() + opts.len() * 64 + 64,
+    );
+    push_len_prefixed(&mut payload, tenant_id.as_str());
+    push_len_prefixed(&mut payload, model_id);
+    push_len_prefixed(&mut payload, state_jcs);
+    payload.extend_from_slice(&(opts.len() as u64).to_le_bytes());
     for opt in opts {
-        payload.push('\n');
-        payload.push_str(&opt.key);
-        payload.push(':');
-        payload.push_str(&opt.text);
+        push_len_prefixed(&mut payload, &opt.key);
+        push_len_prefixed(&mut payload, &opt.text);
     }
-    sha256_hex(payload.as_bytes())
+    sha256_hex(&payload)
 }
 
 #[cfg(test)]

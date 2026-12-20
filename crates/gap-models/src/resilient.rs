@@ -13,9 +13,10 @@ use std::time::{Duration, Instant};
 
 use gap_core::clock::{Clock, SystemClock};
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use gap_core::ids::TenantId;
 use gap_core::traits::{BoxFuture, Embedder};
 
-use crate::normalize_query_text;
+use crate::{normalize_query_text, tenant_model_query_key};
 
 /// Default maximum cached query embeddings (`RTE-009`).
 pub const DEFAULT_CACHE_ENTRIES: usize = 4_096;
@@ -269,10 +270,24 @@ impl CachedResilientEmbedder {
         Ok(())
     }
 
-    /// Query-embedding entry point backed by LRU+TTL cache, concurrency semaphore, timeout
-    /// preemption, and rolling failure breaker (`RTE-009`, `INV-17`).
+    /// Query-embedding entry point scoped to the default tenant, backed by LRU+TTL cache,
+    /// concurrency semaphore, timeout preemption, and rolling failure breaker (`RTE-009`, `INV-17`).
     pub fn embed_queries_cached<'a>(
         &'a self,
+        queries: &'a [&'a str],
+    ) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
+        Box::pin(async move {
+            let default_tenant = TenantId::default_tenant();
+            self.embed_queries_cached_for_tenant(&default_tenant, queries)
+                .await
+        })
+    }
+
+    /// Tenant-isolated query-embedding entry point backed by LRU+TTL cache, concurrency semaphore,
+    /// timeout preemption, and rolling failure breaker (`RTE-009`, `INV-09`, `INV-17`).
+    pub fn embed_queries_cached_for_tenant<'a>(
+        &'a self,
+        tenant: &'a TenantId,
         queries: &'a [&'a str],
     ) -> BoxFuture<'a, GapResult<Vec<Vec<f32>>>> {
         Box::pin(async move {
@@ -293,7 +308,7 @@ impl CachedResilientEmbedder {
             if cache_enabled {
                 let mut st = self.lock_state();
                 for (idx, &q) in queries.iter().enumerate() {
-                    let key = format!("{model_id}:{}", normalize_query_text(q));
+                    let key = tenant_model_query_key(tenant, model_id, &normalize_query_text(q));
                     if let Some(entry) = st.cache.get(&key).cloned() {
                         if started < entry.expires_at {
                             st.cache_hits = st.cache_hits.saturating_add(1);
@@ -772,6 +787,15 @@ impl TimerWheel {
             Err(p) => p.into_inner(),
         };
         st.wakers.remove(&id);
+        let max_stale = st.wakers.len().saturating_mul(2).max(64);
+        if st.deadlines.len() > max_stale {
+            let live = st
+                .wakers
+                .keys()
+                .copied()
+                .collect::<std::collections::HashSet<u64>>();
+            st.deadlines.retain(|entry| live.contains(&entry.0.1));
+        }
     }
 
     fn run_loop(&self) {

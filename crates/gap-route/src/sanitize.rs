@@ -4,6 +4,8 @@ use std::fmt;
 
 /// Default maximum sanitized query length in Unicode scalar values (`RTE-020`).
 pub const DEFAULT_MAX_QUERY_CHARS: usize = 2_000;
+/// Maximum raw input scalar values inspected before folding/marker stripping to bound worst-case CPU/alloc.
+const MAX_RAW_SANITIZE_CHARS: usize = 65_536;
 
 /// Tokenizer special markers stripped case-insensitively before model/embedder input (`RTE-020`).
 pub const SPECIAL_TOKEN_MARKERS: &[&str] = &[
@@ -70,8 +72,12 @@ pub fn sanitize_default(input: &str) -> String {
 /// whitespace, and truncate on a Unicode scalar boundary to at most `max_chars`.
 #[must_use]
 pub fn sanitize(input: &str, max_chars: usize) -> String {
-    let folded = fold_and_strip_controls(input);
-    let stripped = strip_markers_fixed_point(&folded);
+    let bounded_end = input
+        .char_indices()
+        .nth(MAX_RAW_SANITIZE_CHARS)
+        .map_or(input.len(), |(idx, _)| idx);
+    let folded = fold_and_strip_controls(&input[..bounded_end]);
+    let stripped = strip_markers_linear(&folded);
     let collapsed = collapse_whitespace(&stripped);
     truncate_chars_trimmed(&collapsed, max_chars)
 }
@@ -203,11 +209,13 @@ fn fold_and_strip_controls(input: &str) -> String {
     out
 }
 
-fn strip_markers_once(input: &str) -> (String, bool) {
+/// Single-pass `O(N)` stripper removing tokenizer special markers and arbitrarily nested
+/// `<|...|>` spans without quadratic re-scanning (`RTE-020`).
+fn strip_markers_linear(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
+    let mut open_stack: Vec<usize> = Vec::new();
     let bytes = input.as_bytes();
     let mut idx = 0;
-    let mut changed = false;
 
     while idx < bytes.len() {
         let rest = &input[idx..];
@@ -218,23 +226,22 @@ fn strip_markers_once(input: &str) -> (String, bool) {
         }) {
             out.push(' ');
             idx += tok_len;
-            changed = true;
             continue;
         }
-
-        if let Some(after_open) = rest.strip_prefix("<|")
-            && let Some(close_rel) = after_open.find("|>")
-        {
-            // If an inner `<|` precedes this `|>`, leave the outer prefix for the next pass
-            // so `<|<|inner|>|>` strips innermost first and never swallows unrelated text.
-            if !after_open[..close_rel].contains("<|") {
-                out.push(' ');
-                idx += 2 + close_rel + 2;
-                changed = true;
-                continue;
-            }
+        if rest.starts_with("<|") {
+            open_stack.push(out.len());
+            out.push_str("<|");
+            idx += 2;
+            continue;
         }
-
+        if rest.starts_with("|>")
+            && let Some(start) = open_stack.pop()
+        {
+            out.truncate(start);
+            out.push(' ');
+            idx += 2;
+            continue;
+        }
         if let Some(ch) = rest.chars().next() {
             out.push(ch);
             idx += ch.len_utf8();
@@ -243,18 +250,7 @@ fn strip_markers_once(input: &str) -> (String, bool) {
         }
     }
 
-    (out, changed)
-}
-
-fn strip_markers_fixed_point(input: &str) -> String {
-    let mut current = input.to_owned();
-    loop {
-        let (next, changed) = strip_markers_once(&current);
-        current = next;
-        if !changed {
-            return current;
-        }
-    }
+    out
 }
 
 fn collapse_whitespace(input: &str) -> String {

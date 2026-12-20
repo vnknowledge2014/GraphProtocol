@@ -110,6 +110,24 @@ impl LayaConfig {
                 "invalid LayaConfig: zero layer/MLP dimension",
             ));
         }
+        if !self.layer_norm_eps.is_finite() || self.layer_norm_eps <= 0.0 {
+            return Err(GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                "invalid LayaConfig: layer_norm_eps must be finite and > 0.0",
+            ));
+        }
+        if !self.rope_theta_local.is_finite() || self.rope_theta_local <= 0.0 {
+            return Err(GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                "invalid LayaConfig: rope_theta_local must be finite and > 0.0",
+            ));
+        }
+        if !self.rope_theta_global.is_finite() || self.rope_theta_global <= 0.0 {
+            return Err(GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                "invalid LayaConfig: rope_theta_global must be finite and > 0.0",
+            ));
+        }
         Ok(())
     }
 }
@@ -227,7 +245,7 @@ impl LayaCandle {
         })
     }
 
-    /// Loads `LayaCandle` from a `.safetensors` file on disk using isolated POSIX `mmap` (`ARC-003`).
+    /// Loads `LayaCandle` from a `.safetensors` file on disk using safe bounded loading (`ARC-003`).
     ///
     /// # Errors
     ///
@@ -238,7 +256,23 @@ impl LayaCandle {
         tokenizer: LayaTokenizer,
         precision: Precision,
     ) -> GapResult<Self> {
-        let arch = SafeTensorsArchive::load_mmap(path)?;
+        Self::from_safetensors_mmap_pinned(path, tokenizer, precision, None)
+    }
+
+    /// Loads `LayaCandle` from a `.safetensors` file on disk, optionally verifying `expected_sha256`
+    /// over the exact loaded bytes prior to deserialization (`SEC-102`, `ARC-003`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] with [`ErrorCode::DiscoveryDegraded`] on I/O, digest mismatch, header,
+    /// overlapping offset, shape, or non-finite weight validation failures.
+    pub fn from_safetensors_mmap_pinned(
+        path: &Path,
+        tokenizer: LayaTokenizer,
+        precision: Precision,
+        expected_sha256: Option<&str>,
+    ) -> GapResult<Self> {
+        let arch = SafeTensorsArchive::load_mmap_verified(path, expected_sha256)?;
         let config = infer_config_from_archive(&arch, DEFAULT_HEAD_MAX_LEN)?;
         Self::from_archive(arch, tokenizer, config, precision)
     }
@@ -403,12 +437,38 @@ impl LayaCandle {
             ));
         }
 
+        let hidden_len = seq_len.checked_mul(d).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "LayaCandle hidden buffer size overflow",
+            )
+        })?;
+        let d2 = d.checked_mul(2).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "LayaCandle scorer concat dimension overflow",
+            )
+        })?;
         let emb_tbl = self.weights.word_embeddings.to_vec_f32();
-        let mut hidden = vec![0.0f32; seq_len * d];
+        let mut hidden = vec![0.0f32; hidden_len];
         for (pos, &tok) in seq.input_ids.iter().enumerate() {
             let tid = (tok as usize).min(self.config.vocab_size.saturating_sub(1));
-            let src = &emb_tbl[tid * d..(tid + 1) * d];
-            hidden[pos * d..(pos + 1) * d].copy_from_slice(src);
+            let src_start = tid.checked_mul(d).ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "embedding offset overflow")
+            })?;
+            let src_end = src_start.checked_add(d).ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "embedding end offset overflow")
+            })?;
+            let dst_start = pos.checked_mul(d).ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "hidden offset overflow")
+            })?;
+            let dst_end = dst_start.checked_add(d).ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "hidden end offset overflow")
+            })?;
+            let src = emb_tbl.get(src_start..src_end).ok_or_else(|| {
+                GapError::new(ErrorCode::ValidationError, "embedding index out of range")
+            })?;
+            hidden[dst_start..dst_end].copy_from_slice(src);
         }
         layer_norm_rows_f32(
             &mut hidden,
@@ -456,11 +516,23 @@ impl LayaCandle {
         let b2 = self.weights.scorer_b2.to_vec_f32();
 
         let mut choice_logits = Vec::with_capacity(seq.marker_positions.len());
-        let mut concat = vec![0.0f32; d * 2];
+        let mut concat = vec![0.0f32; d2];
         let mut mlp_hid = vec![0.0f32; self.config.d_scorer_mlp];
 
         for &m_pos in &seq.marker_positions {
-            let marker_slice = hidden.get(m_pos * d..(m_pos + 1) * d).ok_or_else(|| {
+            let m_start = m_pos.checked_mul(d).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("marker position {m_pos} offset overflow"),
+                )
+            })?;
+            let m_end = m_start.checked_add(d).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    format!("marker position {m_pos} end overflow"),
+                )
+            })?;
+            let marker_slice = hidden.get(m_start..m_end).ok_or_else(|| {
                 GapError::new(
                     ErrorCode::ValidationError,
                     format!("marker position {m_pos} out of sequence range {seq_len}"),
@@ -470,7 +542,7 @@ impl LayaCandle {
             concat[d..].copy_from_slice(marker_slice);
 
             for row in 0..self.config.d_scorer_mlp {
-                let row_w = &w1[row * (d * 2)..(row + 1) * (d * 2)];
+                let row_w = &w1[row * d2..(row + 1) * d2];
                 let acc = dot_f32(row_w, &concat) + b1[row];
                 mlp_hid[row] = gelu_f32(acc);
             }
@@ -645,10 +717,12 @@ impl MultiHeadDecisionBackend for LayaCandle {
         questions: &BTreeMap<String, DecisionQuestion>,
         _timeout: Duration,
     ) -> GapResult<DecisionBatchResponse> {
+        let sanitized_questions =
+            crate::providers::http_client::sanitize_decision_questions(questions);
         let mut answers = BTreeMap::new();
         let mut total_tokens: u64 = 0;
 
-        for (key, question) in questions {
+        for (key, question) in &sanitized_questions {
             match question {
                 DecisionQuestion::Choice {
                     instructions,

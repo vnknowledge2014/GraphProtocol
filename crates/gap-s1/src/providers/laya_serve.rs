@@ -11,7 +11,7 @@ use gap_core::secret::SecretString;
 use gap_core::traits::BoxFuture;
 use gap_net::tls::TlsClientConfig;
 use gap_route::s1_adapter::DecisionBackend;
-use gap_route::{GroupOption, sanitize_default};
+use gap_route::{GroupOption, SINK_OPTION_KEY, sanitize_default};
 
 use crate::candle::sequence::DEFAULT_HEAD_MAX_LEN;
 use crate::providers::http_client::{
@@ -20,7 +20,7 @@ use crate::providers::http_client::{
 };
 use crate::providers::types::{
     DecisionAnswer, DecisionBatchResponse, DecisionQuestion, MultiHeadDecisionBackend,
-    align_choice_probabilities_to_logits,
+    align_choice_probabilities_to_logits, prob_to_logit,
 };
 
 /// Default checkpoint / auto-routing model identifier accepted by `laya-serve` `v0.6.0`.
@@ -224,6 +224,19 @@ impl LayaServeBackend {
                 "Laya 0.6 /v1/systemone: `max_len` must be within 64..=131_072",
             ));
         }
+        for (qid, q) in questions {
+            if let DecisionQuestion::Choice { criteria, .. } = q
+                && !(2..=LAYA_SERVE_MAX_CHOICE_OPTIONS).contains(&criteria.len())
+            {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "Laya 0.6 /v1/systemone: CHOICE question `{qid}` requires 2..={LAYA_SERVE_MAX_CHOICE_OPTIONS} options (got {})",
+                        criteria.len()
+                    ),
+                ));
+            }
+        }
         let auth_header = self
             .config
             .api_key
@@ -278,9 +291,41 @@ impl DecisionBackend for LayaServeBackend {
         options: &'a [GroupOption],
         timeout: Duration,
     ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
-        Box::pin(async move {
-            let questions = build_routing_questions(question, options);
-            let batch = self.evaluate_questions(state_jcs, &questions, timeout)?;
+        let this = self.clone();
+        let state_owned = state_jcs.to_owned();
+        let question_owned = question.to_owned();
+        let options_owned = options.to_vec();
+        crate::providers::http_client::spawn_bounded_blocking(move || {
+            let questions = build_routing_questions(&question_owned, &options_owned);
+            let batch = this.evaluate_questions(&state_owned, &questions, timeout)?;
+            let meta_abstains = batch.answer_meta.get("route").is_some_and(|meta| {
+                meta.abstain == Some(true) || meta.abstention.as_deref() == Some("abstained")
+            });
+            if batch.truncated || meta_abstains {
+                if options_owned.iter().any(|o| o.key == SINK_OPTION_KEY) {
+                    let floor = prob_to_logit(1e-6_f32);
+                    let logits = options_owned
+                        .iter()
+                        .map(|o| {
+                            if o.key == SINK_OPTION_KEY {
+                                0.0_f32
+                            } else {
+                                floor
+                            }
+                        })
+                        .collect();
+                    return Ok(logits);
+                }
+                let reason = if batch.truncated {
+                    "state was truncated"
+                } else {
+                    "provider signaled abstention"
+                };
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!("Laya 0.6 /v1/systemone failed closed: {reason}"),
+                ));
+            }
             let Some(DecisionAnswer::Choice { probabilities, .. }) = batch.answers.get("route")
             else {
                 return Err(GapError::new(
@@ -288,7 +333,7 @@ impl DecisionBackend for LayaServeBackend {
                     "Laya 0.6 /v1/systemone response missing `choice` answer for `route`",
                 ));
             };
-            align_choice_probabilities_to_logits(options, probabilities)
+            align_choice_probabilities_to_logits(&options_owned, probabilities)
         })
     }
 }

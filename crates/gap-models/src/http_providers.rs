@@ -72,7 +72,7 @@ pub struct EmbeddingHttpRequest {
 impl fmt::Debug for EmbeddingHttpRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EmbeddingHttpRequest")
-            .field("url", &self.url)
+            .field("url", &redact_url_query_and_fragment(&self.url))
             .field("headers", &RedactedHeaders(&self.headers))
             .field("body_len", &self.body.len())
             .field("timeout", &self.timeout)
@@ -386,6 +386,9 @@ impl HttpEmbedderConfig {
 
     fn validate(&self) -> GapResult<()> {
         validate_endpoint_url(&self.endpoint)?;
+        if let Some(ref raw_ver) = self.api_version {
+            validate_api_version(raw_ver)?;
+        }
         if self.batch_size == 0 || self.batch_size > MAX_HTTP_BATCH_SIZE {
             return Err(GapError::new(
                 ErrorCode::ValidationError,
@@ -443,7 +446,7 @@ impl HttpEmbedderConfig {
 impl fmt::Debug for HttpEmbedderConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HttpEmbedderConfig")
-            .field("endpoint", &self.endpoint)
+            .field("endpoint", &redact_url_query_and_fragment(&self.endpoint))
             .field("profile", &self.profile)
             .field("auth", &self.auth)
             .field("api_version", &self.api_version)
@@ -704,13 +707,25 @@ impl<T: EmbeddingHttpTransport> Embedder for OllamaNativeEmbedder<T> {
 ///
 /// Always transmits credentials via `x-goog-api-key` (or `Authorization: Bearer`) header — never
 /// in the URL query string (`SEC-041`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct GeminiEmbedder<T: EmbeddingHttpTransport = Arc<dyn EmbeddingHttpTransport>> {
     config: HttpEmbedderConfig,
     url: String,
     resource_model: String,
     canonical_pin: String,
     transport: T,
+}
+
+impl<T: EmbeddingHttpTransport> fmt::Debug for GeminiEmbedder<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GeminiEmbedder")
+            .field("config", &self.config)
+            .field("url", &redact_url_query_and_fragment(&self.url))
+            .field("resource_model", &self.resource_model)
+            .field("canonical_pin", &self.canonical_pin)
+            .field("transport", &self.transport)
+            .finish()
+    }
 }
 
 impl<T: EmbeddingHttpTransport> GeminiEmbedder<T> {
@@ -973,12 +988,13 @@ async fn send_and_check<T: EmbeddingHttpTransport>(
     transport: &T,
     req: EmbeddingHttpRequest,
 ) -> GapResult<EmbeddingHttpResponse> {
+    let secrets = extract_sensitive_values(&req.headers);
     let resp = transport
         .post_json(req)
         .await
-        .map_err(EmbeddingTransportError::into_gap_error)?;
+        .map_err(|err| scrub_transport_error(err, &secrets))?;
     if !(200..300).contains(&resp.status_code) {
-        let snippet = sanitize_http_error_snippet(&resp.body);
+        let snippet = sanitize_http_error_snippet(&resp.body, &secrets);
         return Err(EmbeddingTransportError::HttpStatus {
             status: resp.status_code,
             message: snippet,
@@ -988,22 +1004,213 @@ async fn send_and_check<T: EmbeddingHttpTransport>(
     Ok(resp)
 }
 
-fn sanitize_http_error_snippet(body: &str) -> String {
+fn scrub_transport_error(err: EmbeddingTransportError, secrets: &[String]) -> GapError {
+    match err {
+        EmbeddingTransportError::HttpStatus { status, message } => {
+            EmbeddingTransportError::HttpStatus {
+                status,
+                message: sanitize_http_error_snippet(&message, secrets),
+            }
+            .into_gap_error()
+        }
+        EmbeddingTransportError::Network(msg) => {
+            EmbeddingTransportError::Network(sanitize_http_error_snippet(&msg, secrets))
+                .into_gap_error()
+        }
+        other => other.into_gap_error(),
+    }
+}
+
+fn extract_sensitive_values(headers: &[(String, String)]) -> Vec<String> {
+    let mut secrets = Vec::new();
+    for (name, value) in headers {
+        if !is_sensitive_header_name(name) {
+            continue;
+        }
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        push_secret_variants(&mut secrets, trimmed);
+        if trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
+            let bare = trimmed[7..].trim();
+            if !bare.is_empty() {
+                push_secret_variants(&mut secrets, bare);
+            }
+        }
+    }
+    secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    secrets.dedup();
+    secrets
+}
+
+fn push_secret_variants(out: &mut Vec<String>, raw: &str) {
+    if raw.is_empty() || "***".contains(raw) {
+        return;
+    }
+    out.push(raw.to_owned());
+    let json_esc = raw.replace('\\', "\\\\").replace('"', "\\\"");
+    if json_esc != raw {
+        out.push(json_esc);
+    }
+}
+
+fn sanitize_http_error_snippet(body: &str, secrets: &[String]) -> String {
     let compact: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out = String::new();
+    let mut truncated = false;
     for (idx, ch) in compact.chars().enumerate() {
         if idx >= MAX_HTTP_ERR_SNIPPET_CHARS {
-            out.push_str("...");
+            truncated = true;
             break;
         }
         if !ch.is_control() {
             out.push(ch);
         }
     }
-    if out.is_empty() {
+    let mut scrubbed = scrub_patterns(&out);
+    for secret in secrets {
+        if !secret.is_empty() && scrubbed.contains(secret.as_str()) {
+            scrubbed = scrubbed.replace(secret.as_str(), "***");
+        }
+    }
+    if truncated {
+        scrubbed.push_str("...");
+    }
+    if scrubbed.is_empty() {
         "empty error response".to_owned()
     } else {
-        out
+        scrubbed
+    }
+}
+
+fn scrub_patterns(input: &str) -> String {
+    const PREFIXES: &[(&str, usize)] = &[
+        ("AKIA", 20),
+        ("ASIA", 20),
+        ("ghp_", 16),
+        ("github_pat_", 20),
+        ("gho_", 16),
+        ("ghu_", 16),
+        ("sk-", 16),
+        ("sk_", 16),
+        ("xoxb-", 16),
+        ("xoxa-", 16),
+        ("xoxp-", 16),
+        ("AIza", 24),
+        ("eyJ", 20),
+    ];
+    const KV_KEYS: &[&str] = &[
+        "proxy-authorization",
+        "authorization",
+        "x-goog-api-key",
+        "x-api-key",
+        "api_key",
+        "api-key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "secret",
+        "token",
+        "password",
+    ];
+    let mut out = String::with_capacity(input.len());
+    let mut idx = 0;
+    let bytes = input.as_bytes();
+    while idx < bytes.len() {
+        let rest = &input[idx..];
+        if rest.len() > 7 && rest[..6].eq_ignore_ascii_case("bearer") && rest.as_bytes()[6] == b' '
+        {
+            let tok_len = rest[7..]
+                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | ')'))
+                .unwrap_or(rest.len() - 7);
+            if tok_len > 0 {
+                out.push_str("Bearer ***");
+                idx += 7 + tok_len;
+                continue;
+            }
+        }
+        if let Some(key) = KV_KEYS.iter().find(|k| {
+            rest.get(..k.len())
+                .is_some_and(|h| h.eq_ignore_ascii_case(k))
+        }) {
+            let mut pos = key.len();
+            if pos < rest.len() && matches!(rest.as_bytes()[pos], b'"' | b'\'') {
+                pos += 1;
+            }
+            while pos < rest.len() && rest.as_bytes()[pos] == b' ' {
+                pos += 1;
+            }
+            if pos < rest.len() && matches!(rest.as_bytes()[pos], b'=' | b':') {
+                pos += 1;
+                while pos < rest.len() && rest.as_bytes()[pos] == b' ' {
+                    pos += 1;
+                }
+                let q = if pos < rest.len() && matches!(rest.as_bytes()[pos], b'"' | b'\'') {
+                    let ch = rest.as_bytes()[pos] as char;
+                    pos += 1;
+                    Some(ch)
+                } else {
+                    None
+                };
+                let val_len = match q {
+                    Some(ch) => rest[pos..].find(ch).unwrap_or(rest.len() - pos),
+                    None => rest[pos..]
+                        .find(|c: char| c.is_whitespace() || matches!(c, '&' | ',' | ';' | ')'))
+                        .unwrap_or(rest.len() - pos),
+                };
+                out.push_str(&rest[..pos]);
+                out.push_str("***");
+                idx += pos + val_len;
+                continue;
+            }
+        }
+        if let Some((pfx, min_len)) = PREFIXES.iter().find(|(p, _)| rest.starts_with(p)) {
+            let tok_len = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.'))
+                .unwrap_or(rest.len());
+            if tok_len >= *min_len && tok_len > pfx.len() {
+                out.push_str("***");
+                idx += tok_len;
+                continue;
+            }
+        }
+        if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            idx += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn redact_url_query_and_fragment(url: &str) -> String {
+    let base = url.split(['?', '#']).next().unwrap_or(url);
+    if url.len() > base.len() {
+        format!("{base}?[REDACTED]")
+    } else {
+        base.to_owned()
+    }
+}
+
+fn validate_api_version(raw: &str) -> GapResult<()> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let valid = trimmed.len() <= 64
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if valid {
+        Ok(())
+    } else {
+        Err(GapError::new(
+            ErrorCode::ValidationError,
+            "embedding `api_version` must match [A-Za-z0-9._-]+ (max 64 chars)",
+        ))
     }
 }
 
@@ -1250,6 +1457,12 @@ fn validate_endpoint_url(endpoint: &str) -> GapResult<()> {
             "embedding endpoint URL must be non-empty without control characters",
         ));
     }
+    if trimmed.contains('?') || trimmed.contains('#') {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "embedding endpoint URL must not include query strings (`?`) or fragments (`#`); use `api_version` for Azure OpenAI",
+        ));
+    }
     let Some(rest) = trimmed
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))
@@ -1275,16 +1488,8 @@ fn validate_endpoint_url(endpoint: &str) -> GapResult<()> {
     Ok(())
 }
 
-fn split_endpoint_parts(endpoint: &str) -> (&str, Option<&str>) {
-    let trimmed = endpoint.trim();
-    match trimmed.split_once('?') {
-        Some((base, query)) => (base.trim_end_matches('/'), Some(query)),
-        None => (trimmed.trim_end_matches('/'), None),
-    }
-}
-
 fn resolve_openai_embeddings_url(endpoint: &str, api_version: Option<&str>) -> String {
-    let (norm, existing_query) = split_endpoint_parts(endpoint);
+    let norm = endpoint.trim().trim_end_matches('/');
     let az = api_version.map(str::trim).filter(|v| !v.is_empty());
     let has_path = norm.split_once("://").is_some_and(|(_, r)| r.contains('/'));
     let base = if norm.ends_with("/embeddings") {
@@ -1294,34 +1499,26 @@ fn resolve_openai_embeddings_url(endpoint: &str, api_version: Option<&str>) -> S
     } else {
         format!("{norm}/v1/embeddings")
     };
-    match (existing_query, az) {
-        (Some(q), Some(ver)) if !q.contains("api-version=") => {
-            format!("{base}?{q}&api-version={ver}")
-        }
-        (Some(q), _) => format!("{base}?{q}"),
-        (None, Some(ver)) => format!("{base}?api-version={ver}"),
-        (None, None) => base,
+    match az {
+        Some(ver) => format!("{base}?api-version={ver}"),
+        None => base,
     }
 }
 
 fn resolve_ollama_embed_url(endpoint: &str) -> String {
-    let (norm, existing_query) = split_endpoint_parts(endpoint);
-    let base = if norm.ends_with("/api/embed") {
+    let norm = endpoint.trim().trim_end_matches('/');
+    if norm.ends_with("/api/embed") {
         norm.to_owned()
     } else if norm.ends_with("/api") {
         format!("{norm}/embed")
     } else {
         format!("{norm}/api/embed")
-    };
-    match existing_query {
-        Some(q) => format!("{base}?{q}"),
-        None => base,
     }
 }
 
 fn resolve_gemini_batch_url(endpoint: &str, bare_model: &str) -> String {
-    let (norm, existing_query) = split_endpoint_parts(endpoint);
-    let base = if norm.ends_with(":batchEmbedContents") {
+    let norm = endpoint.trim().trim_end_matches('/');
+    if norm.ends_with(":batchEmbedContents") {
         norm.to_owned()
     } else if norm.ends_with("/models") {
         format!("{norm}/{bare_model}:batchEmbedContents")
@@ -1329,25 +1526,17 @@ fn resolve_gemini_batch_url(endpoint: &str, bare_model: &str) -> String {
         format!("{norm}/models/{bare_model}:batchEmbedContents")
     } else {
         format!("{norm}/v1beta/models/{bare_model}:batchEmbedContents")
-    };
-    match existing_query {
-        Some(q) => format!("{base}?{q}"),
-        None => base,
     }
 }
 
 fn resolve_cohere_embed_url(endpoint: &str) -> String {
-    let (norm, existing_query) = split_endpoint_parts(endpoint);
-    let base = if norm.ends_with("/v2/embed") || norm.ends_with("/embed") {
+    let norm = endpoint.trim().trim_end_matches('/');
+    if norm.ends_with("/v2/embed") || norm.ends_with("/embed") {
         norm.to_owned()
     } else if norm.ends_with("/v2") {
         format!("{norm}/embed")
     } else {
         format!("{norm}/v2/embed")
-    };
-    match existing_query {
-        Some(q) => format!("{base}?{q}"),
-        None => base,
     }
 }
 

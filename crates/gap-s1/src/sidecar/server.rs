@@ -18,6 +18,9 @@ use crate::sidecar::protocol::{
     SystemOneResponse,
 };
 
+/// Maximum number of sub-requests allowed in a single `/v1/systemone/batch` call.
+const MAX_BATCH_REQUESTS: usize = 128;
+
 /// Single-process loopback `/v1/systemone` HTTP server backed by any [`DecisionBackend`].
 #[derive(Debug)]
 pub struct LoopbackSidecarServer {
@@ -169,6 +172,15 @@ fn handle_batch(body: &str, backend: &dyn DecisionBackend) -> GapResult<String> 
                 "missing `requests` array in /v1/systemone/batch",
             )
         })?;
+    if req_arr.len() > MAX_BATCH_REQUESTS {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            format!(
+                "/v1/systemone/batch request count {} exceeds limit {MAX_BATCH_REQUESTS}",
+                req_arr.len()
+            ),
+        ));
+    }
     let mut logits_batch = Vec::with_capacity(req_arr.len());
     for entry in req_arr {
         let req = SystemOneRequest::from_json_value(entry)?;
@@ -250,17 +262,37 @@ fn read_http_request(stream: &mut TcpStream) -> GapResult<Option<(String, String
     let method = parts.next().unwrap_or_default().to_owned();
     let path = parts.next().unwrap_or_default().to_owned();
 
-    let mut content_length = 0usize;
+    let mut content_length: Option<usize> = None;
     for line in lines {
         if line.is_empty() {
             break;
         }
-        if let Some((name, val)) = line.split_once(':')
-            && name.trim().eq_ignore_ascii_case("content-length")
-        {
-            content_length = val.trim().parse::<usize>().unwrap_or(0);
+        if let Some((name, val)) = line.split_once(':') {
+            let trimmed_name = name.trim();
+            if trimmed_name.eq_ignore_ascii_case("transfer-encoding") {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    "sidecar server does not accept Transfer-Encoding",
+                ));
+            }
+            if trimmed_name.eq_ignore_ascii_case("content-length") {
+                if content_length.is_some() {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        "duplicate Content-Length header rejected",
+                    ));
+                }
+                let parsed_len = val.trim().parse::<usize>().map_err(|_| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        "malformed Content-Length header value",
+                    )
+                })?;
+                content_length = Some(parsed_len);
+            }
         }
     }
+    let content_length = content_length.unwrap_or(0);
     if content_length > DEFAULT_MAX_RESPONSE_BYTES {
         return Err(GapError::new(
             ErrorCode::ResponseTooLarge,

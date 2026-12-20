@@ -12,6 +12,10 @@ use crate::candle::sha256::sha256_hex;
 
 /// Maximum permitted `.safetensors` header size (16 MiB).
 const MAX_HEADER_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum total decoded tensor bytes allowed in one archive (`2 GiB`).
+const MAX_TOTAL_DECODED_BYTES: usize = 2 * 1024 * 1024 * 1024;
+/// Maximum total decoded scalar elements allowed in one archive (`512M` elements).
+const MAX_TOTAL_ELEMENTS: usize = 512 * 1024 * 1024;
 
 /// Floating-point storage precision supported by `LayaCandle` (`ADR-005`, `WP-M5-02`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -217,8 +221,37 @@ impl SafeTensorsArchive {
     /// Returns [`GapError`] with [`ErrorCode::DiscoveryDegraded`] on I/O, malformed header, out-of-bounds
     /// offset, unsupported dtype, or non-finite weight values.
     pub fn load_mmap(path: &Path) -> GapResult<Self> {
+        Self::load_mmap_verified(path, None)
+    }
+
+    /// Opens `path` using [`MmapBytes`], optionally verifying a pinned lowercase 64-hex SHA-256
+    /// digest over the exact loaded bytes before parsing, then decodes tensors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GapError`] with [`ErrorCode::DiscoveryDegraded`] on I/O, digest mismatch,
+    /// malformed header, overlapping/out-of-bounds offsets, unsupported dtype, or non-finite weights.
+    pub fn load_mmap_verified(path: &Path, expected_sha256: Option<&str>) -> GapResult<Self> {
         let mapped = MmapBytes::open(path)?;
-        Self::from_bytes(mapped.as_slice())
+        let bytes = mapped.as_slice();
+        let file_sha256 = sha256_hex(bytes);
+        if let Some(pin) = expected_sha256 {
+            let expected = pin.trim().to_ascii_lowercase();
+            let valid_pin = expected.len() == 64
+                && expected
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            if !valid_pin || !ct_eq_bytes(file_sha256.as_bytes(), expected.as_bytes()) {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!(
+                        "safetensors sha256 mismatch for `{}`: digest does not match pinned value",
+                        path.display()
+                    ),
+                ));
+            }
+        }
+        Self::from_bytes_with_digest(bytes, file_sha256)
     }
 
     /// Parses and validates a `.safetensors` byte buffer.
@@ -226,8 +259,12 @@ impl SafeTensorsArchive {
     /// # Errors
     ///
     /// Returns [`GapError`] with [`ErrorCode::DiscoveryDegraded`] on malformed header, truncated payload,
-    /// invalid tensor bounds, or non-finite scalar weights.
+    /// invalid or overlapping tensor bounds, resource cap overflow, or non-finite scalar weights.
     pub fn from_bytes(bytes: &[u8]) -> GapResult<Self> {
+        Self::from_bytes_with_digest(bytes, sha256_hex(bytes))
+    }
+
+    fn from_bytes_with_digest(bytes: &[u8], file_sha256: String) -> GapResult<Self> {
         if bytes.len() < 8 {
             return Err(GapError::new(
                 ErrorCode::DiscoveryDegraded,
@@ -284,7 +321,17 @@ impl SafeTensorsArchive {
         };
 
         let payload = &bytes[data_start..];
-        let mut tensors = BTreeMap::new();
+        struct TensorSpec<'a> {
+            name: &'a str,
+            precision: Precision,
+            shape: Vec<usize>,
+            elem_count: usize,
+            begin: usize,
+            end: usize,
+        }
+        let mut specs: Vec<TensorSpec<'_>> = Vec::with_capacity(root_obj.len());
+        let mut total_elements: usize = 0;
+        let mut total_bytes: usize = 0;
 
         for (name, meta_val) in root_obj {
             if name == "__metadata__" {
@@ -352,6 +399,25 @@ impl SafeTensorsArchive {
                         )
                     })?;
 
+            total_elements = total_elements.checked_add(elem_count).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    "corrupt safetensors: total element count overflow",
+                )
+            })?;
+            total_bytes = total_bytes.checked_add(expected_bytes).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    "corrupt safetensors: total decoded byte count overflow",
+                )
+            })?;
+            if total_elements > MAX_TOTAL_ELEMENTS || total_bytes > MAX_TOTAL_DECODED_BYTES {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    "corrupt safetensors: archive exceeds total decoded element/byte limit",
+                ));
+            }
+
             let offsets_arr = meta
                 .get("data_offsets")
                 .and_then(JsonValue::as_array)
@@ -389,17 +455,52 @@ impl SafeTensorsArchive {
                 ));
             }
 
-            let raw_slice = &payload[begin..end];
-            let data = match precision {
+            specs.push(TensorSpec {
+                name: name.as_str(),
+                precision,
+                shape,
+                elem_count,
+                begin,
+                end,
+            });
+        }
+
+        if specs.is_empty() {
+            return Err(GapError::new(
+                ErrorCode::DiscoveryDegraded,
+                "corrupt safetensors: archive contains no tensors",
+            ));
+        }
+
+        // Verify strictly disjoint byte intervals before allocating decoded tensor buffers.
+        let mut intervals: Vec<(usize, usize, &str)> =
+            specs.iter().map(|s| (s.begin, s.end, s.name)).collect();
+        intervals.sort_unstable_by_key(|&(begin, end, _)| (begin, end));
+        for pair in intervals.windows(2) {
+            if pair[0].1 > pair[1].0 {
+                return Err(GapError::new(
+                    ErrorCode::DiscoveryDegraded,
+                    format!(
+                        "corrupt safetensors: overlapping byte intervals for `{}` [{}, {}) and `{}` [{}, {})",
+                        pair[0].2, pair[0].0, pair[0].1, pair[1].2, pair[1].0, pair[1].1
+                    ),
+                ));
+            }
+        }
+
+        let mut tensors = BTreeMap::new();
+        for spec in specs {
+            let raw_slice = &payload[spec.begin..spec.end];
+            let data = match spec.precision {
                 Precision::F32 => {
-                    let mut out = Vec::with_capacity(elem_count);
+                    let mut out = Vec::with_capacity(spec.elem_count);
                     let (chunks, _) = raw_slice.as_chunks::<4>();
                     for chunk in chunks {
                         let f = f32::from_le_bytes(*chunk);
                         if !f.is_finite() {
                             return Err(GapError::new(
                                 ErrorCode::DiscoveryDegraded,
-                                format!("non-finite F32 weight detected in tensor `{name}`"),
+                                format!("non-finite F32 weight detected in tensor `{}`", spec.name),
                             ));
                         }
                         out.push(f);
@@ -407,7 +508,7 @@ impl SafeTensorsArchive {
                     TensorData::F32(out)
                 }
                 Precision::F16 => {
-                    let mut out = Vec::with_capacity(elem_count);
+                    let mut out = Vec::with_capacity(spec.elem_count);
                     let (chunks, _) = raw_slice.as_chunks::<2>();
                     for chunk in chunks {
                         let bits = u16::from_le_bytes(*chunk);
@@ -415,7 +516,7 @@ impl SafeTensorsArchive {
                         if !f.is_finite() {
                             return Err(GapError::new(
                                 ErrorCode::DiscoveryDegraded,
-                                format!("non-finite F16 weight detected in tensor `{name}`"),
+                                format!("non-finite F16 weight detected in tensor `{}`", spec.name),
                             ));
                         }
                         out.push(bits);
@@ -424,18 +525,17 @@ impl SafeTensorsArchive {
                 }
             };
 
-            tensors.insert(name.clone(), LoadedTensor { shape, data });
-        }
-
-        if tensors.is_empty() {
-            return Err(GapError::new(
-                ErrorCode::DiscoveryDegraded,
-                "corrupt safetensors: archive contains no tensors",
-            ));
+            tensors.insert(
+                spec.name.to_owned(),
+                LoadedTensor {
+                    shape: spec.shape,
+                    data,
+                },
+            );
         }
 
         Ok(Self {
-            file_sha256: sha256_hex(bytes),
+            file_sha256,
             tensors,
         })
     }
@@ -449,6 +549,17 @@ impl SafeTensorsArchive {
             )
         })
     }
+}
+
+fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Serializes named tensors into a canonical `.safetensors` byte stream (`F32` or `F16`).
@@ -574,5 +685,17 @@ mod tests {
         let f16_arch = SafeTensorsArchive::from_bytes(&f16_bytes).expect("parse f16");
         assert_eq!(f16_arch.tensor("w").unwrap().precision(), Precision::F16);
         assert_eq!(f16_arch.tensor("w").unwrap().data.to_vec_f32(), weights);
+    }
+
+    #[test]
+    fn safetensors_rejects_overlapping_tensor_intervals() {
+        let header = r#"{"a":{"dtype":"F32","shape":[2],"data_offsets":[0,8]},"b":{"dtype":"F32","shape":[2],"data_offsets":[4,12]}}"#;
+        let h_bytes = header.as_bytes();
+        let mut raw = Vec::with_capacity(8 + h_bytes.len() + 12);
+        raw.extend_from_slice(&(h_bytes.len() as u64).to_le_bytes());
+        raw.extend_from_slice(h_bytes);
+        raw.extend_from_slice(&[0u8; 12]);
+        let err = SafeTensorsArchive::from_bytes(&raw).expect_err("overlapping spans must fail");
+        assert_eq!(err.code(), ErrorCode::DiscoveryDegraded);
     }
 }

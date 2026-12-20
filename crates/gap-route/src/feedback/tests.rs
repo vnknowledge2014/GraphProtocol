@@ -137,3 +137,62 @@ fn feedback_privacy_policy_redacts_pii_and_rate_limits_unmapped_events() {
     // Production default store_queries == false omits query text even after redaction (`SEC-110`).
     assert_eq!(evt.query_redacted, None);
 }
+
+// spec: RTE-100, RTE-101, INV-09
+#[test]
+fn redact_query_scrubs_bearer_and_kv_and_tracker_prunes_stale_windows() {
+    let scrubbed = redact_query(
+        "Authorization: Bearer topsecretjwt12345 api_key=my_secret_key_99 https://user:pass@host.test/api",
+    );
+    assert!(!scrubbed.contains("topsecretjwt12345"), "got: {scrubbed}");
+    assert!(!scrubbed.contains("my_secret_key_99"), "got: {scrubbed}");
+    assert!(!scrubbed.contains("user:pass"), "got: {scrubbed}");
+
+    let mut tracker = UnmappedDomainTracker::new();
+    let t1 = TenantId::new("t1").expect("t1");
+    let t2 = TenantId::new("t2").expect("t2");
+    let e1 = tracker
+        .record(
+            &t1,
+            "role:a",
+            "unknown alpha",
+            1,
+            1_000,
+            vec![],
+            AbstentionReason::NoMatch,
+            QueryPrivacyPolicy::default(),
+        )
+        .expect("e1");
+    let e2 = tracker
+        .record(
+            &t1,
+            "role:a",
+            "unknown beta",
+            1,
+            1_000,
+            vec![],
+            AbstentionReason::NoMatch,
+            QueryPrivacyPolicy::default(),
+        )
+        .expect("e2");
+    assert_ne!(
+        e1.event_id, e2.event_id,
+        "event_id must include unique sequence"
+    );
+    assert_eq!(tracker.minute_windows.len(), 1);
+
+    let _ = tracker.record(
+        &t2,
+        "role:b",
+        "unknown gamma",
+        1,
+        1_100,
+        vec![],
+        AbstentionReason::NoMatch,
+        QueryPrivacyPolicy::default(),
+    );
+    assert!(
+        !tracker.minute_windows.contains_key(&t1),
+        "stale minute_windows entry for t1 must be pruned"
+    );
+}

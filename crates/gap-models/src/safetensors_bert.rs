@@ -3,7 +3,6 @@
 //! embeddings (`RTE-002`, `RTE-007`, `RTE-008`, `SEC-102`, `WP-M13-02`).
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::path::Path;
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
@@ -12,10 +11,21 @@ use serde_json::{Map, Value, json};
 
 use crate::postprocess::{canonical_model_pin, postprocess_vector};
 use crate::presets::{PresetPooling, ResolvedModelProfile};
-use crate::{EmbeddingModel, ModelManager, sha256_hex};
+use crate::{
+    EmbeddingModel, MAX_MODEL_ARTIFACT_BYTES, MAX_TOKENIZER_FILE_BYTES, ModelManager, ct_eq_bytes,
+    read_regular_file_bounded, sha256_hex,
+};
 
 /// Maximum permitted SafeTensors JSON header size (32 MiB).
 const MAX_SAFETENSORS_HEADER_BYTES: usize = 32 * 1024 * 1024;
+/// Maximum total decoded tensor bytes allowed in one archive (`2 GiB`).
+const MAX_TOTAL_DECODED_BYTES: usize = 2 * 1024 * 1024 * 1024;
+/// Maximum total decoded scalar elements allowed in one archive (`512M` elements).
+const MAX_TOTAL_ELEMENTS: usize = 512 * 1024 * 1024;
+/// Maximum character length fed to Unigram Viterbi DP per whitespace word.
+const MAX_UNIGRAM_WORD_CHARS: usize = 512;
+/// Maximum piece length considered in Unigram Viterbi DP inner loop.
+const MAX_UNIGRAM_PIECE_CHARS: usize = 256;
 /// Safety cap on discovered transformer encoder layers.
 const MAX_ENCODER_LAYERS: usize = 64;
 /// Default maximum sequence length in tokens.
@@ -224,7 +234,18 @@ impl SafeTensorsFile {
                 )
             })?;
 
-        let mut tensors = BTreeMap::new();
+        struct TensorSpec {
+            name: String,
+            dtype: SafeTensorDtype,
+            shape: Vec<usize>,
+            elem_count: usize,
+            start: usize,
+            end: usize,
+        }
+        let mut specs: Vec<TensorSpec> = Vec::with_capacity(header_map.len());
+        let mut total_elements: usize = 0;
+        let mut total_bytes: usize = 0;
+
         for (name, val) in header_map {
             if name == "__metadata__" {
                 continue;
@@ -328,23 +349,71 @@ impl SafeTensorsFile {
                     format!("SafeTensors tensor `{name}` byte length overflow"),
                 )
             })?;
-            let raw_bytes = &data_slice[start..end];
-            if raw_bytes.len() != expected_bytes {
+            if (end - start) != expected_bytes {
                 return Err(GapError::new(
                     ErrorCode::ValidationError,
                     format!(
                         "SafeTensors tensor `{name}` byte length mismatch: expected {expected_bytes}, got {}",
-                        raw_bytes.len()
+                        end - start
                     ),
                 ));
             }
+            total_elements = total_elements.checked_add(elem_count).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "SafeTensors total element count overflow",
+                )
+            })?;
+            total_bytes = total_bytes.checked_add(expected_bytes).ok_or_else(|| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "SafeTensors total decoded byte count overflow",
+                )
+            })?;
+            if total_elements > MAX_TOTAL_ELEMENTS || total_bytes > MAX_TOTAL_DECODED_BYTES {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    "SafeTensors archive exceeds decoded element/byte limit",
+                ));
+            }
 
-            let values = decode_tensor_values(raw_bytes, dtype, elem_count, &name)?;
-            tensors.insert(
+            specs.push(TensorSpec {
                 name,
+                dtype,
+                shape,
+                elem_count,
+                start,
+                end,
+            });
+        }
+
+        // Enforce strictly disjoint tensor byte intervals before decoding any buffer.
+        let mut intervals: Vec<(usize, usize, &str)> = specs
+            .iter()
+            .map(|s| (s.start, s.end, s.name.as_str()))
+            .collect();
+        intervals.sort_unstable_by_key(|&(start, end, _)| (start, end));
+        for pair in intervals.windows(2) {
+            if pair[0].1 > pair[1].0 {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "SafeTensors overlapping tensor intervals: `{}` [{}, {}) and `{}` [{}, {})",
+                        pair[0].2, pair[0].0, pair[0].1, pair[1].2, pair[1].0, pair[1].1
+                    ),
+                ));
+            }
+        }
+
+        let mut tensors = BTreeMap::new();
+        for spec in specs {
+            let raw_bytes = &data_slice[spec.start..spec.end];
+            let values = decode_tensor_values(raw_bytes, spec.dtype, spec.elem_count, &spec.name)?;
+            tensors.insert(
+                spec.name,
                 SafeTensorView {
-                    dtype,
-                    shape,
+                    dtype: spec.dtype,
+                    shape: spec.shape,
                     values,
                 },
             );
@@ -353,17 +422,9 @@ impl SafeTensorsFile {
         Ok(Self { tensors })
     }
 
-    /// Reads and parses a SafeTensors file from disk.
+    /// Reads and parses a SafeTensors file from disk (symlink-rejected and bounded).
     pub fn from_path(path: &Path) -> GapResult<Self> {
-        let bytes = fs::read(path).map_err(|err| {
-            GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!(
-                    "failed to read SafeTensors file `{}`: {err}",
-                    path.display()
-                ),
-            )
-        })?;
+        let bytes = read_regular_file_bounded(path, MAX_MODEL_ARTIFACT_BYTES)?;
         Self::from_bytes(&bytes)
     }
 
@@ -591,7 +652,9 @@ impl HfTokenizer {
                         let id = u32::try_from(idx).map_err(|_| {
                             GapError::new(ErrorCode::ValidationError, "vocab ID exceeds u32")
                         })?;
-                        max_piece_chars = max_piece_chars.max(tok.chars().count());
+                        max_piece_chars = max_piece_chars
+                            .max(tok.chars().count())
+                            .min(MAX_UNIGRAM_PIECE_CHARS);
                         pieces.insert(tok.to_owned(), (id, score));
                         lookup.insert(tok.to_owned(), id);
                     }
@@ -704,14 +767,9 @@ impl HfTokenizer {
         })
     }
 
-    /// Loads and parses a HuggingFace `tokenizer.json` file from disk.
+    /// Loads and parses a HuggingFace `tokenizer.json` file from disk (symlink-rejected and bounded).
     pub fn from_path(path: &Path) -> GapResult<Self> {
-        let bytes = fs::read(path).map_err(|err| {
-            GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!("failed to read tokenizer `{}`: {err}", path.display()),
-            )
-        })?;
+        let bytes = read_regular_file_bounded(path, MAX_TOKENIZER_FILE_BYTES)?;
         Self::from_json_bytes(&bytes)
     }
 
@@ -893,6 +951,10 @@ fn unigram_viterbi_encode(
     if n == 0 {
         return Vec::new();
     }
+    if n > MAX_UNIGRAM_WORD_CHARS {
+        return vec![unk_id];
+    }
+    let max_piece_chars = max_piece_chars.clamp(1, MAX_UNIGRAM_PIECE_CHARS);
 
     // DP arrays: best_score[i] is highest log-prob sum for chars[..i].
     let mut best_score = vec![f64::NEG_INFINITY; n + 1];
@@ -1221,43 +1283,41 @@ impl BertSafetensorsEmbedder {
         })
     }
 
-    /// Reads SafeTensors weights and HuggingFace `tokenizer.json` from disk.
+    /// Reads SafeTensors weights and HuggingFace `tokenizer.json` from disk (symlink-rejected and bounded).
     pub fn from_paths(
         weights_path: &Path,
         tokenizer_path: &Path,
         config: BertEmbedderConfig,
     ) -> GapResult<Self> {
-        let weights_bytes = fs::read(weights_path).map_err(|err| {
-            GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!(
-                    "failed to read SafeTensors weights `{}`: {err}",
-                    weights_path.display()
-                ),
-            )
-        })?;
-        let tokenizer_bytes = fs::read(tokenizer_path).map_err(|err| {
-            GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!(
-                    "failed to read tokenizer `{}`: {err}",
-                    tokenizer_path.display()
-                ),
-            )
-        })?;
+        let weights_bytes = read_regular_file_bounded(weights_path, MAX_MODEL_ARTIFACT_BYTES)?;
+        let tokenizer_bytes = read_regular_file_bounded(tokenizer_path, MAX_TOKENIZER_FILE_BYTES)?;
         Self::from_bytes(&weights_bytes, &tokenizer_bytes, config)
     }
 
-    /// Verifies `artifact_id` via [`ModelManager::verify`] (`SEC-102`) before loading SafeTensors
-    /// weights and `tokenizer_path`.
+    /// Reads and verifies `artifact_id` bytes directly via [`ModelManager::read_verified_bytes`]
+    /// (eliminating verify-then-read TOCTOU), checks `tokenizer_path` digest if supplied by the
+    /// manifest, and constructs [`BertSafetensorsEmbedder`] (`SEC-102`).
     pub fn from_manager(
         manager: &ModelManager,
         artifact_id: &str,
         tokenizer_path: &Path,
         config: BertEmbedderConfig,
     ) -> GapResult<Self> {
-        let verified_weights_path = manager.verify(artifact_id)?;
-        Self::from_paths(&verified_weights_path, tokenizer_path, config)
+        let (_verified_path, weights_bytes) = manager.read_verified_bytes(artifact_id)?;
+        let tokenizer_bytes = read_regular_file_bounded(tokenizer_path, MAX_TOKENIZER_FILE_BYTES)?;
+        if let Some(expected_tok_sha) = manager.manifest().tokenizer_sha256(artifact_id) {
+            let actual_tok_sha = sha256_hex(&tokenizer_bytes);
+            if !ct_eq_bytes(actual_tok_sha.as_bytes(), expected_tok_sha.as_bytes()) {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "tokenizer `{}` sha256 mismatch for model `{artifact_id}`",
+                        tokenizer_path.display()
+                    ),
+                ));
+            }
+        }
+        Self::from_bytes(&weights_bytes, &tokenizer_bytes, config)
     }
 
     /// Unpinned base model identifier (without `@<effective_dim>`).
@@ -1982,6 +2042,7 @@ pub fn build_synthetic_bert_safetensors(
 mod tests {
     use super::*;
     use crate::{ModelArtifactSpec, ModelManifest};
+    use std::fs;
 
     // spec: RTE-007, RTE-008
     #[test]

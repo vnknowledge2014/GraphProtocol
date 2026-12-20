@@ -99,13 +99,17 @@ pub fn execution_tier_priority(branch: &BranchDescriptor, op: &OperationDescript
         .rsplit('.')
         .next()
         .unwrap_or_else(|| op.id.as_str());
-    if op_name.ends_with("CaptureScreen") {
-        return 4;
-    }
+    let op_lower = op_name.to_ascii_lowercase();
     if branch.protocol == gap_core::snapshot::Protocol::Custom {
-        return match branch.endpoint.transport.as_str() {
+        let transport_lower = branch.endpoint.transport.to_ascii_lowercase();
+        if matches!(transport_lower.as_str(), "browser" | "computer")
+            && op_lower.ends_with("capturescreen")
+        {
+            return 4;
+        }
+        return match transport_lower.as_str() {
             "browser" => {
-                if op_name.starts_with("webmcp") {
+                if op_lower.starts_with("webmcp") {
                     1
                 } else {
                     2
@@ -735,10 +739,25 @@ fn build_selection_set(projected: &Schema, return_type_name: &str) -> GapResult<
     })
 }
 
+const MAX_JSON_SCHEMA_DEPTH: usize = 16;
+
 fn graphql_type_to_json_schema(schema: &Schema, gql_ty: &str) -> String {
+    let mut visited: BTreeSet<&str> = BTreeSet::new();
+    graphql_type_to_json_schema_inner(schema, gql_ty, &mut visited, 0)
+}
+
+fn graphql_type_to_json_schema_inner<'a>(
+    schema: &'a Schema,
+    gql_ty: &str,
+    visited: &mut BTreeSet<&'a str>,
+    depth: usize,
+) -> String {
+    if depth >= MAX_JSON_SCHEMA_DEPTH {
+        return "{}".to_owned();
+    }
     let trimmed = gql_ty.trim().trim_end_matches('!');
     if let Some(inner_list) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        let item_schema = graphql_type_to_json_schema(schema, inner_list);
+        let item_schema = graphql_type_to_json_schema_inner(schema, inner_list, visited, depth + 1);
         return format!("{{\"type\":\"array\",\"items\":{item_schema}}}");
     }
     match trimmed {
@@ -755,17 +774,30 @@ fn graphql_type_to_json_schema(schema: &Schema, gql_ty: &str) -> String {
                     .map(|k| format!("\"{}\"", escape_json_str(k.as_str())))
                     .collect();
                 format!("{{\"type\":\"string\",\"enum\":[{}]}}", vals.join(","))
-            } else if let Some(input_def) = schema.get_input_object(other) {
+            } else if let Some((input_name, input_def)) = schema
+                .types
+                .get_key_value(other)
+                .and_then(|(k, _)| schema.get_input_object(other).map(|def| (k.as_str(), def)))
+            {
+                if !visited.insert(input_name) {
+                    return "{}".to_owned();
+                }
                 let mut props = Vec::new();
                 let mut reqs = Vec::new();
                 for (fname, fdef) in &input_def.fields {
                     let fstr = fname.as_str();
-                    let sub_schema = graphql_type_to_json_schema(schema, &fdef.ty.to_string());
+                    let sub_schema = graphql_type_to_json_schema_inner(
+                        schema,
+                        &fdef.ty.to_string(),
+                        visited,
+                        depth + 1,
+                    );
                     props.push(format!("\"{}\":{sub_schema}", escape_json_str(fstr)));
                     if fdef.ty.is_non_null() && fdef.default_value.is_none() {
                         reqs.push(format!("\"{}\"", escape_json_str(fstr)));
                     }
                 }
+                visited.remove(input_name);
                 format!(
                     "{{\"type\":\"object\",\"properties\":{{{}}},\"required\":[{}]}}",
                     props.join(","),
@@ -803,7 +835,12 @@ pub fn escape_json_str(s: &str) -> String {
 /// Canonical deterministic descending `f32` ordering (`NaN` sorted last).
 #[must_use]
 pub fn cmp_f32_desc(a: f32, b: f32) -> Ordering {
-    b.total_cmp(&a)
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => b.total_cmp(&a),
+    }
 }
 
 #[cfg(test)]
@@ -1439,5 +1476,52 @@ mod tests {
         assert!(p_bax < p_cax);
         assert!(p_cax < p_scr);
         assert_eq!(p_scr, p_bscr);
+
+        // SQL/REST ops named *CaptureScreen must NOT be demoted to screenshot tier (`4`).
+        assert_eq!(
+            execution_tier_priority(&b_sql, &make_op(&b_sql.id, "getCaptureScreen")),
+            0
+        );
+        // Case-insensitive browser/computer normalization.
+        let b_web_upper = make_branch("webu", Protocol::Custom, "Browser");
+        assert_eq!(
+            execution_tier_priority(&b_web_upper, &make_op(&b_web_upper.id, "WEBMCPCallTool")),
+            1
+        );
+        assert_eq!(
+            execution_tier_priority(
+                &b_web_upper,
+                &make_op(&b_web_upper.id, "browsercapturescreen")
+            ),
+            4
+        );
+    }
+
+    // spec: RTE-031, RTE-033
+    #[test]
+    fn cmp_f32_desc_sorts_nan_last_and_cyclic_input_schema_terminates() {
+        let mut vals = [f32::NAN, -1.0, 2.5, f32::NEG_INFINITY, 0.5, f32::INFINITY];
+        vals.sort_by(|&a, &b| cmp_f32_desc(a, b));
+        assert!(vals[0].is_infinite() && vals[0].is_sign_positive());
+        assert_eq!(vals[1], 2.5);
+        assert_eq!(vals[2], 0.5);
+        assert_eq!(vals[3], -1.0);
+        assert!(vals[4].is_infinite() && vals[4].is_sign_negative());
+        assert!(vals[5].is_nan());
+
+        let cyclic_sdl = r#"
+            input NodeFilter {
+                name: String
+                child: NodeFilter
+                children: [NodeFilter!]
+            }
+            type Query {
+                find(filter: NodeFilter!): String
+            }
+        "#;
+        let schema = with_gap_builtins(cyclic_sdl).expect("cyclic input schema valid");
+        let rendered = graphql_type_to_json_schema(&schema, "NodeFilter!");
+        assert!(rendered.contains("\"child\":{}"));
+        assert!(rendered.contains("\"children\":{\"type\":\"array\",\"items\":{}}"));
     }
 }

@@ -415,7 +415,7 @@ pub fn conformal_decide(
     max_candidates: usize,
 ) -> ConformalDecision {
     let cap = max_candidates.clamp(1, 10);
-    if probs.is_empty() || probs.len() != opts.len() {
+    if probs.is_empty() || probs.len() != opts.len() || probs.iter().any(|p| !p.is_finite()) {
         return ConformalDecision {
             outcome: DiscoveryOutcome::Abstained,
             abstention_reason: Some(AbstentionReason::LowConfidence),

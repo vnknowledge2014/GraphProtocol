@@ -383,6 +383,7 @@ pub fn dot_product_8x(a: &[f32], b: &[f32]) -> f32 {
 
 /// Normalizes a vector in-place to unit L2 norm if its norm is strictly positive.
 ///
+/// Accumulates squared norm in `f64` to avoid `f32` overflow/underflow on large finite entries.
 /// Returns `Err` if any entry is non-finite.
 pub fn normalize_l2(vec: &mut [f32]) -> GapResult<()> {
     if vec.iter().any(|v| !v.is_finite()) {
@@ -391,15 +392,62 @@ pub fn normalize_l2(vec: &mut [f32]) -> GapResult<()> {
             "vector contains non-finite value",
         ));
     }
-    let norm_sq = dot_product_8x(vec, vec);
-    if norm_sq > 0.0 {
-        let inv_norm = 1.0_f32 / norm_sq.sqrt();
+    let norm_sq: f64 = vec.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
+    if norm_sq > 0.0 && norm_sq.is_finite() {
+        let inv_norm = 1.0_f64 / norm_sq.sqrt();
         for x in vec.iter_mut() {
-            let scaled = *x * inv_norm;
+            let scaled = (f64::from(*x) * inv_norm) as f32;
             *x = if scaled == 0.0 { 0.0 } else { scaled };
         }
     }
     Ok(())
+}
+
+fn validate_bm25_config(cfg: &Bm25Config) -> GapResult<()> {
+    if !cfg.k1.is_finite() || cfg.k1 < 0.0 {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "Bm25Config.k1 must be finite and >= 0.0",
+        ));
+    }
+    if !cfg.b.is_finite() || !(0.0..=1.0).contains(&cfg.b) {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "Bm25Config.b must be finite and within [0.0, 1.0]",
+        ));
+    }
+    for (name, w) in [
+        ("weight_name", cfg.weight_name),
+        ("weight_path", cfg.weight_path),
+        ("weight_text", cfg.weight_text),
+        ("weight_examples", cfg.weight_examples),
+    ] {
+        if !w.is_finite() || w < 0.0 {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("Bm25Config.{name} must be finite and >= 0.0"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn cmp_f32_desc_nan_last(a: f32, b: f32) -> Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => b.total_cmp(&a),
+    }
+}
+
+fn cmp_f32_asc_nan_first(a: f32, b: f32) -> Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (false, false) => a.total_cmp(&b),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -417,9 +465,9 @@ struct RankedDoc {
 
 impl RankedDoc {
     fn better_than(&self, other: &Self) -> bool {
-        match self.score.total_cmp(&other.score) {
-            Ordering::Greater => true,
-            Ordering::Less => false,
+        match cmp_f32_desc_nan_last(self.score, other.score) {
+            Ordering::Less => true,
+            Ordering::Greater => false,
             Ordering::Equal => self.tie_key < other.tie_key,
         }
     }
@@ -435,36 +483,84 @@ pub type Bm25InputRow<'a> = (
     &'a [String],
 );
 
-/// Inverted BM25 index over identifier-tokenized weighted element fields (`RTE-004`).
 #[derive(Debug, Clone)]
-pub struct Bm25Index {
-    config: Bm25Config,
+struct TenantBm25Stats {
     doc_count: usize,
     avg_dl: f32,
-    doc_lengths: Vec<f32>,
-    doc_ids_canonical: Vec<String>,
-    doc_tenants: Vec<TenantId>,
     postings: HashMap<String, Vec<Posting>>,
 }
 
+/// Tenant-partitioned inverted BM25 index over identifier-tokenized weighted element fields
+/// (`RTE-004`, `INV-09`).
+#[derive(Debug, Clone)]
+pub struct Bm25Index {
+    config: Bm25Config,
+    doc_lengths: Vec<f32>,
+    doc_ids_canonical: Vec<String>,
+    by_tenant: HashMap<TenantId, TenantBm25Stats>,
+}
+
 impl Bm25Index {
-    /// Builds a [`Bm25Index`] over canonically ordered docs.
+    /// Builds a tenant-partitioned [`Bm25Index`] over canonically ordered docs so tenant corpus
+    /// statistics (`doc_count`, `df`, `avg_dl`) never leak across tenants (`INV-09`).
     #[must_use]
     pub fn build(docs: &[Bm25InputRow<'_>], config: Bm25Config) -> Self {
+        let safe_cfg = if validate_bm25_config(&config).is_ok() {
+            config
+        } else {
+            Bm25Config {
+                k1: if config.k1.is_finite() && config.k1 >= 0.0 {
+                    config.k1
+                } else {
+                    Bm25Config::default().k1
+                },
+                b: if config.b.is_finite() && (0.0..=1.0).contains(&config.b) {
+                    config.b
+                } else {
+                    Bm25Config::default().b
+                },
+                weight_name: if config.weight_name.is_finite() && config.weight_name >= 0.0 {
+                    config.weight_name
+                } else {
+                    0.0
+                },
+                weight_path: if config.weight_path.is_finite() && config.weight_path >= 0.0 {
+                    config.weight_path
+                } else {
+                    0.0
+                },
+                weight_text: if config.weight_text.is_finite() && config.weight_text >= 0.0 {
+                    config.weight_text
+                } else {
+                    0.0
+                },
+                weight_examples: if config.weight_examples.is_finite()
+                    && config.weight_examples >= 0.0
+                {
+                    config.weight_examples
+                } else {
+                    0.0
+                },
+            }
+        };
         let doc_count = docs.len();
-        let mut postings: HashMap<String, Vec<Posting>> = HashMap::new();
         let mut doc_lengths = Vec::with_capacity(doc_count);
         let mut doc_ids_canonical = Vec::with_capacity(doc_count);
-        let mut doc_tenants = Vec::with_capacity(doc_count);
-        let mut total_dl = 0.0_f32;
+        #[derive(Default)]
+        struct TenantBm25Acc {
+            doc_count: usize,
+            total_dl: f32,
+            postings: HashMap<String, Vec<Posting>>,
+        }
+        let mut tenant_postings: HashMap<TenantId, TenantBm25Acc> = HashMap::new();
 
         for (doc_id, &(tenant, element_id, name, path, text, examples)) in docs.iter().enumerate() {
             let mut tf_map: HashMap<String, f32> = HashMap::new();
-            Self::accumulate_field(&mut tf_map, name, config.weight_name);
-            Self::accumulate_field(&mut tf_map, path, config.weight_path);
-            Self::accumulate_field(&mut tf_map, text, config.weight_text);
+            Self::accumulate_field(&mut tf_map, name, safe_cfg.weight_name);
+            Self::accumulate_field(&mut tf_map, path, safe_cfg.weight_path);
+            Self::accumulate_field(&mut tf_map, text, safe_cfg.weight_text);
             for ex in examples {
-                Self::accumulate_field(&mut tf_map, ex, config.weight_examples);
+                Self::accumulate_field(&mut tf_map, ex, safe_cfg.weight_examples);
             }
 
             let mut dl = 0.0_f32;
@@ -472,39 +568,50 @@ impl Bm25Index {
             let mut terms: Vec<(String, f32)> = tf_map.into_iter().collect();
             terms.sort_by(|a, b| a.0.cmp(&b.0));
 
+            let entry = tenant_postings.entry(tenant.clone()).or_default();
             for (term, weighted_tf) in terms {
                 dl += weighted_tf;
-                postings.entry(term).or_default().push(Posting {
+                entry.postings.entry(term).or_default().push(Posting {
                     doc_id,
                     weighted_tf,
                 });
             }
+            entry.doc_count += 1;
+            entry.total_dl += dl;
 
-            total_dl += dl;
             doc_lengths.push(dl);
             doc_ids_canonical.push(element_id.to_owned());
-            doc_tenants.push(tenant.clone());
         }
 
-        let avg_dl = if doc_count == 0 {
-            1.0
-        } else {
-            (total_dl / doc_count as f32).max(1e-6)
-        };
+        let by_tenant = tenant_postings
+            .into_iter()
+            .map(|(tenant, acc)| {
+                let avg_dl = if acc.doc_count == 0 {
+                    1.0
+                } else {
+                    (acc.total_dl / acc.doc_count as f32).max(1e-6)
+                };
+                (
+                    tenant,
+                    TenantBm25Stats {
+                        doc_count: acc.doc_count,
+                        avg_dl,
+                        postings: acc.postings,
+                    },
+                )
+            })
+            .collect();
 
         Self {
-            config,
-            doc_count,
-            avg_dl,
+            config: safe_cfg,
             doc_lengths,
             doc_ids_canonical,
-            doc_tenants,
-            postings,
+            by_tenant,
         }
     }
 
     fn accumulate_field(tf_map: &mut HashMap<String, f32>, input: &str, weight: f32) {
-        if weight <= 0.0 || input.is_empty() {
+        if !weight.is_finite() || weight <= 0.0 || input.is_empty() {
             return;
         }
         for tok in tokenize_identifier_aware(input) {
@@ -512,7 +619,7 @@ impl Bm25Index {
         }
     }
 
-    /// Searches BM25 postings while enforcing `tenant` isolation (`INV-09`) and `visibility`
+    /// Searches BM25 postings using strictly tenant-scoped statistics (`INV-09`) and `visibility`
     /// masking *during* posting iteration (`RTE-005`, `INV-05`).
     #[must_use]
     pub fn search(
@@ -522,7 +629,13 @@ impl Bm25Index {
         visibility: &VisibilityBitset,
         limit: usize,
     ) -> Vec<(usize, f32)> {
-        if limit == 0 || self.doc_count == 0 || visibility.visible_count() == 0 {
+        if limit == 0 || visibility.visible_count() == 0 {
+            return Vec::new();
+        }
+        let Some(t_stats) = self.by_tenant.get(tenant) else {
+            return Vec::new();
+        };
+        if t_stats.doc_count == 0 {
             return Vec::new();
         }
         let query_tokens = tokenize_identifier_aware(query);
@@ -538,11 +651,12 @@ impl Bm25Index {
         let mut unique_q: Vec<(String, usize)> = q_tf.into_iter().collect();
         unique_q.sort_by(|a, b| a.0.cmp(&b.0));
 
-        let n = self.doc_count as f32;
+        let n = t_stats.doc_count as f32;
+        let avg_dl = t_stats.avg_dl;
         let mut scores: HashMap<usize, f32> = HashMap::new();
 
         for (term, q_count) in unique_q {
-            let Some(list) = self.postings.get(&term) else {
+            let Some(list) = t_stats.postings.get(&term) else {
                 continue;
             };
             let df = list.len() as f32;
@@ -551,11 +665,11 @@ impl Bm25Index {
 
             for posting in list {
                 let doc_id = posting.doc_id;
-                if self.doc_tenants.get(doc_id) != Some(tenant) || !visibility.is_visible(doc_id) {
+                if !visibility.is_visible(doc_id) {
                     continue;
                 }
-                let dl = self.doc_lengths.get(doc_id).copied().unwrap_or(self.avg_dl);
-                let norm = 1.0 - self.config.b + self.config.b * (dl / self.avg_dl);
+                let dl = self.doc_lengths.get(doc_id).copied().unwrap_or(avg_dl);
+                let norm = 1.0 - self.config.b + self.config.b * (dl / avg_dl);
                 let tf = posting.weighted_tf;
                 let denom = tf + self.config.k1 * norm.max(1e-6);
                 let term_score = idf * ((tf * (self.config.k1 + 1.0)) / denom) * q_mult;
@@ -608,7 +722,13 @@ impl FlatVectorIndex {
                 "dense index dimension must be > 0",
             ));
         }
-        let mut vectors = Vec::with_capacity(entries.len() * dim);
+        let total_floats = entries.len().checked_mul(dim).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "flat vector index buffer size overflow",
+            )
+        })?;
+        let mut vectors = Vec::with_capacity(total_floats);
         let mut doc_ids = Vec::with_capacity(entries.len());
         let mut tie_keys = Vec::with_capacity(entries.len());
         let mut tenants = Vec::with_capacity(entries.len());
@@ -731,7 +851,7 @@ struct MaxSimCandidate(HeapCandidate);
 
 impl Ord for MaxSimCandidate {
     fn cmp(&self, other: &Self) -> Ordering {
-        match self.0.sim.total_cmp(&other.0.sim) {
+        match cmp_f32_asc_nan_first(self.0.sim, other.0.sim) {
             Ordering::Equal => other.0.slot.cmp(&self.0.slot),
             ord => ord,
         }
@@ -743,13 +863,13 @@ impl PartialOrd for MaxSimCandidate {
     }
 }
 
-/// Min-heap wrapper (lowest similarity pops first; higher `slot` evicted first on tie).
+/// Min-heap wrapper (lowest similarity pops first; `NaN` evicted first; higher `slot` evicted first on tie).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MinSimCandidate(HeapCandidate);
 
 impl Ord for MinSimCandidate {
     fn cmp(&self, other: &Self) -> Ordering {
-        match other.0.sim.total_cmp(&self.0.sim) {
+        match cmp_f32_desc_nan_last(self.0.sim, other.0.sim) {
             Ordering::Equal => self.0.slot.cmp(&other.0.slot),
             ord => ord,
         }
@@ -761,23 +881,32 @@ impl PartialOrd for MinSimCandidate {
     }
 }
 
-/// Pure-Rust deterministic HNSW approximate nearest neighbor index (`> 20_000` vectors, `RTE-001`, `RTE-006`).
+/// Per-tenant HNSW graph partition preventing cross-tenant linear fallback scans (`INV-09`).
 #[derive(Debug, Clone)]
-pub struct HnswIndex {
+struct TenantHnswGraph {
     dim: usize,
     config: HnswConfig,
     vectors: Vec<f32>,
     doc_ids: Vec<usize>,
     tie_keys: Vec<String>,
-    tenants: Vec<TenantId>,
-    /// `layers[slot][layer]` stores neighbor `slot` indices.
+    /// `layers[slot][layer]` stores neighbor `slot` indices within this tenant graph.
     layers: Vec<Vec<Vec<usize>>>,
     entry_slot: Option<usize>,
     max_level: usize,
 }
 
+/// Pure-Rust deterministic tenant-partitioned HNSW approximate nearest neighbor index
+/// (`> 20_000` vectors, `RTE-001`, `RTE-006`, `INV-09`).
+#[derive(Debug, Clone)]
+pub struct HnswIndex {
+    dim: usize,
+    total_len: usize,
+    by_tenant: HashMap<TenantId, TenantHnswGraph>,
+}
+
 impl HnswIndex {
-    /// Builds a deterministic [`HnswIndex`] with heuristic neighbor pruning (`M = 16`, `ef_construction = 200`).
+    /// Builds a deterministic tenant-partitioned [`HnswIndex`] with heuristic neighbor pruning
+    /// (`M = 16`, `ef_construction = 200`).
     pub fn build(
         dim: usize,
         config: HnswConfig,
@@ -796,12 +925,14 @@ impl HnswIndex {
             ));
         }
 
-        let n = entries.len();
-        let mut vectors = Vec::with_capacity(n * dim);
-        let mut doc_ids = Vec::with_capacity(n);
-        let mut tie_keys = Vec::with_capacity(n);
-        let mut tenants = Vec::with_capacity(n);
-
+        let _ = entries.len().checked_mul(dim).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW vector buffer size overflow",
+            )
+        })?;
+        let total_len = entries.len();
+        let mut grouped: HashMap<TenantId, Vec<(usize, String, Vec<f32>)>> = HashMap::new();
         for (doc_id, tenant, tie_key, mut vec) in entries {
             if vec.len() != dim {
                 return Err(GapError::new(
@@ -813,29 +944,23 @@ impl HnswIndex {
                 ));
             }
             normalize_l2(&mut vec)?;
-            vectors.extend_from_slice(&vec);
-            doc_ids.push(doc_id);
-            tie_keys.push(tie_key);
-            tenants.push(tenant);
+            grouped
+                .entry(tenant)
+                .or_default()
+                .push((doc_id, tie_key, vec));
         }
 
-        let mut index = Self {
+        let mut by_tenant = HashMap::with_capacity(grouped.len());
+        for (tenant, t_entries) in grouped {
+            let graph = TenantHnswGraph::build(dim, config, t_entries)?;
+            by_tenant.insert(tenant, graph);
+        }
+
+        Ok(Self {
             dim,
-            config,
-            vectors,
-            doc_ids,
-            tie_keys,
-            tenants,
-            layers: vec![Vec::new(); n],
-            entry_slot: None,
-            max_level: 0,
-        };
-
-        for slot in 0..n {
-            index.insert_slot(slot);
-        }
-
-        Ok(index)
+            total_len,
+            by_tenant,
+        })
     }
 
     /// Dimensionality of vectors in this HNSW graph.
@@ -844,16 +969,85 @@ impl HnswIndex {
         self.dim
     }
 
-    /// Number of indexed vectors.
+    /// Number of indexed vectors across all tenants.
     #[must_use]
-    pub fn len(&self) -> usize {
-        self.doc_ids.len()
+    pub const fn len(&self) -> usize {
+        self.total_len
     }
 
     /// Returns `true` if empty.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.doc_ids.is_empty()
+    pub const fn is_empty(&self) -> bool {
+        self.total_len == 0
+    }
+
+    /// Approximate top-k cosine search scoped strictly to `tenant`'s isolated HNSW partition
+    /// (`RTE-005`, `INV-05`, `INV-09`).
+    pub fn search(
+        &self,
+        tenant: &TenantId,
+        query: &[f32],
+        visibility: &VisibilityBitset,
+        limit: usize,
+    ) -> GapResult<Vec<(usize, f32)>> {
+        if limit == 0 || self.is_empty() || visibility.visible_count() == 0 {
+            return Ok(Vec::new());
+        }
+        if query.len() != self.dim {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "query embedding dimension mismatch: expected {}, got {}",
+                    self.dim,
+                    query.len()
+                ),
+            ));
+        }
+        let Some(graph) = self.by_tenant.get(tenant) else {
+            return Ok(Vec::new());
+        };
+        let mut norm_query = query.to_vec();
+        normalize_l2(&mut norm_query)?;
+        Ok(graph.search(&norm_query, visibility, limit))
+    }
+}
+
+impl TenantHnswGraph {
+    fn build(
+        dim: usize,
+        config: HnswConfig,
+        entries: Vec<(usize, String, Vec<f32>)>,
+    ) -> GapResult<Self> {
+        let n = entries.len();
+        let total_floats = n.checked_mul(dim).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW tenant vector buffer overflow",
+            )
+        })?;
+        let mut vectors = Vec::with_capacity(total_floats);
+        let mut doc_ids = Vec::with_capacity(n);
+        let mut tie_keys = Vec::with_capacity(n);
+        for (doc_id, tie_key, vec) in entries {
+            vectors.extend_from_slice(&vec);
+            doc_ids.push(doc_id);
+            tie_keys.push(tie_key);
+        }
+
+        let mut graph = Self {
+            dim,
+            config,
+            vectors,
+            doc_ids,
+            tie_keys,
+            layers: vec![Vec::new(); n],
+            entry_slot: None,
+            max_level: 0,
+        };
+        for slot in 0..n {
+            graph.insert_slot(slot);
+        }
+        Ok(graph)
     }
 
     fn slice(&self, slot: usize) -> &[f32] {
@@ -968,7 +1162,7 @@ impl HnswIndex {
     }
 
     fn sort_desc(cands: &mut [HeapCandidate]) {
-        cands.sort_by(|a, b| match b.sim.total_cmp(&a.sim) {
+        cands.sort_by(|a, b| match cmp_f32_desc_nan_last(a.sim, b.sim) {
             Ordering::Equal => a.slot.cmp(&b.slot),
             ord => ord,
         });
@@ -1015,13 +1209,15 @@ impl HnswIndex {
         ef: usize,
         layer: usize,
     ) -> Vec<HeapCandidate> {
+        let ef = ef.min(self.doc_ids.len()).max(1);
         let entry_sim = self.sim(query, entry);
         let entry_cand = HeapCandidate {
             slot: entry,
             sim: entry_sim,
         };
 
-        let mut visited: HashSet<usize> = HashSet::with_capacity(ef * 2);
+        let cap = ef.saturating_mul(2).min(self.doc_ids.len());
+        let mut visited: HashSet<usize> = HashSet::with_capacity(cap);
         visited.insert(entry);
 
         let mut candidates = BinaryHeap::new();
@@ -1063,46 +1259,32 @@ impl HnswIndex {
         out
     }
 
-    /// Approximate top-k cosine search using `ef_search` while recording *only* visible + tenant-matching
-    /// elements into the result heap during graph traversal (`RTE-005`, `INV-05`).
-    pub fn search(
+    fn search(
         &self,
-        tenant: &TenantId,
-        query: &[f32],
+        norm_query: &[f32],
         visibility: &VisibilityBitset,
         limit: usize,
-    ) -> GapResult<Vec<(usize, f32)>> {
-        if limit == 0 || self.is_empty() || visibility.visible_count() == 0 {
-            return Ok(Vec::new());
-        }
-        if query.len() != self.dim {
-            return Err(GapError::new(
-                ErrorCode::ValidationError,
-                format!(
-                    "query embedding dimension mismatch: expected {}, got {}",
-                    self.dim,
-                    query.len()
-                ),
-            ));
-        }
-
-        let mut norm_query = query.to_vec();
-        normalize_l2(&mut norm_query)?;
-
+    ) -> Vec<(usize, f32)> {
         let Some(mut curr_entry) = self.entry_slot else {
-            return Ok(Vec::new());
+            return Vec::new();
         };
-        let mut curr_sim = self.sim(&norm_query, curr_entry);
+        let mut curr_sim = self.sim(norm_query, curr_entry);
 
         for lc in (1..=self.max_level).rev() {
             let (next_entry, next_sim) =
-                self.greedy_step_layer(&norm_query, curr_entry, curr_sim, lc);
+                self.greedy_step_layer(norm_query, curr_entry, curr_sim, lc);
             curr_entry = next_entry;
             curr_sim = next_sim;
         }
 
-        let ef = self.config.ef_search.max(limit * 2);
-        let mut visited: HashSet<usize> = HashSet::with_capacity(ef * 2);
+        let ef = self
+            .config
+            .ef_search
+            .max(limit.saturating_mul(2))
+            .min(self.doc_ids.len())
+            .max(1);
+        let cap = ef.saturating_mul(2).min(self.doc_ids.len());
+        let mut visited: HashSet<usize> = HashSet::with_capacity(cap);
         visited.insert(curr_entry);
 
         let entry_cand = HeapCandidate {
@@ -1115,9 +1297,9 @@ impl HnswIndex {
         let mut explore_beam = BinaryHeap::new();
         explore_beam.push(MinSimCandidate(entry_cand));
 
-        // Visible-only result set updated strictly when visibility + tenant pass during traversal.
+        // Visible-only result set updated strictly when visibility passes during traversal.
         let mut visible_results: Vec<RankedDoc> = Vec::new();
-        if self.slot_visible(curr_entry, tenant, visibility) {
+        if visibility.is_visible(self.doc_ids[curr_entry]) {
             visible_results.push(RankedDoc {
                 doc_id: self.doc_ids[curr_entry],
                 score: curr_sim,
@@ -1136,12 +1318,12 @@ impl HnswIndex {
                     if !visited.insert(nb) {
                         continue;
                     }
-                    let nb_sim = self.sim(&norm_query, nb);
+                    let nb_sim = self.sim(norm_query, nb);
                     let nb_cand = HeapCandidate {
                         slot: nb,
                         sim: nb_sim,
                     };
-                    if self.slot_visible(nb, tenant, visibility) {
+                    if visibility.is_visible(self.doc_ids[nb]) {
                         visible_results.push(RankedDoc {
                             doc_id: self.doc_ids[nb],
                             score: nb_sim,
@@ -1160,15 +1342,14 @@ impl HnswIndex {
             }
         }
 
-        // If aggressive visibility masking hides most nodes near the entry point so graph traversal
-        // did not surface enough visible candidates, scan remaining unvisited visible slots so hidden
-        // neighbors never starve visible ones.
-        if visible_results.len() < limit && visibility.visible_count() > visible_results.len() {
+        // Only scan unvisited slots inside THIS tenant's graph partition if visibility masking
+        // starved `limit`.
+        if visible_results.len() < limit && self.doc_ids.len() > visited.len() {
             for slot in 0..self.doc_ids.len() {
-                if !visited.contains(&slot) && self.slot_visible(slot, tenant, visibility) {
+                if !visited.contains(&slot) && visibility.is_visible(self.doc_ids[slot]) {
                     visible_results.push(RankedDoc {
                         doc_id: self.doc_ids[slot],
-                        score: self.sim(&norm_query, slot),
+                        score: self.sim(norm_query, slot),
                         tie_key: self.tie_keys[slot].clone(),
                     });
                 }
@@ -1185,16 +1366,10 @@ impl HnswIndex {
             }
         });
         visible_results.truncate(limit);
-        Ok(visible_results
+        visible_results
             .into_iter()
             .map(|r| (r.doc_id, r.score))
-            .collect())
-    }
-
-    #[inline]
-    fn slot_visible(&self, slot: usize, tenant: &TenantId, visibility: &VisibilityBitset) -> bool {
-        let doc_id = self.doc_ids[slot];
-        self.tenants.get(slot) == Some(tenant) && visibility.is_visible(doc_id)
+            .collect()
     }
 }
 
@@ -1221,6 +1396,7 @@ impl HybridElementIndex {
     /// Builds a deterministic [`HybridElementIndex`], canonically sorting elements by `(tenant, element_id)`
     /// so equal document sets yield identical [`Self::index_hash`] and query ordering regardless of input order (`RTE-010`).
     pub fn build(mut docs: Vec<ElementDoc>, config: HybridIndexConfig) -> GapResult<Self> {
+        validate_bm25_config(&config.bm25)?;
         // Canonical sort (`RTE-010`)
         docs.sort_by(|a, b| {
             a.tenant
@@ -1443,22 +1619,67 @@ impl ElementSearch for HybridElementIndex {
         limit: usize,
         is_visible: &ElementVisibilityPredicate<'_>,
     ) -> GapResult<Vec<SearchHit>> {
+        self.search_visible_masked(
+            tenant,
+            query,
+            query_embedding,
+            &self.default_visibility,
+            limit,
+            is_visible,
+        )
+    }
+}
+
+impl HybridElementIndex {
+    fn search_visible_masked(
+        &self,
+        tenant: &TenantScope,
+        query: &str,
+        query_embedding: Option<&[f32]>,
+        base_visibility: &VisibilityBitset,
+        limit: usize,
+        is_visible: &ElementVisibilityPredicate<'_>,
+    ) -> GapResult<Vec<SearchHit>> {
+        let tenant_id = tenant.tenant();
         let mut bitset = VisibilityBitset::new_all_hidden(self.docs.len());
         for (doc_pos, doc) in self.docs.iter().enumerate() {
-            if !self.default_visibility.is_visible(doc_pos) {
+            if !base_visibility.is_visible(doc_pos) || &doc.tenant != tenant_id {
                 continue;
             }
-            let root_type = doc.path.split_once('.').map_or("Query", |(root, _)| root);
+            let (root_type, field_name) = element_root_and_name(doc);
             if is_visible(
                 doc.branch_uid,
                 doc.operation_id.as_ref(),
                 root_type,
-                &doc.name,
+                field_name,
             ) {
                 bitset.set(doc_pos, true);
             }
         }
         self.search_with_visibility(tenant, query, query_embedding, &bitset, limit)
+    }
+}
+
+fn element_root_and_name(doc: &ElementDoc) -> (&str, &str) {
+    match doc.kind {
+        ElementKind::Type | ElementKind::NodeCategory => {
+            let ty = doc.path.split_once('.').map_or_else(
+                || {
+                    let raw = if doc.path.is_empty() {
+                        doc.name.as_str()
+                    } else {
+                        doc.path.as_str()
+                    };
+                    raw.strip_prefix("type:").unwrap_or(raw)
+                },
+                |(root, _)| root,
+            );
+            (ty, doc.name.as_str())
+        }
+        _ => {
+            let root = doc.path.split_once('.').map_or("Query", |(root, _)| root);
+            (root, doc.name.as_str())
+        }
     }
 }
 
@@ -1487,6 +1708,24 @@ impl ElementSearch for ScopedElementSearch<'_> {
     ) -> GapResult<Vec<SearchHit>> {
         self.index
             .search_with_visibility(tenant, query, query_embedding, &self.visibility, limit)
+    }
+
+    fn search_visible(
+        &self,
+        tenant: &TenantScope,
+        query: &str,
+        query_embedding: Option<&[f32]>,
+        limit: usize,
+        is_visible: &ElementVisibilityPredicate<'_>,
+    ) -> GapResult<Vec<SearchHit>> {
+        self.index.search_visible_masked(
+            tenant,
+            query,
+            query_embedding,
+            &self.visibility,
+            limit,
+            is_visible,
+        )
     }
 }
 
@@ -1547,10 +1786,12 @@ pub fn fuse_rrf(
         })
         .collect();
 
-    fused.sort_by(|a, b| match b.1.fused_score.total_cmp(&a.1.fused_score) {
-        Ordering::Equal => a.1.element_id.cmp(&b.1.element_id),
-        ord => ord,
-    });
+    fused.sort_by(
+        |a, b| match cmp_f32_desc_nan_last(a.1.fused_score, b.1.fused_score) {
+            Ordering::Equal => a.1.element_id.cmp(&b.1.element_id),
+            ord => ord,
+        },
+    );
     fused.truncate(limit);
     fused.into_iter().map(|(_, hit)| hit).collect()
 }
@@ -2113,5 +2354,120 @@ mod tests {
         assert_eq!(hits1, hits2);
         assert_eq!(hits1[0].element_id, "alpha.createOrder");
         assert_eq!(hits1[1].element_id, "beta.createOrder");
+    }
+
+    // spec: INV-09, INV-05, RTE-004
+    #[test]
+    fn bm25_hnsw_tenant_partitioning_scoped_search_visible_and_numeric_safety() {
+        let ta = TenantId::new("tenant-a").expect("ta");
+        let tb = TenantId::new("tenant-b").expect("tb");
+
+        // 1. Tenant B docs containing "invoice" must NOT alter Tenant A's BM25 score (`INV-09`).
+        let base_a = vec![
+            ElementDoc::new("a1", ElementKind::Operation, "getInvoice")
+                .with_tenant(ta.clone())
+                .with_text("billing invoice"),
+            ElementDoc::new("a2", ElementKind::Operation, "listUsers")
+                .with_tenant(ta.clone())
+                .with_text("accounts users"),
+        ];
+        let mut with_b = base_a.clone();
+        for i in 0..20 {
+            with_b.push(
+                ElementDoc::new(format!("b{i}"), ElementKind::Operation, "getInvoice")
+                    .with_tenant(tb.clone())
+                    .with_text("billing invoice"),
+            );
+        }
+        let idx_only_a =
+            HybridElementIndex::build(base_a, HybridIndexConfig::default()).expect("idx_only_a");
+        let idx_with_b =
+            HybridElementIndex::build(with_b, HybridIndexConfig::default()).expect("idx_with_b");
+        let hits_only =
+            idx_only_a
+                .bm25
+                .search(&ta, "invoice", &idx_only_a.all_visible_bitset(), 10);
+        let hits_both =
+            idx_with_b
+                .bm25
+                .search(&ta, "invoice", &idx_with_b.all_visible_bitset(), 10);
+        assert_eq!(hits_only.len(), 1);
+        assert_eq!(hits_both.len(), 1);
+        assert!(
+            (hits_only[0].1 - hits_both[0].1).abs() < 1e-6,
+            "Tenant B corpus leaked into Tenant A BM25 score: {} vs {}",
+            hits_only[0].1,
+            hits_both[0].1
+        );
+
+        // 2. ScopedElementSearch::search_visible intersects bitset and predicate, and dot-less
+        // Type docs are passed with their own type name rather than `"Query"`.
+        let type_doc = ElementDoc::new("type:Order", ElementKind::Type, "Order")
+            .with_tenant(ta.clone())
+            .with_text("customer order type");
+        let op_doc = ElementDoc::new("op.order", ElementKind::Operation, "getOrder")
+            .with_tenant(ta.clone())
+            .with_path("Query.getOrder")
+            .with_text("customer order op");
+        let idx = HybridElementIndex::build(vec![type_doc, op_doc], HybridIndexConfig::default())
+            .expect("idx");
+        let mut mask = idx.all_visible_bitset();
+        let op_pos = idx.doc_index_of(&ta, "op.order").expect("op_pos");
+        mask.set(op_pos, false);
+        let scoped = idx.scoped(mask);
+        let seen_roots = std::sync::Mutex::new(Vec::new());
+        let hits = scoped
+            .search_visible(&ta.scope(), "order", None, 10, &|_, _, root, _| {
+                seen_roots.lock().expect("lock").push(root.to_owned());
+                root == "Order"
+            })
+            .expect("scoped search_visible");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].element_id, "type:Order");
+        assert!(
+            !seen_roots
+                .lock()
+                .expect("lock")
+                .iter()
+                .any(|r| r == "Query"),
+            "masked-out Query op must not pass ScopedElementSearch bitset"
+        );
+
+        // 3. normalize_l2 accumulates in f64 (no overflow on large finite values).
+        let mut huge = [1e25_f32, 0.0];
+        normalize_l2(&mut huge).expect("huge finite vector");
+        assert!((huge[0] - 1.0).abs() < 1e-6 && huge[1] == 0.0);
+
+        // 4. Invalid Bm25Config rejected cleanly.
+        let bad_cfg = HybridIndexConfig {
+            bm25: Bm25Config {
+                b: 1.5,
+                ..Bm25Config::default()
+            },
+            ..HybridIndexConfig::default()
+        };
+        assert_eq!(
+            HybridElementIndex::build(vec![], bad_cfg)
+                .expect_err("b > 1 rejected")
+                .code(),
+            ErrorCode::ValidationError
+        );
+
+        // 5. HNSW partitions per tenant and tolerates huge `limit` without overflow.
+        let hnsw = HnswIndex::build(
+            4,
+            HnswConfig::default(),
+            vec![
+                (0, ta.clone(), "a0".to_owned(), vec![1.0, 0.0, 0.0, 0.0]),
+                (1, tb.clone(), "b0".to_owned(), vec![0.0, 1.0, 0.0, 0.0]),
+            ],
+        )
+        .expect("partitioned hnsw");
+        let vis = VisibilityBitset::new_all_visible(2);
+        let h = hnsw
+            .search(&ta, &[1.0, 0.0, 0.0, 0.0], &vis, usize::MAX)
+            .expect("huge limit safe");
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].0, 0);
     }
 }

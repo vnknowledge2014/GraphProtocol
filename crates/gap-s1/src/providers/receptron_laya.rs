@@ -176,9 +176,13 @@ impl DecisionBackend for ReceptronLayaBackend {
         options: &'a [GroupOption],
         timeout: Duration,
     ) -> BoxFuture<'a, GapResult<Vec<f32>>> {
-        Box::pin(async move {
-            let questions = build_routing_questions(question, options);
-            let batch = self.system_one(state_jcs, &questions, timeout)?;
+        let this = self.clone();
+        let state_owned = state_jcs.to_owned();
+        let question_owned = question.to_owned();
+        let options_owned = options.to_vec();
+        crate::providers::http_client::spawn_bounded_blocking(move || {
+            let questions = build_routing_questions(&question_owned, &options_owned);
+            let batch = this.system_one(&state_owned, &questions, timeout)?;
             let Some(DecisionAnswer::Choice { probabilities, .. }) = batch.answers.get("route")
             else {
                 return Err(GapError::new(
@@ -186,7 +190,7 @@ impl DecisionBackend for ReceptronLayaBackend {
                     "receptron/laya response missing `choice` answer for `route`",
                 ));
             };
-            align_choice_probabilities_to_logits(options, probabilities)
+            align_choice_probabilities_to_logits(&options_owned, probabilities)
         })
     }
 }
