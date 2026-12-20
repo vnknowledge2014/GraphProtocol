@@ -338,8 +338,11 @@ fn sign_approval(
     args: &Value,
     idempotency_key: &str,
 ) -> TestResult<ApprovalProof> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map_err(|e| format!("{e}"))?;
     let ts = prost_types::Timestamp {
-        seconds: 1_764_800_111,
+        seconds: i64::try_from(now.as_secs()).unwrap_or(0),
         nanos: 0,
     };
     let args_hash = compute_approval_args_hash_canonical(operation, args);

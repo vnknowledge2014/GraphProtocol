@@ -155,7 +155,14 @@ pub(crate) async fn read_resource(
             &clean_data,
             &task_resp.extensions,
         )
-        .unwrap_or_else(|| serde_json::to_string(&clean_data).unwrap_or_else(|_| "{}".to_owned()));
+        .unwrap_or_else(|| {
+            let raw = serde_json::to_string(&clean_data).unwrap_or_else(|_| "{}".to_owned());
+            if inner.config.spotlight {
+                spotlight::escape_spotlight_tags(&raw)
+            } else {
+                raw
+            }
+        });
         ("application/json", encoded, true)
     } else if let Some(task_id) = uri
         .strip_prefix("gap://tasks/")

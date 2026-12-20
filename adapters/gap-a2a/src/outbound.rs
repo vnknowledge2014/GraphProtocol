@@ -8,9 +8,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use gap_core::error::{ErrorCode, GapError, NgcErrorCode, NgcErrorInfo};
 use gap_core::traits::BoxFuture;
@@ -27,6 +29,7 @@ use gap_proto::ngc::v1::{
     WatchTaskRequest,
 };
 use gap_sec::crypto::{blake3_hash, hex_encode};
+use gap_sec::egress::{DnsResolver, EgressGuard, EgressPolicy};
 use gap_sec::json::JsonValue;
 
 use crate::card::{AgentCard, AgentProtocolBinding};
@@ -146,26 +149,162 @@ impl A2aPeerConfig {
     }
 }
 
+/// Default maximum concurrent in-flight outbound A2A RPCs per connector (`INV-12`).
+pub const DEFAULT_A2A_MAX_IN_FLIGHT: usize = 32;
+
+type EgressCheckFn = Arc<dyn Fn(&str) -> NgcResult<()> + Send + Sync>;
+
+struct InFlightGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_in_flight(counter: &Arc<AtomicUsize>, limit: usize) -> NgcResult<InFlightGuard> {
+    let cap = limit.max(1);
+    let mut cur = counter.load(Ordering::Acquire);
+    loop {
+        if cur >= cap {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::ResourceExhausted,
+                "A2A outbound max_in_flight capacity exhausted",
+            )
+            .with_retry(true, 100));
+        }
+        match counter.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => {
+                return Ok(InFlightGuard {
+                    counter: Arc::clone(counter),
+                });
+            }
+            Err(observed) => cur = observed,
+        }
+    }
+}
+
+fn check_scope_ready(scope: &CallScope) -> NgcResult<()> {
+    if scope.cancel.is_cancelled() {
+        return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+    }
+    if Instant::now() >= scope.deadline.into_std() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::DeadlineExceeded,
+            "call deadline exceeded",
+        ));
+    }
+    Ok(())
+}
+
+struct ScopedCancelFuture<F> {
+    inner: Pin<Box<F>>,
+    scope: CallScope,
+}
+
+impl<F> Future for ScopedCancelFuture<F>
+where
+    F: Future,
+{
+    type Output = NgcResult<F::Output>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.scope.cancel.is_cancelled() {
+            return Poll::Ready(Err(NgcErrorInfo::new(
+                NgcErrorCode::Cancelled,
+                "call cancelled",
+            )));
+        }
+        if Instant::now() >= self.scope.deadline.into_std() {
+            return Poll::Ready(Err(NgcErrorInfo::new(
+                NgcErrorCode::DeadlineExceeded,
+                "call deadline exceeded",
+            )));
+        }
+        match self.inner.as_mut().poll(cx) {
+            Poll::Ready(val) => Poll::Ready(Ok(val)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+async fn run_scoped<T, F>(scope: &CallScope, fut: F) -> NgcResult<T>
+where
+    F: Future<Output = NgcResult<T>>,
+{
+    check_scope_ready(scope)?;
+    ScopedCancelFuture {
+        inner: Box::pin(fut),
+        scope: scope.clone(),
+    }
+    .await?
+}
+
+fn strip_header_crlf(raw: &str) -> String {
+    raw.chars().filter(|&c| c != '\r' && c != '\n').collect()
+}
+
 /// Outbound `A2A v1.0` peer-agent connector implementing [`Connector`] (`CMP-022`).
-#[derive(Debug)]
 pub struct A2aPeerConnector<T> {
     config: A2aPeerConfig,
     transport: Arc<T>,
     msg_seq: AtomicU64,
+    in_flight: Arc<AtomicUsize>,
+    egress_check: EgressCheckFn,
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for A2aPeerConnector<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("A2aPeerConnector")
+            .field("config", &self.config)
+            .field("transport", &self.transport)
+            .field("in_flight", &self.in_flight.load(Ordering::Acquire))
+            .finish_non_exhaustive()
+    }
 }
 
 impl<T> A2aPeerConnector<T>
 where
     T: A2aPeerTransport + 'static,
 {
-    /// Creates an [`A2aPeerConnector`] using `config` and `transport`.
+    /// Creates an [`A2aPeerConnector`] using `config` and `transport`, enforcing default
+    /// `EgressGuard` SSRF checks on selected peer interface URLs (`SEC-075`).
     #[must_use]
     pub fn new(config: A2aPeerConfig, transport: Arc<T>) -> Self {
+        let guard = Arc::new(EgressGuard::new(EgressPolicy::default()));
         Self {
             config,
             transport,
             msg_seq: AtomicU64::new(1),
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            egress_check: Arc::new(move |url| {
+                guard.check_and_pin(url).map(|_| ()).map_err(|err| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::PermissionDenied,
+                        format!("A2A egress target blocked by EgressGuard: {err}"),
+                    )
+                })
+            }),
         }
+    }
+
+    /// Overrides the [`EgressGuard`] used to validate `AgentInterface.url` (`SEC-075`).
+    #[must_use]
+    pub fn with_egress_guard<R: DnsResolver + Send + Sync + 'static>(
+        mut self,
+        guard: Arc<EgressGuard<R>>,
+    ) -> Self {
+        self.egress_check = Arc::new(move |url| {
+            guard.check_and_pin(url).map(|_| ()).map_err(|err| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    format!("A2A egress target blocked by EgressGuard: {err}"),
+                )
+            })
+        });
+        self
     }
 
     /// Exposes the configured peer `AgentCard`.
@@ -174,11 +313,13 @@ where
         &self.config.card
     }
 
-    /// Selects the preferred HTTP+JSON / JSONRPC interface and optional `tenant` hint (`Q-15`).
+    /// Selects the preferred HTTP+JSON / JSONRPC interface, validates its URL through
+    /// [`EgressGuard`], and returns optional `tenant` hint (`Q-15`, `SEC-075`).
     ///
     /// # Errors
     ///
-    /// Returns `FailedPrecondition` if the `AgentCard` defines no supported interface.
+    /// Returns `FailedPrecondition` if the `AgentCard` defines no supported interface, or
+    /// `PermissionDenied` if `EgressGuard` blocks the interface URL.
     pub fn select_interface(&self) -> NgcResult<(String, AgentProtocolBinding, Option<String>)> {
         let iface = self
             .config
@@ -200,6 +341,7 @@ where
                     "peer AgentCard declares no supportedInterfaces",
                 )
             })?;
+        (self.egress_check)(&iface.url)?;
         Ok((
             iface.url.clone(),
             iface.protocol_binding,
@@ -207,7 +349,22 @@ where
         ))
     }
 
-    /// Builds sanitized outbound HTTP headers, strictly excluding caller bearer tokens (`INV-15`).
+    fn resolve_skill_operation(&self, requested: &str) -> NgcResult<String> {
+        let mut seen = BTreeSet::new();
+        for skill in &self.config.card.skills {
+            let ident = unique_graphql_ident(&skill.id, &mut seen);
+            if requested == skill.id || requested == ident {
+                return Ok(skill.id.clone());
+            }
+        }
+        Err(NgcErrorInfo::new(
+            NgcErrorCode::NotFound,
+            format!("A2A skill operation `{requested}` not declared in AgentCard"),
+        ))
+    }
+
+    /// Builds sanitized outbound HTTP headers, strictly excluding caller bearer tokens and
+    /// stripping CRLF control characters (`INV-15`).
     #[must_use]
     pub fn sanitized_headers(scope: &CallScope) -> BTreeMap<String, String> {
         let mut headers = BTreeMap::new();
@@ -221,17 +378,26 @@ where
         );
         headers.insert("content-type".to_owned(), A2A_CONTENT_TYPE.to_owned());
         if !scope.request_id.is_empty() {
-            headers.insert("x-request-id".to_owned(), scope.request_id.clone());
+            let clean = strip_header_crlf(&scope.request_id);
+            if !clean.is_empty() {
+                headers.insert("x-request-id".to_owned(), clean);
+            }
         }
         if !scope.traceparent.is_empty() {
-            headers.insert("traceparent".to_owned(), scope.traceparent.clone());
+            let clean = strip_header_crlf(&scope.traceparent);
+            if !clean.is_empty() {
+                headers.insert("traceparent".to_owned(), clean);
+            }
         }
         // Only non-sensitive explicit non-auth propagation headers are ever inspected elsewhere;
         // sensitive headers (`authorization`, `cookie`, `*-bin`, `*token*`, `*secret*`, `*key*`)
         // are NEVER forwarded (`SEC-011`, `INV-15`).
         for (k, v) in &scope.metadata {
             if !is_sensitive_metadata_key(k) && k.eq_ignore_ascii_case("x-correlation-id") {
-                headers.insert(k.to_ascii_lowercase(), v.clone());
+                let clean = strip_header_crlf(v);
+                if !clean.is_empty() {
+                    headers.insert(k.to_ascii_lowercase(), clean);
+                }
             }
         }
         headers
@@ -269,14 +435,17 @@ where
         F: FnMut(Duration) -> Fut,
         Fut: Future<Output = ()>,
     {
+        let _permit = try_acquire_in_flight(&self.in_flight, DEFAULT_A2A_MAX_IN_FLIGHT)?;
         let (target_url, _, iface_tenant) = self.select_interface()?;
         let headers = Self::sanitized_headers(scope);
         let mut updates = Vec::new();
         for attempt in 0..max_attempts {
-            let task = self
-                .transport
-                .get_task(&target_url, iface_tenant.as_deref(), &headers, task_id)
-                .await?;
+            let task = run_scoped(
+                scope,
+                self.transport
+                    .get_task(&target_url, iface_tenant.as_deref(), &headers, task_id),
+            )
+            .await?;
             let state = task.status.state;
             let seq = u64::try_from(attempt + 1).unwrap_or(u64::MAX);
             updates.push(a2a_task_to_proto_status(&task, seq)?);
@@ -476,6 +645,9 @@ where
         request: StartTaskRequest,
         scope: CallScope,
     ) -> NgcResult<ProtoTaskStatus> {
+        check_scope_ready(&scope)?;
+        let _permit = try_acquire_in_flight(&self.in_flight, DEFAULT_A2A_MAX_IN_FLIGHT)?;
+        let _skill_id = self.resolve_skill_operation(&request.operation)?;
         let trace = self.advance_scope_trace(&scope, request.ctx.as_ref())?;
         let (target_url, binding, iface_tenant) = self.select_interface()?;
         let headers = Self::sanitized_headers(&scope);
@@ -548,7 +720,7 @@ where
             headers,
             body,
         };
-        let task = self.transport.send_message(&envelope).await?;
+        let task = run_scoped(&scope, self.transport.send_message(&envelope)).await?;
         a2a_task_to_proto_status(&task, 1)
     }
 
@@ -557,17 +729,20 @@ where
         request: GetTaskRequest,
         scope: CallScope,
     ) -> NgcResult<ProtoTaskStatus> {
+        check_scope_ready(&scope)?;
+        let _permit = try_acquire_in_flight(&self.in_flight, DEFAULT_A2A_MAX_IN_FLIGHT)?;
         let (target_url, _, iface_tenant) = self.select_interface()?;
         let headers = Self::sanitized_headers(&scope);
-        let task = self
-            .transport
-            .get_task(
+        let task = run_scoped(
+            &scope,
+            self.transport.get_task(
                 &target_url,
                 iface_tenant.as_deref(),
                 &headers,
                 &request.task_id,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         a2a_task_to_proto_status(&task, 1)
     }
 
@@ -576,17 +751,20 @@ where
         request: CancelTaskRequest,
         scope: CallScope,
     ) -> NgcResult<ProtoTaskStatus> {
+        check_scope_ready(&scope)?;
+        let _permit = try_acquire_in_flight(&self.in_flight, DEFAULT_A2A_MAX_IN_FLIGHT)?;
         let (target_url, _, iface_tenant) = self.select_interface()?;
         let headers = Self::sanitized_headers(&scope);
-        let task = self
-            .transport
-            .cancel_task(
+        let task = run_scoped(
+            &scope,
+            self.transport.cancel_task(
                 &target_url,
                 iface_tenant.as_deref(),
                 &headers,
                 &request.task_id,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         a2a_task_to_proto_status(&task, 1)
     }
 
@@ -595,16 +773,20 @@ where
         request: WatchTaskRequest,
         scope: CallScope,
     ) -> NgcResult<BoxStream<ProtoTaskStatus>> {
+        check_scope_ready(&scope)?;
+        let _permit = try_acquire_in_flight(&self.in_flight, DEFAULT_A2A_MAX_IN_FLIGHT)?;
         let (target_url, _, iface_tenant) = self.select_interface()?;
         let headers = Self::sanitized_headers(&scope);
-        self.transport
-            .watch_task(
+        run_scoped(
+            &scope,
+            self.transport.watch_task(
                 &target_url,
                 iface_tenant.as_deref(),
                 &headers,
                 &request.task_id,
-            )
-            .await
+            ),
+        )
+        .await
     }
 }
 
@@ -658,23 +840,28 @@ fn a2a_artifact_to_proto(artifact: &A2aArtifact) -> NgcResult<ProtoArtifact> {
         })
         .unwrap_or_else(|| "application/json".to_owned());
     obj.insert("mediaType".to_owned(), JsonValue::String(media_type));
-    if let Some(data_val) = artifact.parts.first().map(|p| match p {
-        A2aPart::Data { data, .. } => data.clone(),
-        A2aPart::Text { text, .. } => {
-            let mut m = BTreeMap::new();
-            m.insert("text".to_owned(), JsonValue::String(text.clone()));
-            JsonValue::Object(m)
-        }
-    }) {
-        let data_struct = match data_val {
-            JsonValue::Object(_) => data_val,
+    if let Some(first) = artifact.parts.first() {
+        let part_to_json = |p: &A2aPart| match p {
+            A2aPart::Data { data, .. } => data.clone(),
+            A2aPart::Text { text, .. } => {
+                let mut m = BTreeMap::new();
+                m.insert("text".to_owned(), JsonValue::String(text.clone()));
+                JsonValue::Object(m)
+            }
+        };
+        let mut data_map = match part_to_json(first) {
+            JsonValue::Object(m) => m,
             other => {
                 let mut wrap = BTreeMap::new();
                 wrap.insert("value".to_owned(), other);
-                JsonValue::Object(wrap)
+                wrap
             }
         };
-        obj.insert("data".to_owned(), data_struct);
+        if artifact.parts.len() > 1 {
+            let extra: Vec<JsonValue> = artifact.parts[1..].iter().map(part_to_json).collect();
+            data_map.insert("additionalParts".to_owned(), JsonValue::Array(extra));
+        }
+        obj.insert("data".to_owned(), JsonValue::Object(data_map));
     }
     let json = JsonValue::Object(obj).to_jcs_string();
     from_json_slice::<ProtoArtifact>(json.as_bytes()).map_err(|e| {
@@ -689,10 +876,17 @@ fn a2a_artifact_to_proto(artifact: &A2aArtifact) -> NgcResult<ProtoArtifact> {
 }
 
 fn extract_text_or_json(parts: &[A2aPart]) -> Option<String> {
-    parts.first().map(|part| match part {
-        A2aPart::Text { text, .. } => text.clone(),
-        A2aPart::Data { data, .. } => data.to_jcs_string(),
-    })
+    if parts.is_empty() {
+        return None;
+    }
+    let joined: Vec<String> = parts
+        .iter()
+        .map(|part| match part {
+            A2aPart::Text { text, .. } => text.clone(),
+            A2aPart::Data { data, .. } => data.to_jcs_string(),
+        })
+        .collect();
+    Some(joined.join("\n"))
 }
 
 fn gap_error_to_ngc(err: GapError) -> NgcErrorInfo {
@@ -721,6 +915,8 @@ fn unique_graphql_ident(raw: &str, seen: &mut BTreeSet<String>) -> String {
     }
     if base.is_empty() {
         base.push_str("a2a_skill");
+    } else if base.starts_with("__") {
+        base.insert(0, 's');
     }
     if seen.insert(base.clone()) {
         return base;

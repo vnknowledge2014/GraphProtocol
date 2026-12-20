@@ -594,8 +594,11 @@ pub(crate) async fn handle_http(
     }
 
     if req.method.eq_ignore_ascii_case("DELETE") {
+        let tenant_scope = ctx.tenant_scope();
+        let tenant = tenant_scope.tenant().as_str();
+        let principal = ctx.principal.id.as_str();
         match single_header(&req.headers, "mcp-session-id") {
-            Ok(Some(sid)) if inner.sessions.remove(sid.trim()) => {
+            Ok(Some(sid)) if inner.sessions.remove(tenant, principal, sid.trim()) => {
                 return Ok(HttpExchangeResponse {
                     status: 200,
                     headers: Vec::new(),
@@ -665,7 +668,10 @@ pub(crate) async fn handle_http(
         };
         return match build_initialize_result(&inner.config, &envelope.params) {
             Ok(result) => {
-                let sid = inner.sessions.mint();
+                let sid = inner.sessions.mint(
+                    ctx.tenant_scope().tenant().as_str(),
+                    ctx.principal.id.as_str(),
+                );
                 Ok(json_http_response(
                     200,
                     vec![("mcp-session-id".to_owned(), sid)],
@@ -709,7 +715,11 @@ pub(crate) async fn handle_http(
                     }
                     Ok(_) => {}
                 }
-                if !inner.sessions.touch(sid.trim()) {
+                if !inner.sessions.touch(
+                    ctx.tenant_scope().tenant().as_str(),
+                    ctx.principal.id.as_str(),
+                    sid.trim(),
+                ) {
                     return Ok(error_http_response(
                         RpcError::invalid_request(404, "Unknown or expired MCP-Session-Id"),
                         err_id,

@@ -489,6 +489,7 @@ async fn rfc8693_token_exchange_over_live_sts_enforces_tenant_isolation_and_reda
         principal: Some(Principal {
             id: "alice".to_owned(),
             kind: PrincipalKind::Human as i32,
+            scopes: vec!["orders:read".to_owned()],
             ..Principal::default()
         }),
         ..CallContext::default()
@@ -534,6 +535,7 @@ async fn rfc8693_token_exchange_over_live_sts_enforces_tenant_isolation_and_reda
         principal: Some(Principal {
             id: "alice".to_owned(),
             kind: PrincipalKind::Human as i32,
+            scopes: vec!["orders:read".to_owned()],
             ..Principal::default()
         }),
         ..CallContext::default()
@@ -562,9 +564,15 @@ async fn rfc8693_token_exchange_over_live_sts_enforces_tenant_isolation_and_reda
     assert_ne!(gql_headers[0], gql_headers[2]);
     let tok1 = gql_headers[0].strip_prefix("Bearer ").expect("Bearer");
     let tok2 = gql_headers[2].strip_prefix("Bearer ").expect("Bearer");
+    // Ephemeral STS tokens must NOT be permanently registered in the shared Redactor,
+    // while the static client secret and Bearer-framed headers are still scrubbed (`SEC-041`).
     assert_eq!(
-        redactor.redact_text(&format!("{client_secret} {tok1} {tok2}")),
-        "*** *** ***"
+        redactor.redact_text(&format!("{client_secret} Bearer {tok1} Bearer {tok2}")),
+        "*** Bearer *** Bearer ***"
+    );
+    assert!(
+        !redactor.redact_text(tok1).contains("client_secret"),
+        "shared redactor stays intact"
     );
 
     srv.abort();

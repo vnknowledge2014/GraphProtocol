@@ -104,7 +104,13 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
             } else {
                 ob.path.clone()
             };
-            effective_args.insert("sort".to_owned(), Value::String(sort_expr));
+            let sort_sdl_arg = reg
+                .extracted
+                .parameters
+                .iter()
+                .find(|p| p.location == ParamLocation::Query && p.name == "sort")
+                .map_or_else(|| "sort".to_owned(), |p| p.sdl_arg_name.clone());
+            effective_args.insert(sort_sdl_arg, Value::String(sort_expr));
         }
 
         let args_hash = canonical_args_and_order_hash(&user_args, &request.order_by);
@@ -121,6 +127,7 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
             }
             if !page.cursor.is_empty() {
                 start_offset = decode_and_verify_cursor(
+                    &self.shared.cursor_key,
                     &page.cursor,
                     &reg.extracted.name,
                     &args_hash,
@@ -143,16 +150,28 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
         }
 
         if reg.extracted.has_offset_pagination {
+            let limit_sdl_arg = reg
+                .extracted
+                .parameters
+                .iter()
+                .find(|p| p.location == ParamLocation::Query && p.name == "limit")
+                .map_or_else(|| "limit".to_owned(), |p| p.sdl_arg_name.clone());
+            let offset_sdl_arg = reg
+                .extracted
+                .parameters
+                .iter()
+                .find(|p| p.location == ParamLocation::Query && p.name == "offset")
+                .map_or_else(|| "offset".to_owned(), |p| p.sdl_arg_name.clone());
             if let Some(lim) = requested_page_limit {
                 // Effective page size `P = min(page.limit, config.max_page_size, limit_maximum - 1)`.
                 // Send `max(P + 1, limit_minimum) <= limit_maximum` so exact last pages emit
                 // `next_cursor = ""` without violating upstream schema bounds; truncate locally to `P`.
                 let min_limit = u64::from(reg.extracted.limit_minimum.unwrap_or(1));
                 let upstream_limit = u64::from(lim).saturating_add(1).max(min_limit);
-                effective_args.insert("limit".to_owned(), json!(upstream_limit));
-                effective_args.insert("offset".to_owned(), json!(start_offset));
+                effective_args.insert(limit_sdl_arg, json!(upstream_limit));
+                effective_args.insert(offset_sdl_arg, json!(start_offset));
             } else if start_offset > 0 {
-                effective_args.insert("offset".to_owned(), json!(start_offset));
+                effective_args.insert(offset_sdl_arg, json!(start_offset));
             }
         }
 
@@ -247,6 +266,7 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
                     let next_cursor =
                         if st.is_paginated && (has_more_page || (truncated && emitted_u64 > 0)) {
                             encode_cursor(
+                                &st.shared.cursor_key,
                                 &st.op_name,
                                 &st.args_hash,
                                 &st.scope.tenant_id,
@@ -348,8 +368,33 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
 
         let canon_args_val = canonicalize_json_for_hash(&Value::Object(args_map.clone()));
         let args_canon = serde_json::to_string(&canon_args_val).unwrap_or_else(|_| "{}".to_owned());
+        let raw_args_val = Value::Object(args_map.clone());
 
         if request.dry_run {
+            if let Some(ref proof) = request.approval {
+                let vk = self
+                    .shared
+                    .config
+                    .approval_verifying_key
+                    .as_ref()
+                    .ok_or_else(|| {
+                        NgcErrorInfo::new(
+                            NgcErrorCode::FailedPrecondition,
+                            "approval_verifying_key must be configured to verify ApprovalProof",
+                        )
+                    })?;
+                verify_approval_proof_v2(
+                    vk,
+                    proof,
+                    &scope.tenant_id,
+                    &self.shared.config.connector_id,
+                    &request.operation,
+                    &raw_args_val,
+                    idem_key.as_deref().unwrap_or(""),
+                    current_unix_ms(),
+                    self.shared.config.max_approval_ttl_ms,
+                )?;
+            }
             let mut report = Map::new();
             report.insert("dryRun".to_owned(), Value::Bool(true));
             report.insert("valid".to_owned(), Value::Bool(true));
@@ -367,6 +412,80 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
             });
         }
 
+        // Verify ApprovalProof before replay lookup or upstream dispatch (`NGC-032`, `INV-09`).
+        let verified_approval_id: Option<String> = match reg.extracted.side_effect {
+            crate::extract::OpenApiSideEffect::Irreversible => {
+                let proof = request.approval.as_ref().ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::PermissionDenied,
+                        format!(
+                            "ApprovalProof is required before executing irreversible OpenAPI mutation `{}`",
+                            reg.extracted.name
+                        ),
+                    )
+                })?;
+                let key = idem_key.as_deref().ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::PermissionDenied,
+                        "irreversible OpenAPI mutation requires a non-empty idempotency_key bound in ApprovalProof",
+                    )
+                })?;
+                let vk = self
+                    .shared
+                    .config
+                    .approval_verifying_key
+                    .as_ref()
+                    .ok_or_else(|| {
+                        NgcErrorInfo::new(
+                            NgcErrorCode::FailedPrecondition,
+                            "approval_verifying_key must be configured to execute irreversible OpenAPI mutations",
+                        )
+                    })?;
+                verify_approval_proof_v2(
+                    vk,
+                    proof,
+                    &scope.tenant_id,
+                    &self.shared.config.connector_id,
+                    &request.operation,
+                    &raw_args_val,
+                    key,
+                    current_unix_ms(),
+                    self.shared.config.max_approval_ttl_ms,
+                )?;
+                Some(proof.approval_id.clone())
+            }
+            crate::extract::OpenApiSideEffect::Reversible
+            | crate::extract::OpenApiSideEffect::None => {
+                if let Some(ref proof) = request.approval {
+                    let vk = self
+                        .shared
+                        .config
+                        .approval_verifying_key
+                        .as_ref()
+                        .ok_or_else(|| {
+                            NgcErrorInfo::new(
+                                NgcErrorCode::FailedPrecondition,
+                                "approval_verifying_key must be configured to verify ApprovalProof",
+                            )
+                        })?;
+                    verify_approval_proof_v2(
+                        vk,
+                        proof,
+                        &scope.tenant_id,
+                        &self.shared.config.connector_id,
+                        &request.operation,
+                        &raw_args_val,
+                        idem_key.as_deref().unwrap_or(""),
+                        current_unix_ms(),
+                        self.shared.config.max_approval_ttl_ms,
+                    )?;
+                    Some(proof.approval_id.clone())
+                } else {
+                    None
+                }
+            }
+        };
+
         if let Some(ref key) = idem_key {
             let cache_key = (
                 scope.tenant_id.clone(),
@@ -378,6 +497,26 @@ impl<U: Upstream> Connector for OpenApiConnector<U> {
             })?;
             if let Some(replayed) = guard.lookup(&cache_key, &args_canon, SystemTime::now())? {
                 return Ok(replayed);
+            }
+        }
+
+        if let Some(ref approval_id) = verified_approval_id {
+            let mut replay_guard = self.shared.approval_replay.lock().map_err(|_| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::Internal,
+                    "approval replay cache lock poisoned",
+                )
+            })?;
+            if !replay_guard.consume_once(
+                &scope.tenant_id,
+                approval_id,
+                current_unix_ms(),
+                self.shared.config.max_approval_ttl_ms,
+            ) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "approval proof replay rejected",
+                ));
             }
         }
 

@@ -1,6 +1,6 @@
 //! Inbound `A2A v1.0` HTTP+JSON, JSON-RPC 2.0, and SSE [`HttpModule`] facade (`CMP-020`, `CMP-021`, `CMP-023`, `INV-20`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +15,7 @@ use gap_core::traits::{
 use gap_sec::crypto::Ed25519SigningKey;
 use gap_sec::json::JsonValue;
 
-use crate::card::{AgentCardConfig, build_agent_card};
+use crate::card::{AgentCardConfig, build_agent_card_with_filter};
 use crate::wire::{
     A2A_CONTENT_TYPE, A2A_EXTENSIONS_HEADER, A2A_PROTOCOL_VERSION, A2A_VERSION_HEADER, A2aArtifact,
     A2aMessage, A2aPart, A2aRole, A2aStreamEvent, A2aTask, A2aTaskState, A2aTaskStatus,
@@ -120,10 +120,72 @@ pub trait A2aTaskBackend: Send + Sync + std::fmt::Debug {
     }
 }
 
+const DEFAULT_MAX_A2A_REQUEST_BYTES: usize = 512 * 1024;
+const MAX_STORED_TASKS: usize = 4_096;
+const DEFAULT_TASK_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
+
+/// Optional caller-supplied branch visibility predicate filtering advertised `AgentCard` skills (`INV-05`).
+pub type BranchVisibilityPredicate =
+    dyn Fn(&RequestContext, &gap_core::snapshot::BranchDescriptor) -> bool + Send + Sync;
+
 #[derive(Debug, Clone)]
 struct StoredTask {
     tenant: TenantId,
     task: A2aTask,
+    recorded_at_ms: i64,
+}
+
+#[derive(Debug, Default)]
+struct TaskStoreState {
+    entries: BTreeMap<String, StoredTask>,
+    order: VecDeque<(String, i64)>,
+}
+
+impl TaskStoreState {
+    fn evict(&mut self, now_ms: i64) {
+        while let Some((front_id, front_ts)) = self.order.front() {
+            let expired = now_ms.saturating_sub(*front_ts) >= DEFAULT_TASK_TTL_MS;
+            if expired || self.entries.len() >= MAX_STORED_TASKS {
+                let id = front_id.clone();
+                let ts = *front_ts;
+                self.order.pop_front();
+                if self
+                    .entries
+                    .get(&id)
+                    .is_some_and(|e| e.recorded_at_ms == ts)
+                {
+                    self.entries.remove(&id);
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn insert_checked(&mut self, tenant: TenantId, task: A2aTask, now_ms: i64) -> GapResult<()> {
+        if let Some(existing) = self.entries.get(&task.id)
+            && existing.tenant != tenant
+        {
+            return Err(GapError::new(
+                ErrorCode::TenantMismatch,
+                format!("task `{}` belongs to another tenant", task.id),
+            ));
+        }
+        if !self.entries.contains_key(&task.id) {
+            self.evict(now_ms);
+        }
+        let id = task.id.clone();
+        self.order.push_back((id.clone(), now_ms));
+        self.entries.insert(
+            id,
+            StoredTask {
+                tenant,
+                task,
+                recorded_at_ms: now_ms,
+            },
+        );
+        Ok(())
+    }
 }
 
 type GapqlExecutor = Arc<
@@ -134,7 +196,7 @@ type GapqlExecutor = Arc<
 pub struct InMemoryA2aBackend {
     clock: Arc<dyn Clock>,
     next_id: AtomicU64,
-    tasks: Mutex<BTreeMap<String, StoredTask>>,
+    tasks: Mutex<TaskStoreState>,
     executor: GapqlExecutor,
 }
 
@@ -159,7 +221,7 @@ impl InMemoryA2aBackend {
         Self {
             clock,
             next_id: AtomicU64::new(1),
-            tasks: Mutex::new(BTreeMap::new()),
+            tasks: Mutex::new(TaskStoreState::default()),
             executor: Arc::new(executor),
         }
     }
@@ -202,20 +264,14 @@ impl InMemoryA2aBackend {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorCode::Internal`] if the lock is poisoned.
+    /// Returns [`ErrorCode::TenantMismatch`] if `task.id` already exists under another tenant, or
+    /// [`ErrorCode::Internal`] if the lock is poisoned.
     pub fn insert_task(&self, tenant: &gap_core::ids::TenantScope, task: A2aTask) -> GapResult<()> {
         let mut guard = self
             .tasks
             .lock()
             .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
-        guard.insert(
-            task.id.clone(),
-            StoredTask {
-                tenant: tenant.tenant().clone(),
-                task,
-            },
-        );
-        Ok(())
+        guard.insert_checked(tenant.tenant().clone(), task, self.clock.unix_millis())
     }
 }
 
@@ -297,13 +353,11 @@ impl A2aTaskBackend for InMemoryA2aBackend {
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
-            guard.insert(
-                task_id,
-                StoredTask {
-                    tenant: ctx.tenant_scope().tenant().clone(),
-                    task: task.clone(),
-                },
-            );
+            guard.insert_checked(
+                ctx.tenant_scope().tenant().clone(),
+                task.clone(),
+                self.clock.unix_millis(),
+            )?;
             Ok(task)
         })
     }
@@ -319,7 +373,8 @@ impl A2aTaskBackend for InMemoryA2aBackend {
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
-            let stored = guard.get_mut(task_id).ok_or_else(|| {
+            guard.evict(self.clock.unix_millis());
+            let stored = guard.entries.get_mut(task_id).ok_or_else(|| {
                 GapError::new(
                     ErrorCode::TaskNotFound,
                     format!("task `{task_id}` not found"),
@@ -377,11 +432,13 @@ impl A2aTaskBackend for InMemoryA2aBackend {
         task_id: &'a str,
     ) -> BoxFuture<'a, GapResult<Option<A2aTask>>> {
         Box::pin(async move {
-            let guard = self
+            let mut guard = self
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
+            guard.evict(self.clock.unix_millis());
             Ok(guard
+                .entries
                 .get(task_id)
                 .filter(|stored| &stored.tenant == ctx.tenant_scope().tenant())
                 .map(|stored| stored.task.clone()))
@@ -395,11 +452,13 @@ impl A2aTaskBackend for InMemoryA2aBackend {
         limit: usize,
     ) -> BoxFuture<'a, GapResult<Vec<A2aTask>>> {
         Box::pin(async move {
-            let guard = self
+            let mut guard = self
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
+            guard.evict(self.clock.unix_millis());
             let out = guard
+                .entries
                 .values()
                 .filter(|stored| &stored.tenant == ctx.tenant_scope().tenant())
                 .filter(|stored| context_id.is_none_or(|cid| stored.task.context_id == cid))
@@ -420,7 +479,8 @@ impl A2aTaskBackend for InMemoryA2aBackend {
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
-            let stored = guard.get_mut(task_id).ok_or_else(|| {
+            guard.evict(self.clock.unix_millis());
+            let stored = guard.entries.get_mut(task_id).ok_or_else(|| {
                 GapError::new(
                     ErrorCode::TaskNotFound,
                     format!("task `{task_id}` not found"),
@@ -449,11 +509,12 @@ impl A2aTaskBackend for InMemoryA2aBackend {
         task_id: &'a str,
     ) -> BoxFuture<'a, GapResult<Vec<A2aStreamEvent>>> {
         Box::pin(async move {
-            let guard = self
+            let mut guard = self
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
-            let stored = guard.get(task_id).ok_or_else(|| {
+            guard.evict(self.clock.unix_millis());
+            let stored = guard.entries.get(task_id).ok_or_else(|| {
                 GapError::new(
                     ErrorCode::TaskNotFound,
                     format!("task `{task_id}` not found"),
@@ -496,14 +557,11 @@ impl A2aTaskBackend for InMemoryA2aBackend {
                 .tasks
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "a2a task store poisoned"))?;
-            guard.insert(
-                task.id.clone(),
-                StoredTask {
-                    tenant: ctx.tenant_scope().tenant().clone(),
-                    task,
-                },
-            );
-            Ok(())
+            guard.insert_checked(
+                ctx.tenant_scope().tenant().clone(),
+                task,
+                self.clock.unix_millis(),
+            )
         })
     }
 }
@@ -521,6 +579,8 @@ pub struct A2aFacadeConfig {
     pub card: AgentCardConfig,
     /// Optional JWS signing `(kid, Ed25519SigningKey)` embedded inline into `AgentCard.signatures[]`.
     pub card_signing: Option<(String, Ed25519SigningKey)>,
+    /// Maximum accepted inbound HTTP body size in bytes (`512 KiB` default).
+    pub max_request_bytes: usize,
 }
 
 impl Default for A2aFacadeConfig {
@@ -531,18 +591,30 @@ impl Default for A2aFacadeConfig {
             resolve_top_k: 8,
             card: AgentCardConfig::default(),
             card_signing: None,
+            max_request_bytes: DEFAULT_MAX_A2A_REQUEST_BYTES,
         }
     }
 }
 
 /// Inbound `A2A v1.0` [`HttpModule`] facade (`CMP-020`, `CMP-021`, `INV-20`).
-#[derive(Debug)]
 pub struct A2aFacade<B, D> {
     config: A2aFacadeConfig,
     backend: Arc<B>,
     discovery: Arc<D>,
     clock: Arc<dyn Clock>,
     resolve_seq: AtomicU64,
+    branch_visibility: Option<Arc<BranchVisibilityPredicate>>,
+}
+
+impl<B: std::fmt::Debug, D: std::fmt::Debug> std::fmt::Debug for A2aFacade<B, D> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("A2aFacade")
+            .field("config", &self.config)
+            .field("backend", &self.backend)
+            .field("discovery", &self.discovery)
+            .field("has_branch_visibility", &self.branch_visibility.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<B, D> A2aFacade<B, D>
@@ -564,7 +636,15 @@ where
             discovery,
             clock,
             resolve_seq: AtomicU64::new(1),
+            branch_visibility: None,
         }
+    }
+
+    /// Attaches an optional branch visibility predicate filtering advertised `AgentCard` skills (`INV-05`).
+    #[must_use]
+    pub fn with_branch_visibility(mut self, predicate: Arc<BranchVisibilityPredicate>) -> Self {
+        self.branch_visibility = Some(predicate);
+        self
     }
 
     async fn serve_agent_card(&self, ctx: &RequestContext) -> GapResult<HttpExchangeResponse> {
@@ -573,7 +653,11 @@ where
             .card_signing
             .as_ref()
             .map(|(kid, sk)| (kid.as_str(), sk));
-        let card = build_agent_card(&ctx.snapshot, &self.config.card, signing)?;
+        let card = build_agent_card_with_filter(&ctx.snapshot, &self.config.card, signing, |b| {
+            self.branch_visibility
+                .as_ref()
+                .is_none_or(|pred| pred(ctx, b))
+        })?;
         Ok(json_response(
             200,
             A2A_CONTENT_TYPE,
@@ -643,9 +727,24 @@ where
             .unwrap_or(false);
         let routing_tenant = opt_string(params.get("tenant"))?;
 
-        let inbound_trace = match TraceExtension::from_metadata(&message.metadata)? {
-            Some(t) => Some(t),
-            None => TraceExtension::from_metadata(&req_meta)?,
+        let msg_trace = TraceExtension::from_metadata(&message.metadata)?;
+        let req_trace = TraceExtension::from_metadata(&req_meta)?;
+        let inbound_trace = match (msg_trace, req_trace) {
+            (Some(mt), Some(rt)) => {
+                let mut combined_path = mt.path;
+                for node in rt.path {
+                    if !combined_path.iter().any(|existing| existing == &node) {
+                        combined_path.push(node);
+                    }
+                }
+                Some(TraceExtension {
+                    hop: mt.hop.max(rt.hop),
+                    path: combined_path,
+                })
+            }
+            (Some(mt), None) => Some(mt),
+            (None, Some(rt)) => Some(rt),
+            (None, None) => None,
         };
         let trace = self.advance_trace(ctx, inbound_trace)?;
         let send_req = InboundSendRequest {
@@ -785,6 +884,15 @@ where
             return self.serve_agent_card(ctx).await;
         }
         Self::validate_a2a_headers(&req)?;
+        if req.body.len() > self.config.max_request_bytes {
+            return Ok(a2a_http_error_response(&GapError::new(
+                ErrorCode::ValidationError,
+                format!(
+                    "request body exceeds max_request_bytes ({} bytes)",
+                    self.config.max_request_bytes
+                ),
+            )));
+        }
 
         match (method.as_str(), path) {
             ("POST", "/message:send") => {
@@ -860,6 +968,12 @@ where
             if method != "POST" {
                 return Ok(method_not_allowed(&["POST"]));
             }
+            if task_id.is_empty() || task_id.contains('/') {
+                return Ok(a2a_http_error_response(&GapError::new(
+                    ErrorCode::ValidationError,
+                    "invalid task_id in :cancel path",
+                )));
+            }
             return match self.backend.cancel_task(ctx, task_id).await {
                 Ok(task) => Ok(json_response(
                     200,
@@ -874,12 +988,18 @@ where
             if method != "GET" && method != "POST" {
                 return Ok(method_not_allowed(&["GET", "POST"]));
             }
+            if task_id.is_empty() || task_id.contains('/') {
+                return Ok(a2a_http_error_response(&GapError::new(
+                    ErrorCode::ValidationError,
+                    "invalid task_id in :subscribe path",
+                )));
+            }
             return match self.backend.subscribe_task(ctx, task_id).await {
                 Ok(events) => Ok(sse_response(encode_http_sse_stream(&events))),
                 Err(err) => Ok(a2a_http_error_response(&err)),
             };
         }
-        if method != "GET" || rest.contains('/') {
+        if method != "GET" || rest.is_empty() || rest.contains('/') {
             return Ok(a2a_http_error_response(&GapError::new(
                 ErrorCode::TaskNotFound,
                 format!("unknown A2A route `{path}`"),
@@ -903,14 +1023,33 @@ where
         ctx: &RequestContext,
         body: &[u8],
     ) -> GapResult<HttpExchangeResponse> {
-        let obj = parse_json_object(body)?;
+        let obj = match parse_json_object(body) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                let parse_err = if err.code() == ErrorCode::ParseError {
+                    err
+                } else {
+                    GapError::new(ErrorCode::ParseError, err.message())
+                };
+                return Ok(jsonrpc_err(&JsonValue::Null, &parse_err));
+            }
+        };
         let id = obj.get("id").cloned().unwrap_or(JsonValue::Null);
-        let method = obj
-            .get("method")
-            .and_then(JsonValue::as_str)
-            .ok_or_else(|| {
-                GapError::new(ErrorCode::ValidationError, "JSON-RPC method is required")
-            })?;
+        if obj.get("jsonrpc").and_then(JsonValue::as_str) != Some("2.0") {
+            return Ok(jsonrpc_err(
+                &id,
+                &GapError::new(
+                    ErrorCode::ValidationError,
+                    "JSON-RPC request must specify \"jsonrpc\": \"2.0\"",
+                ),
+            ));
+        }
+        let Some(method) = obj.get("method").and_then(JsonValue::as_str) else {
+            return Ok(jsonrpc_err(
+                &id,
+                &GapError::new(ErrorCode::ValidationError, "JSON-RPC method is required"),
+            ));
+        };
         let params = obj
             .get("params")
             .and_then(JsonValue::as_object)
@@ -1154,12 +1293,38 @@ fn parse_json_object(bytes: &[u8]) -> GapResult<BTreeMap<String, JsonValue>> {
         .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "JSON body must be an object"))
 }
 
+fn percent_decode(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                let hi = char::from(bytes[i + 1]).to_digit(16)?;
+                let lo = char::from(bytes[i + 2]).to_digit(16)?;
+                let byte = u8::try_from((hi << 4) | lo).ok()?;
+                out.push(byte);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 fn extract_query_param(query: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
         if let Some((k, v)) = pair.split_once('=')
-            && k == key
+            && percent_decode(k).as_deref() == Some(key)
         {
-            return Some(v.to_owned());
+            return percent_decode(v);
         }
     }
     None

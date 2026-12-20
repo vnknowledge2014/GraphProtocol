@@ -2,27 +2,28 @@
 //! `GQLX-001`..`GQLX-005`, `NGC-020`, `NGC-025`, `NGC-026`, `ADR-023`, `ADR-033`, `ADR-035`,
 //! `SEC-011`, `INV-12`, `INV-15`, `INV-18`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::stream::{self, Stream, StreamExt};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo, clamp_error_message};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
-use gap_ngc_sdk::error::json_map_to_prost_struct;
+use gap_ngc_sdk::error::{json_map_to_prost_struct, ngc_error_to_proto};
 use gap_ngc_sdk::foreach::{
     CanonicalKey, ForeachConfig, PartitionOptions, SlotRows, foreach, partition_by_key,
     truncate_rows_to_byte_cap,
 };
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, Event,
-    HealthRequest, HealthResponse, Limits, MutateRequest, MutateResponse, MutationOutcome, OpKind,
-    PaginationKind, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
-    SubscribeRequest, query_response,
+    ApprovalProof, Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
+    Event, HealthRequest, HealthResponse, Limits, MutateRequest, MutateResponse, MutationOutcome,
+    OpKind, PaginationKind, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
+    SideEffectHint, SubscribeRequest, query_response,
 };
+use gap_sec::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, hex_encode};
 use gap_sec::vault::{EnvVault, Redactor, Vault};
 use http::{HeaderName, HeaderValue, StatusCode};
 use serde_json::{Map, Value, json};
@@ -37,7 +38,7 @@ use crate::config::{
 use crate::rewrite::{
     build_aliased_batch_call, build_entities_batch_call, build_hasura_in_batch_call,
     build_single_call, extract_aliased_batch_results, extract_entities_batch_results,
-    extract_hasura_in_batch_rows, extract_single_result, merge_operation_args,
+    extract_hasura_in_batch_rows_with_truncation, extract_single_result, merge_operation_args,
 };
 use crate::schema::{
     ExtractedGraphqlOp, FEDERATION_SERVICE_SDL_QUERY, GraphqlSchemaBundle, INTROSPECTION_QUERY,
@@ -49,6 +50,64 @@ use crate::transport::{
 };
 
 const SATURATED_RETRY_AFTER_MS: u32 = 100;
+const APPROVAL_PROOF_DOMAIN_V2: &[u8] = b"gap-approval-v2";
+const APPROVAL_CLOCK_SKEW_TOLERANCE_MS: i64 = 60_000;
+const MAX_APPROVAL_REPLAY_PER_TENANT: usize = 4_096;
+
+#[derive(Default)]
+struct TenantApprovalReplayCache {
+    per_tenant: BTreeMap<String, TenantReplayBucket>,
+}
+
+#[derive(Default)]
+struct TenantReplayBucket {
+    entries: BTreeMap<String, i64>,
+    order: VecDeque<(String, i64)>,
+}
+
+impl TenantApprovalReplayCache {
+    fn consume_once(
+        &mut self,
+        tenant_id: &str,
+        approval_id: &str,
+        now_ms: i64,
+        ttl_ms: i64,
+    ) -> bool {
+        let bucket = self.per_tenant.entry(tenant_id.to_owned()).or_default();
+        while let Some((front_id, front_exp)) = bucket.order.front() {
+            if *front_exp <= now_ms {
+                let expired_id = front_id.clone();
+                let expired_exp = *front_exp;
+                bucket.order.pop_front();
+                if bucket.entries.get(&expired_id) == Some(&expired_exp) {
+                    bucket.entries.remove(&expired_id);
+                }
+            } else {
+                break;
+            }
+        }
+        if bucket
+            .entries
+            .get(approval_id)
+            .is_some_and(|exp| *exp > now_ms)
+        {
+            return false;
+        }
+        while bucket.entries.len() >= MAX_APPROVAL_REPLAY_PER_TENANT {
+            if let Some((old_id, old_exp)) = bucket.order.pop_front() {
+                if bucket.entries.get(&old_id) == Some(&old_exp) {
+                    bucket.entries.remove(&old_id);
+                }
+            } else {
+                break;
+            }
+        }
+        let exp = now_ms.saturating_add(ttl_ms.max(1));
+        bucket.entries.insert(approval_id.to_owned(), exp);
+        bucket.order.push_back((approval_id.to_owned(), exp));
+        true
+    }
+}
 
 struct Shared<T> {
     config: GraphqlConfig,
@@ -58,6 +117,7 @@ struct Shared<T> {
     bundle: GraphqlSchemaBundle,
     description: ConnectorDescription,
     in_flight_gate: Arc<Semaphore>,
+    approval_replay: Mutex<TenantApprovalReplayCache>,
 }
 
 struct GuardedStream<T> {
@@ -229,6 +289,7 @@ impl<T: GraphqlTransport> GraphqlConnector<T> {
                 bundle,
                 description,
                 in_flight_gate: Arc::new(Semaphore::new(cap)),
+                approval_replay: Mutex::new(TenantApprovalReplayCache::default()),
             }),
         }
     }
@@ -522,8 +583,257 @@ fn merge_args_with_value_map(
     merged
 }
 
-fn scrub_error(redactor: &Redactor, err: NgcErrorInfo) -> NgcErrorInfo {
-    let scrubbed = redactor.redact_error_message(err.message());
+fn current_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+fn push_len_prefixed(msg: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    msg.extend_from_slice(&len.to_le_bytes());
+    msg.extend_from_slice(bytes);
+}
+
+fn sort_json_keys(val: &Value, normalize_ints: bool) -> Value {
+    match val {
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), sort_json_keys(v, normalize_ints)))
+                .collect();
+            let mut out = Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|v| sort_json_keys(v, normalize_ints))
+                .collect(),
+        ),
+        Value::Number(num) if normalize_ints => {
+            if let Some(i) = num.as_i64() {
+                json!(i)
+            } else if let Some(u) = num.as_u64() {
+                json!(u)
+            } else if let Some(f) = num.as_f64() {
+                if f.is_finite()
+                    && f.fract() == 0.0
+                    && (-9_007_199_254_740_992.0..=9_007_199_254_740_992.0).contains(&f)
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let int_val = f as i64;
+                    json!(int_val)
+                } else {
+                    let norm = if f == 0.0 { 0.0 } else { f };
+                    serde_json::Number::from_f64(norm).map_or(Value::Null, Value::Number)
+                }
+            } else {
+                val.clone()
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+fn approval_args_hash(operation: &str, canonical_args: &Value) -> [u8; 32] {
+    let serialized = canonical_args.to_string();
+    let mut payload = Vec::with_capacity(operation.len() + 1 + serialized.len());
+    payload.extend_from_slice(operation.as_bytes());
+    payload.push(0);
+    payload.extend_from_slice(serialized.as_bytes());
+    blake3_hash(&payload)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn approval_proof_signing_bytes_v2(
+    tenant_id: &str,
+    target_branch: &str,
+    approval_id: &str,
+    decided_by: &str,
+    decided_at: &prost_types::Timestamp,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> Vec<u8> {
+    let args_hex = hex_encode(&args_hash);
+    let mut msg = Vec::with_capacity(
+        APPROVAL_PROOF_DOMAIN_V2.len()
+            + tenant_id.len()
+            + target_branch.len()
+            + approval_id.len()
+            + decided_by.len()
+            + operation.len()
+            + args_hex.len()
+            + idempotency_key.len()
+            + 64,
+    );
+    push_len_prefixed(&mut msg, APPROVAL_PROOF_DOMAIN_V2);
+    push_len_prefixed(&mut msg, tenant_id.as_bytes());
+    push_len_prefixed(&mut msg, target_branch.as_bytes());
+    push_len_prefixed(&mut msg, approval_id.as_bytes());
+    push_len_prefixed(&mut msg, decided_by.as_bytes());
+    msg.extend_from_slice(&decided_at.seconds.to_le_bytes());
+    msg.extend_from_slice(&decided_at.nanos.to_le_bytes());
+    push_len_prefixed(&mut msg, operation.as_bytes());
+    push_len_prefixed(&mut msg, args_hex.as_bytes());
+    push_len_prefixed(&mut msg, idempotency_key.as_bytes());
+    msg
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_approval_proof_v2(
+    verifying_key: &Ed25519VerifyingKey,
+    proof: &ApprovalProof,
+    expected_tenant_id: &str,
+    expected_target_branch: &str,
+    expected_operation: &str,
+    args_value: &Value,
+    expected_idempotency_key: &str,
+    now_ms: i64,
+    max_approval_ttl_ms: i64,
+) -> NgcResult<()> {
+    for (name, val) in [
+        ("tenant_id", expected_tenant_id),
+        ("target_branch", expected_target_branch),
+        ("approval_id", proof.approval_id.as_str()),
+        ("decided_by", proof.decided_by.as_str()),
+        ("operation", expected_operation),
+        ("idempotency_key", expected_idempotency_key),
+    ] {
+        if val.is_empty() || val.contains('\0') {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                format!("approval proof field `{name}` must be non-empty and contain no NUL bytes"),
+            ));
+        }
+    }
+    if max_approval_ttl_ms <= 0 {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof TTL must be positive",
+        ));
+    }
+    let Some(decided_ts) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete approval proof metadata",
+        ));
+    };
+    if !(0..1_000_000_000).contains(&decided_ts.nanos) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "invalid approval proof timestamp nanoseconds",
+        ));
+    }
+    let decided_ms = decided_ts
+        .seconds
+        .checked_mul(1_000)
+        .and_then(|s| s.checked_add(i64::from(decided_ts.nanos / 1_000_000)))
+        .ok_or_else(|| {
+            NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "approval proof timestamp overflow",
+            )
+        })?;
+    if decided_ms > now_ms.saturating_add(APPROVAL_CLOCK_SKEW_TOLERANCE_MS) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof decided_at is in the future",
+        ));
+    }
+    if now_ms.saturating_sub(decided_ms) > max_approval_ttl_ms {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof expired",
+        ));
+    }
+    let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "malformed approval proof signature",
+        )
+    })?;
+    let canon_hash = approval_args_hash(expected_operation, &sort_json_keys(args_value, true));
+    let msg_canon = approval_proof_signing_bytes_v2(
+        expected_tenant_id,
+        expected_target_branch,
+        &proof.approval_id,
+        &proof.decided_by,
+        decided_ts,
+        expected_operation,
+        canon_hash,
+        expected_idempotency_key,
+    );
+    if verifying_key.verify(&msg_canon, &raw_sig).is_ok() {
+        return Ok(());
+    }
+    let raw_hash = approval_args_hash(expected_operation, &sort_json_keys(args_value, false));
+    if raw_hash != canon_hash {
+        let msg_raw = approval_proof_signing_bytes_v2(
+            expected_tenant_id,
+            expected_target_branch,
+            &proof.approval_id,
+            &proof.decided_by,
+            decided_ts,
+            expected_operation,
+            raw_hash,
+            expected_idempotency_key,
+        );
+        if verifying_key.verify(&msg_raw, &raw_sig).is_ok() {
+            return Ok(());
+        }
+    }
+    Err(NgcErrorInfo::new(
+        NgcErrorCode::PermissionDenied,
+        "invalid approval proof signature or argument binding",
+    ))
+}
+
+/// Extracts an ephemeral bearer token from resolved outbound headers for request-local
+/// scrubbing without polluting the shared global [`Redactor`] (`SEC-041`).
+fn extract_ephemeral_bearer(
+    auth: &GraphqlAuthRuntime,
+    headers: &[(HeaderName, HeaderValue)],
+) -> Option<String> {
+    if matches!(auth, GraphqlAuthRuntime::Static { .. }) {
+        return None;
+    }
+    headers.iter().find_map(|(k, v)| {
+        if *k == http::header::AUTHORIZATION {
+            v.to_str()
+                .ok()
+                .and_then(|s| s.strip_prefix("Bearer "))
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(ToOwned::to_owned)
+        } else {
+            None
+        }
+    })
+}
+
+fn scrub_text_scoped(redactor: &Redactor, ephemeral: Option<&str>, text: &str) -> String {
+    let mut out = redactor.redact_text(text);
+    if let Some(tok) = ephemeral
+        && !tok.is_empty()
+        && out.contains(tok)
+    {
+        out = out.replace(tok, gap_sec::vault::REDACTED_TOKEN);
+    }
+    out
+}
+
+fn scrub_error_scoped(
+    redactor: &Redactor,
+    ephemeral: Option<&str>,
+    err: NgcErrorInfo,
+) -> NgcErrorInfo {
+    let scrubbed = scrub_text_scoped(redactor, ephemeral, err.message());
     let msg = clamp_error_message(&scrubbed);
     let mut out = NgcErrorInfo::new(err.code, msg);
     if err.retryable {
@@ -532,44 +842,54 @@ fn scrub_error(redactor: &Redactor, err: NgcErrorInfo) -> NgcErrorInfo {
     out
 }
 
-fn scrub_json_value(redactor: &Redactor, val: &mut Value) {
+fn scrub_json_value_scoped(redactor: &Redactor, ephemeral: Option<&str>, val: &mut Value) {
     match val {
         Value::String(s) => {
-            let cleaned = redactor.redact_text(s);
+            let cleaned = scrub_text_scoped(redactor, ephemeral, s);
             if cleaned != *s {
                 *s = cleaned;
             }
         }
         Value::Array(items) => {
             for item in items {
-                scrub_json_value(redactor, item);
+                scrub_json_value_scoped(redactor, ephemeral, item);
             }
         }
-        Value::Object(map) => scrub_json_map(redactor, map),
+        Value::Object(map) => scrub_json_map_scoped(redactor, ephemeral, map),
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 
-fn scrub_json_map(redactor: &Redactor, map: &mut Map<String, Value>) {
+fn scrub_json_map_scoped(
+    redactor: &Redactor,
+    ephemeral: Option<&str>,
+    map: &mut Map<String, Value>,
+) {
     for val in map.values_mut() {
-        scrub_json_value(redactor, val);
+        scrub_json_value_scoped(redactor, ephemeral, val);
     }
 }
 
-fn scrub_prost_value(redactor: &Redactor, val: &mut prost_types::Value) {
+fn scrub_prost_value_scoped(
+    redactor: &Redactor,
+    ephemeral: Option<&str>,
+    val: &mut prost_types::Value,
+) {
     match &mut val.kind {
         Some(prost_types::value::Kind::StringValue(s)) => {
-            let cleaned = redactor.redact_text(s);
+            let cleaned = scrub_text_scoped(redactor, ephemeral, s);
             if cleaned != *s {
                 *s = cleaned;
             }
         }
         Some(prost_types::value::Kind::ListValue(list)) => {
             for item in &mut list.values {
-                scrub_prost_value(redactor, item);
+                scrub_prost_value_scoped(redactor, ephemeral, item);
             }
         }
-        Some(prost_types::value::Kind::StructValue(st)) => scrub_prost_struct(redactor, st),
+        Some(prost_types::value::Kind::StructValue(st)) => {
+            scrub_prost_struct_scoped(redactor, ephemeral, st);
+        }
         None
         | Some(
             prost_types::value::Kind::NullValue(_)
@@ -579,10 +899,18 @@ fn scrub_prost_value(redactor: &Redactor, val: &mut prost_types::Value) {
     }
 }
 
-fn scrub_prost_struct(redactor: &Redactor, st: &mut prost_types::Struct) {
+fn scrub_prost_struct_scoped(
+    redactor: &Redactor,
+    ephemeral: Option<&str>,
+    st: &mut prost_types::Struct,
+) {
     for v in st.fields.values_mut() {
-        scrub_prost_value(redactor, v);
+        scrub_prost_value_scoped(redactor, ephemeral, v);
     }
+}
+
+fn scrub_error(redactor: &Redactor, err: NgcErrorInfo) -> NgcErrorInfo {
+    scrub_error_scoped(redactor, None, err)
 }
 
 fn current_prost_timestamp() -> prost_types::Timestamp {
@@ -648,6 +976,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             .resolve_headers(&scope, request.ctx.as_ref())
             .await
             .map_err(|e| scrub_error(&self.shared.redactor, e))?;
+        let ephemeral_tok = extract_ephemeral_bearer(&self.shared.auth, &auth_headers);
         let headers = build_outbound_headers(&auth_headers, &scope);
 
         if request.foreach.is_empty() {
@@ -673,13 +1002,25 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                     timeout,
                 })
                 .await
-                .map_err(|e| scrub_error(&self.shared.redactor, e))?;
+                .map_err(|e| {
+                    scrub_error_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), e)
+                })?;
             let mut decoded =
                 extract_single_result(&op, wire.data.as_ref(), &wire.errors, prepared.relay_unwrap)
-                    .map_err(|e| scrub_error(&self.shared.redactor, e))?;
+                    .map_err(|e| {
+                        scrub_error_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), e)
+                    })?;
             for row in &mut decoded.rows {
-                scrub_prost_struct(&self.shared.redactor, row);
+                scrub_prost_struct_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), row);
             }
+            let partial_err_proto = decoded.partial_error.map(|msg| {
+                let scrubbed = scrub_error_scoped(
+                    &self.shared.redactor,
+                    ephemeral_tok.as_deref(),
+                    NgcErrorInfo::new(NgcErrorCode::UpstreamError, msg),
+                );
+                ngc_error_to_proto(&scrubbed)
+            });
             let truncated =
                 truncate_rows_to_byte_cap(&mut decoded.rows, self.shared.config.max_response_bytes);
             let rows_total = u64::try_from(decoded.rows.len()).unwrap_or(u64::MAX);
@@ -696,7 +1037,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                         foreach_index: 0,
                         rows: decoded.rows,
                         last_for_index: true,
-                        error: None,
+                        error: partial_err_proto,
                     })),
                 }),
                 Ok(QueryResponse {
@@ -760,6 +1101,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             let page = page.clone();
             let selection = selection.clone();
             let headers = headers.clone();
+            let ephemeral_tok = ephemeral_tok.clone();
             let scope_call = scope_for_batch.clone();
             let hasura_cfg = hasura_cfg.clone();
 
@@ -767,6 +1109,9 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                 let timeout = remaining_timeout(&shared.config, &scope_call)?;
 
                 if let Some((filter_arg, key_field, _)) = hasura_cfg {
+                    let mut elem_outcomes: Vec<Option<NgcResult<SlotRows>>> =
+                        vec![None; inputs.len()];
+                    let mut valid_positions = Vec::with_capacity(inputs.len());
                     let mut keys_canonical = Vec::with_capacity(inputs.len());
                     let mut unique_json_keys = Vec::with_capacity(inputs.len());
                     let mut seen_keys = BTreeSet::new();
@@ -774,78 +1119,147 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                         let item_map = prost_struct_to_value_map(item);
                         let Some(key_val) = item_map.get(&key_field).filter(|v| !v.is_null())
                         else {
-                            return Err(NgcErrorInfo::new(
+                            elem_outcomes[idx] = Some(Err(NgcErrorInfo::new(
                                 NgcErrorCode::InvalidArgument,
                                 format!(
                                     "missing HasuraInFilter key `{key_field}` in batch item {idx} for `{}`",
                                     op.name
                                 ),
-                            ));
+                            )));
+                            continue;
                         };
                         let canon = CanonicalKey::from_json_value(key_val);
                         if seen_keys.insert(canon.clone()) {
                             unique_json_keys.push(key_val.clone());
                         }
+                        valid_positions.push(idx);
                         keys_canonical.push(canon);
                     }
 
-                    let base_args_map =
-                        merge_operation_args(&op, base_args.as_ref(), None, page.as_ref());
-                    let call = build_hasura_in_batch_call(
-                        &op,
-                        &base_args_map,
-                        &filter_arg,
-                        &key_field,
-                        &unique_json_keys,
-                        selection.as_ref(),
-                        &shared.bundle.upstream_schema,
-                        &shared.bundle.branch_to_upstream_type,
-                    )?;
-                    let wire = shared
-                        .transport
-                        .post(GraphqlHttpRequest {
-                            query: call.prepared.query,
-                            variables: call.prepared.variables,
-                            operation_name: Some(call.prepared.operation_name),
-                            headers,
-                            timeout,
-                        })
-                        .await
-                        .map_err(|e| scrub_error(&shared.redactor, e))?;
-                    let rows = extract_hasura_in_batch_rows(
-                        &op,
-                        wire.data.as_ref(),
-                        &wire.errors,
-                        call.prepared.relay_unwrap,
-                    )
-                    .map_err(|e| scrub_error(&shared.redactor, e))?;
+                    if !valid_positions.is_empty() {
+                        let base_args_map =
+                            merge_operation_args(&op, base_args.as_ref(), None, page.as_ref());
+                        let call = build_hasura_in_batch_call(
+                            &op,
+                            &base_args_map,
+                            &filter_arg,
+                            &key_field,
+                            &unique_json_keys,
+                            selection.as_ref(),
+                            &shared.bundle.upstream_schema,
+                            &shared.bundle.branch_to_upstream_type,
+                        )?;
+                        let wire = shared
+                            .transport
+                            .post(GraphqlHttpRequest {
+                                query: call.prepared.query,
+                                variables: call.prepared.variables,
+                                operation_name: Some(call.prepared.operation_name),
+                                headers,
+                                timeout,
+                            })
+                            .await
+                            .map_err(|e| {
+                                scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                            })?;
+                        let (rows, relay_truncated) = extract_hasura_in_batch_rows_with_truncation(
+                            &op,
+                            wire.data.as_ref(),
+                            &wire.errors,
+                            call.prepared.relay_unwrap,
+                        )
+                        .map_err(|e| {
+                            scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                        })?;
+                        let limit_hit = base_args_map
+                            .get("limit")
+                            .and_then(Value::as_u64)
+                            .and_then(|l| usize::try_from(l).ok())
+                            .is_some_and(|l| l > 0 && rows.len() >= l);
+                        let upstream_truncated = relay_truncated || limit_hit;
 
-                    let injected = call.injected_key_field;
-                    let key_name = key_field.as_str();
-                    return Ok(partition_by_key(
-                        &keys_canonical,
-                        rows,
-                        |row| row.get(key_name).map(CanonicalKey::from_json_value),
-                        |mut row| {
-                            if injected {
-                                row.remove(key_name);
-                            }
-                            scrub_json_map(&shared.redactor, &mut row);
-                            json_map_to_prost_struct(&row)
-                        },
-                        PartitionOptions::default(),
-                    ));
+                        let injected = call.injected_key_field;
+                        let key_name = key_field.as_str();
+                        let partitioned = partition_by_key(
+                            &keys_canonical,
+                            rows,
+                            |row| row.get(key_name).map(CanonicalKey::from_json_value),
+                            |mut row| {
+                                if injected {
+                                    row.remove(key_name);
+                                }
+                                scrub_json_map_scoped(
+                                    &shared.redactor,
+                                    ephemeral_tok.as_deref(),
+                                    &mut row,
+                                );
+                                json_map_to_prost_struct(&row)
+                            },
+                            PartitionOptions {
+                                per_slot_cap: None,
+                                upstream_truncated,
+                                fail_unverified_trailing_slots: false,
+                            },
+                        );
+                        for (pos, slot_res) in valid_positions.into_iter().zip(partitioned) {
+                            elem_outcomes[pos] = Some(slot_res);
+                        }
+                    }
+
+                    return Ok(elem_outcomes
+                        .into_iter()
+                        .map(|opt| {
+                            opt.unwrap_or_else(|| {
+                                Err(NgcErrorInfo::new(
+                                    NgcErrorCode::Internal,
+                                    "unpopulated HasuraInFilter batch slot",
+                                ))
+                            })
+                        })
+                        .collect());
                 }
 
+                let mut elem_outcomes: Vec<Option<NgcResult<SlotRows>>> = vec![None; inputs.len()];
+                let mut valid_positions = Vec::with_capacity(inputs.len());
                 let mut merged_batch = Vec::with_capacity(inputs.len());
-                for item in &inputs {
+                for (idx, item) in inputs.iter().enumerate() {
                     let item_map = prost_struct_to_value_map(item);
-                    merged_batch.push(merge_args_with_value_map(
+                    let merged = merge_args_with_value_map(
                         &op,
                         base_args.as_ref(),
                         &item_map,
                         page.as_ref(),
-                    ));
+                    );
+                    if let Some(missing) = op
+                        .args
+                        .iter()
+                        .find(|a| a.required && !merged.contains_key(&a.name))
+                    {
+                        elem_outcomes[idx] = Some(Err(NgcErrorInfo::new(
+                            NgcErrorCode::InvalidArgument,
+                            format!(
+                                "missing required GraphQL argument `{}` for batch item {idx} on `{}`",
+                                missing.name, op.name
+                            ),
+                        )));
+                        continue;
+                    }
+                    valid_positions.push(idx);
+                    merged_batch.push(merged);
+                }
+
+                if valid_positions.is_empty() {
+                    return Ok(elem_outcomes
+                        .into_iter()
+                        .map(|opt| {
+                            opt.unwrap_or_else(|| {
+                                Err(NgcErrorInfo::new(
+                                    NgcErrorCode::Internal,
+                                    "unpopulated GraphQL batch slot",
+                                ))
+                            })
+                        })
+                        .collect());
                 }
 
                 // Prefer `_entities(representations: $reps)` when enabled & all required keys exist.
@@ -874,13 +1288,17 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                             timeout,
                         })
                         .await
-                        .map_err(|e| scrub_error(&shared.redactor, e))?;
+                        .map_err(|e| {
+                            scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                        })?;
                     extract_entities_batch_results(
                         merged_batch.len(),
                         wire.data.as_ref(),
                         &wire.errors,
                     )
-                    .map_err(|e| scrub_error(&shared.redactor, e))?
+                    .map_err(|e| {
+                        scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                    })?
                 } else {
                     let (prepared, aliases) = build_aliased_batch_call(
                         &op,
@@ -899,7 +1317,9 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                             timeout,
                         })
                         .await
-                        .map_err(|e| scrub_error(&shared.redactor, e))?;
+                        .map_err(|e| {
+                            scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                        })?;
                     extract_aliased_batch_results(
                         &op,
                         &aliases,
@@ -907,19 +1327,38 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                         &wire.errors,
                         prepared.relay_unwrap,
                     )
-                    .map_err(|e| scrub_error(&shared.redactor, e))?
+                    .map_err(|e| {
+                        scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                    })?
                 };
 
-                Ok(batch
-                    .into_iter()
-                    .map(|res| {
+                for (pos, res) in valid_positions.into_iter().zip(batch) {
+                    elem_outcomes[pos] = Some(
                         res.map(|mut rows| {
                             for row in &mut rows {
-                                scrub_prost_struct(&shared.redactor, row);
+                                scrub_prost_struct_scoped(
+                                    &shared.redactor,
+                                    ephemeral_tok.as_deref(),
+                                    row,
+                                );
                             }
                             SlotRows::new(rows)
                         })
-                        .map_err(|e| scrub_error(&shared.redactor, e))
+                        .map_err(|e| {
+                            scrub_error_scoped(&shared.redactor, ephemeral_tok.as_deref(), e)
+                        }),
+                    );
+                }
+
+                Ok(elem_outcomes
+                    .into_iter()
+                    .map(|opt| {
+                        opt.unwrap_or_else(|| {
+                            Err(NgcErrorInfo::new(
+                                NgcErrorCode::Internal,
+                                "unpopulated GraphQL batch slot",
+                            ))
+                        })
                     })
                     .collect::<Vec<_>>())
             }
@@ -970,12 +1409,43 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             &self.shared.bundle.branch_to_upstream_type,
         )?;
 
+        let idem_key = request
+            .ctx
+            .as_ref()
+            .map(|c| c.idempotency_key.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let raw_args_val = Value::Object(args_map.clone());
+
         if request.dry_run {
             if !self.shared.config.supports_dry_run {
                 return Err(NgcErrorInfo::new(
                     NgcErrorCode::Unimplemented,
                     "dry_run is disabled on this GraphQL connector",
                 ));
+            }
+            if let Some(ref proof) = request.approval {
+                let vk = self
+                    .shared
+                    .config
+                    .approval_verifying_key
+                    .as_ref()
+                    .ok_or_else(|| {
+                        NgcErrorInfo::new(
+                            NgcErrorCode::FailedPrecondition,
+                            "approval_verifying_key must be configured to verify ApprovalProof",
+                        )
+                    })?;
+                verify_approval_proof_v2(
+                    vk,
+                    proof,
+                    &scope.tenant_id,
+                    &self.shared.config.connector_id,
+                    &request.operation,
+                    &raw_args_val,
+                    idem_key.as_deref().unwrap_or(""),
+                    current_unix_ms(),
+                    self.shared.config.max_approval_ttl_ms,
+                )?;
             }
             let mut report = Map::new();
             report.insert("dryRun".to_owned(), json!(true));
@@ -991,6 +1461,101 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             });
         }
 
+        let is_irreversible =
+            op.descriptor.side_effect_hint == SideEffectHint::SeIrreversible as i32;
+        if is_irreversible {
+            let proof = request.approval.as_ref().ok_or_else(|| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    format!(
+                        "ApprovalProof is required before executing irreversible GraphQL mutation `{}`",
+                        op.name
+                    ),
+                )
+            })?;
+            let key = idem_key.as_deref().ok_or_else(|| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "irreversible GraphQL mutation requires a non-empty idempotency_key bound in ApprovalProof",
+                )
+            })?;
+            let vk = self
+                .shared
+                .config
+                .approval_verifying_key
+                .as_ref()
+                .ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::FailedPrecondition,
+                        "approval_verifying_key must be configured to execute irreversible GraphQL mutations",
+                    )
+                })?;
+            let now_ms = current_unix_ms();
+            verify_approval_proof_v2(
+                vk,
+                proof,
+                &scope.tenant_id,
+                &self.shared.config.connector_id,
+                &request.operation,
+                &raw_args_val,
+                key,
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            )?;
+            let mut replay = self.shared.approval_replay.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned")
+            })?;
+            if !replay.consume_once(
+                &scope.tenant_id,
+                &proof.approval_id,
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            ) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "approval proof replay rejected",
+                ));
+            }
+        } else if let Some(ref proof) = request.approval {
+            let vk = self
+                .shared
+                .config
+                .approval_verifying_key
+                .as_ref()
+                .ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::FailedPrecondition,
+                        "approval_verifying_key must be configured to verify ApprovalProof",
+                    )
+                })?;
+            let now_ms = current_unix_ms();
+            verify_approval_proof_v2(
+                vk,
+                proof,
+                &scope.tenant_id,
+                &self.shared.config.connector_id,
+                &request.operation,
+                &raw_args_val,
+                idem_key.as_deref().unwrap_or(""),
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            )?;
+            let mut replay = self.shared.approval_replay.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned")
+            })?;
+            if !replay.consume_once(
+                &scope.tenant_id,
+                &proof.approval_id,
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            ) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "approval proof replay rejected",
+                ));
+            }
+        }
+
         let timeout = remaining_timeout(&self.shared.config, &scope)?;
         let auth_headers = self
             .shared
@@ -998,6 +1563,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             .resolve_headers(&scope, request.ctx.as_ref())
             .await
             .map_err(|e| scrub_error(&self.shared.redactor, e))?;
+        let ephemeral_tok = extract_ephemeral_bearer(&self.shared.auth, &auth_headers);
         let headers = build_outbound_headers(&auth_headers, &scope);
         let wire = self
             .shared
@@ -1010,17 +1576,13 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                 timeout,
             })
             .await
-            .map_err(|e| scrub_error(&self.shared.redactor, e))?;
+            .map_err(|e| scrub_error_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), e))?;
 
         let decoded = extract_single_result(&op, wire.data.as_ref(), &wire.errors, false)
-            .map_err(|e| scrub_error(&self.shared.redactor, e))?;
-        let mut result = decoded.rows.into_iter().next().or_else(|| {
-            let mut wrap = Map::new();
-            wrap.insert("result".to_owned(), Value::Null);
-            Some(json_map_to_prost_struct(&wrap))
-        });
+            .map_err(|e| scrub_error_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), e))?;
+        let mut result = decoded.rows.into_iter().next();
         if let Some(ref mut st) = result {
-            scrub_prost_struct(&self.shared.redactor, st);
+            scrub_prost_struct_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), st);
         }
 
         Ok(MutateResponse {
@@ -1075,6 +1637,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             .resolve_headers(&scope, request.ctx.as_ref())
             .await
             .map_err(|e| scrub_error(&self.shared.redactor, e))?;
+        let ephemeral_tok = extract_ephemeral_bearer(&self.shared.auth, &auth_headers);
         let mut headers = build_outbound_headers(&auth_headers, &scope);
         let resume = request.resume_token.trim();
         if !resume.is_empty() {
@@ -1110,7 +1673,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                     "GraphQL subscription deadline exceeded",
                 ));
             }
-            res = sse_fut => res.map_err(|e| scrub_error(&self.shared.redactor, e))?,
+            res = sse_fut => res.map_err(|e| scrub_error_scoped(&self.shared.redactor, ephemeral_tok.as_deref(), e))?,
         };
 
         struct SubscribeState {
@@ -1119,6 +1682,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             request_id: String,
             scope: CallScope,
             redactor: Arc<Redactor>,
+            ephemeral_tok: Option<String>,
             seq: u64,
         }
 
@@ -1128,6 +1692,7 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
             request_id: scope.request_id.clone(),
             scope,
             redactor: Arc::clone(&self.shared.redactor),
+            ephemeral_tok,
             seq: 0,
         };
 
@@ -1164,7 +1729,8 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                     None
                 }
                 Some(Err(err)) => {
-                    let scrubbed = scrub_error(&st.redactor, err);
+                    let scrubbed =
+                        scrub_error_scoped(&st.redactor, st.ephemeral_tok.as_deref(), err);
                     drop(st);
                     Some((Err(scrubbed), None))
                 }
@@ -1173,7 +1739,8 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                     None
                 }
                 Some(Ok(GraphqlSseFrame::Error(err))) => {
-                    let scrubbed = scrub_error(&st.redactor, err);
+                    let scrubbed =
+                        scrub_error_scoped(&st.redactor, st.ephemeral_tok.as_deref(), err);
                     drop(st);
                     Some((Err(scrubbed), None))
                 }
@@ -1190,7 +1757,8 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                             &errors,
                             Some(&st.redactor),
                         );
-                        let scrubbed = scrub_error(&st.redactor, mapped);
+                        let scrubbed =
+                            scrub_error_scoped(&st.redactor, st.ephemeral_tok.as_deref(), mapped);
                         drop(st);
                         return Some((Err(scrubbed), None));
                     }
@@ -1204,7 +1772,11 @@ impl<T: GraphqlTransport> Connector for GraphqlConnector<T> {
                         }
                         None => Map::new(),
                     };
-                    scrub_json_map(&st.redactor, &mut payload_map);
+                    scrub_json_map_scoped(
+                        &st.redactor,
+                        st.ephemeral_tok.as_deref(),
+                        &mut payload_map,
+                    );
 
                     st.seq = st.seq.saturating_add(1);
                     let explicit_id = id
@@ -1323,5 +1895,260 @@ mod tests {
             "graphql foreach exceeding max_response_bytes must set Complete.truncated = true"
         );
         assert!(collected.complete.rows_total < 2);
+    }
+
+    // spec: GQLX-004, NGC-020, NGC-027
+    #[tokio::test]
+    async fn hasura_in_filter_isolates_missing_key_and_propagates_truncation() {
+        struct HasuraRelayTransport;
+
+        impl GraphqlTransport for HasuraRelayTransport {
+            async fn post(&self, _req: GraphqlHttpRequest) -> NgcResult<GraphqlWireResponse> {
+                Ok(GraphqlWireResponse {
+                    status: StatusCode::OK,
+                    is_graphql_body: true,
+                    data: Some(json!({
+                        "users": [
+                            { "id": "1", "name": "Alice" },
+                            { "id": "2", "name": "Bob" }
+                        ]
+                    })),
+                    errors: Vec::new(),
+                })
+            }
+        }
+
+        let sdl = r#"
+            input UserFilter { id: IdFilter }
+            input IdFilter { _in: [ID!] }
+            type User { id: ID! name: String! }
+            type Query { users(where: UserFilter, limit: Int): [User!]! }
+        "#;
+        let cfg = GraphqlConfig {
+            endpoint: "http://127.0.0.1:4000/graphql".to_owned(),
+            branch_namespace: "gql".to_owned(),
+            batch_strategy: BatchStrategy::HasuraInFilter {
+                query_field: "users".to_owned(),
+                filter_arg: "where".to_owned(),
+                key_field: "id".to_owned(),
+                max_batch_size: 8,
+            },
+            ..GraphqlConfig::default()
+        };
+        let conn =
+            GraphqlConnector::from_sdl(cfg, HasuraRelayTransport, sdl).expect("build connector");
+        let make_var = |id: Option<&str>| {
+            let mut m = Map::new();
+            if let Some(v) = id {
+                m.insert("id".to_owned(), Value::String(v.to_owned()));
+            }
+            json_map_to_prost_struct(&m)
+        };
+        let scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        let stream = conn
+            .query(
+                QueryRequest {
+                    operation: "users".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(
+                        &json!({ "limit": 2 }).as_object().cloned().expect("obj"),
+                    )),
+                    foreach: vec![
+                        VariableSet {
+                            index: 0,
+                            values: Some(make_var(None)),
+                        },
+                        VariableSet {
+                            index: 1,
+                            values: Some(make_var(Some("1"))),
+                        },
+                    ],
+                    ..QueryRequest::default()
+                },
+                scope,
+            )
+            .await
+            .expect("hasura foreach opens");
+        let collected = ForeachCollector::new(2)
+            .collect_stream(stream)
+            .await
+            .expect("hasura foreach completes");
+        assert!(
+            collected.slots[0].is_err(),
+            "slot 0 missing key must be isolated"
+        );
+        assert_eq!(collected.slots[1].as_ref().expect("slot 1 ok").len(), 1);
+        assert!(
+            collected.complete.truncated,
+            "limit-saturated HasuraInFilter must propagate truncation"
+        );
+    }
+
+    // spec: GQLX-003, NGC-032, INV-09
+    #[tokio::test]
+    async fn partial_error_propagated_null_mutation_preserved_and_irreversible_requires_approval() {
+        use gap_sec::crypto::{Ed25519SigningKey, base64url_encode};
+
+        struct PartialAndNullTransport;
+
+        impl GraphqlTransport for PartialAndNullTransport {
+            async fn post(&self, req: GraphqlHttpRequest) -> NgcResult<GraphqlWireResponse> {
+                if req.query.contains("nuke") {
+                    Ok(GraphqlWireResponse {
+                        status: StatusCode::OK,
+                        is_graphql_body: true,
+                        data: Some(json!({ "nuke": null })),
+                        errors: Vec::new(),
+                    })
+                } else {
+                    Ok(GraphqlWireResponse {
+                        status: StatusCode::OK,
+                        is_graphql_body: true,
+                        data: Some(json!({ "item": { "id": "1" } })),
+                        errors: vec![json!({ "message": "partial field failed" })],
+                    })
+                }
+            }
+        }
+
+        let sdl = r#"
+            directive @sideEffect(level: String!) on FIELD_DEFINITION
+            type Item { id: ID! }
+            type Query { item(id: ID!): Item }
+            type Mutation { nuke(id: ID!): Item @sideEffect(level: "IRREVERSIBLE") }
+        "#;
+
+        let sk = Ed25519SigningKey::from_seed([9_u8; 32]).expect("sk");
+        let vk = sk.verifying_key().expect("vk");
+        let cfg = GraphqlConfig {
+            endpoint: "http://127.0.0.1:4000/graphql".to_owned(),
+            branch_namespace: "gql".to_owned(),
+            approval_verifying_key: Some(vk),
+            ..GraphqlConfig::default()
+        };
+        let conn = GraphqlConnector::from_sdl(cfg, PartialAndNullTransport, sdl).expect("build");
+
+        // 1. partial_error propagated on RowSetChunk.error
+        let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        scope.tenant_id = "tenant-a".to_owned();
+        let mut stream = conn
+            .query(
+                QueryRequest {
+                    operation: "item".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(
+                        &json!({ "id": "1" }).as_object().cloned().expect("obj"),
+                    )),
+                    ..QueryRequest::default()
+                },
+                scope.clone(),
+            )
+            .await
+            .expect("query starts");
+        let first = stream.next().await.expect("chunk").expect("ok");
+        match first.chunk.expect("chunk") {
+            query_response::Chunk::Rows(chunk) => {
+                assert_eq!(chunk.rows.len(), 1);
+                assert!(chunk.error.is_some(), "partial_error must be propagated");
+            }
+            _ => panic!("expected rows chunk"),
+        }
+
+        // 2. Irreversible mutation without approval fails PermissionDenied
+        let err = conn
+            .mutate(
+                MutateRequest {
+                    operation: "nuke".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(
+                        &json!({ "id": "1" }).as_object().cloned().expect("obj"),
+                    )),
+                    ctx: Some(gap_proto::ngc::v1::CallContext {
+                        idempotency_key: "k-1".to_owned(),
+                        ..gap_proto::ngc::v1::CallContext::default()
+                    }),
+                    ..MutateRequest::default()
+                },
+                scope.clone(),
+            )
+            .await
+            .expect_err("missing approval must fail closed");
+        assert_eq!(err.code, NgcErrorCode::PermissionDenied);
+
+        // 3. Valid v2 approval succeeds and preserves null mutation result (`result: None`)
+        let now_ms = current_unix_ms();
+        let ts = prost_types::Timestamp {
+            seconds: now_ms.div_euclid(1_000),
+            nanos: i32::try_from(now_ms.rem_euclid(1_000) * 1_000_000).unwrap_or(0),
+        };
+        let args = json!({ "id": "1" });
+        let args_hash = approval_args_hash("nuke", &sort_json_keys(&args, true));
+        let msg = approval_proof_signing_bytes_v2(
+            "tenant-a",
+            "gap-ngc-graphql",
+            "apr-gql-1",
+            "human-1",
+            &ts,
+            "nuke",
+            args_hash,
+            "k-1",
+        );
+        let sig = sk.sign(&msg).expect("sign");
+        let resp = conn
+            .mutate(
+                MutateRequest {
+                    operation: "nuke".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(args.as_object().expect("obj"))),
+                    ctx: Some(gap_proto::ngc::v1::CallContext {
+                        idempotency_key: "k-1".to_owned(),
+                        ..gap_proto::ngc::v1::CallContext::default()
+                    }),
+                    approval: Some(ApprovalProof {
+                        approval_id: "apr-gql-1".to_owned(),
+                        decided_by: "human-1".to_owned(),
+                        decided_at: Some(ts),
+                        signature: base64url_encode(&sig),
+                    }),
+                    ..MutateRequest::default()
+                },
+                scope,
+            )
+            .await
+            .expect("valid approval succeeds");
+        assert!(
+            resp.result.is_none(),
+            "null upstream mutation must stay None"
+        );
+
+        // 4. Deeply nested selection (> 64) fails InvalidArgument
+        let mut deep = gap_proto::ngc::v1::Selection {
+            fields: vec![gap_proto::ngc::v1::SelectionField {
+                name: "id".to_owned(),
+                alias: String::new(),
+                args: None,
+                children: None,
+            }],
+        };
+        for _ in 0..70 {
+            deep = gap_proto::ngc::v1::Selection {
+                fields: vec![gap_proto::ngc::v1::SelectionField {
+                    name: "child".to_owned(),
+                    alias: String::new(),
+                    args: None,
+                    children: Some(deep),
+                }],
+            };
+        }
+        let depth_err = conn
+            .query(
+                QueryRequest {
+                    operation: "item".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(args.as_object().expect("obj"))),
+                    selection: Some(deep),
+                    ..QueryRequest::default()
+                },
+                CallScope::for_test(Instant::now() + Duration::from_secs(5)),
+            )
+            .await
+            .err()
+            .expect("excessive nesting must fail");
+        assert_eq!(depth_err.code, NgcErrorCode::InvalidArgument);
     }
 }

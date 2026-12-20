@@ -4,6 +4,85 @@ use serde_json::{Map, Value};
 
 use crate::events::{AgUiEvent, EventType};
 
+const MAX_STATE_DELTA_OPS: usize = 1_024;
+const MAX_COMPACTED_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+
+fn json_byte_len_within_limit(val: &Value, remaining: &mut usize) -> bool {
+    match val {
+        Value::Null => {
+            *remaining = match remaining.checked_sub(4) {
+                Some(r) => r,
+                None => return false,
+            };
+            true
+        }
+        Value::Bool(b) => {
+            let need = if *b { 4 } else { 5 };
+            *remaining = match remaining.checked_sub(need) {
+                Some(r) => r,
+                None => return false,
+            };
+            true
+        }
+        Value::Number(n) => {
+            let need = n.to_string().len();
+            *remaining = match remaining.checked_sub(need) {
+                Some(r) => r,
+                None => return false,
+            };
+            true
+        }
+        Value::String(s) => {
+            let need = s.len().saturating_add(2);
+            *remaining = match remaining.checked_sub(need) {
+                Some(r) => r,
+                None => return false,
+            };
+            true
+        }
+        Value::Array(items) => {
+            *remaining = match remaining.checked_sub(2) {
+                Some(r) => r,
+                None => return false,
+            };
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    *remaining = match remaining.checked_sub(1) {
+                        Some(r) => r,
+                        None => return false,
+                    };
+                }
+                if !json_byte_len_within_limit(item, remaining) {
+                    return false;
+                }
+            }
+            true
+        }
+        Value::Object(map) => {
+            *remaining = match remaining.checked_sub(2) {
+                Some(r) => r,
+                None => return false,
+            };
+            for (idx, (k, v)) in map.iter().enumerate() {
+                let overhead = k.len().saturating_add(3 + usize::from(idx > 0));
+                *remaining = match remaining.checked_sub(overhead) {
+                    Some(r) => r,
+                    None => return false,
+                };
+                if !json_byte_len_within_limit(v, remaining) {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
+fn snapshot_within_byte_limit(val: &Value) -> bool {
+    let mut remaining = MAX_COMPACTED_SNAPSHOT_BYTES;
+    json_byte_len_within_limit(val, &mut remaining)
+}
+
 fn merge_metadata(target: &mut Option<Map<String, Value>>, incoming: Option<&Map<String, Value>>) {
     let Some(inc) = incoming else {
         return;
@@ -202,9 +281,15 @@ fn apply_single_patch_op(root: &mut Value, op: &Value) -> Option<()> {
 }
 
 fn apply_state_delta_ops(snapshot: &mut Value, ops: &[Value]) -> bool {
+    if ops.len() > MAX_STATE_DELTA_OPS || !snapshot_within_byte_limit(snapshot) {
+        return false;
+    }
     let mut staged = snapshot.clone();
     for op in ops {
         if apply_single_patch_op(&mut staged, op).is_none() {
+            return false;
+        }
+        if !snapshot_within_byte_limit(&staged) {
             return false;
         }
     }
@@ -226,6 +311,7 @@ pub fn compact_events(events: &[AgUiEvent]) -> Vec<AgUiEvent> {
     for ev in events {
         match ev.event_type {
             EventType::TextMessageContent => {
+                last_snapshot_idx = None;
                 if let Some(prev) = out.last_mut()
                     && prev.event_type == EventType::TextMessageContent
                     && prev.message_id == ev.message_id
@@ -242,6 +328,7 @@ pub fn compact_events(events: &[AgUiEvent]) -> Vec<AgUiEvent> {
                 out.push(ev.clone());
             }
             EventType::ToolCallArgs => {
+                last_snapshot_idx = None;
                 if let Some(prev) = out.last_mut()
                     && prev.event_type == EventType::ToolCallArgs
                     && prev.tool_call_id == ev.tool_call_id
@@ -260,6 +347,7 @@ pub fn compact_events(events: &[AgUiEvent]) -> Vec<AgUiEvent> {
             EventType::StateSnapshot => {
                 if let Some(prev_idx) = last_snapshot_idx
                     && let Some(prev) = out.get_mut(prev_idx)
+                    && prev.subagent_run_id == ev.subagent_run_id
                 {
                     prev.snapshot = ev.snapshot.clone();
                     merge_metadata(&mut prev.metadata, ev.metadata.as_ref());
@@ -272,6 +360,7 @@ pub fn compact_events(events: &[AgUiEvent]) -> Vec<AgUiEvent> {
             EventType::StateDelta => {
                 if let Some(prev_idx) = last_snapshot_idx
                     && let Some(prev) = out.get_mut(prev_idx)
+                    && prev.subagent_run_id == ev.subagent_run_id
                     && let Some(snap) = prev.snapshot.as_mut()
                     && let Some(ops) = ev.delta_ops.as_deref()
                     && apply_state_delta_ops(snap, ops)
@@ -283,8 +372,88 @@ pub fn compact_events(events: &[AgUiEvent]) -> Vec<AgUiEvent> {
                 last_snapshot_idx = None;
                 out.push(ev.clone());
             }
-            _ => out.push(ev.clone()),
+            _ => {
+                last_snapshot_idx = None;
+                out.push(ev.clone());
+            }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    // spec: CMP-026
+    #[test]
+    fn compact_resets_snapshot_across_intervening_events_and_subagents() {
+        let mut s1 = AgUiEvent::state_snapshot(json!({ "v": 1 }), Some(1));
+        s1.subagent_run_id = Some("sub-a".to_owned());
+        let mut s2 = AgUiEvent::state_snapshot(json!({ "v": 2 }), Some(2));
+        s2.subagent_run_id = Some("sub-b".to_owned());
+        let mut d_b = AgUiEvent::state_delta(
+            vec![json!({ "op": "replace", "path": "/v", "value": 3 })],
+            Some(3),
+        );
+        d_b.subagent_run_id = Some("sub-b".to_owned());
+
+        // Different subagent_run_id must NOT coalesce s1 and s2; d_b folds into adjacent s2.
+        let out = compact_events(&[s1.clone(), s2, d_b]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].snapshot, Some(json!({ "v": 1 })));
+        assert_eq!(out[1].snapshot, Some(json!({ "v": 3 })));
+
+        // Intervening non-state event must block coalescing.
+        let mid = AgUiEvent::text_message_content("m1", "hi", Some(2));
+        let d_a = AgUiEvent::state_delta(
+            vec![json!({ "op": "replace", "path": "/v", "value": 9 })],
+            Some(3),
+        );
+        let out2 = compact_events(&[
+            AgUiEvent::state_snapshot(json!({ "v": 1 }), Some(1)),
+            mid,
+            d_a,
+        ]);
+        assert_eq!(out2.len(), 3);
+    }
+
+    // spec: CMP-026
+    #[test]
+    fn compact_rejects_exponential_copy_and_excessive_patch_ops() {
+        let mut ops = Vec::new();
+        ops.push(json!({ "op": "add", "path": "/a0", "value": "x".repeat(1024) }));
+        for i in 1..=20 {
+            ops.push(json!({
+                "op": "add",
+                "path": format!("/a{i}"),
+                "value": []
+            }));
+            ops.push(json!({
+                "op": "copy",
+                "from": format!("/a{}", i - 1),
+                "path": format!("/a{i}/-")
+            }));
+            ops.push(json!({
+                "op": "copy",
+                "from": format!("/a{}", i - 1),
+                "path": format!("/a{i}/-")
+            }));
+        }
+        let snap = AgUiEvent::state_snapshot(json!({}), Some(1));
+        let delta = AgUiEvent::state_delta(ops, Some(2));
+        let out = compact_events(&[snap, delta]);
+        assert_eq!(out.len(), 2, "exponential copy patch must not fold");
+
+        let too_many: Vec<Value> = (0..=MAX_STATE_DELTA_OPS)
+            .map(|i| json!({ "op": "add", "path": format!("/k{i}"), "value": 1 }))
+            .collect();
+        let out_many = compact_events(&[
+            AgUiEvent::state_snapshot(json!({}), Some(1)),
+            AgUiEvent::state_delta(too_many, Some(2)),
+        ]);
+        assert_eq!(out_many.len(), 2, "over-cap patch op list must not fold");
+    }
 }

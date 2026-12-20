@@ -295,6 +295,13 @@ fn inv_20_two_gap_nodes_mutual_delegation_terminates_with_loop_detected() {
     let (facade_a, card_a) = build_facade("node-a", snap.clone());
     let (facade_b, card_b) = build_facade("node-b", snap.clone());
 
+    let public_dns_b = Arc::new(gap_sec::egress::EgressGuard::with_resolver(
+        gap_sec::egress::EgressPolicy::default(),
+        gap_sec::egress::SequenceResolver::new(vec![vec![std::net::SocketAddr::from((
+            [93, 184, 216, 34],
+            443,
+        ))]]),
+    ));
     let connector_a_to_b = A2aPeerConnector::new(
         A2aPeerConfig::new("peer-b", "node-a", card_b.clone()),
         Arc::new(FacadeLoopTransport {
@@ -303,7 +310,8 @@ fn inv_20_two_gap_nodes_mutual_delegation_terminates_with_loop_detected() {
             target_snap: snap.clone(),
             recorded_hops: Mutex::new(Vec::new()),
         }),
-    );
+    )
+    .with_egress_guard(public_dns_b);
 
     let transport_b_to_a = Arc::new(FacadeLoopTransport {
         peer_card: card_a.clone(),
@@ -311,10 +319,18 @@ fn inv_20_two_gap_nodes_mutual_delegation_terminates_with_loop_detected() {
         target_snap: snap,
         recorded_hops: Mutex::new(Vec::new()),
     });
+    let public_dns_a = Arc::new(gap_sec::egress::EgressGuard::with_resolver(
+        gap_sec::egress::EgressPolicy::default(),
+        gap_sec::egress::SequenceResolver::new(vec![vec![std::net::SocketAddr::from((
+            [93, 184, 216, 34],
+            443,
+        ))]]),
+    ));
     let connector_b_to_a = A2aPeerConnector::new(
         A2aPeerConfig::new("peer-a", "node-b", card_a),
         Arc::clone(&transport_b_to_a),
-    );
+    )
+    .with_egress_guard(public_dns_a);
 
     // Step 1: Node A delegates a task to Node B (`hop: 0 -> 1 (node-a) -> 2 (node-a, node-b)`).
     let scope_a = CallScope::for_test((Instant::now() + Duration::from_secs(30)).into());

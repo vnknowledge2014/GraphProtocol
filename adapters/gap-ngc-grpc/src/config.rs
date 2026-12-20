@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::secret::{REDACTED_MARKER, Secret};
+use gap_net::TlsClientConfig;
+use gap_sec::crypto::Ed25519VerifyingKey;
 use serde::{Deserialize, Serialize};
 use tonic::metadata::{Ascii, Binary, MetadataKey, MetadataMap, MetadataValue};
 use url::{Host, Url};
@@ -44,6 +46,9 @@ pub struct AdminClassificationPolicy {
     /// Admin-declared side-effect hints overriding untrusted proto defaults per operation.
     pub approved_side_effects: BTreeMap<String, DeclaredSideEffect>,
 }
+
+/// Default maximum accepted age for a signed `ApprovalProof` (`24 h`, `NGC-032`).
+pub const DEFAULT_MAX_APPROVAL_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
 
 /// Admin-approved side-effect classification for a gRPC operation (`NGC-012`, `ADR-015`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +272,12 @@ pub struct GrpcConfig {
     pub max_response_bytes: u64,
     /// Allow `MutateRequest.dry_run = true` simulation without invoking upstream mutating RPCs.
     pub supports_dry_run: bool,
+    /// Optional rustls client TLS/mTLS configuration for `https://` gRPC endpoints (`ADR-033`, `SEC-075`).
+    pub tls: Option<TlsClientConfig>,
+    /// Optional gateway Ed25519 verifying key required to execute `SeIrreversible` mutations (`NGC-032`).
+    pub approval_verifying_key: Option<Ed25519VerifyingKey>,
+    /// Maximum accepted age (ms) for signed `ApprovalProof.decided_at` timestamps (`NGC-032`).
+    pub max_approval_ttl_ms: i64,
 }
 
 impl Default for GrpcConfig {
@@ -289,6 +300,9 @@ impl Default for GrpcConfig {
             max_page_size: 256,
             max_response_bytes: 4 * 1024 * 1024,
             supports_dry_run: true,
+            tls: None,
+            approval_verifying_key: None,
+            max_approval_ttl_ms: DEFAULT_MAX_APPROVAL_TTL_MS,
         }
     }
 }

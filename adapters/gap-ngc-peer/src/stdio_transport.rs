@@ -15,6 +15,7 @@
 //!   [`gap_ngc_sdk::uds::UdsConnectorClient`], refusing symlinks.
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -59,9 +60,33 @@ const SENSITIVE_CHILD_ENV_KEYS: &[&str] = &[
     "AWS_SESSION_TOKEN",
 ];
 
+tokio::task_local! {
+    static EXCHANGED_AUTH_HEADER: String;
+}
+
+/// Runs `fut` with `header` marked as this connector's freshly exchanged RFC 8693
+/// `Authorization: Bearer ...` value so `stdio`/`ssh`/`uds` transports do not misclassify it as
+/// an inbound caller bearer token (`FED-008`, `FED-027`).
+pub(crate) async fn with_exchanged_auth_header<F: Future>(
+    header: Option<String>,
+    fut: F,
+) -> F::Output {
+    match header {
+        Some(val) => EXCHANGED_AUTH_HEADER.scope(val, fut).await,
+        None => fut.await,
+    }
+}
+
+fn is_allowed_exchanged_auth(key: &str, value: &str) -> bool {
+    key.eq_ignore_ascii_case("authorization")
+        && EXCHANGED_AUTH_HEADER
+            .try_with(|expected| gap_sec::crypto::ct_eq(value.as_bytes(), expected.as_bytes()))
+            .unwrap_or(false)
+}
+
 fn enforce_zero_bearer_passthrough(metadata: &BTreeMap<String, String>) -> NgcResult<()> {
-    for key in metadata.keys() {
-        if is_sensitive_metadata_key(key) {
+    for (key, value) in metadata {
+        if is_sensitive_metadata_key(key) && !is_allowed_exchanged_auth(key, value) {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::PermissionDenied,
                 format!("inbound credential header `{key}` must never be forwarded to peer"),
@@ -69,6 +94,16 @@ fn enforce_zero_bearer_passthrough(metadata: &BTreeMap<String, String>) -> NgcRe
         }
     }
     Ok(())
+}
+
+fn build_safe_scope(scope: &CallScope, metadata: &BTreeMap<String, String>) -> CallScope {
+    let mut safe_scope = scope.clone();
+    safe_scope.metadata = metadata
+        .iter()
+        .filter(|(k, _)| !is_sensitive_metadata_key(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    safe_scope
 }
 
 fn sanitize_env_source(env_source: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -123,16 +158,24 @@ impl Drop for ManagedChildSession {
     }
 }
 
+struct RawSpawnedChild {
+    child: Child,
+    stdout: std::process::ChildStdout,
+    stdin: std::process::ChildStdin,
+    client_config: StdioClientConfig,
+}
+
 trait ChildSpawner: Send + Sync + 'static {
-    fn spawn_child(&self) -> NgcResult<ManagedChildSession>;
+    fn spawn_child(&self) -> NgcResult<RawSpawnedChild>;
 }
 
 struct ProcessSessionPool<S: ChildSpawner> {
-    spawner: S,
+    spawner: Arc<S>,
     idle_ttl: Duration,
     redactor: Arc<Redactor>,
     endpoint_hint: Option<String>,
     session: Mutex<Option<ManagedChildSession>>,
+    spawn_lock: tokio::sync::Mutex<()>,
     spawn_count: AtomicU64,
     closed: AtomicBool,
     reaper_notify: Arc<Notify>,
@@ -172,11 +215,12 @@ impl<S: ChildSpawner> ProcessSessionPool<S> {
             idle_ttl
         };
         let pool = Arc::new(Self {
-            spawner,
+            spawner: Arc::new(spawner),
             idle_ttl: ttl,
             redactor,
             endpoint_hint,
             session: Mutex::new(None),
+            spawn_lock: tokio::sync::Mutex::new(()),
             spawn_count: AtomicU64::new(0),
             closed: AtomicBool::new(false),
             reaper_notify: Arc::new(Notify::new()),
@@ -203,7 +247,12 @@ impl<S: ChildSpawner> ProcessSessionPool<S> {
                             if strong.closed.load(Ordering::Acquire) {
                                 break;
                             }
-                            strong.reap_if_idle();
+                            if let Some(mut stale) = strong.take_idle_session() {
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    stale.terminate_and_wait();
+                                })
+                                .await;
+                            }
                         }
                     }
                 }
@@ -216,20 +265,17 @@ impl<S: ChildSpawner> ProcessSessionPool<S> {
         }
     }
 
+    fn take_idle_session(&self) -> Option<ManagedChildSession> {
+        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let should_reap = guard.as_ref().is_some_and(|sess| {
+            sess.rpc.is_closed()
+                || (sess.rpc.in_flight_count() == 0 && sess.last_used.elapsed() >= self.idle_ttl)
+        });
+        if should_reap { guard.take() } else { None }
+    }
+
     fn reap_if_idle(&self) {
-        let mut stale: Option<ManagedChildSession> = None;
-        {
-            let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-            let should_reap = guard.as_ref().is_some_and(|sess| {
-                sess.rpc.is_closed()
-                    || (sess.rpc.in_flight_count() == 0
-                        && sess.last_used.elapsed() >= self.idle_ttl)
-            });
-            if should_reap {
-                stale = guard.take();
-            }
-        }
-        if let Some(mut sess) = stale {
+        if let Some(mut sess) = self.take_idle_session() {
             sess.terminate_and_wait();
         }
     }
@@ -241,7 +287,7 @@ impl<S: ChildSpawner> ProcessSessionPool<S> {
         }
     }
 
-    fn acquire_rpc(&self) -> NgcResult<StdioRpcClient> {
+    async fn acquire_rpc_async(&self) -> NgcResult<StdioRpcClient> {
         if self.closed.load(Ordering::Acquire) {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::Unavailable,
@@ -249,47 +295,90 @@ impl<S: ChildSpawner> ProcessSessionPool<S> {
             ));
         }
 
-        let mut stale: Option<ManagedChildSession> = None;
-        let rpc_result = {
+        // Fast path: reuse healthy active session without holding spawn_lock.
+        if let Some(rpc) = self.try_reuse_live_session() {
+            return Ok(rpc);
+        }
+
+        let _spawn_guard = self.spawn_lock.lock().await;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::Unavailable,
+                "peer process pool is shut down",
+            ));
+        }
+        if let Some(rpc) = self.try_reuse_live_session() {
+            return Ok(rpc);
+        }
+
+        let stale = self
+            .session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let spawner = Arc::clone(&self.spawner);
+        let mut raw = tokio::task::spawn_blocking(move || {
+            if let Some(mut old) = stale {
+                old.terminate_and_wait();
+            }
+            spawner.spawn_child()
+        })
+        .await
+        .map_err(|e| {
+            NgcErrorInfo::new(
+                NgcErrorCode::Internal,
+                format!("peer process spawn task failed: {e}"),
+            )
+        })??;
+
+        let rpc = StdioRpcClient::from_std_pipes(raw.stdout, raw.stdin, raw.client_config)
+            .map_err(|err| {
+                let _ = raw.child.kill();
+                let _ = raw.child.wait();
+                NgcErrorInfo::new(
+                    NgcErrorCode::Unavailable,
+                    format!("failed attaching NDJSON-RPC client to peer pipe: {err}"),
+                )
+            })?;
+        let spawned = ManagedChildSession {
+            rpc: rpc.clone(),
+            child: raw.child,
+            last_used: Instant::now(),
+        };
+        let rejected = {
             let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-            let needs_respawn = guard.as_mut().is_none_or(|sess| {
-                if sess.rpc.is_closed()
-                    || (sess.rpc.in_flight_count() == 0
-                        && sess.last_used.elapsed() >= self.idle_ttl)
-                {
-                    return true;
-                }
-                if let Ok(Some(_)) = sess.child.try_wait() {
-                    return true;
-                }
-                false
-            });
-            if needs_respawn {
-                stale = guard.take();
-                match self.spawner.spawn_child() {
-                    Ok(new_sess) => {
-                        self.spawn_count.fetch_add(1, Ordering::AcqRel);
-                        let rpc = new_sess.rpc.clone();
-                        *guard = Some(new_sess);
-                        Ok(rpc)
-                    }
-                    Err(err) => Err(err),
-                }
-            } else if let Some(sess) = guard.as_mut() {
-                sess.last_used = Instant::now();
-                Ok(sess.rpc.clone())
+            if self.closed.load(Ordering::Acquire) {
+                Some(spawned)
             } else {
-                Err(NgcErrorInfo::new(
-                    NgcErrorCode::Internal,
-                    "missing peer child session",
-                ))
+                self.spawn_count.fetch_add(1, Ordering::AcqRel);
+                *guard = Some(spawned);
+                None
             }
         };
-
-        if let Some(mut old) = stale {
-            old.terminate_and_wait();
+        if let Some(mut unwanted) = rejected {
+            let _ = tokio::task::spawn_blocking(move || {
+                unwanted.terminate_and_wait();
+            })
+            .await;
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::Unavailable,
+                "peer process pool was shut down during spawn",
+            ));
         }
-        rpc_result
+        Ok(rpc)
+    }
+
+    fn try_reuse_live_session(&self) -> Option<StdioRpcClient> {
+        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let sess = guard.as_mut()?;
+        let stale = sess.rpc.is_closed()
+            || (sess.rpc.in_flight_count() == 0 && sess.last_used.elapsed() >= self.idle_ttl)
+            || matches!(sess.child.try_wait(), Ok(Some(_)));
+        if stale {
+            return None;
+        }
+        sess.last_used = Instant::now();
+        Some(sess.rpc.clone())
     }
 
     fn shutdown(&self) {
@@ -374,15 +463,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<DescribeResponse> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.describe(request, &s).await }
                     },
                 )
@@ -398,15 +488,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<HealthResponse> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.health(request, &s).await }
                     },
                 )
@@ -422,15 +513,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<BoxStream<QueryResponse>> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_stream(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     self.redactor_arc(),
                     self.endpoint_hint_opt(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.query(request, &s).await }
                     },
                 )
@@ -446,15 +538,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<MutateResponse> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.mutate(request, &s).await }
                     },
                 )
@@ -470,15 +563,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<SketchResponse> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.sketch(request, &s).await }
                     },
                 )
@@ -494,15 +588,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<ExplainResponse> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.explain(request, &s).await }
                     },
                 )
@@ -518,15 +613,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<BoxStream<Event>> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_stream(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     self.redactor_arc(),
                     self.endpoint_hint_opt(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.subscribe(request, &s).await }
                     },
                 )
@@ -542,15 +638,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<TaskStatus> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.start_task(request, &s).await }
                     },
                 )
@@ -566,15 +663,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<TaskStatus> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.get_task(request, &s).await }
                     },
                 )
@@ -590,15 +688,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<TaskStatus> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_unary(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     &self.redactor(),
                     self.endpoint_hint(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.cancel_task(request, &s).await }
                     },
                 )
@@ -614,15 +713,16 @@ macro_rules! impl_rpc_peer_transport {
                 scope: &CallScope,
             ) -> NgcResult<BoxStream<TaskStatus>> {
                 enforce_zero_bearer_passthrough(&metadata)?;
+                let safe_scope = build_safe_scope(scope, &metadata);
                 let rpc = self.$get_rpc().await;
                 let res = run_rpc_stream(
                     rpc,
                     &metadata,
-                    scope,
+                    &safe_scope,
                     self.redactor_arc(),
                     self.endpoint_hint_opt(),
                     |c| {
-                        let s = scope.clone();
+                        let s = safe_scope.clone();
                         async move { c.watch_task(request, &s).await }
                     },
                 )
@@ -706,7 +806,7 @@ struct StdioSpawner {
 }
 
 impl ChildSpawner for StdioSpawner {
-    fn spawn_child(&self) -> NgcResult<ManagedChildSession> {
+    fn spawn_child(&self) -> NgcResult<RawSpawnedChild> {
         let hint = self.cfg.endpoint_hint.as_deref();
         let scrubbed_source = sanitize_env_source(&self.cfg.env_source);
         let (mut child, _prepared) = self
@@ -721,30 +821,24 @@ impl ChildSpawner for StdioSpawner {
             .map_err(|err| map_sandbox_error(err, &self.cfg.redactor, hint))?;
 
         let stdout = child.stdout.take().ok_or_else(|| {
+            let _ = child.kill();
+            let _ = child.wait();
             NgcErrorInfo::new(
                 NgcErrorCode::Internal,
                 "missing piped stdout from stdio peer",
             )
         })?;
         let stdin = child.stdin.take().ok_or_else(|| {
+            let _ = child.kill();
+            let _ = child.wait();
             NgcErrorInfo::new(NgcErrorCode::Internal, "missing piped stdin to stdio peer")
         })?;
 
-        let rpc = StdioRpcClient::from_std_pipes(stdout, stdin, self.cfg.client_config).map_err(
-            |err| {
-                let _ = child.kill();
-                let _ = child.wait();
-                NgcErrorInfo::new(
-                    NgcErrorCode::Unavailable,
-                    format!("failed attaching NDJSON-RPC client to stdio peer: {err}"),
-                )
-            },
-        )?;
-
-        Ok(ManagedChildSession {
-            rpc,
+        Ok(RawSpawnedChild {
             child,
-            last_used: Instant::now(),
+            stdout,
+            stdin,
+            client_config: self.cfg.client_config,
         })
     }
 }
@@ -822,9 +916,8 @@ impl StdioPeerTransport {
         self.pool.touch_last_used();
     }
 
-    #[allow(clippy::unused_async)]
     async fn get_rpc(&self) -> NgcResult<StdioRpcClient> {
-        self.pool.acquire_rpc()
+        self.pool.acquire_rpc_async().await
     }
 
     fn redactor(&self) -> &Redactor {
@@ -1073,13 +1166,13 @@ struct SshSpawner {
 }
 
 impl ChildSpawner for SshSpawner {
-    fn spawn_child(&self) -> NgcResult<ManagedChildSession> {
+    fn spawn_child(&self) -> NgcResult<RawSpawnedChild> {
         let argv = self.cfg.build_ssh_argv()?;
         let mut cmd = Command::new(&self.cfg.ssh_program);
         cmd.args(&argv)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .env_clear();
 
         // Preserve minimal non-secret OS execution environment (`PATH`/`HOME`) for `ssh` CLI only.
@@ -1101,27 +1194,21 @@ impl ChildSpawner for SshSpawner {
         })?;
 
         let stdout = child.stdout.take().ok_or_else(|| {
+            let _ = child.kill();
+            let _ = child.wait();
             NgcErrorInfo::new(NgcErrorCode::Internal, "missing piped stdout from ssh")
         })?;
         let stdin = child.stdin.take().ok_or_else(|| {
+            let _ = child.kill();
+            let _ = child.wait();
             NgcErrorInfo::new(NgcErrorCode::Internal, "missing piped stdin to ssh")
         })?;
 
-        let rpc = StdioRpcClient::from_std_pipes(stdout, stdin, self.cfg.client_config).map_err(
-            |err| {
-                let _ = child.kill();
-                let _ = child.wait();
-                NgcErrorInfo::new(
-                    NgcErrorCode::Unavailable,
-                    format!("failed attaching NDJSON-RPC client to ssh pipe: {err}"),
-                )
-            },
-        )?;
-
-        Ok(ManagedChildSession {
-            rpc,
+        Ok(RawSpawnedChild {
             child,
-            last_used: Instant::now(),
+            stdout,
+            stdin,
+            client_config: self.cfg.client_config,
         })
     }
 }
@@ -1209,9 +1296,8 @@ impl SshPeerTransport {
         self.pool.touch_last_used();
     }
 
-    #[allow(clippy::unused_async)]
     async fn get_rpc(&self) -> NgcResult<StdioRpcClient> {
-        self.pool.acquire_rpc()
+        self.pool.acquire_rpc_async().await
     }
 
     fn redactor(&self) -> &Redactor {
@@ -2072,6 +2158,72 @@ exec '{}'\n",
 
         shutdown.cancel();
         srv.await??;
+        Ok(())
+    }
+
+    // spec: FED-008, FED-022, FED-027
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn m20_exchanged_auth_header_distinguished_and_ssh_stderr_does_not_deadlock() -> TestResult
+    {
+        // 1. Matching exchanged auth header is allowed; mismatched or unmarked header is rejected.
+        let mut meta = BTreeMap::new();
+        meta.insert(
+            "authorization".to_owned(),
+            "Bearer exchanged-123".to_owned(),
+        );
+        assert!(enforce_zero_bearer_passthrough(&meta).is_err());
+
+        with_exchanged_auth_header(Some("Bearer exchanged-123".to_owned()), async {
+            assert!(enforce_zero_bearer_passthrough(&meta).is_ok());
+            let mut wrong = BTreeMap::new();
+            wrong.insert("authorization".to_owned(), "Bearer caller-456".to_owned());
+            assert!(enforce_zero_bearer_passthrough(&wrong).is_err());
+        })
+        .await;
+
+        let mut safe_meta = meta.clone();
+        safe_meta.insert("x-trace-tag".to_owned(), "ok".to_owned());
+        let scoped = build_safe_scope(&sample_call_scope(), &safe_meta);
+        assert!(!scoped.metadata.contains_key("authorization"));
+        assert_eq!(
+            scoped.metadata.get("x-trace-tag").map(String::as_str),
+            Some("ok")
+        );
+
+        // 2. Mock SSH writing >128 KiB to stderr must not deadlock because stderr is suppressed.
+        let tmp = ShortTempDir::new("ss1")?;
+        let mock_ssh = tmp.path().join("noisy-ssh");
+        let worker_sh = tmp.path().join("worker.sh");
+        write_executable_script(&worker_sh, &build_ndjson_worker_script(None))?;
+        let noisy_script = format!(
+            "#!/bin/sh\n\
+i=0\n\
+while [ \"$i\" -lt 2048 ]; do\n\
+  printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789\\n' >&2\n\
+  i=$((i + 1))\n\
+done\n\
+exec '{}'\n",
+            worker_sh.display()
+        );
+        write_executable_script(&mock_ssh, &noisy_script)?;
+        let cfg = SshPeerConfig::from_endpoint(
+            "ssh://alice@10.20.30.40:22",
+            vec!["/opt/gap/bin/connector".to_owned()],
+        )?
+        .with_ssh_program(mock_ssh)
+        .with_idle_ttl(Duration::from_secs(2));
+        let transport = SshPeerTransport::new(cfg)?;
+        let health = transport
+            .health(
+                HealthRequest::default(),
+                BTreeMap::new(),
+                &sample_call_scope(),
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_ne!(health.status, 0);
+        transport.shutdown();
         Ok(())
     }
 }

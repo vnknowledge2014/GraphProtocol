@@ -399,6 +399,7 @@ async fn t19_page_limit_clamping_and_zero_limit() {
 
         let expected_hash = canonical_args_and_order_hash(&Map::new(), &[]);
         let decoded_offset = decode_and_verify_cursor(
+            conn.cursor_key(),
             &complete.next_cursor,
             "customers",
             &expected_hash,
@@ -627,6 +628,7 @@ async fn t21_pagination_without_maximum_below_two_and_above_one_minimum() {
     let expected_hash = canonical_args_and_order_hash(&Map::new(), &[]);
     assert_eq!(
         decode_and_verify_cursor(
+            conn.cursor_key(),
             &unbounded_complete.next_cursor,
             "unbounded_items",
             &expected_hash,
@@ -706,6 +708,7 @@ async fn t21_pagination_without_maximum_below_two_and_above_one_minimum() {
     assert_eq!(p1_ids, vec![1, 2, 3]);
     assert_eq!(
         decode_and_verify_cursor(
+            conn.cursor_key(),
             &p1_complete.next_cursor,
             "min_ten_items",
             &expected_hash,
@@ -742,6 +745,7 @@ async fn t21_pagination_without_maximum_below_two_and_above_one_minimum() {
     assert_eq!(p2_ids, vec![4, 5, 6]);
     assert_eq!(
         decode_and_verify_cursor(
+            conn.cursor_key(),
             &p2_complete.next_cursor,
             "min_ten_items",
             &expected_hash,

@@ -1,27 +1,28 @@
 //! `GrpcConnector<T>` implementing the NGC `Connector` trait (`spec/09-compat.md` §5.3, `NGC-020`, `NGC-025`, `NGC-026`, `SEC-011`, `INV-15`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::stream::{self, Stream, StreamExt as _};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
-use gap_ngc_sdk::error::json_map_to_prost_struct;
+use gap_ngc_sdk::error::{json_map_to_prost_struct, prost_struct_to_json_map};
 use gap_ngc_sdk::foreach::{ForeachConfig, SlotRows, foreach, truncate_rows_to_byte_cap};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, Event,
-    HealthRequest, HealthResponse, Limits, MutateRequest, MutateResponse, MutationOutcome, OpKind,
-    PaginationKind, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
-    SubscribeRequest, query_response,
+    ApprovalProof, Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
+    Event, HealthRequest, HealthResponse, Limits, MutateRequest, MutateResponse, MutationOutcome,
+    OpKind, PaginationKind, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
+    SideEffectHint, SubscribeRequest, query_response,
 };
+use gap_sec::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, hex_encode};
 use prost_reflect::MessageDescriptor;
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep_until};
 use tonic::metadata::{Ascii, MetadataKey, MetadataMap, MetadataValue};
 
 use crate::codec::{decode_response_row, encode_request_bytes};
@@ -30,6 +31,64 @@ use crate::reflect::{GrpcTransport, TonicChannelTransport, load_descriptors};
 use crate::schema::{ExtractedGrpcMethod, GrpcSchemaBundle, extract_grpc_schema};
 
 const SATURATED_RETRY_AFTER_MS: u32 = 100;
+const APPROVAL_PROOF_DOMAIN_V2: &[u8] = b"gap-approval-v2";
+const APPROVAL_CLOCK_SKEW_TOLERANCE_MS: i64 = 60_000;
+const MAX_APPROVAL_REPLAY_PER_TENANT: usize = 4_096;
+
+#[derive(Default)]
+struct TenantApprovalReplayCache {
+    per_tenant: BTreeMap<String, TenantReplayBucket>,
+}
+
+#[derive(Default)]
+struct TenantReplayBucket {
+    entries: BTreeMap<String, i64>,
+    order: VecDeque<(String, i64)>,
+}
+
+impl TenantApprovalReplayCache {
+    fn consume_once(
+        &mut self,
+        tenant_id: &str,
+        approval_id: &str,
+        now_ms: i64,
+        ttl_ms: i64,
+    ) -> bool {
+        let bucket = self.per_tenant.entry(tenant_id.to_owned()).or_default();
+        while let Some((front_id, front_exp)) = bucket.order.front() {
+            if *front_exp <= now_ms {
+                let expired_id = front_id.clone();
+                let expired_exp = *front_exp;
+                bucket.order.pop_front();
+                if bucket.entries.get(&expired_id) == Some(&expired_exp) {
+                    bucket.entries.remove(&expired_id);
+                }
+            } else {
+                break;
+            }
+        }
+        if bucket
+            .entries
+            .get(approval_id)
+            .is_some_and(|exp| *exp > now_ms)
+        {
+            return false;
+        }
+        while bucket.entries.len() >= MAX_APPROVAL_REPLAY_PER_TENANT {
+            if let Some((old_id, old_exp)) = bucket.order.pop_front() {
+                if bucket.entries.get(&old_id) == Some(&old_exp) {
+                    bucket.entries.remove(&old_id);
+                }
+            } else {
+                break;
+            }
+        }
+        let exp = now_ms.saturating_add(ttl_ms.max(1));
+        bucket.entries.insert(approval_id.to_owned(), exp);
+        bucket.order.push_back((approval_id.to_owned(), exp));
+        true
+    }
+}
 
 struct Shared<T> {
     config: GrpcConfig,
@@ -37,6 +96,7 @@ struct Shared<T> {
     bundle: GrpcSchemaBundle,
     description: ConnectorDescription,
     in_flight_gate: Arc<Semaphore>,
+    approval_replay: Mutex<TenantApprovalReplayCache>,
 }
 
 struct GuardedQueryStream {
@@ -116,7 +176,7 @@ impl GrpcConnector<TonicChannelTransport> {
             max_dec,
             config.allow_insecure,
             &config.egress_allow,
-            None,
+            config.tls.clone(),
             connect_timeout,
         )?;
         Self::with_transport(config, transport).await
@@ -157,6 +217,7 @@ impl<T: GrpcTransport> GrpcConnector<T> {
                 bundle,
                 description,
                 in_flight_gate: Arc::new(Semaphore::new(in_flight_cap)),
+                approval_replay: Mutex::new(TenantApprovalReplayCache::default()),
             }),
         }
     }
@@ -332,6 +393,233 @@ fn now_timestamp() -> prost_types::Timestamp {
     }
 }
 
+fn current_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+fn push_len_prefixed(msg: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    msg.extend_from_slice(&len.to_le_bytes());
+    msg.extend_from_slice(bytes);
+}
+
+fn sort_json_keys(val: &Value, normalize_ints: bool) -> Value {
+    match val {
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), sort_json_keys(v, normalize_ints)))
+                .collect();
+            let mut out = Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|v| sort_json_keys(v, normalize_ints))
+                .collect(),
+        ),
+        Value::Number(num) if normalize_ints => {
+            if let Some(i) = num.as_i64() {
+                json!(i)
+            } else if let Some(u) = num.as_u64() {
+                json!(u)
+            } else if let Some(f) = num.as_f64() {
+                if f.is_finite()
+                    && f.fract() == 0.0
+                    && (-9_007_199_254_740_992.0..=9_007_199_254_740_992.0).contains(&f)
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let int_val = f as i64;
+                    json!(int_val)
+                } else {
+                    let norm = if f == 0.0 { 0.0 } else { f };
+                    serde_json::Number::from_f64(norm).map_or(Value::Null, Value::Number)
+                }
+            } else {
+                val.clone()
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+fn approval_args_hash(operation: &str, canonical_args: &Value) -> [u8; 32] {
+    let serialized = canonical_args.to_string();
+    let mut payload = Vec::with_capacity(operation.len() + 1 + serialized.len());
+    payload.extend_from_slice(operation.as_bytes());
+    payload.push(0);
+    payload.extend_from_slice(serialized.as_bytes());
+    blake3_hash(&payload)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn approval_proof_signing_bytes_v2(
+    tenant_id: &str,
+    target_branch: &str,
+    approval_id: &str,
+    decided_by: &str,
+    decided_at: &prost_types::Timestamp,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> Vec<u8> {
+    let args_hex = hex_encode(&args_hash);
+    let mut msg = Vec::with_capacity(
+        APPROVAL_PROOF_DOMAIN_V2.len()
+            + tenant_id.len()
+            + target_branch.len()
+            + approval_id.len()
+            + decided_by.len()
+            + operation.len()
+            + args_hex.len()
+            + idempotency_key.len()
+            + 64,
+    );
+    push_len_prefixed(&mut msg, APPROVAL_PROOF_DOMAIN_V2);
+    push_len_prefixed(&mut msg, tenant_id.as_bytes());
+    push_len_prefixed(&mut msg, target_branch.as_bytes());
+    push_len_prefixed(&mut msg, approval_id.as_bytes());
+    push_len_prefixed(&mut msg, decided_by.as_bytes());
+    msg.extend_from_slice(&decided_at.seconds.to_le_bytes());
+    msg.extend_from_slice(&decided_at.nanos.to_le_bytes());
+    push_len_prefixed(&mut msg, operation.as_bytes());
+    push_len_prefixed(&mut msg, args_hex.as_bytes());
+    push_len_prefixed(&mut msg, idempotency_key.as_bytes());
+    msg
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_approval_proof_v2(
+    verifying_key: &Ed25519VerifyingKey,
+    proof: &ApprovalProof,
+    expected_tenant_id: &str,
+    expected_target_branch: &str,
+    expected_operation: &str,
+    args_value: &Value,
+    expected_idempotency_key: &str,
+    now_ms: i64,
+    max_approval_ttl_ms: i64,
+) -> NgcResult<()> {
+    for (name, val) in [
+        ("tenant_id", expected_tenant_id),
+        ("target_branch", expected_target_branch),
+        ("approval_id", proof.approval_id.as_str()),
+        ("decided_by", proof.decided_by.as_str()),
+        ("operation", expected_operation),
+        ("idempotency_key", expected_idempotency_key),
+    ] {
+        if val.is_empty() || val.contains('\0') {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                format!("approval proof field `{name}` must be non-empty and contain no NUL bytes"),
+            ));
+        }
+    }
+    if max_approval_ttl_ms <= 0 {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof TTL must be positive",
+        ));
+    }
+    let Some(decided_ts) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete approval proof metadata",
+        ));
+    };
+    if !(0..1_000_000_000).contains(&decided_ts.nanos) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "invalid approval proof timestamp nanoseconds",
+        ));
+    }
+    let decided_ms = decided_ts
+        .seconds
+        .checked_mul(1_000)
+        .and_then(|s| s.checked_add(i64::from(decided_ts.nanos / 1_000_000)))
+        .ok_or_else(|| {
+            NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "approval proof timestamp overflow",
+            )
+        })?;
+    if decided_ms > now_ms.saturating_add(APPROVAL_CLOCK_SKEW_TOLERANCE_MS) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof decided_at is in the future",
+        ));
+    }
+    if now_ms.saturating_sub(decided_ms) > max_approval_ttl_ms {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof expired",
+        ));
+    }
+    let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "malformed approval proof signature",
+        )
+    })?;
+    let canon_hash = approval_args_hash(expected_operation, &sort_json_keys(args_value, true));
+    let msg_canon = approval_proof_signing_bytes_v2(
+        expected_tenant_id,
+        expected_target_branch,
+        &proof.approval_id,
+        &proof.decided_by,
+        decided_ts,
+        expected_operation,
+        canon_hash,
+        expected_idempotency_key,
+    );
+    if verifying_key.verify(&msg_canon, &raw_sig).is_ok() {
+        return Ok(());
+    }
+    let raw_hash = approval_args_hash(expected_operation, &sort_json_keys(args_value, false));
+    if raw_hash != canon_hash {
+        let msg_raw = approval_proof_signing_bytes_v2(
+            expected_tenant_id,
+            expected_target_branch,
+            &proof.approval_id,
+            &proof.decided_by,
+            decided_ts,
+            expected_operation,
+            raw_hash,
+            expected_idempotency_key,
+        );
+        if verifying_key.verify(&msg_raw, &raw_sig).is_ok() {
+            return Ok(());
+        }
+    }
+    Err(NgcErrorInfo::new(
+        NgcErrorCode::PermissionDenied,
+        "invalid approval proof signature or argument binding",
+    ))
+}
+
+async fn run_unary_with_scope<F, R>(scope: &CallScope, fut: F) -> NgcResult<R>
+where
+    F: std::future::Future<Output = NgcResult<R>>,
+{
+    tokio::select! {
+        biased;
+        () = scope.cancel.cancelled() => {
+            Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"))
+        }
+        () = sleep_until(scope.deadline) => {
+            Err(NgcErrorInfo::new(NgcErrorCode::DeadlineExceeded, "call deadline exceeded"))
+        }
+        res = fut => res,
+    }
+}
+
 fn decode_to_value(
     desc: &MessageDescriptor,
     raw: &[u8],
@@ -388,22 +676,25 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
             ));
         }
 
+        if let Some(ref sel) = request.selection {
+            crate::codec::validate_selection_depth(sel, 0)?;
+        }
         let outbound_meta = build_outbound_metadata(&self.shared.config, &scope)?;
         let call_timeout = effective_timeout(&self.shared.config, &method, &scope)?;
 
         if request.foreach.is_empty() {
             let started = Instant::now();
             let req_bytes = encode_request_bytes(&method.input_desc, request.arguments.as_ref())?;
-            let resp_bytes = self
-                .shared
-                .transport
-                .unary(
+            let resp_bytes = run_unary_with_scope(
+                &scope,
+                self.shared.transport.unary(
                     method.grpc_path.clone(),
                     outbound_meta,
                     req_bytes,
                     call_timeout,
-                )
-                .await?;
+                ),
+            )
+            .await?;
             let row =
                 decode_to_value(&method.output_desc, &resp_bytes, request.selection.as_ref())?;
             let mut rows = vec![row];
@@ -473,10 +764,16 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
                         Err(e) => Err(e),
                         Ok(t) => match encode_request_bytes(&method.input_desc, Some(&merged)) {
                             Err(e) => Err(e),
-                            Ok(payload) => match shared
-                                .transport
-                                .unary(method.grpc_path.clone(), outbound_meta.clone(), payload, t)
-                                .await
+                            Ok(payload) => match run_unary_with_scope(
+                                &scope_for_call,
+                                shared.transport.unary(
+                                    method.grpc_path.clone(),
+                                    outbound_meta.clone(),
+                                    payload,
+                                    t,
+                                ),
+                            )
+                            .await
                             {
                                 Err(e) => Err(e),
                                 Ok(raw) => {
@@ -520,9 +817,30 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
                 ),
             ));
         }
+        if method.kind == OpKind::Query {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                format!(
+                    "read-only gRPC operation `{}` must use Query, not Mutate",
+                    request.operation
+                ),
+            ));
+        }
 
         // Validate arguments before dry-run or upstream transmission.
         let req_bytes = encode_request_bytes(&method.input_desc, request.arguments.as_ref())?;
+        let idem_key = request
+            .ctx
+            .as_ref()
+            .map(|c| c.idempotency_key.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let raw_args_val = Value::Object(
+            request
+                .arguments
+                .as_ref()
+                .map(prost_struct_to_json_map)
+                .unwrap_or_default(),
+        );
 
         if request.dry_run {
             if !self.shared.config.supports_dry_run {
@@ -530,6 +848,30 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
                     NgcErrorCode::Unimplemented,
                     "dry_run is disabled on this gRPC connector",
                 ));
+            }
+            if let Some(ref proof) = request.approval {
+                let vk = self
+                    .shared
+                    .config
+                    .approval_verifying_key
+                    .as_ref()
+                    .ok_or_else(|| {
+                        NgcErrorInfo::new(
+                            NgcErrorCode::FailedPrecondition,
+                            "approval_verifying_key must be configured to verify ApprovalProof",
+                        )
+                    })?;
+                verify_approval_proof_v2(
+                    vk,
+                    proof,
+                    &scope.tenant_id,
+                    &self.shared.config.connector_id,
+                    &request.operation,
+                    &raw_args_val,
+                    idem_key.as_deref().unwrap_or(""),
+                    current_unix_ms(),
+                    self.shared.config.max_approval_ttl_ms,
+                )?;
             }
             let mut report = Map::new();
             report.insert("dryRun".to_owned(), json!(true));
@@ -545,18 +887,116 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
             });
         }
 
+        let is_irreversible =
+            method.descriptor.side_effect_hint == SideEffectHint::SeIrreversible as i32;
+        if is_irreversible {
+            let proof = request.approval.as_ref().ok_or_else(|| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    format!(
+                        "ApprovalProof is required before executing irreversible gRPC mutation `{}`",
+                        method.operation_name
+                    ),
+                )
+            })?;
+            let key = idem_key.as_deref().ok_or_else(|| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "irreversible gRPC mutation requires a non-empty idempotency_key bound in ApprovalProof",
+                )
+            })?;
+            let vk = self
+                .shared
+                .config
+                .approval_verifying_key
+                .as_ref()
+                .ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::FailedPrecondition,
+                        "approval_verifying_key must be configured to execute irreversible gRPC mutations",
+                    )
+                })?;
+            let now_ms = current_unix_ms();
+            verify_approval_proof_v2(
+                vk,
+                proof,
+                &scope.tenant_id,
+                &self.shared.config.connector_id,
+                &request.operation,
+                &raw_args_val,
+                key,
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            )?;
+            let mut replay = self.shared.approval_replay.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned")
+            })?;
+            if !replay.consume_once(
+                &scope.tenant_id,
+                &proof.approval_id,
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            ) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "approval proof replay rejected",
+                ));
+            }
+        } else if let Some(ref proof) = request.approval {
+            let vk = self
+                .shared
+                .config
+                .approval_verifying_key
+                .as_ref()
+                .ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::FailedPrecondition,
+                        "approval_verifying_key must be configured to verify ApprovalProof",
+                    )
+                })?;
+            let now_ms = current_unix_ms();
+            verify_approval_proof_v2(
+                vk,
+                proof,
+                &scope.tenant_id,
+                &self.shared.config.connector_id,
+                &request.operation,
+                &raw_args_val,
+                idem_key.as_deref().unwrap_or(""),
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            )?;
+            let mut replay = self.shared.approval_replay.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned")
+            })?;
+            if !replay.consume_once(
+                &scope.tenant_id,
+                &proof.approval_id,
+                now_ms,
+                self.shared.config.max_approval_ttl_ms,
+            ) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::PermissionDenied,
+                    "approval proof replay rejected",
+                ));
+            }
+        }
+
+        if let Some(ref sel) = request.selection {
+            crate::codec::validate_selection_depth(sel, 0)?;
+        }
         let outbound_meta = build_outbound_metadata(&self.shared.config, &scope)?;
         let call_timeout = effective_timeout(&self.shared.config, &method, &scope)?;
-        let resp_bytes = self
-            .shared
-            .transport
-            .unary(
+        let resp_bytes = run_unary_with_scope(
+            &scope,
+            self.shared.transport.unary(
                 method.grpc_path.clone(),
                 outbound_meta,
                 req_bytes,
                 call_timeout,
-            )
-            .await?;
+            ),
+        )
+        .await?;
         let row = decode_to_value(&method.output_desc, &resp_bytes, request.selection.as_ref())?;
 
         Ok(MutateResponse {
@@ -596,6 +1036,9 @@ impl<T: GrpcTransport> Connector for GrpcConnector<T> {
             ));
         }
 
+        if let Some(ref sel) = request.selection {
+            crate::codec::validate_selection_depth(sel, 0)?;
+        }
         let outbound_meta = build_outbound_metadata(&self.shared.config, &scope)?;
         let call_timeout = effective_timeout(&self.shared.config, &method, &scope)?;
         let req_bytes = encode_request_bytes(&method.input_desc, request.arguments.as_ref())?;
@@ -858,5 +1301,181 @@ mod tests {
             "grpc foreach exceeding max_response_bytes must set Complete.truncated = true"
         );
         assert!(collected.complete.rows_total < 2);
+    }
+
+    // spec: NGC-012, NGC-032, NGC-024, INV-09
+    #[tokio::test]
+    async fn grpc_hardening_uint32_query_mutate_reject_approval_and_selection_depth() {
+        use gap_sec::crypto::{Ed25519SigningKey, base64url_encode};
+
+        let proto_src = r#"
+            syntax = "proto3";
+            package test.sec;
+            message Req { uint32 count = 1; fixed32 tag = 2; }
+            message Resp { uint32 count = 1; }
+            service Svc {
+                rpc ReadOnly(Req) returns (Resp);
+                rpc Wipe(Req) returns (Resp);
+            }
+        "#;
+        let sk = Ed25519SigningKey::from_seed([5_u8; 32]).expect("sk");
+        let vk = sk.verifying_key().expect("vk");
+        let mut policy = crate::config::AdminClassificationPolicy::default();
+        policy
+            .approved_query_methods
+            .insert("test.sec.Svc/ReadOnly".to_owned());
+        policy.approved_side_effects.insert(
+            "test.sec.Svc/Wipe".to_owned(),
+            crate::config::DeclaredSideEffect::Irreversible,
+        );
+        let cfg = GrpcConfig {
+            endpoint: "http://127.0.0.1:50051".to_owned(),
+            source: DescriptorSource::InlineProtos(vec![(
+                "sec.proto".to_owned(),
+                proto_src.to_owned(),
+            )]),
+            trust_tier: TrustTier::T1,
+            admin_policy: policy,
+            approval_verifying_key: Some(vk),
+            ..GrpcConfig::default()
+        };
+        let loaded = crate::reflect::load_descriptors::<StaticUnaryTransport>(
+            &cfg.source,
+            None,
+            &MetadataMap::new(),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("compile inline proto");
+        let bundle = crate::schema::extract_grpc_schema(&loaded.pool, loaded.spec_hash, &cfg)
+            .expect("schema");
+        // uint32 / fixed32 map to Float so > i32::MAX never fails signed 32-bit Int projection.
+        assert!(bundle.schema_sdl.contains("count: Float"));
+        assert!(bundle.schema_sdl.contains("tag: Float"));
+
+        let resp_desc = bundle.methods["Svc_ReadOnly"].output_desc.clone();
+        let mut msg = DynamicMessage::new(resp_desc);
+        msg.try_set_field_by_name("count", prost_reflect::Value::U32(u32::MAX))
+            .expect("set u32::MAX");
+        let conn = GrpcConnector::from_bundle(
+            cfg,
+            StaticUnaryTransport {
+                reply_bytes: Bytes::from(msg.encode_to_vec()),
+            },
+            bundle,
+        );
+
+        let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+        scope.tenant_id = "tenant-a".to_owned();
+
+        // 1. mutate() rejects OpKind::Query.
+        let q_err = conn
+            .mutate(
+                MutateRequest {
+                    operation: "Svc_ReadOnly".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(
+                        &json!({ "count": 1 }).as_object().cloned().expect("obj"),
+                    )),
+                    ..MutateRequest::default()
+                },
+                scope.clone(),
+            )
+            .await
+            .expect_err("mutate on Query must fail");
+        assert_eq!(q_err.code, NgcErrorCode::InvalidArgument);
+
+        // 2. mutate() enforces ApprovalProof on SeIrreversible.
+        let missing = conn
+            .mutate(
+                MutateRequest {
+                    operation: "Svc_Wipe".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(
+                        &json!({ "count": 1 }).as_object().cloned().expect("obj"),
+                    )),
+                    ctx: Some(gap_proto::ngc::v1::CallContext {
+                        idempotency_key: "k-1".to_owned(),
+                        ..gap_proto::ngc::v1::CallContext::default()
+                    }),
+                    ..MutateRequest::default()
+                },
+                scope.clone(),
+            )
+            .await
+            .expect_err("missing ApprovalProof must fail");
+        assert_eq!(missing.code, NgcErrorCode::PermissionDenied);
+
+        let now_ms = current_unix_ms();
+        let ts = prost_types::Timestamp {
+            seconds: now_ms.div_euclid(1_000),
+            nanos: i32::try_from(now_ms.rem_euclid(1_000) * 1_000_000).unwrap_or(0),
+        };
+        let args = json!({ "count": 1 });
+        let args_hash = approval_args_hash("Svc_Wipe", &sort_json_keys(&args, true));
+        let signing_msg = approval_proof_signing_bytes_v2(
+            "tenant-a",
+            "gap-ngc-grpc",
+            "apr-grpc-1",
+            "human-1",
+            &ts,
+            "Svc_Wipe",
+            args_hash,
+            "k-1",
+        );
+        let sig = sk.sign(&signing_msg).expect("sign");
+        let ok = conn
+            .mutate(
+                MutateRequest {
+                    operation: "Svc_Wipe".to_owned(),
+                    arguments: Some(json_map_to_prost_struct(args.as_object().expect("obj"))),
+                    ctx: Some(gap_proto::ngc::v1::CallContext {
+                        idempotency_key: "k-1".to_owned(),
+                        ..gap_proto::ngc::v1::CallContext::default()
+                    }),
+                    approval: Some(ApprovalProof {
+                        approval_id: "apr-grpc-1".to_owned(),
+                        decided_by: "human-1".to_owned(),
+                        decided_at: Some(ts),
+                        signature: base64url_encode(&sig),
+                    }),
+                    ..MutateRequest::default()
+                },
+                scope.clone(),
+            )
+            .await
+            .expect("valid v2 proof must succeed");
+        assert!(ok.result.is_some());
+
+        // 3. Excessive selection depth (> 64) rejected with InvalidArgument.
+        let mut deep = gap_proto::ngc::v1::Selection {
+            fields: vec![gap_proto::ngc::v1::SelectionField {
+                name: "count".to_owned(),
+                alias: String::new(),
+                args: None,
+                children: None,
+            }],
+        };
+        for _ in 0..70 {
+            deep = gap_proto::ngc::v1::Selection {
+                fields: vec![gap_proto::ngc::v1::SelectionField {
+                    name: "nested".to_owned(),
+                    alias: String::new(),
+                    args: None,
+                    children: Some(deep),
+                }],
+            };
+        }
+        let depth_err = conn
+            .query(
+                QueryRequest {
+                    operation: "Svc_ReadOnly".to_owned(),
+                    selection: Some(deep),
+                    ..QueryRequest::default()
+                },
+                scope,
+            )
+            .await
+            .err()
+            .expect("excessive nesting must fail");
+        assert_eq!(depth_err.code, NgcErrorCode::InvalidArgument);
     }
 }

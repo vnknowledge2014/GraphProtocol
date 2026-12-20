@@ -370,9 +370,12 @@ fn build_input_json_schema(op: &ExtractedOperation) -> Value {
         Map::with_capacity(op.parameters.len() + usize::from(op.request_body.is_some()));
     let mut required = Vec::new();
     for p in &op.parameters {
-        props.insert(p.name.clone(), normalize_to_json_schema_2020_12(&p.schema));
+        props.insert(
+            p.sdl_arg_name.clone(),
+            normalize_to_json_schema_2020_12(&p.schema),
+        );
         if p.required {
-            required.push(Value::String(p.name.clone()));
+            required.push(Value::String(p.sdl_arg_name.clone()));
         }
     }
     if let Some(ref rb) = op.request_body {
@@ -558,6 +561,12 @@ pub fn build_schema_bundle(
             };
             field_sig.push_str(&format!(" @sideEffect(level: {se_str})"));
             if let Some(ref comp) = op.compensate {
+                if !is_allowed_graphql_identifier(comp) || comp.starts_with("__") {
+                    return Err(ExtractError::InvalidStructure(format!(
+                        "compensation identifier on `{}` must be a valid non-dunder GraphQL identifier",
+                        op.name
+                    )));
+                }
                 field_sig.push_str(&format!(" @compensate(with: \"{comp}\")"));
             }
             mutation_fields.push(field_sig);

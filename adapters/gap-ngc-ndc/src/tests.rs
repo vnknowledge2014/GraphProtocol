@@ -346,8 +346,11 @@ fn sign_test_approval(
     args: &Value,
     idempotency_key: &str,
 ) -> TestResult<ApprovalProof> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map_err(|e| format!("{e}"))?;
     let ts = prost_types::Timestamp {
-        seconds: 1_764_800_000,
+        seconds: i64::try_from(now.as_secs()).unwrap_or(0),
         nanos: 123,
     };
     let args_hash = compute_approval_args_hash_canonical(operation, args);
@@ -457,10 +460,10 @@ async fn ndc_001_and_006_discover_capabilities_schema_sdl_descriptors_and_digest
     assert!(body.schema_sdl.contains("orders("));
     assert!(body.schema_sdl.contains("high_value_orders("));
     assert!(body.schema_sdl.contains(
-        "delete_order(order_id: Int!, tenant_id: String!): Order! @sideEffect(level: IRREVERSIBLE"
+        "delete_order(order_id: String!, tenant_id: String!): Order! @sideEffect(level: IRREVERSIBLE"
     ));
     assert!(body.schema_sdl.contains(
-        "archive_order(order_id: Int!, tenant_id: String!): Order! @sideEffect(level: REVERSIBLE"
+        "archive_order(order_id: String!, tenant_id: String!): Order! @sideEffect(level: REVERSIBLE"
     ));
     assert!(
         body.schema_sdl
@@ -1705,6 +1708,159 @@ async fn inv_09_ndc_foreach_batch_normalizes_trimmed_tenant_id_check() -> TestRe
         matches!(compiled.slot_plan.get(1), Some(Err(e)) if e.code == NgcErrorCode::PermissionDenied),
         "conflicting tenant_id var must be rejected: {:?}",
         compiled.slot_plan
+    );
+    Ok(())
+}
+
+// spec: NDC-001, NDC-004, NGC-032, INV-09
+#[tokio::test]
+async fn m20_ndc_hardening_where_int64_comp_ping_unknown_args_and_replay_ttl() -> TestResult<()> {
+    // 1. `where` omitted from SDL and rejected as InvalidArgument.
+    let cfg = NdcConfig::new("ndc_sales", "https://ndc.example.com");
+    let mut raw = sample_schema();
+    raw.scalar_types.insert(
+        "UInt32".to_owned(),
+        NdcScalarType {
+            representation: Some(NdcTypeRepresentation {
+                kind: "uint32".to_owned(),
+                one_of: Vec::new(),
+            }),
+            aggregate_functions: BTreeMap::new(),
+            comparison_operators: BTreeMap::new(),
+        },
+    );
+    raw.scalar_types.insert(
+        "Int64".to_owned(),
+        NdcScalarType {
+            representation: Some(NdcTypeRepresentation {
+                kind: "int64".to_owned(),
+                one_of: Vec::new(),
+            }),
+            aggregate_functions: BTreeMap::new(),
+            comparison_operators: BTreeMap::new(),
+        },
+    );
+    if let Some(order_obj) = raw.object_types.get_mut("Order") {
+        order_obj.fields.insert(
+            "big_id".to_owned(),
+            NdcObjectField {
+                description: None,
+                field_type: NdcType::Named {
+                    name: "Int64".to_owned(),
+                },
+                arguments: BTreeMap::new(),
+            },
+        );
+        order_obj.fields.insert(
+            "u_count".to_owned(),
+            NdcObjectField {
+                description: None,
+                field_type: NdcType::Named {
+                    name: "UInt32".to_owned(),
+                },
+                arguments: BTreeMap::new(),
+            },
+        );
+    }
+    let schema =
+        build_ndc_schema(&cfg, sample_capabilities(), raw).map_err(|e| format!("{e:?}"))?;
+    assert!(!schema.schema_sdl.contains("where: JSON"));
+    assert!(schema.schema_sdl.contains("big_id: String!"));
+    assert!(schema.schema_sdl.contains("u_count: String!"));
+
+    let where_args: Map<String, Value> = serde_json::from_value(json!({ "where": { "id": "1" } }))?;
+    let where_err = crate::query::compile_single_query(
+        &schema,
+        &cfg,
+        &QueryRequest {
+            operation: "orders".to_owned(),
+            ..QueryRequest::default()
+        },
+        &where_args,
+        &test_scope("t1"),
+    )
+    .expect_err("arguments.where must be rejected");
+    assert_eq!(where_err.code, NgcErrorCode::InvalidArgument);
+
+    // 2. Unknown arg rejected even when declared_args is empty.
+    let extra_args: Map<String, Value> = serde_json::from_value(json!({ "bogus": 1 }))?;
+    let extra_err = crate::query::compile_single_query(
+        &schema,
+        &cfg,
+        &QueryRequest {
+            operation: "orders".to_owned(),
+            ..QueryRequest::default()
+        },
+        &extra_args,
+        &test_scope("t1"),
+    )
+    .expect_err("unknown arg must fail even when declared_args is empty");
+    assert_eq!(extra_err.code, NgcErrorCode::InvalidArgument);
+
+    // 3. Invalid compensation identifier rejected in config validation.
+    let bad_comp = NdcConfig::new("ndc_sales", "https://ndc.example.com")
+        .with_compensation("create_order", "bad\") @evil(x: \"1");
+    assert!(bad_comp.validate().is_err());
+
+    // 4. `_ndcPing` returns 1 row `{ _ndcPing: true }` when schema has no collections/functions.
+    let empty_schema = NdcSchemaResponse::default();
+    let conn = NdcConnector::with_preloaded_schema(
+        cfg,
+        MockNdcTransport::new(sample_capabilities(), empty_schema.clone()),
+        sample_capabilities(),
+        empty_schema,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let mut ping_stream = conn
+        .query(
+            QueryRequest {
+                operation: "_ndcPing".to_owned(),
+                ..QueryRequest::default()
+            },
+            test_scope("t1"),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let first = ping_stream
+        .next()
+        .await
+        .ok_or("missing _ndcPing chunk")?
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(matches!(
+        first.chunk,
+        Some(query_response::Chunk::Rows(ref rs)) if rs.rows.len() == 1
+    ));
+
+    // 5. Expired ApprovalProof rejected and replay tracker partitioned per tenant.
+    let sk = Ed25519SigningKey::from_seed([11_u8; 32]).map_err(|e| format!("{e:?}"))?;
+    let vk = sk.verifying_key().map_err(|e| format!("{e:?}"))?;
+    let stale_ts = prost_types::Timestamp {
+        seconds: 1_700_000_000,
+        nanos: 0,
+    };
+    let mut stale_proof = sign_test_approval(&sk, "apr-old", "alice", "op", &json!({}), "k")?;
+    stale_proof.decided_at = Some(stale_ts);
+    let stale_err = crate::connector::verify_ndc_approval_proof(
+        &vk,
+        &stale_proof,
+        "t1",
+        "ndc_sales",
+        "op",
+        [0_u8; 32],
+        [0_u8; 32],
+        "k",
+        crate::connector::current_unix_ms(),
+    )
+    .expect_err("expired proof must be rejected");
+    assert_eq!(stale_err.code, NgcErrorCode::PermissionDenied);
+
+    let mut tracker = crate::connector::ApprovalReplayTracker::default();
+    let now_ms = crate::connector::current_unix_ms();
+    assert!(tracker.consume_once("tenant-a", "apr-1", "k-1", now_ms));
+    assert!(!tracker.consume_once("tenant-a", "apr-1", "k-1", now_ms));
+    assert!(
+        tracker.consume_once("tenant-b", "apr-1", "k-1", now_ms),
+        "replay tracker must isolate tenants"
     );
     Ok(())
 }

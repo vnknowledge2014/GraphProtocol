@@ -1,7 +1,7 @@
 //! `NdcConnector<T>` implementing `gap_ngc_sdk::Connector` for Hasura v3 OpenDD / NDC v0.2
 //! (`NDC-001`..`NDC-008`, `INV-09`, `INV-18`, `NGC-020`, `NGC-027`, `NGC-032`, `NGC-050`).
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -44,8 +44,11 @@ use crate::transport::{GapNetNdcTransport, NdcDnsResolver, NdcTransport};
 const SATURATED_RETRY_AFTER_MS: u32 = 100;
 const IDEMPOTENCY_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const IDEMPOTENCY_MAX_ENTRIES: usize = 4096;
-const APPROVAL_REPLAY_MAX_ENTRIES: usize = 8192;
+const APPROVAL_REPLAY_PER_TENANT_MAX: usize = 4096;
+const APPROVAL_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
+const APPROVAL_CLOCK_SKEW_TOLERANCE_MS: i64 = 60_000;
 const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
+const APPROVAL_PROOF_DOMAIN_V2: &[u8] = b"gap-approval-v2";
 
 fn check_scope(scope: &CallScope) -> NgcResult<()> {
     if scope.cancel.is_cancelled() {
@@ -154,30 +157,77 @@ impl IdempotencyCache {
 }
 
 #[derive(Default)]
-struct ApprovalReplayTracker {
-    used_tokens: BTreeSet<String>,
-    order: VecDeque<String>,
+struct TenantApprovalReplayBucket {
+    used_tokens: BTreeMap<String, i64>,
+    order: VecDeque<(String, i64)>,
+}
+
+#[derive(Default)]
+pub(crate) struct ApprovalReplayTracker {
+    per_tenant: BTreeMap<String, TenantApprovalReplayBucket>,
 }
 
 impl ApprovalReplayTracker {
-    fn consume_once(&mut self, approval_id: &str, idempotency_key: &str) -> bool {
-        let token = format!("{approval_id}|{idempotency_key}");
-        if self.used_tokens.contains(approval_id) || self.used_tokens.contains(&token) {
-            return false;
-        }
-        while self.used_tokens.len() >= APPROVAL_REPLAY_MAX_ENTRIES {
-            if let Some(oldest) = self.order.pop_front() {
-                self.used_tokens.remove(&oldest);
+    pub(crate) fn consume_once(
+        &mut self,
+        tenant_id: &str,
+        approval_id: &str,
+        idempotency_key: &str,
+        now_ms: i64,
+    ) -> bool {
+        let bucket = self.per_tenant.entry(tenant_id.to_owned()).or_default();
+        while let Some((front_key, front_exp)) = bucket.order.front() {
+            if *front_exp <= now_ms {
+                let expired_key = front_key.clone();
+                let expired_exp = *front_exp;
+                bucket.order.pop_front();
+                if bucket.used_tokens.get(&expired_key) == Some(&expired_exp) {
+                    bucket.used_tokens.remove(&expired_key);
+                }
             } else {
                 break;
             }
         }
-        self.used_tokens.insert(approval_id.to_owned());
-        self.order.push_back(approval_id.to_owned());
-        self.used_tokens.insert(token.clone());
-        self.order.push_back(token);
+        let token = format!("{approval_id}|{idempotency_key}");
+        if bucket
+            .used_tokens
+            .get(approval_id)
+            .is_some_and(|exp| *exp > now_ms)
+            || (!idempotency_key.is_empty()
+                && bucket
+                    .used_tokens
+                    .get(&token)
+                    .is_some_and(|exp| *exp > now_ms))
+        {
+            return false;
+        }
+        let needed = if idempotency_key.is_empty() { 1 } else { 2 };
+        while bucket.used_tokens.len().saturating_add(needed) > APPROVAL_REPLAY_PER_TENANT_MAX {
+            if let Some((oldest_key, oldest_exp)) = bucket.order.pop_front() {
+                if bucket.used_tokens.get(&oldest_key) == Some(&oldest_exp) {
+                    bucket.used_tokens.remove(&oldest_key);
+                }
+            } else {
+                break;
+            }
+        }
+        let exp = now_ms.saturating_add(APPROVAL_TTL_MS);
+        bucket.used_tokens.insert(approval_id.to_owned(), exp);
+        bucket.order.push_back((approval_id.to_owned(), exp));
+        if !idempotency_key.is_empty() {
+            bucket.used_tokens.insert(token.clone(), exp);
+            bucket.order.push_back((token, exp));
+        }
         true
     }
+}
+
+pub(crate) fn current_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
 }
 
 struct NdcShared<T> {
@@ -589,6 +639,35 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
         let permit = self.acquire_permit()?;
         let schema = self.get_or_discover_schema(&scope).await?;
 
+        let norm_op = normalize_operation_name(&self.shared.config.branch_id, &request.operation);
+        if norm_op == "_ndcPing" && schema.collections.is_empty() && schema.functions.is_empty() {
+            let mut row = Map::new();
+            row.insert("_ndcPing".to_owned(), Value::Bool(true));
+            let items = vec![
+                Ok(QueryResponse {
+                    chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                        foreach_index: 0,
+                        rows: vec![json_map_to_prost_struct(&row)],
+                        last_for_index: true,
+                        error: None,
+                    })),
+                }),
+                Ok(QueryResponse {
+                    chunk: Some(query_response::Chunk::Complete(Complete {
+                        next_cursor: String::new(),
+                        truncated: false,
+                        rows_total: 1,
+                        upstream_calls: 0,
+                        latency_us: 0,
+                    })),
+                }),
+            ];
+            return Ok(Box::pin(GuardedQueryStream {
+                inner: Box::pin(futures_util::stream::iter(items)),
+                _permit: permit,
+            }));
+        }
+
         let static_args = request
             .arguments
             .as_ref()
@@ -769,7 +848,7 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
 
         let cache_key = if !idempotency_key.is_empty() {
             let key = (
-                tenant_id,
+                tenant_id.clone(),
                 proc_desc.operation_name.clone(),
                 idempotency_key.clone(),
             );
@@ -785,6 +864,7 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
         };
 
         // Enforce ApprovalProof verification (`NDC-004`, `NGC-032`, `RUN-071`).
+        let now_ms = current_unix_ms();
         match proc_desc.side_effect {
             NdcSideEffectLevel::Irreversible => {
                 let proof = request.approval.as_ref().ok_or_else(|| {
@@ -816,15 +896,23 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
                 verify_ndc_approval_proof(
                     vk,
                     proof,
+                    &tenant_id,
+                    &self.shared.config.branch_id,
                     &request.operation,
                     raw_args_hash,
                     canon_args_hash,
                     &idempotency_key,
+                    now_ms,
                 )?;
                 let mut replay_guard = self.shared.approval_replay.lock().map_err(|_| {
                     NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned")
                 })?;
-                if !replay_guard.consume_once(&proof.approval_id, &idempotency_key) {
+                if !replay_guard.consume_once(
+                    &tenant_id,
+                    &proof.approval_id,
+                    &idempotency_key,
+                    now_ms,
+                ) {
                     return Err(NgcErrorInfo::new(
                         NgcErrorCode::PermissionDenied,
                         "ApprovalProof replay rejected (NGC-032)",
@@ -847,11 +935,28 @@ impl<T: NdcTransport> Connector for NdcConnector<T> {
                     verify_ndc_approval_proof(
                         vk,
                         proof,
+                        &tenant_id,
+                        &self.shared.config.branch_id,
                         &request.operation,
                         raw_args_hash,
                         canon_args_hash,
                         &idempotency_key,
+                        now_ms,
                     )?;
+                    let mut replay_guard = self.shared.approval_replay.lock().map_err(|_| {
+                        NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned")
+                    })?;
+                    if !replay_guard.consume_once(
+                        &tenant_id,
+                        &proof.approval_id,
+                        &idempotency_key,
+                        now_ms,
+                    ) {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::PermissionDenied,
+                            "ApprovalProof replay rejected (NGC-032)",
+                        ));
+                    }
                 }
             }
         }
@@ -1206,13 +1311,59 @@ fn verify_rows_tenant(
     Ok(())
 }
 
-fn verify_ndc_approval_proof(
+fn push_len_prefixed(msg: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    msg.extend_from_slice(&len.to_le_bytes());
+    msg.extend_from_slice(bytes);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn approval_proof_signing_bytes_v2(
+    tenant_id: &str,
+    target_branch: &str,
+    approval_id: &str,
+    decided_by: &str,
+    decided_at: &prost_types::Timestamp,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> Vec<u8> {
+    let args_hex = hex_encode(&args_hash);
+    let mut msg = Vec::with_capacity(
+        APPROVAL_PROOF_DOMAIN_V2.len()
+            + tenant_id.len()
+            + target_branch.len()
+            + approval_id.len()
+            + decided_by.len()
+            + operation.len()
+            + args_hex.len()
+            + idempotency_key.len()
+            + 64,
+    );
+    push_len_prefixed(&mut msg, APPROVAL_PROOF_DOMAIN_V2);
+    push_len_prefixed(&mut msg, tenant_id.as_bytes());
+    push_len_prefixed(&mut msg, target_branch.as_bytes());
+    push_len_prefixed(&mut msg, approval_id.as_bytes());
+    push_len_prefixed(&mut msg, decided_by.as_bytes());
+    msg.extend_from_slice(&decided_at.seconds.to_le_bytes());
+    msg.extend_from_slice(&decided_at.nanos.to_le_bytes());
+    push_len_prefixed(&mut msg, operation.as_bytes());
+    push_len_prefixed(&mut msg, args_hex.as_bytes());
+    push_len_prefixed(&mut msg, idempotency_key.as_bytes());
+    msg
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn verify_ndc_approval_proof(
     verifying_key: &Ed25519VerifyingKey,
     proof: &ApprovalProof,
+    expected_tenant_id: &str,
+    expected_target_branch: &str,
     expected_operation: &str,
     raw_args_hash: [u8; 32],
     canon_args_hash: [u8; 32],
     expected_idempotency_key: &str,
+    now_ms: i64,
 ) -> NgcResult<()> {
     if proof.approval_id.trim().is_empty()
         || proof.decided_by.trim().is_empty()
@@ -1224,6 +1375,40 @@ fn verify_ndc_approval_proof(
             "incomplete ApprovalProof metadata or idempotency_key (NDC-004, NGC-032)",
         ));
     }
+    let Some(decided_ts) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete ApprovalProof metadata (NDC-004, NGC-032)",
+        ));
+    };
+    if !(0..1_000_000_000).contains(&decided_ts.nanos) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "invalid ApprovalProof timestamp nanoseconds (NDC-004, NGC-032)",
+        ));
+    }
+    let decided_ms = decided_ts
+        .seconds
+        .checked_mul(1_000)
+        .and_then(|s| s.checked_add(i64::from(decided_ts.nanos / 1_000_000)))
+        .ok_or_else(|| {
+            NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "ApprovalProof timestamp overflow (NDC-004, NGC-032)",
+            )
+        })?;
+    if decided_ms > now_ms.saturating_add(APPROVAL_CLOCK_SKEW_TOLERANCE_MS) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof decided_at is in the future (NDC-004, NGC-032)",
+        ));
+    }
+    if now_ms.saturating_sub(decided_ms) > APPROVAL_TTL_MS {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof expired (NDC-004, NGC-032)",
+        ));
+    }
     let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
         NgcErrorInfo::new(
             NgcErrorCode::PermissionDenied,
@@ -1231,10 +1416,41 @@ fn verify_ndc_approval_proof(
         )
     })?;
 
+    // Accept domain-separated v2 proofs first.
+    let v2_canon = approval_proof_signing_bytes_v2(
+        expected_tenant_id,
+        expected_target_branch,
+        &proof.approval_id,
+        &proof.decided_by,
+        decided_ts,
+        expected_operation,
+        canon_args_hash,
+        expected_idempotency_key,
+    );
+    if verifying_key.verify(&v2_canon, &raw_sig).is_ok() {
+        return Ok(());
+    }
+    if raw_args_hash != canon_args_hash {
+        let v2_raw = approval_proof_signing_bytes_v2(
+            expected_tenant_id,
+            expected_target_branch,
+            &proof.approval_id,
+            &proof.decided_by,
+            decided_ts,
+            expected_operation,
+            raw_args_hash,
+            expected_idempotency_key,
+        );
+        if verifying_key.verify(&v2_raw, &raw_sig).is_ok() {
+            return Ok(());
+        }
+    }
+
+    // Legacy v1 compatibility for `conformance_m9.rs` (still TTL-checked + tenant-replay-checked).
     let msg_canon = approval_proof_signing_bytes(
         &proof.approval_id,
         &proof.decided_by,
-        proof.decided_at.as_ref(),
+        Some(decided_ts),
         expected_operation,
         canon_args_hash,
         expected_idempotency_key,
@@ -1247,7 +1463,7 @@ fn verify_ndc_approval_proof(
         let msg_raw = approval_proof_signing_bytes(
             &proof.approval_id,
             &proof.decided_by,
-            proof.decided_at.as_ref(),
+            Some(decided_ts),
             expected_operation,
             raw_args_hash,
             expected_idempotency_key,

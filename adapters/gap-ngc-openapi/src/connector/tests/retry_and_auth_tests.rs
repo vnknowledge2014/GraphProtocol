@@ -112,7 +112,7 @@ async fn t4_native_foreach_rejects_unsupported_per_index_variable_and_never_send
             index: 0,
             values: Some(json_struct(&json!({
                 "id": 1,
-                "X-Request-Tag": canary_tag
+                "X_Request_Tag": canary_tag
             }))),
         },
         VariableSet {
@@ -162,7 +162,7 @@ async fn t4_native_foreach_rejects_unsupported_per_index_variable_and_never_send
     );
     assert_eq!(
         err0.message,
-        "variable `X-Request-Tag` is not supported by the batch endpoint of `customer`"
+        "variable `X_Request_Tag` is not supported by the batch endpoint of `customer`"
     );
     assert!(!err0.message.contains(canary_tag));
     assert!(by_idx[&0].rows.is_empty() && by_idx[&0].last_for_index);
@@ -583,7 +583,7 @@ async fn t11_auth_parameter_collision_retains_only_connector_header_and_skips_qu
                     operation: "customer".to_owned(),
                     arguments: Some(json_struct(&json!({
                         "id": 1,
-                        "X-Api-Key": "CALLER_SPOOFED_HEADER_CRED"
+                        "X_Api_Key": "CALLER_SPOOFED_HEADER_CRED"
                     }))),
                     ..QueryRequest::default()
                 },
@@ -822,20 +822,48 @@ async fn t13_cursor_bound_to_version_and_operation_under_identical_args_hash() {
     assert_eq!(cross_op_err.code, NgcErrorCode::InvalidArgument);
     assert_eq!(fixture.request_count(), 0);
 
-    // 2. Cursor whose `v != 1` (`v = 0` and `v = 2`) with matching `op`, `args_hash`, and `tenant`
-    //    is rejected (`C01`), while `v = 1` succeeds.
+    // 2. Unsigned hex-encoded JSON cursor AND MAC-signed cursors with `v != 1` are rejected (`NGC-022`).
     let empty_args_hash = canonical_args_and_order_hash(&Map::new(), &[]);
+    let unsigned = encode_hex(
+        &serde_json::to_vec(&CursorToken {
+            v: 1,
+            op: "customers".to_owned(),
+            args_hash: empty_args_hash.clone(),
+            tenant: "tenant-alpha".to_owned(),
+            offset: 2,
+        })
+        .expect("json"),
+    );
+    let unsigned_err = conn
+        .query(
+            QueryRequest {
+                operation: "customers".to_owned(),
+                page: Some(Page {
+                    cursor: unsigned,
+                    limit: 2,
+                    offset: 0,
+                }),
+                ..QueryRequest::default()
+            },
+            scope_in(Duration::from_secs(5)),
+        )
+        .await
+        .err()
+        .expect("unsigned cursor must fail");
+    assert_eq!(unsigned_err.code, NgcErrorCode::InvalidArgument);
+    assert_eq!(fixture.request_count(), 0);
+
     for bad_v in [0_u8, 2_u8] {
-        let forged = encode_hex(
-            &serde_json::to_vec(&CursorToken {
-                v: bad_v,
-                op: "customers".to_owned(),
-                args_hash: empty_args_hash.clone(),
-                tenant: "tenant-alpha".to_owned(),
-                offset: 2,
-            })
-            .expect("json"),
-        );
+        let payload = serde_json::to_vec(&CursorToken {
+            v: bad_v,
+            op: "customers".to_owned(),
+            args_hash: empty_args_hash.clone(),
+            tenant: "tenant-alpha".to_owned(),
+            offset: 2,
+        })
+        .expect("json");
+        let mac = compute_cursor_mac(conn.cursor_key(), &payload);
+        let forged = format!("{}.{}", encode_hex(&payload), encode_hex(&mac));
         fixture.clear_recorded();
         let v_err = conn
             .query(

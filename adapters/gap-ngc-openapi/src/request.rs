@@ -406,18 +406,20 @@ pub fn build_request(
                         "missing path parameter definition `{slot}`"
                     )));
                 };
-                let Some(val) = arguments.get(slot) else {
+                let Some(val) = arguments.get(&param.sdl_arg_name) else {
                     return Err(RequestBuildError::SchemaViolation(format!(
-                        "missing required path argument `{slot}`"
+                        "missing required path argument `{}`",
+                        param.sdl_arg_name
                     )));
                 };
                 let ParamShape::Scalar(prim) = param.shape else {
                     return Err(RequestBuildError::SchemaViolation(format!(
-                        "path parameter `{slot}` must be scalar"
+                        "path parameter `{}` must be scalar",
+                        param.sdl_arg_name
                     )));
                 };
-                let raw_str = format_scalar_value(slot, prim, val)?;
-                rendered_segments.push(encode_path_segment_value(slot, &raw_str)?);
+                let raw_str = format_scalar_value(&param.sdl_arg_name, prim, val)?;
+                rendered_segments.push(encode_path_segment_value(&param.sdl_arg_name, &raw_str)?);
             }
         }
     }
@@ -430,7 +432,7 @@ pub fn build_request(
 
     let mut headers = Vec::new();
     for param in &op.parameters {
-        let Some(val) = arguments.get(&param.name) else {
+        let Some(val) = arguments.get(&param.sdl_arg_name) else {
             continue;
         };
         if val.is_null() {
@@ -557,7 +559,7 @@ mod tests {
         let schema = &bundle.operations["customer"].input_json_schema;
 
         // Valid integer and protobuf-style 1.0 float representation of integer
-        let ok_args = json!({ "id": 1.0, "X-Request-Tag": "req_01" })
+        let ok_args = json!({ "id": 1.0, "X_Request_Tag": "req_01" })
             .as_object()
             .cloned()
             .expect("obj");
@@ -566,6 +568,13 @@ mod tests {
         assert_eq!(built.headers.len(), 1);
         assert_eq!(built.headers[0].0.as_str(), "x-request-tag");
         assert_eq!(built.headers[0].1.to_str().expect("str"), "req_01");
+
+        // Raw wire parameter name (`X-Request-Tag`) must be rejected when `sdl_arg_name` differs.
+        let raw_wire_name = json!({ "id": 1, "X-Request-Tag": "req_01" })
+            .as_object()
+            .cloned()
+            .expect("obj");
+        assert!(build_request(customer, schema, &raw_wire_name).is_err());
 
         // Missing required `id`
         let missing = Map::new();
@@ -594,14 +603,14 @@ mod tests {
         assert!(build_request(customer, schema, &unknown).is_err());
 
         // Exact `maxLength` (64 chars ok, 65 chars > 64 rejected), `minimum`/`maximum` on `limit` (1 and 200 ok, 0 and 201 rejected), and failing `pattern`
-        let exact_len = json!({ "id": 1, "X-Request-Tag": "a".repeat(64) })
+        let exact_len = json!({ "id": 1, "X_Request_Tag": "a".repeat(64) })
             .as_object()
             .cloned()
             .expect("obj");
         assert!(build_request(customer, schema, &exact_len).is_ok());
 
         let too_long = "a".repeat(65);
-        let over_len = json!({ "id": 1, "X-Request-Tag": too_long })
+        let over_len = json!({ "id": 1, "X_Request_Tag": too_long })
             .as_object()
             .cloned()
             .expect("obj");
@@ -627,7 +636,7 @@ mod tests {
             assert!(build_request(customers, cust_schema, &m).is_err());
         }
 
-        let bad_pat = json!({ "id": 1, "X-Request-Tag": "bad space!" })
+        let bad_pat = json!({ "id": 1, "X_Request_Tag": "bad space!" })
             .as_object()
             .cloned()
             .expect("obj");
@@ -742,7 +751,7 @@ mod tests {
         let h_schema = &h_bundle.operations["h"].input_json_schema;
 
         for injected in ["ok\r\nX-Injected: evil", "ok\nevil", "ok\revil", "ok\0evil"] {
-            let args = json!({ "X-Free": injected })
+            let args = json!({ "X_Free": injected })
                 .as_object()
                 .cloned()
                 .expect("obj");
@@ -807,7 +816,7 @@ mod tests {
                 static PROP_FIXTURE: (ExtractedOperation, Value) = build_prop_fixture();
             }
 
-            let args = json!({ "sku": sku, "q": qval, "X-Custom": hval })
+            let args = json!({ "sku": sku, "q": qval, "X_Custom": hval })
                 .as_object()
                 .cloned()
                 .expect("obj");
@@ -1118,7 +1127,7 @@ mod tests {
             .expect("optional null query args must succeed");
         assert_eq!(built_custs.path_and_query, "/customers");
 
-        let opt_hdr_null = json!({ "id": 1, "X-Request-Tag": null })
+        let opt_hdr_null = json!({ "id": 1, "X_Request_Tag": null })
             .as_object()
             .cloned()
             .expect("obj");
@@ -1247,14 +1256,14 @@ mod tests {
         let q_op = &ext.operations[0];
         let q_schema = &bundle.operations["q"].input_json_schema;
 
-        let scalar_args = json!({ "a b&c=d": "val_1" })
+        let scalar_args = json!({ "a_b_c_d": "val_1" })
             .as_object()
             .cloned()
             .expect("obj");
         let built_scalar = build_request(q_op, q_schema, &scalar_args).expect("build scalar");
         assert_eq!(built_scalar.path_and_query, "/q?a%20b%26c%3Dd=val_1");
 
-        let array_args = json!({ "x y&z=w": [10, 20] })
+        let array_args = json!({ "x_y_z_w": [10, 20] })
             .as_object()
             .cloned()
             .expect("obj");

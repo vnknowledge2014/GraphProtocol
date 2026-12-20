@@ -744,6 +744,24 @@ pub fn build_agent_card(
     config: &AgentCardConfig,
     signing_key: Option<(&str, &Ed25519SigningKey)>,
 ) -> GapResult<AgentCard> {
+    build_agent_card_with_filter(snapshot, config, signing_key, |_| true)
+}
+
+/// Builds a deterministic `A2A v1.0` [`AgentCard`] filtering branch skills with `branch_visible`
+/// before signing (`CMP-020`, `INV-05`, `Q-12`).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::ValidationError`] if `config.supported_interfaces` is empty or JWS signing fails.
+pub fn build_agent_card_with_filter<F>(
+    snapshot: &Snapshot,
+    config: &AgentCardConfig,
+    signing_key: Option<(&str, &Ed25519SigningKey)>,
+    branch_visible: F,
+) -> GapResult<AgentCard>
+where
+    F: Fn(&gap_core::snapshot::BranchDescriptor) -> bool,
+{
     if config.supported_interfaces.is_empty() {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -778,7 +796,11 @@ pub fn build_agent_card(
     let mut trusted_branches: Vec<_> = snapshot
         .branches
         .values()
-        .filter(|b| b.status == BranchStatus::Active && !matches!(b.trust, TrustTier::T2))
+        .filter(|b| {
+            b.status == BranchStatus::Active
+                && !matches!(b.trust, TrustTier::T2)
+                && branch_visible(b)
+        })
         .collect();
     trusted_branches.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
 
@@ -876,6 +898,7 @@ pub fn verify_agent_card_signatures(
         ));
     }
     let payload_b64 = base64url_encode(card.canonical_unsigned_json().as_bytes());
+    let mut verified_eddsa = false;
     for entry in &card.signatures {
         let protected_bytes = base64url_decode(&entry.protected)?;
         let protected_str = std::str::from_utf8(&protected_bytes).map_err(|_| {
@@ -885,15 +908,18 @@ pub fn verify_agent_card_signatures(
             )
         })?;
         let protected_json = JsonValue::parse(protected_str)?;
-        if protected_json.get_str("alg") != Some("EdDSA") {
-            return Err(GapError::new(
-                ErrorCode::Unauthenticated,
-                "AgentCard JWS alg must be EdDSA",
-            ));
+        if protected_json.get_str("alg") == Some("EdDSA") {
+            let sig_bytes = base64url_decode(&entry.signature)?;
+            let signing_input = format!("{}.{payload_b64}", entry.protected);
+            verifying_key.verify(signing_input.as_bytes(), &sig_bytes)?;
+            verified_eddsa = true;
         }
-        let sig_bytes = base64url_decode(&entry.signature)?;
-        let signing_input = format!("{}.{payload_b64}", entry.protected);
-        verifying_key.verify(signing_input.as_bytes(), &sig_bytes)?;
+    }
+    if !verified_eddsa {
+        return Err(GapError::new(
+            ErrorCode::Unauthenticated,
+            "AgentCard missing EdDSA JWS signature",
+        ));
     }
     Ok(true)
 }

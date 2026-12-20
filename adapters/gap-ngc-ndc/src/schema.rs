@@ -633,11 +633,25 @@ pub fn build_ndc_schema(
             .or_else(|| config.side_effect_overrides.get(&op_name))
             .copied()
             .unwrap_or(NdcSideEffectLevel::Irreversible);
-        let compensation_operation = config
+        let compensation_operation = match config
             .compensations
             .get(&proc_info.name)
             .or_else(|| config.compensations.get(&op_name))
-            .cloned();
+        {
+            None => None,
+            Some(c) => {
+                if !is_allowed_graphql_identifier(c) || c.starts_with("__") {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        format!(
+                            "compensation identifier on NDC procedure `{}` must be a valid non-dunder GraphQL identifier",
+                            proc_info.name
+                        ),
+                    ));
+                }
+                Some(c.clone())
+            }
+        };
         let result_fields = proc_info
             .result_type
             .innermost_named()
@@ -878,8 +892,12 @@ fn map_graphql_type_names(schema: &NdcSchemaResponse) -> GraphqlTypeNameMap {
                     scalar_map.insert(name.clone(), "Boolean".to_owned());
                     continue;
                 }
-                "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" => {
+                "int8" | "int16" | "int32" | "uint8" | "uint16" => {
                     scalar_map.insert(name.clone(), "Int".to_owned());
+                    continue;
+                }
+                "int64" | "uint32" | "uint64" => {
+                    scalar_map.insert(name.clone(), "String".to_owned());
                     continue;
                 }
                 "float32" | "float64" => {
@@ -993,7 +1011,8 @@ fn render_ndc_type_inner(
                 }
             } else {
                 match name.as_str() {
-                    "Int" | "Int8" | "Int16" | "Int32" | "Int64" => "Int".to_owned(),
+                    "Int" | "Int8" | "Int16" | "Int32" => "Int".to_owned(),
+                    "Int64" | "UInt32" | "UInt64" => "String".to_owned(),
                     "Float" | "Float32" | "Float64" => "Float".to_owned(),
                     "Boolean" | "Bool" => "Boolean".to_owned(),
                     "ID" => "ID".to_owned(),
@@ -1152,7 +1171,6 @@ fn build_ndc_sdl(
             }
             args_parts.push(format!("limit: Int = {}", config.max_rows));
             args_parts.push("offset: Int = 0".to_owned());
-            args_parts.push("where: JSON".to_owned());
             let args_str = format!("({})", args_parts.join(", "));
             let weight = if col.key_columns.is_empty() { 5 } else { 2 };
             sdl.push_str(&format!(
@@ -1179,8 +1197,10 @@ fn build_ndc_sdl(
             let ret_gql = render_ndc_type_to_graphql(&proc_desc.result_type, names, false);
             let args_str = format_graphql_args(&proc_desc.arguments, names);
             let comp_str = match &proc_desc.compensation_operation {
-                Some(c) => format!(" @compensate(with: \"{c}\")"),
-                None => String::new(),
+                Some(c) if is_allowed_graphql_identifier(c) && !c.starts_with("__") => {
+                    format!(" @compensate(with: \"{c}\")")
+                }
+                _ => String::new(),
             };
             sdl.push_str(&format!(
                 "  {}{args_str}: {ret_gql} @sideEffect(level: {}, idempotent: false, dryRun: true){comp_str} @cost(weight: 5)\n",
@@ -1282,7 +1302,6 @@ fn build_operation_descriptors(
             "offset".to_owned(),
             json!({ "type": "integer", "minimum": 0 }),
         );
-        input_props.insert("where".to_owned(), json!({ "type": ["object", "null"] }));
 
         let mut output_props = Map::new();
         let mut pii_list = Vec::new();
@@ -1496,9 +1515,10 @@ fn ndc_type_to_json_schema(ndc_type: &NdcType, schema: &NdcSchemaResponse) -> Va
             {
                 return match repr.kind.as_str() {
                     "boolean" => json!({ "type": "boolean" }),
-                    "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" => {
+                    "int8" | "int16" | "int32" | "uint8" | "uint16" => {
                         json!({ "type": "integer" })
                     }
+                    "int64" | "uint32" | "uint64" => json!({ "type": "string" }),
                     "float32" | "float64" => json!({ "type": "number" }),
                     "json" => {
                         json!({ "type": ["object", "array", "string", "number", "boolean", "null"] })
@@ -1510,7 +1530,8 @@ fn ndc_type_to_json_schema(ndc_type: &NdcType, schema: &NdcSchemaResponse) -> Va
                 };
             }
             match name.as_str() {
-                "Int" | "Int8" | "Int16" | "Int32" | "Int64" => json!({ "type": "integer" }),
+                "Int" | "Int8" | "Int16" | "Int32" => json!({ "type": "integer" }),
+                "Int64" | "UInt32" | "UInt64" => json!({ "type": "string" }),
                 "Float" | "Float32" | "Float64" => json!({ "type": "number" }),
                 "Boolean" | "Bool" => json!({ "type": "boolean" }),
                 "JSON" => {

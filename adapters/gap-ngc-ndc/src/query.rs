@@ -18,6 +18,7 @@ use crate::schema::{
 };
 
 const MAX_PREDICATE_DEPTH: usize = 32;
+const MAX_SELECTION_DEPTH: usize = 64;
 const MAX_INLINE_IN_ITEMS: usize = 128;
 
 /// `PredicateOp` operators advertised in `Describe.capabilities.predicate_ops` (`NGC-023`).
@@ -575,8 +576,9 @@ pub fn compile_single_query(
         );
     }
 
-    let (fields, retained_fields) = build_bounded_projection(
+    let (fields, retained_fields) = build_bounded_projection_with_types(
         object_fields,
+        Some(&schema.object_types),
         key_columns,
         &config.tenant_column,
         request.selection.as_ref(),
@@ -682,8 +684,9 @@ pub fn compile_foreach_batch(
     };
 
     let (effective_limit, offset) = resolve_limit_and_offset(page, static_args, config.max_rows)?;
-    let (fields, retained_fields) = build_bounded_projection(
+    let (fields, retained_fields) = build_bounded_projection_with_types(
         object_fields,
+        Some(&schema.object_types),
         key_columns,
         &config.tenant_column,
         selection,
@@ -928,10 +931,16 @@ fn compile_static_arguments(
 ) -> NgcResult<BTreeMap<String, NdcArgument>> {
     let mut out = BTreeMap::new();
     for (k, v) in static_args {
-        if matches!(k.as_str(), "limit" | "offset" | "where") {
+        if matches!(k.as_str(), "limit" | "offset") {
             continue;
         }
-        if !declared_args.is_empty() && !declared_args.contains_key(k) {
+        if k == "where" {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "argument `where` is not supported on NDC queries; pass filters via QueryRequest.predicate",
+            ));
+        }
+        if !declared_args.contains_key(k) {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::InvalidArgument,
                 format!("unknown NDC argument `{k}`"),
@@ -946,6 +955,104 @@ fn compile_static_arguments(
 /// tenant guard column (`NDC-005`, `INV-18`).
 pub fn build_bounded_projection(
     object_fields: &BTreeMap<String, NdcObjectField>,
+    key_columns: &[String],
+    tenant_column: &str,
+    selection: Option<&Selection>,
+    is_scalar_function: bool,
+) -> NgcResult<(BTreeMap<String, NdcField>, BTreeSet<String>)> {
+    build_bounded_projection_with_types(
+        object_fields,
+        None,
+        key_columns,
+        tenant_column,
+        selection,
+        is_scalar_function,
+    )
+}
+
+fn build_nested_projection(
+    field_type: &NdcType,
+    object_types: Option<&BTreeMap<String, crate::schema::NdcObjectType>>,
+    children: &Selection,
+    depth: usize,
+) -> NgcResult<Option<Box<NdcNestedField>>> {
+    if depth > MAX_SELECTION_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("NDC selection nesting exceeds maximum depth of {MAX_SELECTION_DEPTH}"),
+        ));
+    }
+    if children.fields.is_empty() {
+        return Ok(None);
+    }
+    match field_type {
+        NdcType::Nullable { underlying_type } => {
+            build_nested_projection(underlying_type, object_types, children, depth)
+        }
+        NdcType::Array { element_type } => {
+            let inner = build_nested_projection(element_type, object_types, children, depth + 1)?;
+            Ok(inner.map(|b| Box::new(NdcNestedField::Array { fields: b })))
+        }
+        NdcType::Named { name } => {
+            let child_fields = object_types.and_then(|ot| ot.get(name)).map(|o| &o.fields);
+            let mut nested = BTreeMap::new();
+            for sf in &children.fields {
+                if sf.name == "__typename" {
+                    continue;
+                }
+                if let Some(allowed) = child_fields
+                    && !allowed.contains_key(&sf.name)
+                {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        format!(
+                            "selected nested field `{}` does not exist on NDC object `{name}`",
+                            sf.name
+                        ),
+                    ));
+                }
+                let out_name = if sf.alias.is_empty() {
+                    sf.name.clone()
+                } else {
+                    sf.alias.clone()
+                };
+                let grand_children =
+                    match (&sf.children, child_fields.and_then(|m| m.get(&sf.name))) {
+                        (Some(sub), Some(fdef)) if !sub.fields.is_empty() => {
+                            build_nested_projection(&fdef.field_type, object_types, sub, depth + 1)?
+                        }
+                        (Some(sub), None) if !sub.fields.is_empty() => build_nested_projection(
+                            &NdcType::Named {
+                                name: sf.name.clone(),
+                            },
+                            object_types,
+                            sub,
+                            depth + 1,
+                        )?,
+                        _ => None,
+                    };
+                nested.insert(
+                    out_name,
+                    NdcField::Column {
+                        column: sf.name.clone(),
+                        fields: grand_children,
+                        arguments: BTreeMap::new(),
+                    },
+                );
+            }
+            if nested.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(Box::new(NdcNestedField::Object { fields: nested })))
+            }
+        }
+        NdcType::Predicate { .. } => Ok(None),
+    }
+}
+
+fn build_bounded_projection_with_types(
+    object_fields: &BTreeMap<String, NdcObjectField>,
+    object_types: Option<&BTreeMap<String, crate::schema::NdcObjectType>>,
     key_columns: &[String],
     tenant_column: &str,
     selection: Option<&Selection>,
@@ -975,12 +1082,12 @@ pub fn build_bounded_projection(
             if sf.name == "__typename" {
                 continue;
             }
-            if !object_fields.contains_key(&sf.name) {
+            let Some(fdef) = object_fields.get(&sf.name) else {
                 return Err(NgcErrorInfo::new(
                     NgcErrorCode::InvalidArgument,
                     format!("selected field `{}` does not exist in NDC schema", sf.name),
                 ));
-            }
+            };
             let out_name = if sf.alias.is_empty() {
                 sf.name.clone()
             } else {
@@ -1006,11 +1113,17 @@ pub fn build_bounded_projection(
                 }
                 sf.alias.clone()
             };
+            let nested = match &sf.children {
+                Some(ch) if !ch.fields.is_empty() => {
+                    build_nested_projection(&fdef.field_type, object_types, ch, 1)?
+                }
+                _ => None,
+            };
             fields.insert(
                 out_name.clone(),
                 NdcField::Column {
                     column: sf.name.clone(),
-                    fields: None,
+                    fields: nested,
                     arguments: BTreeMap::new(),
                 },
             );
@@ -1507,7 +1620,7 @@ pub fn compile_procedure_mutation(
     }
 
     for key in raw_args.keys() {
-        if !proc_desc.arguments.is_empty() && !proc_desc.arguments.contains_key(key) {
+        if !proc_desc.arguments.contains_key(key) {
             return Err(NgcErrorInfo::new(
                 NgcErrorCode::InvalidArgument,
                 format!(

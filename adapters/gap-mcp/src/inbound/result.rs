@@ -602,12 +602,36 @@ pub(crate) fn build_graphql_tool_result(
     snapshot: &Snapshot,
     root_type_name: Option<&str>,
     alias_to_field: &AliasMap,
-    mut resp: GraphqlResponse,
+    resp: GraphqlResponse,
     budget_tokens: Option<usize>,
 ) -> Value {
-    let redactor = gap_sec::vault::Redactor::new();
+    let default_redactor = gap_sec::vault::Redactor::new();
+    build_graphql_tool_result_with_redactor(
+        config,
+        era,
+        snapshot,
+        root_type_name,
+        alias_to_field,
+        resp,
+        budget_tokens,
+        &default_redactor,
+    )
+}
+
+/// Maps a [`GraphqlResponse`] into an MCP `CallToolResult` using the caller's shared [`gap_sec::vault::Redactor`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_graphql_tool_result_with_redactor(
+    config: &FacadeConfig,
+    era: WireEra,
+    snapshot: &Snapshot,
+    root_type_name: Option<&str>,
+    alias_to_field: &AliasMap,
+    mut resp: GraphqlResponse,
+    budget_tokens: Option<usize>,
+    redactor: &gap_sec::vault::Redactor,
+) -> Value {
     for err in &mut resp.errors {
-        *err = redact_mcp_gap_error(err, &redactor);
+        *err = redact_mcp_gap_error(err, redactor);
     }
 
     let is_error = !resp.errors.is_empty() && !has_usable_data(resp.data.as_ref());

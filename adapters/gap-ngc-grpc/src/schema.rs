@@ -514,10 +514,8 @@ impl SdlCollector {
                 "JSON".to_owned()
             } else {
                 let base = match field.kind() {
-                    Kind::Double | Kind::Float => "Float".to_owned(),
-                    Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 | Kind::Uint32 | Kind::Fixed32 => {
-                        "Int".to_owned()
-                    }
+                    Kind::Double | Kind::Float | Kind::Uint32 | Kind::Fixed32 => "Float".to_owned(),
+                    Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => "Int".to_owned(),
                     Kind::Int64
                     | Kind::Sint64
                     | Kind::Sfixed64
@@ -557,10 +555,8 @@ impl SdlCollector {
                 "JSON".to_owned()
             } else {
                 let base = match field.kind() {
-                    Kind::Double | Kind::Float => "Float".to_owned(),
-                    Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 | Kind::Uint32 | Kind::Fixed32 => {
-                        "Int".to_owned()
-                    }
+                    Kind::Double | Kind::Float | Kind::Uint32 | Kind::Fixed32 => "Float".to_owned(),
+                    Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => "Int".to_owned(),
                     Kind::Int64
                     | Kind::Sint64
                     | Kind::Sfixed64
@@ -596,10 +592,8 @@ impl SdlCollector {
                 "JSON".to_owned()
             } else {
                 let base = match field.kind() {
-                    Kind::Double | Kind::Float => "Float".to_owned(),
-                    Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 | Kind::Uint32 | Kind::Fixed32 => {
-                        "Int".to_owned()
-                    }
+                    Kind::Double | Kind::Float | Kind::Uint32 | Kind::Fixed32 => "Float".to_owned(),
+                    Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => "Int".to_owned(),
                     Kind::Int64
                     | Kind::Sint64
                     | Kind::Sfixed64

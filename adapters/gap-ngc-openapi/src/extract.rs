@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gap_core::ids::{MAX_OPERATION_NAME_LEN, is_reserved_root_field};
+use gap_core::ids::{
+    MAX_OPERATION_NAME_LEN, is_allowed_graphql_identifier, is_reserved_root_field,
+};
 use serde_json::{Map, Value};
 
 use crate::auth::is_dot_segment_any_spelling;
@@ -1236,12 +1238,22 @@ fn extract_single_operation(
     let compensate = if method_kind == HttpMethod::Get {
         None
     } else {
-        op_obj
+        match op_obj
             .get("x-gap-compensate")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(str::to_owned)
+        {
+            None => None,
+            Some(comp) => {
+                if !is_allowed_graphql_identifier(comp) || comp.starts_with("__") {
+                    return Err(ExtractError::InvalidStructure(format!(
+                        "`x-gap-compensate` on `{path_template}` must be a valid non-dunder GraphQL identifier"
+                    )));
+                }
+                Some(comp.to_owned())
+            }
+        }
     };
 
     operations.push(ExtractedOperation {

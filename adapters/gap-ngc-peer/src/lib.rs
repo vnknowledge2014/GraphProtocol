@@ -73,32 +73,45 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         // spec: FED-002, ARC-001, ARC-002
         assert_eq!(DEFAULT_MAX_HOPS, 4);
-        let mock = MockConnector::new().on_describe(|_req, _scope| {
-            Ok(DescribeResponse {
-                not_modified: false,
-                description: Some(ConnectorDescription {
-                    connector_id: "peer-alpha".to_owned(),
-                    connector_version: env!("CARGO_PKG_VERSION").to_owned(),
-                    ngc_version: NGC_WIRE_VERSION.to_owned(),
-                    protocol: Protocol::Custom as i32,
-                    spec_hash: String::new(),
-                    capabilities: Some(Capabilities {
-                        foreach_batch: true,
-                        sketch: true,
-                        ..Capabilities::default()
+        let mock = MockConnector::new()
+            .on_describe(|_req, _scope| {
+                Ok(DescribeResponse {
+                    not_modified: false,
+                    description: Some(ConnectorDescription {
+                        connector_id: "peer-alpha".to_owned(),
+                        connector_version: env!("CARGO_PKG_VERSION").to_owned(),
+                        ngc_version: NGC_WIRE_VERSION.to_owned(),
+                        protocol: Protocol::Custom as i32,
+                        spec_hash: String::new(),
+                        capabilities: Some(Capabilities {
+                            foreach_batch: true,
+                            sketch: true,
+                            ..Capabilities::default()
+                        }),
+                        limits: None,
+                        schema_sdl: String::new(),
+                        operations: Vec::new(),
+                        meta: Some(MetaSummary {
+                            node_categories: vec!["gap_peer".to_owned()],
+                            edge_predicates: Vec::new(),
+                            synopsis_hint: "federated GAP peer node".to_owned(),
+                        }),
+                        auth: None,
                     }),
-                    limits: None,
-                    schema_sdl: String::new(),
-                    operations: Vec::new(),
-                    meta: Some(MetaSummary {
-                        node_categories: vec!["gap_peer".to_owned()],
-                        edge_predicates: Vec::new(),
-                        synopsis_hint: "federated GAP peer node".to_owned(),
-                    }),
-                    auth: None,
-                }),
+                })
             })
-        });
+            .on_query(|_req, _scope| {
+                Ok(Box::pin(futures_util::stream::iter(vec![Ok(
+                    gap_proto::ngc::v1::QueryResponse {
+                        chunk: Some(gap_proto::ngc::v1::query_response::Chunk::Complete(
+                            gap_proto::ngc::v1::Complete {
+                                upstream_calls: 1,
+                                ..gap_proto::ngc::v1::Complete::default()
+                            },
+                        )),
+                    },
+                )])))
+            });
         let core = std::sync::Arc::new(ServerCore::new(mock, ServerConfig::default()));
         let (grpc_client, _handle) = in_memory_grpc(core);
         let cfg = PeerConnectorConfig::new("peer-alpha", "agg-node", "http://127.0.0.1:50051");

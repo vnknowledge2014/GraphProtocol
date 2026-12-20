@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use gap_core::config::{BranchAuthKind, BranchAuthSpec, SecretRef};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
+use gap_core::ids::is_allowed_graphql_identifier;
 use gap_net::TlsClientConfig;
 use gap_ngc_sdk::connector::NgcResult;
 use gap_proto::ngc::v1::SideEffectHint;
@@ -723,10 +724,13 @@ impl NdcConfig {
         }
 
         for (proc_name, comp_name) in &self.compensations {
-            if proc_name.trim().is_empty() || comp_name.trim().is_empty() {
+            if proc_name.trim().is_empty()
+                || !is_allowed_graphql_identifier(comp_name)
+                || comp_name.starts_with("__")
+            {
                 return Err(NdcConfigError::Invalid {
                     field: "compensations",
-                    reason: "procedure and compensation names must be non-empty".to_owned(),
+                    reason: "procedure name must be non-empty and compensation name must be a valid non-dunder GraphQL identifier".to_owned(),
                 });
             }
         }

@@ -1181,7 +1181,8 @@ async fn peer_grpc_in_memory_roundtrip_tasks_explain_health_and_truncation_latch
 
     let health = connector
         .health(HealthRequest::default(), test_scope("acme"))
-        .await?;
+        .await
+        .map_err(|e| format!("health: {e:?}"))?;
     assert_eq!(health.status, 1);
 
     let desc = connector
@@ -1220,6 +1221,7 @@ async fn peer_grpc_in_memory_roundtrip_tasks_explain_health_and_truncation_latch
     let server = start_mock_peer(Arc::clone(&http_state)).await;
     let mut http_cfg = PeerConnectorConfig::new("peer_http", "agg-node", server.url());
     http_cfg.allow_insecure = true;
+    http_cfg.trust_tier = TrustTier::T1;
     let http_conn =
         PeerConnector::new(http_cfg.clone(), HttpPeerTransport::from_config(&http_cfg)?)?;
 
@@ -1690,7 +1692,8 @@ async fn peer_token_exchange_empty_principal_scopes_never_escalate_and_delegatio
     // 3. Service-only call with NO caller principal (Describe) falls back to configured_scopes
     let _desc = connector
         .describe(DescribeRequest::default(), test_scope("acme"))
-        .await?;
+        .await
+        .map_err(|e| format!("describe: {e:?}"))?;
     {
         let guard = sts_state.lock().await;
         assert_eq!(guard.requests.len(), 5);
@@ -2454,14 +2457,56 @@ async fn peer_query_rejects_nan_rows_and_allows_64_level_struct_depth() -> Resul
     map_64.insert("root".to_owned(), nested_obj.clone());
     assert!(prost_struct_to_json_map_strict(&json_map_to_prost_struct(&map_64)).is_ok());
 
-    let mut map_65 = Map::new();
-    map_65.insert("root".to_owned(), json!({"n": nested_obj}));
-    assert_eq!(
-        prost_struct_to_json_map_strict(&json_map_to_prost_struct(&map_65))
-            .err()
-            .ok_or("expected depth 65 struct failure")?
-            .code,
-        NgcErrorCode::InvalidArgument
+    let encode_varint = |mut v: usize, out: &mut Vec<u8>| {
+        loop {
+            let mut b = (v & 0x7F) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    };
+    let encode_len_field = |tag: u8, payload: &[u8], out: &mut Vec<u8>| {
+        out.push(tag);
+        encode_varint(payload.len(), out);
+        out.extend_from_slice(payload);
+    };
+
+    // Build depth-65 nested Struct/List directly in protobuf wire bytes; `prost::Message::decode`
+    // rejects >100 nested messages (RecursionLimitReached) before entering `RowSetChunk`, and the
+    // unit test in `src/error.rs` verifies `decode_proto_struct_wire` enforces depth > 64 too.
+    let leaf_str_val = b"\x1a\x04leaf".to_vec(); // field 3 (string_value) = "leaf"
+    let mut cur_val = leaf_str_val;
+    for _ in 0..65 {
+        let mut entry = Vec::new();
+        encode_len_field(0x0a, b"n", &mut entry);
+        encode_len_field(0x12, &cur_val, &mut entry);
+        let mut st = Vec::new();
+        encode_len_field(0x0a, &entry, &mut st);
+        let mut val = Vec::new();
+        encode_len_field(0x2a, &st, &mut val); // field 5 (struct_value)
+        cur_val = val;
+    }
+    let mut root_entry = Vec::new();
+    encode_len_field(0x0a, b"root", &mut root_entry);
+    encode_len_field(0x12, &cur_val, &mut root_entry);
+    let mut map_65_wire = Vec::new();
+    encode_len_field(0x0a, &root_entry, &mut map_65_wire);
+    let map_65_err = (|| -> Result<RowSetChunk, String> {
+        Ok(RowSetChunk {
+            rows: vec![decode_proto_msg(&map_65_wire)?],
+            ..RowSetChunk::default()
+        })
+    })()
+    .err()
+    .ok_or("expected depth 65 struct wire decode failure")?;
+    assert!(
+        map_65_err.contains("RecursionLimitReached"),
+        "unexpected error: {map_65_err}"
     );
 
     let mut nested_list = json!(1);
@@ -2472,14 +2517,31 @@ async fn peer_query_rejects_nan_rows_and_allows_64_level_struct_depth() -> Resul
     list_64.insert("arr".to_owned(), nested_list.clone());
     assert!(prost_struct_to_json_map_strict(&json_map_to_prost_struct(&list_64)).is_ok());
 
-    let mut list_65 = Map::new();
-    list_65.insert("arr".to_owned(), json!([nested_list]));
-    assert_eq!(
-        prost_struct_to_json_map_strict(&json_map_to_prost_struct(&list_65))
-            .err()
-            .ok_or("expected depth 65 list failure")?
-            .code,
-        NgcErrorCode::InvalidArgument
+    let mut cur_list_val = vec![0x11]; // field 2 (number_value) = 1.0
+    cur_list_val.extend_from_slice(&1.0_f64.to_le_bytes());
+    for _ in 0..65 {
+        let mut lv = Vec::new();
+        encode_len_field(0x0a, &cur_list_val, &mut lv); // field 1 (values)
+        let mut val = Vec::new();
+        encode_len_field(0x32, &lv, &mut val); // field 6 (list_value)
+        cur_list_val = val;
+    }
+    let mut arr_entry = Vec::new();
+    encode_len_field(0x0a, b"arr", &mut arr_entry);
+    encode_len_field(0x12, &cur_list_val, &mut arr_entry);
+    let mut list_65_wire = Vec::new();
+    encode_len_field(0x0a, &arr_entry, &mut list_65_wire);
+    let list_65_err = (|| -> Result<RowSetChunk, String> {
+        Ok(RowSetChunk {
+            rows: vec![decode_proto_msg(&list_65_wire)?],
+            ..RowSetChunk::default()
+        })
+    })()
+    .err()
+    .ok_or("expected depth 65 list wire decode failure")?;
+    assert!(
+        list_65_err.contains("RecursionLimitReached"),
+        "unexpected error: {list_65_err}"
     );
 
     Ok(())
@@ -3482,6 +3544,15 @@ async fn peer_outbound_snapshot_generation_uses_peer_pin_not_aggregator_gen() ->
                 })
             })
         }
+
+        fn verify_approval<'a>(
+            &'a self,
+            _peer: &'a gap_ngc_sdk::peer::AuthenticatedPeer,
+            _req: &'a MutateRequest,
+            _ctx: &'a InboundPeerContext,
+        ) -> futures_util::future::BoxFuture<'a, gap_ngc_sdk::connector::NgcResult<()>> {
+            Box::pin(async { Ok(()) })
+        }
     }
 
     // 1. Direct `prepare_peer_call_context` never leaks caller's local `snapshot_generation`.
@@ -4125,6 +4196,20 @@ async fn grpc_peer_transport_forwards_auth_and_trace_metadata_on_all_rpcs() -> R
         ),
     );
 
+    let ro_scope_str = "ngc:read";
+    let ro_digest = gap_sec::crypto::hex_encode(&gap_sec::crypto::blake3_hash(
+        format!("{subject_assertion}|{resource_uri}|{ro_scope_str}").as_bytes(),
+    ));
+    let ro_expected_tok = format!("gap_exchanged_{}", &ro_digest[..24]);
+    verifier.tokens.insert(
+        ro_expected_tok,
+        (
+            "agg-node".to_owned(),
+            "acme".to_owned(),
+            vec!["ngc:read".to_owned()],
+        ),
+    );
+
     let peer_cfg = NgcPeerConfig {
         inbound_enabled: true,
         node_id: "peer-auth-node".to_owned(),
@@ -4150,6 +4235,7 @@ async fn grpc_peer_transport_forwards_auth_and_trace_metadata_on_all_rpcs() -> R
     let mut cfg = PeerConnectorConfig::new("peer_grpc_auth", "agg-node", "http://127.0.0.1:50051");
     cfg.transport = PeerTransportKind::Grpc;
     cfg.allow_insecure = true;
+    cfg.trust_tier = TrustTier::T1;
     cfg.needs_end_user_delegation = true;
     cfg.resource_indicator = Some(resource_uri.to_owned());
     cfg.delegated_scopes = BTreeSet::from(["ngc:read".to_owned(), "ngc:task".to_owned()]);
@@ -4171,7 +4257,16 @@ async fn grpc_peer_transport_forwards_auth_and_trace_metadata_on_all_rpcs() -> R
     ));
 
     let connector = PeerConnector::with_security(
-        cfg,
+        cfg.clone(),
+        GrpcPeerTransport::new(grpc_client.clone()),
+        Arc::clone(&redactor),
+        Some(Arc::clone(&exchanger)),
+    )?;
+    // NGC-052: Sketch runs exclusively under a read-only principal (`ngc:read`).
+    let mut ro_cfg = cfg;
+    ro_cfg.delegated_scopes = BTreeSet::from(["ngc:read".to_owned()]);
+    let ro_connector = PeerConnector::with_security(
+        ro_cfg,
         GrpcPeerTransport::new(grpc_client.clone()),
         redactor,
         Some(exchanger),
@@ -4180,6 +4275,7 @@ async fn grpc_peer_transport_forwards_auth_and_trace_metadata_on_all_rpcs() -> R
     let proto_ctx = || {
         Some(CallContext {
             tenant_id: "acme".to_owned(),
+            hop_count: 1,
             trace_path: vec!["upstream-hop".to_owned()],
             remaining_cost_units: 100,
             principal: Some(ProtoPrincipal {
@@ -4201,10 +4297,14 @@ async fn grpc_peer_transport_forwards_auth_and_trace_metadata_on_all_rpcs() -> R
         .describe(DescribeRequest::default(), test_scope("acme"))
         .await?;
 
-    let sk = connector
+    let mut ro_ctx = proto_ctx();
+    if let Some(p) = ro_ctx.as_mut().and_then(|c| c.principal.as_mut()) {
+        p.scopes = vec!["ngc:read".to_owned()];
+    }
+    let sk = ro_connector
         .sketch(
             SketchRequest {
-                ctx: proto_ctx(),
+                ctx: ro_ctx,
                 operation: "peer_grpc_auth.orders_list".to_owned(),
                 field_path: "id".to_owned(),
                 bottom_k: 8,

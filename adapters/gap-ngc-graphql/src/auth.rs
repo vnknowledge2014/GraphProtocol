@@ -156,6 +156,7 @@ pub struct HasuraClaimsSigner {
     user_id_claim_key: String,
     tenant_id_claim_key: String,
     ttl_secs: u64,
+    #[allow(dead_code)]
     redactor: Arc<Redactor>,
 }
 
@@ -339,8 +340,8 @@ impl HasuraClaimsSigner {
         };
 
         let jwt = format!("{signing_input}.{}", base64url_encode(&signature_bytes));
-        self.redactor
-            .register_secret(&VaultSecretString::from_slice(&jwt));
+        // Do not permanently register ephemeral per-request JWTs in the shared Redactor;
+        // built-in JWS/Bearer detectors and per-request response scrubbing cover them (`SEC-041`).
         Ok(Secret::new(jwt))
     }
 }
@@ -654,9 +655,7 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for HttpTokenExchangeTrans
             ));
         };
 
-        self.redactor
-            .register_secret(&VaultSecretString::from_slice(access_token));
-
+        // Do not permanently register ephemeral STS access tokens in the shared Redactor (`SEC-041`).
         let issued_token_type = parsed
             .get("issued_token_type")
             .and_then(Value::as_str)
@@ -789,6 +788,13 @@ impl GraphqlTokenExchanger {
         if let Some(proto_principal) = ctx.and_then(|c| c.principal.as_ref()) {
             let pkind = gap_proto::ngc::v1::PrincipalKind::try_from(proto_principal.kind)
                 .unwrap_or(gap_proto::ngc::v1::PrincipalKind::Service);
+            principal.kind = match pkind {
+                gap_proto::ngc::v1::PrincipalKind::Human => PrincipalKind::Human,
+                gap_proto::ngc::v1::PrincipalKind::Agent => PrincipalKind::Agent,
+                gap_proto::ngc::v1::PrincipalKind::Service
+                | gap_proto::ngc::v1::PrincipalKind::Unspecified => PrincipalKind::Service,
+            };
+            principal.scopes = proto_principal.scopes.iter().cloned().collect();
             del_buf.push_str(match pkind {
                 gap_proto::ngc::v1::PrincipalKind::Human => "human",
                 gap_proto::ngc::v1::PrincipalKind::Agent => "agent",
@@ -881,11 +887,7 @@ impl GraphqlTokenExchanger {
             }
         };
 
-        self.redactor
-            .register_secret(&VaultSecretString::from_slice(
-                exchanged.access_token.expose_secret(),
-            ));
-
+        // Do not permanently register ephemeral exchanged access tokens in the shared Redactor (`SEC-041`).
         {
             let mut guard = self.cache.lock().map_err(|_| {
                 NgcErrorInfo::new(NgcErrorCode::Internal, "token exchange cache lock poisoned")

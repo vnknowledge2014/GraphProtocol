@@ -7,6 +7,7 @@ use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_core::ids::is_allowed_graphql_identifier;
 use gap_core::secret::{REDACTED_MARKER, Secret};
 use gap_net::TlsClientConfig;
+use gap_sec::crypto::Ed25519VerifyingKey;
 use http::{HeaderName, HeaderValue};
 use serde_json::Value;
 use url::{Host, Url};
@@ -19,6 +20,9 @@ pub const DEFAULT_MAX_SSE_FRAME_BYTES: usize = 1024 * 1024;
 
 /// Maximum permitted lifetime (in seconds) for gateway-minted Hasura JWTs (`GQLX-001`, `GQLX-002`).
 pub const MAX_HASURA_JWT_TTL_SECS: u64 = 60;
+
+/// Default maximum accepted age for a signed `ApprovalProof` (`24 h`, `NGC-032`).
+pub const DEFAULT_MAX_APPROVAL_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
 
 /// Forbidden HTTP headers that static credential config must never override.
 const FORBIDDEN_AUTH_HEADERS: &[&str] =
@@ -241,6 +245,10 @@ pub struct GraphqlConfig {
     pub supports_dry_run: bool,
     /// Optional rustls client TLS/mTLS configuration for `https://` upstream endpoints (`ADR-033`, `SEC-075`).
     pub tls: Option<TlsClientConfig>,
+    /// Optional gateway Ed25519 verifying key required to execute `SeIrreversible` mutations (`NGC-032`).
+    pub approval_verifying_key: Option<Ed25519VerifyingKey>,
+    /// Maximum accepted age (ms) for signed `ApprovalProof.decided_at` timestamps (`NGC-032`).
+    pub max_approval_ttl_ms: i64,
 }
 
 impl Default for GraphqlConfig {
@@ -271,6 +279,8 @@ impl Default for GraphqlConfig {
             max_sse_frame_bytes: DEFAULT_MAX_SSE_FRAME_BYTES,
             supports_dry_run: true,
             tls: None,
+            approval_verifying_key: None,
+            max_approval_ttl_ms: DEFAULT_MAX_APPROVAL_TTL_MS,
         }
     }
 }

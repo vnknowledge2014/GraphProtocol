@@ -30,6 +30,11 @@ const REFLECTION_V1_PATH: &str = "/grpc.reflection.v1.ServerReflection/ServerRef
 const REFLECTION_V1ALPHA_PATH: &str =
     "/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo";
 
+/// Hard upper bounds protecting reflection against unbounded streams or descriptor bombs.
+const MAX_REFLECTION_FRAMES: usize = 1_024;
+const MAX_REFLECTED_FILES: usize = 1_024;
+const MAX_REFLECTED_BYTES: usize = 16 * 1024 * 1024;
+
 /// Wire-compatible `grpc.reflection.v1.ServerReflectionRequest` (`v1` & `v1alpha` share field tags).
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct ReflectionRequest {
@@ -348,16 +353,43 @@ impl GrpcTransport for TonicChannelTransport {
             })?
             .map_err(|status| map_tonic_status(&status))?;
 
+        let deadline = tokio::time::Instant::now() + remaining;
         let mut inbound = response.into_inner();
         let mut frames = Vec::new();
-        while let Some(item) = timeout(remaining, inbound.next()).await.map_err(|_| {
-            NgcErrorInfo::new(
-                NgcErrorCode::DeadlineExceeded,
-                "gRPC bidi reflection response exceeded deadline",
-            )
-            .with_retry(true, 0)
-        })? {
+        let mut total_bytes = 0_usize;
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "gRPC bidi reflection response exceeded deadline",
+                )
+                .with_retry(true, 0));
+            }
+            let Some(item) = timeout(left, inbound.next()).await.map_err(|_| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "gRPC bidi reflection response exceeded deadline",
+                )
+                .with_retry(true, 0)
+            })?
+            else {
+                break;
+            };
             let bytes = item.map_err(|status| map_tonic_status(&status))?;
+            if frames.len() >= MAX_REFLECTION_FRAMES {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::UpstreamError,
+                    format!("gRPC bidi stream exceeded {MAX_REFLECTION_FRAMES} frames cap"),
+                ));
+            }
+            total_bytes = total_bytes.saturating_add(bytes.len());
+            if total_bytes > MAX_REFLECTED_BYTES {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::UpstreamError,
+                    format!("gRPC bidi stream exceeded {MAX_REFLECTED_BYTES} bytes cap"),
+                ));
+            }
             frames.push(bytes);
         }
         Ok(frames)
@@ -487,8 +519,16 @@ async fn reflect_roundtrip<T: GrpcTransport>(
     path: &str,
     metadata: &MetadataMap,
     req: ReflectionRequest,
-    timeout_dur: Duration,
+    deadline: tokio::time::Instant,
 ) -> NgcResult<Vec<ReflectionResponse>> {
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::DeadlineExceeded,
+            "gRPC reflection exceeded total deadline",
+        )
+        .with_retry(true, 0));
+    }
     let parsed_path = path.parse::<PathAndQuery>().map_err(|err| {
         NgcErrorInfo::new(
             NgcErrorCode::Internal,
@@ -497,11 +537,25 @@ async fn reflect_roundtrip<T: GrpcTransport>(
     })?;
     let bytes = Bytes::from(req.encode_to_vec());
     let raw_resps = transport
-        .bidi_streaming(parsed_path, metadata.clone(), vec![bytes], timeout_dur)
+        .bidi_streaming(parsed_path, metadata.clone(), vec![bytes], remaining)
         .await?;
 
+    if raw_resps.len() > MAX_REFLECTION_FRAMES {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::UpstreamError,
+            format!("gRPC reflection response exceeded {MAX_REFLECTION_FRAMES} frames cap"),
+        ));
+    }
     let mut out = Vec::with_capacity(raw_resps.len());
+    let mut frame_bytes = 0_usize;
     for raw in raw_resps {
+        frame_bytes = frame_bytes.saturating_add(raw.len());
+        if frame_bytes > MAX_REFLECTED_BYTES {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::UpstreamError,
+                format!("gRPC reflection response exceeded {MAX_REFLECTED_BYTES} bytes cap"),
+            ));
+        }
         let decoded = ReflectionResponse::decode(raw.as_ref()).map_err(|err| {
             NgcErrorInfo::new(
                 NgcErrorCode::UpstreamError,
@@ -519,6 +573,7 @@ async fn load_via_server_reflection<T: GrpcTransport>(
     filter_services: &[String],
     timeout_dur: Duration,
 ) -> NgcResult<LoadedDescriptors> {
+    let deadline = tokio::time::Instant::now() + timeout_dur;
     let list_req = ReflectionRequest {
         host: String::new(),
         message_request: Some(reflection_request::MessageRequest::ListServices(
@@ -531,7 +586,7 @@ async fn load_via_server_reflection<T: GrpcTransport>(
         REFLECTION_V1_PATH,
         metadata,
         list_req.clone(),
-        timeout_dur,
+        deadline,
     )
     .await
     {
@@ -542,7 +597,7 @@ async fn load_via_server_reflection<T: GrpcTransport>(
                 REFLECTION_V1ALPHA_PATH,
                 metadata,
                 list_req,
-                timeout_dur,
+                deadline,
             )
             .await?;
             (REFLECTION_V1ALPHA_PATH, resps)
@@ -587,6 +642,8 @@ async fn load_via_server_reflection<T: GrpcTransport>(
 
     let mut files_by_name: BTreeMap<String, FileDescriptorProto> = BTreeMap::new();
     let mut pending_files: VecDeque<String> = VecDeque::new();
+    let mut seen_files: BTreeSet<String> = BTreeSet::new();
+    let mut total_bytes: usize = 0;
 
     for svc in targets {
         let req = ReflectionRequest {
@@ -595,20 +652,38 @@ async fn load_via_server_reflection<T: GrpcTransport>(
                 svc,
             )),
         };
-        let resps = reflect_roundtrip(transport, active_path, metadata, req, timeout_dur).await?;
-        collect_descriptor_responses(resps, &mut files_by_name, &mut pending_files)?;
+        let resps = reflect_roundtrip(transport, active_path, metadata, req, deadline).await?;
+        collect_descriptor_responses(
+            resps,
+            &mut files_by_name,
+            &mut pending_files,
+            &seen_files,
+            &mut total_bytes,
+        )?;
     }
 
     while let Some(dep_name) = pending_files.pop_front() {
-        if files_by_name.contains_key(&dep_name) {
+        if files_by_name.contains_key(&dep_name) || !seen_files.insert(dep_name.clone()) {
             continue;
+        }
+        if seen_files.len() > MAX_REFLECTED_FILES {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::UpstreamError,
+                format!("gRPC reflection exceeded {MAX_REFLECTED_FILES} descriptor files cap"),
+            ));
         }
         let req = ReflectionRequest {
             host: String::new(),
             message_request: Some(reflection_request::MessageRequest::FileByFilename(dep_name)),
         };
-        let resps = reflect_roundtrip(transport, active_path, metadata, req, timeout_dur).await?;
-        collect_descriptor_responses(resps, &mut files_by_name, &mut pending_files)?;
+        let resps = reflect_roundtrip(transport, active_path, metadata, req, deadline).await?;
+        collect_descriptor_responses(
+            resps,
+            &mut files_by_name,
+            &mut pending_files,
+            &seen_files,
+            &mut total_bytes,
+        )?;
     }
 
     let sorted_files = topo_sort_files(&files_by_name);
@@ -629,11 +704,22 @@ fn collect_descriptor_responses(
     resps: Vec<ReflectionResponse>,
     files_by_name: &mut BTreeMap<String, FileDescriptorProto>,
     pending_files: &mut VecDeque<String>,
+    seen_files: &BTreeSet<String>,
+    total_bytes: &mut usize,
 ) -> NgcResult<()> {
     for resp in resps {
         match resp.message_response {
             Some(reflection_response::MessageResponse::FileDescriptorResponse(fdr)) => {
                 for raw_fdp in fdr.file_descriptor_proto {
+                    *total_bytes = total_bytes.saturating_add(raw_fdp.len());
+                    if *total_bytes > MAX_REFLECTED_BYTES {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::UpstreamError,
+                            format!(
+                                "gRPC reflected descriptors exceeded {MAX_REFLECTED_BYTES} bytes cap"
+                            ),
+                        ));
+                    }
                     let fdp = FileDescriptorProto::decode(raw_fdp.as_slice()).map_err(|err| {
                         NgcErrorInfo::new(
                             NgcErrorCode::UpstreamError,
@@ -641,8 +727,18 @@ fn collect_descriptor_responses(
                         )
                     })?;
                     let name = fdp.name().to_owned();
+                    if !files_by_name.contains_key(&name)
+                        && files_by_name.len() >= MAX_REFLECTED_FILES
+                    {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::UpstreamError,
+                            format!(
+                                "gRPC reflection exceeded {MAX_REFLECTED_FILES} descriptor files cap"
+                            ),
+                        ));
+                    }
                     for dep in &fdp.dependency {
-                        if !files_by_name.contains_key(dep) {
+                        if !files_by_name.contains_key(dep) && !seen_files.contains(dep) {
                             pending_files.push_back(dep.clone());
                         }
                     }
@@ -666,33 +762,60 @@ fn collect_descriptor_responses(
     Ok(())
 }
 
+/// Deterministic iterative Kahn's topological sort (dependencies before dependents).
 fn topo_sort_files(
     files_by_name: &BTreeMap<String, FileDescriptorProto>,
 ) -> Vec<FileDescriptorProto> {
-    let mut visited = BTreeSet::new();
-    let mut out = Vec::with_capacity(files_by_name.len());
+    let mut in_degree: BTreeMap<String, usize> = BTreeMap::new();
+    let mut dependents: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
-    fn visit(
-        name: &str,
-        files_by_name: &BTreeMap<String, FileDescriptorProto>,
-        visited: &mut BTreeSet<String>,
-        out: &mut Vec<FileDescriptorProto>,
-    ) {
-        if !visited.insert(name.to_owned()) {
-            return;
-        }
-        if let Some(fdp) = files_by_name.get(name) {
-            let mut deps = fdp.dependency.clone();
-            deps.sort();
-            for dep in deps {
-                visit(&dep, files_by_name, visited, out);
+    for (name, fdp) in files_by_name {
+        in_degree.entry(name.clone()).or_insert(0);
+        let mut unique_deps = BTreeSet::new();
+        for dep in &fdp.dependency {
+            if files_by_name.contains_key(dep) && unique_deps.insert(dep.clone()) {
+                *in_degree.entry(name.clone()).or_insert(0) += 1;
+                dependents
+                    .entry(dep.clone())
+                    .or_default()
+                    .push(name.clone());
             }
-            out.push(fdp.clone());
         }
     }
 
-    for name in files_by_name.keys() {
-        visit(name, files_by_name, &mut visited, &mut out);
+    let mut ready: BTreeSet<String> = in_degree
+        .iter()
+        .filter_map(|(name, &deg)| (deg == 0).then_some(name.clone()))
+        .collect();
+    let mut emitted: BTreeSet<String> = BTreeSet::new();
+    let mut out = Vec::with_capacity(files_by_name.len());
+
+    while let Some(name) = ready.pop_first() {
+        if !emitted.insert(name.clone()) {
+            continue;
+        }
+        if let Some(fdp) = files_by_name.get(&name) {
+            out.push(fdp.clone());
+        }
+        if let Some(children) = dependents.remove(&name) {
+            for child in children {
+                if let Some(deg) = in_degree.get_mut(&child) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        ready.insert(child);
+                    }
+                }
+            }
+        }
+    }
+
+    // Preserve any cyclic nodes deterministically so DescriptorPool validation reports cleanly.
+    if out.len() < files_by_name.len() {
+        for (name, fdp) in files_by_name {
+            if emitted.insert(name.clone()) {
+                out.push(fdp.clone());
+            }
+        }
     }
     out
 }

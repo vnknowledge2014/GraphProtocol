@@ -340,6 +340,13 @@ fn render_single_visible_type_sdl(
                 ) {
                     continue;
                 }
+                if fdef.arguments.iter().any(|arg| {
+                    let arg_ty = arg.ty.inner_named_type().as_str();
+                    !is_graphql_builtin_scalar(arg_ty)
+                        && !is_type_visible(ctx, visibility, snapshot, arg_ty)
+                }) {
+                    continue;
+                }
                 push_ref(ret_name);
                 for arg in &fdef.arguments {
                     push_ref(arg.ty.inner_named_type().as_str());

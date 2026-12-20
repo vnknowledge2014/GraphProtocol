@@ -111,7 +111,7 @@ impl<C: HttpPost> HttpTransport<C> {
         if hints.is_modern() {
             headers.push(("mcp-method".to_owned(), method.to_owned()));
             if let Some(name) = &hints.mcp_name {
-                headers.push(("mcp-name".to_owned(), name.clone()));
+                headers.push(("mcp-name".to_owned(), encode_mcp_name_header(name)));
             }
         }
         if let Some(session) = &hints.session_id {
@@ -137,20 +137,67 @@ impl<C: HttpPost> HttpTransport<C> {
             })
             .await?;
         let session_id = header(&reply.headers, "mcp-session-id");
+        let ct = header(&reply.headers, "content-type");
         match reply.status {
             200..=202 => {}
             404 if hints.session_id.is_some() => return Err(McpError::SessionNotFound),
             status @ 400 => {
                 // A JSON-RPC error object may explain the refusal (`-32020..-32022`).
-                return match read_response(reply.body, id, self.max_frame_bytes).await {
+                return match read_response(reply.body, id, self.max_frame_bytes, ct.as_deref())
+                    .await
+                {
                     Err(rpc @ McpError::Rpc { .. }) => Err(rpc),
                     _ => Err(McpError::HttpStatus(status)),
                 };
             }
             status => return Err(McpError::HttpStatus(status)),
         }
-        let value = read_response(reply.body, id, self.max_frame_bytes).await?;
+        let value = read_response(reply.body, id, self.max_frame_bytes, ct.as_deref()).await?;
         Ok(Reply { value, session_id })
+    }
+}
+
+fn encode_standard_base64(input: &[u8]) -> String {
+    const ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(char::from(ALPHA[((n >> 18) & 0x3F) as usize]));
+        out.push(char::from(ALPHA[((n >> 12) & 0x3F) as usize]));
+        if chunk.len() > 1 {
+            out.push(char::from(ALPHA[((n >> 6) & 0x3F) as usize]));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(ALPHA[(n & 0x3F) as usize]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn encode_mcp_name_header(raw: &str) -> String {
+    let plain_safe = !raw.is_empty()
+        && !raw.starts_with("=?base64?")
+        && raw.bytes().all(|b| (0x20..=0x7E).contains(&b))
+        && raw.trim() == raw;
+    if plain_safe {
+        raw.to_owned()
+    } else {
+        format!("=?base64?{}?=", encode_standard_base64(raw.as_bytes()))
     }
 }
 
@@ -161,13 +208,28 @@ fn header(headers: &[(String, String)], name: &str) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
-/// Reads the reply body (JSON or SSE, decided by the first bytes) until the response to `id` arrives.
-async fn read_response(mut body: BodyStream, id: u64, max_frame: usize) -> Result<Value, McpError> {
+/// Reads the reply body (JSON or SSE, decided by `Content-Type` or first non-whitespace byte)
+/// until the response to `id` arrives.
+async fn read_response(
+    mut body: BodyStream,
+    id: u64,
+    max_frame: usize,
+    content_type: Option<&str>,
+) -> Result<Value, McpError> {
     let total_cap = max_frame.saturating_mul(TOTAL_CAP_FACTOR);
     let mut buf: Vec<u8> = Vec::new();
     let mut total = 0_usize;
     let mut events = 0_usize;
-    let mut sse: Option<bool> = None;
+    let mut sse: Option<bool> = content_type.and_then(|ct| {
+        let mime = ct.split(';').next().unwrap_or("").trim();
+        if mime.eq_ignore_ascii_case("text/event-stream") {
+            Some(true)
+        } else if mime.eq_ignore_ascii_case("application/json") {
+            Some(false)
+        } else {
+            None
+        }
+    });
     let mut consumed = 0_usize;
     while let Some(chunk) = body.next().await {
         let chunk = chunk?;
@@ -176,10 +238,17 @@ async fn read_response(mut body: BodyStream, id: u64, max_frame: usize) -> Resul
             return Err(McpError::FrameTooLarge);
         }
         buf.extend_from_slice(&chunk);
-        let is_sse = *sse.get_or_insert_with(|| {
-            let head = buf.iter().copied().find(|b| !b.is_ascii_whitespace());
-            !matches!(head, Some(b'{'))
-        });
+        if sse.is_none() {
+            if let Some(head) = buf.iter().copied().find(|b| !b.is_ascii_whitespace()) {
+                sse = Some(head != b'{');
+            } else {
+                if buf.len() > max_frame {
+                    return Err(McpError::FrameTooLarge);
+                }
+                continue;
+            }
+        }
+        let is_sse = sse.unwrap_or(false);
         if !is_sse {
             if buf.len() > max_frame {
                 return Err(McpError::FrameTooLarge);

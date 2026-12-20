@@ -92,6 +92,12 @@ impl<U: Upstream> OpenApiConnector<U> {
                 "native batch operation lacks key parameter",
             ));
         };
+        let key_sdl_arg = reg
+            .extracted
+            .parameters
+            .iter()
+            .find(|p| p.name == key_param)
+            .map_or_else(|| key_param.clone(), |p| p.sdl_arg_name.clone());
 
         let batch_cap = usize::try_from(nb.max_batch_size).unwrap_or(1).max(1);
         let cfg = ForeachConfig::new(batch_cap, self.shared.config.fanout_concurrency.max(1));
@@ -104,7 +110,7 @@ impl<U: Upstream> OpenApiConnector<U> {
             let base_args = base_args.clone();
             let item_extracted = item_extracted.clone();
             let item_input_schema = item_input_schema.clone();
-            let key_param = key_param.clone();
+            let key_sdl_arg = key_sdl_arg.clone();
             let nb = nb.clone();
             let scope_owned = scope_owned.clone();
             let attempts = Arc::clone(&attempts);
@@ -132,7 +138,7 @@ impl<U: Upstream> OpenApiConnector<U> {
                         elem_outcomes[pos] = Some(Err(err.into_ngc_error()));
                         continue;
                     }
-                    let Some(key_val) = merged.get(&key_param).cloned() else {
+                    let Some(key_val) = merged.get(&key_sdl_arg).cloned() else {
                         elem_outcomes[pos] = Some(Err(NgcErrorInfo::new(
                             NgcErrorCode::InvalidArgument,
                             "missing required key parameter",
@@ -143,13 +149,13 @@ impl<U: Upstream> OpenApiConnector<U> {
                     let mut shared_vars = Map::new();
                     let mut unsupported_err: Option<NgcErrorInfo> = None;
                     for (var_name, var_val) in &merged {
-                        if var_name == &key_param || var_val.is_null() {
+                        if var_name == &key_sdl_arg || var_val.is_null() {
                             continue;
                         }
                         let item_param_opt = item_extracted
                             .parameters
                             .iter()
-                            .find(|p| p.name == *var_name);
+                            .find(|p| p.sdl_arg_name == *var_name);
                         let target_param_opt = item_param_opt.and_then(|ip| {
                             target_reg.extracted.parameters.iter().find(|tp| {
                                 if tp.name == nb.param {
@@ -167,15 +173,15 @@ impl<U: Upstream> OpenApiConnector<U> {
                                     return false;
                                 }
                                 match ip.location {
-                                    ParamLocation::Header => tp.name.eq_ignore_ascii_case(var_name),
-                                    ParamLocation::Query => tp.name == *var_name,
+                                    ParamLocation::Header => tp.name.eq_ignore_ascii_case(&ip.name),
+                                    ParamLocation::Query => tp.name == ip.name,
                                     ParamLocation::Path => false,
                                 }
                             })
                         });
                         match target_param_opt {
                             Some(tp) => {
-                                shared_vars.insert(tp.name.clone(), var_val.clone());
+                                shared_vars.insert(tp.sdl_arg_name.clone(), var_val.clone());
                             }
                             None => {
                                 unsupported_err = Some(NgcErrorInfo::new(
@@ -221,7 +227,25 @@ impl<U: Upstream> OpenApiConnector<U> {
                         }
                     }
                     let key_count = keys_array.len();
-                    batch_args.insert(nb.param.clone(), Value::Array(keys_array.clone()));
+                    let batch_sdl_arg = target_reg
+                        .extracted
+                        .parameters
+                        .iter()
+                        .find(|p| p.location == ParamLocation::Query && p.name == nb.param)
+                        .map_or_else(|| nb.param.clone(), |p| p.sdl_arg_name.clone());
+                    batch_args.insert(batch_sdl_arg, Value::Array(keys_array.clone()));
+                    let limit_sdl_arg = target_reg
+                        .extracted
+                        .parameters
+                        .iter()
+                        .find(|p| p.location == ParamLocation::Query && p.name == "limit")
+                        .map_or_else(|| "limit".to_owned(), |p| p.sdl_arg_name.clone());
+                    let offset_sdl_arg = target_reg
+                        .extracted
+                        .parameters
+                        .iter()
+                        .find(|p| p.location == ParamLocation::Query && p.name == "offset")
+                        .map_or_else(|| "offset".to_owned(), |p| p.sdl_arg_name.clone());
                     let sent_limit: Option<u32> = if nb.target_has_limit {
                         let limit_schema = target_reg
                             .extracted
@@ -279,7 +303,7 @@ impl<U: Upstream> OpenApiConnector<U> {
                             }
                             None => shared.config.max_page_size.max(kc_u32).max(min_lim),
                         };
-                        batch_args.insert("limit".to_owned(), json!(desired));
+                        batch_args.insert(limit_sdl_arg.clone(), json!(desired));
                         Some(desired)
                     } else {
                         None
@@ -392,7 +416,8 @@ impl<U: Upstream> OpenApiConnector<U> {
                                 let mut pages = 1_usize;
                                 while last_page_len >= lim_usize && pages < MAX_NATIVE_BATCH_PAGES {
                                     let mut page_args = batch_args.clone();
-                                    page_args.insert("offset".to_owned(), json!(raw_objects.len()));
+                                    page_args
+                                        .insert(offset_sdl_arg.clone(), json!(raw_objects.len()));
                                     let Ok(next_built) = build_request(
                                         &target_reg.extracted,
                                         &target_reg.schema.input_json_schema,

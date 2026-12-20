@@ -508,6 +508,7 @@ pub(crate) struct FacadeInner {
     pub(crate) operations: Arc<dyn OperationCatalog>,
     pub(crate) tasks: Arc<dyn TaskBackend>,
     pub(crate) visibility: Arc<dyn Visibility>,
+    pub(crate) redactor: Arc<gap_sec::vault::Redactor>,
     pub(crate) config: FacadeConfig,
     pub(crate) sessions: SessionStore,
 }
@@ -521,7 +522,7 @@ impl fmt::Debug for FacadeInner {
             .field("visibility", &self.visibility)
             .field("config", &self.config)
             .field("sessions", &self.sessions)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -532,6 +533,7 @@ pub struct McpFacadeBuilder {
     operations: Option<Arc<dyn OperationCatalog>>,
     tasks: Option<Arc<dyn TaskBackend>>,
     visibility: Option<Arc<dyn Visibility>>,
+    redactor: Option<Arc<gap_sec::vault::Redactor>>,
     config: FacadeConfig,
 }
 
@@ -554,6 +556,13 @@ impl McpFacadeBuilder {
     #[must_use]
     pub fn visibility(mut self, visibility: Arc<dyn Visibility>) -> Self {
         self.visibility = Some(visibility);
+        self
+    }
+
+    /// Attaches the shared gateway secret [`gap_sec::vault::Redactor`] (`SEC-041`, `INV-15`).
+    #[must_use]
+    pub fn redactor(mut self, redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.redactor = Some(redactor);
         self
     }
 
@@ -582,6 +591,9 @@ impl McpFacadeBuilder {
                     .tasks
                     .unwrap_or_else(|| Arc::new(UnsupportedTaskBackend)),
                 visibility: self.visibility.unwrap_or_else(|| Arc::new(AllVisible)),
+                redactor: self
+                    .redactor
+                    .unwrap_or_else(|| Arc::new(gap_sec::vault::Redactor::new())),
                 config: self.config,
                 sessions,
             }),
@@ -604,6 +616,7 @@ impl McpFacade {
             operations: None,
             tasks: None,
             visibility: None,
+            redactor: None,
             config: FacadeConfig::default(),
         }
     }

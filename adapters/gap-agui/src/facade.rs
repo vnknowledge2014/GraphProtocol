@@ -46,13 +46,28 @@ impl Default for AgUiConfig {
     }
 }
 
+/// Optional caller-supplied branch visibility predicate (`INV-05`, `GQL-062`).
+pub type BranchVisibilityPredicate =
+    dyn Fn(&RequestContext, &gap_core::snapshot::BranchDescriptor) -> bool + Send + Sync;
+
 /// Inbound AG-UI v1.0 `HttpModule` mounted by `gap-server` at `/ag-ui` (`ADR-027`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AgUiFacade {
     engine: Arc<dyn GraphqlEngine>,
     discovery: Option<Arc<dyn DiscoveryService>>,
     config: AgUiConfig,
     secret_redactor: Arc<gap_sec::vault::Redactor>,
+    branch_visibility: Option<Arc<BranchVisibilityPredicate>>,
+}
+
+impl std::fmt::Debug for AgUiFacade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgUiFacade")
+            .field("config", &self.config)
+            .field("has_discovery", &self.discovery.is_some())
+            .field("has_branch_visibility", &self.branch_visibility.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl AgUiFacade {
@@ -64,7 +79,15 @@ impl AgUiFacade {
             discovery: None,
             config: AgUiConfig::default(),
             secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
+            branch_visibility: None,
         }
+    }
+
+    /// Attaches an optional branch visibility predicate filtering overview responses (`INV-05`).
+    #[must_use]
+    pub fn with_branch_visibility(mut self, predicate: Arc<BranchVisibilityPredicate>) -> Self {
+        self.branch_visibility = Some(predicate);
+        self
     }
 
     /// Attaches optional calibrated [`DiscoveryService`] for intent-only runs (`ARC-002`).
@@ -328,6 +351,11 @@ impl AgUiFacade {
             .branches
             .iter()
             .filter(|(_, b)| self.config.spotlight || b.trust != TrustTier::T2)
+            .filter(|(_, b)| {
+                self.branch_visibility
+                    .as_ref()
+                    .is_none_or(|pred| pred(ctx, b))
+            })
             .map(|(_, b)| b.id.as_str())
             .collect();
         events.push(AgUiEvent::state_snapshot(
@@ -340,7 +368,7 @@ impl AgUiFacade {
         ));
         let help = format!(
             "GAP gateway ready (generation {generation}, {} visible branches). Supply `forwardedProps.gapql` for deterministic execution or send a natural-language user intent.",
-            ctx.snapshot.branches.len()
+            branch_names.len()
         );
         push_text_message(&mut events, &message_id, &help, now_ms);
         events.push(AgUiEvent::step_finished("gap.overview", now_ms));
@@ -793,7 +821,7 @@ impl AgUiFacade {
         let dreq = DiscoveryRequest {
             intent: intent.to_owned(),
             top_k: 5,
-            scopes: Vec::new(),
+            scopes: ctx.principal.scopes.iter().cloned().collect(),
         };
         match discovery.resolve(ctx, dreq).await {
             Ok(res) => {
@@ -801,7 +829,7 @@ impl AgUiFacade {
                 let safe_rendered = if self.config.spotlight {
                     format!(
                         "<gap:untrusted source=\"discovery/{}\">{}</gap:untrusted>",
-                        res.router,
+                        escape_spotlight_source_attr(&res.router),
                         escape_untrusted_tags(&rendered)
                     )
                 } else {
@@ -1522,7 +1550,10 @@ fn render_spotlight_value(
         } else {
             format!("{branch_id}/{schema_field}")
         };
-        return format!("<gap:untrusted source=\"{source}\">{escaped}</gap:untrusted>");
+        return format!(
+            "<gap:untrusted source=\"{}\">{escaped}</gap:untrusted>",
+            escape_spotlight_source_attr(&source)
+        );
     }
     match val {
         Value::Object(map) => {
@@ -3347,7 +3378,8 @@ fn render_run_error_message(
     ) {
         let source = format_spotlight_source(&branch_id, &op_name);
         return format!(
-            "<gap:untrusted source=\"{source}\">{}</gap:untrusted>",
+            "<gap:untrusted source=\"{}\">{}</gap:untrusted>",
+            escape_spotlight_source_attr(&source),
             escape_untrusted_tags(err.message())
         );
     }
@@ -3383,7 +3415,8 @@ fn render_single_run_error_message(
     ) {
         let source = format_spotlight_source(&branch_id, &op_name);
         return format!(
-            "<gap:untrusted source=\"{source}\">{}</gap:untrusted>",
+            "<gap:untrusted source=\"{}\">{}</gap:untrusted>",
+            escape_spotlight_source_attr(&source),
             escape_untrusted_tags(err.message())
         );
     }
@@ -3609,9 +3642,17 @@ fn render_response_text(
     }
     let source_label = untrusted_sources.join(",");
     format!(
-        "<gap:untrusted source=\"{source_label}\">{}</gap:untrusted>",
+        "<gap:untrusted source=\"{}\">{}</gap:untrusted>",
+        escape_spotlight_source_attr(&source_label),
         escape_untrusted_tags(&raw)
     )
+}
+
+fn escape_spotlight_source_attr(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Escapes any literal `<gap:untrusted` or `</gap:untrusted` delimiters in untrusted text (`CMP-028`).
@@ -3666,5 +3707,19 @@ fn plain_json_error(status: u16, code: &str, message: &str) -> HttpExchangeRespo
         status,
         headers: vec![("content-type".to_owned(), "application/json".to_owned())],
         body,
+    }
+}
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::escape_spotlight_source_attr;
+
+    // spec: CMP-028
+    #[test]
+    fn spotlight_source_attribute_escapes_delimiters() {
+        assert_eq!(
+            escape_spotlight_source_attr("a\"<b>&c"),
+            "a&quot;&lt;b&gt;&amp;c"
+        );
     }
 }

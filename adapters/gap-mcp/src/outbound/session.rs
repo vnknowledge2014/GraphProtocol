@@ -115,6 +115,14 @@ impl<T: McpTransport> Session<T> {
         self.state().session_id.clone()
     }
 
+    pub(crate) fn transport_arc(&self) -> Arc<T> {
+        Arc::clone(&self.transport)
+    }
+
+    pub(crate) fn client_info(&self) -> &ClientInfo {
+        &self.client
+    }
+
     fn meta(&self) -> Value {
         // `roots` and `sampling` are deliberately absent (CMP-013).
         json!({
@@ -159,7 +167,12 @@ impl<T: McpTransport> Session<T> {
         if let Some(era) = self.era() {
             return Ok(era);
         }
-        let _guard = self.init_lock.lock().await;
+        let _guard = tokio::select! {
+            biased;
+            () = opts.cancel.cancelled() => return Err(McpError::Cancelled),
+            () = tokio::time::sleep(opts.timeout) => return Err(McpError::Timeout),
+            g = self.init_lock.lock() => g,
+        };
         if let Some(era) = self.era() {
             return Ok(era);
         }
@@ -261,14 +274,26 @@ impl<T: McpTransport> Session<T> {
         mcp_name: Option<&str>,
         opts: CallOptions,
     ) -> Result<Value, McpError> {
+        let deadline = tokio::time::Instant::now() + opts.timeout;
         let mut reinitialised = false;
         loop {
-            let era = self.ensure(&opts).await?;
+            if opts.cancel.is_cancelled() {
+                return Err(McpError::Cancelled);
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(McpError::Timeout);
+            }
+            let attempt_opts = CallOptions {
+                timeout: remaining,
+                cancel: opts.cancel.clone(),
+            };
+            let era = self.ensure(&attempt_opts).await?;
             let hints = self.hints(era, mcp_name);
             let payload = self.with_meta(era, params.clone());
             match self
                 .transport
-                .request(method, payload, hints, opts.clone())
+                .request(method, payload, hints, attempt_opts)
                 .await
             {
                 Err(McpError::SessionNotFound) if era == Era::Legacy && !reinitialised => {

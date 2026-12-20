@@ -11,7 +11,7 @@ use gap_core::ids::IdempotencyKey;
 use gap_core::traits::{GraphqlRequest, GraphqlResponse};
 use serde_json::{Map, Value, json};
 
-use super::result::{build_gap_error_tool_result, build_graphql_tool_result};
+use super::result::{build_gap_error_tool_result, build_graphql_tool_result_with_redactor};
 use super::spotlight::{AliasCandidate, AliasMap};
 use super::wire::{PUBLIC_TTL_MS, RpcError, WireEra, server_info_meta};
 use super::{FacadeInner, TaskDecision, discovery};
@@ -588,7 +588,7 @@ async fn execute_gap_query(
         extensions,
     };
     let resp = inner.engine.execute(ctx, gql_req).await;
-    Ok(build_graphql_tool_result(
+    Ok(build_graphql_tool_result_with_redactor(
         &inner.config,
         era,
         &ctx.snapshot,
@@ -596,6 +596,7 @@ async fn execute_gap_query(
         &alias_map,
         resp,
         budget.tokens,
+        &inner.redactor,
     ))
 }
 
@@ -668,7 +669,27 @@ async fn execute_gap_mutate(
     }
 
     let mut exec_ctx = ctx.clone();
-    if let Some(raw_key) = idempotency_raw {
+    let effective_idem_raw = match idempotency_raw {
+        Some(k) => Some(k),
+        None => match meta_gap.and_then(|mg| mg.get("idempotencyKey")) {
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => {
+                let err = GapError::new(
+                    ErrorCode::ValidationError,
+                    "_meta.gap.idempotencyKey must be a string",
+                );
+                return Ok(build_gap_error_tool_result(
+                    &inner.config,
+                    era,
+                    &ctx.snapshot,
+                    err,
+                    budget.tokens,
+                ));
+            }
+            None => None,
+        },
+    };
+    if let Some(raw_key) = effective_idem_raw {
         let key = match IdempotencyKey::new(&raw_key) {
             Ok(k) => k,
             Err(e) => {
@@ -721,7 +742,7 @@ async fn execute_gap_mutate(
         extensions,
     };
     let resp = inner.engine.execute(&exec_ctx, gql_req).await;
-    Ok(build_graphql_tool_result(
+    Ok(build_graphql_tool_result_with_redactor(
         &inner.config,
         era,
         &exec_ctx.snapshot,
@@ -729,6 +750,7 @@ async fn execute_gap_mutate(
         &alias_map,
         resp,
         budget.tokens,
+        &inner.redactor,
     ))
 }
 
@@ -925,7 +947,7 @@ async fn execute_gap_task(
                 errors: Vec::new(),
                 extensions,
             };
-            Ok(build_graphql_tool_result(
+            Ok(build_graphql_tool_result_with_redactor(
                 &inner.config,
                 era,
                 &ctx.snapshot,
@@ -933,6 +955,7 @@ async fn execute_gap_task(
                 &HashMap::new(),
                 resp,
                 None,
+                &inner.redactor,
             ))
         }
         Err(err) => Ok(build_gap_error_tool_result(

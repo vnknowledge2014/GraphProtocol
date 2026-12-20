@@ -685,8 +685,9 @@ impl<R: DnsResolver + 'static> TokenExchangeTransport for EgressStsTransport<R> 
                 "STS response missing non-empty access_token",
             ));
         };
-        self.redactor
-            .register_secret(&SecretString::from_slice(access_token));
+        // Do not permanently register ephemeral STS access tokens in the shared Redactor
+        // (which is bounded FIFO and would evict long-lived secrets); rely on built-in
+        // Bearer/JWT scrubbing and per-request scoped scrubbing instead.
 
         let issued_token_type = parsed
             .get("issued_token_type")
@@ -918,9 +919,8 @@ impl PeerTokenExchanger {
             }
         };
 
-        self.redactor.register_secret(&SecretString::from_slice(
-            exchanged.access_token.expose_secret(),
-        ));
+        // Do not permanently register ephemeral per-request STS tokens in the shared Redactor;
+        // callers scrub the active exchanged token per request and rely on built-in pattern scrubbing.
 
         {
             let mut guard = self.cache.lock().map_err(|_| {

@@ -221,7 +221,7 @@ async fn auth_modes_reach_upstream_once_and_never_leak_to_debug_logs_or_errors()
             operation: "customer".to_owned(),
             arguments: Some(json_struct(&json!({
                 "id": 1,
-                "X-Request-Tag": "trace-42"
+                "X_Request_Tag": "trace-42"
             }))),
             ..QueryRequest::default()
         };
@@ -417,7 +417,7 @@ async fn recorded_requests_preserve_segments_encode_hostile_sku_and_reject_crlf_
                 operation: "customer".to_owned(),
                 arguments: Some(json_struct(&json!({
                     "id": 1,
-                    "X-Request-Tag": "good\r\nX-Injected: evil"
+                    "X_Request_Tag": "good\r\nX-Injected: evil"
                 }))),
                 ..QueryRequest::default()
             },

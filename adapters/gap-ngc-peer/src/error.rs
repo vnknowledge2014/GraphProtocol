@@ -623,3 +623,76 @@ pub fn prost_struct_to_json_map_strict<S: ProtoMessage>(st: &S) -> NgcResult<Map
     let encoded = st.encode_to_vec();
     decode_proto_struct_wire(&encoded, 0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encode_varint(mut v: usize, out: &mut Vec<u8>) {
+        loop {
+            let mut b = (v & 0x7F) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    }
+
+    fn encode_len_field(tag: u8, payload: &[u8], out: &mut Vec<u8>) {
+        out.push(tag);
+        encode_varint(payload.len(), out);
+        out.extend_from_slice(payload);
+    }
+
+    // spec: INV-15
+    #[test]
+    fn decode_proto_struct_wire_rejects_depth_65_map_and_list() {
+        let mut cur_val = b"\x1a\x04leaf".to_vec();
+        for _ in 0..65 {
+            let mut entry = Vec::new();
+            encode_len_field(0x0a, b"n", &mut entry);
+            encode_len_field(0x12, &cur_val, &mut entry);
+            let mut st = Vec::new();
+            encode_len_field(0x0a, &entry, &mut st);
+            let mut val = Vec::new();
+            encode_len_field(0x2a, &st, &mut val);
+            cur_val = val;
+        }
+        let mut root_entry = Vec::new();
+        encode_len_field(0x0a, b"root", &mut root_entry);
+        encode_len_field(0x12, &cur_val, &mut root_entry);
+        let mut map_65_wire = Vec::new();
+        encode_len_field(0x0a, &root_entry, &mut map_65_wire);
+        assert_eq!(
+            decode_proto_struct_wire(&map_65_wire, 0)
+                .err()
+                .map(|e| e.code),
+            Some(NgcErrorCode::InvalidArgument)
+        );
+
+        let mut cur_list_val = vec![0x11];
+        cur_list_val.extend_from_slice(&1.0_f64.to_le_bytes());
+        for _ in 0..65 {
+            let mut lv = Vec::new();
+            encode_len_field(0x0a, &cur_list_val, &mut lv);
+            let mut val = Vec::new();
+            encode_len_field(0x32, &lv, &mut val);
+            cur_list_val = val;
+        }
+        let mut arr_entry = Vec::new();
+        encode_len_field(0x0a, b"arr", &mut arr_entry);
+        encode_len_field(0x12, &cur_list_val, &mut arr_entry);
+        let mut list_65_wire = Vec::new();
+        encode_len_field(0x0a, &arr_entry, &mut list_65_wire);
+        assert_eq!(
+            decode_proto_struct_wire(&list_65_wire, 0)
+                .err()
+                .map(|e| e.code),
+            Some(NgcErrorCode::InvalidArgument)
+        );
+    }
+}

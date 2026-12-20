@@ -21,11 +21,12 @@ use gap_ngc_sdk::foreach::{
 };
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, HealthRequest,
-    HealthResponse, Limits, MutateRequest, MutateResponse, MutationOutcome, OrderBy,
+    ApprovalProof, Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
+    HealthRequest, HealthResponse, Limits, MutateRequest, MutateResponse, MutationOutcome, OrderBy,
     PaginationKind, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
     query_response,
 };
+use gap_sec::authn::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, ct_eq};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
@@ -97,6 +98,21 @@ const SATURATED_RETRY_AFTER_MS: u32 = 100;
 /// Current wire version tag inside opaque pagination cursors (`NGC-022`).
 const CURSOR_VERSION: u8 = 1;
 
+/// Domain-separation prefix for keyed BLAKE3 pagination cursor MACs (`NGC-022`, `INV-09`).
+const CURSOR_MAC_DOMAIN: &[u8] = b"gap-openapi-cursor-v1\0";
+
+/// Domain-separation tag for length-prefixed v2 `ApprovalProof` signatures (`NGC-032`, `INV-09`).
+const APPROVAL_PROOF_DOMAIN_V2: &[u8] = b"gap-approval-v2";
+
+/// Default maximum accepted age for a signed [`ApprovalProof`] (`24 h`, `NGC-032`).
+pub const DEFAULT_MAX_APPROVAL_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
+
+/// Maximum clock skew tolerance for `ApprovalProof.decided_at` (`60 s`, `NGC-032`).
+const APPROVAL_CLOCK_SKEW_TOLERANCE_MS: i64 = 60_000;
+
+/// Maximum retained approval replay IDs per tenant (`INV-09`, `NGC-032`).
+const MAX_APPROVAL_REPLAY_PER_TENANT: usize = 4_096;
+
 /// Configuration for building an [`OpenApiConnector`] (`CMP-030..033`).
 #[derive(Debug, Clone)]
 pub struct OpenApiConfig {
@@ -134,6 +150,12 @@ pub struct OpenApiConfig {
     pub enable_mutations: bool,
     /// Optional explicit `egress.allow[]` host/CIDR overrides (`SEC-075`).
     pub egress_allow: Vec<String>,
+    /// Optional 32-byte key authenticating pagination cursors; defaults to a per-instance CSPRNG key (`NGC-022`).
+    pub cursor_key: Option<[u8; 32]>,
+    /// Optional gateway Ed25519 verifying key required to execute `Irreversible` mutations (`NGC-032`).
+    pub approval_verifying_key: Option<Ed25519VerifyingKey>,
+    /// Maximum accepted age (ms) for signed `ApprovalProof.decided_at` timestamps (`NGC-032`).
+    pub max_approval_ttl_ms: i64,
 }
 
 impl Default for OpenApiConfig {
@@ -156,6 +178,9 @@ impl Default for OpenApiConfig {
             emulated_batch_limit: DEFAULT_EMULATED_BATCH_LIMIT,
             enable_mutations: false,
             egress_allow: Vec::new(),
+            cursor_key: None,
+            approval_verifying_key: None,
+            max_approval_ttl_ms: DEFAULT_MAX_APPROVAL_TTL_MS,
         }
     }
 }
@@ -296,6 +321,61 @@ impl IdempotencyCache {
     }
 }
 
+#[derive(Default)]
+struct TenantApprovalReplayCache {
+    per_tenant: BTreeMap<String, TenantReplayBucket>,
+}
+
+#[derive(Default)]
+struct TenantReplayBucket {
+    entries: BTreeMap<String, i64>,
+    order: VecDeque<(String, i64)>,
+}
+
+impl TenantApprovalReplayCache {
+    fn consume_once(
+        &mut self,
+        tenant_id: &str,
+        approval_id: &str,
+        now_ms: i64,
+        ttl_ms: i64,
+    ) -> bool {
+        let bucket = self.per_tenant.entry(tenant_id.to_owned()).or_default();
+        while let Some((front_id, front_exp)) = bucket.order.front() {
+            if *front_exp <= now_ms {
+                let expired_id = front_id.clone();
+                let expired_exp = *front_exp;
+                bucket.order.pop_front();
+                if bucket.entries.get(&expired_id) == Some(&expired_exp) {
+                    bucket.entries.remove(&expired_id);
+                }
+            } else {
+                break;
+            }
+        }
+        if bucket
+            .entries
+            .get(approval_id)
+            .is_some_and(|exp| *exp > now_ms)
+        {
+            return false;
+        }
+        while bucket.entries.len() >= MAX_APPROVAL_REPLAY_PER_TENANT {
+            if let Some((old_id, old_exp)) = bucket.order.pop_front() {
+                if bucket.entries.get(&old_id) == Some(&old_exp) {
+                    bucket.entries.remove(&old_id);
+                }
+            } else {
+                break;
+            }
+        }
+        let exp = now_ms.saturating_add(ttl_ms.max(1));
+        bucket.entries.insert(approval_id.to_owned(), exp);
+        bucket.order.push_back((approval_id.to_owned(), exp));
+        true
+    }
+}
+
 struct ConnectorShared<U> {
     config: OpenApiConfig,
     base_url: ValidatedBaseUrl,
@@ -306,7 +386,9 @@ struct ConnectorShared<U> {
     by_path: BTreeMap<String, String>,
     in_flight_gate: Arc<Semaphore>,
     capacity_weight_bits: AtomicU64,
+    cursor_key: [u8; 32],
     mutate_idempotency: Mutex<IdempotencyCache>,
+    approval_replay: Mutex<TenantApprovalReplayCache>,
     upstream: U,
 }
 
@@ -410,7 +492,210 @@ fn canonical_args_and_order_hash(args: &Map<String, Value>, order_by: &[OrderBy]
     blake3::hash(&bytes).to_hex().to_string()
 }
 
-fn encode_cursor(op: &str, args_hash: &str, tenant: &str, offset: u64) -> String {
+fn push_len_prefixed(msg: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    msg.extend_from_slice(&len.to_le_bytes());
+    msg.extend_from_slice(bytes);
+}
+
+fn sort_json_keys_only(val: &Value) -> Value {
+    match val {
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), sort_json_keys_only(v)))
+                .collect();
+            let mut out = Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(sort_json_keys_only).collect()),
+        other => other.clone(),
+    }
+}
+
+fn approval_args_hash(operation: &str, canonical_args: &Value) -> [u8; 32] {
+    let serialized = canonical_args.to_string();
+    let mut payload = Vec::with_capacity(operation.len() + 1 + serialized.len());
+    payload.extend_from_slice(operation.as_bytes());
+    payload.push(0);
+    payload.extend_from_slice(serialized.as_bytes());
+    blake3_hash(&payload)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn approval_proof_signing_bytes_v2(
+    tenant_id: &str,
+    target_branch: &str,
+    approval_id: &str,
+    decided_by: &str,
+    decided_at: &prost_types::Timestamp,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> Vec<u8> {
+    let args_hex = encode_hex(&args_hash);
+    let mut msg = Vec::with_capacity(
+        APPROVAL_PROOF_DOMAIN_V2.len()
+            + tenant_id.len()
+            + target_branch.len()
+            + approval_id.len()
+            + decided_by.len()
+            + operation.len()
+            + args_hex.len()
+            + idempotency_key.len()
+            + 64,
+    );
+    push_len_prefixed(&mut msg, APPROVAL_PROOF_DOMAIN_V2);
+    push_len_prefixed(&mut msg, tenant_id.as_bytes());
+    push_len_prefixed(&mut msg, target_branch.as_bytes());
+    push_len_prefixed(&mut msg, approval_id.as_bytes());
+    push_len_prefixed(&mut msg, decided_by.as_bytes());
+    msg.extend_from_slice(&decided_at.seconds.to_le_bytes());
+    msg.extend_from_slice(&decided_at.nanos.to_le_bytes());
+    push_len_prefixed(&mut msg, operation.as_bytes());
+    push_len_prefixed(&mut msg, args_hex.as_bytes());
+    push_len_prefixed(&mut msg, idempotency_key.as_bytes());
+    msg
+}
+
+fn current_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_approval_proof_v2(
+    verifying_key: &Ed25519VerifyingKey,
+    proof: &ApprovalProof,
+    expected_tenant_id: &str,
+    expected_target_branch: &str,
+    expected_operation: &str,
+    args_value: &Value,
+    expected_idempotency_key: &str,
+    now_ms: i64,
+    max_approval_ttl_ms: i64,
+) -> NgcResult<()> {
+    for (name, val) in [
+        ("tenant_id", expected_tenant_id),
+        ("target_branch", expected_target_branch),
+        ("approval_id", proof.approval_id.as_str()),
+        ("decided_by", proof.decided_by.as_str()),
+        ("operation", expected_operation),
+        ("idempotency_key", expected_idempotency_key),
+    ] {
+        if val.is_empty() || val.contains('\0') {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                format!("approval proof field `{name}` must be non-empty and contain no NUL bytes"),
+            ));
+        }
+    }
+    if max_approval_ttl_ms <= 0 {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof TTL must be positive",
+        ));
+    }
+    let Some(decided_ts) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete approval proof metadata",
+        ));
+    };
+    if !(0..1_000_000_000).contains(&decided_ts.nanos) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "invalid approval proof timestamp nanoseconds",
+        ));
+    }
+    let decided_ms = decided_ts
+        .seconds
+        .checked_mul(1_000)
+        .and_then(|s| s.checked_add(i64::from(decided_ts.nanos / 1_000_000)))
+        .ok_or_else(|| {
+            NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "approval proof timestamp overflow",
+            )
+        })?;
+    if decided_ms > now_ms.saturating_add(APPROVAL_CLOCK_SKEW_TOLERANCE_MS) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof decided_at is in the future",
+        ));
+    }
+    if now_ms.saturating_sub(decided_ms) > max_approval_ttl_ms {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval proof expired",
+        ));
+    }
+    let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "malformed approval proof signature",
+        )
+    })?;
+
+    let canon_hash =
+        approval_args_hash(expected_operation, &canonicalize_json_for_hash(args_value));
+    let msg_canon = approval_proof_signing_bytes_v2(
+        expected_tenant_id,
+        expected_target_branch,
+        &proof.approval_id,
+        &proof.decided_by,
+        decided_ts,
+        expected_operation,
+        canon_hash,
+        expected_idempotency_key,
+    );
+    if verifying_key.verify(&msg_canon, &raw_sig).is_ok() {
+        return Ok(());
+    }
+
+    let raw_hash = approval_args_hash(expected_operation, &sort_json_keys_only(args_value));
+    if raw_hash != canon_hash {
+        let msg_raw = approval_proof_signing_bytes_v2(
+            expected_tenant_id,
+            expected_target_branch,
+            &proof.approval_id,
+            &proof.decided_by,
+            decided_ts,
+            expected_operation,
+            raw_hash,
+            expected_idempotency_key,
+        );
+        if verifying_key.verify(&msg_raw, &raw_sig).is_ok() {
+            return Ok(());
+        }
+    }
+
+    Err(NgcErrorInfo::new(
+        NgcErrorCode::PermissionDenied,
+        "invalid approval proof signature or argument binding",
+    ))
+}
+
+fn compute_cursor_mac(key: &[u8; 32], payload: &[u8]) -> [u8; 32] {
+    let mut buf = Vec::with_capacity(CURSOR_MAC_DOMAIN.len() + payload.len());
+    buf.extend_from_slice(CURSOR_MAC_DOMAIN);
+    buf.extend_from_slice(payload);
+    *blake3::keyed_hash(key, &buf).as_bytes()
+}
+
+fn encode_cursor(
+    cursor_key: &[u8; 32],
+    op: &str,
+    args_hash: &str,
+    tenant: &str,
+    offset: u64,
+) -> String {
     let token = CursorToken {
         v: CURSOR_VERSION,
         op: op.to_owned(),
@@ -419,21 +704,42 @@ fn encode_cursor(op: &str, args_hash: &str, tenant: &str, offset: u64) -> String
         offset,
     };
     let json_bytes = serde_json::to_vec(&token).unwrap_or_default();
-    encode_hex(&json_bytes)
+    let mac = compute_cursor_mac(cursor_key, &json_bytes);
+    format!("{}.{}", encode_hex(&json_bytes), encode_hex(&mac))
 }
 
 fn decode_and_verify_cursor(
+    cursor_key: &[u8; 32],
     raw_cursor: &str,
     expected_op: &str,
     expected_args_hash: &str,
     expected_tenant: &str,
 ) -> NgcResult<u64> {
-    let bytes = decode_hex(raw_cursor).ok_or_else(|| {
+    let Some((payload_hex, mac_hex)) = raw_cursor.split_once('.') else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "invalid pagination cursor format",
+        ));
+    };
+    let bytes = decode_hex(payload_hex).ok_or_else(|| {
         NgcErrorInfo::new(
             NgcErrorCode::InvalidArgument,
             "invalid pagination cursor encoding",
         )
     })?;
+    let provided_mac = decode_hex(mac_hex).ok_or_else(|| {
+        NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "invalid pagination cursor MAC encoding",
+        )
+    })?;
+    let expected_mac = compute_cursor_mac(cursor_key, &bytes);
+    if !ct_eq(&expected_mac, &provided_mac) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "pagination cursor MAC verification failed",
+        ));
+    }
     let token: CursorToken = serde_json::from_slice(&bytes).map_err(|_| {
         NgcErrorInfo::new(
             NgcErrorCode::InvalidArgument,
@@ -946,6 +1252,7 @@ impl<U: Upstream> OpenApiConnector<U> {
             auth: None,
         };
 
+        let cursor_key = config.cursor_key.unwrap_or_else(gap_core::csprng_bytes_32);
         let in_flight_permits = usize::try_from(config.max_in_flight).unwrap_or(usize::MAX);
         Ok(Self {
             shared: Arc::new(ConnectorShared {
@@ -958,10 +1265,17 @@ impl<U: Upstream> OpenApiConnector<U> {
                 by_path,
                 in_flight_gate: Arc::new(Semaphore::new(in_flight_permits)),
                 capacity_weight_bits: AtomicU64::new(1.0_f64.to_bits()),
+                cursor_key,
                 mutate_idempotency: Mutex::new(IdempotencyCache::default()),
+                approval_replay: Mutex::new(TenantApprovalReplayCache::default()),
                 upstream,
             }),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cursor_key(&self) -> &[u8; 32] {
+        &self.shared.cursor_key
     }
 
     /// Borrows the validated, locked upstream base URL (`CMP-030`).

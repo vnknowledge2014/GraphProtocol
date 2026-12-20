@@ -235,7 +235,13 @@ impl McpTransport for StdioTransport {
         }
         let id = self.inner.next_id.fetch_add(1, Ordering::AcqRel);
         let (tx, rx) = oneshot::channel();
-        self.inner.lock_pending().insert(id, tx);
+        {
+            let mut pending = self.inner.lock_pending();
+            if self.inner.closed.load(Ordering::Acquire) {
+                return Err(McpError::Closed);
+            }
+            pending.insert(id, tx);
+        }
         let mut guard = PendingGuard {
             inner: Arc::clone(&self.inner),
             id,

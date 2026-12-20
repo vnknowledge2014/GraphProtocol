@@ -549,6 +549,9 @@ fn is_scalar_or_enum(schema: &Schema, ty: &AstType) -> bool {
         )
 }
 
+/// Maximum selection field recursion depth accepted when rendering GraphQL queries (`GQLX-003`).
+const MAX_SELECTION_DEPTH: usize = 64;
+
 fn render_selection_fields(
     fields: &[SelectionField],
     upstream_schema: &Schema,
@@ -556,6 +559,12 @@ fn render_selection_fields(
     branch_to_upstream: &BTreeMap<String, String>,
     depth: usize,
 ) -> NgcResult<String> {
+    if depth > MAX_SELECTION_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("GraphQL selection nesting exceeds maximum depth of {MAX_SELECTION_DEPTH}"),
+        ));
+    }
     let indent = "  ".repeat(depth);
     let mut lines = Vec::with_capacity(fields.len());
 
@@ -1084,6 +1093,18 @@ pub fn extract_hasura_in_batch_rows(
     errors: &[Value],
     relay_unwrap: bool,
 ) -> NgcResult<Vec<Map<String, Value>>> {
+    extract_hasura_in_batch_rows_with_truncation(op, data, errors, relay_unwrap)
+        .map(|(rows, _)| rows)
+}
+
+/// Variant of [`extract_hasura_in_batch_rows`] returning whether a Relay response indicated
+/// `pageInfo.hasNextPage == true` (`GQLX-004`, `NGC-027`).
+pub(crate) fn extract_hasura_in_batch_rows_with_truncation(
+    op: &ExtractedGraphqlOp,
+    data: Option<&Value>,
+    errors: &[Value],
+    relay_unwrap: bool,
+) -> NgcResult<(Vec<Map<String, Value>>, bool)> {
     if let Some(msg) = first_error_message(errors) {
         return Err(NgcErrorInfo::new(NgcErrorCode::UpstreamError, msg));
     }
@@ -1092,16 +1113,23 @@ pub fn extract_hasura_in_batch_rows(
         .and_then(Value::as_object)
         .and_then(|m| m.get(&op.name))
     else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     };
 
     if field_val.is_null() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
 
     if op.relay.is_some()
         && let Value::Object(conn) = field_val
     {
+        let has_next = !extract_relay_cursor(conn).is_empty()
+            || conn
+                .get("pageInfo")
+                .and_then(Value::as_object)
+                .and_then(|p| p.get("hasNextPage"))
+                .and_then(Value::as_bool)
+                == Some(true);
         if relay_unwrap {
             let mut rows = Vec::new();
             if let Some(edges) = conn.get("edges").and_then(Value::as_array) {
@@ -1111,13 +1139,13 @@ pub fn extract_hasura_in_batch_rows(
                     }
                 }
             }
-            return Ok(rows);
+            return Ok((rows, has_next));
         }
-        return Ok(vec![conn.clone()]);
+        return Ok((vec![conn.clone()], has_next));
     }
 
     match field_val {
-        Value::Object(obj) => Ok(vec![obj.clone()]),
+        Value::Object(obj) => Ok((vec![obj.clone()], false)),
         Value::Array(items) => {
             let mut rows = Vec::with_capacity(items.len());
             for item in items {
@@ -1135,7 +1163,7 @@ pub fn extract_hasura_in_batch_rows(
                     }
                 }
             }
-            Ok(rows)
+            Ok((rows, false))
         }
         _ => Err(NgcErrorInfo::new(
             NgcErrorCode::UpstreamError,

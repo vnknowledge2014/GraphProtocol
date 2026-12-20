@@ -49,6 +49,7 @@ async fn mutate_idempotency_cache_is_isolated_per_tenant() {
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
+                    "x-gap-side-effect": "REVERSIBLE",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -213,6 +214,7 @@ async fn mutate_idempotency_cache_evicts_oldest_entries_above_capacity() {
             "/orders": {
                 "post": {
                     "operationId": "createOrder",
+                    "x-gap-side-effect": "REVERSIBLE",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -449,6 +451,7 @@ async fn mutate_idempotency_conflict_returns_conflict_and_canonicalizes_signed_z
             "/items": {
                 "post": {
                     "operationId": "createItem",
+                    "x-gap-side-effect": "REVERSIBLE",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -645,6 +648,7 @@ async fn openapi_rejects_non_finite_floats_with_invalid_argument_without_upstrea
             "/items": {
                 "post": {
                     "operationId": "createItem",
+                    "x-gap-side-effect": "REVERSIBLE",
                     "requestBody": {
                         "required": true,
                         "content": {
@@ -1533,4 +1537,274 @@ async fn native_foreach_404_reports_upstream_error_instead_of_empty_rows() {
             gap_proto::ngc::v1::ErrorCode::UpstreamError as i32
         );
     }
+}
+
+// spec: GQL-004, NGC-012
+#[test]
+fn invalid_x_gap_compensate_identifier_is_rejected() {
+    let doc = serde_json::to_vec(&json!({
+        "openapi": "3.1.0",
+        "info": { "title": "CompApi", "version": "1.0.0" },
+        "paths": {
+            "/orders": {
+                "post": {
+                    "operationId": "createOrder",
+                    "x-gap-compensate": "bad\") @evil(x: \"1",
+                    "responses": { "200": { "description": "ok" } }
+                }
+            }
+        }
+    }))
+    .expect("json");
+    let parsed = OpenApiDocument::parse(&doc).expect("parse");
+    let err = extract_operations_with_options(&parsed, None, true)
+        .expect_err("invalid x-gap-compensate must fail extraction");
+    assert!(err.to_string().contains("x-gap-compensate"));
+}
+
+// spec: NGC-032, INV-09
+#[tokio::test]
+async fn irreversible_mutation_requires_valid_v2_approval_proof_and_blocks_replay() {
+    use gap_sec::authn::crypto::{Ed25519SigningKey, base64url_encode};
+
+    #[derive(Default)]
+    struct CountingUpstream(AtomicU64);
+
+    impl Upstream for Arc<CountingUpstream> {
+        async fn send(&self, _req: UpstreamRequest) -> Result<UpstreamResponse, UpstreamError> {
+            Err(UpstreamError::Transport)
+        }
+
+        async fn send_with_method(
+            &self,
+            _method: &str,
+            _req: UpstreamRequest,
+            _body: Option<Vec<u8>>,
+        ) -> Result<UpstreamResponse, UpstreamError> {
+            let seq = self.0.fetch_add(1, Ordering::AcqRel) + 1;
+            let mut headers = HeaderMap::new();
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            Ok(UpstreamResponse {
+                status: StatusCode::OK,
+                headers,
+                body: serde_json::to_vec(&json!({ "id": format!("del-{seq}") })).expect("json"),
+            })
+        }
+    }
+
+    let doc = serde_json::to_vec(&json!({
+        "openapi": "3.1.0",
+        "info": { "title": "DangerApi", "version": "1.0.0" },
+        "paths": {
+            "/orders": {
+                "post": {
+                    "operationId": "deleteAll",
+                    "requestBody": {
+                        "required": true,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["reason"],
+                                    "properties": { "reason": { "type": "string" } }
+                                }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "ok",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": { "id": { "type": "string" } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }))
+    .expect("json");
+
+    let sk = Ed25519SigningKey::from_seed([7_u8; 32]).expect("sk");
+    let vk = sk.verifying_key().expect("vk");
+
+    let sign = |tenant: &str,
+                branch: &str,
+                approval_id: &str,
+                op: &str,
+                args: &Value,
+                idem: &str,
+                secs_offset: i64| {
+        let now_ms = current_unix_ms() + secs_offset * 1_000;
+        let ts = prost_types::Timestamp {
+            seconds: now_ms.div_euclid(1_000),
+            nanos: i32::try_from(now_ms.rem_euclid(1_000) * 1_000_000).unwrap_or(0),
+        };
+        let args_hash = approval_args_hash(op, &canonicalize_json_for_hash(args));
+        let msg = approval_proof_signing_bytes_v2(
+            tenant,
+            branch,
+            approval_id,
+            "human-reviewer",
+            &ts,
+            op,
+            args_hash,
+            idem,
+        );
+        let sig = sk.sign(&msg).expect("sign");
+        ApprovalProof {
+            approval_id: approval_id.to_owned(),
+            decided_by: "human-reviewer".to_owned(),
+            decided_at: Some(ts),
+            signature: base64url_encode(&sig),
+        }
+    };
+
+    let upstream_no_key = Arc::new(CountingUpstream::default());
+    let conn_no_key = OpenApiConnector::from_document_bytes(
+        &doc,
+        OpenApiConfig {
+            enable_mutations: true,
+            ..OpenApiConfig::default()
+        },
+        &StaticCredentialSource::new(),
+        Arc::clone(&upstream_no_key),
+    )
+    .expect("build no-key connector");
+    let args = json!({ "input": { "reason": "cleanup" } });
+    let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
+    scope.tenant_id = "tenant-a".to_owned();
+    let proof_ok = sign(
+        "tenant-a",
+        DEFAULT_CONNECTOR_ID,
+        "apr-1",
+        "deleteAll",
+        &args,
+        "idem-1",
+        0,
+    );
+
+    // 1. Fails closed when verifying key is unset.
+    let err_unset = conn_no_key
+        .mutate(
+            MutateRequest {
+                operation: "deleteAll".to_owned(),
+                arguments: Some(json_struct(&args)),
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    idempotency_key: "idem-1".to_owned(),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                approval: Some(proof_ok.clone()),
+                ..MutateRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+        .expect_err("unset key must fail closed");
+    assert_eq!(err_unset.code, NgcErrorCode::FailedPrecondition);
+    assert_eq!(upstream_no_key.0.load(Ordering::Acquire), 0);
+
+    let upstream = Arc::new(CountingUpstream::default());
+    let conn = OpenApiConnector::from_document_bytes(
+        &doc,
+        OpenApiConfig {
+            enable_mutations: true,
+            approval_verifying_key: Some(vk),
+            ..OpenApiConfig::default()
+        },
+        &StaticCredentialSource::new(),
+        Arc::clone(&upstream),
+    )
+    .expect("build keyed connector");
+
+    // 2. Missing approval fails PermissionDenied.
+    let err_missing = conn
+        .mutate(
+            MutateRequest {
+                operation: "deleteAll".to_owned(),
+                arguments: Some(json_struct(&args)),
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    idempotency_key: "idem-1".to_owned(),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                ..MutateRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+        .expect_err("missing proof must fail");
+    assert_eq!(err_missing.code, NgcErrorCode::PermissionDenied);
+
+    // 3. Expired proof fails PermissionDenied.
+    let expired = sign(
+        "tenant-a",
+        DEFAULT_CONNECTOR_ID,
+        "apr-exp",
+        "deleteAll",
+        &args,
+        "idem-exp",
+        -(DEFAULT_MAX_APPROVAL_TTL_MS / 1_000 + 60),
+    );
+    let err_exp = conn
+        .mutate(
+            MutateRequest {
+                operation: "deleteAll".to_owned(),
+                arguments: Some(json_struct(&args)),
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    idempotency_key: "idem-exp".to_owned(),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                approval: Some(expired),
+                ..MutateRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+        .expect_err("expired proof must fail");
+    assert_eq!(err_exp.code, NgcErrorCode::PermissionDenied);
+
+    // 4. Valid proof executes once.
+    let ok = conn
+        .mutate(
+            MutateRequest {
+                operation: "deleteAll".to_owned(),
+                arguments: Some(json_struct(&args)),
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    idempotency_key: "idem-1".to_owned(),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                approval: Some(proof_ok.clone()),
+                ..MutateRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+        .expect("valid v2 proof must succeed");
+    assert!(!ok.was_replayed);
+    assert_eq!(upstream.0.load(Ordering::Acquire), 1);
+
+    // 5. Reusing same approval_id with a different idempotency_key is rejected.
+    let err_replay = conn
+        .mutate(
+            MutateRequest {
+                operation: "deleteAll".to_owned(),
+                arguments: Some(json_struct(&args)),
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    idempotency_key: "idem-2".to_owned(),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                approval: Some(proof_ok),
+                ..MutateRequest::default()
+            },
+            scope,
+        )
+        .await
+        .expect_err("reused approval must fail");
+    assert_eq!(err_replay.code, NgcErrorCode::PermissionDenied);
+    assert_eq!(upstream.0.load(Ordering::Acquire), 1);
 }

@@ -113,7 +113,11 @@ pub fn spotlight_payload(trust: TrustTier, source: &str, payload: &Value) -> Str
     match trust {
         TrustTier::T0 => serialized,
         TrustTier::T1 | TrustTier::T2 => {
-            let escaped_source = source.replace('"', "&quot;");
+            let escaped_source = source
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
             let escaped_body = escape_spotlight_tags(&serialized);
             format!("<gap:untrusted source=\"{escaped_source}\">{escaped_body}</gap:untrusted>")
         }

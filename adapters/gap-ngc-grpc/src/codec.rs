@@ -138,7 +138,7 @@ pub fn decode_response_row(
     })?;
 
     let projected = match selection {
-        Some(sel) if !sel.fields.is_empty() => apply_selection(&decoded_val, sel),
+        Some(sel) if !sel.fields.is_empty() => try_apply_selection(&decoded_val, sel, 0)?,
         _ => decoded_val,
     };
 
@@ -152,20 +152,54 @@ pub fn decode_response_row(
     }
 }
 
-/// Recursively projects JSON `value` onto an NGC `Selection` tree (`NGC-024`).
+/// Maximum nesting depth allowed when projecting nested JSON values (`NGC-024`).
+const MAX_SELECTION_DEPTH: usize = 64;
+
+/// Recursively validates `Selection` nesting depth does not exceed [`MAX_SELECTION_DEPTH`] (`NGC-024`).
+///
+/// # Errors
+///
+/// Returns [`NgcErrorCode::InvalidArgument`] if nesting exceeds `MAX_SELECTION_DEPTH`.
+pub(crate) fn validate_selection_depth(selection: &Selection, depth: usize) -> NgcResult<()> {
+    if depth > MAX_SELECTION_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("gRPC selection nesting exceeds maximum depth of {MAX_SELECTION_DEPTH}"),
+        ));
+    }
+    for field in &selection.fields {
+        if let Some(ref child) = field.children {
+            validate_selection_depth(child, depth + 1)?;
+        }
+    }
+    Ok(())
+}
+
+/// Recursively projects JSON `value` onto an NGC `Selection` tree with bounded depth (`NGC-024`).
 #[must_use]
 pub fn apply_selection(value: &Value, selection: &Selection) -> Value {
+    try_apply_selection(value, selection, 0).unwrap_or(Value::Null)
+}
+
+fn try_apply_selection(value: &Value, selection: &Selection, depth: usize) -> NgcResult<Value> {
+    if depth > MAX_SELECTION_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            format!("gRPC selection nesting exceeds maximum depth of {MAX_SELECTION_DEPTH}"),
+        ));
+    }
     if selection.fields.is_empty() {
-        return value.clone();
+        return Ok(value.clone());
     }
 
     match value {
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .map(|item| apply_selection(item, selection))
-                .collect(),
-        ),
+        Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(try_apply_selection(item, selection, depth + 1)?);
+            }
+            Ok(Value::Array(out))
+        }
         Value::Object(obj) => {
             let mut out = Map::with_capacity(selection.fields.len());
             for field in &selection.fields {
@@ -190,7 +224,7 @@ pub fn apply_selection(value: &Value, selection: &Selection) -> Value {
                 let selected_val = match obj.get(&field.name) {
                     Some(raw) => match &field.children {
                         Some(child_sel) if !child_sel.fields.is_empty() => {
-                            apply_selection(raw, child_sel)
+                            try_apply_selection(raw, child_sel, depth + 1)?
                         }
                         _ => raw.clone(),
                     },
@@ -198,8 +232,8 @@ pub fn apply_selection(value: &Value, selection: &Selection) -> Value {
                 };
                 out.insert(out_key, selected_val);
             }
-            Value::Object(out)
+            Ok(Value::Object(out))
         }
-        other => other.clone(),
+        other => Ok(other.clone()),
     }
 }

@@ -41,8 +41,12 @@ use crate::namespace::{
     compute_description_desc_hash, enrich_and_validate_description, validate_op_identifier,
     verify_pinned_description_hashes,
 };
+use crate::provenance::spotlight_payload;
 use crate::security::{PeerTokenExchanger, is_safe_header_val, sanitize_outbound_metadata};
+use crate::stdio_transport::with_exchanged_auth_header;
 use crate::transport::PeerTransport;
+
+const MAX_SPOTLIGHT_DEPTH: usize = 64;
 
 const SATURATED_RETRY_AFTER_MS: u32 = 100;
 const IDEMPOTENCY_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -298,8 +302,9 @@ impl<T: PeerTransport> PeerConnector<T> {
         &self,
         ctx: Option<&CallContext>,
         scope: &CallScope,
-    ) -> NgcResult<BTreeMap<String, String>> {
+    ) -> NgcResult<(BTreeMap<String, String>, Option<String>)> {
         let mut metadata = sanitize_outbound_metadata(scope);
+        let mut exchanged_auth = None;
         if self.shared.config.needs_end_user_delegation {
             let exchanger = self.shared.token_exchanger.as_ref().ok_or_else(|| {
                 NgcErrorInfo::new(
@@ -337,12 +342,11 @@ impl<T: PeerTransport> PeerConnector<T> {
                     scope,
                 )
                 .await?;
-            metadata.insert(
-                "authorization".to_owned(),
-                format!("Bearer {}", exchanged.access_token.expose_secret()),
-            );
+            let header_val = format!("Bearer {}", exchanged.access_token.expose_secret());
+            metadata.insert("authorization".to_owned(), header_val.clone());
+            exchanged_auth = Some(header_val);
         }
-        Ok(metadata)
+        Ok((metadata, exchanged_auth))
     }
 
     fn prepare_ctx(
@@ -372,6 +376,21 @@ impl<T: PeerTransport> PeerConnector<T> {
             &self.shared.redactor,
             Some(&self.shared.config.endpoint),
         )
+    }
+
+    fn scrub_err_with_auth(&self, err: NgcErrorInfo, exchanged_auth: Option<&str>) -> NgcErrorInfo {
+        let scrubbed = if let Some(bearer) = exchanged_auth {
+            let tok = bearer.strip_prefix("Bearer ").unwrap_or(bearer);
+            if !tok.is_empty() {
+                let msg = err.message().replace(tok, "***");
+                NgcErrorInfo::new(err.code, msg).with_retry(err.retryable, err.retry_after_ms)
+            } else {
+                err
+            }
+        } else {
+            err
+        };
+        self.scrub_err(scrubbed)
     }
 
     fn resolve_remote_op(&self, op: &str) -> NgcResult<String> {
@@ -630,13 +649,15 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
     ) -> NgcResult<DescribeResponse> {
         check_scope_basic(&scope)?;
         let _permit = self.acquire_permit()?;
-        let metadata = self.build_outbound_metadata(None, &scope).await?;
-        let mut resp = self
-            .shared
-            .transport
-            .describe(request.clone(), metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let (metadata, exchanged_auth) = self.build_outbound_metadata(None, &scope).await?;
+        let mut resp = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared
+                .transport
+                .describe(request.clone(), metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
 
         if resp.not_modified && resp.description.is_none() {
             let matches_cached = self
@@ -812,7 +833,8 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         validate_foreach_indices(&request.foreach)?;
 
         let permit = self.acquire_permit()?;
-        let mut metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (mut metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         maybe_propagate_embedding_space_header(
             &mut metadata,
             request.arguments.as_ref(),
@@ -858,12 +880,20 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             } else {
                 (ForeachCollector::new(1), false)
             };
-            let upstream = self
-                .shared
-                .transport
-                .query(request, metadata, &scope)
-                .await
-                .map_err(|e| self.scrub_err(e))?;
+            let spotlight_source = if self.shared.config.trust_tier == TrustTier::T2 {
+                Some(format!(
+                    "{}/{}",
+                    self.shared.config.connector_id, request.operation
+                ))
+            } else {
+                None
+            };
+            let upstream = with_exchanged_auth_header(
+                exchanged_auth.clone(),
+                self.shared.transport.query(request, metadata, &scope),
+            )
+            .await
+            .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
 
             let wrapped = wrap_single_query_stream(
                 upstream,
@@ -872,6 +902,7 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
                 max_response_bytes,
                 redactor,
                 endpoint_hint,
+                spotlight_source,
             );
             return Ok(Box::pin(GuardedStream {
                 inner: wrapped,
@@ -881,6 +912,14 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
 
         // Split oversized `foreach` into chunks of `<= max_batch_size` (FED-007, INV-18).
         let started = Instant::now();
+        let spotlight_source = if self.shared.config.trust_tier == TrustTier::T2 {
+            Some(format!(
+                "{}/{}",
+                self.shared.config.connector_id, request.operation
+            ))
+        } else {
+            None
+        };
         let sets = std::mem::take(&mut request.foreach);
         let batches: Vec<Vec<VariableSet>> = sets
             .chunks(batch_cap)
@@ -900,6 +939,7 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             let mut sub_req = request.clone();
             sub_req.foreach = batch;
             let meta_clone = metadata.clone();
+            let auth_clone = exchanged_auth.clone();
             let scope_clone = scope.clone();
             let shared = Arc::clone(&self.shared);
             let calls_ref = Arc::clone(&calls_counter);
@@ -918,10 +958,11 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
                     ));
                 }
                 calls_ref.fetch_add(1, Ordering::AcqRel);
-                let mut stream = match shared
-                    .transport
-                    .query(sub_req, meta_clone, &scope_clone)
-                    .await
+                let mut stream = match with_exchanged_auth_header(
+                    auth_clone,
+                    shared.transport.query(sub_req, meta_clone, &scope_clone),
+                )
+                .await
                 {
                     Ok(s) => s,
                     Err(e) => {
@@ -990,6 +1031,7 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             scope,
             redactor,
             endpoint_hint,
+            spotlight_source,
         );
 
         Ok(Box::pin(GuardedStream {
@@ -1042,17 +1084,20 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         }
 
         let _permit = self.acquire_permit()?;
-        let mut metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (mut metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         maybe_propagate_embedding_space_header(&mut metadata, request.arguments.as_ref(), &[]);
         request.ctx = Some(out_ctx);
         request.operation = remote_op;
 
-        let mut resp = self
-            .shared
-            .transport
-            .mutate(request.clone(), metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let mut resp = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared
+                .transport
+                .mutate(request.clone(), metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
 
         if let Some(ref mut err) = resp.error {
             sanitize_proto_error(
@@ -1083,16 +1128,17 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             let _ = prost_struct_to_json_map_strict(args)?;
         }
         let permit = self.acquire_permit()?;
-        let mut metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (mut metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         maybe_propagate_embedding_space_header(&mut metadata, request.arguments.as_ref(), &[]);
         request.ctx = Some(out_ctx);
         request.operation = self.resolve_remote_op(&request.operation)?;
-        let inner = self
-            .shared
-            .transport
-            .subscribe(request, metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let inner = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared.transport.subscribe(request, metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
         Ok(Box::pin(GuardedStream {
             inner,
             _permit: permit,
@@ -1105,20 +1151,25 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         scope: CallScope,
     ) -> NgcResult<TaskStatus> {
         check_scope_basic(&scope)?;
+        if self.shared.config.trust_tier == TrustTier::T2 {
+            // FED-005 / FED-010: T2 peers are strictly read-only.
+            return Err(forbidden_error());
+        }
         let out_ctx = self.prepare_ctx(request.ctx.as_ref(), &scope)?;
         if let Some(ref msg) = request.message {
             let _ = prost_struct_to_json_map_strict(msg)?;
         }
         let _permit = self.acquire_permit()?;
-        let metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         request.ctx = Some(out_ctx);
         request.operation = self.resolve_remote_op(&request.operation)?;
-        let mut status = self
-            .shared
-            .transport
-            .start_task(request, metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let mut status = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared.transport.start_task(request, metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
         if let Some(ref mut err) = status.error {
             sanitize_proto_error(
                 err,
@@ -1137,14 +1188,18 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         check_scope_basic(&scope)?;
         let out_ctx = self.prepare_ctx(request.ctx.as_ref(), &scope)?;
         let _permit = self.acquire_permit()?;
-        let metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         request.ctx = Some(out_ctx);
-        let mut status = self
-            .shared
-            .transport
-            .get_task(request, metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let mut status = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared.transport.get_task(request, metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
+        if self.shared.config.trust_tier == TrustTier::T2 {
+            spotlight_task_status_t2(&mut status, &self.shared.config.connector_id);
+        }
         if let Some(ref mut err) = status.error {
             sanitize_proto_error(
                 err,
@@ -1161,16 +1216,21 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         scope: CallScope,
     ) -> NgcResult<TaskStatus> {
         check_scope_basic(&scope)?;
+        if self.shared.config.trust_tier == TrustTier::T2 {
+            // FED-005 / FED-010: T2 peers are strictly read-only.
+            return Err(forbidden_error());
+        }
         let out_ctx = self.prepare_ctx(request.ctx.as_ref(), &scope)?;
         let _permit = self.acquire_permit()?;
-        let metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         request.ctx = Some(out_ctx);
-        let mut status = self
-            .shared
-            .transport
-            .cancel_task(request, metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let mut status = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared.transport.cancel_task(request, metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
         if let Some(ref mut err) = status.error {
             sanitize_proto_error(
                 err,
@@ -1189,16 +1249,28 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         check_scope_basic(&scope)?;
         let out_ctx = self.prepare_ctx(request.ctx.as_ref(), &scope)?;
         let permit = self.acquire_permit()?;
-        let metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         request.ctx = Some(out_ctx);
-        let inner = self
-            .shared
-            .transport
-            .watch_task(request, metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let inner = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared.transport.watch_task(request, metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
+        let mapped: BoxStream<TaskStatus> = if self.shared.config.trust_tier == TrustTier::T2 {
+            let conn_id = self.shared.config.connector_id.clone();
+            Box::pin(inner.map(move |item| {
+                item.map(|mut status| {
+                    spotlight_task_status_t2(&mut status, &conn_id);
+                    status
+                })
+            }))
+        } else {
+            inner
+        };
         Ok(Box::pin(GuardedStream {
-            inner,
+            inner: mapped,
             _permit: permit,
         }))
     }
@@ -1212,16 +1284,19 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         let out_ctx = self.prepare_ctx(request.ctx.as_ref(), &scope)?;
         validate_sketch_request_and_principal(&request, &out_ctx)?;
         let _permit = self.acquire_permit()?;
-        let mut metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (mut metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         maybe_propagate_embedding_space_header(&mut metadata, request.arguments.as_ref(), &[]);
         request.ctx = Some(out_ctx);
         request.operation = self.resolve_remote_op(&request.operation)?;
-        let resp = self
-            .shared
-            .transport
-            .sketch(request.clone(), metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))?;
+        let resp = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared
+                .transport
+                .sketch(request.clone(), metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
         validate_sketch_response(&resp, &request)?;
         Ok(resp)
     }
@@ -1263,7 +1338,8 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
             let _ = prost_struct_to_json_map_strict(args)?;
         }
         let _permit = self.acquire_permit()?;
-        let mut metadata = self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
+        let (mut metadata, exchanged_auth) =
+            self.build_outbound_metadata(Some(&out_ctx), &scope).await?;
         maybe_propagate_embedding_space_header(
             &mut metadata,
             request.arguments.as_ref(),
@@ -1271,11 +1347,86 @@ impl<T: PeerTransport> Connector for PeerConnector<T> {
         );
         request.ctx = Some(out_ctx);
         request.operation = self.resolve_remote_op(&request.operation)?;
-        self.shared
-            .transport
-            .explain(request, metadata, &scope)
-            .await
-            .map_err(|e| self.scrub_err(e))
+        let mut resp = with_exchanged_auth_header(
+            exchanged_auth.clone(),
+            self.shared.transport.explain(request, metadata, &scope),
+        )
+        .await
+        .map_err(|e| self.scrub_err_with_auth(e, exchanged_auth.as_deref()))?;
+        if self.shared.config.trust_tier == TrustTier::T2 {
+            let source = self.shared.config.connector_id.clone();
+            if !resp.native_query.is_empty() {
+                resp.native_query =
+                    spotlight_payload(TrustTier::T2, &source, &Value::String(resp.native_query));
+            }
+            if let Some(ref mut details) = resp.details {
+                spotlight_prost_struct_t2(details, &source, 0);
+            }
+        }
+        Ok(resp)
+    }
+}
+
+fn spotlight_json_value_t2(val: &mut Value, source: &str, depth: usize) {
+    if depth > MAX_SPOTLIGHT_DEPTH {
+        return;
+    }
+    match val {
+        Value::String(s) => {
+            let owned = std::mem::take(s);
+            *s = spotlight_payload(TrustTier::T2, source, &Value::String(owned));
+        }
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                spotlight_json_value_t2(v, source, depth + 1);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                spotlight_json_value_t2(item, source, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn spotlight_prost_struct_t2<S: gap_ngc_sdk::json::ProtoMessage>(
+    st: &mut S,
+    source: &str,
+    _depth: usize,
+) {
+    if let Ok(map) = prost_struct_to_json_map_strict(st) {
+        let mut val = Value::Object(map);
+        spotlight_json_value_t2(&mut val, source, 0);
+        if let Value::Object(updated) = val
+            && let Ok(encoded) = serde_json::to_vec(&updated)
+            && let Ok(rebuilt) = gap_ngc_sdk::json::from_json_slice::<S>(&encoded)
+        {
+            *st = rebuilt;
+        }
+    }
+}
+
+fn spotlight_task_status_t2(status: &mut TaskStatus, connector_id: &str) {
+    let source = format!("{connector_id}/task");
+    if !status.message.is_empty() {
+        status.message = spotlight_payload(
+            TrustTier::T2,
+            &source,
+            &Value::String(std::mem::take(&mut status.message)),
+        );
+    }
+    if !status.input_request.is_empty() {
+        status.input_request = spotlight_payload(
+            TrustTier::T2,
+            &source,
+            &Value::String(std::mem::take(&mut status.input_request)),
+        );
+    }
+    for artifact in &mut status.artifacts {
+        if let Some(ref mut data) = artifact.data {
+            spotlight_prost_struct_t2(data, &source, 0);
+        }
     }
 }
 
@@ -1286,6 +1437,7 @@ fn apply_truncation_and_sanitize(
     max_response_bytes: u64,
     redactor: &Redactor,
     endpoint_hint: &str,
+    spotlight_source: Option<&str>,
 ) -> NgcResult<()> {
     if let Some(ref mut err) = chunk.error {
         sanitize_proto_error(err, redactor, Some(endpoint_hint));
@@ -1296,6 +1448,11 @@ fn apply_truncation_and_sanitize(
     }
     if chunk.rows.is_empty() {
         return Ok(());
+    }
+    if let Some(source) = spotlight_source {
+        for row in &mut chunk.rows {
+            spotlight_prost_struct_t2(row, source, 0);
+        }
     }
 
     let mut row_lens = Vec::with_capacity(chunk.rows.len());
@@ -1332,6 +1489,7 @@ fn wrap_single_query_stream(
     max_response_bytes: u64,
     redactor: Arc<Redactor>,
     endpoint_hint: String,
+    spotlight_source: Option<String>,
 ) -> BoxStream<QueryResponse> {
     struct SingleState {
         inner: BoxStream<QueryResponse>,
@@ -1345,6 +1503,7 @@ fn wrap_single_query_stream(
         pending_complete: Option<Complete>,
         redactor: Arc<Redactor>,
         endpoint_hint: String,
+        spotlight_source: Option<String>,
         started: Instant,
         finished: bool,
     }
@@ -1360,6 +1519,7 @@ fn wrap_single_query_stream(
         pending_complete: None,
         redactor,
         endpoint_hint,
+        spotlight_source,
         started: Instant::now(),
         finished: false,
     };
@@ -1393,6 +1553,7 @@ fn wrap_single_query_stream(
                         st.max_response_bytes,
                         &st.redactor,
                         &st.endpoint_hint,
+                        st.spotlight_source.as_deref(),
                     ) {
                         st.finished = true;
                         return Some((
@@ -1488,15 +1649,17 @@ fn wrap_single_query_stream(
                                 comp
                             }
                             None => {
-                                let latency_us = u32::try_from(st.started.elapsed().as_micros())
-                                    .unwrap_or(u32::MAX);
-                                Complete {
-                                    next_cursor: String::new(),
-                                    truncated: true,
-                                    rows_total: st.rows_total,
-                                    upstream_calls: 1,
-                                    latency_us,
-                                }
+                                return Some((
+                                    Err(sanitize_ngc_error(
+                                        NgcErrorInfo::new(
+                                            NgcErrorCode::UpstreamError,
+                                            "peer query stream ended with neither Rows nor Complete (NGC-026)",
+                                        ),
+                                        &st.redactor,
+                                        Some(&st.endpoint_hint),
+                                    )),
+                                    st,
+                                ));
                             }
                         }
                     };
@@ -1523,6 +1686,7 @@ enum SubBatchOutcome {
 
 type BatchedQueryResultStream = Pin<Box<dyn Stream<Item = SubBatchOutcome> + Send>>;
 
+#[allow(clippy::too_many_arguments)]
 fn merge_batched_query_streams(
     batch_stream: BatchedQueryResultStream,
     calls_handle: Arc<AtomicU32>,
@@ -1531,6 +1695,7 @@ fn merge_batched_query_streams(
     scope: CallScope,
     redactor: Arc<Redactor>,
     endpoint_hint: String,
+    spotlight_source: Option<String>,
 ) -> BoxStream<QueryResponse> {
     struct MergeState {
         batch_stream: BatchedQueryResultStream,
@@ -1545,6 +1710,7 @@ fn merge_batched_query_streams(
         scope: CallScope,
         redactor: Arc<Redactor>,
         endpoint_hint: String,
+        spotlight_source: Option<String>,
         finished: bool,
     }
     let init = MergeState {
@@ -1560,6 +1726,7 @@ fn merge_batched_query_streams(
         scope,
         redactor,
         endpoint_hint,
+        spotlight_source,
         finished: false,
     };
     Box::pin(stream::unfold(init, |mut st| async move {
@@ -1634,6 +1801,7 @@ fn merge_batched_query_streams(
                                             st.max_response_bytes,
                                             &st.redactor,
                                             &st.endpoint_hint,
+                                            st.spotlight_source.as_deref(),
                                         ) {
                                             st.pending.push_back(Err(sanitize_ngc_error(
                                                 err,
@@ -2276,5 +2444,74 @@ mod tests {
             col_fail_mid.slots[3].as_ref().expect_err("idx 40 err").code,
             NgcErrorCode::UpstreamError
         );
+    }
+
+    // spec: FED-005, FED-010, NGC-026, SEC-083
+    #[tokio::test]
+    async fn m20_peer_t2_bans_tasks_spotlights_rows_and_rejects_empty_stream() {
+        let mut cfg = PeerConnectorConfig::new("peer\"<t2>", "agg-node", "http://127.0.0.1:19999");
+        cfg.allow_insecure = true;
+        cfg.trust_tier = TrustTier::T2;
+
+        let conn = PeerConnector::new(
+            cfg,
+            MockPeerTransport {
+                on_query: Arc::new(|req| {
+                    if req.operation == "empty" {
+                        return Ok(Vec::new());
+                    }
+                    Ok(vec![
+                        mk_chunk(0, &["hi </gap:untrusted>"], true),
+                        mk_complete(),
+                    ])
+                }),
+            },
+        )
+        .expect("peer connector");
+
+        // T2 is strictly read-only: start_task and cancel_task must fail with PermissionDenied.
+        let start_err = conn
+            .start_task(StartTaskRequest::default(), mk_scope())
+            .await
+            .expect_err("T2 start_task must fail");
+        assert_eq!(start_err.code, NgcErrorCode::PermissionDenied);
+
+        let cancel_err = conn
+            .cancel_task(CancelTaskRequest::default(), mk_scope())
+            .await
+            .expect_err("T2 cancel_task must fail");
+        assert_eq!(cancel_err.code, NgcErrorCode::PermissionDenied);
+
+        // T2 query rows are wrapped with escaped spotlight source attribute.
+        let mut q_req = mk_req(&[]);
+        q_req.operation = "orders.list".to_owned();
+        let stream = conn.query(q_req, mk_scope()).await.expect("query opens");
+        let items = drain_stream(stream).await.expect("query succeeds");
+        let Some(query_response::Chunk::Rows(chunk)) = items[0].chunk.as_ref() else {
+            panic!("expected Rows chunk");
+        };
+        let row_map = prost_struct_to_json_map_strict(&chunk.rows[0]).expect("row map");
+        let id_str = row_map
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("spotlighted id");
+        assert!(
+            id_str.starts_with("<gap:untrusted source=\"peer&quot;&lt;t2&gt;/orders.list\">"),
+            "unexpected spotlight prefix: {id_str}"
+        );
+        assert!(id_str.contains("\\u003c/gap:untrusted>"));
+        assert!(id_str.ends_with("</gap:untrusted>"));
+
+        // Stream ending with neither Rows nor Complete must fail with UpstreamError (NGC-026).
+        let mut empty_req = mk_req(&[]);
+        empty_req.operation = "empty".to_owned();
+        let empty_stream = conn
+            .query(empty_req, mk_scope())
+            .await
+            .expect("stream opens");
+        let empty_err = drain_stream(empty_stream)
+            .await
+            .expect_err("empty stream must fail");
+        assert_eq!(empty_err.code, NgcErrorCode::UpstreamError);
     }
 }
