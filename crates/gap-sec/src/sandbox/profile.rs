@@ -130,6 +130,7 @@ pub fn render_macos_seatbelt_profile(
          (deny file-read*)\n\
          (allow file-read-metadata)\n\
          (allow file-read* \
+           (literal \"/\") \
            (subpath \"/System/Library\") \
            (subpath \"/usr/lib\") \
            (subpath \"/usr/bin\") \
