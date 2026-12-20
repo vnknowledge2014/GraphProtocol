@@ -181,7 +181,7 @@ impl<T> MpscRing<T> {
         strategy: WaitStrategy,
         timeout: Option<Duration>,
     ) -> Result<(), PushWaitError<T>> {
-        let deadline = timeout.map(|d| Instant::now() + d);
+        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
         let mut waiter = Waiter::new(strategy);
         loop {
             match self.try_push(value) {
@@ -253,7 +253,7 @@ impl<T> MpscRing<T> {
     /// Waits according to `strategy` until at least one item is popped or `timeout` / closure hits.
     #[must_use]
     pub fn pop_wait(&self, strategy: WaitStrategy, timeout: Option<Duration>) -> Option<T> {
-        let deadline = timeout.map(|d| Instant::now() + d);
+        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
         let mut waiter = Waiter::new(strategy);
         loop {
             if let Some(item) = self.try_pop() {

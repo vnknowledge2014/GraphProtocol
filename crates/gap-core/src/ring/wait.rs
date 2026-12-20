@@ -1,6 +1,6 @@
 //! Wait strategies and low-contention park/unpark notification (`RUN-101`, `INV-02`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering, fence};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,13 +42,21 @@ pub enum WaitStrategy {
 
 /// Low-overhead edge-triggered condition wakeup signal (`RUN-101`).
 ///
-/// Uncontended producers check an [`AtomicBool`] with relaxed/seq-cst memory ordering and acquire
-/// the internal mutex only when a waiter is genuinely parked.
+/// Uncontended producers execute a `SeqCst` StoreLoad fence and check an [`AtomicUsize`] waiter
+/// count, acquiring the internal mutex only when at least one waiter is genuinely parked.
 #[derive(Debug, Default)]
 pub struct ParkSignal {
-    has_waiter: AtomicBool,
+    waiters: AtomicUsize,
     lock: Mutex<()>,
     cv: Condvar,
+}
+
+struct WaiterGuard<'a>(&'a AtomicUsize);
+
+impl Drop for WaiterGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl ParkSignal {
@@ -61,12 +69,14 @@ impl ParkSignal {
     /// Returns `true` if at least one waiter is currently parked or preparing to park.
     #[must_use]
     pub fn has_waiters(&self) -> bool {
-        self.has_waiter.load(Ordering::SeqCst)
+        self.waiters.load(Ordering::SeqCst) > 0
     }
 
     /// Wakes a single parked waiter if any waiter is active (`INV-02`: no lock when uncontended).
     pub fn notify_one(&self) {
-        if self.has_waiter.load(Ordering::SeqCst)
+        // StoreLoad barrier prevents lost wakeups between prior state publication and waiter check.
+        fence(Ordering::SeqCst);
+        if self.waiters.load(Ordering::SeqCst) > 0
             && let Ok(_guard) = self.lock.lock()
         {
             self.cv.notify_one();
@@ -75,7 +85,9 @@ impl ParkSignal {
 
     /// Wakes all parked waiters if any waiter is active.
     pub fn notify_all(&self) {
-        if self.has_waiter.load(Ordering::SeqCst)
+        // StoreLoad barrier prevents lost wakeups between prior state publication and waiter check.
+        fence(Ordering::SeqCst);
+        if self.waiters.load(Ordering::SeqCst) > 0
             && let Ok(_guard) = self.lock.lock()
         {
             self.cv.notify_all();
@@ -87,9 +99,9 @@ impl ParkSignal {
         if should_wake() {
             return;
         }
-        self.has_waiter.store(true, Ordering::SeqCst);
+        self.waiters.fetch_add(1, Ordering::SeqCst);
+        let _waiter_guard = WaiterGuard(&self.waiters);
         if should_wake() {
-            self.has_waiter.store(false, Ordering::Release);
             return;
         }
         if let Ok(guard) = self.lock.lock()
@@ -97,7 +109,6 @@ impl ParkSignal {
         {
             let _ = self.cv.wait_timeout(guard, max_wait);
         }
-        self.has_waiter.store(false, Ordering::Release);
     }
 }
 

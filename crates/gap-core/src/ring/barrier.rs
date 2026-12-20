@@ -1,9 +1,10 @@
 //! Staged diamond sequence cursors and barriers (`RUN-102`, `INV-02`).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use arc_swap::ArcSwap;
 use crossbeam_utils::CachePadded;
 
 use super::wait::{ParkSignal, WaitStrategy, Waiter};
@@ -13,6 +14,7 @@ use super::wait::{ParkSignal, WaitStrategy, Waiter};
 pub struct SequenceCursor {
     seq: Arc<CachePadded<AtomicU64>>,
     signal: Arc<ParkSignal>,
+    barrier_signals: Arc<ArcSwap<Vec<Weak<ParkSignal>>>>,
 }
 
 impl Default for SequenceCursor {
@@ -28,6 +30,31 @@ impl SequenceCursor {
         Self {
             seq: Arc::new(CachePadded::new(AtomicU64::new(initial))),
             signal: Arc::new(ParkSignal::new()),
+            barrier_signals: Arc::new(ArcSwap::from_pointee(Vec::new())),
+        }
+    }
+
+    fn register_barrier_signal(&self, weak: Weak<ParkSignal>) {
+        self.barrier_signals.rcu(|current| {
+            let mut next: Vec<Weak<ParkSignal>> = current
+                .iter()
+                .filter(|existing| existing.strong_count() > 0)
+                .cloned()
+                .collect();
+            next.push(weak.clone());
+            next
+        });
+    }
+
+    fn notify_waiters(&self) {
+        self.signal.notify_all();
+        let barriers = self.barrier_signals.load();
+        if !barriers.is_empty() {
+            for weak in barriers.iter() {
+                if let Some(sig) = weak.upgrade() {
+                    sig.notify_all();
+                }
+            }
         }
     }
 
@@ -40,14 +67,14 @@ impl SequenceCursor {
     /// Publishes a new monotonic sequence (`Release`) and notifies downstream barriers.
     pub fn publish(&self, next: u64) {
         self.seq.store(next, Ordering::Release);
-        self.signal.notify_all();
+        self.notify_waiters();
     }
 
     /// Advances the cursor monotonically via `fetch_max` (`AcqRel`).
     pub fn advance_to(&self, next: u64) {
         let prev = self.seq.fetch_max(next, Ordering::AcqRel);
         if next > prev {
-            self.signal.notify_all();
+            self.notify_waiters();
         }
     }
 
@@ -66,12 +93,21 @@ pub struct SequenceBarrier {
 }
 
 impl SequenceBarrier {
-    /// Creates a [`SequenceBarrier`] tracking `dependencies`.
+    /// Creates a [`SequenceBarrier`] tracking `dependencies`, waking waiters whenever any
+    /// dependency cursor advances.
     #[must_use]
     pub fn new(dependencies: Vec<SequenceCursor>) -> Self {
-        let signal = dependencies
-            .first()
-            .map_or_else(|| Arc::new(ParkSignal::new()), |c| Arc::clone(&c.signal));
+        let signal = match dependencies.as_slice() {
+            [] => Arc::new(ParkSignal::new()),
+            [only] => Arc::clone(&only.signal),
+            many => {
+                let shared = Arc::new(ParkSignal::new());
+                for dep in many {
+                    dep.register_barrier_signal(Arc::downgrade(&shared));
+                }
+                shared
+            }
+        };
         Self {
             dependencies,
             signal,
@@ -101,7 +137,7 @@ impl SequenceBarrier {
         if current >= target {
             return Some(current);
         }
-        let deadline = timeout.map(|d| Instant::now() + d);
+        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
         let mut waiter = Waiter::new(strategy);
         loop {
             let cur = self.minimum_sequence();

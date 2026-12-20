@@ -115,7 +115,9 @@ pub async fn connect_pinned_stream(
         return Err(GapNetError::Timeout("pinned connect timed out".to_owned()));
     }
 
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now().checked_add(timeout).ok_or_else(|| {
+        GapNetError::InvalidConfig("connect timeout overflows monotonic clock".to_owned())
+    })?;
     let tcp = pinned
         .connect_tcp_async(timeout)
         .await

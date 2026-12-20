@@ -12,6 +12,7 @@
 pub mod clock;
 pub mod config;
 pub mod context;
+pub mod csprng;
 pub mod cursor;
 pub mod decision;
 pub mod error;
@@ -27,3 +28,5 @@ pub mod snapshot;
 pub mod telemetry;
 pub mod traits;
 pub mod transport_mode;
+
+pub use csprng::{csprng_bytes_32, fill_csprng_bytes};

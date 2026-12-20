@@ -783,3 +783,134 @@ async fn pinned_grpc_channel_blocks_ssrf_and_missing_tls_and_allows_allowlisted_
     )
     .expect("allow-listed loopback gRPC channel builds");
 }
+
+// spec: SEC-075, FED-026
+#[tokio::test]
+async fn http_client_clamps_offline_lan_redirects_refuses_cross_origin_body_and_handles_duration_max()
+ {
+    use axum::Router;
+    use axum::http::header::LOCATION;
+    use axum::routing::{get, post};
+
+    let target_app =
+        Router::new().route("/dest", post(|| async { "ok" }).get(|| async { "ok-get" }));
+    let target_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind target");
+    let target_port = target_listener.local_addr().expect("target addr").port();
+    let (target_stop, target_rx) = tokio::sync::oneshot::channel::<()>();
+    let target_handle = tokio::spawn(async move {
+        let _ = axum::serve(target_listener, target_app)
+            .with_graceful_shutdown(async {
+                let _ = target_rx.await;
+            })
+            .await;
+    });
+
+    let origin_app = Router::new()
+        .route(
+            "/redir-307",
+            post(move || async move {
+                (
+                    axum::http::StatusCode::TEMPORARY_REDIRECT,
+                    [(LOCATION, format!("http://127.0.0.1:{target_port}/dest"))],
+                    "",
+                )
+            }),
+        )
+        .route(
+            "/redir-303",
+            post(move || async move {
+                (
+                    axum::http::StatusCode::SEE_OTHER,
+                    [(LOCATION, format!("http://127.0.0.1:{target_port}/dest"))],
+                    "",
+                )
+            }),
+        )
+        .route(
+            "/redir-302-get",
+            get(move || async move {
+                (
+                    axum::http::StatusCode::FOUND,
+                    [(LOCATION, format!("http://127.0.0.1:{target_port}/dest"))],
+                    "",
+                )
+            }),
+        );
+    let origin_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind origin");
+    let origin_port = origin_listener.local_addr().expect("origin addr").port();
+    let (origin_stop, origin_rx) = tokio::sync::oneshot::channel::<()>();
+    let origin_handle = tokio::spawn(async move {
+        let _ = axum::serve(origin_listener, origin_app)
+            .with_graceful_shutdown(async {
+                let _ = origin_rx.await;
+            })
+            .await;
+    });
+
+    // 1. Cross-origin 307 with non-empty body is refused; 303 POST-to-GET still succeeds.
+    let mut policy = EgressPolicy::default();
+    policy.add_allow_entry("127.0.0.1/32").expect("allow");
+    policy
+        .allow_insecure_http_hosts
+        .push("127.0.0.1".to_owned());
+    let client = HttpClient::new(policy).with_max_redirects(3);
+
+    let err_307 = client
+        .send(HttpRequest::post(
+            format!("http://127.0.0.1:{origin_port}/redir-307"),
+            "sensitive-payload",
+        ))
+        .await
+        .expect_err("cross-origin 307 preserving non-empty body must be refused");
+    assert_eq!(err_307, GapNetError::RedirectDenied { status: 307 });
+
+    let ok_303 = client
+        .send(HttpRequest::post(
+            format!("http://127.0.0.1:{origin_port}/redir-303"),
+            "payload",
+        ))
+        .await
+        .expect("cross-origin 303 rewrites POST to GET without body");
+    assert_eq!(ok_303.status, axum::http::StatusCode::OK);
+    assert_eq!(ok_303.body.as_ref(), b"ok-get");
+
+    // 2. Duration::MAX returns InvalidConfig instead of panicking.
+    let overflow_err = client
+        .send(
+            HttpRequest::get(format!("http://127.0.0.1:{origin_port}/redir-302-get"))
+                .with_timeout(Duration::MAX),
+        )
+        .await
+        .expect_err("Duration::MAX must return InvalidConfig error");
+    assert!(matches!(overflow_err, GapNetError::InvalidConfig(_)));
+
+    // 3. Offline LAN clamps max_redirects to 0 even when caller sets max_redirects(3).
+    let lan_policy = EgressPolicy::for_offline_lan(
+        true,
+        ["127.0.0.0/8"],
+        [std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)],
+    )
+    .expect("offline lan policy");
+    let mut lan_policy_http = lan_policy;
+    lan_policy_http
+        .allow_insecure_http_hosts
+        .push("127.0.0.1".to_owned());
+    let lan_client = HttpClient::new(lan_policy_http).with_max_redirects(3);
+    let lan_err = lan_client
+        .send(
+            HttpRequest::get(format!("http://127.0.0.1:{origin_port}/redir-302-get"))
+                .with_max_redirects(3),
+        )
+        .await
+        .expect_err("offline LAN must forbid redirects even when caller asks for 3");
+    assert_eq!(lan_err, GapNetError::RedirectDenied { status: 302 });
+
+    let _ = origin_stop.send(());
+    let _ = target_stop.send(());
+    let _ = origin_handle.await;
+    let _ = target_handle.await;
+}

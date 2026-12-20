@@ -33,6 +33,12 @@ pub const GAPB_FLAG_REQUEST: u8 = 0x02;
 /// Header flag indicating an inbound response payload (`OPS-057`).
 pub const GAPB_FLAG_RESPONSE: u8 = 0x04;
 
+/// Bitmask of all defined `GAPB` v1 header flags (`OPS-057`).
+pub const GAPB_KNOWN_FLAGS_MASK: u8 = GAPB_FLAG_BATCH | GAPB_FLAG_REQUEST | GAPB_FLAG_RESPONSE;
+
+const GAPB_FLAGS_BATCH_REQUEST: u8 = GAPB_FLAG_BATCH | GAPB_FLAG_REQUEST;
+const GAPB_FLAGS_BATCH_RESPONSE: u8 = GAPB_FLAG_BATCH | GAPB_FLAG_RESPONSE;
+
 /// Default maximum `GAPB` payload byte size (`4 MiB`).
 pub const DEFAULT_MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 
@@ -203,6 +209,8 @@ pub enum WireFrameError {
     InvalidMagic([u8; 4]),
     /// Protocol version byte was unsupported.
     UnsupportedVersion(u8),
+    /// Header flags byte contained unknown/reserved bits or mismatched the decoded payload variant.
+    InvalidFlags(u8),
     /// Frame carried an empty payload (`payload_len == 0` or `payload == None`).
     EmptyPayload,
     /// Frame payload size exceeded `max_frame_bytes` or `u32::MAX`.
@@ -235,6 +243,9 @@ impl fmt::Display for WireFrameError {
             }
             Self::UnsupportedVersion(ver) => {
                 write!(f, "unsupported GAPB wire protocol version: {ver}")
+            }
+            Self::InvalidFlags(flags) => {
+                write!(f, "invalid GAPB frame header flags: {flags:#04x}")
             }
             Self::EmptyPayload => f.write_str("empty GAPB frame payload"),
             Self::FrameTooLarge { len, max } => {
@@ -272,12 +283,31 @@ const fn frame_flags_for_payload(payload: &gap_wire_frame::Payload) -> u8 {
     match payload {
         gap_wire_frame::Payload::Request(_) => GAPB_FLAG_REQUEST,
         gap_wire_frame::Payload::Response(_) => GAPB_FLAG_RESPONSE,
-        gap_wire_frame::Payload::BatchRequest(_) => GAPB_FLAG_BATCH | GAPB_FLAG_REQUEST,
-        gap_wire_frame::Payload::BatchResponse(_) => GAPB_FLAG_BATCH | GAPB_FLAG_RESPONSE,
+        gap_wire_frame::Payload::BatchRequest(_) => GAPB_FLAGS_BATCH_REQUEST,
+        gap_wire_frame::Payload::BatchResponse(_) => GAPB_FLAGS_BATCH_RESPONSE,
         gap_wire_frame::Payload::Ping(_)
         | gap_wire_frame::Payload::Pong(_)
         | gap_wire_frame::Payload::Error(_) => 0,
     }
+}
+
+/// Validates that `header.flags` matches the decoded `frame.payload` variant (`OPS-057`).
+///
+/// # Errors
+///
+/// Returns [`WireFrameError::EmptyPayload`] when `frame.payload` is `None`, or
+/// [`WireFrameError::InvalidFlags`] when `header.flags` does not match the payload variant.
+pub fn validate_frame_flags(
+    header: GapWireFrameHeader,
+    frame: &GapWireFrame,
+) -> Result<(), WireFrameError> {
+    let Some(payload) = frame.payload.as_ref() else {
+        return Err(WireFrameError::EmptyPayload);
+    };
+    if header.flags != frame_flags_for_payload(payload) {
+        return Err(WireFrameError::InvalidFlags(header.flags));
+    }
+    Ok(())
 }
 
 /// Parses and validates a fixed 10-byte `GAPB` v1 header fail-closed against `max_frame_bytes`
@@ -285,8 +315,8 @@ const fn frame_flags_for_payload(payload: &gap_wire_frame::Payload) -> u8 {
 ///
 /// # Errors
 ///
-/// Returns [`WireFrameError`] on invalid magic, unsupported version, zero payload length, or
-/// payload length exceeding `max_frame_bytes`.
+/// Returns [`WireFrameError`] on invalid magic, unsupported version, unknown/invalid flags, zero
+/// payload length, or payload length exceeding `max_frame_bytes`.
 pub fn parse_frame_header(
     header: &[u8; GAPB_HEADER_LEN],
     max_frame_bytes: usize,
@@ -301,6 +331,17 @@ pub fn parse_frame_header(
         return Err(WireFrameError::UnsupportedVersion(version));
     }
     let flags = header[5];
+    if (flags & !GAPB_KNOWN_FLAGS_MASK) != 0
+        || !matches!(
+            flags,
+            0 | GAPB_FLAG_REQUEST
+                | GAPB_FLAG_RESPONSE
+                | GAPB_FLAGS_BATCH_REQUEST
+                | GAPB_FLAGS_BATCH_RESPONSE
+        )
+    {
+        return Err(WireFrameError::InvalidFlags(flags));
+    }
     let raw_len = u32::from_be_bytes([header[6], header[7], header[8], header[9]]);
     let payload_len = usize::try_from(raw_len).map_err(|_| WireFrameError::FrameTooLarge {
         len: usize::MAX,
@@ -404,9 +445,7 @@ pub fn decode_frame(
     }
     let frame = GapWireFrame::decode(&buf[GAPB_HEADER_LEN..total_len])
         .map_err(|err| WireFrameError::Decode(err.to_string()))?;
-    if frame.payload.is_none() {
-        return Err(WireFrameError::EmptyPayload);
-    }
+    validate_frame_flags(header, &frame)?;
     Ok((frame, total_len))
 }
 
@@ -466,9 +505,7 @@ pub fn try_read_frame_sync<R: Read>(
 
     let frame = GapWireFrame::decode(payload.as_slice())
         .map_err(|err| WireFrameError::Decode(err.to_string()))?;
-    if frame.payload.is_none() {
-        return Err(WireFrameError::EmptyPayload);
-    }
+    validate_frame_flags(header, &frame)?;
     Ok(Some(frame))
 }
 

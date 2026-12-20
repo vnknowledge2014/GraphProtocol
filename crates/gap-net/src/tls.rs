@@ -487,6 +487,10 @@ impl TlsServerAcceptor {
                 .map_err(|err| {
                     GapNetError::InvalidConfig(format!("invalid TLS server keypair: {err}"))
                 })?
+        } else if require_client_cert {
+            return Err(GapNetError::InvalidConfig(
+                "require_client_cert = true requires client_ca_pem to be provided".to_owned(),
+            ));
         } else {
             builder
                 .with_no_client_auth()
@@ -654,6 +658,26 @@ mod tests {
                 PqcTlsMode::HybridPreferred,
             )
             .is_err()
+        );
+
+        let server_params = CertificateParams::new(vec!["server.local".to_owned()])?;
+        let server_key = KeyPair::generate()?;
+        let server_cert = server_params.signed_by(&server_key, &ca)?;
+        let server_cert_pem = server_cert.pem();
+        let server_key_pem = server_key.serialize_pem();
+        assert!(
+            matches!(
+                TlsServerAcceptor::from_pem_with_pqc(
+                    server_cert_pem.as_bytes(),
+                    server_key_pem.as_bytes(),
+                    None,
+                    true,
+                    default_alpn_protocols(),
+                    PqcTlsMode::HybridPreferred,
+                ),
+                Err(GapNetError::InvalidConfig(_))
+            ),
+            "require_client_cert = true without client_ca_pem must fail closed"
         );
         Ok(())
     }

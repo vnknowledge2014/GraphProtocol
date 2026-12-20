@@ -18,9 +18,9 @@ use gap_core::transport_mode::{EndpointScheme, EndpointUri};
 use gap_proto::wire::{
     GAPB_HEADER_LEN, GapWireBatchRequest, GapWireBatchResponse, GapWireFrame, GapWireHeader,
     GapWireRequest, GapWireResponse, WireFrameError, encode_frame, gap_wire_frame::Payload,
-    is_gapb_magic, parse_frame_header,
+    is_gapb_magic, parse_frame_header, validate_frame_flags,
 };
-use gap_sec::crypto::sha256;
+use gap_sec::crypto::{ct_eq, sha256};
 use gap_sec::egress::{
     DnsResolver, EgressError, EgressGuard, EgressPolicy, LanPinnedEndpoint, StdDnsResolver,
 };
@@ -703,25 +703,34 @@ pub fn is_caller_credential_header(name: &str) -> bool {
             | "cookie"
             | "set-cookie"
             | "x-api-key"
+            | "x-api_key"
+            | "x-apikey"
+            | "api-key"
             | "x-auth-token"
+            | "x-access-token"
+            | "x-refresh-token"
+            | "x-id-token"
+            | "x-client-secret"
+            | "x-token"
             | "x-forwarded-authorization"
             | "x-caller-bearer"
     ) || lower.starts_with("x-gap-bearer")
         || lower.starts_with("x-gap-auth")
 }
 
-/// Filters `headers`, dropping ALL caller bearer/credential headers and CRLF-injecting values (`FED-027`).
+/// Filters `headers`, dropping ALL caller bearer/credential headers, non-RFC-9110 header names,
+/// and CRLF-injecting values (`FED-027`).
 #[must_use]
 pub fn sanitize_outbound_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
     headers
         .iter()
         .filter(|(k, v)| {
-            !k.trim().is_empty()
+            is_http_token(k)
                 && !is_caller_credential_header(k)
                 && !has_crlf_or_ctl(k)
                 && !has_crlf_or_ctl(v)
         })
-        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_owned()))
         .collect()
 }
 
@@ -876,9 +885,7 @@ pub async fn read_lan_wire_frame<S: AsyncRead + Unpin>(
 
     let frame = GapWireFrame::decode(payload.as_slice())
         .map_err(|e| LanPqcError::Io(format!("corrupt LAN GAPB protobuf payload: {e}")))?;
-    if frame.payload.is_none() {
-        return Err(LanPqcError::Io("empty LAN GAPB frame payload".to_owned()));
-    }
+    validate_frame_flags(header, &frame).map_err(map_wire_frame_error)?;
     Ok(frame)
 }
 
@@ -1271,7 +1278,6 @@ pub struct LanPqcAcceptor {
     config: LanPqcConfig,
     tls_acceptor: TlsAcceptor,
     server_leaf_sha256: [u8; 32],
-    clock: SystemClock,
 }
 
 /// Server-side accepted stream paired with authenticated client peer identity.
@@ -1309,7 +1315,6 @@ impl LanPqcAcceptor {
             config,
             tls_acceptor: TlsAcceptor::from(Arc::new(server_cfg)),
             server_leaf_sha256,
-            clock: SystemClock,
         })
     }
 
@@ -1387,12 +1392,44 @@ impl LanPqcAcceptor {
             LanPqcError::IdentityAttestation("client RFC 10073 read timed out".to_owned())
         })??;
 
-        let now = self.clock.now_timestamp();
-        let verified_rec = trust_store.verify_peer_public_key(
-            &client_attested.peer_id,
-            &client_attested.public_key,
-            now,
-        )?;
+        // Never mutate `trust_store` on an unauthenticated inbound handshake: an attacker claiming a
+        // pinned `peer_id` with a bogus key must not be able to quarantine a legitimate peer (DoS).
+        let verified_rec = trust_store.get(&client_attested.peer_id).ok_or_else(|| {
+            LanPqcError::Pairing(PairingError::UnknownPeer(client_attested.peer_id.clone()))
+        })?;
+        match verified_rec.status {
+            gap_core::snapshot::BranchStatus::Active => {}
+            status @ (gap_core::snapshot::BranchStatus::Drift
+            | gap_core::snapshot::BranchStatus::Quarantined) => {
+                return Err(LanPqcError::Pairing(PairingError::PeerQuarantined {
+                    peer_id: client_attested.peer_id.clone(),
+                    status,
+                }));
+            }
+            gap_core::snapshot::BranchStatus::Disabled => {
+                return Err(LanPqcError::Pairing(PairingError::PeerDisabled(
+                    client_attested.peer_id.clone(),
+                )));
+            }
+        }
+        let presented_fp = client_attested.public_key.fingerprint();
+        let fp_match = verified_rec.fingerprint.ct_eq(&presented_fp);
+        let pk_match = ct_eq(
+            &verified_rec.public_key.to_bytes(),
+            &client_attested.public_key.to_bytes(),
+        );
+        if !(fp_match && pk_match) {
+            tracing::warn!(
+                peer_id = %client_attested.peer_id,
+                expected = %verified_rec.fingerprint,
+                observed = %presented_fp,
+                "rejected inbound LAN peer with mismatched RFC 10073 public key (trust store left unmodified)"
+            );
+            return Err(LanPqcError::IdentityAttestation(format!(
+                "inbound LAN peer `{}` presented mismatched RFC 10073 public key",
+                client_attested.peer_id
+            )));
+        }
 
         let server_frame = build_attest_frame(
             ATTEST_ROLE_SERVER,
@@ -1772,7 +1809,9 @@ async fn read_http_response<S: AsyncRead + Unpin>(
     let mut header_bytes = Vec::new();
     loop {
         let mut line = String::new();
-        let n = reader
+        let remaining_cap = MAX_HTTP_HEADER_BYTES.saturating_sub(header_bytes.len());
+        let mut limited = (&mut reader).take((remaining_cap + 1) as u64);
+        let n = limited
             .read_line(&mut line)
             .await
             .map_err(|e| LanPqcError::Io(format!("reading HTTP response header failed: {e}")))?;
@@ -1833,6 +1872,11 @@ async fn read_http_response<S: AsyncRead + Unpin>(
         let key = k.trim().to_ascii_lowercase();
         let val = v.trim().to_owned();
         if key == "content-length" {
+            if content_length.is_some() {
+                return Err(LanPqcError::Io(
+                    "duplicate Content-Length header in LAN HTTP response".to_owned(),
+                ));
+            }
             let parsed_len: usize = val
                 .parse()
                 .map_err(|_| LanPqcError::Io(format!("invalid Content-Length `{val}`")))?;
@@ -1842,6 +1886,10 @@ async fn read_http_response<S: AsyncRead + Unpin>(
                 ));
             }
             content_length = Some(parsed_len);
+        } else if key == "transfer-encoding" {
+            return Err(LanPqcError::Io(
+                "unsupported Transfer-Encoding header in LAN HTTP response".to_owned(),
+            ));
         } else if key == "location" && (300..400).contains(&status) {
             return Err(LanPqcError::EgressDenied(EgressError::TooManyRedirects {
                 limit: 0,
@@ -1900,6 +1948,30 @@ fn validate_node_id(raw: &str) -> Result<String, LanPqcError> {
 
 fn has_crlf_or_ctl(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f)
+}
+
+fn is_http_token(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        })
 }
 
 const fn effective_lan_frame_cap(max_frame_bytes: usize) -> usize {
@@ -2575,5 +2647,112 @@ mod tests {
             client.send(&mut nodes.client_store, &redirect_req).await,
             Err(LanPqcError::Pairing(PairingError::UnknownPeer(_)))
         ));
+    }
+
+    // spec: FED-024, INV-08
+    #[tokio::test]
+    async fn lan_pqc_acceptor_rejects_mismatched_inbound_key_without_quarantining_peer() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let nodes = setup_paired_nodes(addr.ip(), addr.port(), false);
+        let impostor_client_kp =
+            Arc::new(HybridPeerKeypair::from_seed([0xdd; 32]).expect("impostor client kp"));
+
+        let (certs, key) = generate_test_server_cert("127.0.0.1");
+        let server_cfg =
+            LanPqcConfig::new("peer-server", Arc::clone(&nodes.server_kp)).expect("server cfg");
+        let acceptor = LanPqcAcceptor::new(server_cfg, certs, key).expect("acceptor");
+        let mut server_store = nodes.server_store.clone();
+
+        let server_task = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.expect("accept tcp");
+            let err = acceptor
+                .accept(tcp, &mut server_store)
+                .await
+                .err()
+                .expect("mismatched inbound peer key must fail closed");
+            assert!(
+                matches!(err, LanPqcError::IdentityAttestation(_)),
+                "expected auth error, got {err:?}"
+            );
+            assert_eq!(err.into_gap_error().code(), ErrorCode::Unauthenticated);
+            // Pinned legitimate peer MUST remain Active (no unauthenticated quarantine DoS).
+            let rec = server_store
+                .get("peer-client")
+                .expect("peer-client stays in store");
+            assert_eq!(rec.status, BranchStatus::Active);
+        });
+
+        let egress_policy =
+            EgressPolicy::for_offline_lan(true, ["127.0.0.0/8"], [IpAddr::V4(Ipv4Addr::LOCALHOST)])
+                .expect("egress policy");
+        let client_cfg = LanPqcConfig::new("peer-client", impostor_client_kp).expect("client cfg");
+        let connector = LanPqcConnector::new(
+            client_cfg,
+            EgressGuard::new(egress_policy),
+            ManualClock::new(1_700_000_040_000),
+        )
+        .expect("connector");
+        let mut client_store = nodes.client_store.clone();
+        let _ = connector
+            .connect(
+                &mut client_store,
+                "peer-server",
+                &format!("lan+pqc://127.0.0.1:{}/rpc", addr.port()),
+            )
+            .await;
+
+        server_task.await.expect("server task clean");
+    }
+
+    // spec: FED-027, FED-026
+    #[tokio::test]
+    async fn read_http_response_caps_headers_and_rejects_smuggling_headers() {
+        // Newline-free stream exceeding MAX_HTTP_HEADER_BYTES fails closed cleanly.
+        let mut endless = vec![b'A'; MAX_HTTP_HEADER_BYTES + 128];
+        let mut cursor = std::io::Cursor::new(&mut endless[..]);
+        let err = read_http_response(&mut cursor)
+            .await
+            .expect_err("oversized newline-free header must fail");
+        assert!(matches!(err, LanPqcError::PolicyViolation(_)));
+
+        // Duplicate Content-Length rejected.
+        let dup_cl = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nhi";
+        let mut dup_cursor = std::io::Cursor::new(&dup_cl[..]);
+        assert!(matches!(
+            read_http_response(&mut dup_cursor).await,
+            Err(LanPqcError::Io(ref msg)) if msg.contains("duplicate Content-Length")
+        ));
+
+        // Transfer-Encoding rejected.
+        let te = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
+        let mut te_cursor = std::io::Cursor::new(&te[..]);
+        assert!(matches!(
+            read_http_response(&mut te_cursor).await,
+            Err(LanPqcError::Io(ref msg)) if msg.contains("Transfer-Encoding")
+        ));
+    }
+
+    // spec: FED-027
+    #[test]
+    fn sanitize_outbound_headers_validates_tchar_and_strips_expanded_credentials() {
+        let input = vec![
+            ("X-Valid_Header.1".to_owned(), "ok".to_owned()),
+            ("bad header".to_owned(), "nope".to_owned()),
+            ("bad:colon".to_owned(), "nope".to_owned()),
+            (" X-Padded".to_owned(), "nope".to_owned()),
+            ("x-access-token".to_owned(), "s1".to_owned()),
+            ("x-refresh-token".to_owned(), "s2".to_owned()),
+            ("x-id-token".to_owned(), "s3".to_owned()),
+            ("x-client-secret".to_owned(), "s4".to_owned()),
+            ("x-apikey".to_owned(), "s5".to_owned()),
+            ("x-api_key".to_owned(), "s6".to_owned()),
+            ("api-key".to_owned(), "s7".to_owned()),
+            ("x-token".to_owned(), "s8".to_owned()),
+        ];
+        let out = sanitize_outbound_headers(&input);
+        assert_eq!(out, vec![("x-valid_header.1".to_owned(), "ok".to_owned())]);
     }
 }

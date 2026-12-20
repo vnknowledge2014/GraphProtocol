@@ -226,3 +226,129 @@ proptest! {
         prop_assert_eq!(actual, expected);
     }
 }
+
+// spec: RUN-101, INV-02
+#[test]
+fn park_signal_tracks_multiple_waiters_without_clobbering() {
+    use std::sync::atomic::AtomicBool;
+
+    let signal = Arc::new(super::ParkSignal::new());
+    let ready = Arc::new(AtomicBool::new(false));
+    let entered = Arc::new(AtomicUsize::new(0));
+
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let sig = Arc::clone(&signal);
+        let rdy = Arc::clone(&ready);
+        let ent = Arc::clone(&entered);
+        handles.push(thread::spawn(move || {
+            let mut counted = false;
+            sig.park_while(Duration::from_secs(2), || {
+                if !counted {
+                    counted = true;
+                    ent.fetch_add(1, Ordering::SeqCst);
+                }
+                rdy.load(Ordering::Acquire)
+            });
+        }));
+    }
+
+    let start = std::time::Instant::now();
+    while entered.load(Ordering::SeqCst) < 2 && start.elapsed() < Duration::from_secs(1) {
+        thread::yield_now();
+    }
+    thread::sleep(Duration::from_millis(20));
+    assert!(signal.has_waiters());
+
+    // First waiter exits without clearing the second waiter's registration.
+    ready.store(true, Ordering::Release);
+    signal.notify_all();
+    for h in handles {
+        h.join().expect("waiter exits cleanly");
+    }
+    assert!(!signal.has_waiters());
+}
+
+// spec: RUN-100, RUN-104
+#[test]
+fn spmc_broadcast_ring_concurrent_publish_assigns_unique_monotonic_sequences() {
+    use std::collections::BTreeSet;
+
+    let ring = Arc::new(SpmcBroadcastRing::with_capacity(64).expect("cap 64"));
+    let mut sub = ring.subscribe();
+    let producers = 4usize;
+    let per_producer = 500usize;
+    let total = producers * per_producer;
+
+    let mut handles = Vec::with_capacity(producers);
+    for pid in 0..producers {
+        let r = Arc::clone(&ring);
+        handles.push(thread::spawn(move || {
+            let mut seqs = Vec::with_capacity(per_producer);
+            for i in 0..per_producer {
+                let seq = r.publish(Arc::new((pid, i)));
+                seqs.push(seq);
+            }
+            seqs
+        }));
+    }
+
+    let mut all_seqs = BTreeSet::new();
+    for h in handles {
+        for seq in h.join().expect("producer join") {
+            assert!(all_seqs.insert(seq), "duplicate sequence {seq} assigned");
+        }
+    }
+    assert_eq!(all_seqs.len(), total);
+    assert_eq!(*all_seqs.first().expect("non-empty"), 0);
+    assert_eq!(*all_seqs.last().expect("non-empty"), (total - 1) as u64);
+    assert_eq!(ring.published_count(), total as u64);
+
+    // Reader observes valid lag or live window entries with zero tears.
+    let mut out = Vec::new();
+    match sub.try_recv_batch(&mut out, 64) {
+        Ok(n) => assert_eq!(n, out.len()),
+        Err(RecvError::Lagged { .. }) => {
+            let n = sub.try_recv_batch(&mut out, 64).expect("live window ok");
+            assert_eq!(n, 64);
+        }
+        Err(RecvError::Closed) => panic!("unexpected close"),
+    }
+}
+
+// spec: RUN-102
+#[test]
+fn sequence_barrier_wakes_immediately_on_non_first_dependency_progress() {
+    let s1 = SequenceCursor::new(10);
+    let s2 = SequenceCursor::new(0);
+    let barrier = SequenceBarrier::new(vec![s1, s2.clone()]);
+
+    let s2_bg = s2;
+    let jh = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(15));
+        s2_bg.publish(5);
+    });
+    let observed = barrier
+        .wait_for(5, WaitStrategy::Blocking, Some(Duration::from_secs(2)))
+        .expect("non-first dependency wakes barrier");
+    assert_eq!(observed, 5);
+    jh.join().expect("join");
+}
+
+// spec: RUN-101
+#[test]
+fn mpsc_and_barrier_duration_max_do_not_panic() {
+    let ring = MpscRing::with_capacity(4).expect("cap 4");
+    ring.push_wait(42u64, WaitStrategy::Blocking, Some(Duration::MAX))
+        .expect("push succeeds with Duration::MAX");
+    assert_eq!(
+        ring.pop_wait(WaitStrategy::Blocking, Some(Duration::MAX)),
+        Some(42)
+    );
+    let c = SequenceCursor::new(7);
+    let b = SequenceBarrier::new(vec![c]);
+    assert_eq!(
+        b.wait_for(7, WaitStrategy::Blocking, Some(Duration::MAX)),
+        Some(7)
+    );
+}

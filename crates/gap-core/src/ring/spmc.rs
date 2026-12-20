@@ -30,7 +30,16 @@ struct SpmcEntry<T> {
     value: Arc<T>,
 }
 
-/// Single-producer, multi-consumer lock-free broadcast Disruptor ring (`RUN-100`, `RUN-104`).
+struct PublishGuard<'a>(&'a AtomicBool);
+
+impl Drop for PublishGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// Broadcast Disruptor ring supporting safe concurrent `publish` calls and wait-free multi-consumer
+/// readers (`RUN-100`, `RUN-104`).
 ///
 /// Each slot holds `Arc<SpmcEntry<T>>` pairing sequence number + payload immutably inside one
 /// `ArcSwapOption`, eliminating any sequence-vs-payload tear across ARM64/x86_64 memory models.
@@ -42,6 +51,7 @@ pub struct SpmcBroadcastRing<T> {
     mask: u64,
     capacity: usize,
     tail: CachePadded<AtomicU64>,
+    publishing: CachePadded<AtomicBool>,
     closed: AtomicBool,
     signal: ParkSignal,
 }
@@ -64,6 +74,7 @@ impl<T> SpmcBroadcastRing<T> {
             mask: (capacity - 1) as u64,
             capacity,
             tail: CachePadded::new(AtomicU64::new(0)),
+            publishing: CachePadded::new(AtomicBool::new(false)),
             closed: AtomicBool::new(false),
             signal: ParkSignal::new(),
         })
@@ -93,13 +104,32 @@ impl<T> SpmcBroadcastRing<T> {
         self.signal.notify_all();
     }
 
-    /// Publishes an event (`Arc<T>`) to slot `seq & mask` without locking (`INV-02`), returning the
-    /// assigned zero-based sequence number.
+    /// Publishes an event (`Arc<T>`) to slot `seq & mask`, returning the assigned zero-based
+    /// sequence number.
+    ///
+    /// Serializes concurrent `publish(&Arc<Self>, ...)` callers via a lightweight atomic claim flag
+    /// (zero mutex, zero blocking of readers) so concurrent publishers cannot overwrite or duplicate
+    /// sequence numbers, and readers only observe completely written slots.
     pub fn publish(self: &Arc<Self>, value: Arc<T>) -> u64 {
+        let mut spin = 0u32;
+        while self
+            .publishing
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            spin = spin.saturating_add(1);
+            if spin <= 32 {
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
+        }
+        let guard = PublishGuard(&self.publishing);
         let seq = self.tail.load(Ordering::Relaxed);
         let entry = Arc::new(SpmcEntry { seq, value });
         self.slots[(seq & self.mask) as usize].store(Some(entry));
         self.tail.store(seq.wrapping_add(1), Ordering::Release);
+        drop(guard);
         self.signal.notify_all();
         seq
     }

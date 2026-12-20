@@ -419,7 +419,7 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; SHA256_DIGEST_LEN] {
 }
 
 /// Computes FIPS 180-4 SHA-256 digest in pure Rust with `#![forbid(unsafe_code)]`.
-fn sha256(input: &[u8]) -> [u8; SHA256_DIGEST_LEN] {
+pub(crate) fn sha256(input: &[u8]) -> [u8; SHA256_DIGEST_LEN] {
     const K: [u32; 64] = [
         0x428a_2f98,
         0x7137_4491,

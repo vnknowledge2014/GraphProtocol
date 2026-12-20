@@ -379,6 +379,14 @@ impl<R: DnsResolver> HttpClient<R> {
         self.tls.as_ref()
     }
 
+    fn effective_policy_max_redirects(&self) -> usize {
+        if self.guard.policy().offline_lan_enabled() {
+            0
+        } else {
+            self.guard.policy().max_redirects.min(DEFAULT_MAX_REDIRECTS)
+        }
+    }
+
     /// Executes `request` asynchronously, returning a streaming [`HttpStreamingResponse`] once the
     /// terminal response head (after any allowed redirects) has been received (`ADR-033`, `SEC-075`).
     ///
@@ -397,11 +405,14 @@ impl<R: DnsResolver> HttpClient<R> {
         let max_bytes = request
             .max_response_bytes
             .unwrap_or(self.max_response_bytes);
+        let policy_cap = self.effective_policy_max_redirects();
         let max_redirects = request
             .max_redirects
             .unwrap_or(self.max_redirects)
-            .min(DEFAULT_MAX_REDIRECTS);
-        let deadline = Instant::now() + timeout;
+            .min(policy_cap);
+        let deadline = Instant::now().checked_add(timeout).ok_or_else(|| {
+            GapNetError::InvalidConfig("HTTP request timeout overflows monotonic clock".to_owned())
+        })?;
 
         let mut current_url = request.url;
         let mut current_method = request.method;
@@ -468,14 +479,19 @@ impl<R: DnsResolver> HttpClient<R> {
                 let same_origin = pinned.scheme == next_parsed.scheme
                     && pinned.tls_sni_host == next_parsed.normalized_host
                     && pinned.port == next_parsed.port;
-                if !same_origin {
-                    strip_sensitive_redirect_headers(&mut current_headers);
-                }
-
                 // RFC 9110 §15.4: 303 (and 301/302 for POST) rewrite method to GET without body.
                 let rewrite_to_get = status == StatusCode::SEE_OTHER
                     || ((status == StatusCode::MOVED_PERMANENTLY || status == StatusCode::FOUND)
                         && current_method == Method::POST);
+                if !same_origin && !rewrite_to_get && !current_body.is_empty() {
+                    return Err(GapNetError::RedirectDenied {
+                        status: status.as_u16(),
+                    });
+                }
+                if !same_origin {
+                    strip_sensitive_redirect_headers(&mut current_headers);
+                }
+
                 if rewrite_to_get {
                     current_method = Method::GET;
                     current_body = Bytes::new();
@@ -574,7 +590,9 @@ impl<R: DnsResolver> HttpClient<R> {
         let max_bytes = request
             .max_response_bytes
             .unwrap_or(self.max_response_bytes);
-        let deadline = Instant::now() + timeout;
+        let deadline = Instant::now().checked_add(timeout).ok_or_else(|| {
+            GapNetError::InvalidConfig("HTTP request timeout overflows monotonic clock".to_owned())
+        })?;
 
         let (resp, driver) = self
             .send_single_hop(

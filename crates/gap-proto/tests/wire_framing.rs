@@ -378,3 +378,68 @@ fn sync_read_write_helpers_handle_multiple_frames_eintr_and_eof() {
         Err(WireFrameError::Truncated { .. })
     ));
 }
+
+// spec: OPS-057
+#[test]
+fn decode_rejects_unknown_reserved_flags_and_flag_payload_mismatch() {
+    let req = GapWireFrame {
+        payload: Some(Payload::Request(GapWireRequest {
+            stream_id: 1,
+            query: "{ ping }".to_owned(),
+            ..GapWireRequest::default()
+        })),
+    };
+    let encoded = encode_frame(&req, DEFAULT_MAX_FRAME_BYTES).expect("encode request");
+
+    // Unknown/reserved flag bits fail in parse_frame_header, decode_frame, and try_read_frame_sync.
+    for bad_flags in [
+        0x08_u8,
+        0x80_u8,
+        0xff_u8,
+        GAPB_FLAG_BATCH,
+        GAPB_FLAG_REQUEST | GAPB_FLAG_RESPONSE,
+    ] {
+        let mut mutated = encoded.to_vec();
+        mutated[5] = bad_flags;
+        let hdr: [u8; GAPB_HEADER_LEN] = mutated[..GAPB_HEADER_LEN].try_into().expect("hdr");
+        assert_eq!(
+            parse_frame_header(&hdr, DEFAULT_MAX_FRAME_BYTES),
+            Err(WireFrameError::InvalidFlags(bad_flags))
+        );
+        assert_eq!(
+            decode_frame(&mutated, DEFAULT_MAX_FRAME_BYTES),
+            Err(WireFrameError::InvalidFlags(bad_flags))
+        );
+        let mut cursor = Cursor::new(&mutated);
+        assert_eq!(
+            try_read_frame_sync(&mut cursor, DEFAULT_MAX_FRAME_BYTES),
+            Err(WireFrameError::InvalidFlags(bad_flags))
+        );
+    }
+
+    // Valid flag bit that disagrees with decoded payload variant fails closed.
+    let mut mismatched = encoded.to_vec();
+    mismatched[5] = GAPB_FLAG_RESPONSE;
+    assert_eq!(
+        decode_frame(&mismatched, DEFAULT_MAX_FRAME_BYTES),
+        Err(WireFrameError::InvalidFlags(GAPB_FLAG_RESPONSE))
+    );
+    let mut cursor = Cursor::new(&mismatched);
+    assert_eq!(
+        try_read_frame_sync(&mut cursor, DEFAULT_MAX_FRAME_BYTES),
+        Err(WireFrameError::InvalidFlags(GAPB_FLAG_RESPONSE))
+    );
+
+    // Ping frame with REQUEST flag fails closed.
+    let ping = GapWireFrame {
+        payload: Some(Payload::Ping(GapWireControl { nonce: 7 })),
+    };
+    let mut ping_buf = encode_frame(&ping, DEFAULT_MAX_FRAME_BYTES)
+        .expect("encode ping")
+        .to_vec();
+    ping_buf[5] = GAPB_FLAG_REQUEST;
+    assert_eq!(
+        decode_frame(&ping_buf, DEFAULT_MAX_FRAME_BYTES),
+        Err(WireFrameError::InvalidFlags(GAPB_FLAG_REQUEST))
+    );
+}

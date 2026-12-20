@@ -18,6 +18,7 @@ use crate::snapshot::{Protocol, TrustTier};
 mod branches_cua;
 #[path = "branches_v12.rs"]
 mod branches_v12;
+pub(super) use branches_cua::is_remote_cleartext_cua_url;
 pub use branches_cua::{
     BrowserBranchSpec, CUA_FORBIDDEN_SCHEMES, ComputerBranchSpec, ComputerDriverKind,
     CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, DEFAULT_CUA_MAX_ACTIONS_PER_SESSION,
@@ -485,12 +486,39 @@ fn is_hex64(text: &str) -> bool {
 }
 
 pub(super) fn is_http_url(text: &str) -> bool {
-    let rest = text
-        .strip_prefix("http://")
-        .or_else(|| text.strip_prefix("https://"));
+    let rest = if text
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+    {
+        Some(&text[7..])
+    } else if text
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        Some(&text[8..])
+    } else {
+        None
+    };
     rest.is_some_and(|r| {
-        !r.is_empty() && !r.starts_with('/') && !r.chars().any(char::is_whitespace)
+        if r.is_empty()
+            || r.starts_with('/')
+            || r.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return false;
+        }
+        let authority = r.split(['/', '?', '#']).next().unwrap_or("");
+        let host = if let Some(bracketed) = authority.strip_prefix('[') {
+            bracketed.split(']').next().unwrap_or("")
+        } else {
+            authority.split(':').next().unwrap_or("")
+        };
+        !host.is_empty()
     })
+}
+
+pub(super) fn is_cleartext_http_url(url: &str) -> bool {
+    url.get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
 }
 
 pub(super) fn has_embedded_userinfo(url: &str) -> bool {
@@ -593,11 +621,12 @@ fn check_openapi(path: &str, spec: &OpenApiBranchSpec) -> Result<(), ConfigError
     if doc.is_empty()
         || doc.starts_with('/')
         || doc.contains('\\')
+        || doc.contains('\0')
         || doc.split('/').any(|segment| segment == "..")
     {
         return Err(invalid(
             format!("{path}.spec"),
-            "must be a non-empty relative path without `..` (relative to the directory of gap.toml)",
+            "must be a non-empty relative path without `..` or NUL bytes (relative to the directory of gap.toml)",
         ));
     }
     if !is_http_url(&spec.base_url) || has_embedded_userinfo(&spec.base_url) {
@@ -719,8 +748,28 @@ fn check_vector(path: &str, spec: &VectorBranchSpec) -> Result<(), ConfigError> 
     check_auth(path, &spec.auth)
 }
 
-fn is_loopback_http_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("http://") else {
+pub(super) fn is_loopback_url(url: &str) -> bool {
+    let rest = if url
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+    {
+        &url[7..]
+    } else if url
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        &url[8..]
+    } else if url
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+    {
+        &url[5..]
+    } else if url
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
+    {
+        &url[6..]
+    } else {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -729,14 +778,20 @@ fn is_loopback_http_url(url: &str) -> bool {
     } else {
         authority.split(':').next().unwrap_or("")
     };
-    if host.eq_ignore_ascii_case("localhost")
-        || host.eq_ignore_ascii_case("127.0.0.1")
-        || host == "::1"
+    let normalized = host.trim_end_matches('.');
+    if normalized.eq_ignore_ascii_case("localhost")
+        || normalized.eq_ignore_ascii_case("127.0.0.1")
+        || normalized == "::1"
     {
         return true;
     }
-    host.parse::<std::net::IpAddr>()
+    normalized
+        .parse::<std::net::IpAddr>()
         .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn is_loopback_http_url(url: &str) -> bool {
+    is_cleartext_http_url(url) && is_loopback_url(url)
 }
 
 fn check_a2a(path: &str, spec: &A2aBranchSpec) -> Result<(), ConfigError> {
@@ -1639,6 +1694,84 @@ allowed_apps = ["Notes", "Calculator"]
                 "profile = \"prod\"\n[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nallow_local_desktop = true\nallowed_apps = [\"Notes\"]\n"
             )),
             "branches[0].computer.isolation"
+        );
+
+        // Trailing slashes, nested app bundles, executable suffixes, and empty normalized tokens.
+        for bypassed in [
+            "Terminal.app/",
+            "Terminal.app\\\\",
+            "/Applications/Terminal.app/Contents/MacOS/Terminal",
+            "/usr/bin/bash.exe",
+            "C:\\\\Tools\\\\1password.exe",
+            "bash.sh",
+            "terminal.cmd",
+            "keepass.bat",
+            "cmd.com",
+            "///",
+            ".app",
+            ".exe/",
+        ] {
+            assert_eq!(
+                path_of(parse(&format!(
+                    "[[branches]]\nid = \"bad\"\nprotocol = \"computer\"\n[branches.computer]\nallowed_apps = [\"{bypassed}\"]\n"
+                ))),
+                "branches[0].computer.allowed_apps[0]",
+                "expected `{bypassed}` to be rejected"
+            );
+        }
+        parse(
+            "[[branches]]\nid = \"ok\"\nprotocol = \"computer\"\n[branches.computer]\nallowed_apps = [\"/Applications/Notes.app/\"]\n",
+        )
+        .expect("benign app bundle with trailing slash stays allowed");
+
+        // Remote cleartext CDP endpoint rejected in prod, allowed in dev; loopback allowed in prod.
+        assert_eq!(
+            path_of(parse(
+                "profile = \"prod\"\n[[branches]]\nid = \"web\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"ws://cdp.example.com:9222/devtools\"\n"
+            )),
+            "branches[0].browser.cdp_endpoint"
+        );
+        assert_eq!(
+            path_of(parse(
+                "profile = \"prod\"\n[[branches]]\nid = \"web\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"http://cdp.example.com:9222\"\n"
+            )),
+            "branches[0].browser.cdp_endpoint"
+        );
+        parse(
+            "profile = \"dev\"\n[[branches]]\nid = \"web\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"ws://cdp.example.com:9222/devtools\"\n",
+        )
+        .expect("dev permits remote ws:// cdp_endpoint");
+        parse(
+            "profile = \"prod\"\n[[branches]]\nid = \"web\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"ws://[::1]:9222/devtools\"\n",
+        )
+        .expect("prod permits IPv6 loopback ws:// cdp_endpoint");
+        parse(
+            "profile = \"prod\"\n[[branches]]\nid = \"web\"\nprotocol = \"browser\"\n[branches.browser]\ncdp_endpoint = \"ws://localhost:9222/devtools\"\n",
+        )
+        .expect("prod permits localhost ws:// cdp_endpoint");
+
+        // SQLite DSN path traversal & OpenAPI spec NUL rejection.
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"db\"\nprotocol = \"sql\"\n[branches.sql]\ndialect = \"sqlite\"\ndsn = \"../secret.db\"\n[[branches.sql.operations]]\nname = \"list_items\"\ntable = \"items\"\nkey_columns = [\"id\"]\n[[branches.sql.operations.columns]]\nname = \"id\"\nsql_type = \"integer\"\n"
+            )),
+            "branches[0].sql.dsn"
+        );
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"db\"\nprotocol = \"sql\"\n[branches.sql]\ndialect = \"sqlite\"\ndsn = \"file:../secret.db?mode=ro\"\n[[branches.sql.operations]]\nname = \"list_items\"\ntable = \"items\"\nkey_columns = [\"id\"]\n[[branches.sql.operations.columns]]\nname = \"id\"\nsql_type = \"integer\"\n"
+            )),
+            "branches[0].sql.dsn"
+        );
+        parse(
+            "[[branches]]\nid = \"db\"\nprotocol = \"sql\"\n[branches.sql]\ndialect = \"sqlite\"\ndsn = \"./data/app.db\"\n[[branches.sql.operations]]\nname = \"list_items\"\ntable = \"items\"\nkey_columns = [\"id\"]\n[[branches.sql.operations.columns]]\nname = \"id\"\nsql_type = \"integer\"\n",
+        )
+        .expect("relative SQLite path ./data/app.db stays allowed");
+        assert_eq!(
+            path_of(parse(
+                "[[branches]]\nid = \"oa\"\nprotocol = \"openapi\"\n[branches.openapi]\nspec = \"a\\u0000b.json\"\nbase_url = \"https://api.example.com\"\n"
+            )),
+            "branches[0].openapi.spec"
         );
     }
 }

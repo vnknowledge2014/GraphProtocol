@@ -66,6 +66,31 @@ impl TextRedactor for NoopTextRedactor {
     }
 }
 
+fn mask_sensitive_json_value(value: &mut serde_json::Value, redactor: &dyn TextRedactor) {
+    match value {
+        serde_json::Value::Null => {}
+        serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)
+        | serde_json::Value::String(_) => {
+            *value = serde_json::Value::String(REDACTED_MARKER.to_owned());
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                mask_sensitive_json_value(item, redactor);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            let entries: Vec<(String, serde_json::Value)> =
+                std::mem::take(map).into_iter().collect();
+            for (k, mut v) in entries {
+                let scrubbed_key = redactor.redact_text(&k);
+                mask_sensitive_json_value(&mut v, redactor);
+                map.insert(scrubbed_key, v);
+            }
+        }
+    }
+}
+
 fn redact_json_value(value: &mut serde_json::Value, redactor: &dyn TextRedactor) {
     match value {
         serde_json::Value::String(s) => {
@@ -85,17 +110,7 @@ fn redact_json_value(value: &mut serde_json::Value, redactor: &dyn TextRedactor)
             for (k, mut v) in entries {
                 let scrubbed_key = redactor.redact_text(&k);
                 if is_sensitive_telemetry_key(&k) {
-                    match &mut v {
-                        serde_json::Value::Null => {}
-                        serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
-                            redact_json_value(&mut v, redactor);
-                        }
-                        serde_json::Value::Bool(_)
-                        | serde_json::Value::Number(_)
-                        | serde_json::Value::String(_) => {
-                            v = serde_json::Value::String(REDACTED_MARKER.to_owned());
-                        }
-                    }
+                    mask_sensitive_json_value(&mut v, redactor);
                 } else {
                     redact_json_value(&mut v, redactor);
                 }
@@ -1010,6 +1025,34 @@ mod tests {
         assert!(compact_out.contains("compact event"));
         assert!(compact_out.contains(REDACTED_MARKER));
         assert!(!compact_out.contains(canary));
+    }
+
+    // spec: SEC-041, INV-15
+    #[test]
+    fn inv_15_redact_json_value_masks_scalars_inside_sensitive_arrays() {
+        let redactor = NoopTextRedactor;
+        let mut val = serde_json::json!({
+            "access_token": ["tok-1", 12345, true, null, ["nested-tok"], {"inner": "nested-val"}],
+            "password": {"raw": "hunter2", "count": 2},
+            "public": ["keep-me", 7]
+        });
+        redact_json_value(&mut val, &redactor);
+        assert_eq!(
+            val["access_token"],
+            serde_json::json!([
+                REDACTED_MARKER,
+                REDACTED_MARKER,
+                REDACTED_MARKER,
+                null,
+                [REDACTED_MARKER],
+                {"inner": REDACTED_MARKER}
+            ])
+        );
+        assert_eq!(
+            val["password"],
+            serde_json::json!({"raw": REDACTED_MARKER, "count": REDACTED_MARKER})
+        );
+        assert_eq!(val["public"], serde_json::json!(["keep-me", 7]));
     }
 
     #[cfg(not(feature = "otel"))]

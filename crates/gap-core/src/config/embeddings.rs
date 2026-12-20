@@ -306,35 +306,47 @@ pub(super) fn validate_embeddings_config(cfg: &EmbeddingsConfig) -> Result<(), C
         validate_local_cidr_for("embeddings.local_cidrs", cidr)?;
     }
 
-    if cfg
-        .ca_cert_path
-        .as_ref()
-        .is_some_and(|p| p.as_os_str().is_empty())
-    {
-        return Err(ConfigError::Validation {
-            field: "embeddings.ca_cert_path",
-            reason: "path must not be empty (`ING-039`)".to_owned(),
-        });
+    if let Some(p) = &cfg.ca_cert_path {
+        if p.as_os_str().is_empty() {
+            return Err(ConfigError::Validation {
+                field: "embeddings.ca_cert_path",
+                reason: "path must not be empty (`ING-039`)".to_owned(),
+            });
+        }
+        if super::path_has_parent_dir_or_nul(p) {
+            return Err(ConfigError::Validation {
+                field: "embeddings.ca_cert_path",
+                reason: "path must not contain `..` traversal or NUL bytes (`ING-039`)".to_owned(),
+            });
+        }
     }
-    if cfg
-        .weights_path
-        .as_ref()
-        .is_some_and(|p| p.as_os_str().is_empty())
-    {
-        return Err(ConfigError::Validation {
-            field: "embeddings.weights_path",
-            reason: "path must not be empty (`RTE-007`)".to_owned(),
-        });
+    if let Some(p) = &cfg.weights_path {
+        if p.as_os_str().is_empty() {
+            return Err(ConfigError::Validation {
+                field: "embeddings.weights_path",
+                reason: "path must not be empty (`RTE-007`)".to_owned(),
+            });
+        }
+        if super::path_has_parent_dir_or_nul(p) {
+            return Err(ConfigError::Validation {
+                field: "embeddings.weights_path",
+                reason: "path must not contain `..` traversal or NUL bytes (`RTE-007`)".to_owned(),
+            });
+        }
     }
-    if cfg
-        .tokenizer_path
-        .as_ref()
-        .is_some_and(|p| p.as_os_str().is_empty())
-    {
-        return Err(ConfigError::Validation {
-            field: "embeddings.tokenizer_path",
-            reason: "path must not be empty (`RTE-007`)".to_owned(),
-        });
+    if let Some(p) = &cfg.tokenizer_path {
+        if p.as_os_str().is_empty() {
+            return Err(ConfigError::Validation {
+                field: "embeddings.tokenizer_path",
+                reason: "path must not be empty (`RTE-007`)".to_owned(),
+            });
+        }
+        if super::path_has_parent_dir_or_nul(p) {
+            return Err(ConfigError::Validation {
+                field: "embeddings.tokenizer_path",
+                reason: "path must not contain `..` traversal or NUL bytes (`RTE-007`)".to_owned(),
+            });
+        }
     }
 
     Ok(())

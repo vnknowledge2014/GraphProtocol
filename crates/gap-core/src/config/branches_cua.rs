@@ -4,7 +4,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{BranchAuthSpec, ConfigError, check_auth, has_embedded_userinfo, invalid};
+use super::{
+    BranchAuthSpec, ConfigError, check_auth, has_embedded_userinfo, invalid, is_loopback_url,
+};
 
 /// URL schemes unconditionally rejected for browser/computer targets and endpoints (`CUA-003`).
 pub const CUA_FORBIDDEN_SCHEMES: &[&str] = &["file:", "javascript:", "data:", "chrome:", "about:"];
@@ -198,6 +200,24 @@ pub fn has_forbidden_cua_scheme(value: &str) -> bool {
     CUA_FORBIDDEN_SCHEMES.iter().any(|s| lower.starts_with(s))
 }
 
+const APP_SUFFIXES: &[&str] = &[".app", ".exe", ".com", ".bat", ".cmd", ".sh"];
+
+fn strip_app_suffixes(mut token: &str) -> &str {
+    loop {
+        let mut stripped_any = false;
+        for suffix in APP_SUFFIXES {
+            if let Some(rest) = token.strip_suffix(suffix) {
+                token = rest;
+                stripped_any = true;
+                break;
+            }
+        }
+        if !stripped_any {
+            return token;
+        }
+    }
+}
+
 fn is_cua_control_url(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     let rest = lower
@@ -206,17 +226,48 @@ fn is_cua_control_url(text: &str) -> bool {
         .or_else(|| lower.strip_prefix("http://"))
         .or_else(|| lower.strip_prefix("https://"));
     rest.is_some_and(|r| {
-        !r.is_empty() && !r.starts_with('/') && !r.chars().any(char::is_whitespace)
+        if r.is_empty()
+            || r.starts_with('/')
+            || r.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return false;
+        }
+        let authority = r.split(['/', '?', '#']).next().unwrap_or("");
+        let host = if let Some(bracketed) = authority.strip_prefix('[') {
+            bracketed.split(']').next().unwrap_or("")
+        } else {
+            authority.split(':').next().unwrap_or("")
+        };
+        !host.is_empty()
     })
+}
+
+pub(crate) fn is_remote_cleartext_cua_url(url: &str) -> bool {
+    let is_cleartext = url
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+        || url
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("http://"));
+    is_cleartext && !is_loopback_url(url)
 }
 
 fn normalize_app_token(raw: &str) -> String {
     let trimmed = raw.trim().to_ascii_lowercase();
-    let base = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(trimmed.as_str());
-    base.strip_suffix(".app").unwrap_or(base).to_owned()
+    let cleaned = trimmed.trim_end_matches(['/', '\\']);
+    let base = cleaned.rsplit(['/', '\\']).next().unwrap_or(cleaned);
+    strip_app_suffixes(base).to_owned()
+}
+
+fn normalized_app_segments(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let cleaned = trimmed.trim_end_matches(['/', '\\']);
+    cleaned
+        .split(['/', '\\'])
+        .map(strip_app_suffixes)
+        .filter(|seg| !seg.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
 }
 
 fn check_cua_bounds(
@@ -310,13 +361,14 @@ pub(super) fn check_computer(path: &str, spec: &ComputerBranchSpec) -> Result<()
         .collect();
     for (i, app) in spec.denied_apps.iter().enumerate() {
         let trimmed = app.trim();
-        if trimmed.is_empty() || trimmed.contains('\0') {
+        let norm = normalize_app_token(trimmed);
+        if trimmed.is_empty() || trimmed.contains('\0') || norm.is_empty() {
             return Err(invalid(
                 format!("{path}.denied_apps[{i}]"),
                 "must be a non-empty application identifier (CUA-008)",
             ));
         }
-        denied.insert(normalize_app_token(trimmed));
+        denied.insert(norm);
     }
     for (i, app) in spec.allowed_apps.iter().enumerate() {
         let trimmed = app.trim();
@@ -331,11 +383,18 @@ pub(super) fn check_computer(path: &str, spec: &ComputerBranchSpec) -> Result<()
             ));
         }
         let norm = normalize_app_token(trimmed);
-        if denied.contains(&norm) {
+        let segments = normalized_app_segments(trimmed);
+        if norm.is_empty() || segments.is_empty() {
+            return Err(invalid(
+                format!("{path}.allowed_apps[{i}]"),
+                "normalized application identifier must be non-empty (CUA-008)",
+            ));
+        }
+        if let Some(blocked) = segments.iter().find(|seg| denied.contains(seg.as_str())) {
             return Err(invalid(
                 format!("{path}.allowed_apps[{i}]"),
                 format!(
-                    "application `{norm}` is denied by secret-manager/shell or denied_apps policy (CUA-008)"
+                    "application `{blocked}` is denied by secret-manager/shell or denied_apps policy (CUA-008)"
                 ),
             ));
         }

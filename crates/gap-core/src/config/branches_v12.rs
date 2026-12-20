@@ -983,11 +983,37 @@ pub(super) fn check_graphql(path: &str, spec: &GraphqlBranchSpec) -> Result<(), 
 }
 
 pub(super) fn check_sql(path: &str, spec: &SqlBranchSpec) -> Result<(), ConfigError> {
-    if spec.dsn.trim().is_empty() || has_embedded_userinfo(&spec.dsn) {
+    if spec.dsn.trim().is_empty() || spec.dsn.contains('\0') || has_embedded_userinfo(&spec.dsn) {
         return Err(invalid(
             format!("{path}.dsn"),
-            "must be a non-empty SQLite path/`:memory:` or PostgreSQL URL without embedded credentials (INV-15)",
+            "must be a non-empty SQLite path/`:memory:` or PostgreSQL URL without embedded credentials or NUL bytes (INV-15)",
         ));
+    }
+    if spec.dialect == SqlDialectKind::Sqlite {
+        let trimmed = spec.dsn.trim();
+        let without_scheme = if trimmed
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("sqlite:"))
+        {
+            &trimmed[7..]
+        } else if trimmed
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+        {
+            &trimmed[5..]
+        } else {
+            trimmed
+        };
+        let path_part = without_scheme
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(without_scheme);
+        if super::super::str_has_parent_dir_or_nul(path_part) {
+            return Err(invalid(
+                format!("{path}.dsn"),
+                "SQLite dsn path must not contain `..` path traversal or NUL bytes",
+            ));
+        }
     }
     if spec.dialect == SqlDialectKind::Postgres
         && !(is_postgres_url(&spec.dsn) || spec.dsn.trim().eq_ignore_ascii_case(":memory:"))
