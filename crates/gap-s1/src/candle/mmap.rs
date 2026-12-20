@@ -66,12 +66,12 @@ impl MmapBytes {
                 any(target_os = "linux", target_os = "android"),
                 not(any(target_arch = "aarch64", target_arch = "arm"))
             ))]
-            const O_NOFOLLOW: i32 = 0o0400_000;
+            const O_NOFOLLOW: i32 = 0o400_000;
             #[cfg(all(
                 any(target_os = "linux", target_os = "android"),
                 any(target_arch = "aarch64", target_arch = "arm")
             ))]
-            const O_NOFOLLOW: i32 = 0o0100_000;
+            const O_NOFOLLOW: i32 = 0o100_000;
             #[cfg(any(
                 target_os = "macos",
                 target_os = "ios",

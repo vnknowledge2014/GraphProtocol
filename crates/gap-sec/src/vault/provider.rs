@@ -286,8 +286,16 @@ fn read_secret_file_bytes_with_label(
             target_os = "dragonfly"
         ))]
         const O_NOFOLLOW: i32 = 0x0100;
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        const O_NOFOLLOW: i32 = 0o0400_000;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            not(any(target_arch = "aarch64", target_arch = "arm"))
+        ))]
+        const O_NOFOLLOW: i32 = 0o400_000;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "aarch64", target_arch = "arm")
+        ))]
+        const O_NOFOLLOW: i32 = 0o100_000;
         open_opts.custom_flags(O_NOFOLLOW);
     }
 
