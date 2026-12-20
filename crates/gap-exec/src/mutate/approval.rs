@@ -1,9 +1,12 @@
 //! Mutation approval summaries, `TaskStore` `INPUT_REQUIRED` gate (`RUN-071`, `RUN-085`),
 //! and Ed25519 `ApprovalProof` signing/verification (`NGC-032`).
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use gap_core::clock::{Clock, Timestamp};
+use arc_swap::ArcSwap;
+
+use gap_core::clock::{Clock, SystemClock, Timestamp};
 use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::{ApprovalId, TaskId, TenantScope};
 use gap_core::snapshot::SideEffectLevel;
@@ -19,6 +22,12 @@ use gap_store::tasks::{
 use serde::{Deserialize, Serialize};
 
 const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
+const APPROVAL_PROOF_DOMAIN_V2: &[u8] = b"gap-approval-v2";
+const APPROVAL_CLOCK_SKEW_TOLERANCE_MS: i64 = 60_000;
+const MAX_APPROVAL_REPLAY_ENTRIES: usize = 65_536;
+
+/// Default maximum accepted age for a signed [`ApprovalProof`] (`NGC-032`, `RUN-085`).
+pub const DEFAULT_MAX_APPROVAL_TTL_MS: i64 = DEFAULT_APPROVAL_TTL_MS;
 
 /// Checks whether a JSON key name represents secret/credential material (`RUN-071`).
 #[must_use]
@@ -117,6 +126,61 @@ pub fn deterministic_approval_summary(
     )
 }
 
+fn push_len_prefixed(msg: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    msg.extend_from_slice(&len.to_le_bytes());
+    msg.extend_from_slice(bytes);
+}
+
+fn validate_proof_field(value: &str, code: ErrorCode, field_name: &str) -> GapResult<()> {
+    if value.is_empty() || value.contains('\0') {
+        return Err(GapError::new(
+            code,
+            format!(
+                "approval proof field `{field_name}` must be non-empty and contain no NUL bytes"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn approval_proof_signing_bytes_v2(
+    tenant_id: &str,
+    target_branch: &str,
+    approval_id: &str,
+    decided_by: &str,
+    decided_at: Option<&prost_types::Timestamp>,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> Vec<u8> {
+    let args_hex = hex_encode(&args_hash);
+    let (secs, nanos) = decided_at.map_or((0_i64, 0_i32), |t| (t.seconds, t.nanos));
+    let mut msg = Vec::with_capacity(
+        APPROVAL_PROOF_DOMAIN_V2.len()
+            + tenant_id.len()
+            + target_branch.len()
+            + approval_id.len()
+            + decided_by.len()
+            + operation.len()
+            + args_hex.len()
+            + idempotency_key.len()
+            + 64,
+    );
+    push_len_prefixed(&mut msg, APPROVAL_PROOF_DOMAIN_V2);
+    push_len_prefixed(&mut msg, tenant_id.as_bytes());
+    push_len_prefixed(&mut msg, target_branch.as_bytes());
+    push_len_prefixed(&mut msg, approval_id.as_bytes());
+    push_len_prefixed(&mut msg, decided_by.as_bytes());
+    msg.extend_from_slice(&secs.to_le_bytes());
+    msg.extend_from_slice(&nanos.to_le_bytes());
+    push_len_prefixed(&mut msg, operation.as_bytes());
+    push_len_prefixed(&mut msg, args_hex.as_bytes());
+    push_len_prefixed(&mut msg, idempotency_key.as_bytes());
+    msg
+}
+
 fn approval_proof_signing_bytes(
     approval_id: &str,
     decided_by: &str,
@@ -160,12 +224,171 @@ fn timestamp_to_prost(ts: Timestamp) -> prost_types::Timestamp {
     prost_types::Timestamp { seconds, nanos }
 }
 
-/// Signs an NGC [`ApprovalProof`] using the gateway Ed25519 key bound to `(operation, args_hash, idempotency_key)` (`NGC-032`, `RUN-071`).
+/// Signs a domain-separated (`gap-approval-v2`) length-prefixed NGC [`ApprovalProof`] bound to
+/// `(tenant_id, target_branch, operation, args_hash, idempotency_key)` (`NGC-032`, `INV-09`, `RUN-071`).
 ///
 /// # Errors
 ///
-/// Returns [`ErrorCode::ValidationError`] if identifiers/keys are empty, or [`ErrorCode::Internal`]
-/// on cryptographic signing failure.
+/// Returns [`ErrorCode::ValidationError`] if identifiers/keys are empty or contain NUL bytes, or
+/// [`ErrorCode::Internal`] on cryptographic signing failure.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_approval_proof_v2(
+    signing_key: &Ed25519SigningKey,
+    tenant_id: &str,
+    target_branch: &str,
+    approval_id: &str,
+    decided_by: &str,
+    decided_at: Timestamp,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> GapResult<ApprovalProof> {
+    validate_proof_field(tenant_id, ErrorCode::ValidationError, "tenant_id")?;
+    validate_proof_field(target_branch, ErrorCode::ValidationError, "target_branch")?;
+    validate_proof_field(approval_id, ErrorCode::ValidationError, "approval_id")?;
+    validate_proof_field(decided_by, ErrorCode::ValidationError, "decided_by")?;
+    validate_proof_field(operation, ErrorCode::ValidationError, "operation")?;
+    validate_proof_field(
+        idempotency_key,
+        ErrorCode::ValidationError,
+        "idempotency_key",
+    )?;
+    let prost_ts = timestamp_to_prost(decided_at);
+    let message = approval_proof_signing_bytes_v2(
+        tenant_id,
+        target_branch,
+        approval_id,
+        decided_by,
+        Some(&prost_ts),
+        operation,
+        args_hash,
+        idempotency_key,
+    );
+    let sig = signing_key.sign(&message)?;
+    Ok(ApprovalProof {
+        approval_id: approval_id.to_owned(),
+        decided_by: decided_by.to_owned(),
+        decided_at: Some(prost_ts),
+        signature: base64url_encode(&sig),
+    })
+}
+
+/// Verifies a `gap-approval-v2` [`ApprovalProof`] signature, `(tenant_id, target_branch,
+/// operation, args_hash, idempotency_key)` binding, TTL freshness against `now`, and optional
+/// anti-replay consumption (`NGC-032`, `INV-09`).
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::Forbidden`] when metadata is malformed or contains NUL bytes, the proof is
+/// expired or unreasonably future-dated, Ed25519 verification fails, bindings mismatch, or the
+/// proof was already replayed for `(tenant_id, approval_id)`.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_approval_proof_v2(
+    verifying_key: &Ed25519VerifyingKey,
+    proof: &ApprovalProof,
+    expected_tenant_id: &str,
+    expected_target_branch: &str,
+    expected_operation: &str,
+    expected_args_hash: [u8; 32],
+    expected_idempotency_key: &str,
+    now: Timestamp,
+    max_approval_ttl_ms: i64,
+    replay_cache: Option<&ApprovalReplayGuard>,
+) -> GapResult<()> {
+    validate_proof_field(expected_tenant_id, ErrorCode::Forbidden, "tenant_id")?;
+    validate_proof_field(
+        expected_target_branch,
+        ErrorCode::Forbidden,
+        "target_branch",
+    )?;
+    validate_proof_field(&proof.approval_id, ErrorCode::Forbidden, "approval_id")?;
+    validate_proof_field(&proof.decided_by, ErrorCode::Forbidden, "decided_by")?;
+    validate_proof_field(expected_operation, ErrorCode::Forbidden, "operation")?;
+    validate_proof_field(
+        expected_idempotency_key,
+        ErrorCode::Forbidden,
+        "idempotency_key",
+    )?;
+    if max_approval_ttl_ms <= 0 {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            "approval proof TTL must be positive",
+        ));
+    }
+    let Some(decided_ts) = proof.decided_at.as_ref() else {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            "incomplete approval proof metadata",
+        ));
+    };
+    if !(0..1_000_000_000).contains(&decided_ts.nanos) {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            "invalid approval proof timestamp nanoseconds",
+        ));
+    }
+    let decided_ms = decided_ts
+        .seconds
+        .checked_mul(1_000)
+        .and_then(|s| s.checked_add(i64::from(decided_ts.nanos / 1_000_000)))
+        .ok_or_else(|| GapError::new(ErrorCode::Forbidden, "approval proof timestamp overflow"))?;
+    let now_ms = now.unix_millis();
+    if decided_ms > now_ms.saturating_add(APPROVAL_CLOCK_SKEW_TOLERANCE_MS) {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            "approval proof decided_at is in the future",
+        ));
+    }
+    if now_ms.saturating_sub(decided_ms) > max_approval_ttl_ms {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            "approval proof expired",
+        ));
+    }
+
+    let raw_sig = base64url_decode(&proof.signature)
+        .map_err(|_| GapError::new(ErrorCode::Forbidden, "malformed approval proof signature"))?;
+    let msg = approval_proof_signing_bytes_v2(
+        expected_tenant_id,
+        expected_target_branch,
+        &proof.approval_id,
+        &proof.decided_by,
+        Some(decided_ts),
+        expected_operation,
+        expected_args_hash,
+        expected_idempotency_key,
+    );
+    verifying_key.verify(&msg, &raw_sig).map_err(|_| {
+        GapError::new(
+            ErrorCode::Forbidden,
+            "invalid approval proof signature or argument binding",
+        )
+    })?;
+
+    if let Some(guard) = replay_cache
+        && !guard.consume_once_for_tenant(
+            expected_tenant_id,
+            &proof.approval_id,
+            expected_idempotency_key,
+            now,
+        )
+    {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            "approval proof replay rejected",
+        ));
+    }
+    Ok(())
+}
+
+/// Signs a legacy `gap-approval-v1` NGC [`ApprovalProof`] bound to `(operation, args_hash, idempotency_key)` (`NGC-032`, `RUN-071`).
+///
+/// Prefer [`sign_approval_proof_v2`] so `tenant_id` and `target_branch` are cryptographically bound.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::ValidationError`] if identifiers/keys are empty or contain NUL bytes, or
+/// [`ErrorCode::Internal`] on cryptographic signing failure.
 pub fn sign_approval_proof(
     signing_key: &Ed25519SigningKey,
     approval_id: &str,
@@ -175,16 +398,14 @@ pub fn sign_approval_proof(
     args_hash: [u8; 32],
     idempotency_key: &str,
 ) -> GapResult<ApprovalProof> {
-    if approval_id.is_empty()
-        || decided_by.is_empty()
-        || operation.is_empty()
-        || idempotency_key.is_empty()
-    {
-        return Err(GapError::new(
-            ErrorCode::ValidationError,
-            "approval_id, decided_by, operation, and idempotency_key must be non-empty",
-        ));
-    }
+    validate_proof_field(approval_id, ErrorCode::ValidationError, "approval_id")?;
+    validate_proof_field(decided_by, ErrorCode::ValidationError, "decided_by")?;
+    validate_proof_field(operation, ErrorCode::ValidationError, "operation")?;
+    validate_proof_field(
+        idempotency_key,
+        ErrorCode::ValidationError,
+        "idempotency_key",
+    )?;
     let prost_ts = timestamp_to_prost(decided_at);
     let message = approval_proof_signing_bytes(
         approval_id,
@@ -203,13 +424,15 @@ pub fn sign_approval_proof(
     })
 }
 
-/// Verifies an [`ApprovalProof`] signature, `(operation, args_hash, idempotency_key)` binding,
+/// Verifies a legacy `gap-approval-v1` [`ApprovalProof`] signature, `(operation, args_hash, idempotency_key)` binding,
 /// and anti-replay tracker (`NGC-032`).
+///
+/// Prefer [`verify_approval_proof_v2`] so `tenant_id`, `target_branch`, and TTL freshness are enforced.
 ///
 /// # Errors
 ///
-/// Returns [`ErrorCode::Forbidden`] when the proof is missing timestamp/signature, fails Ed25519
-/// verification, binds different `(operation, args_hash, idempotency_key)`, or was already replayed.
+/// Returns [`ErrorCode::Forbidden`] when the proof is missing timestamp/signature, contains NUL bytes,
+/// fails Ed25519 verification, binds different `(operation, args_hash, idempotency_key)`, or was already replayed.
 pub fn verify_approval_proof(
     verifying_key: &Ed25519VerifyingKey,
     proof: &ApprovalProof,
@@ -218,12 +441,20 @@ pub fn verify_approval_proof(
     expected_idempotency_key: &str,
     replay_cache: Option<&ApprovalReplayGuard>,
 ) -> GapResult<()> {
-    if proof.approval_id.is_empty() || proof.decided_by.is_empty() || proof.decided_at.is_none() {
+    if proof.decided_at.is_none() {
         return Err(GapError::new(
             ErrorCode::Forbidden,
             "incomplete approval proof metadata",
         ));
     }
+    validate_proof_field(&proof.approval_id, ErrorCode::Forbidden, "approval_id")?;
+    validate_proof_field(&proof.decided_by, ErrorCode::Forbidden, "decided_by")?;
+    validate_proof_field(expected_operation, ErrorCode::Forbidden, "operation")?;
+    validate_proof_field(
+        expected_idempotency_key,
+        ErrorCode::Forbidden,
+        "idempotency_key",
+    )?;
     let raw_sig = base64url_decode(&proof.signature)
         .map_err(|_| GapError::new(ErrorCode::Forbidden, "malformed approval proof signature"))?;
     let msg = approval_proof_signing_bytes(
@@ -252,34 +483,160 @@ pub fn verify_approval_proof(
     Ok(())
 }
 
-/// Thread-safe anti-replay set tracking `(approval_id -> idempotency_key)` (`NGC-032`).
+const APPROVAL_REPLAY_SHARDS: usize = 64;
+
+#[derive(Debug, Default, Clone)]
+struct ReplayShard {
+    entries: HashMap<(String, String), (String, i64)>,
+    order: VecDeque<(i64, (String, String))>,
+}
+
+/// Lock-free, bounded, TTL-evicting anti-replay map keyed by `(tenant_id, approval_id)` (`NGC-032`, `INV-02`, `INV-09`).
 ///
-/// Reusing the same `approval_id` across a different `idempotency_key` (or distinct mutation)
-/// is rejected as a replay attack, while matching an already-committed `idempotency_key` for
-/// idempotent response replay does not need connector re-verification.
-#[derive(Debug, Default)]
+/// Implemented with sharded `ArcSwap::rcu` (zero locks on hot path). Reusing the same
+/// `(tenant_id, approval_id)` — even with a different `idempotency_key` — is rejected as a replay
+/// attack, while matching an already-committed `idempotency_key` for idempotent response replay is
+/// handled before replay consumption.
+#[derive(Debug)]
 pub struct ApprovalReplayGuard {
-    consumed: crate::lockfree::LockFreeLog<String>,
+    shards: [ArcSwap<ReplayShard>; APPROVAL_REPLAY_SHARDS],
+    per_shard_max_entries: usize,
+    ttl_ms: i64,
+}
+
+impl Default for ApprovalReplayGuard {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ApprovalReplayGuard {
-    /// Creates an empty replay guard.
+    /// Creates a bounded replay guard with default 24 h TTL and `65_536` entry cap.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::with_bounds(MAX_APPROVAL_REPLAY_ENTRIES, DEFAULT_APPROVAL_TTL_MS)
     }
 
-    /// Marks `approval_id` as consumed for `idempotency_key`; returns `false` on replay.
+    /// Creates a bounded replay guard with explicit total capacity and TTL in milliseconds.
+    #[must_use]
+    pub fn with_bounds(max_entries: usize, ttl_ms: i64) -> Self {
+        Self {
+            shards: std::array::from_fn(|_| ArcSwap::from_pointee(ReplayShard::default())),
+            per_shard_max_entries: max_entries.max(1).div_ceil(APPROVAL_REPLAY_SHARDS).max(1),
+            ttl_ms: ttl_ms.max(1),
+        }
+    }
+
+    fn shard_index(tenant_id: &str, approval_id: &str) -> usize {
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        for &b in tenant_id.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+        for &b in approval_id.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        (h as usize) % APPROVAL_REPLAY_SHARDS
+    }
+
+    fn evict_expired(shard: &mut ReplayShard, now_ms: i64) {
+        while let Some((expires_at_ms, _)) = shard.order.front() {
+            if *expires_at_ms > now_ms {
+                break;
+            }
+            if let Some((exp, key)) = shard.order.pop_front()
+                && shard
+                    .entries
+                    .get(&key)
+                    .is_some_and(|(_, cur_exp)| *cur_exp == exp)
+            {
+                shard.entries.remove(&key);
+            }
+        }
+    }
+
+    /// Marks `(tenant_id, approval_id)` as consumed for `idempotency_key` at `now`;
+    /// returns `false` if `(tenant_id, approval_id)` was already consumed (even under a different key).
+    #[must_use]
+    pub fn consume_once_for_tenant(
+        &self,
+        tenant_id: &str,
+        approval_id: &str,
+        idempotency_key: &str,
+        now: Timestamp,
+    ) -> bool {
+        let now_ms = now.unix_millis();
+        let expires_at_ms = now_ms.saturating_add(self.ttl_ms);
+        let key = (tenant_id.to_owned(), approval_id.to_owned());
+        let shard = &self.shards[Self::shard_index(tenant_id, approval_id)];
+        let per_shard_cap = self.per_shard_max_entries;
+
+        let mut inserted = false;
+        shard.rcu(|current| {
+            // Fast path: already recorded and not expired.
+            if let Some((_, cur_exp)) = current.entries.get(&key)
+                && *cur_exp > now_ms
+            {
+                inserted = false;
+                return Arc::clone(current);
+            }
+            let mut next = (**current).clone();
+            Self::evict_expired(&mut next, now_ms);
+            if next.entries.contains_key(&key) {
+                inserted = false;
+                return Arc::new(next);
+            }
+            while next.entries.len() >= per_shard_cap {
+                let Some((exp, old_key)) = next.order.pop_front() else {
+                    break;
+                };
+                if next
+                    .entries
+                    .get(&old_key)
+                    .is_some_and(|(_, cur_exp)| *cur_exp == exp)
+                {
+                    next.entries.remove(&old_key);
+                }
+            }
+            next.entries
+                .insert(key.clone(), (idempotency_key.to_owned(), expires_at_ms));
+            next.order.push_back((expires_at_ms, key.clone()));
+            inserted = true;
+            Arc::new(next)
+        });
+        inserted
+    }
+
+    /// Marks `approval_id` as consumed for `idempotency_key` (legacy unscoped adapter);
+    /// returns `false` on reuse even with a different `idempotency_key`.
     #[must_use]
     pub fn consume_once(&self, approval_id: &str, idempotency_key: &str) -> bool {
-        let token = format!("{approval_id}|{idempotency_key}");
-        self.consumed.insert_unique(token)
+        self.consume_once_for_tenant(
+            "",
+            approval_id,
+            idempotency_key,
+            SystemClock.now_timestamp(),
+        )
+    }
+
+    /// Records `(tenant_id, approval_id)` unconditionally at `now` (single-use regardless of key).
+    #[must_use]
+    pub fn record_approval_used_for_tenant(
+        &self,
+        tenant_id: &str,
+        approval_id: &str,
+        now: Timestamp,
+    ) -> bool {
+        self.consume_once_for_tenant(tenant_id, approval_id, "", now)
     }
 
     /// Records `approval_id` unconditionally (single-use regardless of key).
     #[must_use]
     pub fn record_approval_used(&self, approval_id: &str) -> bool {
-        self.consumed.insert_unique(approval_id.to_owned())
+        self.consume_once(approval_id, "")
     }
 }
 
@@ -886,8 +1243,14 @@ impl ApprovalGate {
             )
         })?;
         let approval_id_str = pending.approval_id.to_string();
-        let proof = sign_approval_proof(
+        let target_branch = pending
+            .operation
+            .split_once('.')
+            .map_or(pending.operation.as_str(), |(b, _)| b);
+        let proof = sign_approval_proof_v2(
             &self.signing_key,
+            tenant.tenant().as_str(),
+            target_branch,
             &approval_id_str,
             approver_id,
             now,
@@ -1336,6 +1699,66 @@ impl ApprovalGate {
         sign_approval_proof(
             &self.signing_key,
             &grant.approval_id,
+            &grant.decided_by,
+            grant.decided_at,
+            operation,
+            args_hash,
+            idempotency_key,
+        )
+    }
+
+    /// Mints a tenant- and branch-bound `gap-approval-v2` step [`ApprovalProof`] for `grant`
+    /// (`FLOW-008`, `FLOW-011`, `NGC-032`, `INV-09`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::Forbidden`] if the grant is expired, mismatches `(operation, idempotency_key)`,
+    /// or violates `four_eyes`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mint_bound_step_proof_for_tenant(
+        &self,
+        grant: &BoundStepApprovalGrant,
+        tenant_id: &str,
+        target_branch: &str,
+        requester_id: &str,
+        operation: &str,
+        resolved_args: &serde_json::Value,
+        idempotency_key: &str,
+        require_four_eyes: bool,
+    ) -> GapResult<ApprovalProof> {
+        let now = self.clock.now_timestamp();
+        if now >= grant.expires_at {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "bound step approval grant has expired",
+            ));
+        }
+        if grant.operation != operation || grant.idempotency_key != idempotency_key {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "bound step approval grant does not match operation or idempotency key",
+            ));
+        }
+        if (require_four_eyes || grant.four_eyes)
+            && (grant.decided_by == requester_id
+                || grant.decided_by == grant.requester_id
+                || grant
+                    .requester_delegation
+                    .iter()
+                    .any(|d| d == &grant.decided_by))
+        {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "four-eyes policy prohibits self-approval",
+            ));
+        }
+        let args_hash = canonical_args_hash(operation, resolved_args);
+        let step_approval_id = format!("{}:step:{}", grant.approval_id, grant.step_id);
+        sign_approval_proof_v2(
+            &self.signing_key,
+            tenant_id,
+            target_branch,
+            &step_approval_id,
             &grant.decided_by,
             grant.decided_at,
             operation,

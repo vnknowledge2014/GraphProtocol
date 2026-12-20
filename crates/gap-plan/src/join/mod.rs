@@ -11,7 +11,7 @@ use gap_core::joingraph::{
     self, JoinCardinality as CoreJoinCardinality, JoinEdge, JoinStatus,
     JoinStrategy as CoreJoinStrategy, MAX_JOIN_DEPTH,
 };
-use gap_core::snapshot::{BranchDescriptor, BranchStatus, Snapshot};
+use gap_core::snapshot::{BranchDescriptor, BranchStatus, Snapshot, TrustTier};
 use serde::{Deserialize, Serialize};
 
 use crate::ir::{
@@ -137,7 +137,45 @@ pub fn select_join_strategy(
     }
 }
 
-/// Validates every [`JoinStatus::Active`] edge and cycle bound in `snapshot` (`INV-06`, `GQL-042`).
+fn check_join_branch_active(branch: &BranchDescriptor, role: &str) -> GapResult<()> {
+    match branch.status {
+        BranchStatus::Active => Ok(()),
+        BranchStatus::Quarantined => Err(GapError::new(
+            ErrorCode::BranchQuarantined,
+            format!("{role} branch '{}' is quarantined", branch.id),
+        )),
+        BranchStatus::Disabled => Err(GapError::new(
+            ErrorCode::BranchUnavailable,
+            format!("{role} branch '{}' is disabled", branch.id),
+        )),
+        BranchStatus::Drift => Err(GapError::new(
+            ErrorCode::BranchDrift,
+            format!("{role} branch '{}' is drifted and not ACTIVE", branch.id),
+        )),
+    }
+}
+
+fn check_cross_trust_join(
+    edge: &JoinEdge,
+    source_branch: &BranchDescriptor,
+    target_branch: &BranchDescriptor,
+) -> GapResult<()> {
+    if source_branch.trust != target_branch.trust
+        && (source_branch.trust == TrustTier::T2 || target_branch.trust == TrustTier::T2)
+    {
+        return Err(GapError::new(
+            ErrorCode::Forbidden,
+            format!(
+                "cross-trust join '{}.{}' involving T2 branch ('{}' -> '{}') is forbidden (FED-005)",
+                edge.source_type, edge.field_name, source_branch.id, target_branch.id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates every [`JoinStatus::Active`] edge, branch status, `FED-005` trust boundary, and cycle
+/// bound in `snapshot` (`INV-06`, `FED-005`, `GQL-042`).
 ///
 /// Non-`ACTIVE` edges (`Proposed`, `Canary`, `Quarantined`, `Disabled`) are ignored per `INV-06`.
 pub fn validate_snapshot_joins(
@@ -147,16 +185,19 @@ pub fn validate_snapshot_joins(
     snapshot.joins.validate_join_cycles(op_return_types)?;
 
     for edge in snapshot.joins.active_edges() {
-        if !snapshot.branches.contains_key(&edge.source_branch) {
-            return Err(GapError::new(
+        let source_branch = snapshot.branches.get(&edge.source_branch).ok_or_else(|| {
+            GapError::new(
                 ErrorCode::BranchUnavailable,
                 format!(
                     "join edge '{}' references unknown source branch '{}'",
                     edge.id, edge.source_branch
                 ),
-            ));
-        }
+            )
+        })?;
+        check_join_branch_active(source_branch, "source")?;
         let target_branch = find_branch_for_operation(snapshot, &edge.target_operation)?;
+        check_join_branch_active(target_branch, "target")?;
+        check_cross_trust_join(edge, source_branch, target_branch)?;
         let _ = select_join_strategy(edge, target_branch)?;
     }
 
@@ -215,22 +256,20 @@ pub fn plan_join_edge_with_directives(
         ));
     }
 
+    let source_branch = snapshot.branches.get(&edge.source_branch).ok_or_else(|| {
+        GapError::new(
+            ErrorCode::BranchUnavailable,
+            format!(
+                "source branch '{}' for join '{}.{}' not found in snapshot",
+                edge.source_branch, edge.source_type, edge.field_name
+            ),
+        )
+    })?;
+    check_join_branch_active(source_branch, "source")?;
+
     let target_branch = find_branch_for_operation(snapshot, &edge.target_operation)?;
-    match target_branch.status {
-        BranchStatus::Quarantined => {
-            return Err(GapError::new(
-                ErrorCode::BranchQuarantined,
-                format!("target branch '{}' is quarantined", target_branch.id),
-            ));
-        }
-        BranchStatus::Disabled => {
-            return Err(GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!("target branch '{}' is disabled", target_branch.id),
-            ));
-        }
-        BranchStatus::Active | BranchStatus::Drift => {}
-    }
+    check_join_branch_active(target_branch, "target")?;
+    check_cross_trust_join(edge, source_branch, target_branch)?;
 
     let strategy = select_join_strategy(edge, target_branch)?;
     let cardinality = map_join_cardinality(edge.cardinality)?;

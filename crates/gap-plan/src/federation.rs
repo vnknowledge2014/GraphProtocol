@@ -233,13 +233,10 @@ impl CoalescedSubgraphQuery {
                 "lhs_operation".to_owned(),
                 ArgValue::Literal(serde_json::Value::String(lhs.operation.clone())),
             );
-            let lhs_args_val = serde_json::to_value(&lhs.arguments).map_err(|err| {
-                GapError::new(
-                    ErrorCode::Internal,
-                    format!("failed to serialize coalesced lhs_arguments: {err}"),
-                )
-            })?;
-            args.insert("lhs_arguments".to_owned(), ArgValue::Literal(lhs_args_val));
+            args.insert(
+                "lhs_arguments".to_owned(),
+                ArgValue::Object(lhs.arguments.clone()),
+            );
             let lhs_dirs_val = serde_json::to_value(&lhs.directives).map_err(|err| {
                 GapError::new(
                     ErrorCode::Internal,
@@ -258,7 +255,7 @@ impl CoalescedSubgraphQuery {
                 ArgValue::Literal(lhs_pushdown_val),
             );
         }
-        let mut sub_vals: Vec<serde_json::Value> = Vec::with_capacity(self.coalesced_joins.len());
+        let mut sub_vals: Vec<ArgValue> = Vec::with_capacity(self.coalesced_joins.len());
         for j in &self.coalesced_joins {
             let val = serde_json::to_value(j).map_err(|err| {
                 GapError::new(
@@ -269,12 +266,25 @@ impl CoalescedSubgraphQuery {
                     ),
                 )
             })?;
-            sub_vals.push(val);
+            let mut obj_map = BTreeMap::new();
+            if let serde_json::Value::Object(json_map) = val {
+                for (k, v) in json_map {
+                    if k == "arguments" {
+                        obj_map.insert(k, ArgValue::Object(j.arguments.clone()));
+                    } else {
+                        obj_map.insert(k, ArgValue::Literal(v));
+                    }
+                }
+            } else {
+                obj_map.insert("raw".to_owned(), ArgValue::Literal(val));
+                obj_map.insert(
+                    "arguments".to_owned(),
+                    ArgValue::Object(j.arguments.clone()),
+                );
+            }
+            sub_vals.push(ArgValue::Object(obj_map));
         }
-        args.insert(
-            "subqueries".to_owned(),
-            ArgValue::Literal(serde_json::Value::Array(sub_vals)),
-        );
+        args.insert("subqueries".to_owned(), ArgValue::List(sub_vals));
 
         let selection = self
             .coalesced_lhs
@@ -369,6 +379,19 @@ fn collect_branches_from_node(node: &PlanNode, out: &mut BTreeSet<BranchId>) {
     match node {
         PlanNode::Fetch(f) => {
             out.insert(f.branch.clone());
+            if f.operation == SUBGRAPH_QUERY_OPERATION
+                && let Some(ArgValue::List(subqueries)) = f.arguments.get("subqueries")
+            {
+                for sq in subqueries {
+                    if let ArgValue::Object(map) = sq
+                        && let Some(ArgValue::Literal(serde_json::Value::String(b))) =
+                            map.get("target_branch")
+                        && let Ok(bid) = BranchId::new(b)
+                    {
+                        out.insert(bid);
+                    }
+                }
+            }
         }
         PlanNode::Parallel { nodes } | PlanNode::Sequence { nodes } => {
             for n in nodes {
@@ -383,11 +406,25 @@ fn collect_branches_from_node(node: &PlanNode, out: &mut BTreeSet<BranchId>) {
         PlanNode::Mutate(m) => {
             out.insert(m.branch.clone());
         }
-        PlanNode::Traverse(_)
-        | PlanNode::Gate(_)
-        | PlanNode::DataflowPipeline(_)
-        | PlanNode::DataflowBind(_)
-        | PlanNode::BatchBind(_) => {}
+        PlanNode::Gate(g) => {
+            collect_branches_from_node(&g.child, out);
+        }
+        PlanNode::DataflowPipeline(p) => {
+            for wave in &p.waves {
+                for step in &wave.steps {
+                    out.insert(step.branch.clone());
+                    collect_branches_from_node(&step.node, out);
+                }
+            }
+        }
+        PlanNode::DataflowBind(b) => {
+            collect_branches_from_node(&b.child, out);
+        }
+        PlanNode::BatchBind(b) => {
+            out.insert(b.target_branch.clone());
+            collect_branches_from_node(&b.child, out);
+        }
+        PlanNode::Traverse(_) => {}
     }
 }
 
@@ -416,12 +453,27 @@ fn verify_peer_spec_hash(
     branch: &BranchDescriptor,
     peer_index: &PeerCapabilityIndex,
 ) -> GapResult<String> {
+    if branch.spec_hash == [0u8; 32] {
+        return Err(GapError::new(
+            ErrorCode::BranchDrift,
+            format!(
+                "branch `{}` carries unset zero spec_hash (fail-closed, INV-08)",
+                branch.id
+            ),
+        ));
+    }
     let branch_hex = hex_32(&branch.spec_hash);
     if let Some(meta) = peer_index.get(branch.uid) {
-        if !meta.peer_spec_hash.is_empty()
-            && branch.spec_hash != [0u8; 32]
-            && meta.peer_spec_hash != branch_hex
-        {
+        if meta.peer_spec_hash.is_empty() {
+            return Err(GapError::new(
+                ErrorCode::BranchDrift,
+                format!(
+                    "peer branch `{}` is missing pinned peer_spec_hash (fail-closed, INV-08)",
+                    branch.id
+                ),
+            ));
+        }
+        if meta.peer_spec_hash != branch_hex {
             return Err(GapError::new(
                 ErrorCode::BranchDrift,
                 format!(
@@ -430,9 +482,7 @@ fn verify_peer_spec_hash(
                 ),
             ));
         }
-        if !meta.peer_spec_hash.is_empty() {
-            return Ok(meta.peer_spec_hash.clone());
-        }
+        return Ok(meta.peer_spec_hash.clone());
     }
     Ok(branch_hex)
 }

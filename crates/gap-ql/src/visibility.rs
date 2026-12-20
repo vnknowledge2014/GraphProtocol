@@ -11,7 +11,10 @@ use apollo_compiler::introspection::{check_max_depth, partial_execute};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::validation::Valid;
 use gap_core::error::{ErrorCode, GapError, GapResult};
-use gap_core::ids::STANDARD_INTROSPECTION_NAMES;
+
+/// GraphQL specification introspection root field names (distinct from GAP's `__search` and
+/// `__metaGraph` extension fields, `GQL-024`, `VEC-004`).
+const GRAPHQL_SPEC_INTROSPECTION_NAMES: &[&str] = &["__schema", "__type", "__typename"];
 
 use crate::validate::{ValidatedOperation, validate_against_projected_schema};
 
@@ -514,10 +517,123 @@ fn project_schema_with_join_mode_ref(
             }
         }
 
+        // Prune broken `implements_interfaces` whose required visible fields are missing from the
+        // implementing Object or Interface (GQL-062).
+        let iface_required_fields: HashMap<Name, Vec<Name>> = projected
+            .types
+            .iter()
+            .filter_map(|(name, ext_ty)| match ext_ty {
+                ExtendedType::Interface(iface) => {
+                    Some((name.clone(), iface.fields.keys().cloned().collect()))
+                }
+                _ => None,
+            })
+            .collect();
+        for ext_ty in projected.types.values_mut() {
+            match ext_ty {
+                ExtendedType::Object(obj_node) => {
+                    let drop_any = obj_node.implements_interfaces.iter().any(|i| {
+                        !iface_required_fields
+                            .get(&i.name)
+                            .is_some_and(|req| req.iter().all(|f| obj_node.fields.contains_key(f)))
+                    });
+                    if drop_any {
+                        let obj = obj_node.make_mut();
+                        let fields = &obj.fields;
+                        obj.implements_interfaces.retain(|i| {
+                            iface_required_fields
+                                .get(&i.name)
+                                .is_some_and(|req| req.iter().all(|f| fields.contains_key(f)))
+                        });
+                        changed = true;
+                    }
+                }
+                ExtendedType::Interface(iface_node) => {
+                    let drop_any = iface_node.implements_interfaces.iter().any(|i| {
+                        !iface_required_fields.get(&i.name).is_some_and(|req| {
+                            req.iter().all(|f| iface_node.fields.contains_key(f))
+                        })
+                    });
+                    if drop_any {
+                        let iface = iface_node.make_mut();
+                        let fields = &iface.fields;
+                        iface.implements_interfaces.retain(|i| {
+                            iface_required_fields
+                                .get(&i.name)
+                                .is_some_and(|req| req.iter().all(|f| fields.contains_key(f)))
+                        });
+                        changed = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+
         if !changed {
             break;
         }
     }
+
+    // Step 2b: Filter custom directive definitions to built-in/reserved directives plus directives
+    // actually referenced by surviving visible schema elements before reachability pruning.
+    let mut referenced_directives: HashSet<Name> = HashSet::new();
+    let record_schema_dirs = |dirs: &apollo_compiler::schema::DirectiveList,
+                              out: &mut HashSet<Name>| {
+        for d in dirs {
+            out.insert(d.name.clone());
+        }
+    };
+    let record_ast_dirs = |dirs: &apollo_compiler::ast::DirectiveList, out: &mut HashSet<Name>| {
+        for d in dirs {
+            out.insert(d.name.clone());
+        }
+    };
+    record_schema_dirs(
+        &projected.schema_definition.directives,
+        &mut referenced_directives,
+    );
+    for ext_ty in projected.types.values() {
+        match ext_ty {
+            ExtendedType::Scalar(s) => {
+                record_schema_dirs(&s.directives, &mut referenced_directives)
+            }
+            ExtendedType::Object(o) => {
+                record_schema_dirs(&o.directives, &mut referenced_directives);
+                for f in o.fields.values() {
+                    record_ast_dirs(&f.directives, &mut referenced_directives);
+                    for a in &f.arguments {
+                        record_ast_dirs(&a.directives, &mut referenced_directives);
+                    }
+                }
+            }
+            ExtendedType::Interface(i) => {
+                record_schema_dirs(&i.directives, &mut referenced_directives);
+                for f in i.fields.values() {
+                    record_ast_dirs(&f.directives, &mut referenced_directives);
+                    for a in &f.arguments {
+                        record_ast_dirs(&a.directives, &mut referenced_directives);
+                    }
+                }
+            }
+            ExtendedType::Union(u) => record_schema_dirs(&u.directives, &mut referenced_directives),
+            ExtendedType::Enum(e) => {
+                record_schema_dirs(&e.directives, &mut referenced_directives);
+                for v in e.values.values() {
+                    record_ast_dirs(&v.directives, &mut referenced_directives);
+                }
+            }
+            ExtendedType::InputObject(inp) => {
+                record_schema_dirs(&inp.directives, &mut referenced_directives);
+                for f in inp.fields.values() {
+                    record_ast_dirs(&f.directives, &mut referenced_directives);
+                }
+            }
+        }
+    }
+    projected.directive_definitions.retain(|name, _| {
+        crate::schema::is_reserved_directive_name(name.as_str())
+            || referenced_directives.contains(name)
+    });
 
     // Step 3: Reachability pruning from surviving root operation types, built-in scalars, and
     // directive definitions so types orphaned by hidden fields never leak via `__schema`/`__type`
@@ -720,6 +836,21 @@ pub fn execute_visible_introspection(
         ));
     }
 
+    let limits = gap_core::config::LimitsConfig::default();
+    let est_bytes = crate::estimate_json_object_bytes(variables, limits.max_request_body_bytes)
+        .saturating_add(query.len());
+    crate::limits::enforce_operation_limits(&validated, est_bytes, variables.len(), &limits)?;
+    let intro_cost_limits = gap_core::config::LimitsConfig {
+        default_list_size: limits.default_list_size.min(20),
+        ..limits.clone()
+    };
+    crate::cost::enforce_operation_cost(
+        &validated,
+        &intro_cost_limits,
+        None,
+        crate::cost::CostModelConfig::default(),
+    )?;
+
     check_max_depth(&validated.document, op).map_err(|req_err| {
         GapError::new(ErrorCode::DepthExceeded, req_err.message().to_string())
     })?;
@@ -744,8 +875,76 @@ pub fn execute_visible_introspection(
 fn is_introspection_root_selection(sel: &Selection) -> bool {
     matches!(
         sel,
-        Selection::Field(f) if STANDARD_INTROSPECTION_NAMES.contains(&f.name.as_str())
+        Selection::Field(f) if GRAPHQL_SPEC_INTROSPECTION_NAMES.contains(&f.name.as_str())
     )
+}
+
+fn selection_has_any_introspection(
+    validated: &ValidatedOperation,
+    query_type_name: &str,
+    selections: &[Selection],
+    visited_frags: &mut HashSet<Name>,
+    expanded: &mut u64,
+    schema_only: bool,
+) -> bool {
+    for sel in selections {
+        if *expanded >= crate::limits::MAX_EXPANDED_FIELDS {
+            return true;
+        }
+        match sel {
+            Selection::Field(f) => {
+                *expanded = expanded.saturating_add(1);
+                let fname = f.name.as_str();
+                if schema_only {
+                    if matches!(fname, "__schema" | "__type") {
+                        return true;
+                    }
+                } else if GRAPHQL_SPEC_INTROSPECTION_NAMES.contains(&fname) {
+                    return true;
+                }
+                if f.definition.ty.inner_named_type().as_str() == query_type_name
+                    && selection_has_any_introspection(
+                        validated,
+                        query_type_name,
+                        &f.selection_set.selections,
+                        visited_frags,
+                        expanded,
+                        schema_only,
+                    )
+                {
+                    return true;
+                }
+            }
+            Selection::InlineFragment(inline) => {
+                if selection_has_any_introspection(
+                    validated,
+                    query_type_name,
+                    &inline.selection_set.selections,
+                    visited_frags,
+                    expanded,
+                    schema_only,
+                ) {
+                    return true;
+                }
+            }
+            Selection::FragmentSpread(spread) => {
+                if visited_frags.insert(spread.fragment_name.clone())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_has_any_introspection(
+                        validated,
+                        query_type_name,
+                        &frag.selection_set.selections,
+                        visited_frags,
+                        expanded,
+                        schema_only,
+                    )
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn target_operation_mut<'a>(
@@ -759,64 +958,43 @@ fn target_operation_mut<'a>(
 }
 
 /// Returns `true` if the selected operation contains any standard GraphQL introspection root
-/// fields (`__schema`, `__type`, `__typename`) (`GQL-024`).
+/// fields (`__schema`, `__type`, `__typename`, directly, through fragments, or via fields
+/// returning the `Query` root type) (`GQL-024`).
 #[must_use]
 pub fn has_introspection_root_fields(validated: &ValidatedOperation) -> bool {
     let Some(op) = validated.operation() else {
         return false;
     };
-    op.selection_set
-        .selections
-        .iter()
-        .any(is_introspection_root_selection)
-}
-
-fn selection_has_schema_introspection(
-    validated: &ValidatedOperation,
-    selections: &[Selection],
-    visited_frags: &mut std::collections::BTreeSet<String>,
-) -> bool {
-    for sel in selections {
-        match sel {
-            Selection::Field(f) if matches!(f.name.as_str(), "__schema" | "__type") => return true,
-            Selection::Field(_) => {}
-            Selection::InlineFragment(inline) => {
-                if selection_has_schema_introspection(
-                    validated,
-                    &inline.selection_set.selections,
-                    visited_frags,
-                ) {
-                    return true;
-                }
-            }
-            Selection::FragmentSpread(spread) => {
-                let frag_name = spread.fragment_name.as_str();
-                if visited_frags.insert(frag_name.to_owned())
-                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                    && selection_has_schema_introspection(
-                        validated,
-                        &frag.selection_set.selections,
-                        visited_frags,
-                    )
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+    let mut visited_frags = HashSet::new();
+    let mut expanded = 0_u64;
+    selection_has_any_introspection(
+        validated,
+        op.object_type().as_str(),
+        &op.selection_set.selections,
+        &mut visited_frags,
+        &mut expanded,
+        false,
+    )
 }
 
 /// Returns `true` if the selected operation requests schema-introspection root fields
-/// (`__schema` or `__type`, directly or through fragments), while permitting `__typename`
-/// (`GQL-064`, `ADR-043`).
+/// (`__schema` or `__type`, directly, through fragments, or via fields returning the `Query`
+/// root type), while permitting `__typename` (`GQL-064`, `ADR-043`).
 #[must_use]
 pub fn has_schema_introspection_fields(validated: &ValidatedOperation) -> bool {
     let Some(op) = validated.operation() else {
         return false;
     };
-    let mut visited_frags = std::collections::BTreeSet::new();
-    selection_has_schema_introspection(validated, &op.selection_set.selections, &mut visited_frags)
+    let mut visited_frags = HashSet::new();
+    let mut expanded = 0_u64;
+    selection_has_any_introspection(
+        validated,
+        op.object_type().as_str(),
+        &op.selection_set.selections,
+        &mut visited_frags,
+        &mut expanded,
+        true,
+    )
 }
 
 /// Splits standard GraphQL introspection root fields (`__schema`, `__type`, `__typename`) out of
@@ -874,7 +1052,7 @@ pub fn execute_introspection_selections(
         .selections
         .iter()
         .filter_map(|sel| match sel {
-            Selection::Field(f) if STANDARD_INTROSPECTION_NAMES.contains(&f.name.as_str()) => {
+            Selection::Field(f) if GRAPHQL_SPEC_INTROSPECTION_NAMES.contains(&f.name.as_str()) => {
                 Some(f)
             }
             _ => None,
@@ -884,11 +1062,17 @@ pub fn execute_introspection_selections(
         return Ok(serde_json::Map::new());
     }
 
-    // Fast path for `__typename`-only root queries (avoids cloning `Schema`).
+    // Fast path for `__typename`-only root queries (avoids cloning `Schema`), honoring @skip/@include.
     if intro_fields.iter().all(|f| f.name.as_str() == "__typename") {
         let ty_name = op.object_type().as_str();
         let mut out = serde_json::Map::with_capacity(intro_fields.len());
         for f in intro_fields {
+            if !crate::pipeline::exec_selection_directives_included(
+                &f.directives,
+                &validated.coerced_variables,
+            ) {
+                continue;
+            }
             let key = f
                 .alias
                 .as_ref()
@@ -1289,5 +1473,124 @@ mod tests {
                 }
             }
         }
+    }
+
+    // spec: GQL-004, GQL-024, GQL-040, GQL-041, GQL-062
+    #[test]
+    fn m20_batch2a_ql_security_regressions() {
+        let schema = with_gap_builtins(
+            r#"
+            type Item { id: ID! }
+            type Query {
+                items(first: Int): [Item!]!
+                ping: String
+            }
+            "#,
+        )
+        .expect("compose");
+        let vis = HiddenSetVisibility::new();
+
+        // 1. Fragment-spread introspection is detected by `has_introspection_root_fields`.
+        let frag_doc = crate::validate_document(
+            &schema,
+            "query { ...F } fragment F on Query { __schema { queryType { name } } }",
+            None,
+            &serde_json::Map::new(),
+        )
+        .expect("validate fragment introspection");
+        assert!(has_introspection_root_fields(&frag_doc));
+
+        // 2. `@skip(if: true)` on root `__typename` omits it from introspection output.
+        let skip_resp = execute_visible_introspection(
+            &schema,
+            "query { __typename @skip(if: true) }",
+            None,
+            &serde_json::Map::new(),
+            &vis,
+        )
+        .expect("skip typename succeeds");
+        assert!(
+            skip_resp.get("__typename").is_none(),
+            "skipped __typename must be omitted: {skip_resp:?}"
+        );
+
+        // 3. `{ __Schema }` fails with `ReservedName` (`GQL-004`).
+        let res_err =
+            crate::validate_document(&schema, "{ __Schema }", None, &serde_json::Map::new())
+                .expect_err("__Schema as field must fail ReservedName");
+        assert_eq!(res_err[0].code(), ErrorCode::ReservedName);
+
+        // 4. Negative list-size arg rejected, and arg_ls > default_list_size is not clamped down.
+        let neg_doc = crate::validate_document(
+            &schema,
+            "{ items(first: -5) { id } }",
+            None,
+            &serde_json::Map::new(),
+        )
+        .expect("syntax valid");
+        let neg_err = crate::cost::enforce_operation_cost(
+            &neg_doc,
+            &gap_core::config::LimitsConfig::default(),
+            None,
+            crate::cost::CostModelConfig::default(),
+        )
+        .expect_err("negative list size must fail");
+        assert_eq!(neg_err.code(), ErrorCode::ValidationError);
+
+        let big_doc = crate::validate_document(
+            &schema,
+            "{ items(first: 250) { id } }",
+            None,
+            &serde_json::Map::new(),
+        )
+        .expect("syntax valid");
+        let big_est = crate::cost::compute_operation_cost(
+            &big_doc,
+            &gap_core::config::LimitsConfig::default(),
+            None,
+            crate::cost::CostModelConfig::default(),
+        )
+        .expect("cost computes");
+        assert!(
+            big_est.planned_cost >= 250,
+            "requested list size 250 must not clamp down to default 100: {big_est:?}"
+        );
+
+        // 5. Billion-laughs fragment DAG bomb terminates bounded with ComplexityExceeded.
+        let mut bomb = String::from("query { ...F0 }\nfragment F0 on Query { ...F1 ...F1 }\n");
+        for i in 1..20 {
+            bomb.push_str(&format!(
+                "fragment F{i} on Query {{ ...F{} ...F{} }}\n",
+                i + 1,
+                i + 1
+            ));
+        }
+        bomb.push_str("fragment F20 on Query { ping }\n");
+        let bomb_doc = crate::validate_document(&schema, &bomb, None, &serde_json::Map::new())
+            .expect("syntax valid");
+        let bomb_err = crate::limits::enforce_operation_limits(
+            &bomb_doc,
+            bomb.len(),
+            0,
+            &gap_core::config::LimitsConfig::default(),
+        )
+        .expect_err("billion-laughs fragment DAG bomb must fail ComplexityExceeded");
+        assert_eq!(bomb_err.code(), ErrorCode::ComplexityExceeded);
+
+        // 6. Long target exits early in `rank_did_you_mean`.
+        let long_target = "x".repeat(512);
+        assert!(crate::suggest::rank_did_you_mean(&long_target, ["ping", "items"]).is_empty());
+
+        // 7. SchemaDefinition in branch SDL rejected.
+        let branch_in = crate::directives::BranchCompositionInput {
+            branch_id: gap_core::ids::BranchId::new("ext").expect("branch id"),
+            branch_uid: gap_core::ids::BranchUid::from_unix_ms(1, [1; 10]),
+            protocol: gap_core::snapshot::Protocol::Grpc,
+            trust: gap_core::snapshot::TrustTier::T1,
+            sdl: "schema { query: Query } type Query { ping: String }",
+        };
+        let sdl_err = crate::directives::sanitize_branch_sdl(&branch_in)
+            .expect_err("SchemaDefinition must be rejected in branch SDL");
+        assert_eq!(sdl_err.code(), ErrorCode::ValidationError);
     }
 }

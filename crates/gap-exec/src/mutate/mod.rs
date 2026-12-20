@@ -9,9 +9,10 @@ mod tests;
 
 pub use approval::{
     ApprovalDecisionOutcome, ApprovalGate, ApprovalRejectionPrep, ApprovalReplayGuard,
-    BoundStepApprovalGrant, PendingApproval, PendingBoundStep, bound_idempotency_key,
-    canonical_args_hash, deterministic_approval_summary, is_sensitive_arg_key,
-    redact_sensitive_json, sign_approval_proof, verify_approval_proof,
+    BoundStepApprovalGrant, DEFAULT_MAX_APPROVAL_TTL_MS, PendingApproval, PendingBoundStep,
+    bound_idempotency_key, canonical_args_hash, deterministic_approval_summary,
+    is_sensitive_arg_key, redact_sensitive_json, sign_approval_proof, sign_approval_proof_v2,
+    verify_approval_proof, verify_approval_proof_v2,
 };
 pub use pipeline::{
     DEFAULT_MUTATION_COST_UNITS, IDEMPOTENCY_POLL_INTERVAL_MS, MutationExecutionRequest,

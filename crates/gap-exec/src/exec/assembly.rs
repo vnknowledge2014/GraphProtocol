@@ -129,6 +129,11 @@ impl ResponseSizeBudget {
         self.cap
     }
 
+    #[must_use]
+    pub(crate) fn remaining_bytes(&self) -> usize {
+        self.cap.saturating_sub(self.used.load(Ordering::Acquire))
+    }
+
     pub(crate) fn try_reserve_global(&self, delta: usize) -> bool {
         if delta == 0 {
             return self.used.load(Ordering::Acquire) <= self.cap;
@@ -367,8 +372,15 @@ fn resolve_concrete_typename<'a>(
     if matches!(
         schema.types.get(declared_type),
         Some(ExtendedType::Interface(_) | ExtendedType::Union(_))
-    ) && let Some(raw_hint) = st.fields.get("__typename").filter(|v| !prost_is_null(v))
-    {
+    ) {
+        let Some(raw_hint) = st.fields.get("__typename").filter(|v| !prost_is_null(v)) else {
+            return Err(GraphqlError::new(
+                ErrorCode::TypeMismatch,
+                format!(
+                    "connector omitted required `__typename` for abstract type `{declared_type}`"
+                ),
+            ));
+        };
         let prost_types::Value {
             kind: Some(prost_types::value::Kind::StringValue(hint)),
         } = raw_hint
@@ -378,6 +390,12 @@ fn resolve_concrete_typename<'a>(
                 format!("connector returned non-string `__typename` for `{declared_type}`"),
             ));
         };
+        if hint.is_empty() {
+            return Err(GraphqlError::new(
+                ErrorCode::TypeMismatch,
+                format!("connector returned empty `__typename` for `{declared_type}`"),
+            ));
+        }
         let Some((key, ExtendedType::Object(_))) = schema.types.get_key_value(hint.as_str()) else {
             return Err(GraphqlError::new(
                 ErrorCode::TypeMismatch,
@@ -459,6 +477,7 @@ struct AssemblyCtx<'a> {
     snapshot: &'a Snapshot,
     variables: &'a serde_json::Map<String, serde_json::Value>,
     redactor: &'a dyn ResponseRedactor,
+    redact_untyped_parent: Option<&'a str>,
     tracker: LocalSizeTracker<'a>,
     errors: Vec<GraphqlError>,
 }
@@ -509,7 +528,8 @@ impl AssemblyCtx<'_> {
                 self.tracker
                     .try_reserve(2, path)
                     .map_err(ProjErr::TooLarge)?;
-                let mut out = Vec::with_capacity(list.values.len());
+                let cap = list.values.len().min(self.tracker.budget.remaining_bytes());
+                let mut out = Vec::with_capacity(cap);
                 for (idx, item) in list.values.iter().enumerate() {
                     if idx > 0 {
                         self.tracker
@@ -534,16 +554,42 @@ impl AssemblyCtx<'_> {
         self.tracker
             .try_reserve(2, path)
             .map_err(ProjErr::TooLarge)?;
-        let mut map = serde_json::Map::with_capacity(st.fields.len());
+        let cap = st.fields.len().min(self.tracker.budget.remaining_bytes());
+        let mut map = serde_json::Map::with_capacity(cap);
         for (idx, (k, v)) in st.fields.iter().enumerate() {
+            let entry_cp = self.tracker.checkpoint();
             let key_bytes = usize::from(idx > 0)
                 .saturating_add(json_escaped_str_len(k))
                 .saturating_add(1);
             self.tracker
                 .try_reserve(key_bytes, path)
                 .map_err(ProjErr::TooLarge)?;
+            let val_cp = self.tracker.checkpoint();
             let projected = self.project_raw_json_value(v, path)?;
-            map.insert(k.clone(), projected);
+            if let Some(parent_type) = self.redact_untyped_parent {
+                let mut child_path = path.to_vec();
+                child_path.push(PathSegment::Field(k.clone()));
+                match self.redactor.redact_field(
+                    self.snapshot,
+                    parent_type,
+                    k,
+                    &child_path,
+                    projected,
+                ) {
+                    Some(redacted) => {
+                        self.tracker.rollback_to(val_cp);
+                        self.tracker
+                            .try_reserve(json_value_compact_len(&redacted), &child_path)
+                            .map_err(ProjErr::TooLarge)?;
+                        map.insert(k.clone(), redacted);
+                    }
+                    None => {
+                        self.tracker.rollback_to(entry_cp);
+                    }
+                }
+            } else {
+                map.insert(k.clone(), projected);
+            }
         }
         Ok(serde_json::Value::Object(map))
     }
@@ -608,15 +654,35 @@ impl AssemblyCtx<'_> {
                     .map_err(ProjErr::TooLarge)?;
                 Some(serde_json::Value::String(s.clone()))
             }
-            ("ID", Some(prost_types::value::Kind::NumberValue(n)))
-                if n.is_finite() && n.fract() == 0.0 =>
-            {
-                #[allow(clippy::cast_possible_truncation)]
-                let s = (*n as i64).to_string();
-                self.tracker
-                    .try_reserve(json_escaped_str_len(&s), path)
-                    .map_err(ProjErr::TooLarge)?;
-                Some(serde_json::Value::String(s))
+            ("ID", Some(prost_types::value::Kind::NumberValue(n))) => {
+                if n.is_finite()
+                    && n.fract() == 0.0
+                    && (-9_007_199_254_740_991.0_f64..=9_007_199_254_740_991.0_f64).contains(n)
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let s = (*n as i64).to_string();
+                    self.tracker
+                        .try_reserve(json_escaped_str_len(&s), path)
+                        .map_err(ProjErr::TooLarge)?;
+                    Some(serde_json::Value::String(s))
+                } else {
+                    self.tracker.rollback_to(cp);
+                    self.errors.push(
+                        GraphqlError::new(
+                            ErrorCode::BranchError,
+                            "connector returned non-finite, non-integer, or out-of-range numeric value for `ID`",
+                        )
+                        .with_path(path.to_vec()),
+                    );
+                    return if is_non_null {
+                        Err(ProjErr::NullBubble)
+                    } else {
+                        self.tracker
+                            .try_reserve(4, path)
+                            .map_err(ProjErr::TooLarge)?;
+                        Ok(serde_json::Value::Null)
+                    };
+                }
             }
             // Enum or custom scalar (e.g. DateTime)
             (_, Some(prost_types::value::Kind::StringValue(s))) => {
@@ -771,7 +837,8 @@ impl AssemblyCtx<'_> {
         self.tracker
             .try_reserve(2, path)
             .map_err(ProjErr::TooLarge)?;
-        let mut out = Vec::with_capacity(list.values.len());
+        let cap = list.values.len().min(self.tracker.budget.remaining_bytes());
+        let mut out = Vec::with_capacity(cap);
         for (idx, item) in list.values.iter().enumerate() {
             path.push(PathSegment::Index(idx));
             if idx > 0
@@ -853,7 +920,8 @@ impl AssemblyCtx<'_> {
             .try_reserve(2, path)
             .map_err(ProjErr::TooLarge)?;
 
-        let mut out_map = serde_json::Map::with_capacity(merged.len());
+        let cap = merged.len().min(self.tracker.budget.remaining_bytes());
+        let mut out_map = serde_json::Map::with_capacity(cap);
         for ms in merged {
             if out_map.contains_key(ms.response_key) {
                 continue;
@@ -1043,11 +1111,13 @@ impl AssemblyCtx<'_> {
         self.tracker
             .try_reserve(2, path)
             .map_err(ProjErr::TooLarge)?;
-        let mut out_map = serde_json::Map::with_capacity(merged.len());
+        let cap = merged.len().min(self.tracker.budget.remaining_bytes());
+        let mut out_map = serde_json::Map::with_capacity(cap);
         for ms in merged {
             if ms.name == "__typename" || out_map.contains_key(ms.response_key) {
                 continue;
             }
+            let field_entry_cp = self.tracker.checkpoint();
             path.push(PathSegment::Field(ms.response_key.to_owned()));
             let comma = usize::from(!out_map.is_empty());
             let key_header = comma
@@ -1057,6 +1127,7 @@ impl AssemblyCtx<'_> {
                 path.pop();
                 return Err(ProjErr::TooLarge(e));
             }
+            let val_cp = self.tracker.checkpoint();
             let projected = match st.fields.get(ms.name) {
                 None => {
                     self.tracker
@@ -1072,7 +1143,32 @@ impl AssemblyCtx<'_> {
                     }
                 }
             };
-            out_map.insert(ms.response_key.to_owned(), projected);
+            if let Some(parent_type) = self.redact_untyped_parent {
+                match self.redactor.redact_field(
+                    self.snapshot,
+                    parent_type,
+                    ms.name,
+                    path,
+                    projected,
+                ) {
+                    Some(redacted) => {
+                        self.tracker.rollback_to(val_cp);
+                        if let Err(e) = self
+                            .tracker
+                            .try_reserve(json_value_compact_len(&redacted), path)
+                        {
+                            path.pop();
+                            return Err(ProjErr::TooLarge(e));
+                        }
+                        out_map.insert(ms.response_key.to_owned(), redacted);
+                    }
+                    None => {
+                        self.tracker.rollback_to(field_entry_cp);
+                    }
+                }
+            } else {
+                out_map.insert(ms.response_key.to_owned(), projected);
+            }
             path.pop();
         }
         Ok(serde_json::Value::Object(out_map))
@@ -1098,7 +1194,8 @@ impl AssemblyCtx<'_> {
                 self.tracker
                     .try_reserve(2, path)
                     .map_err(ProjErr::TooLarge)?;
-                let mut out = Vec::with_capacity(list.values.len());
+                let cap = list.values.len().min(self.tracker.budget.remaining_bytes());
+                let mut out = Vec::with_capacity(cap);
                 for (idx, item) in list.values.iter().enumerate() {
                     path.push(PathSegment::Index(idx));
                     if idx > 0
@@ -1198,6 +1295,7 @@ pub(crate) async fn consume_and_project_fetch(
         snapshot,
         variables,
         redactor,
+        redact_untyped_parent: None,
         tracker: LocalSizeTracker::new(budget),
         errors: Vec::new(),
     };
@@ -1461,7 +1559,8 @@ pub(crate) async fn consume_and_project_fetch(
             let mut chunks_polled: usize = 0;
             let mut collector = ForeachCollector::new(1);
 
-            while let Some(chunk_res) = stream.next().await {
+            let mut broke_early = false;
+            'named_stream: while let Some(chunk_res) = stream.next().await {
                 chunks_polled = chunks_polled.saturating_add(1);
                 if chunks_polled.is_multiple_of(32) {
                     tokio::task::yield_now().await;
@@ -1514,11 +1613,15 @@ pub(crate) async fn consume_and_project_fetch(
                             );
                         }
 
-                        for row_st in &row_chunk.rows {
-                            rows_observed = rows_observed.saturating_add(1);
-                            if first_projected.is_some() {
-                                continue;
+                        if first_projected.is_some() {
+                            if !row_chunk.rows.is_empty() {
+                                rows_observed = rows_observed.saturating_add(1);
                             }
+                            broke_early = true;
+                            break 'named_stream;
+                        }
+                        if let Some(row_st) = row_chunk.rows.first() {
+                            rows_observed = rows_observed.saturating_add(1);
 
                             let mut path = root_path.clone();
                             let proj_res = if is_composite_schema_type(&snapshot.schema, tname) {
@@ -1535,7 +1638,9 @@ pub(crate) async fn consume_and_project_fetch(
                             };
 
                             match proj_res {
-                                Ok(v) => first_projected = Some(v),
+                                Ok(v) => {
+                                    first_projected = Some(v);
+                                }
                                 Err(ProjErr::NullBubble) => {
                                     drop(stream);
                                     return finish_failed_root(
@@ -1592,36 +1697,43 @@ pub(crate) async fn consume_and_project_fetch(
                             };
                         }
                     }
-                    None => {}
+                    None => {
+                        if first_projected.is_some() {
+                            broke_early = true;
+                            break 'named_stream;
+                        }
+                    }
                 }
             }
             drop(stream);
 
-            match collector.finish_validation() {
-                Ok((comp, saw_complete)) => {
-                    if !saw_complete || comp.truncated {
-                        return FetchAssemblyOutcome::TooLarge {
-                            error: GraphqlError::new(
-                                ErrorCode::ResponseTooLarge,
-                                "branch response stream ended without Complete frame (truncated)",
-                            )
-                            .with_path(root_path.clone()),
-                            rows_observed,
-                        };
+            if !broke_early {
+                match collector.finish_validation() {
+                    Ok((comp, saw_complete)) => {
+                        if !saw_complete || comp.truncated {
+                            return FetchAssemblyOutcome::TooLarge {
+                                error: GraphqlError::new(
+                                    ErrorCode::ResponseTooLarge,
+                                    "branch response stream ended without Complete frame (truncated)",
+                                )
+                                .with_path(root_path.clone()),
+                                rows_observed,
+                            };
+                        }
                     }
-                }
-                Err(proto_err) => {
-                    let info = proto_err.into_ngc_error();
-                    return record_ngc_root_failure(
-                        &info,
-                        root_is_non_null,
-                        sensitive_secrets,
-                        secret_redactor,
-                        &mut ctx,
-                        root_cp,
-                        &root_path,
-                        rows_observed,
-                    );
+                    Err(proto_err) => {
+                        let info = proto_err.into_ngc_error();
+                        return record_ngc_root_failure(
+                            &info,
+                            root_is_non_null,
+                            sensitive_secrets,
+                            secret_redactor,
+                            &mut ctx,
+                            root_cp,
+                            &root_path,
+                            rows_observed,
+                        );
+                    }
                 }
             }
 
@@ -1767,15 +1879,6 @@ pub fn project_joined_rhs_row(
     input: &ForeachProjectionInput<'_>,
     row_st: &prost_types::Struct,
 ) -> ForeachRowProjection {
-    let mut ctx = AssemblyCtx {
-        snapshot: input.snapshot,
-        variables: input.variables,
-        redactor: input.redactor,
-        tracker: LocalSizeTracker::new(input.budget),
-        errors: Vec::new(),
-    };
-    let sel_refs: Vec<&SelectionField> = input.selection.iter().collect();
-    let mut path = vec![PathSegment::Field(input.response_key.to_owned())];
     let query_type_name = input
         .snapshot
         .schema
@@ -1792,22 +1895,55 @@ pub fn project_joined_rhs_row(
     let elem_type = root_fd
         .map(|fd| fd.ty.inner_named_type().as_str())
         .or(input.fallback_type);
+    let untyped_parent = elem_type.or(Some(query_type_name));
+
+    let mut ctx = AssemblyCtx {
+        snapshot: input.snapshot,
+        variables: input.variables,
+        redactor: input.redactor,
+        redact_untyped_parent: untyped_parent,
+        tracker: LocalSizeTracker::new(input.budget),
+        errors: Vec::new(),
+    };
+    let root_cp = ctx.tracker.checkpoint();
+    let sel_refs: Vec<&SelectionField> = input.selection.iter().collect();
+    let mut path = vec![PathSegment::Field(input.response_key.to_owned())];
 
     let proj_res = match elem_type {
         Some(_tname) if input.selection.is_empty() && input.lhs_is_json => {
-            ctx.project_raw_json_struct(row_st, &path)
+            ctx.project_raw_json_struct(row_st, &path).and_then(|val| {
+                apply_joined_root_redaction(
+                    &mut ctx,
+                    query_type_name,
+                    input.operation,
+                    root_cp,
+                    &path,
+                    val,
+                )
+            })
         }
         Some(tname) if is_composite_schema_type(&input.snapshot.schema, tname) => {
             ctx.project_object_struct(row_st, tname, &sel_refs, &mut path)
         }
-        Some(tname) => ctx.extract_root_scalar_from_row(
-            row_st,
-            input.operation,
-            input.response_key,
-            tname,
-            false,
-            &path,
-        ),
+        Some(tname) => ctx
+            .extract_root_scalar_from_row(
+                row_st,
+                input.operation,
+                input.response_key,
+                tname,
+                false,
+                &path,
+            )
+            .and_then(|val| {
+                apply_joined_root_redaction(
+                    &mut ctx,
+                    query_type_name,
+                    input.operation,
+                    root_cp,
+                    &path,
+                    val,
+                )
+            }),
         None => ctx.project_untyped_selection_struct(row_st, &sel_refs, &mut path),
     };
 
@@ -1819,6 +1955,36 @@ pub fn project_joined_rhs_row(
         Err(ProjErr::NullBubble) => ForeachRowProjection::NullBubble { errors: ctx.errors },
         Err(ProjErr::TooLarge(err)) => ForeachRowProjection::TooLarge(err),
         Err(ProjErr::Validation(err)) => ForeachRowProjection::Validation(err),
+    }
+}
+
+fn apply_joined_root_redaction(
+    ctx: &mut AssemblyCtx<'_>,
+    query_type_name: &str,
+    operation: &str,
+    root_cp: usize,
+    root_path: &[PathSegment],
+    value: serde_json::Value,
+) -> Result<serde_json::Value, ProjErr> {
+    match ctx
+        .redactor
+        .redact_field(ctx.snapshot, query_type_name, operation, root_path, value)
+    {
+        Some(redacted) => {
+            ctx.tracker.rollback_to(root_cp);
+            let new_len = json_value_compact_len(&redacted);
+            ctx.tracker
+                .try_reserve(new_len, root_path)
+                .map_err(ProjErr::TooLarge)?;
+            Ok(redacted)
+        }
+        None => {
+            ctx.tracker.rollback_to(root_cp);
+            ctx.tracker
+                .try_reserve(4, root_path)
+                .map_err(ProjErr::TooLarge)?;
+            Ok(serde_json::Value::Null)
+        }
     }
 }
 
@@ -2412,5 +2578,123 @@ mod tests {
             }
             other => panic!("MissingClose on single fetch must fail, got {other:?}"),
         }
+    }
+
+    // spec: INV-04, GQL-051, RUN-060
+    #[tokio::test]
+    async fn m20_batch2a_abstract_typename_safe_id_and_singular_early_break() {
+        use futures_util::stream;
+        use gap_core::ids::{BranchId, BranchUid};
+        use gap_ngc_sdk::error::json_map_to_prost_struct;
+        use gap_proto::ngc::v1::RowSetChunk;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let sdl = r#"
+            interface Node { id: ID! }
+            type Item implements Node { id: ID! }
+            type Query { node: Node item: Item }
+        "#;
+        let schema = Schema::parse_and_validate(sdl, "m20.graphql")
+            .expect("schema")
+            .into_inner();
+        let empty_st = prost_types::Struct::default();
+        let err_missing = resolve_concrete_typename(&schema, "Node", &empty_st)
+            .expect_err("missing __typename on interface must fail closed");
+        assert_eq!(err_missing.extensions.code, ErrorCode::TypeMismatch);
+
+        let mut snap = Snapshot::empty(1);
+        snap.schema = Arc::new(schema);
+        let vars = serde_json::Map::new();
+        let budget = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let mut ctx = AssemblyCtx {
+            snapshot: &snap,
+            variables: &vars,
+            redactor: &NoopResponseRedactor,
+            redact_untyped_parent: None,
+            tracker: LocalSizeTracker::new(&budget),
+            errors: Vec::new(),
+        };
+        for bad_num in [f64::NAN, 1.5, 1e20] {
+            let val = prost_types::Value {
+                kind: Some(prost_types::value::Kind::NumberValue(bad_num)),
+            };
+            let res = ctx.project_leaf_scalar(&val, "ID", true, &[]);
+            assert!(res.is_err(), "bad ID {bad_num} must fail");
+        }
+        assert!(
+            ctx.errors
+                .iter()
+                .all(|e| e.extensions.code == ErrorCode::BranchError),
+            "bad numeric IDs must emit BranchError: {:?}",
+            ctx.errors
+        );
+
+        // Singular root field breaks immediately on trailing Rows chunks (never drains 100k rows).
+        let polled = Arc::new(AtomicUsize::new(0));
+        let polled_c = Arc::clone(&polled);
+        let endless: BoxStream<QueryResponse> = Box::pin(stream::unfold(0_usize, move |idx| {
+            let p = Arc::clone(&polled_c);
+            async move {
+                if idx >= 100_000 {
+                    return None;
+                }
+                p.fetch_add(1, Ordering::AcqRel);
+                let row = json_map_to_prost_struct(
+                    json!({ "id": format!("r-{idx}") })
+                        .as_object()
+                        .expect("obj"),
+                );
+                Some((
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![row],
+                            last_for_index: false,
+                            error: None,
+                        })),
+                    }),
+                    idx + 1,
+                ))
+            }
+        }));
+        let item_ty = snap
+            .schema
+            .get_object("Query")
+            .and_then(|q| q.fields.get("item"))
+            .expect("item field")
+            .ty
+            .clone();
+        let fetch = Fetch {
+            branch: BranchId::new("shop").expect("branch"),
+            branch_uid: BranchUid::from_unix_ms(1, [1; 10]),
+            operation: "item".to_owned(),
+            arguments: std::collections::BTreeMap::new(),
+            selection: vec![SelectionField::leaf("id")],
+            response_key: "item".to_owned(),
+            directives: Vec::new(),
+            pushdown: gap_plan::Pushdown::default(),
+        };
+        let budget2 = ResponseSizeBudget::new(65_536, CancellationToken::new());
+        let out = consume_and_project_fetch(
+            FetchAssemblyInput {
+                snapshot: &snap,
+                fetch: &fetch,
+                root_field_ty: &item_ty,
+                variables: &vars,
+                sensitive_secrets: &[],
+                secret_redactor: None,
+                redactor: &NoopResponseRedactor,
+                budget: &budget2,
+            },
+            endless,
+        )
+        .await;
+        assert!(matches!(out, FetchAssemblyOutcome::Field { .. }));
+        assert!(
+            polled.load(Ordering::Acquire) <= 2,
+            "singular root field must stop promptly without draining trailing rows, polled={}",
+            polled.load(Ordering::Acquire)
+        );
     }
 }

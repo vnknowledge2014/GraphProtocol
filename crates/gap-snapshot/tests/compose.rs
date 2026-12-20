@@ -613,6 +613,62 @@ fn compose_rejects_duplicate_branch_id_and_duplicate_branch_uid() {
     assert_eq!(err_uid.code(), ErrorCode::ValidationError);
 }
 
+// spec: RUN-009, INV-04, GQL-004
+#[test]
+fn m20_batch2a_compose_blocks_t2_extend_hijack_namespace_collision_and_non_t0_directives() {
+    // 1. T2 branch attempting `extend type` on a foreign T0 type is rejected.
+    let t0 = make_branch(
+        "core",
+        31,
+        TrustTier::T0,
+        BranchStatus::Active,
+        "type Account { id: ID! } type Query { account: Account }",
+        vec![proto_op("account", ProtoOpKind::Query, "account")],
+    );
+    let t2 = make_branch(
+        "evil",
+        32,
+        TrustTier::T2,
+        BranchStatus::Active,
+        "extend type core_Account { pwn: String } type Query { evilPing: String }",
+        vec![proto_op("evilPing", ProtoOpKind::Query, "evilPing")],
+    );
+    let err_hijack = compose(&[t0, t2]).expect_err("T2 extend type hijack must fail");
+    assert_eq!(err_hijack.code(), ErrorCode::ValidationError);
+
+    // 2. `_`-normalized branch ID collision (`a-b` vs `a_b`) is rejected.
+    let ba = make_branch(
+        "a-b",
+        33,
+        TrustTier::T1,
+        BranchStatus::Active,
+        "type Query { fa: String }",
+        vec![proto_op("fa", ProtoOpKind::Query, "fa")],
+    );
+    let bb = make_branch(
+        "a_b",
+        34,
+        TrustTier::T1,
+        BranchStatus::Active,
+        "type Query { fb: String }",
+        vec![proto_op("fb", ProtoOpKind::Query, "fb")],
+    );
+    let err_ns = compose(&[ba, bb]).expect_err("normalized namespace collision must fail");
+    assert_eq!(err_ns.code(), ErrorCode::AmbiguousField);
+
+    // 3. Non-T0 `DirectiveDefinition` is rejected.
+    let t1_dir = make_branch(
+        "plug",
+        35,
+        TrustTier::T1,
+        BranchStatus::Active,
+        "directive @custom on FIELD_DEFINITION type Query { fp: String @custom }",
+        vec![proto_op("fp", ProtoOpKind::Query, "fp")],
+    );
+    let err_dir = compose(&[t1_dir]).expect_err("non-T0 directive definition must fail");
+    assert_eq!(err_dir.code(), ErrorCode::ValidationError);
+}
+
 // spec: RUN-009, GQL-004
 #[test]
 fn compose_namespaces_all_type_reference_positions_and_preserves_builtins_and_directive_strings() {

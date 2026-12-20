@@ -12,7 +12,37 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::validation::Valid;
 use apollo_compiler::{ExecutableDocument, Name, Schema};
 use gap_core::error::{ErrorCode, GapError, GapResult, PathSegment, SourceLocation};
-use gap_core::ids::STANDARD_INTROSPECTION_NAMES;
+
+/// Introspection field identifiers permitted at field selection positions (`GQL-004`).
+const STANDARD_INTROSPECTION_FIELDS: &[&str] = &[
+    "__schema",
+    "__type",
+    "__typename",
+    "__search",
+    "__metaGraph",
+];
+
+/// Introspection type identifiers permitted at type positions (`GQL-004`).
+const STANDARD_INTROSPECTION_TYPES: &[&str] = &[
+    "__Schema",
+    "__Type",
+    "__TypeKind",
+    "__Field",
+    "__InputValue",
+    "__EnumValue",
+    "__Directive",
+    "__DirectiveLocation",
+];
+
+/// Maximum number of validation diagnostics enriched with Levenshtein `didYouMean` suggestions.
+const MAX_SUGGESTION_DIAGNOSTICS: usize = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReservedCheckKind {
+    None,
+    IntrospectionField,
+    IntrospectionType,
+}
 
 use crate::schema::{bounded_parser, span_to_source_location};
 
@@ -296,15 +326,18 @@ pub fn classify_validation_message(message: &str) -> ErrorCode {
 
 fn check_exec_ident_reserved(
     name: &Name,
-    allow_introspection: bool,
+    allowed: ReservedCheckKind,
     what: &str,
     sources: &SourceMap,
     errors: &mut Vec<GapError>,
 ) {
     let raw = name.as_str();
-    if raw.starts_with("__")
-        && (!allow_introspection || !STANDARD_INTROSPECTION_NAMES.contains(&raw))
-    {
+    let is_allowed = match allowed {
+        ReservedCheckKind::None => false,
+        ReservedCheckKind::IntrospectionField => STANDARD_INTROSPECTION_FIELDS.contains(&raw),
+        ReservedCheckKind::IntrospectionType => STANDARD_INTROSPECTION_TYPES.contains(&raw),
+    };
+    if raw.starts_with("__") && !is_allowed {
         errors.push(attach_span(
             GapError::new(
                 ErrorCode::ReservedName,
@@ -321,7 +354,7 @@ fn check_exec_ident_reserved(
 fn check_ast_value_reserved(value: &Value, sources: &SourceMap, errors: &mut Vec<GapError>) {
     match value {
         Value::Variable(var) => {
-            check_exec_ident_reserved(var, false, "variable", sources, errors);
+            check_exec_ident_reserved(var, ReservedCheckKind::None, "variable", sources, errors);
         }
         Value::List(items) => {
             for item in items {
@@ -330,7 +363,13 @@ fn check_ast_value_reserved(value: &Value, sources: &SourceMap, errors: &mut Vec
         }
         Value::Object(entries) => {
             for (field_name, field_val) in entries {
-                check_exec_ident_reserved(field_name, false, "input field", sources, errors);
+                check_exec_ident_reserved(
+                    field_name,
+                    ReservedCheckKind::None,
+                    "input field",
+                    sources,
+                    errors,
+                );
                 check_ast_value_reserved(field_val, sources, errors);
             }
         }
@@ -349,9 +388,21 @@ fn check_directives_reserved(
     errors: &mut Vec<GapError>,
 ) {
     for dir in directives {
-        check_exec_ident_reserved(&dir.name, false, "directive", sources, errors);
+        check_exec_ident_reserved(
+            &dir.name,
+            ReservedCheckKind::None,
+            "directive",
+            sources,
+            errors,
+        );
         for arg in &dir.arguments {
-            check_exec_ident_reserved(&arg.name, false, "directive argument", sources, errors);
+            check_exec_ident_reserved(
+                &arg.name,
+                ReservedCheckKind::None,
+                "directive argument",
+                sources,
+                errors,
+            );
             check_ast_value_reserved(&arg.value, sources, errors);
         }
     }
@@ -366,11 +417,29 @@ fn check_selections_reserved(
         match sel {
             Selection::Field(field) => {
                 if let Some(alias) = &field.alias {
-                    check_exec_ident_reserved(alias, false, "field alias", sources, errors);
+                    check_exec_ident_reserved(
+                        alias,
+                        ReservedCheckKind::None,
+                        "field alias",
+                        sources,
+                        errors,
+                    );
                 }
-                check_exec_ident_reserved(&field.name, true, "field", sources, errors);
+                check_exec_ident_reserved(
+                    &field.name,
+                    ReservedCheckKind::IntrospectionField,
+                    "field",
+                    sources,
+                    errors,
+                );
                 for arg in &field.arguments {
-                    check_exec_ident_reserved(&arg.name, false, "argument", sources, errors);
+                    check_exec_ident_reserved(
+                        &arg.name,
+                        ReservedCheckKind::None,
+                        "argument",
+                        sources,
+                        errors,
+                    );
                     check_ast_value_reserved(&arg.value, sources, errors);
                 }
                 check_directives_reserved(&field.directives, sources, errors);
@@ -379,7 +448,7 @@ fn check_selections_reserved(
             Selection::FragmentSpread(spread) => {
                 check_exec_ident_reserved(
                     &spread.fragment_name,
-                    false,
+                    ReservedCheckKind::None,
                     "fragment spread",
                     sources,
                     errors,
@@ -388,7 +457,13 @@ fn check_selections_reserved(
             }
             Selection::InlineFragment(inline) => {
                 if let Some(cond) = &inline.type_condition {
-                    check_exec_ident_reserved(cond, true, "type condition", sources, errors);
+                    check_exec_ident_reserved(
+                        cond,
+                        ReservedCheckKind::IntrospectionType,
+                        "type condition",
+                        sources,
+                        errors,
+                    );
                 }
                 check_directives_reserved(&inline.directives, sources, errors);
                 check_selections_reserved(&inline.selection_set, sources, errors);
@@ -409,9 +484,9 @@ fn check_unique_input_fields_in_value(
             }
         }
         Value::Object(entries) => {
-            let mut seen: Vec<&str> = Vec::with_capacity(entries.len());
+            let mut seen: HashSet<&str> = HashSet::with_capacity(entries.len());
             for (field_name, field_val) in entries {
-                if seen.contains(&field_name.as_str()) {
+                if !seen.insert(field_name.as_str()) {
                     errors.push(attach_span(
                         GapError::new(
                             ErrorCode::ValidationError,
@@ -423,8 +498,6 @@ fn check_unique_input_fields_in_value(
                         field_name.location(),
                         sources,
                     ));
-                } else {
-                    seen.push(field_name.as_str());
                 }
                 check_unique_input_fields_in_value(field_val, sources, errors);
             }
@@ -545,7 +618,7 @@ pub fn validate_executable_reserved_names(ast_doc: &ast::Document) -> Result<(),
                 if let Some(op_name) = &op.name {
                     check_exec_ident_reserved(
                         op_name,
-                        false,
+                        ReservedCheckKind::None,
                         "operation name",
                         &ast_doc.sources,
                         &mut errors,
@@ -554,14 +627,14 @@ pub fn validate_executable_reserved_names(ast_doc: &ast::Document) -> Result<(),
                 for var in &op.variables {
                     check_exec_ident_reserved(
                         &var.name,
-                        false,
+                        ReservedCheckKind::None,
                         "variable",
                         &ast_doc.sources,
                         &mut errors,
                     );
                     check_exec_ident_reserved(
                         var.ty.inner_named_type(),
-                        true,
+                        ReservedCheckKind::IntrospectionType,
                         "variable type",
                         &ast_doc.sources,
                         &mut errors,
@@ -577,14 +650,14 @@ pub fn validate_executable_reserved_names(ast_doc: &ast::Document) -> Result<(),
             Definition::FragmentDefinition(frag) => {
                 check_exec_ident_reserved(
                     &frag.name,
-                    false,
+                    ReservedCheckKind::None,
                     "fragment name",
                     &ast_doc.sources,
                     &mut errors,
                 );
                 check_exec_ident_reserved(
                     &frag.type_condition,
-                    true,
+                    ReservedCheckKind::IntrospectionType,
                     "type condition",
                     &ast_doc.sources,
                     &mut errors,
@@ -1086,24 +1159,32 @@ pub(crate) fn validate_parsed_ast_against_projected_schema_with_pipeline(
                 let json_err = diag.to_json();
                 let code = classify_diagnostic(&diag, &json_err.message);
                 let gap_err = graphql_error_to_gap(code, json_err);
-                errs.push(crate::suggest::attach_validation_suggestion(
-                    gap_err,
-                    projected_schema,
-                    Some(ast_doc),
-                    visibility,
-                ));
-            }
-            if errs.is_empty() {
-                for diag in with_errs.errors.iter() {
-                    let json_err = diag.to_json();
-                    let code = classify_diagnostic(&diag, &json_err.message);
-                    let gap_err = graphql_error_to_gap(code, json_err);
+                if errs.len() < MAX_SUGGESTION_DIAGNOSTICS {
                     errs.push(crate::suggest::attach_validation_suggestion(
                         gap_err,
                         projected_schema,
                         Some(ast_doc),
                         visibility,
                     ));
+                } else {
+                    errs.push(gap_err);
+                }
+            }
+            if errs.is_empty() {
+                for diag in with_errs.errors.iter() {
+                    let json_err = diag.to_json();
+                    let code = classify_diagnostic(&diag, &json_err.message);
+                    let gap_err = graphql_error_to_gap(code, json_err);
+                    if errs.len() < MAX_SUGGESTION_DIAGNOSTICS {
+                        errs.push(crate::suggest::attach_validation_suggestion(
+                            gap_err,
+                            projected_schema,
+                            Some(ast_doc),
+                            visibility,
+                        ));
+                    } else {
+                        errs.push(gap_err);
+                    }
                 }
             }
             if errs.is_empty() {

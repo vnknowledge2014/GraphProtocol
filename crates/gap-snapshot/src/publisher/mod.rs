@@ -23,6 +23,10 @@ use crate::compose::{
 };
 use crate::handle::{PublishError, SnapshotBuilder, SnapshotHandle};
 
+/// Default maximum retained entries in `audit_log` and `bad_hashes`.
+const MAX_AUDIT_LOG_ENTRIES: usize = 1_024;
+const MAX_BAD_HASH_ENTRIES: usize = 1_024;
+
 /// Default number of top hot queries re-planned during pre-warm (`RUN-004`, `ADR-009` §6).
 pub const DEFAULT_PREWARM_TOP_N: usize = 100;
 /// Default minimum pre-warm pass fraction (`95%` pass gate, `RUN-004`, `ADR-009` §6).
@@ -454,11 +458,35 @@ impl ShadowRegistry {
         Self::default()
     }
 
-    /// Stages a shadow snapshot for `(tenant_id, proposal_id)` (`ING-050`).
+    /// Stages a shadow snapshot for `(tenant_id, proposal_id)` (`ING-050`, `INV-09`).
+    ///
+    /// Ignores snapshots whose `snap.tenant_id != tenant_id` to preserve tenant isolation.
     pub fn stage(&self, tenant_id: TenantId, proposal_id: ProposalId, snap: Arc<Snapshot>) {
-        if let Ok(mut guard) = self.staged.lock() {
-            guard.insert((tenant_id, proposal_id), snap);
+        if let Err(err) = self.try_stage(tenant_id, proposal_id, snap) {
+            tracing::warn!(error = %err, "rejected shadow snapshot staging due to tenant mismatch");
         }
+    }
+
+    /// Stages a shadow snapshot for `(tenant_id, proposal_id)` after verifying
+    /// `snap.tenant_id == tenant_id` (`ING-050`, `INV-09`).
+    pub fn try_stage(
+        &self,
+        tenant_id: TenantId,
+        proposal_id: ProposalId,
+        snap: Arc<Snapshot>,
+    ) -> Result<(), PublisherError> {
+        if snap.tenant_id != tenant_id {
+            return Err(PublisherError::Handle(PublishError::TenantMismatch {
+                expected: tenant_id,
+                got: snap.tenant_id.clone(),
+            }));
+        }
+        let mut guard = self
+            .staged
+            .lock()
+            .map_err(|_| PublisherError::ShadowAccess("shadow registry poisoned".to_owned()))?;
+        guard.insert((tenant_id, proposal_id), snap);
+        Ok(())
     }
 
     /// Removes a shadow snapshot once promoted or discarded.
@@ -584,8 +612,30 @@ impl CoalescingPublishQueue {
 struct PublisherInner {
     ring: VecDeque<RingGeneration>,
     bad_hashes: BTreeMap<[u8; 32], u64>,
+    bad_hash_order: VecDeque<[u8; 32]>,
     hot_queries: Vec<HotQuery>,
-    audit_log: Vec<PublishAuditRecord>,
+    audit_log: VecDeque<PublishAuditRecord>,
+}
+
+impl PublisherInner {
+    fn record_bad_hash(&mut self, hash: [u8; 32], generation: u64) {
+        if !self.bad_hashes.contains_key(&hash) {
+            while self.bad_hash_order.len() >= MAX_BAD_HASH_ENTRIES {
+                if let Some(evicted) = self.bad_hash_order.pop_front() {
+                    self.bad_hashes.remove(&evicted);
+                }
+            }
+            self.bad_hash_order.push_back(hash);
+        }
+        self.bad_hashes.insert(hash, generation);
+    }
+
+    fn push_audit(&mut self, record: PublishAuditRecord) {
+        while self.audit_log.len() >= MAX_AUDIT_LOG_ENTRIES {
+            self.audit_log.pop_front();
+        }
+        self.audit_log.push_back(record);
+    }
 }
 
 /// Control-plane actor serializing all snapshot publications, pre-warms, rollbacks, and ring
@@ -624,8 +674,9 @@ impl PublisherActor {
             state: Mutex::new(PublisherInner {
                 ring,
                 bad_hashes: BTreeMap::new(),
+                bad_hash_order: VecDeque::new(),
                 hot_queries: Vec::new(),
-                audit_log: Vec::new(),
+                audit_log: VecDeque::new(),
             }),
         }
     }
@@ -692,6 +743,12 @@ impl PublisherActor {
                 supported: SNAPSHOT_FORMAT_VERSION,
             }));
         }
+        if next.tenant_id != current_arc.tenant_id {
+            return Err(PublisherError::Handle(PublishError::TenantMismatch {
+                expected: current_arc.tenant_id.clone(),
+                got: next.tenant_id.clone(),
+            }));
+        }
         let expected_gen = current_gen.saturating_add(1);
         if next.generation != expected_gen {
             return Err(PublisherError::Handle(PublishError::NonMonotonic {
@@ -741,9 +798,8 @@ impl PublisherActor {
         // because `inner.ring` holds the prior generation's `Arc`, `SnapshotHandle::publish`
         // never drops a retired generation on the swap thread, and the off-thread reclaimer
         // drops retired generations only once all reader pins release (`ADR-009` §2).
-        let _ = self.handle.publish(next)?;
+        let next_arc = self.handle.publish_arc(next)?;
         let swap_us = u64::try_from(swap_start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        let next_arc = self.handle.pin();
 
         let ring_cap = self.config.ring_capacity.max(1);
         inner.ring.push_back(RingGeneration {
@@ -752,8 +808,10 @@ impl PublisherActor {
             bad_reason: None,
         });
         while inner.ring.len() > ring_cap {
-            if let Some(evicted) = inner.ring.pop_front() {
-                self.reclaimer.retire(evicted.snapshot)?;
+            if let Some(evicted) = inner.ring.pop_front()
+                && let Err(err) = self.reclaimer.retire(evicted.snapshot)
+            {
+                tracing::warn!(error = %err, "failed to enqueue evicted snapshot for off-thread reclamation after commit");
             }
         }
 
@@ -772,7 +830,7 @@ impl PublisherActor {
             note,
             swap_us,
         };
-        inner.audit_log.push(record.clone());
+        inner.push_audit(record.clone());
         Ok(record)
     }
 
@@ -813,7 +871,7 @@ impl PublisherActor {
             }
         }
         for bad_hash in recorded_bad_hashes {
-            inner.bad_hashes.insert(bad_hash, bad_gen);
+            inner.record_bad_hash(bad_hash, bad_gen);
         }
 
         let current_arc = self.handle.pin();
@@ -837,9 +895,8 @@ impl PublisherActor {
 
         let next_hash = restored.branch_set_hash;
         let swap_start = Instant::now();
-        let _ = self.handle.publish(restored)?;
+        let next_arc = self.handle.publish_arc(restored)?;
         let swap_us = u64::try_from(swap_start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        let next_arc = self.handle.pin();
 
         let ring_cap = self.config.ring_capacity.max(1);
         inner.ring.push_back(RingGeneration {
@@ -848,8 +905,10 @@ impl PublisherActor {
             bad_reason: None,
         });
         while inner.ring.len() > ring_cap {
-            if let Some(evicted) = inner.ring.pop_front() {
-                self.reclaimer.retire(evicted.snapshot)?;
+            if let Some(evicted) = inner.ring.pop_front()
+                && let Err(err) = self.reclaimer.retire(evicted.snapshot)
+            {
+                tracing::warn!(error = %err, "failed to enqueue evicted snapshot for off-thread reclamation after rollback commit");
             }
         }
 
@@ -863,7 +922,7 @@ impl PublisherActor {
             note: format!("rollback(target={target_gen}, bad={bad_gen}): {reason}"),
             swap_us,
         };
-        inner.audit_log.push(record.clone());
+        inner.push_audit(record.clone());
         Ok(record)
     }
 
@@ -889,7 +948,7 @@ impl PublisherActor {
             }
         }
         for bad_hash in recorded_bad_hashes {
-            inner.bad_hashes.insert(bad_hash, bad_gen);
+            inner.record_bad_hash(bad_hash, bad_gen);
         }
 
         let current_arc = self.handle.pin();
@@ -971,9 +1030,8 @@ impl PublisherActor {
 
         let next_hash = next.branch_set_hash;
         let swap_start = Instant::now();
-        let _ = self.handle.publish(next)?;
+        let next_arc = self.handle.publish_arc(next)?;
         let swap_us = u64::try_from(swap_start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        let next_arc = self.handle.pin();
 
         let ring_cap = self.config.ring_capacity.max(1);
         inner.ring.push_back(RingGeneration {
@@ -982,8 +1040,10 @@ impl PublisherActor {
             bad_reason: None,
         });
         while inner.ring.len() > ring_cap {
-            if let Some(evicted) = inner.ring.pop_front() {
-                self.reclaimer.retire(evicted.snapshot)?;
+            if let Some(evicted) = inner.ring.pop_front()
+                && let Err(err) = self.reclaimer.retire(evicted.snapshot)
+            {
+                tracing::warn!(error = %err, "failed to enqueue evicted snapshot for off-thread reclamation after quarantine commit");
             }
         }
 
@@ -997,7 +1057,7 @@ impl PublisherActor {
             note: format!("quarantined branch `{bad_branch}` in gen {bad_gen}: {reason}"),
             swap_us,
         };
-        inner.audit_log.push(record.clone());
+        inner.push_audit(record.clone());
         Ok(record)
     }
 
@@ -1043,6 +1103,15 @@ impl PublisherActor {
             })
             .collect();
         next.joins = Arc::new(JoinGraph::new(filtered_joins));
+        match strip_inactive_join_fields(&next.schema, &next.joins) {
+            Ok(stripped) => {
+                next.schema = Arc::new(stripped.into_inner());
+            }
+            Err(_) => {
+                let schema_mut = Arc::make_mut(&mut next.schema);
+                strip_inactive_join_fields_raw(schema_mut, &next.joins);
+            }
+        }
 
         let prewarm = prewarm_snapshot(
             &next,
@@ -1053,9 +1122,8 @@ impl PublisherActor {
 
         let next_hash = next.branch_set_hash;
         let swap_start = Instant::now();
-        let _ = self.handle.publish(next)?;
+        let next_arc = self.handle.publish_arc(next)?;
         let swap_us = u64::try_from(swap_start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        let next_arc = self.handle.pin();
 
         let ring_cap = self.config.ring_capacity.max(1);
         inner.ring.push_back(RingGeneration {
@@ -1064,8 +1132,10 @@ impl PublisherActor {
             bad_reason: None,
         });
         while inner.ring.len() > ring_cap {
-            if let Some(evicted) = inner.ring.pop_front() {
-                self.reclaimer.retire(evicted.snapshot)?;
+            if let Some(evicted) = inner.ring.pop_front()
+                && let Err(err) = self.reclaimer.retire(evicted.snapshot)
+            {
+                tracing::warn!(error = %err, "failed to enqueue evicted snapshot for off-thread reclamation after join quarantine commit");
             }
         }
 
@@ -1079,7 +1149,7 @@ impl PublisherActor {
             note: format!("quarantined join `{bad_join_id}` in gen {bad_gen}: {reason}"),
             swap_us,
         };
-        inner.audit_log.push(record.clone());
+        inner.push_audit(record.clone());
         Ok(record)
     }
 
@@ -1102,7 +1172,7 @@ impl PublisherActor {
     pub fn audit_log(&self) -> Vec<PublishAuditRecord> {
         self.state
             .lock()
-            .map_or_else(|_| Vec::new(), |g| g.audit_log.clone())
+            .map_or_else(|_| Vec::new(), |g| g.audit_log.iter().cloned().collect())
     }
 }
 
@@ -1121,18 +1191,21 @@ impl SnapshotRestoreExt for Snapshot {
 fn compute_branch_set_digest(
     branches: &gap_core::snapshot::OrdMap<BranchUid, Arc<BranchDescriptor>>,
 ) -> [u8; 32] {
-    let mut hasher = blake3::Hasher::new();
-    for (uid, desc) in branches {
-        hasher.update(uid.as_uuid().as_bytes());
-        hasher.update(&desc.spec_hash);
-        hasher.update(&[match desc.status {
-            BranchStatus::Active => 0,
-            BranchStatus::Drift => 1,
-            BranchStatus::Quarantined => 2,
-            BranchStatus::Disabled => 3,
-        }]);
-    }
-    *hasher.finalize().as_bytes()
+    let vec: Vec<Arc<BranchDescriptor>> = branches.values().cloned().collect();
+    crate::compose::compute_branch_set_hash(&vec).unwrap_or_else(|_| {
+        let mut hasher = blake3::Hasher::new();
+        for (uid, desc) in branches {
+            hasher.update(uid.as_uuid().as_bytes());
+            hasher.update(&desc.pinned_desc_hash);
+            hasher.update(&[match desc.status {
+                BranchStatus::Active => 0,
+                BranchStatus::Drift => 1,
+                BranchStatus::Quarantined => 2,
+                BranchStatus::Disabled => 3,
+            }]);
+        }
+        *hasher.finalize().as_bytes()
+    })
 }
 
 #[cfg(test)]

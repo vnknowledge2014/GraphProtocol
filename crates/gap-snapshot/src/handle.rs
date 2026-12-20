@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use gap_core::clock::Timestamp;
-use gap_core::ids::{BranchUid, OperationId, ProposalId};
+use gap_core::ids::{BranchUid, OperationId, ProposalId, TenantId};
 use gap_core::joingraph::JoinGraph;
 use gap_core::snapshot::{
     BranchDescriptor, CapabilityGroup, OperationDescriptor, SNAPSHOT_FORMAT_VERSION, Snapshot,
@@ -16,8 +16,8 @@ use thiserror::Error;
 use crate::compose::{Composition, strip_inactive_join_fields, strip_inactive_join_fields_raw};
 use crate::index::{BoundedElementIndex, ElementIndexBuildConfig, PeerOriginMetadata};
 
-/// Error returned when [`SnapshotHandle::publish`] rejects a candidate [`Snapshot`] (`RUN-003`, `RUN-004`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+/// Error returned when [`SnapshotHandle::publish`] rejects a candidate [`Snapshot`] (`RUN-003`, `RUN-004`, `INV-09`).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PublishError {
     /// Candidate `next.generation` was not equal to `current.generation + 1` (`RUN-003`).
     #[error("non-monotonic snapshot generation: expected {expected}, got {got}")]
@@ -34,6 +34,14 @@ pub enum PublishError {
         got: u32,
         /// Supported format version ([`SNAPSHOT_FORMAT_VERSION`]).
         supported: u32,
+    },
+    /// Candidate `next.tenant_id` did not match the active snapshot's `tenant_id` (`INV-09`).
+    #[error("snapshot tenant mismatch: expected `{expected}`, got `{got}`")]
+    TenantMismatch {
+        /// Tenant owning the current active snapshot.
+        expected: TenantId,
+        /// Tenant carried by the rejected candidate snapshot.
+        got: TenantId,
     },
 }
 
@@ -68,14 +76,15 @@ impl SnapshotHandle {
     }
     // END_READ_PATH
 
-    /// Atomically publishes `next` if `next.format_version == SNAPSHOT_FORMAT_VERSION` and
-    /// `next.generation == current.generation + 1` (`RUN-003`, `RUN-004`, `INV-16`).
+    /// Atomically publishes `next` if `next.format_version == SNAPSHOT_FORMAT_VERSION`,
+    /// `next.tenant_id == current.tenant_id`, and `next.generation == current.generation + 1`,
+    /// returning the exact published [`Arc<Snapshot>`] (`RUN-003`, `RUN-004`, `INV-09`, `INV-16`).
     ///
     /// # Errors
     ///
-    /// Returns [`PublishError::UnsupportedFormat`] or [`PublishError::NonMonotonic`] without
-    /// mutating the active snapshot when validation fails.
-    pub fn publish(&self, next: Snapshot) -> Result<u64, PublishError> {
+    /// Returns [`PublishError::UnsupportedFormat`], [`PublishError::TenantMismatch`], or
+    /// [`PublishError::NonMonotonic`] without mutating the active snapshot when validation fails.
+    pub fn publish_arc(&self, next: Snapshot) -> Result<Arc<Snapshot>, PublishError> {
         if next.format_version != SNAPSHOT_FORMAT_VERSION {
             return Err(PublishError::UnsupportedFormat {
                 got: next.format_version,
@@ -87,6 +96,12 @@ impl SnapshotHandle {
         let candidate = Arc::new(next);
         let mut cur = self.cell.load();
         loop {
+            if candidate.tenant_id != cur.tenant_id {
+                return Err(PublishError::TenantMismatch {
+                    expected: cur.tenant_id.clone(),
+                    got: candidate.tenant_id.clone(),
+                });
+            }
             let Some(expected) = cur.generation.checked_add(1) else {
                 return Err(PublishError::NonMonotonic {
                     expected: u64::MAX,
@@ -103,10 +118,22 @@ impl SnapshotHandle {
             let cur_ptr = Arc::as_ptr(&cur);
             let prev = self.cell.compare_and_swap(&cur, Arc::clone(&candidate));
             if std::ptr::eq(Arc::as_ptr(&prev), cur_ptr) {
-                return Ok(next_gen);
+                return Ok(candidate);
             }
             cur = prev;
         }
+    }
+
+    /// Atomically publishes `next` if `next.format_version == SNAPSHOT_FORMAT_VERSION`,
+    /// `next.tenant_id == current.tenant_id`, and `next.generation == current.generation + 1`
+    /// (`RUN-003`, `RUN-004`, `INV-09`, `INV-16`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PublishError::UnsupportedFormat`], [`PublishError::TenantMismatch`], or
+    /// [`PublishError::NonMonotonic`] without mutating the active snapshot when validation fails.
+    pub fn publish(&self, next: Snapshot) -> Result<u64, PublishError> {
+        self.publish_arc(next).map(|arc| arc.generation)
     }
 }
 
@@ -367,5 +394,31 @@ impl<'a> SnapshotBuilder<'a> {
         }
         next.branch_set_hash = self.composition.branch_set_hash;
         next
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    // spec: INV-09, RUN-003
+    #[test]
+    fn m20_batch2a_publish_arc_rejects_tenant_mismatch() {
+        let t_a = TenantId::new("acme").expect("acme");
+        let t_b = TenantId::new("beta").expect("beta");
+        let handle = SnapshotHandle::new(Snapshot::empty_for_tenant(1, t_a.clone()));
+        let wrong = Snapshot::empty_for_tenant(2, t_b.clone());
+        let err = handle
+            .publish_arc(wrong)
+            .expect_err("cross-tenant publish_arc must fail");
+        assert_eq!(
+            err,
+            PublishError::TenantMismatch {
+                expected: t_a,
+                got: t_b
+            }
+        );
+        assert_eq!(handle.generation(), 1);
     }
 }

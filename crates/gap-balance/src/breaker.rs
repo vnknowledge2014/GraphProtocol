@@ -5,7 +5,7 @@ use std::fmt;
 use std::time::Duration;
 
 use crate::slot::{HealthStatus, Outcome};
-use crate::sync::{Arc, AtomicU64, Ordering};
+use crate::sync::{Arc, AtomicU32, AtomicU64, Ordering};
 use crate::time::Now;
 
 /// Width of each rolling-window bucket in milliseconds (`3 s`, `RTE-080`).
@@ -63,6 +63,15 @@ const PAYLOAD_BITS: u32 = 51;
 const PAYLOAD_MASK: u64 = (1_u64 << PAYLOAD_BITS) - 1;
 const EPISODE_BITS: u32 = 45;
 const EPISODE_MASK: u64 = (1_u64 << EPISODE_BITS) - 1;
+
+#[inline]
+const fn clamped_ms(now: Now) -> u64 {
+    if now.ms > PAYLOAD_MASK {
+        PAYLOAD_MASK
+    } else {
+        now.ms
+    }
+}
 
 /// Returns the `Open(k)` duration in milliseconds: `5, 10, 20, 40, 60, 60, 60 s` (`RTE-085`).
 #[inline]
@@ -249,7 +258,7 @@ fn unpack_state(word: u64) -> UnpackedState {
 }
 
 struct BreakerInner {
-    default_timeout_ms: u32,
+    default_timeout_ms: AtomicU32,
     label: Arc<str>,
     state_word: AtomicU64,
     next_episode: AtomicU64,
@@ -263,7 +272,10 @@ impl fmt::Debug for BreakerInner {
         // Acquire synchronizes with the latest Release/AcqRel transition on `state_word`.
         let unpacked = unpack_state(self.state_word.load(Ordering::Acquire));
         f.debug_struct("BreakerInner")
-            .field("default_timeout_ms", &self.default_timeout_ms)
+            .field(
+                "default_timeout_ms",
+                &self.default_timeout_ms.load(Ordering::Acquire),
+            )
             .field("label", &self.label)
             .field("state", &unpacked.state)
             .field("k", &unpacked.k)
@@ -287,7 +299,7 @@ impl BreakerInner {
             episode: 0,
         };
         Self {
-            default_timeout_ms,
+            default_timeout_ms: AtomicU32::new(default_timeout_ms),
             label,
             state_word: AtomicU64::new(pack_state(initial)),
             next_episode: AtomicU64::new(1),
@@ -350,11 +362,16 @@ impl BreakerInner {
 
     /// Materializes `Open -> HalfOpen` if the open timer has elapsed and Health is not `NotServing`.
     fn advance_timer_if_due(&self, now: Now) -> u64 {
+        let now_ms = clamped_ms(now);
         // Acquire observes the most recent state transition and open_until deadline.
         let mut cur_raw = self.state_word.load(Ordering::Acquire);
         loop {
             let cur = unpack_state(cur_raw);
-            if cur.state != BreakerState::Open || cur.not_serving || now.ms < cur.timestamp_ms {
+            if cur.state != BreakerState::Open
+                || cur.not_serving
+                || cur.timestamp_ms >= PAYLOAD_MASK
+                || now_ms < cur.timestamp_ms
+            {
                 return cur_raw;
             }
             // Relaxed fetch_add suffices to mint a unique 45-bit episode tag for the candidate CAS.
@@ -396,7 +413,8 @@ impl BreakerInner {
 
     #[inline]
     fn compute_closed_open_k(cur: UnpackedState, now: Now) -> u8 {
-        if !cur.has_opened || now.ms.saturating_sub(cur.timestamp_ms) >= K_RESET_CLOSED_MS {
+        let now_ms = clamped_ms(now);
+        if !cur.has_opened || now_ms.saturating_sub(cur.timestamp_ms) >= K_RESET_CLOSED_MS {
             0
         } else {
             (cur.k + 1).min(MAX_K)
@@ -418,10 +436,14 @@ pub struct ProbePermit {
 }
 
 impl ProbePermit {
-    /// Consumes the permit and records its outcome (`Ok`/`ClientError` = success, `Failure` = failure)
-    /// against the `HalfOpen` episode (`RTE-085`).
-    pub fn record(mut self, outcome: Outcome, _latency: Duration, now: Now) {
+    /// Consumes the permit and records its outcome (`Ok`/`ClientError` = success unless `Ok` is
+    /// near-timeout slow, `Failure` = failure) against the `HalfOpen` episode (`RTE-085`).
+    pub fn record(mut self, outcome: Outcome, latency: Duration, now: Now) {
         self.recorded = true;
+        let now_ms = clamped_ms(now);
+        let is_slow_ok = matches!(outcome, Outcome::Ok)
+            && latency.as_nanos().saturating_mul(5)
+                > u128::from(self.inner.default_timeout_ms.load(Ordering::Acquire)) * 4_000_000;
         // Acquire loads the active HalfOpen episode word and probe tally.
         let mut cur_raw = self.inner.state_word.load(Ordering::Acquire);
         loop {
@@ -430,7 +452,7 @@ impl ProbePermit {
                 return;
             }
             let next_in_flight = cur.in_flight_probes.saturating_sub(1);
-            let is_success = matches!(outcome, Outcome::Ok | Outcome::ClientError);
+            let is_success = matches!(outcome, Outcome::Ok | Outcome::ClientError) && !is_slow_ok;
 
             if is_success {
                 let next_ok = cur.ok_probes.saturating_add(1);
@@ -442,7 +464,7 @@ impl ProbePermit {
                         not_serving: false,
                         has_opened: true,
                         closed_gen: next_gen,
-                        timestamp_ms: now.ms,
+                        timestamp_ms: now_ms,
                         in_flight_probes: 0,
                         ok_probes: 0,
                         fail_probes: 0,
@@ -489,7 +511,9 @@ impl ProbePermit {
                 let next_fail = cur.fail_probes.saturating_add(1);
                 if next_fail >= PROBE_MAJORITY {
                     let next_k = (cur.k + 1).min(MAX_K);
-                    let open_until = now.ms.saturating_add(open_duration_ms(next_k));
+                    let open_until = now_ms
+                        .saturating_add(open_duration_ms(next_k))
+                        .min(PAYLOAD_MASK);
                     let reopened = UnpackedState {
                         state: BreakerState::Open,
                         k: next_k,
@@ -588,20 +612,37 @@ impl Breaker {
         }
     }
 
+    /// Atomically updates `default_timeout_ms` used for slow-call detection.
+    pub(crate) fn set_default_timeout_ms(&self, default_timeout_ms: u32) {
+        self.inner
+            .default_timeout_ms
+            .store(default_timeout_ms, Ordering::Release);
+    }
+
+    /// Returns the configured per-call timeout in milliseconds.
+    #[must_use]
+    pub fn default_timeout_ms(&self) -> u32 {
+        self.inner.default_timeout_ms.load(Ordering::Acquire)
+    }
+
     /// Checks whether a call is admitted at `now`, issuing a [`ProbePermit`] in `HalfOpen`
     /// when a probe slot is free (`RTE-081`, `RTE-085`).
     pub fn admit(&self, now: Now) -> Admission {
+        let now_ms = clamped_ms(now);
         let mut cur_raw = self.inner.advance_timer_if_due(now);
         loop {
             let cur = unpack_state(cur_raw);
             match cur.state {
                 BreakerState::Closed => return Admission::Allowed,
                 BreakerState::Open => {
-                    if !cur.not_serving && now.ms >= cur.timestamp_ms {
+                    if !cur.not_serving
+                        && cur.timestamp_ms < PAYLOAD_MASK
+                        && now_ms >= cur.timestamp_ms
+                    {
                         cur_raw = self.inner.advance_timer_if_due(now);
                         continue;
                     }
-                    let rem_ms = cur.timestamp_ms.saturating_sub(now.ms);
+                    let rem_ms = cur.timestamp_ms.saturating_sub(now_ms);
                     let retry_after = if rem_ms == 0 {
                         NOT_SERVING_HOLD_RETRY_AFTER
                     } else {
@@ -670,6 +711,41 @@ impl Breaker {
         recent > FLAPPING_THRESHOLD
     }
 
+    /// Read-only retry hint without mutating breaker state or consuming a [`ProbePermit`].
+    ///
+    /// Returns `None` if a call would currently be eligible for admission, or `Some(retry_after)`
+    /// if the breaker is `Open` (and not due to transition) or `HalfOpen` with probes saturated.
+    #[must_use]
+    pub fn retry_after_readonly(&self, now: Now) -> Option<Duration> {
+        let now_ms = clamped_ms(now);
+        let s = unpack_state(self.inner.state_word.load(Ordering::Acquire));
+        match s.state {
+            BreakerState::Closed => None,
+            BreakerState::Open => {
+                if !s.not_serving && s.timestamp_ms < PAYLOAD_MASK && now_ms >= s.timestamp_ms {
+                    return None;
+                }
+                let rem_ms = s.timestamp_ms.saturating_sub(now_ms);
+                Some(if rem_ms == 0 {
+                    NOT_SERVING_HOLD_RETRY_AFTER
+                } else {
+                    Duration::from_millis(rem_ms)
+                })
+            }
+            BreakerState::HalfOpen => {
+                let used = s
+                    .in_flight_probes
+                    .saturating_add(s.ok_probes)
+                    .saturating_add(s.fail_probes);
+                if used >= MAX_EPISODE_PROBES {
+                    Some(HALF_OPEN_RETRY_AFTER)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
     /// Read-only eligibility check for P2C selection that NEVER mutates breaker state or probe
     /// tallies (`RTE-073`, `RTE-079(e)`).
     #[must_use]
@@ -684,7 +760,9 @@ impl Breaker {
                     .saturating_add(s.fail_probes)
                     < MAX_EPISODE_PROBES
             }
-            BreakerState::Open => !s.not_serving && now.ms >= s.timestamp_ms,
+            BreakerState::Open => {
+                !s.not_serving && s.timestamp_ms < PAYLOAD_MASK && clamped_ms(now) >= s.timestamp_ms
+            }
         }
     }
 
@@ -705,8 +783,9 @@ impl Breaker {
             Outcome::Ok | Outcome::ClientError => (1_u64, 0_u64),
             Outcome::Failure => (0_u64, 1_u64),
         };
-        let is_slow = latency.as_nanos().saturating_mul(5)
-            > u128::from(self.inner.default_timeout_ms) * 4_000_000;
+        let is_slow = !matches!(outcome, Outcome::ClientError)
+            && latency.as_nanos().saturating_mul(5)
+                > u128::from(self.inner.default_timeout_ms.load(Ordering::Acquire)) * 4_000_000;
         let inc_slow = u64::from(is_slow);
 
         let bucket = &self.inner.buckets[idx];
@@ -796,6 +875,7 @@ impl Breaker {
             return;
         }
 
+        let now_ms = clamped_ms(now);
         // Acquire loads the current state word to attempt Closed -> Open transition.
         let mut cur_s_raw = self.inner.state_word.load(Ordering::Acquire);
         loop {
@@ -804,7 +884,9 @@ impl Breaker {
                 return;
             }
             let next_k = BreakerInner::compute_closed_open_k(cur_s, now);
-            let open_until = now.ms.saturating_add(open_duration_ms(next_k));
+            let open_until = now_ms
+                .saturating_add(open_duration_ms(next_k))
+                .min(PAYLOAD_MASK);
             let opened = UnpackedState {
                 state: BreakerState::Open,
                 k: next_k,
@@ -841,6 +923,7 @@ impl Breaker {
 
     /// Applies an upstream NGC `Health` signal (`RTE-083`, `RTE-085`).
     pub(crate) fn on_health(&self, status: HealthStatus, now: Now) {
+        let now_ms = clamped_ms(now);
         let mut cur_raw = self.inner.advance_timer_if_due(now);
         match status {
             HealthStatus::NotServing => loop {
@@ -867,7 +950,9 @@ impl Breaker {
                     }
                     BreakerState::Closed => {
                         let next_k = BreakerInner::compute_closed_open_k(cur, now);
-                        let open_until = now.ms.saturating_add(open_duration_ms(next_k));
+                        let open_until = now_ms
+                            .saturating_add(open_duration_ms(next_k))
+                            .min(PAYLOAD_MASK);
                         let opened = UnpackedState {
                             state: BreakerState::Open,
                             k: next_k,
@@ -902,7 +987,9 @@ impl Breaker {
                     }
                     BreakerState::HalfOpen => {
                         let next_k = (cur.k + 1).min(MAX_K);
-                        let open_until = now.ms.saturating_add(open_duration_ms(next_k));
+                        let open_until = now_ms
+                            .saturating_add(open_duration_ms(next_k))
+                            .min(PAYLOAD_MASK);
                         let opened = UnpackedState {
                             state: BreakerState::Open,
                             k: next_k,
@@ -2265,8 +2352,9 @@ mod tests {
                         Outcome::Ok | Outcome::ClientError => ok += 1,
                         Outcome::Failure => fail += 1,
                     }
-                    if ev.latency.as_nanos().saturating_mul(5)
-                        > u128::from(self.timeout_ms) * 4_000_000
+                    if ev.outcome != Outcome::ClientError
+                        && ev.latency.as_nanos().saturating_mul(5)
+                            > u128::from(self.timeout_ms) * 4_000_000
                     {
                         slow += 1;
                     }
@@ -2306,12 +2394,14 @@ mod tests {
             }
         }
 
-        fn resolve_probe(&mut self, permit_ep: u64, outcome: Outcome, ms: u64) {
+        fn resolve_probe(&mut self, permit_ep: u64, outcome: Outcome, latency: Duration, ms: u64) {
             if self.state != BreakerState::HalfOpen || self.episode != permit_ep {
                 return;
             }
             self.in_flight_probes -= 1;
-            if matches!(outcome, Outcome::Ok | Outcome::ClientError) {
+            let is_slow_ok = matches!(outcome, Outcome::Ok)
+                && latency.as_nanos().saturating_mul(5) > u128::from(self.timeout_ms) * 4_000_000;
+            if matches!(outcome, Outcome::Ok | Outcome::ClientError) && !is_slow_ok {
                 self.ok_probes += 1;
                 if self.ok_probes >= 2 {
                     self.state = BreakerState::Closed;
@@ -2519,7 +2609,7 @@ mod tests {
                             let rp = real_permits.swap_remove(pick);
                             let mp = ref_permits.swap_remove(pick);
                             rp.record(*outcome, Duration::from_millis(*latency_ms), Now::from_ms(ms));
-                            model.resolve_probe(mp, *outcome, ms);
+                            model.resolve_probe(mp, *outcome, Duration::from_millis(*latency_ms), ms);
                         }
                     }
                     DiffOp::DropPermit { idx } => {
@@ -3081,5 +3171,42 @@ mod tests {
                 ("Closed", "Open", 6),
             ]
         );
+    }
+
+    // spec: RTE-080, RTE-084, RTE-085
+    #[test]
+    fn breaker_ignores_slow_client_errors_rejects_slow_ok_probe_and_clamps_payload_ms() {
+        // 1. Slow ClientError calls do not increment `slow` counter and do not trip the breaker.
+        let b = Breaker::new(1_000, Arc::from("client-err-slow"));
+        let t0 = Now::from_ms(0);
+        for _ in 0..25 {
+            b.record_call(Outcome::ClientError, Duration::from_millis(950), t0);
+        }
+        assert_eq!(b.state(t0), BreakerState::Closed);
+        assert_eq!(b.window_totals(t0), (25, 0, 0));
+
+        // 2. Near-timeout slow Ok probes (> 80% of default_timeout_ms) count as probe failures.
+        let b_probe = Breaker::new(1_000, Arc::from("slow-probe"));
+        for _ in 0..20 {
+            b_probe.record_call(Outcome::Failure, Duration::from_millis(10), t0);
+        }
+        assert_eq!(b_probe.state(t0), BreakerState::Open);
+        let t_half = Now::from_ms(5_000);
+        match (b_probe.admit(t_half), b_probe.admit(t_half)) {
+            (Admission::Probe(p1), Admission::Probe(p2)) => {
+                p1.record(Outcome::Ok, Duration::from_millis(900), t_half);
+                p2.record(Outcome::Ok, Duration::from_millis(900), t_half);
+            }
+            other => panic!("expected 2 probes, got {other:?}"),
+        }
+        assert_eq!(b_probe.state(t_half), BreakerState::Open);
+
+        // 3. Timestamps above PAYLOAD_MASK clamp consistently without false instant expiry.
+        let b_hi = Breaker::new(1_000, Arc::from("hi-ts"));
+        let t_hi = Now::from_ms(PAYLOAD_MASK + 10_000);
+        for _ in 0..20 {
+            b_hi.record_call(Outcome::Failure, Duration::from_millis(10), t_hi);
+        }
+        assert_eq!(b_hi.state(t_hi), BreakerState::Open);
     }
 }

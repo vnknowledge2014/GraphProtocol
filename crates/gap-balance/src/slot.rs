@@ -7,7 +7,7 @@ use crossbeam_utils::CachePadded;
 use crate::breaker::{Breaker, BreakerState};
 use crate::ewma::DecayedEwma;
 use crate::retry::RetryBudget;
-use crate::sync::{Arc, AtomicU32, Ordering};
+use crate::sync::{Arc, AtomicU32, AtomicU64, Ordering};
 use crate::time::Now;
 
 /// Half-life of the per-branch latency EWMA in milliseconds (`10 s`, `RTE §8.1`).
@@ -72,7 +72,11 @@ pub struct TelemetrySlot {
     pub(crate) error_rate: CachePadded<DecayedEwma>,
     pub(crate) in_flight: CachePadded<AtomicU32>,
     pub(crate) capacity: AtomicU32,
-    pub(crate) max_in_flight: u32,
+    pub(crate) max_in_flight: AtomicU32,
+    /// Last applied health `capacity_weight` IEEE-754 bits (defaults to `1.0_f64.to_bits()`).
+    last_weight_bits: AtomicU64,
+    /// `true` (`1`) when last applied health status was `HealthStatus::Degraded`.
+    last_degraded: AtomicU32,
     pub(crate) breaker: Breaker,
     pub(crate) retry_budget: RetryBudget,
     pub(crate) label: Arc<str>,
@@ -89,11 +93,48 @@ impl TelemetrySlot {
             error_rate: CachePadded::new(DecayedEwma::new()),
             in_flight: CachePadded::new(AtomicU32::new(0)),
             capacity: AtomicU32::new(initial_capacity),
-            max_in_flight: params.max_in_flight,
+            max_in_flight: AtomicU32::new(params.max_in_flight),
+            last_weight_bits: AtomicU64::new(1.0_f64.to_bits()),
+            last_degraded: AtomicU32::new(0),
             breaker: Breaker::new(params.default_timeout_ms, params.label),
             retry_budget: RetryBudget::new(),
             label,
         }
+    }
+
+    #[inline]
+    fn compute_scaled_capacity(max_in_flight: u32, weight: f64, degraded: bool) -> u32 {
+        let degraded_factor = if degraded { 0.5 } else { 1.0 };
+        let scaled = (f64::from(max_in_flight) * weight * degraded_factor).floor();
+        if scaled >= f64::from(u32::MAX) {
+            u32::MAX
+        } else if scaled < 1.0 {
+            1
+        } else {
+            scaled as u32
+        }
+    }
+
+    /// Atomically updates `max_in_flight` and `default_timeout_ms` on idempotent re-registration.
+    pub(crate) fn update_params(&self, max_in_flight: u32, default_timeout_ms: u32) {
+        self.max_in_flight.store(max_in_flight, Ordering::Release);
+        let weight = f64::from_bits(self.last_weight_bits.load(Ordering::Acquire));
+        let degraded = self.last_degraded.load(Ordering::Acquire) != 0;
+        let next_cap = Self::compute_scaled_capacity(max_in_flight, weight, degraded);
+        self.capacity.store(next_cap, Ordering::Release);
+        self.breaker.set_default_timeout_ms(default_timeout_ms);
+    }
+
+    /// Returns the configured baseline `max_in_flight` limit.
+    #[must_use]
+    pub fn max_in_flight(&self) -> u32 {
+        self.max_in_flight.load(Ordering::Acquire)
+    }
+
+    /// Returns the configured per-call timeout in milliseconds.
+    #[must_use]
+    pub fn default_timeout_ms(&self) -> u32 {
+        self.breaker.default_timeout_ms()
     }
 
     /// Records a completed call into the error-rate EWMA, latency EWMA, and (when `Closed`)
@@ -107,7 +148,8 @@ impl TelemetrySlot {
             .error_rate
             .update(err_sample, now.q, ERROR_HALF_LIFE_MS);
 
-        if matches!(outcome, Outcome::Ok | Outcome::Failure) {
+        // Exclude Failure and ClientError from latency EWMA so fast errors never pull cost toward 0.
+        if matches!(outcome, Outcome::Ok) {
             let micros = (latency.as_secs_f64() * 1_000_000.0).min(f64::from(f32::MAX)) as f32;
             let _ = self.latency_us.update(micros, now.q, LATENCY_HALF_LIFE_MS);
         }
@@ -135,18 +177,13 @@ impl TelemetrySlot {
             }
             None => 1.0,
         };
-        let degraded_factor = match status {
-            HealthStatus::Degraded => 0.5,
-            HealthStatus::Serving | HealthStatus::NotServing => 1.0,
-        };
-        let scaled = (f64::from(self.max_in_flight) * weight * degraded_factor).floor();
-        let next_cap = if scaled >= f64::from(u32::MAX) {
-            u32::MAX
-        } else if scaled < 1.0 {
-            1
-        } else {
-            scaled as u32
-        };
+        let degraded = matches!(status, HealthStatus::Degraded);
+        self.last_weight_bits
+            .store(weight.to_bits(), Ordering::Release);
+        self.last_degraded
+            .store(u32::from(degraded), Ordering::Release);
+        let max_in_flight = self.max_in_flight.load(Ordering::Acquire);
+        let next_cap = Self::compute_scaled_capacity(max_in_flight, weight, degraded);
         self.capacity.store(next_cap, Ordering::Release);
         self.breaker.on_health(status, now);
     }
@@ -376,13 +413,14 @@ mod tests {
         assert_eq!(v1.latency_us, Some(2_000.0));
         assert_eq!(v1.error_rate, Some(0.0));
 
-        // Failure updates both latency_us and error_rate toward 1.0 (after 30s = 1 error half-life -> 0.5).
+        // Failure updates error_rate toward 1.0 (after 30s = 1 error half-life -> 0.5) while
+        // leaving latency_us unchanged so fast failures never make failing replicas look fast.
         let t2 = Now::from_ms(30_004);
         slot.record(Outcome::Failure, Duration::from_millis(10), t2);
         let v2 = slot.view(t2);
         let err = v2.error_rate.expect("error rate known");
         assert!((err - 0.5).abs() <= 1e-3, "expected ~0.5, got {err}");
-        assert!(v2.latency_us.expect("latency known") > 2_000.0);
+        assert_eq!(v2.latency_us, Some(2_000.0));
 
         slot.on_first_attempt();
         assert_eq!(slot.retry_budget().balance_millis(), 10_100);

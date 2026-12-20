@@ -168,6 +168,9 @@ impl DecayedEwma {
                     }
                 }
             };
+            if next == cur {
+                return Some((cur, next));
+            }
             match self
                 .0
                 .compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed)

@@ -367,7 +367,7 @@ fn sanitize_directives(
     let force_t2_side_effect_if_absent = matches!(target, SanitizeTarget::RootField);
     let stamp_branch = matches!(
         target,
-        SanitizeTarget::RootField | SanitizeTarget::BranchObject
+        SanitizeTarget::RootField | SanitizeTarget::BranchObject | SanitizeTarget::NonRootField
     );
     let mut kept = AstDirectiveList::new();
     for dir in directives.iter() {
@@ -933,7 +933,7 @@ fn convert_proto_op_kind(
     }
 }
 
-fn compute_branch_set_hash(
+pub(crate) fn compute_branch_set_hash(
     branches: &[Arc<BranchDescriptor>],
 ) -> Result<[u8; 32], CompositionError> {
     let mut tuples: Vec<(BranchUid, [u8; 32], BranchStatus)> = branches
@@ -1231,9 +1231,10 @@ fn compose_internal(
     branches: &[BranchInput],
     active_joins_filter: Option<&JoinGraph>,
 ) -> Result<(Composition, Vec<ComposedJoinDirective>), CompositionError> {
-    // RUN-009(a): reject duplicate BranchId or BranchUid and sort deterministically by BranchId.
+    // RUN-009(a): reject duplicate BranchId, BranchUid, or `-`/`_`-normalized namespace and sort deterministically.
     let mut seen_ids: BTreeMap<&BranchId, &BranchUid> = BTreeMap::new();
     let mut seen_uids: BTreeMap<BranchUid, &BranchId> = BTreeMap::new();
+    let mut seen_namespaces: BTreeMap<String, &BranchId> = BTreeMap::new();
     for b in branches {
         if seen_ids.insert(&b.id, &b.uid).is_some() {
             return Err(CompositionError::new(
@@ -1259,6 +1260,19 @@ fn compose_internal(
                 ),
             ));
         }
+        let ns = b.id.as_str().replace('-', "_");
+        if let Some(prev_id) = seen_namespaces.insert(ns.clone(), &b.id) {
+            return Err(CompositionError::new(
+                Some(b.id.clone()),
+                GapError::new(
+                    ErrorCode::AmbiguousField,
+                    format!(
+                        "normalized namespace `{ns}` collides between branches `{prev_id}` and `{}` (RUN-009, C-01)",
+                        b.id
+                    ),
+                ),
+            ));
+        }
     }
 
     let mut sorted_branches: Vec<&BranchInput> = branches.iter().collect();
@@ -1280,6 +1294,7 @@ fn compose_internal(
 
     let mut root_field_owners: BTreeMap<(OpKind, String), BranchId> = BTreeMap::new();
     let mut produced_types: BTreeMap<String, BranchId> = BTreeMap::new();
+    let mut produced_directives: BTreeMap<String, BranchId> = BTreeMap::new();
     let mut warnings: Vec<CompositionWarning> = Vec::new();
     let mut pending_joins: Vec<ComposedJoinDirective> = Vec::new();
     let mut compiled_branches: Vec<Arc<BranchDescriptor>> =
@@ -1406,6 +1421,56 @@ fn compose_internal(
                     ));
                 }
                 produced_types.insert(namespaced, branch.id.clone());
+            }
+        }
+
+        // Pass 2 (C-01): reject cross-branch TypeExtension targeting types not defined in this
+        // branch (except root Query/Mutation/Subscription), and track extended namespaced types.
+        for def in &ast_doc.definitions {
+            let ext_info = match def {
+                Definition::ObjectTypeExtension(d) => {
+                    Some((&d.name, is_root_operation_object_name(d.name.as_str())))
+                }
+                Definition::InterfaceTypeExtension(d) => Some((&d.name, false)),
+                Definition::UnionTypeExtension(d) => Some((&d.name, false)),
+                Definition::EnumTypeExtension(d) => Some((&d.name, false)),
+                Definition::InputObjectTypeExtension(d) => Some((&d.name, false)),
+                Definition::ScalarTypeExtension(d) => Some((&d.name, false)),
+                _ => None,
+            };
+            if let Some((type_ident, is_root)) = ext_info
+                && !is_root
+            {
+                let raw_name = type_ident.as_str();
+                if !local_defined_types.contains(raw_name) {
+                    return Err(err_with_span(
+                        Some(&branch.id),
+                        ErrorCode::ValidationError,
+                        format!(
+                            "branch `{}` cannot extend type `{raw_name}` not defined in the same branch (C-01)",
+                            branch.id
+                        ),
+                        type_ident.location(),
+                        &sources,
+                    ));
+                }
+                let namespaced = format!("{ns}_{raw_name}");
+                if let Some(prev_branch) = produced_types.get(&namespaced)
+                    && prev_branch != &branch.id
+                {
+                    return Err(err_with_span(
+                        Some(&branch.id),
+                        ErrorCode::AmbiguousField,
+                        format!(
+                            "extended type `{namespaced}` collides with branch `{prev_branch}` (C-01)"
+                        ),
+                        type_ident.location(),
+                        &sources,
+                    ));
+                }
+                produced_types
+                    .entry(namespaced)
+                    .or_insert_with(|| branch.id.clone());
             }
         }
 
@@ -2111,6 +2176,32 @@ fn compose_internal(
                     rewritten_non_root_defs.push(Definition::ScalarTypeExtension(scalar_node));
                 }
                 Definition::DirectiveDefinition(mut dir_node) => {
+                    if branch.trust != TrustTier::T0 {
+                        return Err(err_with_span(
+                            Some(&branch.id),
+                            ErrorCode::ValidationError,
+                            format!(
+                                "branch `{}` ({:?}) cannot declare custom directive `@{}` (only T0 branches may define directives, C-01)",
+                                branch.id, branch.trust, dir_node.name
+                            ),
+                            dir_node.name.location(),
+                            &sources,
+                        ));
+                    }
+                    let dir_name = dir_node.name.as_str().to_owned();
+                    if let Some(prev_branch) = produced_directives.get(&dir_name) {
+                        return Err(err_with_span(
+                            Some(&branch.id),
+                            ErrorCode::AmbiguousField,
+                            format!(
+                                "custom directive `@{dir_name}` is defined by both branch `{prev_branch}` and branch `{}` (C-01)",
+                                branch.id
+                            ),
+                            dir_node.name.location(),
+                            &sources,
+                        ));
+                    }
+                    produced_directives.insert(dir_name, branch.id.clone());
                     let d = dir_node.make_mut();
                     let d_label = format!("@{}", d.name);
                     rewrite_and_sanitize_input_values(

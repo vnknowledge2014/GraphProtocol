@@ -32,7 +32,8 @@ use tokio::time::{Instant as TokioInstant, sleep};
 use tokio_util::sync::CancellationToken;
 
 use super::approval::{
-    ApprovalGate, ApprovalReplayGuard, PendingApproval, canonical_args_hash, verify_approval_proof,
+    ApprovalGate, ApprovalReplayGuard, DEFAULT_MAX_APPROVAL_TTL_MS, PendingApproval,
+    canonical_args_hash, verify_approval_proof_v2,
 };
 
 /// Default polling interval while waiting for an in-flight duplicate idempotency key (`RUN-072`).
@@ -201,6 +202,55 @@ pub struct MutationPipeline {
     approval_gate: Option<Arc<ApprovalGate>>,
     approval_verifying_key: Option<Ed25519VerifyingKey>,
     approval_replay_guard: Arc<ApprovalReplayGuard>,
+    secret_redactor: Arc<gap_sec::vault::Redactor>,
+    sensitive_values: Vec<String>,
+    max_approval_ttl_ms: i64,
+}
+
+/// Unwind- and cancel-safe RAII guard releasing an `IdempotencyStore` `InProgress` reservation
+/// on drop unless explicitly disarmed after `complete()` (`RUN-072`).
+struct IdempotencyReservationGuard<'a> {
+    store: &'a dyn IdempotencyStore,
+    tenant: TenantScope,
+    key: String,
+    request_hash: [u8; 32],
+    armed: bool,
+}
+
+impl<'a> IdempotencyReservationGuard<'a> {
+    fn new(
+        store: &'a dyn IdempotencyStore,
+        tenant: TenantScope,
+        key: String,
+        request_hash: [u8; 32],
+    ) -> Self {
+        Self {
+            store,
+            tenant,
+            key,
+            request_hash,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+
+    fn release_now(&mut self) {
+        if self.armed {
+            self.armed = false;
+            let _ = self
+                .store
+                .release_in_progress(&self.tenant, &self.key, self.request_hash);
+        }
+    }
+}
+
+impl Drop for IdempotencyReservationGuard<'_> {
+    fn drop(&mut self) {
+        self.release_now();
+    }
 }
 
 impl std::fmt::Debug for MutationPipeline {
@@ -231,7 +281,43 @@ impl MutationPipeline {
             approval_gate: cfg.approval_gate,
             approval_verifying_key: cfg.approval_verifying_key,
             approval_replay_guard: cfg.approval_replay_guard,
+            secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
+            sensitive_values: Vec::new(),
+            max_approval_ttl_ms: DEFAULT_MAX_APPROVAL_TTL_MS,
         }
+    }
+
+    /// Injects the gateway [`gap_sec::vault::Redactor`] used to scrub mutation and dry-run errors (`INV-15`).
+    #[must_use]
+    pub fn with_secret_redactor(mut self, redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.secret_redactor = redactor;
+        self
+    }
+
+    /// Injects branch-specific sensitive literal values scrubbed from mutation and dry-run errors (`INV-15`).
+    #[must_use]
+    pub fn with_sensitive_values(mut self, values: Vec<String>) -> Self {
+        self.sensitive_values = values;
+        self
+    }
+
+    /// Sets the maximum accepted `ApprovalProof` age in milliseconds (`NGC-032`).
+    #[must_use]
+    pub const fn with_max_approval_ttl_ms(mut self, ttl_ms: i64) -> Self {
+        self.max_approval_ttl_ms = ttl_ms;
+        self
+    }
+
+    fn scrub_error(&self, err: GapError) -> GapError {
+        let refs: Vec<&str> = self.sensitive_values.iter().map(String::as_str).collect();
+        let scrubbed = crate::exec::error::sanitize_connector_message_with_redactor(
+            err.message(),
+            &refs,
+            Some(self.secret_redactor.as_ref()),
+        );
+        let code = err.code();
+        let retry = err.extensions.retry;
+        GapError::new(code, scrubbed).with_retry(retry.retryable, retry.after_ms)
     }
 
     fn append_audit(&self, event: MutationAuditEvent<'_>) {
@@ -407,15 +493,19 @@ impl MutationPipeline {
                         "gateway approval verifying key is not configured",
                     ));
                 };
-                // Cryptographic + binding verification only (`replay_cache = None`); replay guard
+                // Cryptographic + binding + TTL verification only (`replay_cache = None`); replay guard
                 // consumption happens after `IdempotencyStore` check so valid idempotent replays
                 // return cached results cleanly (`NGC-032`, `RUN-072`).
-                if let Err(err) = verify_approval_proof(
+                if let Err(err) = verify_approval_proof_v2(
                     vk,
                     proof,
+                    req.tenant_scope.tenant().as_str(),
+                    &req.target_branch,
                     &req.operation,
                     args_hash,
                     &idempotency_key,
+                    self.clock.now_timestamp(),
+                    self.max_approval_ttl_ms,
                     None,
                 ) {
                     self.append_audit(MutationAuditEvent {
@@ -530,7 +620,8 @@ impl MutationPipeline {
             match target.mutate(ngc_req, scope).await {
                 Ok(resp) => {
                     if let Some(err) = resp.error {
-                        let mapped = map_mutate_ngc_error(err.code, &err.message, true);
+                        let mapped =
+                            self.scrub_error(map_mutate_ngc_error(err.code, &err.message, true));
                         self.append_audit(MutationAuditEvent {
                             tenant: &req.tenant_scope,
                             principal_chain: actor_chain,
@@ -561,7 +652,7 @@ impl MutationPipeline {
                     });
                 }
                 Err(ngc_err) => {
-                    let mapped = ngc_err.into_dry_run_gap_error();
+                    let mapped = self.scrub_error(ngc_err.into_dry_run_gap_error());
                     self.append_audit(MutationAuditEvent {
                         tenant: &req.tenant_scope,
                         principal_chain: actor_chain,
@@ -582,7 +673,7 @@ impl MutationPipeline {
             &req.operation,
             &args_hash,
         );
-        let mut owns_reservation = false;
+        let mut reservation_guard: Option<IdempotencyReservationGuard<'_>> = None;
         if req.connector_supports_idempotency {
             let now_ms = self.clock.now_timestamp().unix_millis();
             let expires_at =
@@ -602,7 +693,12 @@ impl MutationPipeline {
                 .map_err(|e| e.into_gap_error(&req.request_id))?
             {
                 IdempotencyOutcome::Reserved => {
-                    owns_reservation = true;
+                    reservation_guard = Some(IdempotencyReservationGuard::new(
+                        self.idempotency.as_ref(),
+                        req.tenant_scope.clone(),
+                        idempotency_key.clone(),
+                        idemp_request_hash,
+                    ));
                 }
                 IdempotencyOutcome::Conflict => {
                     self.append_audit(MutationAuditEvent {
@@ -687,23 +783,22 @@ impl MutationPipeline {
         }
 
         // 5b. Consume single-use ApprovalProof replay guard only for fresh executions
-        // (never on IdempotencyOutcome::Replay / InProgress wait), releasing any owned
-        // reservation before failing (`NGC-032`, `RUN-072`).
+        // (never on IdempotencyOutcome::Replay / InProgress wait); `reservation_guard` releases
+        // any owned reservation automatically on early return, cancel, or unwind (`NGC-032`, `RUN-072`).
         if requires_approval
             && !auto_approved
             && !req.dry_run
-            && (owns_reservation || !req.connector_supports_idempotency)
+            && (reservation_guard.is_some() || !req.connector_supports_idempotency)
             && let Some(ref proof) = req.approval_proof
-            && !self
-                .approval_replay_guard
-                .consume_once(&proof.approval_id, &idempotency_key)
+            && !self.approval_replay_guard.consume_once_for_tenant(
+                req.tenant_scope.tenant().as_str(),
+                &proof.approval_id,
+                &idempotency_key,
+                self.clock.now_timestamp(),
+            )
         {
-            if owns_reservation {
-                let _ = self.idempotency.release_in_progress(
-                    &req.tenant_scope,
-                    &idempotency_key,
-                    idemp_request_hash,
-                );
+            if let Some(mut g) = reservation_guard.take() {
+                g.release_now();
             }
             self.append_audit(MutationAuditEvent {
                 tenant: &req.tenant_scope,
@@ -732,14 +827,11 @@ impl MutationPipeline {
         match target.mutate(ngc_req, scope).await {
             Ok(resp) => {
                 if let Some(err) = resp.error {
-                    if owns_reservation {
-                        let _ = self.idempotency.release_in_progress(
-                            &req.tenant_scope,
-                            &idempotency_key,
-                            idemp_request_hash,
-                        );
+                    if let Some(mut g) = reservation_guard.take() {
+                        g.release_now();
                     }
-                    let mapped = map_mutate_ngc_error(err.code, &err.message, false);
+                    let mapped =
+                        self.scrub_error(map_mutate_ngc_error(err.code, &err.message, false));
                     self.append_audit(MutationAuditEvent {
                         tenant: &req.tenant_scope,
                         principal_chain: actor_chain,
@@ -752,12 +844,8 @@ impl MutationPipeline {
                     return Err(mapped);
                 }
                 if resp.outcome == MutationOutcome::OutcomeRejected as i32 {
-                    if owns_reservation {
-                        let _ = self.idempotency.release_in_progress(
-                            &req.tenant_scope,
-                            &idempotency_key,
-                            idemp_request_hash,
-                        );
+                    if let Some(mut g) = reservation_guard.take() {
+                        g.release_now();
                     }
                     self.append_audit(MutationAuditEvent {
                         tenant: &req.tenant_scope,
@@ -783,7 +871,7 @@ impl MutationPipeline {
                 } else {
                     Some(resp.compensation_token)
                 };
-                if owns_reservation {
+                if let Some(mut g) = reservation_guard.take() {
                     let stored = serde_json::to_string(&StoredReplayPayload {
                         result: result_json.clone(),
                         compensation_token: comp_token.clone(),
@@ -802,6 +890,7 @@ impl MutationPipeline {
                             Some(&stored),
                         )
                         .map_err(|e| e.into_gap_error(&req.request_id))?;
+                    g.disarm();
                 }
                 self.append_audit(MutationAuditEvent {
                     tenant: &req.tenant_scope,
@@ -826,14 +915,10 @@ impl MutationPipeline {
                 })
             }
             Err(ngc_err) => {
-                if owns_reservation {
-                    let _ = self.idempotency.release_in_progress(
-                        &req.tenant_scope,
-                        &idempotency_key,
-                        idemp_request_hash,
-                    );
+                if let Some(mut g) = reservation_guard.take() {
+                    g.release_now();
                 }
-                let mapped = GapError::from(ngc_err);
+                let mapped = self.scrub_error(GapError::from(ngc_err));
                 self.append_audit(MutationAuditEvent {
                     tenant: &req.tenant_scope,
                     principal_chain: actor_chain,
@@ -1003,54 +1088,86 @@ fn map_mutate_ngc_error(code: i32, message: &str, dry_run: bool) -> GapError {
     }
 }
 
-/// Converts a [`serde_json::Value`] into a [`prost_types::Struct`].
+const MAX_PROST_JSON_DEPTH: usize = 128;
+
+/// Converts a [`serde_json::Value`] into a [`prost_types::Struct`], capping recursion depth at `128`.
 #[must_use]
 pub fn json_to_prost_struct(val: &serde_json::Value) -> prost_types::Struct {
+    json_to_prost_struct_depth(val, 0)
+}
+
+fn json_to_prost_struct_depth(val: &serde_json::Value, depth: usize) -> prost_types::Struct {
     let mut fields = BTreeMap::new();
+    if depth >= MAX_PROST_JSON_DEPTH {
+        return prost_types::Struct { fields };
+    }
     if let serde_json::Value::Object(map) = val {
         for (k, v) in map {
-            fields.insert(k.clone(), json_to_prost_value(v));
+            fields.insert(k.clone(), json_to_prost_value_depth(v, depth + 1));
         }
     }
     prost_types::Struct { fields }
 }
 
-fn json_to_prost_value(val: &serde_json::Value) -> prost_types::Value {
+fn json_to_prost_value_depth(val: &serde_json::Value, depth: usize) -> prost_types::Value {
     use prost_types::value::Kind;
+    if depth >= MAX_PROST_JSON_DEPTH {
+        return prost_types::Value {
+            kind: Some(Kind::NullValue(0)),
+        };
+    }
     let kind = match val {
         serde_json::Value::Null => Kind::NullValue(0),
         serde_json::Value::Bool(b) => Kind::BoolValue(*b),
         serde_json::Value::Number(n) => Kind::NumberValue(n.as_f64().unwrap_or(0.0)),
         serde_json::Value::String(s) => Kind::StringValue(s.clone()),
         serde_json::Value::Array(items) => Kind::ListValue(prost_types::ListValue {
-            values: items.iter().map(json_to_prost_value).collect(),
+            values: items
+                .iter()
+                .map(|i| json_to_prost_value_depth(i, depth + 1))
+                .collect(),
         }),
-        serde_json::Value::Object(_) => Kind::StructValue(json_to_prost_struct(val)),
+        serde_json::Value::Object(_) => {
+            Kind::StructValue(json_to_prost_struct_depth(val, depth + 1))
+        }
     };
     prost_types::Value { kind: Some(kind) }
 }
 
-/// Converts a [`prost_types::Struct`] into a [`serde_json::Value`].
+/// Converts a [`prost_types::Struct`] into a [`serde_json::Value`], capping recursion depth at `128`.
 #[must_use]
 pub fn prost_struct_to_json(s: &prost_types::Struct) -> serde_json::Value {
+    prost_struct_to_json_depth(s, 0)
+}
+
+fn prost_struct_to_json_depth(s: &prost_types::Struct, depth: usize) -> serde_json::Value {
+    if depth >= MAX_PROST_JSON_DEPTH {
+        return serde_json::Value::Null;
+    }
     let mut map = serde_json::Map::new();
     for (k, v) in &s.fields {
-        map.insert(k.clone(), prost_value_to_json(v));
+        map.insert(k.clone(), prost_value_to_json_depth(v, depth + 1));
     }
     serde_json::Value::Object(map)
 }
 
-fn prost_value_to_json(val: &prost_types::Value) -> serde_json::Value {
+fn prost_value_to_json_depth(val: &prost_types::Value, depth: usize) -> serde_json::Value {
     use prost_types::value::Kind;
+    if depth >= MAX_PROST_JSON_DEPTH {
+        return serde_json::Value::Null;
+    }
     match &val.kind {
         Some(Kind::NullValue(_)) | None => serde_json::Value::Null,
         Some(Kind::BoolValue(b)) => serde_json::Value::Bool(*b),
         Some(Kind::NumberValue(n)) => serde_json::Number::from_f64(*n)
             .map_or(serde_json::Value::Null, serde_json::Value::Number),
         Some(Kind::StringValue(s)) => serde_json::Value::String(s.clone()),
-        Some(Kind::StructValue(st)) => prost_struct_to_json(st),
-        Some(Kind::ListValue(lv)) => {
-            serde_json::Value::Array(lv.values.iter().map(prost_value_to_json).collect())
-        }
+        Some(Kind::StructValue(st)) => prost_struct_to_json_depth(st, depth + 1),
+        Some(Kind::ListValue(lv)) => serde_json::Value::Array(
+            lv.values
+                .iter()
+                .map(|v| prost_value_to_json_depth(v, depth + 1))
+                .collect(),
+        ),
     }
 }

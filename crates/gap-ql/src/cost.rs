@@ -150,12 +150,21 @@ fn is_list_type(ty: &Type) -> bool {
 fn extract_list_limit_arg(
     field: &apollo_compiler::executable::Field,
     coerced_variables: &JsonMap,
-) -> Option<u64> {
+) -> GapResult<Option<u64>> {
     for arg_name in ["first", "limit", "pageSize"] {
         if let Some(arg) = field.arguments.iter().find(|a| a.name.as_str() == arg_name)
             && let Some(raw) = extract_i64_from_ast_or_vars(&arg.value, coerced_variables)
         {
-            return Some(u64::try_from(raw.max(0)).unwrap_or(0));
+            if raw < 0 {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "list size argument `{arg_name}` on `{}` must be non-negative, got {raw}",
+                        field.name
+                    ),
+                ));
+            }
+            return Ok(Some(u64::try_from(raw).unwrap_or(0)));
         }
     }
     // Check schema default value on `first` / `limit` / `pageSize` if present on definition.
@@ -169,10 +178,19 @@ fn extract_list_limit_arg(
             && let Value::Int(v) = &**default_val
             && let Ok(i) = v.try_to_i32()
         {
-            return Some(u64::try_from(i.max(0)).unwrap_or(0));
+            if i < 0 {
+                return Err(GapError::new(
+                    ErrorCode::ValidationError,
+                    format!(
+                        "default list size `{arg_name}` on `{}` must be non-negative, got {i}",
+                        field.name
+                    ),
+                ));
+            }
+            return Ok(Some(u64::try_from(i).unwrap_or(0)));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Extracts `@budget(costUnits: ...)` from an operation's directives if present.
@@ -196,74 +214,119 @@ pub fn extract_operation_budget_cost_units(
     u64::try_from(val).ok()
 }
 
+/// Linear cost decomposition `(fixed, per_parent)` for a selection set so fragment DAG
+/// memoization keyed on `(fragment_name, parent_type)` is exact for every `parent_m` value:
+/// `cost(parent_m) = fixed + per_parent * parent_m`.
+#[derive(Debug, Clone, Copy, Default)]
+struct SelectionCostPair {
+    fixed: u64,
+    per_parent: u64,
+}
+
+impl SelectionCostPair {
+    fn add(self, other: Self) -> Self {
+        Self {
+            fixed: self.fixed.saturating_add(other.fixed),
+            per_parent: self.per_parent.saturating_add(other.per_parent),
+        }
+    }
+
+    fn eval(self, parent_m: u64) -> u64 {
+        self.fixed
+            .saturating_add(self.per_parent.saturating_mul(parent_m))
+    }
+}
+
 struct CostWalkCtx<'a> {
     doc: &'a apollo_compiler::ExecutableDocument,
     coerced_variables: &'a JsonMap,
     limits: &'a LimitsConfig,
     config: CostModelConfig,
     warnings: Vec<String>,
+    memo: HashMap<(Name, String), SelectionCostPair>,
+    expanded_fields: u64,
 }
 
 impl CostWalkCtx<'_> {
-    fn selection_set_cost(
+    fn selection_set_cost_pair(
         &mut self,
         parent_type: &str,
         selections: &[apollo_compiler::executable::Selection],
-        parent_m: u64,
         visiting_fragments: &mut HashSet<Name>,
-    ) -> GapResult<u64> {
-        let mut sum = 0_u64;
+    ) -> GapResult<(SelectionCostPair, bool)> {
+        let mut total = SelectionCostPair::default();
+        let mut hit_cycle = false;
         for sel in selections {
             match sel {
                 apollo_compiler::executable::Selection::Field(field) => {
-                    let field_cost =
-                        self.field_cost(parent_type, field, parent_m, visiting_fragments)?;
-                    sum = sum.saturating_add(field_cost);
+                    self.expanded_fields = self.expanded_fields.saturating_add(1);
+                    let expanded_cap = crate::limits::MAX_EXPANDED_FIELDS
+                        .max(u64::from(self.limits.max_root_fields))
+                        .max(u64::from(self.limits.max_aliases));
+                    if self.expanded_fields > expanded_cap {
+                        return Err(GapError::new(
+                            ErrorCode::ComplexityExceeded,
+                            format!("expanded field count exceeds maximum {expanded_cap}"),
+                        ));
+                    }
+                    let (field_pair, field_cycle) =
+                        self.field_cost_pair(parent_type, field, visiting_fragments)?;
+                    total = total.add(field_pair);
+                    hit_cycle |= field_cycle;
                 }
                 apollo_compiler::executable::Selection::InlineFragment(inline) => {
                     let next_parent = inline
                         .type_condition
                         .as_ref()
                         .map_or(parent_type, Name::as_str);
-                    let sub = self.selection_set_cost(
+                    let (sub, sub_cycle) = self.selection_set_cost_pair(
                         next_parent,
                         &inline.selection_set.selections,
-                        parent_m,
                         visiting_fragments,
                     )?;
-                    sum = sum.saturating_add(sub);
+                    total = total.add(sub);
+                    hit_cycle |= sub_cycle;
                 }
                 apollo_compiler::executable::Selection::FragmentSpread(spread) => {
-                    if visiting_fragments.insert(spread.fragment_name.clone()) {
-                        if let Some(frag) = self.doc.fragments.get(&spread.fragment_name) {
-                            let sub = self.selection_set_cost(
-                                frag.type_condition().as_str(),
+                    if let Some(frag) = self.doc.fragments.get(&spread.fragment_name) {
+                        let frag_parent = frag.type_condition().as_str();
+                        let cache_key = (spread.fragment_name.clone(), frag_parent.to_owned());
+                        if let Some(&cached) = self.memo.get(&cache_key) {
+                            total = total.add(cached);
+                        } else if visiting_fragments.insert(spread.fragment_name.clone()) {
+                            let (sub, sub_cycle) = self.selection_set_cost_pair(
+                                frag_parent,
                                 &frag.selection_set.selections,
-                                parent_m,
                                 visiting_fragments,
                             )?;
-                            sum = sum.saturating_add(sub);
+                            visiting_fragments.remove(&spread.fragment_name);
+                            if !sub_cycle {
+                                self.memo.insert(cache_key, sub);
+                            } else {
+                                hit_cycle = true;
+                            }
+                            total = total.add(sub);
+                        } else {
+                            hit_cycle = true;
                         }
-                        visiting_fragments.remove(&spread.fragment_name);
                     }
                 }
             }
         }
-        Ok(sum)
+        Ok((total, hit_cycle))
     }
 
-    fn field_cost(
+    fn field_cost_pair(
         &mut self,
         parent_type: &str,
         field: &apollo_compiler::executable::Field,
-        parent_m: u64,
         visiting_fragments: &mut HashSet<Name>,
-    ) -> GapResult<u64> {
+    ) -> GapResult<(SelectionCostPair, bool)> {
         let parsed_cost = parse_cost_directive(&field.definition.directives);
         let default_list = u64::from(self.limits.default_list_size);
 
         let m_f = if is_list_type(&field.definition.ty) {
-            let arg_bound = extract_list_limit_arg(field, self.coerced_variables);
+            let arg_bound = extract_list_limit_arg(field, self.coerced_variables)?;
             let mut m = default_list;
             if let Some(cost_ls) = parsed_cost.list_size {
                 m = m.min(cost_ls);
@@ -271,23 +334,24 @@ impl CostWalkCtx<'_> {
             if let Some(arg_ls) = arg_bound {
                 if arg_ls > m {
                     self.warnings.push(format!(
-                        "list size {arg_ls} on `{parent_type}.{}` clamped to {m}",
+                        "list size {arg_ls} on `{parent_type}.{}` exceeds default cap {m}; billing full requested size",
                         field.name
                     ));
                 }
-                m = m.min(arg_ls);
+                // Never clamp downward below the requested list size when exceeding default_list_size.
+                m = arg_ls;
             } else if parsed_cost.list_size.is_none() {
                 self.warnings.push(format!(
                     "unspecified list size on `{parent_type}.{}` defaulted to {default_list}",
                     field.name
                 ));
             }
-            m
+            m.max(1)
         } else {
             1
         };
 
-        let mut base_cost = if parent_type == "GapQuery" && field.name.as_str() == "traverse" {
+        let base_fixed = if parent_type == "GapQuery" && field.name.as_str() == "traverse" {
             let bounds =
                 extract_and_check_traverse_bounds(field, self.coerced_variables, self.limits)?;
             traverse_visited_bound(
@@ -299,20 +363,27 @@ impl CostWalkCtx<'_> {
             parsed_cost.weight
         };
 
-        if is_active_join(&field.definition.directives) {
-            let per_key = parsed_cost.per_key.unwrap_or(1);
-            base_cost = base_cost.saturating_add(per_key.saturating_mul(parent_m));
-        }
+        let base_per_parent = if is_active_join(&field.definition.directives) {
+            parsed_cost.per_key.unwrap_or(1)
+        } else {
+            0
+        };
 
         let next_parent = field.definition.ty.inner_named_type().as_str();
-        let children_cost = self.selection_set_cost(
+        let (children_pair, hit_cycle) = self.selection_set_cost_pair(
             next_parent,
             &field.selection_set.selections,
-            m_f,
             visiting_fragments,
         )?;
+        let children_cost = children_pair.eval(m_f);
 
-        Ok(base_cost.saturating_add(m_f.saturating_mul(children_cost)))
+        Ok((
+            SelectionCostPair {
+                fixed: base_fixed.saturating_add(m_f.saturating_mul(children_cost)),
+                per_parent: base_per_parent,
+            },
+            hit_cycle,
+        ))
     }
 }
 
@@ -344,14 +415,16 @@ fn compute_operation_cost_inner(
         limits,
         config,
         warnings: Vec::new(),
+        memo: HashMap::new(),
+        expanded_fields: 0,
     };
     let mut visiting = HashSet::new();
-    let planned_cost = ctx.selection_set_cost(
+    let (pair, _) = ctx.selection_set_cost_pair(
         op.object_type().as_str(),
         &op.selection_set.selections,
-        1,
         &mut visiting,
     )?;
+    let planned_cost = pair.eval(1);
 
     Ok(CostEstimate {
         planned_cost,
@@ -430,12 +503,6 @@ pub fn enforce_operation_cost(
     Ok(estimate)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VisitState {
-    Visiting,
-    Visited,
-}
-
 fn field_has_max_depth_bound(field_def: &FieldDefinition) -> bool {
     field_def
         .arguments
@@ -443,72 +510,129 @@ fn field_has_max_depth_bound(field_def: &FieldDefinition) -> bool {
         .any(|arg| arg.name.as_str() == "maxDepth")
 }
 
-fn find_unbounded_join_cycle<'a>(
-    node: &'a str,
-    adj: &BTreeMap<&'a str, Vec<(&'a str, &'a str)>>,
-    state: &mut HashMap<&'a str, VisitState>,
-    trail: &mut Vec<(&'a str, &'a str)>,
-) -> Option<String> {
-    state.insert(node, VisitState::Visiting);
-    if let Some(edges) = adj.get(node) {
-        for &(field_name, dst) in edges {
-            trail.push((node, field_name));
-            match state.get(dst).copied() {
-                Some(VisitState::Visiting) => {
-                    let start_idx = trail.iter().position(|(src, _)| *src == dst).unwrap_or(0);
-                    let chain: Vec<String> = trail[start_idx..]
-                        .iter()
-                        .map(|(src, f)| format!("{src}.{f}"))
-                        .collect();
-                    return Some(format!("{} -> {dst}", chain.join(" -> ")));
-                }
-                Some(VisitState::Visited) => {}
-                None => {
-                    if let Some(cycle) = find_unbounded_join_cycle(dst, adj, state, trail) {
+struct TarjanCtx<'a> {
+    adj: &'a BTreeMap<&'a str, Vec<(&'a str, &'a str, bool)>>,
+    next_index: usize,
+    indices: HashMap<&'a str, usize>,
+    lowlinks: HashMap<&'a str, usize>,
+    on_stack: HashSet<&'a str>,
+    stack: Vec<&'a str>,
+}
+
+impl<'a> TarjanCtx<'a> {
+    fn strongconnect(&mut self, node: &'a str) -> Option<String> {
+        let idx = self.next_index;
+        self.next_index += 1;
+        self.indices.insert(node, idx);
+        self.lowlinks.insert(node, idx);
+        self.stack.push(node);
+        self.on_stack.insert(node);
+
+        if let Some(edges) = self.adj.get(node) {
+            for &(_, dst, _) in edges {
+                if !self.indices.contains_key(dst) {
+                    if let Some(cycle) = self.strongconnect(dst) {
                         return Some(cycle);
+                    }
+                    let dst_low = self.lowlinks.get(dst).copied().unwrap_or(idx);
+                    if let Some(cur_low) = self.lowlinks.get_mut(node) {
+                        *cur_low = (*cur_low).min(dst_low);
+                    }
+                } else if self.on_stack.contains(dst) {
+                    let dst_idx = self.indices.get(dst).copied().unwrap_or(idx);
+                    if let Some(cur_low) = self.lowlinks.get_mut(node) {
+                        *cur_low = (*cur_low).min(dst_idx);
                     }
                 }
             }
-            trail.pop();
         }
+
+        if self.lowlinks.get(node) == self.indices.get(node) {
+            let mut scc: HashSet<&'a str> = HashSet::new();
+            while let Some(w) = self.stack.pop() {
+                self.on_stack.remove(w);
+                scc.insert(w);
+                if w == node {
+                    break;
+                }
+            }
+            // Reject any SCC containing a non-deprecated unbounded `@join` edge within the SCC.
+            for &src in &scc {
+                if let Some(edges) = self.adj.get(src) {
+                    for &(field_name, dst, is_join) in edges {
+                        if is_join && scc.contains(dst) {
+                            return Some(format!("{src}.{field_name} -> {dst}"));
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
-    state.insert(node, VisitState::Visited);
-    None
 }
 
-/// Enforces `GQL-042` on `schema`: ordinary object type cycles are permitted, whereas `@join`
-/// edges forming a directed cycle with no `maxDepth`-bounded entry are rejected with
-/// [`ErrorCode::CycleUnbounded`] (`GAP_CYCLE_UNBOUNDED`).
+/// Enforces `GQL-042` on `schema`: ordinary local object type cycles are permitted, whereas any
+/// directed cycle (including mixed local object + `@join` edges) containing a non-deprecated
+/// `@join` edge with no `maxDepth`-bounded entry is rejected with [`ErrorCode::CycleUnbounded`]
+/// (`GAP_CYCLE_UNBOUNDED`).
 pub fn validate_join_cycles(schema: &Schema) -> GapResult<()> {
-    let mut unbounded_adj: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+    let mut unbounded_adj: BTreeMap<&str, Vec<(&str, &str, bool)>> = BTreeMap::new();
 
     for (type_name, ext_ty) in &schema.types {
+        if type_name.as_str().starts_with("__") {
+            continue;
+        }
         let fields = match ext_ty {
             ExtendedType::Object(obj) => &obj.fields,
             ExtendedType::Interface(iface) => &iface.fields,
             _ => continue,
         };
         for (field_name, field_def) in fields {
-            if !is_non_deprecated_join(&field_def.directives) {
-                continue;
-            }
             if field_has_max_depth_bound(field_def) {
                 continue;
             }
             let target_type = field_def.ty.inner_named_type().as_str();
-            unbounded_adj
-                .entry(type_name.as_str())
-                .or_default()
-                .push((field_name.as_str(), target_type));
+            let is_composite_target = matches!(
+                schema.types.get(target_type),
+                Some(ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_))
+            );
+            if !is_composite_target {
+                continue;
+            }
+            let is_join = is_non_deprecated_join(&field_def.directives);
+            unbounded_adj.entry(type_name.as_str()).or_default().push((
+                field_name.as_str(),
+                target_type,
+                is_join,
+            ));
+        }
+        // For unions referenced in a cycle, link the union node to each member object.
+        if let Some(edges) = unbounded_adj.get(type_name.as_str()).cloned() {
+            for (_, dst, _) in edges {
+                if let Some(ExtendedType::Union(u)) = schema.types.get(dst) {
+                    let u_edges = unbounded_adj.entry(dst).or_default();
+                    if u_edges.is_empty() {
+                        for member in &u.members {
+                            u_edges.push(("<union>", member.name.as_str(), false));
+                        }
+                    }
+                }
+            }
         }
     }
 
-    let mut state: HashMap<&str, VisitState> = HashMap::new();
-    let mut trail: Vec<(&str, &str)> = Vec::new();
-    for &start_node in unbounded_adj.keys() {
-        if !state.contains_key(start_node)
-            && let Some(cycle_desc) =
-                find_unbounded_join_cycle(start_node, &unbounded_adj, &mut state, &mut trail)
+    let mut ctx = TarjanCtx {
+        adj: &unbounded_adj,
+        next_index: 0,
+        indices: HashMap::new(),
+        lowlinks: HashMap::new(),
+        on_stack: HashSet::new(),
+        stack: Vec::new(),
+    };
+    let nodes: Vec<&str> = unbounded_adj.keys().copied().collect();
+    for node in nodes {
+        if !ctx.indices.contains_key(node)
+            && let Some(cycle_desc) = ctx.strongconnect(node)
         {
             return Err(GapError::new(
                 ErrorCode::CycleUnbounded,

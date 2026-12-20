@@ -198,7 +198,8 @@ fn score_candidate(
     let lat = match cand.slot.latency_us.read(now.q, LATENCY_HALF_LIFE_MS) {
         Some(v) => f64::from(v),
         None => fallback_lat.unwrap_or(UNKNOWN_GROUP_LATENCY_FALLBACK),
-    };
+    }
+    .max(UNKNOWN_GROUP_LATENCY_FALLBACK);
     let in_flight = cand.slot.in_flight.load(Ordering::Acquire);
     let cap = f64::from(cand.slot.capacity.load(Ordering::Acquire).max(1));
     let err = cand
@@ -670,6 +671,26 @@ mod tests {
         ];
         assert_eq!(lower_median_known_latency(&cands_none_known, &[], now), 1.0);
 
+        // Zero-duration Ok samples are clamped to >= 1.0 us so cost never collapses to 0.0.
+        let s_zero_lat = make_slot(4);
+        let s_fast_fail = make_slot(4);
+        s_zero_lat.record(Outcome::Ok, Duration::ZERO, now);
+        s_fast_fail.record(Outcome::Ok, Duration::from_micros(200), now);
+        for _ in 0..5 {
+            s_fast_fail.record(Outcome::Failure, Duration::from_micros(1), now);
+        }
+        let sc_zero_lat = score_candidate(
+            0,
+            &Candidate {
+                uid: uid_low,
+                slot: &s_zero_lat,
+            },
+            now,
+            None,
+        );
+        assert!(sc_zero_lat.cost >= 1.0, "cost must never collapse to 0.0");
+        assert_eq!(s_fast_fail.view(now).latency_us, Some(200.0));
+
         // 4. Tie-break order: equal cost -> lower `in_flight` wins BEFORE `BranchUid`;
         //    equal cost AND equal `in_flight` -> lower `BranchUid` byte order wins!
         let tie_low_inflight = make_slot(4); // lat = 225, in_flight = 0 => cost = 225 * 1.0 = 225.0
@@ -750,7 +771,9 @@ mod tests {
         // Force s_open into Open via NotServing at t = 0.
         s_open.apply_health(HealthStatus::NotServing, None, Now::from_ms(0));
 
-        // Trip s_half at t = 0 and advance to t = 5,000 so it enters HalfOpen.
+        // Seed a historical 5 ms Ok latency before tripping s_half at t = 0 (since Failure
+        // samples are excluded from latency EWMA), then advance to t = 5,000 -> HalfOpen.
+        s_half.record(Outcome::Ok, Duration::from_millis(5), Now::from_ms(0));
         for _ in 0..20 {
             s_half.record(Outcome::Failure, Duration::from_millis(5), Now::from_ms(0));
         }
@@ -1148,8 +1171,9 @@ mod tests {
         let b = make_slot(10);
         let c = make_slot(10);
 
-        // Trip member A at t0 (Open(k=0) until 5,000 ms) with low latency (1 ms),
+        // Seed historical 1 ms Ok latency before tripping member A at t0 (Open(k=0) until 5,000 ms),
         // while B and C stay Closed with higher latency (50 ms) so A wins whenever sampled.
+        a.record(Outcome::Ok, Duration::from_millis(1), t0);
         for _ in 0..20 {
             a.record(Outcome::Failure, Duration::from_millis(1), t0);
         }

@@ -1,10 +1,12 @@
 //! Lock-free read, two-level copy-on-write [`TelemetryRegistry`] (`RTE-072`, `RTE-078`, `INV-09`, `INV-10`).
 
+use std::collections::HashMap;
 use std::fmt;
 use std::time::Instant;
 
 use arc_swap::ArcSwap;
 use gap_core::clock::Clock;
+use gap_core::ids::TenantId;
 use gap_core::snapshot::TelemetrySlotKey;
 use thiserror::Error;
 
@@ -48,6 +50,12 @@ pub enum RegistryError {
     Full {
         /// Configured slot ceiling of the registry.
         max_slots: u32,
+    },
+    /// Tenant already holds `max_slots_per_tenant` entries (`RTE-078`, `INV-09`).
+    #[error("tenant telemetry slot quota exhausted at max_slots_per_tenant={max_slots_per_tenant}")]
+    TenantQuotaExceeded {
+        /// Configured per-tenant slot ceiling of the registry.
+        max_slots_per_tenant: u32,
     },
     /// `SlotParams.label` violated `1..=64` bytes or contained control characters (`OPS-020`).
     #[error("invalid slot metric label: expected 1..=64 bytes with no control characters")]
@@ -130,8 +138,9 @@ pub struct TelemetryRegistry {
     clock: std::sync::Arc<dyn Clock>,
     epoch: Instant,
     max_slots: u32,
+    max_slots_per_tenant: u32,
     slab: ArcSwap<Slab>,
-    writer_lock: Mutex<()>,
+    writer_lock: Mutex<HashMap<TenantId, u32>>,
 }
 
 impl fmt::Debug for TelemetryRegistry {
@@ -140,6 +149,7 @@ impl fmt::Debug for TelemetryRegistry {
         f.debug_struct("TelemetryRegistry")
             .field("len", &guard.len)
             .field("max_slots", &self.max_slots)
+            .field("max_slots_per_tenant", &self.max_slots_per_tenant)
             .field("chunks", &guard.chunks.len())
             .finish()
     }
@@ -149,28 +159,49 @@ impl TelemetryRegistry {
     /// Default slot ceiling (`65,536`, `RTE-078`).
     pub const DEFAULT_MAX_SLOTS: u32 = 65_536;
 
-    /// Creates an empty [`TelemetryRegistry`] anchored at `clock.now_instant()` with ceiling `max_slots`.
+    /// Default per-tenant slot ceiling preventing one tenant from exhausting global slots (`INV-09`).
+    pub const DEFAULT_MAX_SLOTS_PER_TENANT: u32 = 8_192;
+
+    /// Creates an empty [`TelemetryRegistry`] anchored at `clock.now_instant()` with ceiling `max_slots`
+    /// and default per-tenant quota `DEFAULT_MAX_SLOTS_PER_TENANT.min(max_slots)`.
     #[must_use]
     pub fn new(clock: std::sync::Arc<dyn Clock>, max_slots: u32) -> Self {
+        Self::with_max_slots_per_tenant(
+            clock,
+            max_slots,
+            Self::DEFAULT_MAX_SLOTS_PER_TENANT.min(max_slots),
+        )
+    }
+
+    /// Creates an empty [`TelemetryRegistry`] with explicit global and per-tenant slot ceilings (`INV-09`).
+    #[must_use]
+    pub fn with_max_slots_per_tenant(
+        clock: std::sync::Arc<dyn Clock>,
+        max_slots: u32,
+        max_slots_per_tenant: u32,
+    ) -> Self {
         let epoch = clock.now_instant();
         Self {
             clock,
             epoch,
             max_slots,
+            max_slots_per_tenant: max_slots_per_tenant.min(max_slots),
             slab: ArcSwap::from_pointee(Slab::empty()),
-            writer_lock: Mutex::new(()),
+            writer_lock: Mutex::new(HashMap::new()),
         }
     }
 
     /// Idempotently registers `key` and returns its dense [`BranchSlot`] (`RTE-078`, `INV-09`).
     ///
-    /// If `key` was already registered, the existing [`BranchSlot`] is returned and the first
-    /// registration's [`SlotParams`] remain in effect.
+    /// If `key` was already registered, `max_in_flight` and `default_timeout_ms` are updated
+    /// atomically on the existing slot and its [`BranchSlot`] is returned.
     ///
     /// # Errors
     ///
     /// Returns [`RegistryError::InvalidLabel`] if `params.label` is empty, exceeds `64` bytes, or
-    /// contains control characters, or [`RegistryError::Full`] if `key` is new and `len >= max_slots`.
+    /// contains control characters, [`RegistryError::Full`] if `key` is new and `len >= max_slots`,
+    /// or [`RegistryError::TenantQuotaExceeded`] if `key` is new and its tenant already reached
+    /// `max_slots_per_tenant`.
     pub fn register(
         &self,
         key: TelemetrySlotKey,
@@ -178,24 +209,47 @@ impl TelemetryRegistry {
     ) -> Result<BranchSlot, RegistryError> {
         validate_label(&params.label)?;
 
-        // Fast lock-free check if already registered.
-        if let Some(existing) = self.slab.load().find(&key) {
-            return Ok(existing);
+        // Fast lock-free check if already registered; only acquire writer_lock when params changed.
+        {
+            let cur = self.slab.load();
+            if let Some(existing) = cur.find(&key) {
+                if let Some(slot) = cur.get(existing)
+                    && (slot.max_in_flight() != params.max_in_flight
+                        || slot.default_timeout_ms() != params.default_timeout_ms)
+                {
+                    let _writer = match self.writer_lock.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    slot.update_params(params.max_in_flight, params.default_timeout_ms);
+                }
+                return Ok(existing);
+            }
         }
 
-        let _writer = match self.writer_lock.lock() {
+        let mut tenant_counts = match self.writer_lock.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
 
         let cur = self.slab.load_full();
         if let Some(existing) = cur.find(&key) {
+            if let Some(slot) = cur.get(existing) {
+                slot.update_params(params.max_in_flight, params.default_timeout_ms);
+            }
             return Ok(existing);
         }
 
         if cur.len >= (self.max_slots as usize) {
             return Err(RegistryError::Full {
                 max_slots: self.max_slots,
+            });
+        }
+
+        let current_tenant_slots = tenant_counts.get(&key.tenant).copied().unwrap_or(0);
+        if current_tenant_slots >= self.max_slots_per_tenant {
+            return Err(RegistryError::TenantQuotaExceeded {
+                max_slots_per_tenant: self.max_slots_per_tenant,
             });
         }
 
@@ -217,6 +271,7 @@ impl TelemetryRegistry {
         }
 
         // Copy-on-write key index bucket.
+        let tenant = key.tenant.clone();
         let bucket_idx = key_bucket_index(&key);
         let mut next_buckets = cur.key_buckets.clone();
         let mut updated_bucket = (*next_buckets[bucket_idx]).clone();
@@ -229,6 +284,7 @@ impl TelemetryRegistry {
             key_buckets: next_buckets,
         });
         self.slab.store(next_slab);
+        tenant_counts.insert(tenant, current_tenant_slots.saturating_add(1));
 
         Ok(branch_slot)
     }
@@ -285,6 +341,12 @@ impl TelemetryRegistry {
     pub const fn max_slots(&self) -> u32 {
         self.max_slots
     }
+
+    /// Returns the configured per-tenant maximum slot quota (`INV-09`, `RTE-078`).
+    #[must_use]
+    pub const fn max_slots_per_tenant(&self) -> u32 {
+        self.max_slots_per_tenant
+    }
 }
 
 #[cfg(test)]
@@ -337,13 +399,19 @@ mod tests {
         assert!(!reg.is_empty());
         assert_eq!(reg.len(), 1);
 
-        // Re-registering k0 with different params returns BranchSlot(0) and keeps first params (cap 32).
+        // Re-registering k0 with different params returns BranchSlot(0) and atomically updates limits.
         let s0_again = reg
-            .register(k0.clone(), default_params("b-0-ignored", 999))
+            .register(k0.clone(), default_params("b-0-updated", 999))
             .expect("idempotent slot 0");
         assert_eq!(s0_again, s0);
         assert_eq!(reg.len(), 1);
         let arc0 = reg.get(s0).expect("get slot 0");
+        assert_eq!(arc0.capacity(), 999);
+        assert_eq!(arc0.max_in_flight(), 999);
+        // Restore cap 32 for clarity.
+        let _ = reg
+            .register(k0.clone(), default_params("b-0", 32))
+            .expect("idempotent restore");
         assert_eq!(arc0.capacity(), 32);
 
         let s1 = reg
@@ -638,5 +706,71 @@ mod tests {
             &reg.get(fresh_id).expect("still there"),
             &fresh_slot
         ));
+    }
+
+    // spec: INV-09, RTE-078
+    #[test]
+    fn inv_09_registry_enforces_per_tenant_slot_quota_and_updates_params() {
+        let clock = StdArc::new(ManualClock::new(1_700_000_000_000));
+        let reg = TelemetryRegistry::with_max_slots_per_tenant(clock, 10, 2);
+        let tenant_a = TenantId::new("tenant-a").expect("tenant a");
+        let tenant_b = TenantId::new("tenant-b").expect("tenant b");
+
+        let a0 = reg
+            .register(
+                TelemetrySlotKey::new(tenant_a.clone(), make_uid(1)),
+                SlotParams {
+                    max_in_flight: 10,
+                    default_timeout_ms: 500,
+                    label: Arc::from("svc-a0"),
+                },
+            )
+            .expect("a0");
+        let _a1 = reg
+            .register(
+                TelemetrySlotKey::new(tenant_a.clone(), make_uid(2)),
+                default_params("svc-a1", 10),
+            )
+            .expect("a1");
+
+        // Tenant A cannot consume a 3rd slot despite global headroom remaining.
+        assert_eq!(
+            reg.register(
+                TelemetrySlotKey::new(tenant_a.clone(), make_uid(3)),
+                default_params("svc-a2", 10),
+            ),
+            Err(RegistryError::TenantQuotaExceeded {
+                max_slots_per_tenant: 2,
+            })
+        );
+
+        // Tenant B is unaffected and can still register slots.
+        let b0 = reg
+            .register(
+                TelemetrySlotKey::new(tenant_b, make_uid(3)),
+                default_params("svc-b0", 12),
+            )
+            .expect("b0");
+        assert_eq!(b0.index(), 2);
+
+        // Re-registering existing key for tenant A still succeeds even at quota and updates limits
+        // while preserving prior degraded health scaling.
+        let slot_a0 = reg.get(a0).expect("slot a0");
+        slot_a0.apply_health(HealthStatus::Degraded, Some(0.5), reg.now());
+        assert_eq!(slot_a0.capacity(), 2); // floor(10 * 0.5 * 0.5) = 2
+        let updated = reg
+            .register(
+                TelemetrySlotKey::new(tenant_a, make_uid(1)),
+                SlotParams {
+                    max_in_flight: 40,
+                    default_timeout_ms: 2_500,
+                    label: Arc::from("svc-a0"),
+                },
+            )
+            .expect("re-register updates limits");
+        assert_eq!(updated, a0);
+        assert_eq!(slot_a0.max_in_flight(), 40);
+        assert_eq!(slot_a0.default_timeout_ms(), 2_500);
+        assert_eq!(slot_a0.capacity(), 10); // floor(40 * 0.5 * 0.5) = 10
     }
 }

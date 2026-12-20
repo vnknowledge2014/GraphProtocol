@@ -185,8 +185,11 @@ impl PlanCache {
         let key =
             PlanCacheKey::from_snapshot(snapshot, document_hash, document.operation_name.clone());
         let cost_for_miss = request_cost.clone();
+        let max_expanded = gap_ql::limits::MAX_EXPANDED_FIELDS
+            .max(u64::from(config.limits.max_root_fields))
+            .max(u64::from(config.limits.max_aliases));
         let (plan, status) = self.get_or_plan_with(key, || {
-            plan_with_verified_cost(snapshot, document, cost_for_miss)
+            plan_with_verified_cost(snapshot, document, cost_for_miss, max_expanded)
         })?;
 
         tracing::Span::current().record(PlanCacheStatus::ATTRIBUTE_KEY, status.as_str());
@@ -201,6 +204,137 @@ impl PlanCache {
             plan,
             status,
             request_cost,
+        })
+    }
+
+    /// Looks up or compiles a [`Plan`] for `(snapshot, document_hash, document)` with explicit
+    /// pipeline authorization context (`operation_mode`, `is_outer_registered`, `persisted_store`,
+    /// `visibility`) instead of defaulting to `AllowAllVisibility`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_or_plan_with_context(
+        &self,
+        snapshot: &Snapshot,
+        document_hash: [u8; 32],
+        document: &ValidatedOperation,
+        config: &PlanConfig,
+        operation_mode: OperationMode,
+        is_outer_registered: bool,
+        persisted_store: &dyn PersistedOperationStore,
+        visibility: &dyn Visibility,
+    ) -> GapResult<CachedPlan> {
+        if crate::pipeline::is_pipeline_operation(document) {
+            return self.get_or_plan_pipeline(
+                snapshot,
+                document_hash,
+                document,
+                config,
+                operation_mode,
+                is_outer_registered,
+                persisted_store,
+                visibility,
+            );
+        }
+        check_query_operation_kind(document)?;
+        let request_cost = enforce_operation_cost(
+            document,
+            &config.limits,
+            config.request_budget_cost_units,
+            config.cost_model,
+        )?;
+        let key =
+            PlanCacheKey::from_snapshot(snapshot, document_hash, document.operation_name.clone());
+        let cost_for_miss = request_cost.clone();
+        let max_expanded = gap_ql::limits::MAX_EXPANDED_FIELDS
+            .max(u64::from(config.limits.max_root_fields))
+            .max(u64::from(config.limits.max_aliases));
+        let (plan, status) = self.get_or_plan_with(key, || {
+            plan_with_verified_cost(snapshot, document, cost_for_miss, max_expanded)
+        })?;
+
+        tracing::Span::current().record(PlanCacheStatus::ATTRIBUTE_KEY, status.as_str());
+        tracing::debug!(
+            gap.plan_cache = status.as_str(),
+            generation = snapshot.generation,
+            policy_version = snapshot.policy_version,
+            "resolved query plan"
+        );
+
+        Ok(CachedPlan {
+            plan,
+            status,
+            request_cost,
+        })
+    }
+
+    /// Looks up or compiles a federated [`Plan`] while recomputing `enforce_operation_cost` (and
+    /// `@budget` checks) using the current request's `document.coerced_variables` on **every**
+    /// cache hit and miss (`FED-009`, `RUN-005`, `RUN-014`).
+    pub fn get_or_plan_federated_for_operation<F>(
+        &self,
+        snapshot: &Snapshot,
+        document_hash: [u8; 32],
+        document: &ValidatedOperation,
+        config: &PlanConfig,
+        build_plan: F,
+    ) -> GapResult<CachedPlan>
+    where
+        F: FnOnce() -> GapResult<(Plan, CostEstimate)>,
+    {
+        let request_cost = enforce_operation_cost(
+            document,
+            &config.limits,
+            config.request_budget_cost_units,
+            config.cost_model,
+        )?;
+        let key =
+            PlanCacheKey::from_snapshot(snapshot, document_hash, document.operation_name.clone());
+        let mut computed_cost: Option<CostEstimate> = None;
+        let (plan, status) = self.get_or_plan_with(key, || {
+            let (plan, cost) = build_plan()?;
+            computed_cost = Some(cost);
+            Ok(plan)
+        })?;
+
+        let planned_cost = plan.cost.planned_cost.max(request_cost.planned_cost);
+        if planned_cost > u64::from(config.limits.max_cost_units) {
+            return Err(GapError::new(
+                ErrorCode::ComplexityExceeded,
+                format!(
+                    "federated plan cost {planned_cost} exceeds max_cost_units {}",
+                    config.limits.max_cost_units
+                ),
+            ));
+        }
+        let effective_budget = match (
+            request_cost.effective_budget,
+            config.request_budget_cost_units.map(u64::from),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some(budget) = effective_budget
+            && planned_cost > budget
+        {
+            return Err(GapError::new(
+                ErrorCode::BudgetExceeded,
+                format!("federated plan cost {planned_cost} exceeds budget {budget}"),
+            ));
+        }
+
+        let merged_cost = CostEstimate {
+            planned_cost,
+            effective_budget,
+            warnings: computed_cost
+                .map(|c| c.warnings)
+                .unwrap_or_else(|| request_cost.warnings.clone()),
+        };
+
+        Ok(CachedPlan {
+            plan,
+            status,
+            request_cost: merged_cost,
         })
     }
 

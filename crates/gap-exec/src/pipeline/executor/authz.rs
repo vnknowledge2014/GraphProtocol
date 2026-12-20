@@ -597,12 +597,16 @@ impl PipelineExecutor {
                                     )
                                 })?;
                             let args_hash = canonical_args_hash(&qualified_op, &args_json);
-                            verify_approval_proof(
+                            verify_approval_proof_v2(
                                 &vk,
                                 proof,
+                                ctx.snapshot.tenant_id.as_str(),
+                                m_node.branch.as_str(),
                                 &qualified_op,
                                 args_hash,
                                 &leaf_idem_key,
+                                self.deps.clock.now_timestamp(),
+                                DEFAULT_MAX_APPROVAL_TTL_MS,
                                 None,
                             )
                             .map_err(GraphqlError::from)?;

@@ -166,23 +166,56 @@ fn reject_active_joins_in_selections(
                 )?;
             }
             Selection::FragmentSpread(spread) => {
-                if visiting_fragments.insert(spread.fragment_name.clone()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name) {
-                        reject_active_joins_in_selections(
-                            snapshot,
-                            doc,
-                            &frag.selection_set.selections,
-                            frag.type_condition().as_str(),
-                            step_id,
-                            visiting_fragments,
-                        )?;
-                    }
-                    visiting_fragments.remove(&spread.fragment_name);
+                if visiting_fragments.insert(spread.fragment_name.clone())
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                {
+                    reject_active_joins_in_selections(
+                        snapshot,
+                        doc,
+                        &frag.selection_set.selections,
+                        frag.type_condition().as_str(),
+                        step_id,
+                        visiting_fragments,
+                    )?;
                 }
             }
         }
     }
     Ok(())
+}
+
+const fn trust_rank(t: TrustTier) -> u8 {
+    match t {
+        TrustTier::T0 => 0,
+        TrustTier::T1 => 1,
+        TrustTier::T2 => 2,
+    }
+}
+
+const fn branch_status_rank(s: BranchStatus) -> u8 {
+    match s {
+        BranchStatus::Active => 0,
+        BranchStatus::Drift => 1,
+        BranchStatus::Quarantined => 2,
+        BranchStatus::Disabled => 3,
+    }
+}
+
+const fn side_effect_rank(l: SideEffectLevel) -> u8 {
+    match l {
+        SideEffectLevel::None => 0,
+        SideEffectLevel::Reversible => 1,
+        SideEffectLevel::Irreversible => 2,
+        SideEffectLevel::Unknown => 3,
+    }
+}
+
+fn classification_rank(c: &str) -> u8 {
+    match c {
+        "pii" => 2,
+        "confidential" => 1,
+        _ => 0,
+    }
 }
 
 fn check_branch_usable(branch: &BranchDescriptor) -> GapResult<()> {
@@ -519,12 +552,37 @@ fn compile_step_target(
                 compiled_nodes.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
             }
 
-            let Some(primary_meta) = compiled_nodes.first().map(|entry| entry.4.clone()) else {
+            let Some(mut primary_meta) = compiled_nodes.first().map(|entry| entry.4.clone()) else {
                 return Err(GapError::new(
                     ErrorCode::Internal,
                     "pipeline step missing primary operation metadata",
                 ));
             };
+            // Aggregate worst-case trust, branch status, side-effect, idempotency, and
+            // classification across all leaf nodes in a multi-leaf pipeline step.
+            for (_, _, _, _, m) in compiled_nodes.iter().skip(1) {
+                if trust_rank(m.trust_tier) > trust_rank(primary_meta.trust_tier) {
+                    primary_meta.trust_tier = m.trust_tier;
+                }
+                if branch_status_rank(m.branch_status)
+                    > branch_status_rank(primary_meta.branch_status)
+                {
+                    primary_meta.branch_status = m.branch_status;
+                }
+                if side_effect_rank(m.side_effect.level)
+                    > side_effect_rank(primary_meta.side_effect.level)
+                {
+                    primary_meta.side_effect.level = m.side_effect.level;
+                }
+                primary_meta.side_effect.verified &= m.side_effect.verified;
+                primary_meta.side_effect.requires_approval |= m.side_effect.requires_approval;
+                primary_meta.idempotent &= m.idempotent;
+                if classification_rank(&m.classification)
+                    > classification_rank(&primary_meta.classification)
+                {
+                    primary_meta.classification = m.classification.clone();
+                }
+            }
 
             let root_node = if compiled_nodes.len() == 1 {
                 let Some((_, _, _, single, _)) = compiled_nodes.into_iter().next() else {
@@ -698,18 +756,12 @@ fn find_exec_field<'a>(
             }
             Selection::FragmentSpread(spread) => {
                 let name = spread.fragment_name.as_str().to_owned();
-                if visited.insert(name.clone()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name)
-                        && let Some(found) = find_exec_field(
-                            doc,
-                            &frag.selection_set.selections,
-                            response_key,
-                            visited,
-                        )
-                    {
-                        return Some(found);
-                    }
-                    visited.remove(&name);
+                if visited.insert(name)
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                    && let Some(found) =
+                        find_exec_field(doc, &frag.selection_set.selections, response_key, visited)
+                {
+                    return Some(found);
                 }
             }
         }
@@ -1573,7 +1625,13 @@ pub(crate) fn evaluate_pipeline_request_cost(
                     prod = prod.saturating_mul(edge_bound.max(1));
                 }
                 if per_key_fallback_used && prod > 16 {
-                    prod = 16;
+                    return Err(GapError::new(
+                        ErrorCode::ComplexityExceeded,
+                        format!(
+                            "pipeline step `{}` multiplicative fanout {prod} exceeds per-key fallback cap 16 (FLOW-005)",
+                            step.id
+                        ),
+                    ));
                 }
                 let prod = prod.max(1);
                 if prod > u64::from(config.limits.max_pipeline_fanout) {
@@ -1794,8 +1852,14 @@ fn build_pipeline_plan_core(
                     prod = prod.saturating_mul(edge_bound.max(1));
                 }
 
-                if per_key_fallback_used && prod > 16 {
-                    prod = 16;
+                if enforce_request_caps && per_key_fallback_used && prod > 16 {
+                    return Err(GapError::new(
+                        ErrorCode::ComplexityExceeded,
+                        format!(
+                            "pipeline step `{}` multiplicative fanout {prod} exceeds per-key fallback cap 16 (FLOW-005)",
+                            step.id
+                        ),
+                    ));
                 }
 
                 let prod = prod.max(1);

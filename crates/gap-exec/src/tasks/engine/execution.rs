@@ -23,40 +23,39 @@ impl TaskEngine {
                 req_hash,
             } => {
                 let tenant = ctx.tenant_scope();
-                for _ in 0..100 {
-                    std::thread::sleep(Duration::from_millis(2));
-                    match self
-                        .idempotency
-                        .get(&tenant, &storage_key)
-                        .map_err(map_store_err)?
+                match self
+                    .idempotency
+                    .get(&tenant, &storage_key)
+                    .map_err(map_store_err)?
+                {
+                    Some(rec) if rec.request_hash != req_hash => Err(GapError::new(
+                        ErrorCode::IdempotencyConflict,
+                        "idempotency key already used with a different submitTask payload",
+                    )),
+                    Some(rec)
+                        if rec.status == IdempotencyStatus::Completed
+                            && rec.result_ref.is_some() =>
                     {
-                        Some(rec) if rec.request_hash != req_hash => {
-                            return Err(GapError::new(
+                        if let Some(tid_str) = rec.result_ref {
+                            self.load_replayed_task_view(&tenant, &tid_str)
+                        } else {
+                            Err(GapError::new(
                                 ErrorCode::IdempotencyConflict,
-                                "idempotency key already used with a different submitTask payload",
-                            ));
+                                "concurrent submitTask with same idempotencyKey still in progress",
+                            )
+                            .with_retry(true, Some(10)))
                         }
-                        Some(rec)
-                            if rec.status == IdempotencyStatus::Completed
-                                && rec.result_ref.is_some() =>
-                        {
-                            if let Some(tid_str) = rec.result_ref {
-                                return self.load_replayed_task_view(&tenant, &tid_str);
-                            }
-                        }
-                        None => {
-                            return Err(GapError::new(
-                                ErrorCode::Internal,
-                                "concurrent task submission aborted before persistence",
-                            ));
-                        }
-                        _ => {}
                     }
+                    None => Err(GapError::new(
+                        ErrorCode::Internal,
+                        "concurrent task submission aborted before persistence",
+                    )),
+                    _ => Err(GapError::new(
+                        ErrorCode::IdempotencyConflict,
+                        "concurrent submitTask with same idempotencyKey still in progress",
+                    )
+                    .with_retry(true, Some(10))),
                 }
-                Err(GapError::new(
-                    ErrorCode::IdempotencyConflict,
-                    "concurrent submitTask with same idempotencyKey still in progress",
-                ))
             }
             SubmitPreparation::Fresh {
                 view,

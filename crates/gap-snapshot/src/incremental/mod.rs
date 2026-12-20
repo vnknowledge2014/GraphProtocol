@@ -7,7 +7,6 @@ pub mod grace;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use apollo_compiler::Schema;
@@ -365,27 +364,37 @@ impl IncrementalComposer {
     }
 }
 
+const MAX_HASH_STRUCT_DEPTH: usize = 128;
+
+fn update_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+    let _ = hasher.update(&(bytes.len() as u64).to_le_bytes());
+    let _ = hasher.update(bytes);
+}
+
 fn digest_branch_input(input: &BranchInput) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
-    let _ = hasher.update(input.uid.to_string().as_bytes());
-    let _ = hasher.update(b"\x00");
-    let _ = hasher.update(input.id.as_str().as_bytes());
-    let _ = hasher.update(format!("{:?}:{:?}", input.protocol, input.trust).as_bytes());
-    let _ = hasher.update(input.endpoint.uri.as_bytes());
-    let _ = hasher.update(input.endpoint.transport.as_bytes());
-    let _ = hasher.update(format!("{:?}", input.status).as_bytes());
+    update_len_prefixed(&mut hasher, input.uid.to_string().as_bytes());
+    update_len_prefixed(&mut hasher, input.id.as_str().as_bytes());
+    update_len_prefixed(
+        &mut hasher,
+        format!("{:?}:{:?}", input.protocol, input.trust).as_bytes(),
+    );
+    update_len_prefixed(&mut hasher, input.endpoint.uri.as_bytes());
+    update_len_prefixed(&mut hasher, input.endpoint.transport.as_bytes());
+    update_len_prefixed(&mut hasher, format!("{:?}", input.status).as_bytes());
 
     let desc = &input.description;
-    let _ = hasher.update(desc.connector_id.as_bytes());
-    let _ = hasher.update(desc.connector_version.as_bytes());
-    let _ = hasher.update(desc.ngc_version.as_bytes());
+    update_len_prefixed(&mut hasher, desc.connector_id.as_bytes());
+    update_len_prefixed(&mut hasher, desc.connector_version.as_bytes());
+    update_len_prefixed(&mut hasher, desc.ngc_version.as_bytes());
     let _ = hasher.update(&desc.protocol.to_le_bytes());
-    let _ = hasher.update(desc.spec_hash.as_bytes());
-    let _ = hasher.update(desc.schema_sdl.as_bytes());
+    update_len_prefixed(&mut hasher, desc.spec_hash.as_bytes());
+    update_len_prefixed(&mut hasher, desc.schema_sdl.as_bytes());
     if let Some(caps) = &desc.capabilities {
         let mut pred_ops = caps.predicate_ops.clone();
         pred_ops.sort_unstable();
-        let _ = hasher.update(
+        update_len_prefixed(
+            &mut hasher,
             format!(
                 "{}:{}:{}:{:?}:{}:{}:{}:{}:{}:{}:{}:{}",
                 caps.foreach_batch,
@@ -416,75 +425,98 @@ fn digest_branch_input(input: &BranchInput) -> [u8; 32] {
         let mut edges = meta.edge_predicates.clone();
         nodes.sort();
         edges.sort();
-        let _ = hasher.update(format!("{nodes:?}{edges:?}{}", meta.synopsis_hint).as_bytes());
+        let _ = hasher.update(&(nodes.len() as u64).to_le_bytes());
+        for n in &nodes {
+            update_len_prefixed(&mut hasher, n.as_bytes());
+        }
+        let _ = hasher.update(&(edges.len() as u64).to_le_bytes());
+        for e in &edges {
+            update_len_prefixed(&mut hasher, e.as_bytes());
+        }
+        update_len_prefixed(&mut hasher, meta.synopsis_hint.as_bytes());
     }
     if let Some(auth) = &desc.auth {
         let mut scopes = auth.scopes.clone();
         scopes.sort();
-        let _ = hasher.update(
-            format!(
-                "{scopes:?}:{}:{}",
-                auth.needs_end_user_delegation, auth.resource_indicator
-            )
-            .as_bytes(),
-        );
+        let _ = hasher.update(&(scopes.len() as u64).to_le_bytes());
+        for s in &scopes {
+            update_len_prefixed(&mut hasher, s.as_bytes());
+        }
+        let _ = hasher.update(&[u8::from(auth.needs_end_user_delegation)]);
+        update_len_prefixed(&mut hasher, auth.resource_indicator.as_bytes());
     }
 
     let mut ops: Vec<&gap_proto::ngc::v1::OperationDescriptor> = desc.operations.iter().collect();
     ops.sort_by(|a, b| a.name.cmp(&b.name));
+    let _ = hasher.update(&(ops.len() as u64).to_le_bytes());
     for op in ops {
-        let mut buf = String::new();
-        let _ = write!(
-            buf,
-            "op={}:{}:{}:{}:{}:{}:{}:{}:{}:{}:",
-            op.name,
-            op.kind,
-            op.description,
-            op.side_effect_hint,
-            op.idempotent_hint,
-            op.supports_dry_run,
-            op.compensation_operation,
-            op.cost_weight,
-            op.pagination,
-            op.key_fields.join(",")
-        );
+        update_len_prefixed(&mut hasher, op.name.as_bytes());
+        let _ = hasher.update(&op.kind.to_le_bytes());
+        update_len_prefixed(&mut hasher, op.description.as_bytes());
+        let _ = hasher.update(&op.side_effect_hint.to_le_bytes());
+        let _ = hasher.update(&[u8::from(op.idempotent_hint), u8::from(op.supports_dry_run)]);
+        update_len_prefixed(&mut hasher, op.compensation_operation.as_bytes());
+        let _ = hasher.update(&op.cost_weight.to_le_bytes());
+        let _ = hasher.update(&op.pagination.to_le_bytes());
+        let _ = hasher.update(&(op.key_fields.len() as u64).to_le_bytes());
+        for kf in &op.key_fields {
+            update_len_prefixed(&mut hasher, kf.as_bytes());
+        }
         let mut exs: Vec<(String, String, bool)> = op
             .examples
             .iter()
             .map(|e| (e.intent.clone(), e.gapql.clone(), e.negative))
             .collect();
         exs.sort();
+        let _ = hasher.update(&(exs.len() as u64).to_le_bytes());
         for (i, q, neg) in exs {
-            let _ = write!(buf, "ex={neg}:{i}:{q};");
+            let _ = hasher.update(&[u8::from(neg)]);
+            update_len_prefixed(&mut hasher, i.as_bytes());
+            update_len_prefixed(&mut hasher, q.as_bytes());
         }
         let sorted_anns: BTreeMap<&String, &String> = op.annotations.iter().collect();
+        let _ = hasher.update(&(sorted_anns.len() as u64).to_le_bytes());
         for (k, v) in sorted_anns {
-            let _ = write!(buf, "ann={k}:{v};");
+            update_len_prefixed(&mut hasher, k.as_bytes());
+            update_len_prefixed(&mut hasher, v.as_bytes());
         }
-        let _ = hasher.update(buf.as_bytes());
         if let Some(in_schema) = &op.input_schema {
-            hash_prost_struct(&mut hasher, in_schema);
+            let _ = hasher.update(&[1]);
+            hash_prost_struct(&mut hasher, in_schema, 0);
+        } else {
+            let _ = hasher.update(&[0]);
         }
         if let Some(out_schema) = &op.output_schema {
-            hash_prost_struct(&mut hasher, out_schema);
+            let _ = hasher.update(&[1]);
+            hash_prost_struct(&mut hasher, out_schema, 0);
+        } else {
+            let _ = hasher.update(&[0]);
         }
     }
 
     *hasher.finalize().as_bytes()
 }
 
-fn hash_prost_struct(hasher: &mut blake3::Hasher, st: &prost_types::Struct) {
+fn hash_prost_struct(hasher: &mut blake3::Hasher, st: &prost_types::Struct, depth: usize) {
+    if depth > MAX_HASH_STRUCT_DEPTH {
+        let _ = hasher.update(b"<depth-exceeded>");
+        return;
+    }
     let _ = hasher.update(b"{");
     for (k, v) in &st.fields {
-        let _ = hasher.update(k.as_bytes());
+        update_len_prefixed(hasher, k.as_bytes());
         let _ = hasher.update(b":");
-        hash_prost_value(hasher, v);
+        hash_prost_value(hasher, v, depth + 1);
         let _ = hasher.update(b",");
     }
     let _ = hasher.update(b"}");
 }
 
-fn hash_prost_value(hasher: &mut blake3::Hasher, val: &prost_types::Value) {
+fn hash_prost_value(hasher: &mut blake3::Hasher, val: &prost_types::Value, depth: usize) {
+    if depth > MAX_HASH_STRUCT_DEPTH {
+        let _ = hasher.update(b"<depth-exceeded>");
+        return;
+    }
     match val.kind.as_ref() {
         None | Some(ProstValueKind::NullValue(_)) => {
             let _ = hasher.update(b"null");
@@ -496,13 +528,14 @@ fn hash_prost_value(hasher: &mut blake3::Hasher, val: &prost_types::Value) {
             let _ = hasher.update(&n.to_bits().to_le_bytes());
         }
         Some(ProstValueKind::StringValue(s)) => {
-            let _ = hasher.update(s.as_bytes());
+            let _ = hasher.update(b"s");
+            update_len_prefixed(hasher, s.as_bytes());
         }
-        Some(ProstValueKind::StructValue(st)) => hash_prost_struct(hasher, st),
+        Some(ProstValueKind::StructValue(st)) => hash_prost_struct(hasher, st, depth + 1),
         Some(ProstValueKind::ListValue(list)) => {
             let _ = hasher.update(b"[");
             for elem in &list.values {
-                hash_prost_value(hasher, elem);
+                hash_prost_value(hasher, elem, depth + 1);
                 let _ = hasher.update(b",");
             }
             let _ = hasher.update(b"]");

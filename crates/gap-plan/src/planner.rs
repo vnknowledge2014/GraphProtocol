@@ -152,9 +152,55 @@ pub(crate) fn collect_root_fields<'a>(
     visiting_fragments: &mut HashSet<Name>,
     out: &mut Vec<(&'a Field, Vec<SelectionDirective>)>,
 ) -> GapResult<()> {
+    collect_root_fields_with_cap(
+        doc,
+        selections,
+        inherited_directives,
+        visiting_fragments,
+        gap_ql::limits::MAX_EXPANDED_FIELDS,
+        out,
+    )
+}
+
+pub(crate) fn collect_root_fields_with_cap<'a>(
+    doc: &'a ExecutableDocument,
+    selections: &'a [Selection],
+    inherited_directives: &[SelectionDirective],
+    visiting_fragments: &mut HashSet<Name>,
+    max_expanded: u64,
+    out: &mut Vec<(&'a Field, Vec<SelectionDirective>)>,
+) -> GapResult<()> {
+    let mut expanded = 0_u64;
+    collect_root_fields_rec(
+        doc,
+        selections,
+        inherited_directives,
+        visiting_fragments,
+        max_expanded,
+        &mut expanded,
+        out,
+    )
+}
+
+fn collect_root_fields_rec<'a>(
+    doc: &'a ExecutableDocument,
+    selections: &'a [Selection],
+    inherited_directives: &[SelectionDirective],
+    visiting_fragments: &mut HashSet<Name>,
+    max_expanded: u64,
+    expanded: &mut u64,
+    out: &mut Vec<(&'a Field, Vec<SelectionDirective>)>,
+) -> GapResult<()> {
     for sel in selections {
         match sel {
             Selection::Field(field) => {
+                *expanded = expanded.saturating_add(1);
+                if *expanded > max_expanded {
+                    return Err(GapError::new(
+                        ErrorCode::ComplexityExceeded,
+                        format!("expanded root selection count exceeds maximum {max_expanded}"),
+                    ));
+                }
                 let mut combined = inherited_directives.to_vec();
                 combined.extend(extract_conditional_directives(&field.directives)?);
                 out.push((field, combined));
@@ -162,11 +208,13 @@ pub(crate) fn collect_root_fields<'a>(
             Selection::InlineFragment(inline) => {
                 let mut combined = inherited_directives.to_vec();
                 combined.extend(extract_conditional_directives(&inline.directives)?);
-                collect_root_fields(
+                collect_root_fields_rec(
                     doc,
                     &inline.selection_set.selections,
                     &combined,
                     visiting_fragments,
+                    max_expanded,
+                    expanded,
                     out,
                 )?;
             }
@@ -176,11 +224,13 @@ pub(crate) fn collect_root_fields<'a>(
                         let mut combined = inherited_directives.to_vec();
                         combined.extend(extract_conditional_directives(&spread.directives)?);
                         combined.extend(extract_conditional_directives(&frag.directives)?);
-                        collect_root_fields(
+                        collect_root_fields_rec(
                             doc,
                             &frag.selection_set.selections,
                             &combined,
                             visiting_fragments,
+                            max_expanded,
+                            expanded,
                             out,
                         )?;
                     }
@@ -242,11 +292,22 @@ fn flatten_subselection_rec(
     inherited_directives: &[SelectionDirective],
     inherited_type_condition: Option<&str>,
     visiting_fragments: &mut HashSet<Name>,
+    expanded: &mut u64,
     out: &mut Vec<SelectionField>,
 ) -> GapResult<()> {
     for sel in selections {
         match sel {
             Selection::Field(field) => {
+                *expanded = expanded.saturating_add(1);
+                if *expanded > gap_ql::limits::MAX_EXPANDED_FIELDS {
+                    return Err(GapError::new(
+                        ErrorCode::ComplexityExceeded,
+                        format!(
+                            "expanded subselection count exceeds maximum {}",
+                            gap_ql::limits::MAX_EXPANDED_FIELDS
+                        ),
+                    ));
+                }
                 let mut directives = inherited_directives.to_vec();
                 directives.extend(extract_conditional_directives(&field.directives)?);
                 let mut children = Vec::new();
@@ -265,6 +326,7 @@ fn flatten_subselection_rec(
                     &[],
                     None,
                     visiting_fragments,
+                    expanded,
                     &mut children,
                 )?;
                 out.push(SelectionField {
@@ -292,6 +354,7 @@ fn flatten_subselection_rec(
                     &combined,
                     next_tc,
                     visiting_fragments,
+                    expanded,
                     out,
                 )?;
             }
@@ -315,6 +378,7 @@ fn flatten_subselection_rec(
                             &combined,
                             next_tc,
                             visiting_fragments,
+                            expanded,
                             out,
                         )?;
                     }
@@ -335,6 +399,7 @@ pub(crate) fn flatten_subselection(
     visiting_fragments: &mut HashSet<Name>,
     out: &mut Vec<SelectionField>,
 ) -> GapResult<()> {
+    let mut expanded = 0_u64;
     flatten_subselection_rec(
         schema,
         doc,
@@ -343,6 +408,7 @@ pub(crate) fn flatten_subselection(
         inherited_directives,
         None,
         visiting_fragments,
+        &mut expanded,
         out,
     )
 }
@@ -355,6 +421,7 @@ pub(crate) fn plan_with_verified_cost(
     snapshot: &Snapshot,
     document: &ValidatedOperation,
     cost_estimate: CostEstimate,
+    max_expanded_fields: u64,
 ) -> GapResult<Plan> {
     let Some(op) = document.operation() else {
         return Err(GapError::new(
@@ -381,11 +448,12 @@ pub(crate) fn plan_with_verified_cost(
 
     let mut root_fields = Vec::new();
     let mut visiting = HashSet::new();
-    collect_root_fields(
+    collect_root_fields_with_cap(
         &document.document,
         &op.selection_set.selections,
         &[],
         &mut visiting,
+        max_expanded_fields,
         &mut root_fields,
     )?;
 
@@ -579,7 +647,10 @@ pub fn plan(
         config.request_budget_cost_units,
         config.cost_model,
     )?;
-    plan_with_verified_cost(snapshot, document, cost_estimate)
+    let max_expanded = gap_ql::limits::MAX_EXPANDED_FIELDS
+        .max(u64::from(config.limits.max_root_fields))
+        .max(u64::from(config.limits.max_aliases));
+    plan_with_verified_cost(snapshot, document, cost_estimate, max_expanded)
 }
 
 fn first_error(mut errs: Vec<GapError>) -> GapError {

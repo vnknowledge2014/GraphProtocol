@@ -190,11 +190,14 @@ impl PipelineExecutor {
                         poly_rules,
                         idem_key,
                         cancel,
+                        budget,
                         approval_claim,
                     )
                     .await
                 }
-                PlanNode::Traverse(t) => self.execute_traverse_leaf(ctx, step, t, step_vars),
+                PlanNode::Traverse(t) => {
+                    self.execute_traverse_leaf(ctx, step, t, step_vars, budget)
+                }
                 PlanNode::Parallel { nodes } => {
                     let leaf_keys: Vec<String> = (0..nodes.len())
                         .map(|idx| {

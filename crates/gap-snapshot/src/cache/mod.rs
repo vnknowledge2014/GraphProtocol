@@ -1318,13 +1318,7 @@ impl SnapshotCache {
 
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt as _;
-            fs::set_permissions(&final_path, fs::Permissions::from_mode(0o600)).map_err(|err| {
-                SnapshotCacheError::Io {
-                    path: final_path.display().to_string(),
-                    reason: err.kind().to_string(),
-                }
-            })?;
+            // Permissions (0o600) were already applied to the open temp fd before atomic rename.
             let _ = fs::File::open(&tenant_dir).and_then(|dir| dir.sync_all());
         }
 

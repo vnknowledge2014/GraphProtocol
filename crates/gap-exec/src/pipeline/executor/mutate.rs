@@ -9,6 +9,7 @@ impl PipelineExecutor {
         step: &PipelineStepPlan,
         t_node: &TraverseNode,
         step_vars: &serde_json::Map<String, serde_json::Value>,
+        budget: &ResponseSizeBudget,
     ) -> StepRunOutcome {
         let traverse_touched = vec![super::super::receipt::build_traverse_binding(step)];
         match eval_directives_included(&t_node.directives, step_vars) {
@@ -62,7 +63,11 @@ impl PipelineExecutor {
         };
 
         let caller = principal_to_store_caller(&ctx.principal);
-        let cursor_key = CursorKey::from_array([0x42; 32]);
+        let cursor_key = self
+            .deps
+            .cursor_key
+            .clone()
+            .unwrap_or_else(|| CursorKey::from_array(gap_core::csprng_bytes_32()));
         let binding = CursorBinding {
             tenant: ctx.snapshot.tenant_id.clone(),
             op_hash: "gap.traverse".to_owned(),
@@ -87,8 +92,24 @@ impl PipelineExecutor {
                 let val = serde_json::to_value(&res.subgraph).unwrap_or(serde_json::Value::Null);
                 let mut obj = serde_json::Map::new();
                 obj.insert(t_node.response_key.clone(), val);
+                let data_val = serde_json::Value::Object(obj);
+                let size_bytes = crate::exec::assembly::json_value_compact_len(&data_val);
+                if !budget.try_reserve_global(size_bytes) {
+                    return StepRunOutcome::Failed {
+                        errors: vec![crate::exec::assembly::too_large_error(
+                            budget.cap(),
+                            &[PathSegment::Field(t_node.response_key.clone())],
+                        )],
+                        actual_cost: 1,
+                        touched_ops: traverse_touched.clone(),
+                        executed_ops: traverse_touched,
+                        completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: vec![step_vars.clone()],
+                    };
+                }
                 StepRunOutcome::Executed(Box::new(StepRunSuccess {
-                    data: Some(serde_json::Value::Object(obj)),
+                    data: Some(data_val),
                     errors: Vec::new(),
                     actual_cost: 1,
                     completed_mutations: Vec::new(),
@@ -124,6 +145,7 @@ impl PipelineExecutor {
         poly_rules: &PolymorphicDenyRules,
         idem_key: &str,
         cancel: &CancellationToken,
+        budget: &ResponseSizeBudget,
         approval_claim: &Arc<AtomicBool>,
     ) -> StepRunOutcome {
         let mutate_touched = vec![super::super::receipt::build_binding_for_op(
@@ -330,8 +352,10 @@ impl PipelineExecutor {
                     mutate_touched,
                 );
             };
-            match gate.mint_bound_step_proof(
+            match gate.mint_bound_step_proof_for_tenant(
                 grant,
+                ctx.snapshot.tenant_id.as_str(),
+                m_node.branch.as_str(),
                 &ctx.principal.id,
                 &qualified_op,
                 &args_json,
@@ -390,6 +414,16 @@ impl PipelineExecutor {
             .as_ref()
             .and_then(|g| g.verifying_key().ok());
 
+        let branch_sensitive_values: Vec<String> = self
+            .deps
+            .registry
+            .get(&m_node.branch_uid)
+            .map_or_else(Vec::new, |b| {
+                b.sensitive_values()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            });
         let mut_pipeline = MutationPipeline::new(MutationPipelineConfig {
             clock: Arc::clone(&self.deps.clock),
             policy,
@@ -398,7 +432,9 @@ impl PipelineExecutor {
             approval_gate: self.deps.approval_gate.clone(),
             approval_verifying_key: approval_vk,
             approval_replay_guard: Arc::clone(&self.deps.approval_replay_guard),
-        });
+        })
+        .with_secret_redactor(Arc::clone(&self.deps.secret_redactor))
+        .with_sensitive_values(branch_sensitive_values);
 
         let mut_req = MutationExecutionRequest {
             tenant_scope: ctx.snapshot.tenant_id.scope(),
@@ -534,8 +570,24 @@ impl PipelineExecutor {
                 let _ = &mut projected;
                 let mut obj = serde_json::Map::new();
                 obj.insert(m_node.response_key.clone(), projected);
+                let data_val = serde_json::Value::Object(obj);
+                let size_bytes = crate::exec::assembly::json_value_compact_len(&data_val);
+                if !budget.try_reserve_global(size_bytes) {
+                    return StepRunOutcome::Failed {
+                        errors: vec![crate::exec::assembly::too_large_error(
+                            budget.cap(),
+                            &[PathSegment::Field(m_node.response_key.clone())],
+                        )],
+                        actual_cost: 1,
+                        touched_ops: mutate_touched.clone(),
+                        executed_ops: mutate_touched,
+                        completed_mutations: comp_records,
+                        used_approval_proof: verified_proof,
+                        active_step_vars: vec![step_vars.clone()],
+                    };
+                }
                 StepRunOutcome::Executed(Box::new(StepRunSuccess {
-                    data: Some(serde_json::Value::Object(obj)),
+                    data: Some(data_val),
                     errors: leaf_errors,
                     actual_cost: 1,
                     completed_mutations: comp_records,
@@ -551,8 +603,24 @@ impl PipelineExecutor {
             Ok(MutationExecutionResult::DryRun { dry_run_report, .. }) => {
                 let mut obj = serde_json::Map::new();
                 obj.insert(m_node.response_key.clone(), dry_run_report);
+                let data_val = serde_json::Value::Object(obj);
+                let size_bytes = crate::exec::assembly::json_value_compact_len(&data_val);
+                if !budget.try_reserve_global(size_bytes) {
+                    return StepRunOutcome::Failed {
+                        errors: vec![crate::exec::assembly::too_large_error(
+                            budget.cap(),
+                            &[PathSegment::Field(m_node.response_key.clone())],
+                        )],
+                        actual_cost: 1,
+                        touched_ops: mutate_touched.clone(),
+                        executed_ops: mutate_touched,
+                        completed_mutations: Vec::new(),
+                        used_approval_proof: None,
+                        active_step_vars: vec![step_vars.clone()],
+                    };
+                }
                 StepRunOutcome::Executed(Box::new(StepRunSuccess {
-                    data: Some(serde_json::Value::Object(obj)),
+                    data: Some(data_val),
                     errors: Vec::new(),
                     actual_cost: 1,
                     completed_mutations: Vec::new(),
@@ -693,15 +761,8 @@ impl PipelineExecutor {
             .as_ref()
             .and_then(|g| g.verifying_key().ok());
 
-        let mut_pipeline = MutationPipeline::new(MutationPipelineConfig {
-            clock: Arc::clone(&self.deps.clock),
-            policy,
-            idempotency,
-            audit: Arc::clone(&audit),
-            approval_gate: self.deps.approval_gate.clone(),
-            approval_verifying_key: approval_vk,
-            approval_replay_guard: Arc::clone(&self.deps.approval_replay_guard),
-        });
+        let base_mut_policy = policy;
+        let base_mut_idemp = idempotency;
 
         // Query live pipeline/session Rule-of-Two taint and risk score at rollback time (`BUG-2-02`, `FLOW-008`).
         let (live_risk_score, live_tainted) = if let Some(ref tracker) = self.deps.session_risk {
@@ -807,13 +868,36 @@ impl PipelineExecutor {
                 approval_claim: None,
                 cancel: CancellationToken::new(),
             };
+            let comp_sensitive_owned: Vec<String> = self
+                .deps
+                .registry
+                .get(&rec.comp_branch_uid)
+                .map_or_else(Vec::new, |b| {
+                    b.sensitive_values()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                });
+            let comp_pipeline = MutationPipeline::new(MutationPipelineConfig {
+                clock: Arc::clone(&self.deps.clock),
+                policy: Arc::clone(&base_mut_policy),
+                idempotency: Arc::clone(&base_mut_idemp),
+                audit: Arc::clone(&audit),
+                approval_gate: self.deps.approval_gate.clone(),
+                approval_verifying_key: approval_vk.clone(),
+                approval_replay_guard: Arc::clone(&self.deps.approval_replay_guard),
+            })
+            .with_secret_redactor(Arc::clone(&self.deps.secret_redactor))
+            .with_sensitive_values(comp_sensitive_owned.clone());
             let target = RegistryMutationTarget {
                 registry: &self.deps.registry,
                 branch_uid: rec.comp_branch_uid,
                 invoked: Arc::new(AtomicBool::new(false)),
             };
 
-            let comp_failure_msg = match mut_pipeline.execute(comp_req, &target).await {
+            let comp_sensitive_refs: Vec<&str> =
+                comp_sensitive_owned.iter().map(String::as_str).collect();
+            let comp_failure_msg = match comp_pipeline.execute(comp_req, &target).await {
                 Ok(
                     MutationExecutionResult::Applied { .. }
                     | MutationExecutionResult::DryRun { .. },
@@ -824,7 +908,7 @@ impl PipelineExecutor {
                 ) => Some("compensation requires human approval".to_owned()),
                 Err(err) => Some(sanitize_connector_message_with_redactor(
                     err.message(),
-                    &[],
+                    &comp_sensitive_refs,
                     Some(self.deps.secret_redactor.as_ref()),
                 )),
             };

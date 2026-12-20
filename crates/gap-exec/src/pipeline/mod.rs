@@ -203,6 +203,9 @@ pub struct PipelineRuntimeDeps {
     pub receipt_signing_key: Option<Ed25519SigningKey>,
     /// Shared gateway secret redactor for connector errors and execution receipts (`SEC-041`, `ADR-034`).
     pub secret_redactor: Arc<gap_sec::vault::Redactor>,
+    /// Optional CSPRNG-seeded cursor signing key for `PlanNode::Traverse` steps.
+    /// When `None`, a fresh key is generated via `gap_core::csprng_bytes_32()`.
+    pub cursor_key: Option<gap_core::cursor::CursorKey>,
 }
 
 impl std::fmt::Debug for PipelineRuntimeDeps {
@@ -215,6 +218,7 @@ impl std::fmt::Debug for PipelineRuntimeDeps {
             .field("has_audit", &self.audit.is_some())
             .field("has_approval_gate", &self.approval_gate.is_some())
             .field("has_receipt_key", &self.receipt_signing_key.is_some())
+            .field("has_cursor_key", &self.cursor_key.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -239,6 +243,7 @@ impl PipelineRuntimeDeps {
             alert_sink: Arc::new(NoopSagaAlertSink),
             receipt_signing_key: None,
             secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
+            cursor_key: None,
         }
     }
 }

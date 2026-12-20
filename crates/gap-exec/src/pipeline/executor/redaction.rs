@@ -278,7 +278,7 @@ impl ResponseRedactor for PipelinePiiRedactor<'_> {
                 .contains(&(parent_type.to_owned(), field_name.to_owned()))
         {
             self.forbidden_paths.insert_unique(path.to_vec());
-            return Some(serde_json::Value::Null);
+            return None;
         }
         let val = self
             .inner
@@ -359,7 +359,7 @@ pub(super) fn redact_unselected_mutation_pii_types(
     depth: usize,
 ) -> serde_json::Value {
     if depth > 32 {
-        return value.clone();
+        return serde_json::Value::Null;
     }
     match value {
         serde_json::Value::Array(items) => serde_json::Value::Array(

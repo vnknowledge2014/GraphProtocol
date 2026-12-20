@@ -37,8 +37,8 @@ use tower::Service;
 use crate::connector_layer::{BranchQueryError, ConnectorRegistry};
 use assembly::{
     FetchAssemblyInput, FetchAssemblyOutcome, ResponseSizeBudget, consume_and_project_fetch,
-    eval_directives_included, json_escaped_str_len, pre_stream_failed_fetch_outcome,
-    too_large_error,
+    eval_directives_included, json_escaped_str_len, json_value_compact_len,
+    pre_stream_failed_fetch_outcome, too_large_error,
 };
 pub use assembly::{NoopResponseRedactor, ResponseRedactor};
 pub use error::{
@@ -97,6 +97,9 @@ pub struct ExecRequest {
     pub cancel: CancellationToken,
     /// Execution concurrency, size, and deadline-margin limits.
     pub limits: ExecLimits,
+    /// Authenticated caller principal (`SEC-010`, `INV-04`), required when executing
+    /// `PlanNode::DataflowPipeline` nodes.
+    pub principal: Option<gap_core::context::Principal>,
 }
 
 impl fmt::Debug for ExecRequest {
@@ -109,6 +112,7 @@ impl fmt::Debug for ExecRequest {
             .field("deadline", &self.deadline)
             .field("cancelled", &self.cancel.is_cancelled())
             .field("limits", &self.limits)
+            .field("has_principal", &self.principal.is_some())
             .finish()
     }
 }
@@ -124,7 +128,15 @@ impl ExecRequest {
             deadline,
             cancel: CancellationToken::new(),
             limits: ExecLimits::default(),
+            principal: None,
         }
+    }
+
+    /// Sets the authenticated caller [`gap_core::context::Principal`].
+    #[must_use]
+    pub fn with_principal(mut self, principal: gap_core::context::Principal) -> Self {
+        self.principal = Some(principal);
+        self
     }
 
     /// Sets `variables`.
@@ -1040,11 +1052,16 @@ impl ExecLayer {
                     ..NodeExecOutcome::default()
                 },
                 PlanNode::DataflowPipeline(pipe) => {
-                    let principal = gap_core::context::Principal::new(
-                        "exec-layer",
-                        gap_core::context::PrincipalKind::Agent,
-                        ctx.request.snapshot.tenant_id.clone(),
-                    );
+                    let Some(principal) = ctx.request.principal.clone() else {
+                        return NodeExecOutcome {
+                            top_level_nulled: true,
+                            errors: vec![GraphqlError::new(
+                                ErrorCode::Forbidden,
+                                "authenticated caller principal is required to execute DataflowPipeline",
+                            )],
+                            ..NodeExecOutcome::default()
+                        };
+                    };
                     let mut pctx = crate::pipeline::PipelineExecContext::new(
                         Arc::clone(&ctx.request.snapshot),
                         Arc::clone(&ctx.request.plan),
@@ -1062,6 +1079,20 @@ impl ExecLayer {
                             .await;
                     let mut fields = serde_json::Map::new();
                     let val = serde_json::to_value(&pipe_res).unwrap_or(serde_json::Value::Null);
+                    let val_len = json_value_compact_len(&val);
+                    if !ctx.budget.try_reserve_global(val_len) {
+                        return NodeExecOutcome {
+                            fields: serde_json::Map::new(),
+                            errors: Vec::new(),
+                            top_level_nulled: true,
+                            too_large: Some(too_large_error(
+                                ctx.budget.cap(),
+                                &[PathSegment::Field(pipe.response_key.clone())],
+                            )),
+                            actual_cost: pipe_res.actual_cost,
+                            receipt: pipe_res.receipt,
+                        };
+                    }
                     fields.insert(pipe.response_key.clone(), val);
                     NodeExecOutcome {
                         fields,
@@ -1428,8 +1459,13 @@ impl ExecLayer {
         }
 
         // Bound request-wide parallel fetches (`RUN-015`).
-        let Ok(_parallel_permit) = ctx.parallel_sem.acquire().await else {
-            return NodeExecOutcome::default();
+        let _parallel_permit = tokio::select! {
+            biased;
+            () = ctx.exec_cancel.cancelled() => return NodeExecOutcome::default(),
+            res = ctx.parallel_sem.acquire() => match res {
+                Ok(p) => p,
+                Err(_) => return NodeExecOutcome::default(),
+            },
         };
 
         if ctx.exec_cancel.is_cancelled() {
@@ -2004,5 +2040,45 @@ mod tests {
             resp_partial.data,
             Some(json!({ "itemsA": [{ "value": "a1" }], "itemsB": null }))
         );
+    }
+
+    // spec: INV-04, SEC-010
+    #[tokio::test]
+    async fn m20_batch2a_dataflow_pipeline_requires_authenticated_principal() {
+        let (snap, _peer_uid, _plan) = build_coalesced_peer_snapshot();
+        let pipe = gap_plan::DataflowPipelineNode {
+            response_key: "pipe".to_owned(),
+            context_id: None,
+            is_mutation: false,
+            fail_fast: false,
+            saga: false,
+            idempotency_key: None,
+            outer_cost: 0,
+            max_effective_fanout: 0,
+            total_cost: 0,
+            waves: Vec::new(),
+        };
+        let plan = Arc::new(Plan {
+            root: PlanNode::DataflowPipeline(Box::new(pipe)),
+            operation_name: None,
+            cost: gap_plan::PlanCost {
+                planned_cost: 0,
+                effective_budget: None,
+                warnings: Vec::new(),
+            },
+            branches: Vec::new(),
+            policy_version: 1,
+        });
+        let exec = ExecLayer::new(Arc::new(ConnectorRegistry::empty()));
+        let resp = exec
+            .execute(ExecRequest::new(
+                snap,
+                plan,
+                Instant::now() + Duration::from_secs(5),
+            ))
+            .await;
+        assert_eq!(resp.data, None);
+        assert_eq!(resp.errors.len(), 1);
+        assert_eq!(resp.errors[0].code(), ErrorCode::Forbidden);
     }
 }

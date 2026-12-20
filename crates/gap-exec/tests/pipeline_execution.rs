@@ -821,6 +821,7 @@ async fn bindings_type_mismatch_foreach_dedup_chunking_and_partial_errors() {
     // 4. allow_per_key_fallback = false on max_batch_size == 0 branch (`crm`) -> GAP_JOIN_NOT_BATCHABLE pre-exec!
     let mut allow_cfg = PlanConfig::default();
     allow_cfg.limits.allow_per_key_fallback = true; // bypass planner to test executor's false guard
+    allow_cfg.limits.default_list_size = 16;
     let nonbatch_doc = r#"
         query {
           gap {
@@ -5729,6 +5730,7 @@ async fn allow_per_key_fallback_enforces_16_item_cap_in_executor() {
     "#;
     let mut plan_cfg = PlanConfig::default();
     plan_cfg.limits.allow_per_key_fallback = true;
+    plan_cfg.limits.default_list_size = 16;
     plan_cfg.limits.max_pipeline_fanout = 50;
     let (plan, pipe) = compile_pipe(&snap, doc, &serde_json::Map::new(), &plan_cfg);
     let mut pctx = PipelineExecContext::new(
@@ -8099,6 +8101,7 @@ async fn allow_per_key_fallback_records_audit_marker_with_and_without_execution_
     "#;
     let mut plan_cfg = PlanConfig::default();
     plan_cfg.limits.allow_per_key_fallback = true;
+    plan_cfg.limits.default_list_size = 16;
     let (plan, pipe) = compile_pipe(&snap, doc, &serde_json::Map::new(), &plan_cfg);
 
     // 1. With `request_receipt = true` and `sync_read_receipts = true`: audit entry must include `"per_key_fallback_used": true`.

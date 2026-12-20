@@ -61,9 +61,10 @@ use crate::exec::{
     sanitize_connector_message_with_redactor,
 };
 use crate::mutate::{
-    MutationExecutionRequest, MutationExecutionResult, MutationPipeline, MutationPipelineConfig,
-    MutationTarget, PendingApproval, PendingBoundStep, bound_idempotency_key, canonical_args_hash,
-    is_sensitive_arg_key, redact_sensitive_json, verify_approval_proof,
+    DEFAULT_MAX_APPROVAL_TTL_MS, MutationExecutionRequest, MutationExecutionResult,
+    MutationPipeline, MutationPipelineConfig, MutationTarget, PendingApproval, PendingBoundStep,
+    bound_idempotency_key, canonical_args_hash, is_sensitive_arg_key, redact_sensitive_json,
+    verify_approval_proof_v2,
 };
 use crate::response::{
     PendingStepApproval, ResponseAccumulator, StepExecutionAccounting, StepOutcomeKind,

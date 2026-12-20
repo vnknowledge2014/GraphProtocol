@@ -134,7 +134,7 @@ const fn root_name_for_kind(kind: OpKind) -> &'static str {
 pub struct BoundedElementIndex {
     inner: HybridElementIndex,
     meta: Vec<IndexedElementMeta>,
-    doc_positions: Vec<usize>,
+    doc_positions: Vec<Option<usize>>,
     dense_vector_count: usize,
     config: ElementIndexBuildConfig,
 }
@@ -257,10 +257,11 @@ impl BoundedElementIndex {
         }
 
         let inner = HybridElementIndex::build(docs, config.index_config.clone())?;
-        let doc_positions: Vec<usize> = meta
+        let doc_positions: Vec<Option<usize>> = meta
             .iter()
-            .filter_map(|m| inner.doc_index_of(&m.tenant, &m.element_id))
+            .map(|m| inner.doc_index_of(&m.tenant, &m.element_id))
             .collect();
+        debug_assert_eq!(meta.len(), doc_positions.len());
 
         Ok(Self {
             inner,
@@ -304,7 +305,10 @@ impl BoundedElementIndex {
         visibility: &dyn Visibility,
     ) -> VisibilityBitset {
         let mut bitset = VisibilityBitset::new_all_hidden(self.inner.element_count());
-        for (meta, &doc_pos) in self.meta.iter().zip(self.doc_positions.iter()) {
+        for (meta, &doc_pos_opt) in self.meta.iter().zip(self.doc_positions.iter()) {
+            let Some(doc_pos) = doc_pos_opt else {
+                continue;
+            };
             let Some(branch) = snapshot.branches.get(&meta.branch_uid) else {
                 continue;
             };
@@ -364,7 +368,10 @@ impl ElementSearch for BoundedElementIndex {
         is_visible: &ElementVisibilityPredicate<'_>,
     ) -> GapResult<Vec<SearchHit>> {
         let mut bitset = VisibilityBitset::new_all_hidden(self.inner.element_count());
-        for (meta, &doc_pos) in self.meta.iter().zip(self.doc_positions.iter()) {
+        for (meta, &doc_pos_opt) in self.meta.iter().zip(self.doc_positions.iter()) {
+            let Some(doc_pos) = doc_pos_opt else {
+                continue;
+            };
             if is_visible(
                 Some(meta.branch_uid),
                 meta.operation_id.as_ref(),

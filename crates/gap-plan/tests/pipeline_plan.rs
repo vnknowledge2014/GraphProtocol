@@ -375,10 +375,33 @@ fn foreach_item_unbatchable_branch_enforces_allow_per_key_fallback_policy() {
         .expect_err("unbatchable FOREACH_ITEM must fail when allow_per_key_fallback=false");
     assert_eq!(err.code(), ErrorCode::JoinNotBatchable);
 
-    // Explicit `allow_per_key_fallback = true` -> caps fanout at 16 and emits PlanExplanation warning
+    // Explicit `allow_per_key_fallback = true` with prod > 16 fails at plan time instead of silently clamping.
     let mut cfg_allow = PlanConfig::default();
     cfg_allow.limits.allow_per_key_fallback = true;
-    let p = plan(&snap, &op, &cfg_allow).expect("allow_per_key_fallback=true succeeds");
+    let over_err =
+        plan(&snap, &op, &cfg_allow).expect_err("prod 20 > fallback cap 16 must fail at plan time");
+    assert_eq!(over_err.code(), ErrorCode::ComplexityExceeded);
+
+    // Explicit `allow_per_key_fallback = true` with prod <= 16 succeeds and emits PlanExplanation warning.
+    let q_ok = r#"
+        {
+          gap {
+            pipeline(input: {
+              steps: [
+                { id: "s1", gapql: "{ orders(first: 16) { id } }" },
+                {
+                  id: "s2", dependsOn: ["s1"],
+                  gapql: "query ($lid: ID!) { lead(id: $lid) { id email } }",
+                  bindings: [{ fromStep: "s1", path: "/orders/[*]/id", toVar: "lid", mode: FOREACH_ITEM }]
+                }
+              ]
+            }) { state }
+          }
+        }
+    "#;
+    let op_ok = validate_op(&schema, q_ok, None, &serde_json::Map::new());
+    let p = plan(&snap, &op_ok, &cfg_allow)
+        .expect("allow_per_key_fallback=true with first:16 succeeds");
     let exp = explain(&p);
     assert!(
         exp.warnings
@@ -1058,8 +1081,30 @@ fn allow_per_key_fallback_caps_fanout_at_16_and_computes_consistent_cost() {
     cfg.limits.max_pipeline_fanout = 20;
     cfg.limits.max_cost_units = 120;
 
-    let planned = plan(&snap, &op, &cfg)
-        .expect("capped at 16 within max_pipeline_fanout=20 and max_cost_units=120");
+    let err = plan(&snap, &op, &cfg).expect_err(
+        "prod 25 > fallback cap 16 must fail at plan time instead of silently clamping",
+    );
+    assert_eq!(err.code(), ErrorCode::ComplexityExceeded);
+
+    let q_ok = r#"
+        {
+          gap {
+            pipeline(input: {
+              steps: [
+                { id: "s1", gapql: "{ orders(first: 16) { id } }" },
+                {
+                  id: "s2", dependsOn: ["s1"],
+                  gapql: "query ($lid: ID!) { lead(id: $lid) { id email } }",
+                  bindings: [{ fromStep: "s1", path: "/orders/[*]/id", toVar: "lid", mode: FOREACH_ITEM }]
+                }
+              ]
+            }) { state }
+          }
+        }
+    "#;
+    let op_ok = validate_op(&schema, q_ok, None, &serde_json::Map::new());
+    let planned = plan(&snap, &op_ok, &cfg)
+        .expect("prod 16 within fallback cap 16, max_pipeline_fanout=20, max_cost_units=120");
     let PlanNode::DataflowPipeline(ref pipe) = planned.root else {
         panic!("expected DataflowPipeline");
     };

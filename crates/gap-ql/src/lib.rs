@@ -145,6 +145,68 @@ pub struct PreparedOperation {
     pub directives: ExecutableDirectives,
 }
 
+/// Estimates serialized JSON byte size of `value`, short-circuiting as soon as `acc > cap` to
+/// avoid allocating large buffers purely to reject oversized variable payloads.
+fn estimate_json_value_bytes(value: &serde_json::Value, cap: u64, acc: &mut u64) {
+    if *acc > cap {
+        return;
+    }
+    match value {
+        serde_json::Value::Null => *acc = acc.saturating_add(4),
+        serde_json::Value::Bool(true) => *acc = acc.saturating_add(4),
+        serde_json::Value::Bool(false) => *acc = acc.saturating_add(5),
+        serde_json::Value::Number(n) => {
+            *acc = acc.saturating_add(n.to_string().len() as u64);
+        }
+        serde_json::Value::String(s) => {
+            *acc = acc.saturating_add((s.len() as u64).saturating_add(2));
+        }
+        serde_json::Value::Array(items) => {
+            *acc = acc.saturating_add(2);
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    *acc = acc.saturating_add(1);
+                }
+                estimate_json_value_bytes(item, cap, acc);
+                if *acc > cap {
+                    return;
+                }
+            }
+        }
+        serde_json::Value::Object(map) => {
+            *acc = acc.saturating_add(2);
+            for (idx, (k, v)) in map.iter().enumerate() {
+                if idx > 0 {
+                    *acc = acc.saturating_add(1);
+                }
+                *acc = acc.saturating_add((k.len() as u64).saturating_add(3));
+                estimate_json_value_bytes(v, cap, acc);
+                if *acc > cap {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn estimate_json_object_bytes(
+    map: &serde_json::Map<String, serde_json::Value>,
+    cap: u64,
+) -> usize {
+    let mut acc = 2_u64;
+    for (idx, (k, v)) in map.iter().enumerate() {
+        if idx > 0 {
+            acc = acc.saturating_add(1);
+        }
+        acc = acc.saturating_add((k.len() as u64).saturating_add(3));
+        estimate_json_value_bytes(v, cap, &mut acc);
+        if acc > cap {
+            break;
+        }
+    }
+    usize::try_from(acc).unwrap_or(usize::MAX)
+}
+
 fn extract_gap_extension_cost_budget(
     extensions: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> GapResult<Option<u32>> {
@@ -217,7 +279,14 @@ pub fn prepare_request(
     let resolved = resolve_persisted_operation(request.query, request.extensions, persisted_store)
         .map_err(|e| vec![e])?;
 
-    let effective_body_bytes = request.raw_body_bytes.unwrap_or(resolved.query.len());
+    let effective_body_bytes = request.raw_body_bytes.unwrap_or_else(|| {
+        let vars_bytes = if vars.is_empty() {
+            0
+        } else {
+            estimate_json_object_bytes(vars, config.limits.max_request_body_bytes)
+        };
+        resolved.query.len().saturating_add(vars_bytes)
+    });
     if effective_body_bytes as u64 > config.limits.max_request_body_bytes {
         return Err(vec![GapError::new(
             ErrorCode::ComplexityExceeded,

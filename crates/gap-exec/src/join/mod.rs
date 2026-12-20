@@ -19,6 +19,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use crate::bulkhead::BranchBulkhead;
+use crate::exec::assembly::{ResponseSizeBudget, json_value_compact_len};
 use crate::exec::error::{GraphqlError, GraphqlErrorExtensions};
 
 /// Default planner batch cap used when sizing `foreach` chunks (`RUN-020`).
@@ -403,6 +404,20 @@ pub async fn execute_foreach_join(
     bulkhead: Option<&BranchBulkhead>,
     cancel: &CancellationToken,
 ) -> GapResult<JoinExecResult> {
+    execute_foreach_join_with_budget(lhs_rows, config, fetcher, bulkhead, cancel, false, None).await
+}
+
+/// Executes a `FOREACH_BATCH` join with explicit non-null target enforcement and incremental
+/// [`ResponseSizeBudget`] charging for every stitched RHS clone (`RUN-020..026`, `RUN-060`, `INV-18`).
+pub async fn execute_foreach_join_with_budget(
+    lhs_rows: Vec<Value>,
+    config: &JoinExecConfig,
+    fetcher: &dyn ForeachBatchFetcher,
+    bulkhead: Option<&BranchBulkhead>,
+    cancel: &CancellationToken,
+    non_null: bool,
+    budget: Option<&ResponseSizeBudget>,
+) -> GapResult<JoinExecResult> {
     if config.keys.is_empty() {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -429,6 +444,15 @@ pub async fn execute_foreach_join(
     let mut stitched_rows = lhs_rows;
 
     // Rows with null/missing keys resolve directly to null without an upstream call (`RUN-020` (2)).
+    if non_null && !extracted.null_row_indexes.is_empty() {
+        return Err(GapError::new(
+            ErrorCode::BranchError,
+            format!(
+                "non-null join field '{}' resolved to null due to missing/null LHS join key",
+                config.response_key
+            ),
+        ));
+    }
     for &null_idx in &extracted.null_row_indexes {
         set_joined_field(
             &mut stitched_rows[null_idx],
@@ -489,7 +513,13 @@ pub async fn execute_foreach_join(
             };
 
             let _bh_permit = if let Some(bh) = bulkhead {
-                Some(bh.acquire(&branch_name).await?)
+                Some(tokio::select! {
+                    biased;
+                    () = cancel_tok.cancelled() => {
+                        return Err(GapError::new(ErrorCode::Cancelled, "join chunk cancelled"));
+                    }
+                    res = bh.acquire(&branch_name) => res?,
+                })
             } else {
                 None
             };
@@ -499,14 +529,20 @@ pub async fn execute_foreach_join(
             }
 
             calls.fetch_add(1, Ordering::AcqRel);
-            let output = match fetcher.fetch_batch(key_tuples).await {
-                Ok(out) => out,
-                Err(err) => {
-                    if on_error == JoinErrorMode::FailFast {
-                        cancel_tok.cancel();
-                    }
-                    return Err(err);
+            let output = tokio::select! {
+                biased;
+                () = cancel_tok.cancelled() => {
+                    return Err(GapError::new(ErrorCode::Cancelled, "join chunk cancelled"));
                 }
+                res = fetcher.fetch_batch(key_tuples) => match res {
+                    Ok(out) => out,
+                    Err(err) => {
+                        if on_error == JoinErrorMode::FailFast {
+                            cancel_tok.cancel();
+                        }
+                        return Err(err);
+                    }
+                },
             };
 
             let row_count = chunk_row_len(&output.data);
@@ -587,6 +623,8 @@ pub async fn execute_foreach_join(
         &rhs_by_key,
         &failed_lhs_indexes,
         config,
+        non_null,
+        budget,
         &mut errors,
         &mut partial,
     )?;
@@ -620,6 +658,32 @@ pub async fn execute_remote_predicate_join(
     bulkhead: Option<&BranchBulkhead>,
     cancel: &CancellationToken,
 ) -> GapResult<JoinExecResult> {
+    execute_remote_predicate_join_with_budget(
+        lhs_rows,
+        config,
+        fetcher,
+        fallback_fetch_cap,
+        bulkhead,
+        cancel,
+        false,
+        None,
+    )
+    .await
+}
+
+/// Executes a `REMOTE_PREDICATE` join with explicit non-null enforcement and [`ResponseSizeBudget`]
+/// charging for stitched RHS clones (`RUN-023`, `RUN-060`).
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_remote_predicate_join_with_budget(
+    lhs_rows: Vec<Value>,
+    config: &JoinExecConfig,
+    fetcher: &dyn RemotePredicateFetcher,
+    fallback_fetch_cap: usize,
+    bulkhead: Option<&BranchBulkhead>,
+    cancel: &CancellationToken,
+    non_null: bool,
+    budget: Option<&ResponseSizeBudget>,
+) -> GapResult<JoinExecResult> {
     if config.keys.is_empty() {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -634,6 +698,15 @@ pub async fn execute_remote_predicate_join(
 
     let extracted = extract_and_dedup_keys(&lhs_rows, &config.keys, config.max_join_keys)?;
     let mut stitched_rows = lhs_rows;
+    if non_null && !extracted.null_row_indexes.is_empty() {
+        return Err(GapError::new(
+            ErrorCode::BranchError,
+            format!(
+                "non-null join field '{}' resolved to null due to missing/null LHS join key",
+                config.response_key
+            ),
+        ));
+    }
     for &null_idx in &extracted.null_row_indexes {
         set_joined_field(
             &mut stitched_rows[null_idx],
@@ -657,7 +730,13 @@ pub async fn execute_remote_predicate_join(
     }
 
     let _bh_permit = if let Some(bh) = bulkhead {
-        Some(bh.acquire(&config.target_branch).await?)
+        Some(tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                return Err(GapError::new(ErrorCode::Cancelled, "join cancelled"));
+            }
+            res = bh.acquire(&config.target_branch) => res?,
+        })
     } else {
         None
     };
@@ -670,7 +749,13 @@ pub async fn execute_remote_predicate_join(
             .iter()
             .map(|entry| entry.key.values().to_vec())
             .collect();
-        fetcher.fetch_with_in_keys(key_tuples).await?
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                return Err(GapError::new(ErrorCode::Cancelled, "join cancelled"));
+            }
+            res = fetcher.fetch_with_in_keys(key_tuples) => res?,
+        }
     } else {
         let cap = fallback_fetch_cap.min(config.max_join_rows).max(1);
         warnings.push(JoinWarning {
@@ -680,7 +765,13 @@ pub async fn execute_remote_predicate_join(
                 config.max_pushdown_keys
             ),
         });
-        fetcher.fetch_bounded_fallback(cap).await?
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                return Err(GapError::new(ErrorCode::Cancelled, "join cancelled"));
+            }
+            res = fetcher.fetch_bounded_fallback(cap) => res?,
+        }
     };
 
     if let Some(ts) = chunk_out.as_of {
@@ -721,6 +812,8 @@ pub async fn execute_remote_predicate_join(
         &rhs_by_key,
         &failed,
         config,
+        non_null,
+        budget,
         &mut errors,
         &mut partial,
     )?;
@@ -868,15 +961,46 @@ fn index_chunk_rows(data: ForeachBatchRows, rhs_by_key: &mut BTreeMap<String, Ve
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stitch_indexed_rows(
     stitched_rows: &mut [Value],
     extracted: &ExtractedKeys,
     rhs_by_key: &BTreeMap<String, Vec<Value>>,
     failed_lhs_indexes: &BTreeSet<usize>,
     config: &JoinExecConfig,
+    non_null: bool,
+    budget: Option<&ResponseSizeBudget>,
     errors: &mut Vec<JoinFieldError>,
     partial: &mut bool,
 ) -> GapResult<()> {
+    let charge = |val: &Value| -> GapResult<()> {
+        if let Some(b) = budget {
+            let bytes = json_value_compact_len(val);
+            if !b.try_reserve_global(bytes) {
+                return Err(GapError::new(
+                    ErrorCode::ResponseTooLarge,
+                    format!(
+                        "stitched join response exceeded max_response_bytes ({} bytes)",
+                        b.cap()
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    };
+    let require_non_null = |reason: &str| -> GapResult<()> {
+        if non_null {
+            return Err(GapError::new(
+                ErrorCode::BranchError,
+                format!(
+                    "non-null join field '{}' resolved to null ({reason})",
+                    config.response_key
+                ),
+            ));
+        }
+        Ok(())
+    };
+
     for bucket in &extracted.unique_keys {
         let active_indexes: Vec<usize> = bucket
             .lhs_indexes
@@ -892,7 +1016,9 @@ fn stitch_indexed_rows(
         match config.cardinality {
             JoinCardinality::OneToOne | JoinCardinality::ManyToOne => match matched {
                 None => {
+                    require_non_null("missing RHS row")?;
                     for idx in active_indexes {
+                        charge(&Value::Null)?;
                         set_joined_field(
                             &mut stitched_rows[idx],
                             &config.response_key,
@@ -901,7 +1027,9 @@ fn stitch_indexed_rows(
                     }
                 }
                 Some(items) if items.is_empty() => {
+                    require_non_null("empty RHS match")?;
                     for idx in active_indexes {
+                        charge(&Value::Null)?;
                         set_joined_field(
                             &mut stitched_rows[idx],
                             &config.response_key,
@@ -912,8 +1040,12 @@ fn stitch_indexed_rows(
                 Some(items)
                     if items.len() == 1 || config.on_duplicate == DuplicateKeyPolicy::First =>
                 {
-                    let chosen = items[0].clone();
+                    let chosen = &items[0];
+                    if non_null && chosen.is_null() {
+                        require_non_null("RHS row was null")?;
+                    }
                     for idx in active_indexes {
+                        charge(chosen)?;
                         set_joined_field(
                             &mut stitched_rows[idx],
                             &config.response_key,
@@ -923,17 +1055,20 @@ fn stitch_indexed_rows(
                 }
                 Some(items) => {
                     let msg = format!(
-                        "join '{}' ({:?}) expected <= 1 RHS row for key {}, observed {}",
+                        "join '{}' ({:?}) expected <= 1 RHS row for a key, observed {}",
                         config.response_key,
                         config.cardinality,
-                        bucket.key.as_encoded(),
                         items.len()
                     );
                     if config.on_error == JoinErrorMode::FailFast {
                         return Err(GapError::new(ErrorCode::JoinKeyNotUnique, msg));
                     }
+                    if non_null {
+                        return Err(GapError::new(ErrorCode::JoinKeyNotUnique, msg));
+                    }
                     *partial = true;
                     for &idx in &active_indexes {
+                        charge(&Value::Null)?;
                         set_joined_field(
                             &mut stitched_rows[idx],
                             &config.response_key,
@@ -955,6 +1090,7 @@ fn stitch_indexed_rows(
             JoinCardinality::OneToMany => {
                 let list_val = Value::Array(matched.cloned().unwrap_or_default());
                 for idx in active_indexes {
+                    charge(&list_val)?;
                     set_joined_field(
                         &mut stitched_rows[idx],
                         &config.response_key,
@@ -1881,5 +2017,73 @@ mod tests {
                 }
             }
         }
+    }
+
+    // spec: RUN-060, RUN-021
+    #[tokio::test]
+    async fn m20_batch2a_join_budget_redacts_key_and_enforces_non_null() {
+        let cancel = CancellationToken::new();
+        let mut fetcher = CountingUsersFetcher::new();
+        fetcher.multi_row_for = Some(json!("SECRET_JOIN_KEY_VALUE"));
+
+        let mut cfg = JoinExecConfig::with_defaults(
+            "users",
+            "profile",
+            JoinCardinality::OneToOne,
+            vec![JoinKeyPair {
+                from: "k".to_owned(),
+                to: "ids".to_owned(),
+            }],
+        );
+        cfg.on_duplicate = DuplicateKeyPolicy::Error;
+        cfg.on_error = JoinErrorMode::FailFast;
+
+        let dup_err = execute_foreach_join_with_budget(
+            vec![json!({ "k": "SECRET_JOIN_KEY_VALUE" })],
+            &cfg,
+            &fetcher,
+            None,
+            &cancel,
+            false,
+            None,
+        )
+        .await
+        .expect_err("duplicate key must fail");
+        assert_eq!(dup_err.code(), ErrorCode::JoinKeyNotUnique);
+        assert!(
+            !dup_err.message().contains("SECRET_JOIN_KEY_VALUE"),
+            "raw join key leaked in error: {}",
+            dup_err.message()
+        );
+
+        // Non-null join rejects null LHS key.
+        let nn_err = execute_foreach_join_with_budget(
+            vec![json!({ "k": Value::Null })],
+            &cfg,
+            &fetcher,
+            None,
+            &cancel,
+            true,
+            None,
+        )
+        .await
+        .expect_err("non-null join with null key must fail");
+        assert_eq!(nn_err.code(), ErrorCode::BranchError);
+
+        // ResponseSizeBudget bounds stitched RHS clones.
+        fetcher.multi_row_for = None;
+        let tiny_budget = ResponseSizeBudget::new(10, cancel.clone());
+        let sz_err = execute_foreach_join_with_budget(
+            vec![json!({ "k": "a" }), json!({ "k": "a" })],
+            &cfg,
+            &fetcher,
+            None,
+            &cancel,
+            false,
+            Some(&tiny_budget),
+        )
+        .await
+        .expect_err("oversized stitched RHS clones must fail ResponseTooLarge");
+        assert_eq!(sz_err.code(), ErrorCode::ResponseTooLarge);
     }
 }

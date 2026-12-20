@@ -783,22 +783,32 @@ fn fed_012_to_fetch_preserves_lhs_and_subquery_fidelity_and_joins_when_lhs_remot
     assert_eq!(rhs_fetch.operation, SUBGRAPH_QUERY_OPERATION);
     assert!(!join_node.keys.is_empty());
 
-    let Some(ArgValue::Literal(serde_json::Value::Array(subqueries))) =
-        rhs_fetch.arguments.get("subqueries")
-    else {
-        panic!("expected subqueries array");
+    let Some(ArgValue::List(subqueries)) = rhs_fetch.arguments.get("subqueries") else {
+        panic!("expected subqueries list");
     };
     assert_eq!(subqueries.len(), 2);
     let orders_sub = subqueries
         .iter()
-        .find(|s| s["field_name"] == "orders")
+        .find_map(|s| match s {
+            ArgValue::Object(m)
+                if matches!(m.get("field_name"), Some(ArgValue::Literal(serde_json::Value::String(n))) if n == "orders") =>
+            {
+                Some(m)
+            }
+            _ => None,
+        })
         .expect("orders subquery");
-    assert!(!orders_sub["keys"].as_array().expect("keys").is_empty());
-    assert_eq!(
-        orders_sub["arguments"]["currency"]["value"],
-        serde_json::json!("USD")
+    assert!(
+        matches!(orders_sub.get("keys"), Some(ArgValue::Literal(serde_json::Value::Array(k))) if !k.is_empty())
     );
-    assert_eq!(orders_sub["selection"].as_array().expect("sel").len(), 2);
+    assert!(matches!(
+        orders_sub.get("arguments"),
+        Some(ArgValue::Object(args))
+            if matches!(args.get("currency"), Some(ArgValue::Literal(serde_json::Value::String(c))) if c == "USD")
+    ));
+    assert!(
+        matches!(orders_sub.get("selection"), Some(ArgValue::Literal(serde_json::Value::Array(sel))) if sel.len() == 2)
+    );
 
     // When LHS IS on peer-p, to_fetch() preserves lhs_arguments, lhs_directives, and lhs_pushdown.
     peer_idx.insert(PeerBranchMeta {
@@ -961,4 +971,159 @@ fn fed_009_inv_20_max_hops_bounds_and_multi_depth_peer_generation_consistency() 
     )
     .expect_err("depth 2 generation conflict must fail closed");
     assert_eq!(err_gen_d2.code(), ErrorCode::BranchDrift);
+}
+
+// spec: FED-005, INV-04, INV-08, RUN-014
+#[test]
+fn m20_batch2a_zero_spec_hash_and_cache_hit_recost_regressions() {
+    let b_users_arc = make_branch(
+        "peer_p_users",
+        TrustTier::T1,
+        BranchStatus::Active,
+        100,
+        "users_list",
+        2,
+        0x11,
+    );
+    let b_orders = make_branch(
+        "peer_p_orders",
+        TrustTier::T1,
+        BranchStatus::Active,
+        100,
+        "orders_list",
+        3,
+        0x22,
+    );
+    let mut snap = Snapshot::empty(5);
+    snap.branches
+        .insert(b_users_arc.uid, Arc::clone(&b_users_arc));
+    snap.branches.insert(b_orders.uid, Arc::clone(&b_orders));
+    snap.joins = Arc::new(JoinGraph::from_active_only(vec![active_edge(
+        "e1",
+        b_users_arc.uid,
+        "Customer",
+        "orders",
+        "peer_p_orders.orders_list",
+    )]));
+
+    // 1. Zeroed `branch.spec_hash` fails closed with `BranchDrift`.
+    let mut b_users = (*b_users_arc).clone();
+    b_users.spec_hash = [0u8; 32];
+    snap.branches.insert(b_users.uid, Arc::new(b_users.clone()));
+    let mut peer_idx = PeerCapabilityIndex::new();
+    peer_idx.insert(PeerBranchMeta {
+        branch_uid: b_users.uid,
+        branch_id: b_users.id.clone(),
+        peer_node_id: "peer-p".to_owned(),
+        peer_branch_id: "peer_p_users".to_owned(),
+        peer_spec_hash: hex_byte(0x11),
+        peer_snapshot_generation: 100,
+        supports_subgraph_query: true,
+        remote_operations: BTreeMap::new(),
+    });
+    peer_idx.insert(PeerBranchMeta {
+        branch_uid: b_orders.uid,
+        branch_id: b_orders.id.clone(),
+        peer_node_id: "peer-p".to_owned(),
+        peer_branch_id: "peer_p_orders".to_owned(),
+        peer_spec_hash: hex_byte(0x22),
+        peer_snapshot_generation: 100,
+        supports_subgraph_query: true,
+        remote_operations: BTreeMap::new(),
+    });
+    let err_zero = plan_federated_joins(
+        base_lhs_fetch(&b_users, "users_list"),
+        &snap,
+        &[join_req("Customer", "orders", 1)],
+        &peer_idx,
+        &FederatedPlanLimits::default(),
+        1,
+    )
+    .expect_err("zeroed spec_hash must fail closed");
+    assert_eq!(err_zero.code(), ErrorCode::BranchDrift);
+
+    // 2. Empty `meta.peer_spec_hash` fails closed with `BranchDrift`.
+    b_users.spec_hash = [0x11; 32];
+    snap.branches.insert(b_users.uid, Arc::new(b_users.clone()));
+    let mut peer_idx_empty = PeerCapabilityIndex::new();
+    peer_idx_empty.insert(PeerBranchMeta {
+        branch_uid: b_users.uid,
+        branch_id: b_users.id.clone(),
+        peer_node_id: "peer-p".to_owned(),
+        peer_branch_id: "peer_p_users".to_owned(),
+        peer_spec_hash: String::new(),
+        peer_snapshot_generation: 100,
+        supports_subgraph_query: true,
+        remote_operations: BTreeMap::new(),
+    });
+    peer_idx_empty.insert(PeerBranchMeta {
+        branch_uid: b_orders.uid,
+        branch_id: b_orders.id.clone(),
+        peer_node_id: "peer-p".to_owned(),
+        peer_branch_id: "peer_p_orders".to_owned(),
+        peer_spec_hash: hex_byte(0x22),
+        peer_snapshot_generation: 100,
+        supports_subgraph_query: true,
+        remote_operations: BTreeMap::new(),
+    });
+    let err_empty = plan_federated_joins(
+        base_lhs_fetch(&b_users, "users_list"),
+        &snap,
+        &[join_req("Customer", "orders", 1)],
+        &peer_idx_empty,
+        &FederatedPlanLimits::default(),
+        1,
+    )
+    .expect_err("empty peer_spec_hash must fail closed");
+    assert_eq!(err_empty.code(), ErrorCode::BranchDrift);
+
+    // 3. `get_or_plan_federated_for_operation` re-costs Request 2's variables on cache hit.
+    let sdl = "type Item { id: ID! } type Query { items(first: Int!): [Item!]! }";
+    let schema =
+        apollo_compiler::Schema::parse_and_validate(sdl, "recost.graphql").expect("schema");
+    let mut vars_small = serde_json::Map::new();
+    vars_small.insert("n".to_owned(), serde_json::json!(2));
+    let mut vars_big = serde_json::Map::new();
+    vars_big.insert("n".to_owned(), serde_json::json!(5000));
+    let doc_small = gap_ql::validate_document(
+        &schema,
+        "query($n: Int!) { items(first: $n) { id } }",
+        None,
+        &vars_small,
+    )
+    .expect("small valid");
+    let doc_big = gap_ql::validate_document(
+        &schema,
+        "query($n: Int!) { items(first: $n) { id } }",
+        None,
+        &vars_big,
+    )
+    .expect("big valid");
+    let mut cfg = PlanConfig::default();
+    cfg.limits.max_cost_units = 500;
+    let cache = PlanCache::default();
+    let doc_hash = [0x44; 32];
+    let build_plan = || {
+        let est = CostEstimate {
+            planned_cost: 2,
+            effective_budget: None,
+            warnings: Vec::new(),
+        };
+        let plan = gap_plan::Plan {
+            root: PlanNode::Fetch(base_lhs_fetch(&b_orders, "orders_list")),
+            operation_name: None,
+            cost: est.clone().into(),
+            branches: vec![b_orders.id.clone()],
+            policy_version: snap.policy_version,
+        };
+        Ok((plan, est))
+    };
+    let hit1 = cache
+        .get_or_plan_federated_for_operation(&snap, doc_hash, &doc_small, &cfg, build_plan)
+        .expect("small request caches");
+    assert_eq!(hit1.status, PlanCacheStatus::Miss);
+    let err_big = cache
+        .get_or_plan_federated_for_operation(&snap, doc_hash, &doc_big, &cfg, build_plan)
+        .expect_err("large Request 2 variables must fail ComplexityExceeded on cache hit");
+    assert_eq!(err_big.code(), ErrorCode::ComplexityExceeded);
 }

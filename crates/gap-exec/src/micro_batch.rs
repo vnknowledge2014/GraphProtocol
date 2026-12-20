@@ -20,12 +20,13 @@ use gap_core::runtime_profile::MicroBatchConfig;
 use gap_proto::ngc::v1::Selection;
 use gap_sec::crypto::blake3_hash;
 use serde_json::Value;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, Semaphore, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant as TokioInstant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 const MAX_SELECTION_HASH_DEPTH: usize = 128;
+const MAX_IN_FLIGHT_MICRO_BATCHES: usize = 64;
 
 /// Partition key strictly isolating coalesced read batches (`RUN-105`, `INV-09`).
 ///
@@ -440,22 +441,42 @@ fn dispatch_bucket_chunks(
     only_full_chunks: bool,
     executor: &Arc<dyn MicroBatchExecutor>,
     counters: &Arc<MicroBatchCounters>,
+    in_flight: &Arc<Semaphore>,
 ) where
     Arc<dyn MicroBatchExecutor>: 'static,
 {
+    bucket.retain(|item| !item.reply.is_closed());
     while (!only_full_chunks && !bucket.is_empty()) || bucket.len() >= max_batch {
         let take = bucket.len().min(max_batch);
         let chunk: Vec<PendingMicroItem> = bucket.drain(..take).collect();
         let mut args = Vec::with_capacity(chunk.len());
         let mut replies = Vec::with_capacity(chunk.len());
         for item in chunk {
+            if item.reply.is_closed() {
+                continue;
+            }
             args.push(item.arguments);
             replies.push(item.reply);
         }
+        if replies.is_empty() {
+            continue;
+        }
+        let Ok(permit) = Arc::clone(in_flight).try_acquire_owned() else {
+            let err = GapError::new(
+                ErrorCode::Overloaded,
+                "micro-batch coalescer in-flight batch limit reached",
+            )
+            .with_retry(true, None);
+            for tx in replies {
+                let _ = tx.send(Err(err.clone()));
+            }
+            continue;
+        };
         let exec = Arc::clone(executor);
         let cnt = Arc::clone(counters);
         let bucket_key = key.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let outcome = exec.execute_batch(&bucket_key, args).await;
             deliver_batch_results(replies, outcome, &cnt);
         });
@@ -467,6 +488,9 @@ fn fold_drained(
     buckets: &mut HashMap<MicroBatchKey, Vec<PendingMicroItem>>,
 ) {
     for item in drained.drain(..) {
+        if item.reply.is_closed() {
+            continue;
+        }
         buckets.entry(item.key.clone()).or_default().push(item);
     }
 }
@@ -482,6 +506,7 @@ async fn run_worker(
     let window = Duration::from_micros(config.window_us.max(1));
     let max_batch = config.max_batch.max(1);
     let drain_cap = ring.capacity().min(max_batch.saturating_mul(16).max(64));
+    let in_flight = Arc::new(Semaphore::new(MAX_IN_FLIGHT_MICRO_BATCHES));
     let mut drained = Vec::with_capacity(drain_cap);
     let mut buckets: HashMap<MicroBatchKey, Vec<PendingMicroItem>> = HashMap::new();
 
@@ -514,7 +539,9 @@ async fn run_worker(
         loop {
             buckets.retain(|key, bucket| {
                 if bucket.len() >= max_batch {
-                    dispatch_bucket_chunks(key, bucket, max_batch, true, &executor, &counters);
+                    dispatch_bucket_chunks(
+                        key, bucket, max_batch, true, &executor, &counters, &in_flight,
+                    );
                 }
                 !bucket.is_empty()
             });
@@ -563,7 +590,15 @@ async fn run_worker(
         }
 
         for (key, mut bucket) in buckets.drain() {
-            dispatch_bucket_chunks(&key, &mut bucket, max_batch, false, &executor, &counters);
+            dispatch_bucket_chunks(
+                &key,
+                &mut bucket,
+                max_batch,
+                false,
+                &executor,
+                &counters,
+                &in_flight,
+            );
         }
     }
 

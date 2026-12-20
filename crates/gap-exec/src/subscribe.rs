@@ -766,7 +766,16 @@ fn scrub_event_json(
                 .collect(),
         ),
         Value::Object(mut map) => {
+            let is_abstract = type_name.is_some_and(|tn| {
+                matches!(
+                    schema.types.get(tn),
+                    Some(ExtendedType::Interface(_) | ExtendedType::Union(_))
+                )
+            });
             let effective_type = resolve_runtime_object_type(schema, type_name, &map);
+            if is_abstract && effective_type.is_none() {
+                return Value::Null;
+            }
             if let Some(sel) = selection.filter(|s| !s.fields.is_empty()) {
                 let mut out = Map::with_capacity(sel.fields.len() + 1);
                 if let Some(tn) = map.remove("__typename") {
@@ -855,12 +864,24 @@ fn resolve_runtime_object_type(
     declared: Option<&str>,
     obj: &Map<String, Value>,
 ) -> Option<String> {
-    if let Some(raw_tn) = obj.get("__typename").and_then(Value::as_str)
-        && matches!(schema.types.get(raw_tn), Some(ExtendedType::Object(_)))
-    {
-        return Some(raw_tn.to_owned());
+    let declared_name = declared?;
+    match schema.types.get(declared_name) {
+        Some(ExtendedType::Object(_)) => Some(declared_name.to_owned()),
+        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => {
+            let raw_tn = obj
+                .get("__typename")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())?;
+            if matches!(schema.types.get(raw_tn), Some(ExtendedType::Object(_)))
+                && crate::exec::assembly::schema_type_matches(schema, declared_name, raw_tn)
+            {
+                Some(raw_tn.to_owned())
+            } else {
+                None
+            }
+        }
+        _ => Some(declared_name.to_owned()),
     }
-    declared.map(str::to_owned)
 }
 
 fn schema_field_has_pii(schema: &Schema, type_name: Option<&str>, field_name: &str) -> bool {
@@ -1059,6 +1080,43 @@ mod tests {
                 },
                 "note": "hello ***"
             })
+        );
+    }
+
+    // spec: SEC-085, INV-04
+    #[test]
+    fn m20_batch2a_resolve_runtime_object_type_ignores_spoof_and_fails_closed_abstract() {
+        let sdl = r#"
+            directive @pii on FIELD_DEFINITION
+            interface Node { id: ID! }
+            type SecretItem implements Node { id: ID! email: String @pii }
+            type SafeItem implements Node { id: ID! label: String }
+            type Query { ping: Boolean }
+        "#;
+        let schema = apollo_compiler::Schema::parse(sdl, "sub_m20.graphql")
+            .unwrap()
+            .validate()
+            .unwrap();
+        let redactor = Redactor::new();
+
+        // Spoofed `__typename: "SafeItem"` on concrete `SecretItem` is ignored -> PII still masked.
+        let spoof = json!({ "__typename": "SafeItem", "id": "1", "email": "alice@secret.test" });
+        let out_obj = scrub_event_json(
+            spoof,
+            &schema,
+            Some("SecretItem"),
+            None,
+            false,
+            &redactor,
+            0,
+        );
+        assert_eq!(out_obj["email"], json!("***"));
+
+        // Abstract `Node` missing `__typename` fails closed to `Null`.
+        let missing = json!({ "id": "1", "email": "alice@secret.test" });
+        assert_eq!(
+            scrub_event_json(missing, &schema, Some("Node"), None, false, &redactor, 0),
+            serde_json::Value::Null
         );
     }
 }

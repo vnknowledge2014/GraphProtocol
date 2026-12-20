@@ -345,6 +345,32 @@ pub fn sanitize_branch_sdl(input: &BranchCompositionInput<'_>) -> GapResult<Sani
 
     for def in &mut ast_doc.definitions {
         match def {
+            Definition::SchemaDefinition(sdef) => {
+                let err = GapError::new(
+                    ErrorCode::ValidationError,
+                    "branch SDL must not define a custom `schema` root definition (GQL-030)",
+                );
+                return Err(
+                    if let Some(loc) = span_to_source_location(sdef.location(), &sources) {
+                        err.with_locations(vec![loc])
+                    } else {
+                        err
+                    },
+                );
+            }
+            Definition::SchemaExtension(sext) => {
+                let err = GapError::new(
+                    ErrorCode::ValidationError,
+                    "branch SDL must not extend the `schema` root definition (GQL-030)",
+                );
+                return Err(
+                    if let Some(loc) = span_to_source_location(sext.location(), &sources) {
+                        err.with_locations(vec![loc])
+                    } else {
+                        err
+                    },
+                );
+            }
             Definition::ObjectTypeDefinition(obj_node) => {
                 let obj = obj_node.make_mut();
                 let type_name = obj.name.as_str().to_owned();
@@ -392,6 +418,15 @@ pub fn sanitize_branch_sdl(input: &BranchCompositionInput<'_>) -> GapResult<Sani
             Definition::InterfaceTypeDefinition(iface_node) => {
                 let iface = iface_node.make_mut();
                 let type_name = iface.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut iface.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
                 sanitize_fields(
                     &type_name,
                     &mut iface.fields,
@@ -404,6 +439,15 @@ pub fn sanitize_branch_sdl(input: &BranchCompositionInput<'_>) -> GapResult<Sani
             Definition::InterfaceTypeExtension(iface_node) => {
                 let iface = iface_node.make_mut();
                 let type_name = iface.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut iface.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
                 sanitize_fields(
                     &type_name,
                     &mut iface.fields,
@@ -413,7 +457,165 @@ pub fn sanitize_branch_sdl(input: &BranchCompositionInput<'_>) -> GapResult<Sani
                     &mut warnings,
                 );
             }
-            _ => {}
+            Definition::ScalarTypeDefinition(scalar_node) => {
+                let scalar = scalar_node.make_mut();
+                let type_name = scalar.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut scalar.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+            }
+            Definition::ScalarTypeExtension(scalar_node) => {
+                let scalar = scalar_node.make_mut();
+                let type_name = scalar.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut scalar.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+            }
+            Definition::UnionTypeDefinition(union_node) => {
+                let union_def = union_node.make_mut();
+                let type_name = union_def.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut union_def.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+            }
+            Definition::UnionTypeExtension(union_node) => {
+                let union_def = union_node.make_mut();
+                let type_name = union_def.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut union_def.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+            }
+            Definition::EnumTypeDefinition(enum_node) => {
+                let enum_def = enum_node.make_mut();
+                let type_name = enum_def.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut enum_def.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+                for val_node in &mut enum_def.values {
+                    let val = val_node.make_mut();
+                    let label = format!("{type_name}.{}", val.value);
+                    sanitize_type_or_field_directives(
+                        &mut val.directives,
+                        &label,
+                        input,
+                        false,
+                        false,
+                        &sources,
+                        &mut warnings,
+                    );
+                }
+            }
+            Definition::EnumTypeExtension(enum_node) => {
+                let enum_def = enum_node.make_mut();
+                let type_name = enum_def.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut enum_def.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+                for val_node in &mut enum_def.values {
+                    let val = val_node.make_mut();
+                    let label = format!("{type_name}.{}", val.value);
+                    sanitize_type_or_field_directives(
+                        &mut val.directives,
+                        &label,
+                        input,
+                        false,
+                        false,
+                        &sources,
+                        &mut warnings,
+                    );
+                }
+            }
+            Definition::InputObjectTypeDefinition(input_node) => {
+                let inp = input_node.make_mut();
+                let type_name = inp.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut inp.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+                for fnode in &mut inp.fields {
+                    let f = fnode.make_mut();
+                    let label = format!("{type_name}.{}", f.name);
+                    sanitize_type_or_field_directives(
+                        &mut f.directives,
+                        &label,
+                        input,
+                        false,
+                        false,
+                        &sources,
+                        &mut warnings,
+                    );
+                }
+            }
+            Definition::InputObjectTypeExtension(input_node) => {
+                let inp = input_node.make_mut();
+                let type_name = inp.name.as_str().to_owned();
+                sanitize_type_or_field_directives(
+                    &mut inp.directives,
+                    &type_name,
+                    input,
+                    false,
+                    false,
+                    &sources,
+                    &mut warnings,
+                );
+                for fnode in &mut inp.fields {
+                    let f = fnode.make_mut();
+                    let label = format!("{type_name}.{}", f.name);
+                    sanitize_type_or_field_directives(
+                        &mut f.directives,
+                        &label,
+                        input,
+                        false,
+                        false,
+                        &sources,
+                        &mut warnings,
+                    );
+                }
+            }
+            Definition::DirectiveDefinition(_)
+            | Definition::OperationDefinition(_)
+            | Definition::FragmentDefinition(_) => {}
         }
     }
 

@@ -16,14 +16,27 @@ pub const MAX_SUGGESTION_EDIT_DISTANCE: usize = 2;
 /// Maximum fallback `__search` hits appended after edit-distance matches (`GQL-070`).
 pub const MAX_SEARCH_FALLBACK_HITS: usize = 3;
 
+/// Maximum target length eligible for edit-distance suggestion scoring (`GQL-070`).
+pub const MAX_SUGGESTION_TARGET_LEN: usize = 256;
+
 /// Computes the exact Levenshtein edit distance between `a` and `b`.
+///
+/// Early-exits with `MAX_SUGGESTION_EDIT_DISTANCE + 1` when either input exceeds
+/// [`MAX_SUGGESTION_TARGET_LEN`] or the length difference exceeds
+/// [`MAX_SUGGESTION_EDIT_DISTANCE`].
 #[must_use]
 pub fn levenshtein_distance(a: &str, b: &str) -> usize {
     if a == b {
         return 0;
     }
+    if a.len() > MAX_SUGGESTION_TARGET_LEN || b.len() > MAX_SUGGESTION_TARGET_LEN {
+        return MAX_SUGGESTION_EDIT_DISTANCE + 1;
+    }
     let a_chars: Vec<char> = a.chars().collect();
     let b_chars: Vec<char> = b.chars().collect();
+    if a_chars.len().abs_diff(b_chars.len()) > MAX_SUGGESTION_EDIT_DISTANCE {
+        return MAX_SUGGESTION_EDIT_DISTANCE + 1;
+    }
     if a_chars.is_empty() {
         return b_chars.len();
     }
@@ -55,6 +68,9 @@ pub fn rank_did_you_mean<'a>(
     target: &str,
     candidates: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
+    if target.len() > MAX_SUGGESTION_TARGET_LEN {
+        return Vec::new();
+    }
     let mut scored: Vec<(usize, &str)> = candidates
         .into_iter()
         .filter(|cand| !cand.starts_with("__") || *cand == "__search" || *cand == "__metaGraph")

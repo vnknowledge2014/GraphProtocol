@@ -2349,7 +2349,7 @@ pub(crate) fn check_pipeline_ast_limits_in_op(
     Ok(())
 }
 
-fn exec_selection_directives_included(
+pub(crate) fn exec_selection_directives_included(
     directives: &executable::DirectiveList,
     vars: &JsonMap,
 ) -> bool {
@@ -2383,12 +2383,14 @@ fn extract_raw_pipelines_from_exec(
 ) -> GapResult<Vec<RawPipelineInvocation>> {
     let mut out = Vec::new();
     let mut visited = BTreeSet::new();
+    let mut expanded = 0_u64;
     collect_exec_pipelines(
         doc,
         op.object_type().as_str(),
         &op.selection_set.selections,
         coerced_vars,
         &mut visited,
+        &mut expanded,
         &mut out,
     )?;
     Ok(out)
@@ -2400,11 +2402,24 @@ fn collect_exec_pipelines(
     selections: &[executable::Selection],
     coerced_vars: Option<&JsonMap>,
     visited_frags: &mut BTreeSet<String>,
+    expanded: &mut u64,
     out: &mut Vec<RawPipelineInvocation>,
 ) -> GapResult<()> {
     for sel in selections {
         match sel {
             executable::Selection::Field(field) => {
+                if !visited_frags.is_empty() {
+                    *expanded = expanded.saturating_add(1);
+                    if *expanded > crate::limits::MAX_EXPANDED_FIELDS {
+                        return Err(GapError::new(
+                            ErrorCode::ComplexityExceeded,
+                            format!(
+                                "expanded field count exceeds maximum {}",
+                                crate::limits::MAX_EXPANDED_FIELDS
+                            ),
+                        ));
+                    }
+                }
                 if let Some(vars) = coerced_vars
                     && !exec_selection_directives_included(&field.directives, vars)
                 {
@@ -2442,6 +2457,7 @@ fn collect_exec_pipelines(
                             &field.selection_set.selections,
                             coerced_vars,
                             visited_frags,
+                            expanded,
                             out,
                         )?;
                     }
@@ -2463,6 +2479,7 @@ fn collect_exec_pipelines(
                     &inline.selection_set.selections,
                     coerced_vars,
                     visited_frags,
+                    expanded,
                     out,
                 )?;
             }
@@ -2473,22 +2490,21 @@ fn collect_exec_pipelines(
                     continue;
                 }
                 let key = spread.fragment_name.as_str().to_owned();
-                if visited_frags.insert(key.clone()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name)
-                        && coerced_vars.is_none_or(|vars| {
-                            exec_selection_directives_included(&frag.directives, vars)
-                        })
-                    {
-                        collect_exec_pipelines(
-                            doc,
-                            frag.type_condition().as_str(),
-                            &frag.selection_set.selections,
-                            coerced_vars,
-                            visited_frags,
-                            out,
-                        )?;
-                    }
-                    visited_frags.remove(&key);
+                if visited_frags.insert(key)
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                    && coerced_vars.is_none_or(|vars| {
+                        exec_selection_directives_included(&frag.directives, vars)
+                    })
+                {
+                    collect_exec_pipelines(
+                        doc,
+                        frag.type_condition().as_str(),
+                        &frag.selection_set.selections,
+                        coerced_vars,
+                        visited_frags,
+                        expanded,
+                        out,
+                    )?;
                 }
             }
         }
@@ -2586,25 +2602,23 @@ fn validate_inline_submit_tasks_in_exec(
                     continue;
                 }
                 let key = spread.fragment_name.as_str().to_owned();
-                if visited_frags.insert(key.clone()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name)
-                        && outer_coerced_vars.is_none_or(|vars| {
-                            exec_selection_directives_included(&frag.directives, vars)
-                        })
-                    {
-                        validate_inline_submit_tasks_in_exec(
-                            doc,
-                            frag.type_condition().as_str(),
-                            &frag.selection_set.selections,
-                            visited_frags,
-                            max_steps,
-                            persisted_store,
-                            projected_schema,
-                            outer_coerced_vars,
-                            validate_step_semantics,
-                        )?;
-                    }
-                    visited_frags.remove(&key);
+                if visited_frags.insert(key)
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                    && outer_coerced_vars.is_none_or(|vars| {
+                        exec_selection_directives_included(&frag.directives, vars)
+                    })
+                {
+                    validate_inline_submit_tasks_in_exec(
+                        doc,
+                        frag.type_condition().as_str(),
+                        &frag.selection_set.selections,
+                        visited_frags,
+                        max_steps,
+                        persisted_store,
+                        projected_schema,
+                        outer_coerced_vars,
+                        validate_step_semantics,
+                    )?;
                 }
             }
         }
@@ -2741,16 +2755,15 @@ fn check_dynamic_space_binding_ast_selections(
             }
             Selection::FragmentSpread(spread) => {
                 let key = spread.fragment_name.as_str().to_owned();
-                if visited_frags.insert(key.clone()) {
-                    if let Some(frag) = fragments.get(spread.fragment_name.as_str()) {
-                        check_dynamic_space_binding_ast_selections(
-                            fragments,
-                            &frag.selection_set,
-                            bound_vars,
-                            visited_frags,
-                        )?;
-                    }
-                    visited_frags.remove(&key);
+                if visited_frags.insert(key)
+                    && let Some(frag) = fragments.get(spread.fragment_name.as_str())
+                {
+                    check_dynamic_space_binding_ast_selections(
+                        fragments,
+                        &frag.selection_set,
+                        bound_vars,
+                        visited_frags,
+                    )?;
                 }
             }
         }
@@ -2830,16 +2843,15 @@ fn check_dynamic_space_binding(
             }
             executable::Selection::FragmentSpread(spread) => {
                 let key = spread.fragment_name.as_str().to_owned();
-                if visited_frags.insert(key.clone()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name) {
-                        check_dynamic_space_binding(
-                            doc,
-                            &frag.selection_set.selections,
-                            bound_vars,
-                            visited_frags,
-                        )?;
-                    }
-                    visited_frags.remove(&key);
+                if visited_frags.insert(key)
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                {
+                    check_dynamic_space_binding(
+                        doc,
+                        &frag.selection_set.selections,
+                        bound_vars,
+                        visited_frags,
+                    )?;
                 }
             }
         }
@@ -3070,9 +3082,24 @@ fn find_selected_field<'a>(
     response_key: &str,
     visited: &mut BTreeSet<String>,
 ) -> Option<&'a executable::Field> {
+    let mut expanded = 0_u64;
+    find_selected_field_inner(doc, selections, response_key, visited, &mut expanded)
+}
+
+fn find_selected_field_inner<'a>(
+    doc: &'a ExecutableDocument,
+    selections: &'a [executable::Selection],
+    response_key: &str,
+    visited: &mut BTreeSet<String>,
+    expanded: &mut u64,
+) -> Option<&'a executable::Field> {
     for sel in selections {
+        if *expanded >= crate::limits::MAX_EXPANDED_FIELDS {
+            return None;
+        }
         match sel {
             executable::Selection::Field(field) => {
+                *expanded = expanded.saturating_add(1);
                 let key = field
                     .alias
                     .as_ref()
@@ -3082,29 +3109,29 @@ fn find_selected_field<'a>(
                 }
             }
             executable::Selection::InlineFragment(inline) => {
-                if let Some(found) = find_selected_field(
+                if let Some(found) = find_selected_field_inner(
                     doc,
                     &inline.selection_set.selections,
                     response_key,
                     visited,
+                    expanded,
                 ) {
                     return Some(found);
                 }
             }
             executable::Selection::FragmentSpread(spread) => {
                 let name = spread.fragment_name.as_str().to_owned();
-                if visited.insert(name.clone()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name)
-                        && let Some(found) = find_selected_field(
-                            doc,
-                            &frag.selection_set.selections,
-                            response_key,
-                            visited,
-                        )
-                    {
-                        return Some(found);
-                    }
-                    visited.remove(&name);
+                if visited.insert(name)
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                    && let Some(found) = find_selected_field_inner(
+                        doc,
+                        &frag.selection_set.selections,
+                        response_key,
+                        visited,
+                        expanded,
+                    )
+                {
+                    return Some(found);
                 }
             }
         }

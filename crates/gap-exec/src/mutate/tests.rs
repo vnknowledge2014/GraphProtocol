@@ -23,10 +23,10 @@ use gap_store::tasks::{DEFAULT_APPROVAL_TTL_MS, InMemoryTaskStore, TaskStatus, T
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    ApprovalDecisionOutcome, ApprovalGate, ApprovalReplayGuard, MutationExecutionRequest,
-    MutationExecutionResult, MutationPipeline, MutationPipelineConfig, MutationTarget,
-    canonical_args_hash, deterministic_approval_summary, json_to_prost_struct,
-    prost_struct_to_json, sign_approval_proof, verify_approval_proof,
+    ApprovalDecisionOutcome, ApprovalGate, ApprovalReplayGuard, DEFAULT_MAX_APPROVAL_TTL_MS,
+    MutationExecutionRequest, MutationExecutionResult, MutationPipeline, MutationPipelineConfig,
+    MutationTarget, canonical_args_hash, deterministic_approval_summary, json_to_prost_struct,
+    prost_struct_to_json, sign_approval_proof_v2, verify_approval_proof_v2,
 };
 
 #[derive(Default)]
@@ -137,9 +137,32 @@ impl MutationTarget for ScriptedMutateTarget {
                     .as_ref()
                     .map(|c| c.idempotency_key.as_str())
                     .unwrap_or("");
-                verify_approval_proof(vk, proof, &request.operation, hash, ikey, None).map_err(
-                    |_| NgcErrorInfo::new(NgcErrorCode::PermissionDenied, "invalid ApprovalProof"),
-                )?;
+                verify_approval_proof_v2(
+                    vk,
+                    proof,
+                    request.ctx.as_ref().map_or("", |c| c.tenant_id.as_str()),
+                    request
+                        .operation
+                        .split_once('.')
+                        .map_or(request.operation.as_str(), |(b, _)| b),
+                    &request.operation,
+                    hash,
+                    ikey,
+                    gap_core::clock::Timestamp::from_unix_millis(
+                        request
+                            .ctx
+                            .as_ref()
+                            .map_or(1_700_000_000_000, |c| c.deadline_unix_ms.saturating_sub(1)),
+                    )
+                    .unwrap_or_else(|_| {
+                        gap_core::clock::Timestamp::from_unix_millis(1_700_000_000_000).unwrap()
+                    }),
+                    DEFAULT_MAX_APPROVAL_TTL_MS,
+                    None,
+                )
+                .map_err(|_| {
+                    NgcErrorInfo::new(NgcErrorCode::PermissionDenied, "invalid ApprovalProof")
+                })?;
             }
             if request.dry_run {
                 return Ok(MutateResponse {
@@ -407,12 +430,16 @@ async fn mutate_approval_gate_four_eyes_expiry_and_signed_proof_verification() {
     let tampered_args_hash =
         canonical_args_hash(&req.operation, &serde_json::json!({"orderId": "ord-999"}));
     assert_eq!(
-        verify_approval_proof(
+        verify_approval_proof_v2(
             &vk,
             &proof,
+            "acme",
+            "commerce",
             &req.operation,
             tampered_args_hash,
             "idem-refund-1",
+            clock.now_timestamp(),
+            DEFAULT_MAX_APPROVAL_TTL_MS,
             None
         )
         .expect_err("tampered args must fail")
@@ -420,12 +447,16 @@ async fn mutate_approval_gate_four_eyes_expiry_and_signed_proof_verification() {
         ErrorCode::Forbidden
     );
     assert_eq!(
-        verify_approval_proof(
+        verify_approval_proof_v2(
             &vk,
             &proof,
+            "acme",
+            "commerce",
             "commerce.otherOp",
             real_hash,
             "idem-refund-1",
+            clock.now_timestamp(),
+            DEFAULT_MAX_APPROVAL_TTL_MS,
             None
         )
         .expect_err("tampered op must fail")
@@ -433,15 +464,36 @@ async fn mutate_approval_gate_four_eyes_expiry_and_signed_proof_verification() {
         ErrorCode::Forbidden
     );
     assert_eq!(
-        verify_approval_proof(
+        verify_approval_proof_v2(
             &vk,
             &proof,
+            "acme",
+            "commerce",
             &req.operation,
             real_hash,
             "idem-different",
+            clock.now_timestamp(),
+            DEFAULT_MAX_APPROVAL_TTL_MS,
             None
         )
         .expect_err("tampered key must fail")
+        .code(),
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        verify_approval_proof_v2(
+            &vk,
+            &proof,
+            "other-tenant",
+            "commerce",
+            &req.operation,
+            real_hash,
+            "idem-refund-1",
+            clock.now_timestamp(),
+            DEFAULT_MAX_APPROVAL_TTL_MS,
+            None
+        )
+        .expect_err("cross-tenant proof must fail")
         .code(),
         ErrorCode::Forbidden
     );
@@ -505,8 +557,10 @@ async fn mutate_approval_gate_four_eyes_expiry_and_signed_proof_verification() {
 
     // Wrong signing key is also rejected as forgery (NGC-032).
     let rogue_sk = Ed25519SigningKey::from_seed([0x99_u8; 32]).expect("rogue");
-    let forged = sign_approval_proof(
+    let forged = sign_approval_proof_v2(
         &rogue_sk,
+        "acme",
+        "commerce",
         &pending.approval_id.to_string(),
         "approver-2",
         clock.now_timestamp(),
@@ -516,9 +570,20 @@ async fn mutate_approval_gate_four_eyes_expiry_and_signed_proof_verification() {
     )
     .expect("sign forged");
     assert_eq!(
-        verify_approval_proof(&vk, &forged, &req.operation, real_hash, "idem-forged", None)
-            .expect_err("forged key fails")
-            .code(),
+        verify_approval_proof_v2(
+            &vk,
+            &forged,
+            "acme",
+            "commerce",
+            &req.operation,
+            real_hash,
+            "idem-forged",
+            clock.now_timestamp(),
+            DEFAULT_MAX_APPROVAL_TTL_MS,
+            None
+        )
+        .expect_err("forged key fails")
+        .code(),
         ErrorCode::Forbidden
     );
 }
@@ -839,8 +904,10 @@ async fn mutate_four_eyes_denies_self_approval_across_delegation_and_bound_steps
     // `MutationPipeline::execute` also enforces four-eyes across `req.delegators` AND `principal.delegation`.
     let args = serde_json::json!({ "amount": 50 });
     let args_hash = canonical_args_hash("commerce.charge", &args);
-    let alice_proof = sign_approval_proof(
+    let alice_proof = sign_approval_proof_v2(
         &test_signing_key(),
+        "acme",
+        "commerce",
         &pending.approval_id.to_string(),
         "alice",
         clock.now_timestamp(),
@@ -879,6 +946,8 @@ async fn mutate_four_eyes_denies_self_approval_across_delegation_and_bound_steps
         "commerce.charge",
         SideEffectLevel::Irreversible,
     );
+    // Supply a distinct delegator so Cedar reaches MutationPipeline's four-eyes check against `principal.delegation`.
+    req_via_chain.delegators = vec![operator_principal("unrelated-delegator", &acme)];
     req_via_chain.arguments = args.clone();
     req_via_chain.authz_context.approved = true;
     req_via_chain.authz_context.approver_is_different = true;
@@ -931,4 +1000,95 @@ async fn mutate_four_eyes_denies_self_approval_across_delegation_and_bound_steps
         )
         .expect_err("bound step proof must enforce four-eyes against requester_delegation");
     assert_eq!(err_bound.code(), ErrorCode::Forbidden);
+}
+
+// spec: NGC-032, INV-09
+#[test]
+fn m20_batch2a_approval_v2_bindings_ttl_and_bounded_replay_guard() {
+    let sk = test_signing_key();
+    let vk = sk.verifying_key().expect("vk");
+    let now = gap_core::clock::Timestamp::from_unix_millis(1_700_000_000_000).expect("ts");
+    let args_hash = canonical_args_hash("commerce.charge", &serde_json::json!({ "amount": 10 }));
+
+    let proof = sign_approval_proof_v2(
+        &sk,
+        "acme",
+        "commerce",
+        "appr-1",
+        "reviewer",
+        now,
+        "commerce.charge",
+        args_hash,
+        "idem-1",
+    )
+    .expect("sign v2");
+
+    // Wrong branch rejected.
+    assert_eq!(
+        verify_approval_proof_v2(
+            &vk,
+            &proof,
+            "acme",
+            "other-branch",
+            "commerce.charge",
+            args_hash,
+            "idem-1",
+            now,
+            DEFAULT_MAX_APPROVAL_TTL_MS,
+            None,
+        )
+        .expect_err("wrong branch rejected")
+        .code(),
+        ErrorCode::Forbidden
+    );
+
+    // Embedded NUL byte rejected.
+    assert_eq!(
+        sign_approval_proof_v2(
+            &sk,
+            "acme",
+            "commerce",
+            "appr\0evil",
+            "reviewer",
+            now,
+            "commerce.charge",
+            args_hash,
+            "idem-1",
+        )
+        .expect_err("NUL byte rejected")
+        .code(),
+        ErrorCode::ValidationError
+    );
+
+    // Expired TTL rejected.
+    let later =
+        gap_core::clock::Timestamp::from_unix_millis(1_700_000_000_000 + 60_000).expect("later");
+    assert_eq!(
+        verify_approval_proof_v2(
+            &vk,
+            &proof,
+            "acme",
+            "commerce",
+            "commerce.charge",
+            args_hash,
+            "idem-1",
+            later,
+            30_000,
+            None,
+        )
+        .expect_err("expired TTL rejected")
+        .code(),
+        ErrorCode::Forbidden
+    );
+
+    // Replay guard keyed by `(tenant_id, approval_id)` rejects reuse with different idempotency_key.
+    let guard = ApprovalReplayGuard::with_bounds(128, 1_000);
+    assert!(guard.consume_once_for_tenant("acme", "appr-1", "idem-1", now));
+    assert!(!guard.consume_once_for_tenant("acme", "appr-1", "idem-2", now));
+    assert!(guard.consume_once_for_tenant("beta", "appr-1", "idem-1", now));
+
+    // After TTL elapses, entry is evicted and reusable only after expiry.
+    let after_ttl =
+        gap_core::clock::Timestamp::from_unix_millis(1_700_000_000_000 + 2_000).expect("after");
+    assert!(guard.consume_once_for_tenant("acme", "appr-1", "idem-3", after_ttl));
 }

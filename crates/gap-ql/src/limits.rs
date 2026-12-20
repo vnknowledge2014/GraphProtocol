@@ -20,6 +20,10 @@ pub const HARD_MAX_TRAVERSE_DEPTH: u32 = 16;
 /// Hard upper bound on `TraverseInput.first` (`GQL-040`).
 pub const HARD_MAX_TRAVERSE_FIRST: u32 = 1_000;
 
+/// Per-request upper bound on total fragment-expanded field selections preventing billion-laughs
+/// `O(2^N)` fragment DAG expansion bombs (`GQL-041`).
+pub const MAX_EXPANDED_FIELDS: u64 = 4_096;
+
 /// Summary of static structural metrics computed for a GraphQL request document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DocumentMetrics {
@@ -209,6 +213,54 @@ fn count_expanded_aliases_exec(
                     visiting.remove(&spread.fragment_name);
                     memo.insert(spread.fragment_name.clone(), frag_aliases);
                     total = total.saturating_add(frag_aliases);
+                }
+            }
+        }
+    }
+    total
+}
+
+fn count_expanded_fields_exec(
+    doc: &apollo_compiler::ExecutableDocument,
+    selections: &[apollo_compiler::executable::Selection],
+    visiting: &mut HashSet<Name>,
+    memo: &mut HashMap<Name, u64>,
+) -> u64 {
+    let mut total = 0_u64;
+    for sel in selections {
+        match sel {
+            apollo_compiler::executable::Selection::Field(field) => {
+                total = total.saturating_add(1);
+                total = total.saturating_add(count_expanded_fields_exec(
+                    doc,
+                    &field.selection_set.selections,
+                    visiting,
+                    memo,
+                ));
+            }
+            apollo_compiler::executable::Selection::InlineFragment(inline) => {
+                total = total.saturating_add(count_expanded_fields_exec(
+                    doc,
+                    &inline.selection_set.selections,
+                    visiting,
+                    memo,
+                ));
+            }
+            apollo_compiler::executable::Selection::FragmentSpread(spread) => {
+                if let Some(&cached) = memo.get(&spread.fragment_name) {
+                    total = total.saturating_add(cached);
+                } else if visiting.insert(spread.fragment_name.clone()) {
+                    let frag_fields = doc.fragments.get(&spread.fragment_name).map_or(0, |frag| {
+                        count_expanded_fields_exec(
+                            doc,
+                            &frag.selection_set.selections,
+                            visiting,
+                            memo,
+                        )
+                    });
+                    visiting.remove(&spread.fragment_name);
+                    memo.insert(spread.fragment_name.clone(), frag_fields);
+                    total = total.saturating_add(frag_fields);
                 }
             }
         }
@@ -474,6 +526,22 @@ pub fn enforce_operation_limits(
         return Err(GapError::new(
             ErrorCode::ComplexityExceeded,
             format!("alias count {expanded_aliases} exceeds maximum {max_aliases}"),
+        ));
+    }
+
+    let expanded_fields = count_expanded_fields_exec(
+        &validated.document,
+        &op.selection_set.selections,
+        &mut HashSet::new(),
+        &mut HashMap::new(),
+    );
+    let expanded_cap = MAX_EXPANDED_FIELDS
+        .max(u64::from(limits.max_root_fields))
+        .max(u64::from(limits.max_aliases));
+    if expanded_fields > expanded_cap {
+        return Err(GapError::new(
+            ErrorCode::ComplexityExceeded,
+            format!("expanded field count {expanded_fields} exceeds maximum {expanded_cap}"),
         ));
     }
 

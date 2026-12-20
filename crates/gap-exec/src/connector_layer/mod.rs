@@ -150,7 +150,10 @@ impl<T> AccountedStream<T> {
             return;
         }
         self.recorded = true;
-        let latency = self.start.elapsed();
+        let latency = self
+            .clock
+            .now_instant()
+            .saturating_duration_since(self.start);
         let now = self.elapsed_now();
         if let Some(permit) = self.probe_permit.take() {
             permit.record(outcome, latency, now);
@@ -734,15 +737,47 @@ impl ConnectorRegistryBuilder {
     }
 
     /// Registers multiple replicas for `uid` with P2C load balancing (`RTE-073`, `RTE-074`).
+    ///
+    /// Empty `specs` are ignored with a warning to avoid inserting an unusable empty entry.
+    /// Prefer [`Self::try_register_replicas`] to fail explicitly on empty replica lists.
     #[must_use]
     pub fn register_replicas(
-        mut self,
+        self,
         uid: BranchUid,
         label: &str,
         default_timeout_ms: u32,
         max_in_flight: u32,
         specs: Vec<ReplicaSpec>,
     ) -> Self {
+        if specs.is_empty() {
+            tracing::warn!(%uid, "ignoring register_replicas call with empty replica specs");
+            return self;
+        }
+        match self.try_register_replicas(uid, label, default_timeout_ms, max_in_flight, specs) {
+            Ok(next) => next,
+            Err(_) => unreachable!("empty specs already handled"),
+        }
+    }
+
+    /// Fallible version of [`Self::register_replicas`] that rejects empty `specs`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorCode::ValidationError`] when `specs` is empty.
+    pub fn try_register_replicas(
+        mut self,
+        uid: BranchUid,
+        label: &str,
+        default_timeout_ms: u32,
+        max_in_flight: u32,
+        specs: Vec<ReplicaSpec>,
+    ) -> GapResult<Self> {
+        if specs.is_empty() {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("branch `{uid}` register_replicas requires at least one replica spec"),
+            ));
+        }
         let label_arc = self.sanitize_label(&uid, Some(label));
         let replicas: Vec<Replica> = specs
             .into_iter()
@@ -773,7 +808,7 @@ impl ConnectorRegistryBuilder {
             .collect();
         self.entries
             .insert(uid, RegisteredBranch::new_multi(replicas));
-        self
+        Ok(self)
     }
 
     /// Finalizes the immutable [`ConnectorRegistry`].
@@ -1060,10 +1095,18 @@ impl ConnectorRegistry {
             )));
         };
 
-        // Deposit first-attempt token (`RTE-091`).
-        branch.replicas[0].replica.slot.on_first_attempt();
-
-        let call_start = Instant::now();
+        if scope.cancel.is_cancelled() {
+            return Err(BranchQueryError::Connector(NgcErrorInfo::new(
+                NgcErrorCode::Cancelled,
+                "call cancelled before dispatch",
+            )));
+        }
+        if TokioInstant::now() >= scope.deadline {
+            return Err(BranchQueryError::Connector(NgcErrorInfo::new(
+                NgcErrorCode::DeadlineExceeded,
+                "call deadline exceeded before dispatch",
+            )));
+        }
 
         let mut rng = match self.rng_seed {
             Some(seed) => XorShift64::new(seed),
@@ -1072,6 +1115,7 @@ impl ConnectorRegistry {
 
         let mut excluded: Vec<usize> = Vec::new();
         let mut last_error: Option<NgcErrorInfo> = None;
+        let mut credited_first_attempt = false;
 
         for attempt in 0..=self.resilience.max_retries {
             let now = self.now();
@@ -1092,13 +1136,12 @@ impl ConnectorRegistry {
                     .replicas
                     .iter()
                     .filter_map(|entry| {
-                        if let Admission::Rejected { retry_after } =
-                            entry.replica.slot.breaker().admit(now)
-                        {
-                            Some(retry_after.as_millis() as u64)
-                        } else {
-                            None
-                        }
+                        entry
+                            .replica
+                            .slot
+                            .breaker()
+                            .retry_after_readonly(now)
+                            .map(|d| d.as_millis() as u64)
                     })
                     .min()
                     .unwrap_or(5_000);
@@ -1120,13 +1163,12 @@ impl ConnectorRegistry {
                     .enumerate()
                     .filter(|(idx, _)| !excluded.contains(idx))
                     .filter_map(|(_, entry)| {
-                        if let Admission::Rejected { retry_after } =
-                            entry.replica.slot.breaker().admit(now)
-                        {
-                            Some(retry_after.as_millis() as u64)
-                        } else {
-                            None
-                        }
+                        entry
+                            .replica
+                            .slot
+                            .breaker()
+                            .retry_after_readonly(now)
+                            .map(|d| d.as_millis() as u64)
                     })
                     .min()
                     .unwrap_or(5_000);
@@ -1198,6 +1240,12 @@ impl ConnectorRegistry {
                 }
             };
 
+            // Deposit first-attempt token to the selected replica (`RTE-091`).
+            if !credited_first_attempt {
+                entry.replica.slot.on_first_attempt();
+                credited_first_attempt = true;
+            }
+
             // In-flight guard (`RTE-071`).
             let in_flight_guard = InFlightGuard::acquire(&entry.replica.slot);
 
@@ -1210,6 +1258,7 @@ impl ConnectorRegistry {
                     .or_insert_with(|| v.clone());
             }
 
+            let attempt_start = self.clock.now_instant();
             let stream_result = entry
                 .replica
                 .client
@@ -1221,16 +1270,17 @@ impl ConnectorRegistry {
 
             match stream_result {
                 Ok(stream) => {
+                    let clock_now = self.clock.now_instant();
                     let accounted = AccountedStream {
                         inner: Some(stream),
                         slot: Arc::clone(&entry.replica.slot),
                         counters: Arc::clone(&entry.counters),
                         probe_permit,
                         _in_flight: Some(in_flight_guard),
-                        start: call_start,
-                        epoch: std::time::Instant::now()
+                        start: attempt_start,
+                        epoch: clock_now
                             .checked_sub(self.epoch.elapsed())
-                            .unwrap_or_else(std::time::Instant::now),
+                            .unwrap_or(clock_now),
                         clock: Arc::clone(&self.clock),
                         recorded: false,
                     };
@@ -1238,7 +1288,10 @@ impl ConnectorRegistry {
                 }
                 Err(err) => {
                     let outcome = classify_error_code(err.code);
-                    let latency = call_start.elapsed();
+                    let latency = self
+                        .clock
+                        .now_instant()
+                        .saturating_duration_since(attempt_start);
                     let now_rec = self.now();
                     if let Some(permit) = probe_permit {
                         permit.record(outcome, latency, now_rec);
@@ -1354,53 +1407,93 @@ impl ConnectorRegistry {
             })
             .collect();
 
-        let Some(branch_idx) = select_excluding(&candidates, &[], now, &mut rng) else {
-            return Err(BranchQueryError::Registry(GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!("branch `{uid}` all replicas open"),
-            )));
-        };
-        let entry = &branch.replicas[branch_idx];
-
-        let probe_permit = match entry.replica.slot.breaker().admit(now) {
-            Admission::Allowed => None,
-            Admission::Probe(permit) => Some(permit),
-            Admission::Rejected { retry_after } => {
-                entry
-                    .counters
-                    .breaker_rejections
-                    .fetch_add(1, Ordering::Relaxed);
+        let mut excluded: Vec<usize> = Vec::new();
+        let mut saw_bulkhead_rejection = false;
+        let (entry, probe_permit, _bulkhead_permit) = loop {
+            let Some(branch_idx) = select_excluding(&candidates, &excluded, now, &mut rng) else {
+                if saw_bulkhead_rejection {
+                    return Err(BranchQueryError::Registry(
+                        GapError::new(
+                            ErrorCode::Overloaded,
+                            format!("branch `{uid}` all replicas saturated"),
+                        )
+                        .with_retry(true, None),
+                    ));
+                }
+                let min_after_ms = branch
+                    .replicas
+                    .iter()
+                    .filter_map(|entry| {
+                        entry
+                            .replica
+                            .slot
+                            .breaker()
+                            .retry_after_readonly(now)
+                            .map(|d| d.as_millis() as u64)
+                    })
+                    .min()
+                    .unwrap_or(5_000);
                 return Err(BranchQueryError::Registry(
                     GapError::new(
                         ErrorCode::BranchUnavailable,
-                        format!(
-                            "branch `{uid}` breaker Open (retry_after={}ms)",
-                            retry_after.as_millis()
-                        ),
+                        format!("branch `{uid}` all replicas open (retry_after={min_after_ms}ms)"),
                     )
-                    .with_retry(
-                        true,
-                        Some(u32::try_from(retry_after.as_millis()).unwrap_or(u32::MAX)),
-                    ),
+                    .with_retry(true, Some(u32::try_from(min_after_ms).unwrap_or(u32::MAX))),
                 ));
-            }
-        };
+            };
+            let entry = &branch.replicas[branch_idx];
 
-        let _bulkhead_permit = match Arc::clone(&entry.replica.bulkhead).try_acquire_owned() {
-            Ok(p) => p,
-            Err(_) => {
-                entry
-                    .counters
-                    .bulkhead_rejections
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(BranchQueryError::Registry(
-                    GapError::new(
-                        ErrorCode::Overloaded,
-                        format!("branch `{uid}` all replicas saturated"),
-                    )
-                    .with_retry(true, None),
-                ));
-            }
+            let probe_permit = match entry.replica.slot.breaker().admit(now) {
+                Admission::Allowed => None,
+                Admission::Probe(permit) => Some(permit),
+                Admission::Rejected { retry_after } => {
+                    entry
+                        .counters
+                        .breaker_rejections
+                        .fetch_add(1, Ordering::Relaxed);
+                    excluded.push(branch_idx);
+                    if excluded.len() >= branch.replicas.len() {
+                        return Err(BranchQueryError::Registry(
+                            GapError::new(
+                                ErrorCode::BranchUnavailable,
+                                format!(
+                                    "branch `{uid}` breaker Open (retry_after={}ms)",
+                                    retry_after.as_millis()
+                                ),
+                            )
+                            .with_retry(
+                                true,
+                                Some(u32::try_from(retry_after.as_millis()).unwrap_or(u32::MAX)),
+                            ),
+                        ));
+                    }
+                    continue;
+                }
+            };
+
+            let bulkhead_permit = match Arc::clone(&entry.replica.bulkhead).try_acquire_owned() {
+                Ok(p) => p,
+                Err(_) => {
+                    saw_bulkhead_rejection = true;
+                    entry
+                        .counters
+                        .bulkhead_rejections
+                        .fetch_add(1, Ordering::Relaxed);
+                    excluded.push(branch_idx);
+                    if excluded.len() >= branch.replicas.len() {
+                        return Err(BranchQueryError::Registry(
+                            GapError::new(
+                                ErrorCode::Overloaded,
+                                format!("branch `{uid}` all replicas saturated"),
+                            )
+                            .with_retry(true, None),
+                        ));
+                    }
+                    continue;
+                }
+            };
+
+            break (entry, probe_permit, bulkhead_permit);
         };
 
         let _in_flight_guard = InFlightGuard::acquire(&entry.replica.slot);
@@ -1412,9 +1505,12 @@ impl ConnectorRegistry {
                 .or_insert_with(|| v.clone());
         }
 
-        let call_start = Instant::now();
+        let call_start = self.clock.now_instant();
         let res = entry.replica.client.mutate(request, merged_scope).await;
-        let latency = call_start.elapsed();
+        let latency = self
+            .clock
+            .now_instant()
+            .saturating_duration_since(call_start);
         let now_rec = self.now();
         match &res {
             Ok(_) => {
@@ -1495,53 +1591,93 @@ impl ConnectorRegistry {
             })
             .collect();
 
-        let Some(branch_idx) = select_excluding(&candidates, &[], now, &mut rng) else {
-            return Err(BranchQueryError::Registry(GapError::new(
-                ErrorCode::BranchUnavailable,
-                format!("branch `{uid}` all replicas open"),
-            )));
-        };
-        let entry = &branch.replicas[branch_idx];
-
-        let probe_permit = match entry.replica.slot.breaker().admit(now) {
-            Admission::Allowed => None,
-            Admission::Probe(permit) => Some(permit),
-            Admission::Rejected { retry_after } => {
-                entry
-                    .counters
-                    .breaker_rejections
-                    .fetch_add(1, Ordering::Relaxed);
+        let mut excluded: Vec<usize> = Vec::new();
+        let mut saw_bulkhead_rejection = false;
+        let (entry, probe_permit, _bulkhead_permit) = loop {
+            let Some(branch_idx) = select_excluding(&candidates, &excluded, now, &mut rng) else {
+                if saw_bulkhead_rejection {
+                    return Err(BranchQueryError::Registry(
+                        GapError::new(
+                            ErrorCode::Overloaded,
+                            format!("branch `{uid}` all replicas saturated"),
+                        )
+                        .with_retry(true, None),
+                    ));
+                }
+                let min_after_ms = branch
+                    .replicas
+                    .iter()
+                    .filter_map(|entry| {
+                        entry
+                            .replica
+                            .slot
+                            .breaker()
+                            .retry_after_readonly(now)
+                            .map(|d| d.as_millis() as u64)
+                    })
+                    .min()
+                    .unwrap_or(5_000);
                 return Err(BranchQueryError::Registry(
                     GapError::new(
                         ErrorCode::BranchUnavailable,
-                        format!(
-                            "branch `{uid}` breaker Open (retry_after={}ms)",
-                            retry_after.as_millis()
-                        ),
+                        format!("branch `{uid}` all replicas open (retry_after={min_after_ms}ms)"),
                     )
-                    .with_retry(
-                        true,
-                        Some(u32::try_from(retry_after.as_millis()).unwrap_or(u32::MAX)),
-                    ),
+                    .with_retry(true, Some(u32::try_from(min_after_ms).unwrap_or(u32::MAX))),
                 ));
-            }
-        };
+            };
+            let entry = &branch.replicas[branch_idx];
 
-        let _bulkhead_permit = match Arc::clone(&entry.replica.bulkhead).try_acquire_owned() {
-            Ok(p) => p,
-            Err(_) => {
-                entry
-                    .counters
-                    .bulkhead_rejections
-                    .fetch_add(1, Ordering::Relaxed);
-                return Err(BranchQueryError::Registry(
-                    GapError::new(
-                        ErrorCode::Overloaded,
-                        format!("branch `{uid}` all replicas saturated"),
-                    )
-                    .with_retry(true, None),
-                ));
-            }
+            let probe_permit = match entry.replica.slot.breaker().admit(now) {
+                Admission::Allowed => None,
+                Admission::Probe(permit) => Some(permit),
+                Admission::Rejected { retry_after } => {
+                    entry
+                        .counters
+                        .breaker_rejections
+                        .fetch_add(1, Ordering::Relaxed);
+                    excluded.push(branch_idx);
+                    if excluded.len() >= branch.replicas.len() {
+                        return Err(BranchQueryError::Registry(
+                            GapError::new(
+                                ErrorCode::BranchUnavailable,
+                                format!(
+                                    "branch `{uid}` breaker Open (retry_after={}ms)",
+                                    retry_after.as_millis()
+                                ),
+                            )
+                            .with_retry(
+                                true,
+                                Some(u32::try_from(retry_after.as_millis()).unwrap_or(u32::MAX)),
+                            ),
+                        ));
+                    }
+                    continue;
+                }
+            };
+
+            let bulkhead_permit = match Arc::clone(&entry.replica.bulkhead).try_acquire_owned() {
+                Ok(p) => p,
+                Err(_) => {
+                    saw_bulkhead_rejection = true;
+                    entry
+                        .counters
+                        .bulkhead_rejections
+                        .fetch_add(1, Ordering::Relaxed);
+                    excluded.push(branch_idx);
+                    if excluded.len() >= branch.replicas.len() {
+                        return Err(BranchQueryError::Registry(
+                            GapError::new(
+                                ErrorCode::Overloaded,
+                                format!("branch `{uid}` all replicas saturated"),
+                            )
+                            .with_retry(true, None),
+                        ));
+                    }
+                    continue;
+                }
+            };
+
+            break (entry, probe_permit, bulkhead_permit);
         };
 
         let in_flight_guard = InFlightGuard::acquire(&entry.replica.slot);
@@ -1553,12 +1689,13 @@ impl ConnectorRegistry {
                 .or_insert_with(|| v.clone());
         }
 
-        let call_start = Instant::now();
+        let call_start = self.clock.now_instant();
         let stream_result = entry.replica.client.subscribe(request, merged_scope).await;
         drop(_bulkhead_permit);
 
         match stream_result {
             Ok(stream) => {
+                let clock_now = self.clock.now_instant();
                 let accounted = AccountedStream {
                     inner: Some(stream),
                     slot: Arc::clone(&entry.replica.slot),
@@ -1566,9 +1703,9 @@ impl ConnectorRegistry {
                     probe_permit,
                     _in_flight: Some(in_flight_guard),
                     start: call_start,
-                    epoch: std::time::Instant::now()
+                    epoch: clock_now
                         .checked_sub(self.epoch.elapsed())
-                        .unwrap_or_else(std::time::Instant::now),
+                        .unwrap_or(clock_now),
                     clock: Arc::clone(&self.clock),
                     recorded: false,
                 };
@@ -1576,7 +1713,10 @@ impl ConnectorRegistry {
             }
             Err(err) => {
                 let outcome = classify_error_code(err.code);
-                let latency = call_start.elapsed();
+                let latency = self
+                    .clock
+                    .now_instant()
+                    .saturating_duration_since(call_start);
                 let now_rec = self.now();
                 if let Some(permit) = probe_permit {
                     permit.record(outcome, latency, now_rec);
@@ -1634,5 +1774,19 @@ mod tests {
             .expect("s1 opens");
         // Bulkhead permit is released when open_query returns, not held by stream.
         assert_eq!(reg.available_permits(&uid), Some(1));
+    }
+
+    // spec: RTE-073, INV-02
+    #[test]
+    fn m20_batch2a_try_register_replicas_rejects_empty() {
+        let uid = BranchUid::parse("018bcfe5-6c01-7010-8101-010101010102").expect("uid");
+        let err = ConnectorRegistry::builder()
+            .try_register_replicas(uid, "empty", 5_000, 4, Vec::new())
+            .expect_err("empty replica specs must fail validation");
+        assert_eq!(err.code(), ErrorCode::ValidationError);
+        let reg = ConnectorRegistry::builder()
+            .register_replicas(uid, "empty", 5_000, 4, Vec::new())
+            .build();
+        assert!(reg.get(&uid).is_none());
     }
 }
