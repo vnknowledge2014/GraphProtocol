@@ -103,7 +103,7 @@ impl Redactor {
     /// Registers an exact secret string (plus URL-encoded and JSON-escaped variants) so every
     /// occurrence is masked even if it does not match a built-in pattern (`SEC-041`, `INV-15`).
     ///
-    /// Bounded to [`MAX_REGISTERED_SECRETS`] entries (FIFO eviction of oldest entries).
+    /// Bounded to `MAX_REGISTERED_SECRETS` entries (FIFO eviction of oldest entries).
     pub fn register_secret(&self, secret: &SecretString) {
         let raw = secret.expose_secret();
         if raw.is_empty() || REDACTED_TOKEN.contains(raw) {

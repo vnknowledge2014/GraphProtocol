@@ -560,12 +560,10 @@ pub async fn build_default_a2a_branch(
         .clamp(1, 16);
     peer_cfg.default_timeout_ms = u32::try_from(spec.timeout_ms).unwrap_or(10_000).max(1);
 
-    let egress_policy =
-        EgressPolicy::for_branch(&spec.url, spec.allow_loopback, &[] as &[&str]).map_err(|err| {
-            BranchBuildError::ConnectorInit {
-                branch_id: branch_id.clone(),
-                reason: format!("branches[{branch_index}].a2a invalid egress policy: {err}"),
-            }
+    let egress_policy = EgressPolicy::for_branch(&spec.url, spec.allow_loopback, &[] as &[&str])
+        .map_err(|err| BranchBuildError::ConnectorInit {
+            branch_id: branch_id.clone(),
+            reason: format!("branches[{branch_index}].a2a invalid egress policy: {err}"),
         })?;
     let connector = A2aPeerConnector::new(peer_cfg, transport)
         .with_egress_guard(Arc::new(gap_sec::egress::EgressGuard::new(egress_policy)));

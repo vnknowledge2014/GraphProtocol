@@ -102,7 +102,7 @@ def render_skill_download_hub(slug: str, lang: str) -> str:
         title = "Download gap-protocol Skill Bundle"
         desc = (
             "Package everything an AI coding assistant needs to configure, embed, secure, and query "
-            f"GAP v1.5.0 in one self-contained archive ({len(files)} files, {_fmt_bytes(len(zip_bytes))})."
+            f"GAP v1.5.1 in one self-contained archive ({len(files)} files, {_fmt_bytes(len(zip_bytes))})."
         )
         dl_zip_lbl = f"Download gap-protocol.zip ({_fmt_bytes(len(zip_bytes))})"
         dl_md_lbl = f"Download raw SKILL.md ({skill_lines} lines)"
@@ -114,7 +114,7 @@ def render_skill_download_hub(slug: str, lang: str) -> str:
         title = "Tải Gói Skill gap-protocol cho AI Agent"
         desc = (
             "Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, luật Cedar và script kiểm chứng để mọi "
-            f"AI Coding Agent nắm vững GAP v1.5.0 ({len(files)} tệp, {_fmt_bytes(len(zip_bytes))})."
+            f"AI Coding Agent nắm vững GAP v1.5.1 ({len(files)} tệp, {_fmt_bytes(len(zip_bytes))})."
         )
         dl_zip_lbl = f"Tải gap-protocol.zip ({_fmt_bytes(len(zip_bytes))})"
         dl_md_lbl = f"Tải bản gốc SKILL.md ({skill_lines} dòng)"

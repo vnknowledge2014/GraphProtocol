@@ -160,6 +160,7 @@ impl<M: RoutingModel> RoutingModel for BenchTimeoutFloor<M> {
         if cfg!(debug_assertions) {
             Box::pin(async move {
                 let raised = RankCtx {
+                    tenant_id: ctx.tenant_id.clone(),
                     max_side_effect: ctx.max_side_effect,
                     request_id: ctx.request_id.clone(),
                     timeout_ms: ctx.timeout_ms.max(10_000),
@@ -315,6 +316,7 @@ fn score_raw_split<'a>(
             0.05,
         );
         let ctx = RankCtx {
+            tenant_id: TenantId::default_tenant(),
             max_side_effect: SideEffectLevel::Irreversible,
             request_id: format!("raw-{idx:05}"),
             timeout_ms: 2_000,

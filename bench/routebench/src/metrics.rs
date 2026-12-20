@@ -368,6 +368,7 @@ fn score_split<'a>(
             0.05,
         );
         let ctx = RankCtx {
+            tenant_id: TenantId::default_tenant(),
             max_side_effect: SideEffectLevel::Irreversible,
             request_id: format!("rb-{idx:05}"),
             timeout_ms: 400,

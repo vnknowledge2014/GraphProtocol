@@ -10,6 +10,30 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-20
+
+### Security & Fixed — GAP `v1.5.1` (`Milestone M20`, Full-Workspace Security, Zero-Day & Contract Hardening across `40` Crates)
+
+- **Zero `unsafe` Production Workspace (`ADR-002`, `ARC-003`, `docs/UNSAFE.md`, `53d441e`):**
+  - Retired the final workspace exemption (`UNS-001`..`UNS-005`) in `crates/gap-s1/src/candle/mmap.rs` by replacing POSIX `mmap`/`munmap` FFI with safe bounded `std::fs` reads (`symlink_metadata` rejection, `O_NOFOLLOW`, Unix `(dev, ino)` validation, `take(MAX_MMAP_BYTES + 1)`). **100% of production crates** now enforce `#![forbid(unsafe_code)]`.
+- **Core, Wire, Network, Security & NGC SDK (`gap-core`, `gap-proto`, `gap-net`, `gap-sec`, `gap-ngc-sdk`, `3095376`, `13de0d9`, `0827cd7`):**
+  - Fixed IMDS `EgressGuard` bypass paths and tightened outbound pinning/IP checks across `gap-sec` and `gap-net`; enforced fail-closed mTLS validation and fixed LAN peer no-quarantine DoS in `gap-net::lan_peer`.
+  - Upgraded `ApprovalProof` to `gap-approval-v2` with tenant, branch, and TTL domain binding across security checks and connectors.
+  - Hardened Linux/macOS sandboxes, including adding the `(literal "/")` read rule in macOS Seatbelt profiles so `dyld` no longer `SIGABRT`s on startup (`0827cd7`).
+  - Fixed JWT claim injection and float `NumericDate` parsing, enforced constant-time Ed25519 verification, and tightened PQC receipt anchor checks (`gap-sec::authn`, `gap-sec::audit`).
+  - Added `gap-core::csprng` (including Windows CSPRNG support), hardened `gap-proto::wire` framing and `gap-core::ring` barriers/wait strategies, and hardened `grpc::serve_uds`, `NgcPeerService` context scrubbing, `embedding_space` validation, and `stdio` cancel-safety in `gap-ngc-sdk`.
+- **Query, Plan, Execution, Snapshot, Balance, S1, Route, Index & Models (`31e1540`, `53d441e`):**
+  - Mitigated GraphQL billion-laughs fragment bombs, blocked `T2` `extend type` hijack attempts, enforced `FED-005`, blocked `__typename` spoofing, enforced `max_response_bytes` (`RUN-060`), and switched cursor keys to CSPRNG.
+  - Fixed `gap-route` `first >= 65` panic and `NaN` fail-open scoring bugs, enforced per-tenant BM25/HNSW index isolation, and hardened `gap-s1` HTTP/SafeTensors/SHA-256/sidecar paths and `gap-models`.
+- **All Adapters (`11` NGC + MCP + A2A + AG-UI + Computer-Use, `111c22b`, `61dab6d`):**
+  - `gap-ngc-computer`: shipped multi-row SDL/wire output for `computerListWindows` and `computerFindNodes`, camelCase `AxNode` keys, screenshot `data` payload contract, and Ed25519 `ApprovalProof` verification.
+  - `gap-ngc-browser`: emitted terminal `Chunk::Complete`, exposed full typed SDL, enforced HTTP `Permissions-Policy` for W3C WebMCP (`CUA-004`), and blocked `file://` secret leakage.
+  - Fixed `gap-ngc-olap` UTF-8 slice panic and hardened `gap-ngc-cli`, `gap-ngc-code`, `gap-ngc-vector`, `gap-ngc-sql`, `gap-ngc-surreal`, `gap-ngc-openapi`, `gap-ngc-graphql`, `gap-ngc-grpc`, `gap-ngc-ndc`, `gap-ngc-peer`, `gap-mcp`, `gap-a2a`, and `gap-agui` (incl. `gap-approval-v2` and `max_response_bytes` enforcement).
+- **Store, Ingest, Transport, Server & CLI (`d1ee3d8`, `c2a0ef7`):**
+  - `gap-store`: enforced `0o700`/`0o600` SQLite directory/file permissions and atomic blob writes, and fixed SurrealDB conflict handling and persistence paths.
+  - `gap-ingest`: hardened `<gap:untrusted>` spotlighting, path traversal rejection, enricher validation, and background worker handling.
+  - `gap-transport`, `gap-server` & `gap-cli`: enforced cross-tenant `snapshot.tenant_id` checks, respected gRPC `inbound_enabled = false`, hardened TCP TLS + HTTP/3 dual-stack listeners, added `GatewayAdmission` backpressure/admission checks and `Idempotency-Key` enforcement, expanded `doctor_full` security diagnostics, adopted Windows CSPRNG, and reconciled `gap-conformance` and adversarial regression suites (`crates/gap-server/tests/m20_security_hardening.rs`).
+
 ## [1.5.0] - 2026-12-19
 
 ### Added & Changed — GAP `v1.5.0` (`Milestone M19`, `WP-M19-01`..`WP-M19-05`, `ADR-055`, `ADR-056`, `CUA-001`..`CUA-016`)

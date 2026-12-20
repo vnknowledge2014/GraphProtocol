@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 15 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "Latest Release: GAP v1.5.0 (M18 — System-1 Decision v2 & Native HTTPS TLS) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v1.5.1 (M20 — Zero-Unsafe Security & Contract Hardening) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "System-1 Decision v2 &amp; Native gap-net HTTPS TLS ( M18 , ADR-054 , RTE-047 .. 051 , RTE-067 ): Adds provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , ful",
-    "keywords": "Latest Release: GAP v1.5.0 (M18 — System-1 Decision v2 & Native HTTPS TLS) GAP Documentation Hub System-1 Decision v2 &amp; Native gap-net HTTPS TLS ( M18 , ADR-054 , RTE-047 .. 051 , RTE-067 ): Adds provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0, 1] noul , spread-aware score.confidence , usage.total_input_tokens ) with gemini_decision_1 compat; TypeSafe Jev 1.16.0 LTSafe ( jev-1.16.0 , optional 2-key true / false NOUL criteria, object/string score.legend ); and native gap-net https:// TLS ( tls_c"
+    "snippet": "Zero- unsafe Hardening &amp; Contract Parity ( M20 , ADR-002 , 40 crates): Retires UNS-001 .. UNS-005 in gap-s1 for zero unsafe across 100% of production crates ; adds gap-approval-v2 tenant",
+    "keywords": "Latest Release: GAP v1.5.1 (M20 — Zero-Unsafe Security & Contract Hardening) GAP Documentation Hub Zero- unsafe Hardening &amp; Contract Parity ( M20 , ADR-002 , 40 crates): Retires UNS-001 .. UNS-005 in gap-s1 for zero unsafe across 100% of production crates ; adds gap-approval-v2 tenant/branch/TTL binding, IMDS EgressGuard /mTLS/Seatbelt (literal &quot;/&quot;) /JWT/PQC fixes, billion-laughs/ extend type / FED-005 / __typename / RUN-060 enforcement, gap-route panic/ NaN &amp; per-tenant index fixes, gap-ngc-computer multi-row SDL/wire + gap-"
   },
   {
     "title": "Product Walkthrough Videos (1080p) — GAP Documentation Hub",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v1.5.0—including System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, embed-minimal/embed-ipc Rust setup, gap.toml across 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v1.5.1—including M20 zero-unsafe hardening (gap-approval-v2, CUA multi-row SDL), System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, embed-minimal/embed-ipc Rust setup, gap.toml across 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -799,46 +799,46 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "38-Crate Rust Architecture Map (Layers L0-L6) CLI, Runbooks & 40 Crates Higher-layer crates only depend downward (enforced by tools/check_layers.py across 40 crates; outbound egress verified across 464 production files by tools/check_egress.py ). Select a layer chip to filter modules:"
   },
   {
-    "title": "Releases (M8–M18) & Benchmarks",
+    "title": "Releases (M8–M20) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v1.5.0 (M19), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M18) & Benchmarks Complete release history from GAP v1.1 (M8) through v1.5.0 (M19), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M18 (v1.1 through v1.4.1) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v1.5.1 (M20), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M20) & Benchmarks Complete release history from GAP v1.1 (M8) through v1.5.1 (M20), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M20 (v1.1 through v1.5.1) and verified local release benchmark tables from bench/results/."
   },
   {
-    "title": "1. Release Changelog: GAP v1.1 (M8) to v1.4.1 (M18) — Releases (M8–M18) & Benchmarks",
+    "title": "1. Release Changelog: GAP v1.1 (M8) to v1.5.1 (M20) — Releases (M8–M20) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v1.5.0 (Milestone M18 · ADR-054 , RTE-047 .. 051 , RTE-067 ): Added Google provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0.0, 1.0] noul probab",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v1.4.1 (M18) Releases (M8–M18) & Benchmarks GAP v1.5.0 (Milestone M18 · ADR-054 , RTE-047 .. 051 , RTE-067 ): Added Google provider = \"gemini_decisions\" (alias \"gemini_decision_2\" &rarr; gemini-decision-2 , full [0.0, 1.0] noul probabilities, spread-aware score.confidence , and usage.total_input_tokens / total_output_tokens == 0 ) alongside gemini_decision_1 compat; added TypeSafe Jev 1.16.0 LTSafe ( jev-1.16.0 ) + optional 2-key {\"true\",\"false\"} NOUL criteria ( DecisionQuestion::NoulWithC"
+    "snippet": "GAP v1.5.1 (Milestone M20 · 2026-12-20 · 40 crates · ADR-002 , ARC-003 ): Full-workspace security, zero-day, and contract hardening: retired UNS-001 .. UNS-005 in gap-s1 for zero unsafe acro",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v1.5.1 (M20) Releases (M8–M20) & Benchmarks GAP v1.5.1 (Milestone M20 · 2026-12-20 · 40 crates · ADR-002 , ARC-003 ): Full-workspace security, zero-day, and contract hardening: retired UNS-001 .. UNS-005 in gap-s1 for zero unsafe across 100% of production crates ; added gap-approval-v2 tenant/branch/TTL binding; fixed IMDS EgressGuard bypass, fail-closed mTLS, LAN peer no-quarantine DoS, macOS Seatbelt (literal &quot;/&quot;) rule, JWT claim/float NumericDate /Ed25519/PQC receipt anchor ch"
   },
   {
-    "title": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) — Releases (M8–M18) & Benchmarks",
+    "title": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) — Releases (M8–M20) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m17-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): GAP v1.4.0 (M17) Six-Suite LM",
-    "keywords": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) Releases (M8–M18) & Benchmarks Measured directly against the compiled release binary ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): GAP v1.4.0 (M17) Six-Suite LMAX &amp; Binary IPC Benchmarks (bench/results/m17/m17_suites.json) M17 Suite &amp; Workload Spec &amp; ADR Measured p50 / p95 Latency Throughput / Speedup Safety / Gate Suite 1: LMAX Ring Buffers ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487"
+    "keywords": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (bench/results/m17/) Releases (M8–M20) & Benchmarks Measured directly against the compiled release binary ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): GAP v1.4.0 (M17) Six-Suite LMAX &amp; Binary IPC Benchmarks (bench/results/m17/m17_suites.json) M17 Suite &amp; Workload Spec &amp; ADR Measured p50 / p95 Latency Throughput / Speedup Safety / Gate Suite 1: LMAX Ring Buffers ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487"
   },
   {
-    "title": "3. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) — Releases (M8–M18) & Benchmarks",
+    "title": "3. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) — Releases (M8–M20) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m16-benchmarks",
     "snippet": "Measured directly against the compiled release binary ( bench/results/m16/m16_suites.json , deterministic seed 0x4741504D31360001 , all_m16_gates_pass: true ; dual-stack HTTP/3 QUIC continue",
-    "keywords": "3. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) Releases (M8–M18) & Benchmarks Measured directly against the compiled release binary ( bench/results/m16/m16_suites.json , deterministic seed 0x4741504D31360001 , all_m16_gates_pass: true ; dual-stack HTTP/3 QUIC continues verified via crates/gap-transport/tests/http3.rs and crates/gap-server/tests/http3_dual_stack.rs ): GAP v1.3.0 (M16) Five-Suite Release Benchmarks (bench/results/m16/m16_suites.json) M16 Suite &amp; Workload Spec &amp; ADR p50 / p95 Latency Throughput / Spee"
+    "keywords": "3. GAP v1.3.0 (M16) Release Benchmarks (bench/results/m16/) Releases (M8–M20) & Benchmarks Measured directly against the compiled release binary ( bench/results/m16/m16_suites.json , deterministic seed 0x4741504D31360001 , all_m16_gates_pass: true ; dual-stack HTTP/3 QUIC continues verified via crates/gap-transport/tests/http3.rs and crates/gap-server/tests/http3_dual_stack.rs ): GAP v1.3.0 (M16) Five-Suite Release Benchmarks (bench/results/m16/m16_suites.json) M16 Suite &amp; Workload Spec &amp; ADR p50 / p95 Latency Throughput / Spee"
   },
   {
-    "title": "4. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) — Releases (M8–M18) & Benchmarks",
+    "title": "4. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) — Releases (M8–M20) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m9-benchmarks",
     "snippet": "GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts",
-    "keywords": "4. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) Releases (M8–M18) & Benchmarks GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2.537 ms (sync) · 0.035 ms ( BATCHED_ASYNC ) 390.2 ops/s · 26,674.5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18.249 ms (Cedar pre-filter before ANN) 11,043.6 ops/"
+    "keywords": "4. M8 & M9 Release Benchmarks (bench/results/m8/ & m9/) Releases (M8–M20) & Benchmarks GAP v1.1 (M8) &amp; v1.2a (M9) Release Benchmarks (bench/results/m8/ &amp; m9/) Capability Suite Spec &amp; ADR p50 Latency (N=200 unless noted) Throughput Batching / Gate Execution Receipts (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2.537 ms (sync) · 0.035 ms ( BATCHED_ASYNC ) 390.2 ops/s · 26,674.5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18.249 ms (Cedar pre-filter before ANN) 11,043.6 ops/"
   },
   {
-    "title": "5. Token Crossover, Transport & Recovery Telemetry (ADR-021) — Releases (M8–M18) & Benchmarks",
+    "title": "5. Token Crossover, Transport & Recovery Telemetry (ADR-021) — Releases (M8–M20) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#measured-benchmarks",
     "snippet": "Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json , and bench/results/m17/m1",
-    "keywords": "5. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M18) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json , and bench/results/m17/m17_suites.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 8.8 us / 102.9k/s M17 Pre-parse ResponseCache p50 &amp; ops/s (35.15x vs uncached, 58.5x vs M16) 7.61M / 748k/s Safe-Rust SPMC ring fan-out &amp; Diamond SQL"
+    "keywords": "5. Token Crossover, Transport & Recovery Telemetry (ADR-021) Releases (M8–M20) & Benchmarks Measured directly against compiled release binaries ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json , and bench/results/m17/m17_suites.json ): 651 tokens Constant MCP schema cost from N=10 to 1,000 tools (vs Direct-MCP: 203,421) 8.8 us / 102.9k/s M17 Pre-parse ResponseCache p50 &amp; ops/s (35.15x vs uncached, 58.5x vs M16) 7.61M / 748k/s Safe-Rust SPMC ring fan-out &amp; Diamond SQL"
   },
   {
     "title": "20 Invariants, STE-100 & Paper",

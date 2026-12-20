@@ -572,7 +572,10 @@ fn outbound_connector_exposes_tasks_strips_bearer_echoes_tenant_and_backs_off() 
     let public_dns = Arc::new(gap_sec::egress::EgressGuard::with_resolver(
         gap_sec::egress::EgressPolicy::default(),
         gap_sec::egress::SequenceResolver::new(vec![
-            vec![std::net::SocketAddr::from(([93, 184, 216, 34], 443))];
+            vec![std::net::SocketAddr::from((
+                [93, 184, 216, 34],
+                443
+            ))];
             8
         ]),
     ));

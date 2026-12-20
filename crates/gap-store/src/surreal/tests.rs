@@ -835,7 +835,7 @@ fn surreal_transport_mode_executes_idempotency_and_audit_surrealql_wire_protocol
     let _ = AuditChain::System;
 }
 
-// spec: INV-15, SEC-075, ADR-020
+// spec: INV-15, SEC-075, RUN-092
 #[test]
 fn surreal_config_redacts_password_maps_conflicts_and_persists_remote_writes() {
     use std::sync::Mutex;

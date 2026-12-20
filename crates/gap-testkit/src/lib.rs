@@ -185,18 +185,11 @@ mod workspace_policy_tests {
                 .map(str::trim)
                 .any(|l| !l.starts_with("//") && l.contains("#![forbid(unsafe_code)]"));
 
-            if pkg == "gap-s1" {
-                assert!(
-                    !has_forbid_unsafe_attr,
-                    "gap-s1 is the sole crate exempted from #![forbid(unsafe_code)]"
-                );
-            } else {
-                assert!(
-                    has_forbid_unsafe_attr,
-                    "{pkg} ({}) must carry #![forbid(unsafe_code)]",
-                    entry_path.display()
-                );
-            }
+            assert!(
+                has_forbid_unsafe_attr,
+                "{pkg} ({}) must carry #![forbid(unsafe_code)]",
+                entry_path.display()
+            );
 
             for lint in required_lints {
                 assert!(

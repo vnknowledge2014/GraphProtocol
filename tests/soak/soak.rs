@@ -308,10 +308,11 @@ async fn ops_030_chaos_concurrent_snapshot_swaps_rollback_and_pinning_invariants
 
     // Concurrent requests pin snapshots (`INV-01`) while generation advances rapidly.
     let mut readers = Vec::new();
+    // Keep total burst (16 * 6 = 96) within the default `GatewayAdmission` burst cap (100).
     for _ in 0..16 {
         let app_clone = app.clone();
         readers.push(tokio::spawn(async move {
-            for _ in 0..8 {
+            for _ in 0..6 {
                 let (status, val) = send_graphql(
                     app_clone.clone(),
                     "{ customer(id: 1) { id name } customer_notes(customer_id: 1) }",

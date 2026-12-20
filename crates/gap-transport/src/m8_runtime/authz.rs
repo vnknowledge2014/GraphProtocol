@@ -536,6 +536,9 @@ pub(super) fn evaluate_standard_surface_authz_with_commit(
 ) -> Result<AuthzOutcome, PipelineError> {
     let (mut surface, surface_fields) =
         build_touched_surface_for_op(req, validated_for_surface, coerced_vars);
+    // Surface is built fresh for this request against the request-pinned `policy`; stamp its
+    // version so hot-reloaded `PolicyStore` sets do not trip the stale-plan guard (`TM-22`).
+    surface.plan_policy_version = policy.policy_version_u64();
     let t2 = surface
         .fields
         .iter()

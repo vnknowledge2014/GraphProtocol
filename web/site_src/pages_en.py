@@ -49,7 +49,7 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.5.0 · System-1 Decision v2 &amp; LMAX AI Gateway</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.5.1 · Zero-Unsafe Hardened AI Gateway</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">One typed supergraph for every AI tool.</h1>
@@ -69,7 +69,7 @@ def build_en_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v1.5.0</span>
+        <span>gap-cli v1.5.1</span>
       </div>
       <span>System-1 v2 · LMAX · GAPB v1</span>
     </div>
@@ -110,7 +110,7 @@ def build_en_part1() -> dict[str, dict]:
     <p>Master GAP-QL with an interactive 1:1 Query Builder and 4 guided ShopOps courses.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.5.0 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.5.1 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Multi-Mode</h3>
     <p>Configure <code>embed-ipc</code>, local UDS or PQC LAN hubs, caches, and Cedar policies.</p>
   </a>
@@ -348,16 +348,17 @@ def build_en_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Releases &amp; Benchmarks</h3>
-    <p>v1.1–v1.5.0 changelog, M18 S1 v2, LMAX M17 &amp; audits.</p>
+    <p>v1.1–v1.5.1 changelog, M20 zero-unsafe hardening &amp; audits.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Latest Release: GAP v1.5.0 (M18 — System-1 Decision v2 & Native HTTPS TLS)",
+                "h2": "Latest Release: GAP v1.5.1 (M20 — Zero-Unsafe Security & Contract Hardening)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>System-1 Decision v2 &amp; Native <code>gap-net</code> HTTPS TLS (<code>M18</code>, <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Adds <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, full <code>[0, 1]</code> <code>noul</code>, spread-aware <code>score.confidence</code>, <code>usage.total_input_tokens</code>) with <code>gemini_decision_1</code> compat; TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>, optional 2-key <code>true</code>/<code>false</code> <code>NOUL</code> criteria, object/string <code>score.legend</code>); and native <code>gap-net</code> <code>https://</code> TLS (<code>tls_ca_secret</code>, <code>use_system_ca_bundle</code>, <code>pqc_tls_mode</code>) with fail-closed <code>INV-17</code> fallback, <code>RTE-067</code> recalibration, and <code>gap doctor</code> checks.</li>
+  <li><strong>Zero-<code>unsafe</code> Hardening &amp; Contract Parity (<code>M20</code>, <code>ADR-002</code>, <code>40</code> crates):</strong> Retires <code>UNS-001</code>..<code>UNS-005</code> in <code>gap-s1</code> for <strong>zero <code>unsafe</code> across 100% of production crates</strong>; adds <code>gap-approval-v2</code> tenant/branch/TTL binding, IMDS <code>EgressGuard</code>/mTLS/Seatbelt <code>(literal &quot;/&quot;)</code>/JWT/PQC fixes, billion-laughs/<code>extend type</code>/<code>FED-005</code>/<code>__typename</code>/<code>RUN-060</code> enforcement, <code>gap-route</code> panic/<code>NaN</code> &amp; per-tenant index fixes, <code>gap-ngc-computer</code> multi-row SDL/wire + <code>gap-ngc-browser</code> <code>Chunk::Complete</code>/WebMCP <code>Permissions-Policy</code>, SQLite <code>0o700</code>/<code>0o600</code> atomic blobs, and cross-tenant/gRPC/<code>GatewayAdmission</code>/<code>Idempotency-Key</code> hardening.</li>
+  <li><strong>Computer Use &amp; System-1 Decision v2 (<code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> Ships <code>gap-ngc-browser</code> and <code>gap-ngc-computer</code> (<code>15</code> protocols, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), plus <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code>, <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>), and native <code>gap-net</code> <code>https://</code> TLS.</li>
   <li><strong>100% Safe-Rust LMAX Disruptor &amp; Diamond Audit (<code>M17</code>, <code>ADR-051</code>):</strong> Lock-free <code>SpscRing</code>, <code>MpscRing</code>, and <code>SpmcBroadcastRing</code> deliver up to <strong>7,610,179.0 ops/s</strong> (<strong>2.67x</strong> vs <code>Mutex&lt;VecDeque&gt;</code>); <code>NonBlockingAuditSequencer</code> hits <strong>748,157.2 ops/s</strong> enqueue (<strong>3.80 us</strong> p50) and <strong>98,593.5 ops/s</strong> durable SQLite WAL commits (<strong>125.0x</strong> <code>fsync</code> batching).</li>
   <li><strong>Pre-Parse Fast-Path, <code>GAPB</code> v1 IPC &amp; <code>ThreadPerCore</code> (<code>ADR-052</code>, <code>ADR-053</code>):</strong> Pre-parse <code>ResponseCache</code> reaches <strong>8.8 us</strong> p50 / <strong>102,921.4 ops/s</strong> (<strong>35.15x</strong> vs uncached), 16-wide pipelined <code>"GAPB"</code> v1 frames hit <strong>47,147.3 ops/s</strong>, <code>MicroBatchCoalescer</code> collapses <code>128 &rarr; 8</code> reads (<strong>93.75%</strong>), and <code>serve_thread_per_core</code> achieves <strong>23,544.5 ops/s</strong> (4 shards, <code>0</code> failures).</li>
 </ul>
@@ -401,12 +402,12 @@ def build_en_part1() -> dict[str, dict]:
         ],
         "markdown": """# GAP Documentation Hub
 
-Graph Agent Protocol (GAP v1.5.0) gives AI agents one safe, typed GraphQL-profile gateway with System-1 Decision v2 over native PQC HTTPS, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 13 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
+Graph Agent Protocol (GAP v1.5.1) gives AI agents one safe, typed GraphQL-profile gateway with zero unsafe across 100% of production crates (M20), semantic-first Computer Use & Browser UI Graph (M19), System-1 Decision v2 over native PQC HTTPS, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 15 backend protocols, and 0-3 hot-toggle transport modes without flooding context windows.
 
 - **Visual Primers:** See all 5 interactive flows in `getting-started/visual-primers.html`.
 - **Tour of GAP:** Run ShopOps queries in `getting-started/tour-of-gap.html`.
 - **CLI, Embed SDK & Config:** Read `getting-started/install-and-rust-sdk.html` and `getting-started/production-config.html`.
-- **Releases & Benchmarks:** Full M8–M18 changelog and tables in `reference/releases-and-benchmarks.html`.
+- **Releases & Benchmarks:** Full M8–M20 changelog and tables in `reference/releases-and-benchmarks.html`.
 """,
     }
 
@@ -530,7 +531,7 @@ Graph Agent Protocol (GAP v1.5.0) gives AI agents one safe, typed GraphQL-profil
                 ),
             },
         ],
-        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.5.0)
+        "markdown": """# Install, Embed Mesh & SDKs (GAP v1.5.1)
 
 1. **CLI Install (`22` subcommands):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Rust Embed Mesh (`embed-minimal` / `embed-ipc`):** Embed `EmbeddedGatewayBuilder` with `routes_explicit()`, direct `execute()` / `decide()`, hot `register_branch()`, hot-toggle `enable_local_ipc()` / `set_transport_modes()`, and warm `SnapshotCache`.

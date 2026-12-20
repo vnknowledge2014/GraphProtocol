@@ -883,7 +883,10 @@ async fn fed_023_025_setup_and_run() {
     // Legitimate `"peer-alpha"` stays `BranchStatus::Active` and continues to succeed.
     let after_spoof = gateway.transport_controller().trust_store().snapshot();
     assert_eq!(
-        after_spoof.get("peer-alpha").expect("peer still present").status,
+        after_spoof
+            .get("peer-alpha")
+            .expect("peer still present")
+            .status,
         BranchStatus::Active
     );
     let (_p2, resp2) = lan_send_boxed(&ok_client, &mut cli_store, &ok_req)
@@ -901,7 +904,10 @@ async fn fed_023_025_setup_and_run() {
         "outbound drifted key must be rejected"
     );
     assert_eq!(
-        outbound_store.get("peer-alpha").expect("peer still present").status,
+        outbound_store
+            .get("peer-alpha")
+            .expect("peer still present")
+            .status,
         BranchStatus::Drift
     );
     assert!(

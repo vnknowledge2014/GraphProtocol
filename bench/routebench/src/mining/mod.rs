@@ -152,6 +152,7 @@ fn mine_single_example(
         0.05,
     );
     let ctx = RankCtx {
+        tenant_id: scope.tenant().clone(),
         max_side_effect: SideEffectLevel::Irreversible,
         request_id: format!("mine-{idx:05}"),
         timeout_ms: 2_000,

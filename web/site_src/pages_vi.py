@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.5.0 · System-1 v2 &amp; AI Gateway LMAX</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v1.5.1 · AI Gateway Không <code>unsafe</code> &amp; LMAX</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -59,7 +59,7 @@ def build_vi_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v1.5.0</span>
+        <span>gap-cli v1.5.1</span>
       </div>
       <span>System-1 v2 · LMAX · GAPB v1</span>
     </div>
@@ -100,7 +100,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p>Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.5.0 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v1.5.1 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
     <p>Triển khai <code>embed-ipc</code>, hub UDS cục bộ, LAN PQC, cache ấm &amp; luật Cedar.</p>
   </a>
@@ -337,16 +337,17 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v1.5.0, M18 S1 v2, LMAX M17 &amp; kiểm định.</p>
+    <p>Lịch sử v1.1–v1.5.1, cứng hóa M20 không unsafe &amp; kiểm định.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v1.5.0 (M18 — System-1 Decision v2 & HTTPS TLS)",
+                "h2": "Bản Mới: GAP v1.5.1 (M20 — Cứng hóa Bảo mật & Hợp đồng Toàn Workspace)",
                 "subheadings": [],
                 "html": f"""<ul>
-  <li><strong>System-1 Decision v2 &amp; HTTPS TLS qua <code>gap-net</code> (<code>M18</code>, <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Hỗ trợ <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, <code>noul</code> đầy đủ <code>[0, 1]</code>, <code>score.confidence</code> theo phân bố, <code>usage.total_input_tokens</code>) kèm tương thích <code>gemini_decision_1</code>; TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>, tiêu chí <code>NOUL</code> 2 khóa <code>true</code>/<code>false</code>, <code>score.legend</code> dạng object/string); và TLS <code>https://</code> qua <code>gap-net</code> (<code>tls_ca_secret</code>, <code>use_system_ca_bundle</code>, <code>pqc_tls_mode</code>) kèm hạ cấp fail-closed <code>INV-17</code>, xóa <code>CalibrationTable</code> <code>RTE-067</code> và chẩn đoán <code>gap doctor</code>.</li>
+  <li><strong>0 <code>unsafe</code> &amp; Cứng hóa Hợp đồng (<code>M20</code>, <code>ADR-002</code>, <code>40</code> crate):</strong> Gỡ bỏ <code>UNS-001</code>..<code>UNS-005</code> trong <code>gap-s1</code> để đạt <strong>0 <code>unsafe</code> trên 100% crate sản xuất</strong>; ràng buộc <code>gap-approval-v2</code> theo tenant/branch/TTL, vá IMDS <code>EgressGuard</code>/mTLS/Seatbelt <code>(literal &quot;/&quot;)</code>/JWT/PQC, chặn billion-laughs/<code>extend type</code>/<code>FED-005</code>/<code>__typename</code>/<code>RUN-060</code>, sửa panic/<code>NaN</code> <code>gap-route</code> &amp; cô lập index theo tenant, hoàn thiện SDL đa dòng <code>gap-ngc-computer</code> + <code>Chunk::Complete</code>/<code>Permissions-Policy</code> <code>gap-ngc-browser</code>, quyền SQLite <code>0o700</code>/<code>0o600</code> nguyên tử và khóa cross-tenant/gRPC/<code>GatewayAdmission</code>/<code>Idempotency-Key</code>.</li>
+  <li><strong>Computer Use &amp; System-1 Decision v2 (<code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> Gồm <code>gap-ngc-browser</code> và <code>gap-ngc-computer</code> (<code>15</code> giao thức, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), cùng <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code>, <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) và TLS <code>https://</code> qua <code>gap-net</code>.</li>
   <li><strong>Vòng đệm LMAX Thuần Rust &amp; Diamond Audit (<code>M17</code>, <code>ADR-051</code>):</strong> Ring không khóa <code>SpscRing</code>, <code>MpscRing</code> và <code>SpmcBroadcastRing</code> đạt tới <strong>7.610.179,0 ops/s</strong> (<strong>2,67x</strong> so với <code>Mutex&lt;VecDeque&gt;</code>); <code>NonBlockingAuditSequencer</code> đạt <strong>748.157,2 ops/s</strong> xếp hàng (<strong>3,80 us</strong> p50) và <strong>98.593,5 ops/s</strong> ghi SQLite WAL bền vững (gom <strong>125,0x</strong> lượt <code>fsync</code>).</li>
   <li><strong>Tiền Phân tích, <code>GAPB</code> v1 &amp; <code>ThreadPerCore</code> (<code>ADR-052</code>, <code>ADR-053</code>):</strong> Đường nhanh tiền phân tích <code>ResponseCache</code> đạt <strong>8,8 us</strong> p50 / <strong>102.921,4 ops/s</strong> (<strong>35,15x</strong> vs chưa cache), pipeline <code>"GAPB"</code> v1 x16 đạt <strong>47.147,3 ops/s</strong>, <code>MicroBatchCoalescer</code> gộp <code>128 &rarr; 8</code> lệnh đọc (giảm <strong>93,75%</strong>), và <code>serve_thread_per_core</code> đạt <strong>23.544,5 ops/s</strong> qua 4 shard (<code>0</code> lỗi).</li>
 </ul>
@@ -390,7 +391,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v1.5.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP và A2A v1.0 qua một siêu đồ thị định kiểu chặt với System-1 Decision v2 qua HTTPS PQC, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
+GAP v1.5.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP, A2A v1.0 và Computer Use qua một siêu đồ thị định kiểu chặt với 0 `unsafe` trên toàn bộ crate sản xuất (M20), System-1 Decision v2 qua HTTPS PQC, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
 
 ## Số liệu Thực nghiệm Chính
 - Chi phí schema MCP: cố định **651 tokens** cho N=10..1.000 tools (so với Direct-MCP: 203.421 tokens)
@@ -403,7 +404,7 @@ GAP v1.5.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
 - [5 Hình động Tương tác](getting-started/visual-primers.html)
 - [Tour of GAP (8 Bài thực hành Trực tiếp)](getting-started/tour-of-gap.html)
 - [Học GraphQL & GAP từ Gốc](learn/learn-graphql-and-gap.html)
-- [Bản Phát hành (M8–M18) & Bảng Benchmark](reference/releases-and-benchmarks.html)
+- [Bản Phát hành (M8–M20) & Bảng Benchmark](reference/releases-and-benchmarks.html)
 """,
     }
 
@@ -468,7 +469,7 @@ GAP v1.5.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 "id": "embed-mesh-v2",
                 "h2": "3. Nhúng Mesh Trong Tiến trình (`embed-minimal` / `embed-ipc` & Đa Chế độ)",
                 "subheadings": [],
-                "html": """<p>GAP v1.5.0 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
+                "html": """<p>GAP v1.5.1 cho phép ứng dụng Rust chỉ nhúng phần lõi qua <code>embed-minimal</code> (hoặc thêm <code>embed-ipc</code> cho <code>unix://</code>, <code>npipe://</code>, <code>stdio://</code> không kéo HTTP/3 hay adapter WAN), bật/tắt nóng <code>0</code>–<code>3</code> chế độ truyền tải qua <code>TransportModeController</code>, tận dụng <code>SnapshotCache</code> ấm, hoán đổi connector qua <code>ArcSwap</code> và chạy CLI cục bộ <code>gap {exec, ls, search, schema, decide, hub}</code>:</p>"""
                 + code_block(
                     'gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol", branch = "main", default-features = false, features = ["embed-minimal", "embed-ipc"] }\n\nlet gw = EmbeddedGatewayBuilder::from_config(cfg)\n    .with_branch("catalog", TrustTier::T1, catalog_connector)?\n    .with_a2a_text_agent(agent_handler)\n    .build().await?;\nlet _modes = gw.enable_local_ipc(local_ipc_cfg).await?;\nlet next_gen = gw.register_branch("notes", notes_connector, TrustTier::T1).await?;\nlet resp = gw.execute(ctx.clone(), "{ catalog_items { id } }", serde_json::Value::Null, None).await;\nlet app = Router::new().merge(gw.into_routes_explicit()).fallback(host_spa);',
                     "rust",
@@ -509,7 +510,7 @@ GAP v1.5.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 ),
             },
         ],
-        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v1.5.0)
+        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v1.5.1)
 
 1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Crate Rust & Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
