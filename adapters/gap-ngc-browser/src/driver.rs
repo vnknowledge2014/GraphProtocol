@@ -208,6 +208,7 @@ impl CdpBrowserDriver {
     }
 
     /// Returns a connected [`CdpWsClient`], establishing a pinned connection if needed.
+    /// Automatically drops and reconnects any cached stream that was closed or desynced.
     ///
     /// # Errors
     ///
@@ -215,7 +216,10 @@ impl CdpBrowserDriver {
     pub async fn client(&self) -> Result<CdpWsClient, CuaError> {
         let mut guard = self.ws.lock().await;
         if let Some(existing) = guard.as_ref() {
-            return Ok(existing.clone());
+            if !existing.is_closed() {
+                return Ok(existing.clone());
+            }
+            *guard = None;
         }
         let pinned = self
             .policy
@@ -231,6 +235,30 @@ impl CdpBrowserDriver {
         *guard = Some(client.clone());
         Ok(client)
     }
+
+    async fn invalidate_client_if_same(&self, failed: &CdpWsClient) {
+        if failed.is_closed() {
+            let mut guard = self.ws.lock().await;
+            if guard.as_ref().is_some_and(CdpWsClient::is_closed) {
+                *guard = None;
+            }
+        }
+    }
+
+    async fn cdp_call(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Value, CuaError> {
+        let client = self.client().await?;
+        let res = client.call(method, params, cancel, deadline).await;
+        if res.is_err() {
+            self.invalidate_client_if_same(&client).await;
+        }
+        res
+    }
 }
 
 impl BrowserDriver for CdpBrowserDriver {
@@ -240,9 +268,8 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, AxSnapshot> {
         Box::pin(async move {
-            let client = self.client().await?;
-            let ax_res = client
-                .call("Accessibility.getFullAXTree", json!({}), &cancel, deadline)
+            let ax_res = self
+                .cdp_call("Accessibility.getFullAXTree", json!({}), &cancel, deadline)
                 .await?;
             let url = ax_res
                 .get("url")
@@ -286,9 +313,8 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, PageState> {
         Box::pin(async move {
-            let client = self.client().await?;
-            let res = client
-                .call("Page.navigate", json!({ "url": url }), &cancel, deadline)
+            let res = self
+                .cdp_call("Page.navigate", json!({ "url": url }), &cancel, deadline)
                 .await?;
             if let Some(err_text) = res.get("errorText").and_then(Value::as_str)
                 && !err_text.is_empty()
@@ -297,6 +323,12 @@ impl BrowserDriver for CdpBrowserDriver {
                     "navigation failed: {err_text}"
                 )));
             }
+            let final_url = res
+                .get("finalUrl")
+                .or_else(|| res.get("url"))
+                .and_then(Value::as_str)
+                .unwrap_or(url)
+                .to_owned();
             let title = res
                 .get("title")
                 .and_then(Value::as_str)
@@ -307,7 +339,7 @@ impl BrowserDriver for CdpBrowserDriver {
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             Ok(PageState {
-                url: url.to_owned(),
+                url: final_url,
                 title,
                 permissions_policy,
                 webmcp_tools: Vec::new(),
@@ -322,7 +354,6 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, BrowserActionResult> {
         Box::pin(async move {
-            let client = self.client().await?;
             let (method, params) = match req.kind {
                 BrowserActionKind::Click => (
                     "Runtime.callFunctionOn",
@@ -350,7 +381,7 @@ impl BrowserDriver for CdpBrowserDriver {
                     json!({ "type": "mouseMoved", "nodeId": req.node_id }),
                 ),
             };
-            let _ = client.call(method, params, &cancel, deadline).await?;
+            let _ = self.cdp_call(method, params, &cancel, deadline).await?;
             Ok(BrowserActionResult {
                 ok: true,
                 node_id: req.node_id.clone(),
@@ -368,12 +399,11 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, BrowserActionResult> {
         Box::pin(async move {
-            let client = self.client().await?;
-            let _ = client
-                .call("DOM.focus", json!({ "nodeId": node_id }), &cancel, deadline)
+            let _ = self
+                .cdp_call("DOM.focus", json!({ "nodeId": node_id }), &cancel, deadline)
                 .await?;
-            let _ = client
-                .call(
+            let _ = self
+                .cdp_call(
                     "Input.insertText",
                     json!({ "text": secret.expose_secret() }),
                     &cancel,
@@ -395,9 +425,8 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, RawScreenshot> {
         Box::pin(async move {
-            let client = self.client().await?;
-            let res = client
-                .call(
+            let res = self
+                .cdp_call(
                     "Page.captureScreenshot",
                     json!({ "format": "png" }),
                     &cancel,
@@ -424,9 +453,8 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, (Option<String>, Vec<WebMcpTool>)> {
         Box::pin(async move {
-            let client = self.client().await?;
-            let res = client
-                .call(
+            let res = self
+                .cdp_call(
                     "Runtime.evaluate",
                     json!({
                         "expression": "JSON.stringify({tools:(navigator.modelContext&&navigator.modelContext.getTools)?navigator.modelContext.getTools():[]})",
@@ -464,15 +492,14 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, (Option<String>, Value)> {
         Box::pin(async move {
-            let client = self.client().await?;
             // Encode name and args strictly as JSON literals to avoid JS code injection (`SEC-083`).
             let name_lit = serde_json::to_string(name)
                 .map_err(|err| CuaError::InvalidArgument(err.to_string()))?;
             let args_lit = serde_json::to_string(&args)
                 .map_err(|err| CuaError::InvalidArgument(err.to_string()))?;
             let expr = format!("navigator.modelContext.executeTool({name_lit}, {args_lit})");
-            let res = client
-                .call(
+            let res = self
+                .cdp_call(
                     "Runtime.evaluate",
                     json!({
                         "expression": expr,
@@ -498,9 +525,8 @@ impl BrowserDriver for CdpBrowserDriver {
         deadline: Instant,
     ) -> DriverFuture<'a, bool> {
         Box::pin(async move {
-            let client = self.client().await?;
-            let res = client
-                .call("Browser.getVersion", json!({}), &cancel, deadline)
+            let res = self
+                .cdp_call("Browser.getVersion", json!({}), &cancel, deadline)
                 .await;
             Ok(res.is_ok())
         })

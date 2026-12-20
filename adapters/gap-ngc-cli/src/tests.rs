@@ -250,3 +250,49 @@ fn cli_connector_never_accepts_ctx_principal_as_sole_authentication() {
         Some(true)
     );
 }
+
+#[test]
+fn m20_cli_template_and_scalar_rows_guards() {
+    let int_c = ArgConstraint::Integer {
+        min: Some(0),
+        max: Some(100),
+    };
+    assert_eq!(
+        int_c.render_value("n", &JsonValue::Float(42.0)).unwrap(),
+        "42"
+    );
+    assert_eq!(
+        int_c
+            .render_value("n", &JsonValue::Float(1.5))
+            .unwrap_err()
+            .code,
+        NgcErrorCode::InvalidArgument
+    );
+    assert_eq!(
+        int_c
+            .render_value("n", &JsonValue::Float(1e30))
+            .unwrap_err()
+            .code,
+        NgcErrorCode::InvalidArgument
+    );
+
+    let id_c = ArgConstraint::Identifier { max_len: 32 };
+    assert_eq!(
+        id_c.render_value("id", &JsonValue::String("a..b".to_owned()))
+            .unwrap_err()
+            .code,
+        NgcErrorCode::InvalidArgument
+    );
+
+    let txt_c = ArgConstraint::SafeText {
+        max_len: 32,
+        allow_leading_dash: false,
+    };
+    assert_eq!(
+        txt_c
+            .render_value("msg", &JsonValue::String("hi\x7fthere".to_owned()))
+            .unwrap_err()
+            .code,
+        NgcErrorCode::InvalidArgument
+    );
+}

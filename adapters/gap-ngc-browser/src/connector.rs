@@ -9,7 +9,7 @@ use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    Capabilities, ConnectorDescription, DescribeRequest, DescribeResponse, HealthRequest,
+    Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse, HealthRequest,
     HealthResponse, Limits, MetaSummary, MutateRequest, MutateResponse, MutationOutcome, OpKind,
     OperationDescriptor, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
     SideEffectHint, query_response,
@@ -26,9 +26,11 @@ use crate::driver::{BrowserActionKind, BrowserActionRequest, BrowserDriver};
 use crate::macro_distill::{ActionTraceEntry, compile_browser_macro};
 use crate::policy::{
     AxSnapshot, BrowserPolicy, CuaError, KillSwitch, compute_ax_diff, is_destructive_action,
-    mask_and_spotlight_snapshot, spotlight_untrusted,
+    is_sensitive_node, mask_and_spotlight_snapshot, spotlight_untrusted,
 };
-use crate::webmcp::{is_tools_policy_allowed, webmcp_to_operation_descriptor};
+use crate::webmcp::{
+    is_tools_policy_allowed_for_origin, normalize_origin, webmcp_to_operation_descriptor,
+};
 
 /// Canonical protocol tag stored in `ConnectorDescription` annotations (`CUA-002`).
 pub const BROWSER_PROTOCOL_TAG: &str = "browser";
@@ -281,13 +283,6 @@ impl BrowserConnector {
                     .snapshot_tree(cancel, deadline)
                     .await
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                let src = self.source_label(&raw.url);
-                let sanitized = mask_and_spotlight_snapshot(
-                    &raw,
-                    &src,
-                    self.policy.spec.mask_sensitive_fields,
-                    &self.policy.redactor,
-                );
                 let role_filter = args
                     .get("role")
                     .and_then(Value::as_str)
@@ -300,9 +295,11 @@ impl BrowserConnector {
                     .get("interactiveOnly")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let nodes: Vec<_> = sanitized
+                // Filter raw AX text BEFORE wrapping fields with `<gap:untrusted>` spotlight tags
+                // so queries never match synthetic tag markup.
+                let filtered_nodes: Vec<_> = raw
                     .nodes
-                    .into_iter()
+                    .iter()
                     .filter(|n| {
                         role_filter
                             .as_deref()
@@ -317,13 +314,25 @@ impl BrowserConnector {
                         })
                     })
                     .filter(|n| !interactive_only || n.interactive)
+                    .cloned()
                     .collect();
+                let filtered_raw = AxSnapshot {
+                    nodes: filtered_nodes,
+                    ..raw.clone()
+                };
+                let src = self.source_label(&raw.url);
+                let sanitized = mask_and_spotlight_snapshot(
+                    &filtered_raw,
+                    &src,
+                    self.policy.spec.mask_sensitive_fields,
+                    &self.policy.redactor,
+                );
                 json!({
                     "snapshotId": sanitized.snapshot_id,
                     "trustTier": "T2",
                     "cacheable": false,
                     "cacheControl": "no-store",
-                    "nodes": nodes,
+                    "nodes": sanitized.nodes,
                 })
             }
             OP_BROWSER_CAPTURE_SCREEN => {
@@ -375,29 +384,33 @@ impl BrowserConnector {
                     )
                     .into_ngc_redacted(&self.policy.redactor));
                 }
+                let snap = self
+                    .driver
+                    .snapshot_tree(cancel.clone(), deadline)
+                    .await
+                    .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                let live_origin = normalize_origin(&snap.url);
                 let (perm_policy, tools) = self
                     .driver
                     .list_webmcp_tools(cancel, deadline)
                     .await
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                if !is_tools_policy_allowed(perm_policy.as_deref()) {
+                let policy_slice: Vec<&str> = perm_policy.as_deref().into_iter().collect();
+                if !is_tools_policy_allowed_for_origin(&policy_slice, live_origin.as_deref()) {
                     return Err(CuaError::WebMcpDenied(
-                        "origin Permissions-Policy: tools=() suppresses WebMCP (CUA-004)"
-                            .to_owned(),
+                        "origin Permissions-Policy suppresses WebMCP (CUA-004)".to_owned(),
                     )
                     .into_ngc_redacted(&self.policy.redactor));
                 }
-                let origin = args
-                    .get("origin")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&self.policy.spec.cdp_endpoint);
+                let origin = live_origin.as_deref().unwrap_or(&snap.url);
+                let src = self.source_label(origin);
                 let descriptors: Vec<_> = tools
                     .iter()
                     .map(|t| {
                         let desc = webmcp_to_operation_descriptor(t, origin, &self.policy.redactor);
                         json!({
                             "name": desc.name,
-                            "toolName": t.name,
+                            "toolName": spotlight_untrusted(&src, &self.policy.redactor.redact_text(&t.name)),
                             "kind": if desc.kind == OpKind::Query as i32 { "QUERY" } else { "MUTATION" },
                             "sideEffectHint": desc.side_effect_hint,
                             "description": desc.description,
@@ -409,7 +422,7 @@ impl BrowserConnector {
                     "trustTier": "T2",
                     "cacheable": false,
                     "cacheControl": "no-store",
-                    "permissionsPolicy": perm_policy,
+                    "permissionsPolicy": perm_policy.as_deref().map(|p| spotlight_untrusted(&src, &self.policy.redactor.redact_text(p))),
                     "tools": descriptors,
                 })
             }
@@ -470,9 +483,13 @@ impl BrowserConnector {
                     .navigate(url, cancel, deadline)
                     .await
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                // Re-validate post-redirect final URL against navigation policy (`CUA-003`).
+                self.policy
+                    .validate_navigation_url(&page.url)
+                    .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 let src = self.source_label(&page.url);
                 Ok(json!({
-                    "url": self.policy.redactor.redact_text(&page.url),
+                    "url": spotlight_untrusted(&src, &self.policy.redactor.redact_text(&page.url)),
                     "title": spotlight_untrusted(&src, &self.policy.redactor.redact_text(&page.title)),
                     "trustTier": "T2",
                     "cacheable": false,
@@ -482,12 +499,33 @@ impl BrowserConnector {
             OP_BROWSER_ACT => {
                 let req = parse_action_request(&args)
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                let destructive = is_destructive_action(
+                let mut destructive = is_destructive_action(
                     req.label_hint.as_deref(),
                     req.key_combo.as_deref(),
                     false,
                     false,
                 );
+                let mut action_source = format!("{BROWSER_PROTOCOL_TAG}:{}", self.connector_id);
+                if let Some(target_id) = req.node_id.as_deref() {
+                    let live_snap = self
+                        .driver
+                        .snapshot_tree(cancel.clone(), deadline)
+                        .await
+                        .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                    action_source = self.source_label(&live_snap.url);
+                    let target = live_snap
+                        .nodes
+                        .iter()
+                        .find(|n| n.node_id == target_id)
+                        .ok_or_else(|| {
+                            CuaError::NotFound(format!("target AX node `{target_id}` not found"))
+                        })
+                        .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                    destructive = destructive
+                        || is_destructive_action(Some(&target.name), None, false, false)
+                        || is_destructive_action(target.description.as_deref(), None, false, false)
+                        || is_destructive_action(Some(&target.role), None, false, false);
+                }
                 let escalation = self
                     .policy
                     .check_action_gate(
@@ -505,6 +543,7 @@ impl BrowserConnector {
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 let sanitized_snap = res.snapshot.as_ref().map(|s| {
                     let src = self.source_label(&s.url);
+                    action_source.clone_from(&src);
                     mask_and_spotlight_snapshot(
                         s,
                         &src,
@@ -515,7 +554,7 @@ impl BrowserConnector {
                 Ok(json!({
                     "ok": res.ok,
                     "nodeId": res.node_id,
-                    "message": self.policy.redactor.redact_text(&res.message),
+                    "message": spotlight_untrusted(&action_source, &self.policy.redactor.redact_text(&res.message)),
                     "destructive": destructive,
                     "trustTier": "T2",
                     "ruleOfTwo": escalation,
@@ -547,6 +586,35 @@ impl BrowserConnector {
                     )
                     .into_ngc_redacted(&self.policy.redactor));
                 }
+                // Verify target exists in live AX tree and is sensitive/password BEFORE resolving
+                // any secret material from the vault (`CUA-005`).
+                let live_snap = self
+                    .driver
+                    .snapshot_tree(cancel.clone(), deadline)
+                    .await
+                    .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                let mut action_source = self.source_label(&live_snap.url);
+                let target = live_snap
+                    .nodes
+                    .iter()
+                    .find(|n| n.node_id == node_id)
+                    .ok_or_else(|| {
+                        CuaError::NotFound(format!("target AX node `{node_id}` not found"))
+                    })
+                    .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                let is_sensitive = target.sensitive
+                    || is_sensitive_node(
+                        &target.role,
+                        target.input_type.as_deref(),
+                        target.autocomplete.as_deref(),
+                        &target.name,
+                    );
+                if !is_sensitive {
+                    return Err(CuaError::SecretError(
+                        "target node is not a sensitive/password field (CUA-005)".to_owned(),
+                    )
+                    .into_ngc_redacted(&self.policy.redactor));
+                }
                 let secret = self
                     .policy
                     .resolve_secret_ref(secret_ref)
@@ -558,6 +626,7 @@ impl BrowserConnector {
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 let sanitized_snap = res.snapshot.as_ref().map(|s| {
                     let src = self.source_label(&s.url);
+                    action_source.clone_from(&src);
                     mask_and_spotlight_snapshot(
                         s,
                         &src,
@@ -568,7 +637,7 @@ impl BrowserConnector {
                 Ok(json!({
                     "ok": res.ok,
                     "nodeId": res.node_id,
-                    "message": self.policy.redactor.redact_text(&res.message),
+                    "message": spotlight_untrusted(&action_source, &self.policy.redactor.redact_text(&res.message)),
                     "secretRef": secret_ref,
                     "masked": self.policy.spec.mask_sensitive_fields,
                     "trustTier": "T2",
@@ -588,15 +657,21 @@ impl BrowserConnector {
                     .ok_or_else(|| CuaError::InvalidArgument("missing `name` argument".to_owned()))
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
                 let tool_args = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let live_snap = self
+                    .driver
+                    .snapshot_tree(cancel.clone(), deadline)
+                    .await
+                    .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
+                let live_origin = normalize_origin(&live_snap.url);
                 let (perm_policy, tools) = self
                     .driver
                     .list_webmcp_tools(cancel.clone(), deadline)
                     .await
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                if !is_tools_policy_allowed(perm_policy.as_deref()) {
+                let policy_slice: Vec<&str> = perm_policy.as_deref().into_iter().collect();
+                if !is_tools_policy_allowed_for_origin(&policy_slice, live_origin.as_deref()) {
                     return Err(CuaError::WebMcpDenied(
-                        "origin Permissions-Policy: tools=() suppresses WebMCP (CUA-004)"
-                            .to_owned(),
+                        "origin Permissions-Policy suppresses WebMCP (CUA-004)".to_owned(),
                     )
                     .into_ngc_redacted(&self.policy.redactor));
                 }
@@ -607,12 +682,15 @@ impl BrowserConnector {
                         CuaError::NotFound(format!("WebMCP tool `{tool_name}` not found"))
                     })
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                let destructive = is_destructive_action(
-                    Some(tool_name),
-                    None,
-                    tool.hints.destructive_hint,
-                    tool.hints.consequential_hint,
-                );
+                // Never trust page-supplied `destructive_hint: false` to waive approval gates on
+                // obviously destructive tool names or descriptions (`CUA-004`, `CUA-006`).
+                let destructive =
+                    is_destructive_action(
+                        Some(tool_name),
+                        None,
+                        tool.hints.destructive_hint,
+                        tool.hints.consequential_hint,
+                    ) || is_destructive_action(Some(&tool.description), None, false, false);
                 let escalation = self
                     .policy
                     .check_action_gate(
@@ -628,21 +706,20 @@ impl BrowserConnector {
                     .call_webmcp_tool(tool_name, tool_args, cancel, deadline)
                     .await
                     .map_err(|e| e.into_ngc_redacted(&self.policy.redactor))?;
-                if !is_tools_policy_allowed(post_policy.as_deref()) {
+                let post_slice: Vec<&str> = post_policy.as_deref().into_iter().collect();
+                if !is_tools_policy_allowed_for_origin(&post_slice, live_origin.as_deref()) {
                     return Err(CuaError::WebMcpDenied(
-                        "origin Permissions-Policy: tools=() suppressed WebMCP result (CUA-004)"
-                            .to_owned(),
+                        "origin Permissions-Policy suppressed WebMCP result (CUA-004)".to_owned(),
                     )
                     .into_ngc_redacted(&self.policy.redactor));
                 }
                 let serialized =
                     serde_json::to_string(&result_val).unwrap_or_else(|_| "null".to_owned());
-                let spotlighted = spotlight_untrusted(
-                    &format!("webmcp:{tool_name}"),
-                    &self.policy.redactor.redact_text(&serialized),
-                );
+                let src = format!("webmcp:{tool_name}");
+                let spotlighted =
+                    spotlight_untrusted(&src, &self.policy.redactor.redact_text(&serialized));
                 Ok(json!({
-                    "tool": tool_name,
+                    "tool": spotlight_untrusted(&src, &self.policy.redactor.redact_text(tool_name)),
                     "trustTier": "T2",
                     "untrustedContent": true,
                     "ruleOfTwo": escalation,
@@ -728,7 +805,7 @@ impl Connector for BrowserConnector {
                             .saturating_mul(2),
                     }),
                     schema_sdl: format!(
-                        "directive @browser on OBJECT\n# protocol_tag: {BROWSER_PROTOCOL_TAG}\n# trust_tier: T2\ntype Query {{ {OP_BROWSER_SNAPSHOT_TREE}: String {OP_BROWSER_QUERY_NODES}: String {OP_BROWSER_CAPTURE_SCREEN}: String {OP_WEBMCP_LIST_TOOLS}: String }}\ntype Mutation {{ {OP_BROWSER_NAVIGATE}: String {OP_BROWSER_ACT}: String {OP_BROWSER_TYPE_SECRET}: String {OP_WEBMCP_CALL_TOOL}: String {OP_BROWSER_COMPILE_MACRO}: String }}"
+                        "directive @browser on OBJECT\n# protocol_tag: {BROWSER_PROTOCOL_TAG}\n# trust_tier: T2\ntype Query {{\n  {OP_BROWSER_SNAPSHOT_TREE}(incremental: Boolean, sinceSnapshotId: String): JSON!\n  {OP_BROWSER_QUERY_NODES}(role: String, text: String, interactiveOnly: Boolean): JSON!\n  {OP_BROWSER_CAPTURE_SCREEN}: JSON!\n  {OP_WEBMCP_LIST_TOOLS}(origin: String): JSON!\n}}\ntype Mutation {{\n  {OP_BROWSER_NAVIGATE}(url: String!): JSON!\n  {OP_BROWSER_ACT}(action: String, nodeId: String, value: String, keyCombo: String, label: String, labelHint: String): JSON!\n  {OP_BROWSER_TYPE_SECRET}(nodeId: String!, secretRef: String!): JSON!\n  {OP_WEBMCP_CALL_TOOL}(name: String!, arguments: JSON): JSON!\n  {OP_BROWSER_COMPILE_MACRO}(macroId: String, trace: JSON!): JSON!\n}}"
                     ),
                     operations: self.describe_operations(),
                     meta: Some(MetaSummary {
@@ -750,9 +827,18 @@ impl Connector for BrowserConnector {
     ) -> impl Future<Output = NgcResult<BoxStream<QueryResponse>>> + Send {
         let this = self.clone();
         async move {
+            if !request.foreach.is_empty() {
+                return Err(CuaError::InvalidArgument(
+                    "browser connector does not support foreach batching (max_batch_size = 1)"
+                        .to_owned(),
+                )
+                .into_ngc_redacted(&this.policy.redactor));
+            }
+            let started = Instant::now();
             let val = this.exec_query(request, scope).await?;
             let row = json_to_proto_struct(&val);
-            let chunk = QueryResponse {
+            let latency_us = u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX);
+            let rows_chunk = QueryResponse {
                 chunk: Some(query_response::Chunk::Rows(RowSetChunk {
                     foreach_index: 0,
                     rows: vec![row],
@@ -760,7 +846,19 @@ impl Connector for BrowserConnector {
                     error: None,
                 })),
             };
-            Ok(Box::pin(stream::iter(vec![Ok(chunk)])) as BoxStream<QueryResponse>)
+            let complete_chunk = QueryResponse {
+                chunk: Some(query_response::Chunk::Complete(Complete {
+                    next_cursor: String::new(),
+                    truncated: false,
+                    rows_total: 1,
+                    upstream_calls: 1,
+                    latency_us,
+                })),
+            };
+            Ok(
+                Box::pin(stream::iter(vec![Ok(rows_chunk), Ok(complete_chunk)]))
+                    as BoxStream<QueryResponse>,
+            )
         }
     }
 

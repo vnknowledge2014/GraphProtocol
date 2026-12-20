@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gap_core::config::{
     ComputerBranchSpec, CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, MAX_CUA_MAX_ACTIONS_PER_SESSION,
@@ -14,7 +14,7 @@ use gap_core::config::{
 use gap_core::ids::IdempotencyKey;
 use gap_core::snapshot::TrustTier;
 use gap_proto::ngc::v1::ApprovalProof;
-use gap_sec::authn::crypto::{blake3_hash, hex_encode};
+use gap_sec::authn::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, hex_encode};
 use gap_sec::session_risk::RuleOfTwoFlags;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -213,25 +213,83 @@ pub enum ComputerPolicyError {
     },
 }
 
+/// Domain-separation prefix for `ApprovalProof` Ed25519 signatures (`gap-approval-v1`).
+pub const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
+
+/// Maximum allowed clock skew/age (seconds) for `ApprovalProof.decided_at` (`CUA-006`).
+pub const MAX_APPROVAL_AGE_SECS: i64 = 300;
+
 /// Normalizes an application name/path identically to `gap-core::config::branches_cua` (`CUA-008`).
 #[must_use]
 pub fn normalize_app_token(raw: &str) -> String {
-    let trimmed = raw.trim().to_ascii_lowercase();
+    let trimmed = raw
+        .trim()
+        .trim_end_matches(['/', '\\'])
+        .to_ascii_lowercase();
     let base = trimmed
         .rsplit(['/', '\\'])
-        .next()
+        .find(|seg| !seg.is_empty())
         .unwrap_or(trimmed.as_str());
-    base.strip_suffix(".app").unwrap_or(base).to_owned()
+    strip_app_extensions(base).to_owned()
+}
+
+fn strip_app_extensions(raw: &str) -> &str {
+    let mut cur = raw;
+    loop {
+        let next = cur
+            .strip_suffix(".app")
+            .or_else(|| cur.strip_suffix(".exe"))
+            .or_else(|| cur.strip_suffix(".bat"))
+            .or_else(|| cur.strip_suffix(".cmd"))
+            .or_else(|| cur.strip_suffix(".ps1"))
+            .or_else(|| cur.strip_suffix(".sh"))
+            .or_else(|| cur.strip_suffix(".com"))
+            .or_else(|| cur.strip_suffix(".msi"));
+        match next {
+            Some(stripped) => cur = stripped,
+            None => return cur,
+        }
+    }
+}
+
+fn candidate_app_tokens(raw: &str) -> Vec<String> {
+    let lower = raw
+        .trim()
+        .trim_end_matches(['/', '\\'])
+        .to_ascii_lowercase();
+    let mut out = Vec::new();
+    for seg in lower.split(['/', '\\']) {
+        if seg.is_empty() {
+            continue;
+        }
+        let stripped = strip_app_extensions(seg);
+        if !stripped.is_empty() {
+            out.push(stripped.to_owned());
+        }
+        if seg != stripped {
+            out.push(seg.to_owned());
+        }
+        // Check reverse-DNS bundle ID tail (e.g. `com.agilebits.1password` -> `1password`).
+        if let Some(tail) = stripped.rsplit('.').next()
+            && tail != stripped
+            && !tail.is_empty()
+        {
+            out.push(tail.to_owned());
+        }
+    }
+    out
 }
 
 /// Returns `true` if `raw` matches any built-in denied secret manager or interactive shell (`CUA-008`).
 #[must_use]
 pub fn is_builtin_denied_app(raw: &str) -> bool {
-    let norm = normalize_app_token(raw);
-    let stem = norm.strip_suffix(".exe").unwrap_or(norm.as_str());
-    DEFAULT_CUA_DENIED_APPS
-        .iter()
-        .any(|denied| *denied == norm || *denied == stem)
+    let candidates = candidate_app_tokens(raw);
+    candidates.iter().any(|tok| {
+        let stem = strip_app_extensions(tok);
+        DEFAULT_CUA_DENIED_APPS
+            .iter()
+            .any(|denied| *denied == tok.as_str() || *denied == stem)
+    })
 }
 
 fn validate_app_syntax(raw: &str) -> Result<String, ComputerPolicyError> {
@@ -299,7 +357,7 @@ fn scrub_url_userinfo(url: &str) -> String {
 }
 
 /// Validated runtime policy derived from [`ComputerBranchSpec`] and deployment [`Profile`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct ComputerPolicy {
     /// Isolation boundary (`sandboxed` or `local_desktop`).
     pub isolation: CuaIsolationMode,
@@ -323,7 +381,61 @@ pub struct ComputerPolicy {
     pub mask_sensitive_fields: bool,
     /// Per-session deadline timeout in milliseconds (`CUA-010`).
     pub session_timeout_ms: u32,
+    /// Optional Ed25519 verifying key used for cryptographic `ApprovalProof` checks (`CUA-006`).
+    /// When `None`, destructive and Rule-of-Two escalated actions fail closed.
+    pub approval_verifying_key: Option<Ed25519VerifyingKey>,
 }
+
+impl std::fmt::Debug for ComputerPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ComputerPolicy")
+            .field("isolation", &self.isolation)
+            .field("trust_tier", &self.trust_tier)
+            .field("allowed_apps", &self.allowed_apps)
+            .field("denied_apps", &self.denied_apps)
+            .field("allow_screenshots", &self.allow_screenshots)
+            .field("max_screenshot_bytes", &self.max_screenshot_bytes)
+            .field("max_actions_per_session", &self.max_actions_per_session)
+            .field("allow_set_of_mark", &self.allow_set_of_mark)
+            .field(
+                "require_approval_for_destructive",
+                &self.require_approval_for_destructive,
+            )
+            .field("mask_sensitive_fields", &self.mask_sensitive_fields)
+            .field("session_timeout_ms", &self.session_timeout_ms)
+            .field(
+                "has_approval_verifying_key",
+                &self.approval_verifying_key.is_some(),
+            )
+            .finish()
+    }
+}
+
+impl PartialEq for ComputerPolicy {
+    fn eq(&self, other: &Self) -> bool {
+        self.isolation == other.isolation
+            && self.trust_tier == other.trust_tier
+            && self.allowed_apps == other.allowed_apps
+            && self.denied_apps == other.denied_apps
+            && self.allow_screenshots == other.allow_screenshots
+            && self.max_screenshot_bytes == other.max_screenshot_bytes
+            && self.max_actions_per_session == other.max_actions_per_session
+            && self.allow_set_of_mark == other.allow_set_of_mark
+            && self.require_approval_for_destructive == other.require_approval_for_destructive
+            && self.mask_sensitive_fields == other.mask_sensitive_fields
+            && self.session_timeout_ms == other.session_timeout_ms
+            && self
+                .approval_verifying_key
+                .as_ref()
+                .map(Ed25519VerifyingKey::as_bytes)
+                == other
+                    .approval_verifying_key
+                    .as_ref()
+                    .map(Ed25519VerifyingKey::as_bytes)
+    }
+}
+
+impl Eq for ComputerPolicy {}
 
 impl ComputerPolicy {
     /// Builds and validates a [`ComputerPolicy`] from a [`ComputerBranchSpec`], runtime [`Profile`],
@@ -357,8 +469,10 @@ impl ComputerPolicy {
         let mut allowed_apps = BTreeSet::new();
         for raw in &spec.allowed_apps {
             let norm = validate_app_syntax(raw)?;
-            let stem = norm.strip_suffix(".exe").unwrap_or(norm.as_str());
-            if denied_apps.contains(&norm) || denied_apps.contains(stem) {
+            if candidate_app_tokens(raw).iter().any(|tok| {
+                let stem = strip_app_extensions(tok);
+                denied_apps.contains(tok) || denied_apps.contains(stem)
+            }) {
                 return Err(ComputerPolicyError::DeniedApp { app: norm });
             }
             allowed_apps.insert(norm);
@@ -403,14 +517,25 @@ impl ComputerPolicy {
             require_approval_for_destructive: spec.require_approval_for_destructive,
             mask_sensitive_fields: spec.mask_sensitive_fields,
             session_timeout_ms: spec.session_timeout_ms,
+            approval_verifying_key: None,
         })
+    }
+
+    /// Attaches an Ed25519 verifying key used to verify `ApprovalProof` signatures (`CUA-006`).
+    #[must_use]
+    pub fn with_approval_verifying_key(mut self, key: Ed25519VerifyingKey) -> Self {
+        self.approval_verifying_key = Some(key);
+        self
     }
 
     /// Validates that `app_id` is syntax-valid, not denied, and explicitly allowlisted (`CUA-008`).
     pub fn check_app(&self, app_id: &str) -> Result<String, ComputerPolicyError> {
         let norm = validate_app_syntax(app_id)?;
-        let stem = norm.strip_suffix(".exe").unwrap_or(norm.as_str());
-        if self.denied_apps.contains(&norm) || self.denied_apps.contains(stem) {
+        let stem = strip_app_extensions(&norm);
+        if candidate_app_tokens(app_id).iter().any(|tok| {
+            let tok_stem = strip_app_extensions(tok);
+            self.denied_apps.contains(tok) || self.denied_apps.contains(tok_stem)
+        }) {
             return Err(ComputerPolicyError::DeniedApp { app: norm });
         }
         if !self.allowed_apps.contains(&norm) && !self.allowed_apps.contains(stem) {
@@ -434,19 +559,30 @@ impl ComputerPolicy {
         let effective = req.prior_flags.union(action_flags);
 
         if destructive && self.require_approval_for_destructive {
-            validate_approval_proof(req.approval)?;
             validate_idempotency_key(req.idempotency_key)?;
+            validate_approval_proof(
+                req.approval,
+                self.approval_verifying_key.as_ref(),
+                req.operation,
+                req.args_hash,
+                req.idempotency_key.unwrap_or(""),
+            )?;
             return Ok((effective, true));
         }
 
         let rule_of_two_escalate =
             effective.all_three() || (effective.a_ingested_untrusted && req.external_egress);
         if rule_of_two_escalate && self.require_approval_for_destructive {
-            validate_approval_proof(req.approval).map_err(|err| {
-                ComputerPolicyError::RuleOfTwoEscalationRequired {
-                    risk_score: effective.risk_score(),
-                    reason: err.to_string(),
-                }
+            validate_approval_proof(
+                req.approval,
+                self.approval_verifying_key.as_ref(),
+                req.operation,
+                req.args_hash,
+                req.idempotency_key.unwrap_or(""),
+            )
+            .map_err(|err| ComputerPolicyError::RuleOfTwoEscalationRequired {
+                risk_score: effective.risk_score(),
+                reason: err.to_string(),
             })?;
             return Ok((effective, true));
         }
@@ -480,9 +616,50 @@ pub struct ActionGateRequest<'a> {
     pub approval: Option<&'a ApprovalProof>,
     /// Optional mutation idempotency key.
     pub idempotency_key: Option<&'a str>,
+    /// Operation name bound into the `ApprovalProof` signature (`gap-approval-v1`).
+    pub operation: &'a str,
+    /// BLAKE3 digest of canonical mutation arguments bound into the `ApprovalProof` signature.
+    pub args_hash: [u8; 32],
 }
 
-fn validate_approval_proof(approval: Option<&ApprovalProof>) -> Result<(), ComputerPolicyError> {
+/// Computes canonical `ApprovalProof` signing payload (`gap-approval-v1`).
+#[must_use]
+pub fn approval_signing_bytes(
+    proof: &ApprovalProof,
+    expected_operation: &str,
+    args_hash: [u8; 32],
+    expected_idempotency_key: &str,
+) -> Vec<u8> {
+    let args_hex = hex_encode(&args_hash);
+    let (secs, nanos) = proof
+        .decided_at
+        .as_ref()
+        .map_or((0_i64, 0_i32), |t| (t.seconds, t.nanos));
+    let mut msg = Vec::with_capacity(128);
+    msg.extend_from_slice(APPROVAL_PROOF_DOMAIN);
+    msg.push(0);
+    msg.extend_from_slice(proof.approval_id.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(proof.decided_by.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(&secs.to_le_bytes());
+    msg.extend_from_slice(&nanos.to_le_bytes());
+    msg.push(0);
+    msg.extend_from_slice(expected_operation.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(args_hex.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(expected_idempotency_key.as_bytes());
+    msg
+}
+
+fn validate_approval_proof(
+    approval: Option<&ApprovalProof>,
+    verifying_key: Option<&Ed25519VerifyingKey>,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> Result<(), ComputerPolicyError> {
     let Some(proof) = approval else {
         return Err(ComputerPolicyError::ApprovalRequired {
             reason: "missing ApprovalProof".to_owned(),
@@ -497,6 +674,34 @@ fn validate_approval_proof(approval: Option<&ApprovalProof>) -> Result<(), Compu
                 .to_owned(),
         });
     }
+    let Some(decided_at) = proof.decided_at.as_ref() else {
+        return Err(ComputerPolicyError::ApprovalRequired {
+            reason: "ApprovalProof must include decided_at timestamp".to_owned(),
+        });
+    };
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if (now_secs - decided_at.seconds).abs() > MAX_APPROVAL_AGE_SECS {
+        return Err(ComputerPolicyError::ApprovalRequired {
+            reason: "ApprovalProof decided_at timestamp is stale or outside allowed clock skew"
+                .to_owned(),
+        });
+    }
+    let Some(vk) = verifying_key else {
+        return Err(ComputerPolicyError::ApprovalRequired {
+            reason: "approval_verifying_key is not configured (fail-closed)".to_owned(),
+        });
+    };
+    let raw_sig =
+        base64url_decode(&proof.signature).map_err(|_| ComputerPolicyError::ApprovalRequired {
+            reason: "malformed base64url ApprovalProof signature".to_owned(),
+        })?;
+    let msg = approval_signing_bytes(proof, operation, args_hash, idempotency_key);
+    vk.verify(&msg, &raw_sig)
+        .map_err(|_| ComputerPolicyError::ApprovalRequired {
+            reason: "invalid ApprovalProof Ed25519 signature or argument binding".to_owned(),
+        })?;
     Ok(())
 }
 
@@ -551,22 +756,25 @@ fn canonicalize_hotkey(hotkey: &str) -> Option<String> {
     let mut shift = false;
     let mut keys: Vec<String> = Vec::new();
 
-    for part in hotkey.split('+') {
+    for part in hotkey.split(['+', '-']) {
         let token = part.trim().to_ascii_lowercase();
         if token.is_empty() {
             continue;
         }
         match token.as_str() {
-            "cmd" | "command" | "meta" | "super" => cmd = true,
+            "cmd" | "command" | "meta" | "super" | "win" | "windows" => cmd = true,
             "ctrl" | "control" => ctrl = true,
             "alt" | "option" | "opt" => alt = true,
             "shift" => shift = true,
+            "del" | "delete" => keys.push("delete".to_owned()),
+            "bksp" | "backspace" => keys.push("backspace".to_owned()),
             other => keys.push(other.to_owned()),
         }
     }
     if keys.is_empty() {
         return None;
     }
+    keys.sort_unstable();
     let mut parts = Vec::with_capacity(4 + keys.len());
     if cmd {
         parts.push("cmd".to_owned());
@@ -624,7 +832,11 @@ pub fn spotlight_text(trust: TrustTier, source: &str, text: &str) -> String {
     match trust {
         TrustTier::T0 => text.to_owned(),
         TrustTier::T1 | TrustTier::T2 => {
-            let escaped_source = source.replace('"', "&quot;");
+            let escaped_source = source
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
             let escaped_body = escape_spotlight_tags(text);
             format!("<gap:untrusted source=\"{escaped_source}\">{escaped_body}</gap:untrusted>")
         }

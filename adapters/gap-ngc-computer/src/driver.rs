@@ -29,7 +29,7 @@ pub const DEFAULT_WINDOWS_UIA_HELPER: &str = r"C:\Program Files\GAP\gap-uia-wind
 /// Maximum helper stdout bytes read by fixed-argv OS drivers (prevents OOM).
 pub const MAX_DRIVER_OUTPUT_BYTES: usize = 16 * 1024 * 1024 + 4096;
 
-/// Shell and script-interpreter binaries strictly forbidden as OS accessibility driver executables (`CUA-009`).
+/// Shell, script-interpreter, and launcher binaries strictly forbidden as OS accessibility driver executables (`CUA-009`).
 pub const FORBIDDEN_SHELL_BINARIES: &[&str] = &[
     "sh",
     "bash",
@@ -49,12 +49,53 @@ pub const FORBIDDEN_SHELL_BINARIES: &[&str] = &[
     "osascript",
     "wscript",
     "cscript",
+    "mshta",
+    "rundll32",
+    "regsvr32",
+    "env",
+    "open",
+    "xdg-open",
+    "swift",
+    "nohup",
+    "xargs",
+    "sudo",
+    "su",
+    "doas",
     "python",
+    "python2",
     "python3",
     "node",
+    "nodejs",
+    "deno",
+    "bun",
     "perl",
     "ruby",
 ];
+
+fn is_forbidden_interpreter_name(raw_name: &str) -> bool {
+    let lower = raw_name.trim().to_ascii_lowercase();
+    let stem = lower
+        .strip_suffix(".exe")
+        .or_else(|| lower.strip_suffix(".com"))
+        .or_else(|| lower.strip_suffix(".bat"))
+        .or_else(|| lower.strip_suffix(".cmd"))
+        .or_else(|| lower.strip_suffix(".bin"))
+        .unwrap_or(lower.as_str());
+    if FORBIDDEN_SHELL_BINARIES.contains(&lower.as_str())
+        || FORBIDDEN_SHELL_BINARIES.contains(&stem)
+    {
+        return true;
+    }
+    for prefix in ["python", "perl", "ruby"] {
+        if let Some(rest) = stem.strip_prefix(prefix)
+            && !rest.is_empty()
+            && rest.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            return true;
+        }
+    }
+    false
+}
 
 /// Boxed `Send` future returned by [`DesktopDriver`] operations.
 pub type DriverFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DriverError>> + Send + 'a>>;
@@ -122,6 +163,7 @@ pub struct AxWindow {
 
 /// Single semantic accessibility tree node (`CUA-001`, `CUA-005`, `CUA-013`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AxNode {
     /// Stable node identifier within the window.
     pub node_id: String,
@@ -256,7 +298,7 @@ impl FixedArgvCommand {
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or(file_name.as_str());
-        if FORBIDDEN_SHELL_BINARIES.contains(&file_name_base) {
+        if is_forbidden_interpreter_name(file_name_base) {
             return Err(DriverError::ShellCommandForbidden {
                 reason: format!("shell/interpreter binary `{file_name_base}` is forbidden"),
             });
@@ -288,7 +330,7 @@ impl FixedArgvCommand {
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .kill_on_drop(true);
         Ok(cmd)
     }
@@ -301,7 +343,7 @@ impl FixedArgvCommand {
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
         Ok(cmd)
     }
 }
@@ -806,6 +848,11 @@ fn build_helper_command(
         "json".to_owned(),
     ];
     for (flag, val) in extra_args {
+        if val.starts_with('-') {
+            return Err(DriverError::InvalidAction {
+                reason: format!("helper argument value for `{flag}` must not start with `-`"),
+            });
+        }
         args.push((*flag).to_owned());
         args.push((*val).to_owned());
     }

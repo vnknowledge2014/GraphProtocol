@@ -250,6 +250,9 @@ fn is_valid_iso_date(raw: &str) -> bool {
 }
 
 fn is_valid_iso_datetime(raw: &str) -> bool {
+    if !raw.is_ascii() {
+        return false;
+    }
     let b = raw.as_bytes();
     if b.len() < 19 || !is_valid_iso_date(&raw[..10]) {
         return false;
@@ -278,7 +281,7 @@ fn is_valid_iso_datetime(raw: &str) -> bool {
         .all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'Z' | b'z' | b'+' | b'-' | b':'))
 }
 
-fn parse_exact_json_i64(val: &Value) -> Option<i64> {
+pub(crate) fn parse_exact_json_i64(val: &Value) -> Option<i64> {
     let Value::Number(n) = val else {
         return None;
     };
@@ -362,7 +365,10 @@ fn encode_clickhouse_array_param(
     for item in items {
         let s = encode_param_scalar(item, scalar_type)?;
         match scalar_type {
-            OlapScalarType::String | OlapScalarType::Date | OlapScalarType::DateTime => {
+            OlapScalarType::String
+            | OlapScalarType::Date
+            | OlapScalarType::DateTime
+            | OlapScalarType::Json => {
                 let escaped = s.replace('\\', "\\\\").replace('\'', "\\'");
                 parts.push(format!("'{escaped}'"));
             }

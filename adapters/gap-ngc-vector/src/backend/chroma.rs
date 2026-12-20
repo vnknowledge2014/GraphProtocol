@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 use crate::backend::{
     BackendHit, BackendPoint, BatchSearchReq, DeleteOutcome, DeletePointsReq, GetPointsOutcome,
     GetPointsReq, SearchBatchOutcome, SearchByTextOutcome, SpaceIntrospection, TextSearchReq,
-    UpsertOutcome, UpsertPointsReq, VectorBackend, looks_like_prefilter_unsupported, parse_f32_vec,
-    value_to_id_string,
+    UpsertOutcome, UpsertPointsReq, VectorBackend, looks_like_prefilter_unsupported,
+    namespace_point_id, parse_f32_vec, strip_tenant_prefix, value_to_id_string,
 };
 use crate::config::{BackendKind, DistanceMetric, VectorAuthConfig, VectorConfig};
 use crate::error::sanitize_message;
@@ -339,7 +339,11 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
                 body_map.insert("where".to_owned(), where_val.clone());
             }
             if let Some(ref ids_val) = first_filter.ids {
-                body_map.insert("ids".to_owned(), json!(ids_val));
+                let ns_ids: Vec<String> = ids_val
+                    .iter()
+                    .map(|id| namespace_point_id(&req.tenant_id, id))
+                    .collect();
+                body_map.insert("ids".to_owned(), json!(ns_ids));
             }
             body_map.insert("include".to_owned(), json!(include));
             let body = Value::Object(body_map);
@@ -389,7 +393,11 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
                 body_map.insert("where".to_owned(), w);
             }
             if let Some(ids_val) = compiled.ids {
-                body_map.insert("ids".to_owned(), json!(ids_val));
+                let ns_ids: Vec<String> = ids_val
+                    .iter()
+                    .map(|id| namespace_point_id(&q.tenant_id, id))
+                    .collect();
+                body_map.insert("ids".to_owned(), json!(ns_ids));
             }
             body_map.insert("include".to_owned(), json!(inc));
             let body = Value::Object(body_map);
@@ -474,7 +482,11 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
             body_map.insert("where".to_owned(), w);
         }
         if let Some(ids_val) = compiled.ids {
-            body_map.insert("ids".to_owned(), json!(ids_val));
+            let ns_ids: Vec<String> = ids_val
+                .iter()
+                .map(|id| namespace_point_id(&req.tenant_id, id))
+                .collect();
+            body_map.insert("ids".to_owned(), json!(ns_ids));
         }
         body_map.insert("include".to_owned(), json!(include));
         let body = Value::Object(body_map);
@@ -553,9 +565,14 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
                 req.ids
                     .into_iter()
                     .filter(|id| allowed.contains(id.as_str()))
+                    .map(|id| namespace_point_id(&req.tenant_id, &id))
                     .collect()
             }
-            None => req.ids,
+            None => req
+                .ids
+                .into_iter()
+                .map(|id| namespace_point_id(&req.tenant_id, &id))
+                .collect(),
         };
         if effective_ids.is_empty() {
             return GetPointsOutcome {
@@ -626,7 +643,7 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
 
         let mut out = Vec::with_capacity(ids.len());
         for (i, id_val) in ids.iter().enumerate() {
-            let id = value_to_id_string(id_val);
+            let id = strip_tenant_prefix(&req.tenant_id, &value_to_id_string(id_val));
             let payload = if req.include_payload {
                 merge_chroma_payload(metas.get(i), docs.get(i))
             } else {
@@ -719,7 +736,7 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
                 .or_else(|| meta.get("text"))
                 .and_then(Value::as_str)
                 .map_or(Value::Null, |s| Value::String(s.to_owned()));
-            ids.push(pt.id);
+            ids.push(namespace_point_id(&req.tenant_id, &pt.id));
             embeddings.push(pt.vector);
             metadatas.push(Value::Object(meta));
             documents.push(doc);
@@ -827,11 +844,22 @@ impl<R: DnsResolver + 'static> VectorBackend for ChromaBackend<R> {
                     req_ids
                         .into_iter()
                         .filter(|id| allowed.contains(id.as_str()))
+                        .map(|id| namespace_point_id(&req.tenant_id, &id))
                         .collect(),
                 )
             }
-            (Some(req_ids), None) => Some(req_ids),
-            (None, Some(filter_ids)) => Some(filter_ids),
+            (Some(req_ids), None) => Some(
+                req_ids
+                    .into_iter()
+                    .map(|id| namespace_point_id(&req.tenant_id, &id))
+                    .collect(),
+            ),
+            (None, Some(filter_ids)) => Some(
+                filter_ids
+                    .into_iter()
+                    .map(|id| namespace_point_id(&req.tenant_id, &id))
+                    .collect(),
+            ),
             (None, None) => None,
         };
         if effective_ids.as_ref().is_some_and(Vec::is_empty) {
@@ -1088,7 +1116,7 @@ fn unpack_chroma_query_results(
                 None
             };
             hits.push(BackendHit {
-                id: value_to_id_string(id_val),
+                id: strip_tenant_prefix(&q.tenant_id, &value_to_id_string(id_val)),
                 score,
                 payload,
                 vector,

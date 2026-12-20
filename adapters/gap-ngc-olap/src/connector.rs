@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::stream;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
@@ -19,17 +19,18 @@ use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
     ApprovalProof, Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
     ExplainResponse, HealthRequest, HealthResponse, Limits, MetaSummary, MutateRequest,
-    MutateResponse, MutationOutcome, PaginationKind, PredicateOp, Protocol, QueryRequest,
-    QueryResponse, RowSetChunk, ServingStatus, SketchRequest, SketchResponse, query_response,
+    MutateResponse, MutationOutcome, PaginationKind, Protocol, QueryRequest, QueryResponse,
+    RowSetChunk, ServingStatus, SketchRequest, SketchResponse, query_response,
 };
 use gap_sec::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, hex_encode};
 use serde_json::{Map, Value};
+use tokio::sync::Semaphore;
 
 use crate::config::OlapConfig;
 use crate::error::sanitize_message;
 use crate::guard::{
     compile_append_insert, compile_foreach_read, compile_read_query, enforce_unconditional_sql_ban,
-    find_table,
+    find_table, parse_exact_json_i64,
 };
 use crate::schema::{
     build_olap_sdl, build_operation_descriptors, compute_spec_hash, insert_op_name, read_op_name,
@@ -38,7 +39,9 @@ use crate::transport::OlapTransport;
 
 const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
 const MAX_REPLAY_CACHE_ENTRIES: usize = 4_096;
+const MAX_APPROVAL_REPLAY_PER_TENANT: usize = 1_024;
 const REPLAY_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+const OLAP_MAX_IN_FLIGHT: usize = 16;
 
 #[derive(Debug, Clone)]
 struct CachedMutateEntry {
@@ -118,12 +121,49 @@ impl BoundedReplayCache {
     }
 }
 
+#[derive(Debug, Default)]
+struct TenantApprovalReplayCache {
+    buckets: BTreeMap<String, BTreeMap<String, SystemTime>>,
+}
+
+impl TenantApprovalReplayCache {
+    fn check_and_record(
+        &mut self,
+        tenant: &str,
+        approval_id: &str,
+        now: SystemTime,
+    ) -> NgcResult<()> {
+        let bucket = self.buckets.entry(tenant.to_owned()).or_default();
+        bucket.retain(|_, ts| now.duration_since(*ts).unwrap_or_default() < REPLAY_CACHE_TTL);
+        if bucket.contains_key(approval_id) {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "ApprovalProof approval_id has already been consumed (DATA-006, NGC-032)",
+            ));
+        }
+        while bucket.len() >= MAX_APPROVAL_REPLAY_PER_TENANT {
+            let Some(oldest) = bucket
+                .iter()
+                .min_by_key(|(_, ts)| *ts)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            bucket.remove(&oldest);
+        }
+        bucket.insert(approval_id.to_owned(), now);
+        Ok(())
+    }
+}
+
 /// Hardened OLAP `NativeGraphConnector` (`DATA-001`..`DATA-006`, `ADR-039`).
 #[derive(Debug)]
 pub struct OlapConnector<T: OlapTransport> {
     config: OlapConfig,
     transport: Arc<T>,
     replay_cache: Mutex<BoundedReplayCache>,
+    approval_replay: Mutex<TenantApprovalReplayCache>,
+    in_flight: Arc<Semaphore>,
 }
 
 impl<T: OlapTransport> OlapConnector<T> {
@@ -144,6 +184,8 @@ impl<T: OlapTransport> OlapConnector<T> {
             config,
             transport: Arc::new(transport),
             replay_cache: Mutex::new(BoundedReplayCache::default()),
+            approval_replay: Mutex::new(TenantApprovalReplayCache::default()),
+            in_flight: Arc::new(Semaphore::new(OLAP_MAX_IN_FLIGHT)),
         })
     }
 
@@ -214,16 +256,9 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
                 spec_hash,
                 capabilities: Some(Capabilities {
                     foreach_batch: true,
-                    predicate_ops: vec![
-                        PredicateOp::PEq as i32,
-                        PredicateOp::PIn as i32,
-                        PredicateOp::PGt as i32,
-                        PredicateOp::PGte as i32,
-                        PredicateOp::PLt as i32,
-                        PredicateOp::PLte as i32,
-                    ],
+                    predicate_ops: Vec::new(),
                     order_by: false,
-                    pagination: PaginationKind::PaginationOffset as i32,
+                    pagination: PaginationKind::PaginationNone as i32,
                     native_traverse: false,
                     subscribe: false,
                     tasks: false,
@@ -235,7 +270,7 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
                 }),
                 limits: Some(Limits {
                     max_batch_size: u32::try_from(self.config.max_batch_keys).unwrap_or(256),
-                    max_in_flight: 16,
+                    max_in_flight: u32::try_from(OLAP_MAX_IN_FLIGHT).unwrap_or(16),
                     max_page_size: u32::try_from(self.config.max_result_rows).unwrap_or(1_000),
                     default_timeout_ms,
                     max_response_bytes,
@@ -259,6 +294,18 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
     ) -> NgcResult<BoxStream<QueryResponse>> {
         if scope.cancel.is_cancelled() {
             return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+        }
+        if request.predicate.is_some() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "request.predicate pushdown is not supported on OLAP queries; use arguments.where",
+            ));
+        }
+        if request.page.is_some() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "cursor/offset request.page is not supported on OLAP queries; use arguments.limit",
+            ));
         }
         let table_name = self.resolve_read_table_for_op(&request.operation)?;
         let table_spec = find_table(&self.config, table_name)?;
@@ -287,10 +334,29 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
                     .filter_map(|v| v.as_str().map(str::to_owned))
                     .collect()
             });
-        let limit: Option<usize> = base_map
-            .get("limit")
-            .and_then(Value::as_u64)
-            .and_then(|n| usize::try_from(n).ok());
+        let limit: Option<usize> = match base_map.get("limit") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let parsed = parse_exact_json_i64(v).ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        "`arguments.limit` must be an exact integer",
+                    )
+                })?;
+                if parsed < 0 {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        "`arguments.limit` must be non-negative",
+                    ));
+                }
+                Some(usize::try_from(parsed).map_err(|_| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        "`arguments.limit` exceeds platform range",
+                    )
+                })?)
+            }
+        };
         let where_val = base_map.get("where");
 
         if !request.foreach.is_empty() {
@@ -324,6 +390,7 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
             let req_cols_owned = requested_cols.clone();
             let actual_upstream_calls = Arc::new(AtomicU32::new(0));
             let calls_for_complete = Arc::clone(&actual_upstream_calls);
+            let in_flight = Arc::clone(&self.in_flight);
 
             let run = foreach(request.foreach, cfg, &scope, move |batch| {
                 let transport = Arc::clone(&transport);
@@ -334,7 +401,9 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
                 let where_val = where_owned.clone();
                 let req_cols = req_cols_owned.clone();
                 let actual_upstream_calls = Arc::clone(&actual_upstream_calls);
+                let in_flight = Arc::clone(&in_flight);
                 async move {
+                    let _permit = acquire_in_flight(&in_flight, &scope).await?;
                     let batch_keys: Vec<CanonicalKey> = batch
                         .iter()
                         .map(|st| {
@@ -371,12 +440,18 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
                     let rows = transport
                         .execute_read(&compiled.sql, &compiled.params, &scope)
                         .await?;
+                    let effective_limit = limit.unwrap_or(config.max_result_rows);
+                    let upstream_truncated = rows.len() >= effective_limit;
                     let partitioned = partition_by_key(
                         &batch_keys,
                         rows,
                         |row| row.get(&key_col).map(CanonicalKey::from_json_value),
                         |row| json_map_to_prost_struct(&row),
-                        PartitionOptions::default(),
+                        PartitionOptions {
+                            per_slot_cap: limit,
+                            upstream_truncated,
+                            fail_unverified_trailing_slots: true,
+                        },
                     );
                     Ok(partitioned)
                 }
@@ -386,6 +461,7 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
                 .into_bounded_query_stream(max_response_bytes));
         }
 
+        let _permit = acquire_in_flight(&self.in_flight, &scope).await?;
         let started = Instant::now();
         let compiled = compile_read_query(
             &self.config,
@@ -502,6 +578,17 @@ impl<T: OlapTransport> Connector for OlapConnector<T> {
             raw_args_hash,
             idem_key,
         )?;
+        {
+            let mut approval_cache = self.approval_replay.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay lock poisoned")
+            })?;
+            approval_cache.check_and_record(
+                &scope.tenant_id,
+                &proof.approval_id,
+                SystemTime::now(),
+            )?;
+        }
+        let _permit = acquire_in_flight(&self.in_flight, &scope).await?;
 
         let rows = args_map
             .get("rows")
@@ -749,6 +836,17 @@ fn approval_signing_bytes(
     msg
 }
 
+async fn acquire_in_flight(
+    sem: &Arc<Semaphore>,
+    scope: &CallScope,
+) -> NgcResult<tokio::sync::OwnedSemaphorePermit> {
+    tokio::select! {
+        () = scope.cancel.cancelled() => Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled")),
+        () = tokio::time::sleep_until(scope.deadline) => Err(NgcErrorInfo::new(NgcErrorCode::DeadlineExceeded, "call deadline exceeded")),
+        res = Arc::clone(sem).acquire_owned() => res.map_err(|_| NgcErrorInfo::new(NgcErrorCode::Unavailable, "OLAP concurrency limiter closed")),
+    }
+}
+
 fn verify_approval_proof(
     verifying_key: &Ed25519VerifyingKey,
     proof: &ApprovalProof,
@@ -757,14 +855,29 @@ fn verify_approval_proof(
     raw_args_hash: [u8; 32],
     expected_idempotency_key: &str,
 ) -> NgcResult<()> {
+    let Some(decided_at) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete ApprovalProof metadata or idempotency_key (DATA-006, NGC-032)",
+        ));
+    };
     if proof.approval_id.trim().is_empty()
         || proof.decided_by.trim().is_empty()
-        || proof.decided_at.is_none()
         || expected_idempotency_key.trim().is_empty()
     {
         return Err(NgcErrorInfo::new(
             NgcErrorCode::PermissionDenied,
             "incomplete ApprovalProof metadata or idempotency_key (DATA-006, NGC-032)",
+        ));
+    }
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let max_age_secs = i64::try_from(REPLAY_CACHE_TTL.as_secs()).unwrap_or(900);
+    if now_secs.abs_diff(decided_at.seconds) > max_age_secs.unsigned_abs() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof decided_at timestamp is stale or outside replay_ttl (DATA-006, NGC-032)",
         ));
     }
     let raw_sig = base64url_decode(&proof.signature).map_err(|_| {

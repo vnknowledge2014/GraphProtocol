@@ -5,7 +5,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use common::{
     MockState, PgMockState, StoredPoint, start_mock_chroma, start_mock_pgvector, start_mock_qdrant,
@@ -29,8 +29,12 @@ use gap_ngc_vector::provenance::{escape_spotlight_tags, spotlight_payload};
 use gap_ngc_vector::sdl::build_vector_sdl;
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    CallContext, Cmp, DescribeRequest, Expr, HealthRequest, MutateRequest, MutationOutcome,
-    PredicateOp, Protocol, QueryRequest, ServingStatus, VariableSet, expr, query_response,
+    ApprovalProof, CallContext, Cmp, DescribeRequest, Expr, HealthRequest, MutateRequest,
+    MutationOutcome, PredicateOp, Protocol, QueryRequest, ServingStatus, VariableSet, expr,
+    query_response,
+};
+use gap_sec::crypto::{
+    Ed25519SigningKey, Ed25519VerifyingKey, base64url_encode, blake3_hash, hex_encode,
 };
 use gap_sec::egress::SequenceResolver;
 use gap_sec::vault::{EnvVault, Redactor, SecretString};
@@ -53,6 +57,110 @@ fn docs_space(dim: usize) -> SpaceConfig {
     schema.insert("active".to_owned(), MetadataFieldType::Boolean);
     schema.insert("title".to_owned(), MetadataFieldType::String);
     SpaceConfig::new("docs", dim, DistanceMetric::Cosine).with_metadata_schema(schema)
+}
+
+fn test_approval_keys(seed: u8) -> (Ed25519SigningKey, Ed25519VerifyingKey) {
+    let sk = Ed25519SigningKey::from_seed([seed; 32]).expect("signing key");
+    let vk = sk.verifying_key().expect("verifying key");
+    (sk, vk)
+}
+
+fn canon_json_for_approval(val: &Value) -> Value {
+    const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
+    match val {
+        Value::Null | Value::Bool(_) | Value::String(_) => val.clone(),
+        Value::Number(num) => {
+            if let Some(i) = num.as_i64() {
+                Value::Number(i.into())
+            } else if let Some(u) = num.as_u64() {
+                Value::Number(u.into())
+            } else if let Some(f) = num.as_f64() {
+                let norm = if f == 0.0 { 0.0 } else { f };
+                if norm.is_finite()
+                    && norm.fract() == 0.0
+                    && (-MAX_EXACT_F64_INT..=MAX_EXACT_F64_INT).contains(&norm)
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    return Value::Number((norm as i64).into());
+                }
+                serde_json::Number::from_f64(norm).map_or(Value::Null, Value::Number)
+            } else {
+                val.clone()
+            }
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(canon_json_for_approval).collect()),
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), canon_json_for_approval(v)))
+                .collect();
+            let mut out = Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            Value::Object(out)
+        }
+    }
+}
+
+fn sign_delete_approval(
+    signing_key: &Ed25519SigningKey,
+    approval_id: &str,
+    decided_by: &str,
+    args: &Map<String, Value>,
+    idempotency_key: &str,
+) -> ApprovalProof {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    sign_delete_approval_at(
+        signing_key,
+        approval_id,
+        decided_by,
+        now_secs,
+        args,
+        idempotency_key,
+    )
+}
+
+fn sign_delete_approval_at(
+    signing_key: &Ed25519SigningKey,
+    approval_id: &str,
+    decided_by: &str,
+    seconds: i64,
+    args: &Map<String, Value>,
+    idempotency_key: &str,
+) -> ApprovalProof {
+    let canon = canon_json_for_approval(&Value::Object(args.clone()));
+    let args_hash = blake3_hash(&serde_json::to_vec(&canon).expect("serialize canon args"));
+    let args_hex = hex_encode(&args_hash);
+    let mut msg = Vec::with_capacity(128);
+    msg.extend_from_slice(b"gap-approval-v1");
+    msg.push(0);
+    msg.extend_from_slice(approval_id.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(decided_by.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(&seconds.to_le_bytes());
+    msg.extend_from_slice(&0_i32.to_le_bytes());
+    msg.push(0);
+    msg.extend_from_slice(b"deletePoints");
+    msg.push(0);
+    msg.extend_from_slice(args_hex.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(idempotency_key.as_bytes());
+    let sig = signing_key.sign(&msg).expect("sign delete approval");
+    let mut proof = ApprovalProof {
+        approval_id: approval_id.to_owned(),
+        decided_by: decided_by.to_owned(),
+        decided_at: Some(Default::default()),
+        signature: base64url_encode(&sig),
+    };
+    if let Some(ts) = proof.decided_at.as_mut() {
+        ts.seconds = seconds;
+        ts.nanos = 0;
+    }
+    proof
 }
 
 // Helper using gap_ngc_sdk::error::json_map_to_prost_struct without naming prost_types directly.
@@ -307,8 +415,9 @@ async fn qdrant_full_lifecycle_prefilter_foreach_batch_auth_and_limits() {
             secret_key: Some("env://QDRANT_API_KEY".to_owned()),
             header_name: Some("api-key".to_owned()),
         });
+    let (saga_sk, saga_vk) = test_approval_keys(0x11);
     let backend = QdrantBackend::with_vault(&cfg, vault).expect("qdrant");
-    let conn = VectorConnector::new(cfg, backend);
+    let conn = VectorConnector::new(cfg, backend).with_approval_verifying_key(saga_vk);
 
     // 1. Describe & not_modified
     let d1 = conn
@@ -560,11 +669,24 @@ async fn qdrant_full_lifecycle_prefilter_foreach_batch_auth_and_limits() {
         "compensationToken".to_owned(),
         Value::String(applied.compensation_token),
     );
+    let saga_del_approval = sign_delete_approval(
+        &saga_sk,
+        "apr-saga-del-1",
+        "ops@example.com",
+        &comp_args,
+        "idem-saga-del-1",
+    );
     let del_resp = conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-saga-del-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&comp_args)),
+                approval: Some(saga_del_approval),
                 ..MutateRequest::default()
             },
             scope.clone(),
@@ -739,8 +861,9 @@ async fn pgvector_pure_rust_pgv3_crud_prefilter_and_redaction() {
             secret_key: Some("env://PG_PASS".to_owned()),
             header_name: None,
         });
+    let (pg_sk, pg_vk) = test_approval_keys(0x12);
     let backend = PgVectorBackend::with_vault(&cfg, vault).expect("pgvector");
-    let conn = VectorConnector::new(cfg, backend);
+    let conn = VectorConnector::new(cfg, backend).with_approval_verifying_key(pg_vk);
 
     let health = conn
         .health(HealthRequest {}, test_scope("tenantA"))
@@ -796,12 +919,25 @@ async fn pgvector_pure_rust_pgv3_crud_prefilter_and_redaction() {
     assert_eq!(state.lock().await.tables["vec_docs"].len(), 2);
 
     // Real delete removes only tenantA's point
+    let pg_del_approval = sign_delete_approval(
+        &pg_sk,
+        "apr-pg-del-1",
+        "ops@example.com",
+        &del_args,
+        "idem-pg-del-1",
+    );
     let real_del = conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-pg-del-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_args)),
                 dry_run: false,
+                approval: Some(pg_del_approval),
                 ..MutateRequest::default()
             },
             test_scope("tenantA"),
@@ -958,12 +1094,12 @@ async fn get_points_enforces_cedar_predicate_and_pgvector_upsert_get_foreach() {
             "docs".to_owned(),
             vec![
                 StoredPoint {
-                    id: "q1".to_owned(),
+                    id: "tenantA:q1".to_owned(),
                     vector: vec![1.0, 0.0, 0.0, 0.0],
                     payload: p_a,
                 },
                 StoredPoint {
-                    id: "q2".to_owned(),
+                    id: "tenantA:q2".to_owned(),
                     vector: vec![0.0, 1.0, 0.0, 0.0],
                     payload: p_b,
                 },
@@ -3073,18 +3209,32 @@ async fn delete_points_without_tenant_id_or_filter_emits_valid_pg_sql_and_omits_
     assert_eq!(del_apply.deleted, 1);
 
     // Also drive through VectorConnector::mutate("deletePoints") with filter=None.
-    let pg_conn = VectorConnector::new(pg_cfg.clone(), pg_backend);
+    let (del_sk, del_vk) = test_approval_keys(0x13);
+    let pg_conn = VectorConnector::new(pg_cfg.clone(), pg_backend)
+        .with_approval_verifying_key(del_vk.clone());
     let mut del_args = Map::new();
     del_args.insert(
         "input".to_owned(),
         json!({ "space": "docs", "ids": ["p1"] }),
     );
+    let pg_conn_approval = sign_delete_approval(
+        &del_sk,
+        "apr-pg-notenant-1",
+        "ops@example.com",
+        &del_args,
+        "idem-pg-notenant-1",
+    );
     let conn_del = pg_conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    idempotency_key: "idem-pg-notenant-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_args)),
                 dry_run: false,
+                approval: Some(pg_conn_approval),
                 ..MutateRequest::default()
             },
             test_scope(""),
@@ -3097,7 +3247,7 @@ async fn delete_points_without_tenant_id_or_filter_emits_valid_pg_sql_and_omits_
     assert_eq!(sqls.len(), 3);
     assert_eq!(
         sqls[0],
-        "SELECT id FROM vec_docs WHERE id = ANY($1::text[])"
+        "SELECT id FROM vec_docs WHERE id = ANY($1::text[]) LIMIT 10000"
     );
     assert_eq!(sqls[1], "DELETE FROM vec_docs WHERE id = ANY($1::text[])");
     assert_eq!(sqls[2], "DELETE FROM vec_docs WHERE id = ANY($1::text[])");
@@ -3125,7 +3275,8 @@ async fn delete_points_without_tenant_id_or_filter_emits_valid_pg_sql_and_omits_
     let chroma_conn = VectorConnector::new(
         chroma_cfg.clone(),
         ChromaBackend::from_config(&chroma_cfg).expect("chroma backend"),
-    );
+    )
+    .with_approval_verifying_key(del_vk);
 
     let chroma_dry = chroma_conn
         .mutate(
@@ -3141,12 +3292,24 @@ async fn delete_points_without_tenant_id_or_filter_emits_valid_pg_sql_and_omits_
         .expect("Chroma dry_run deletePoints without tenant/filter must succeed");
     assert_eq!(chroma_dry.outcome, MutationOutcome::OutcomeDryRun as i32);
 
+    let chroma_approval = sign_delete_approval(
+        &del_sk,
+        "apr-chroma-notenant-1",
+        "ops@example.com",
+        &del_args,
+        "idem-chroma-notenant-1",
+    );
     let chroma_apply = chroma_conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    idempotency_key: "idem-chroma-notenant-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_args)),
                 dry_run: false,
+                approval: Some(chroma_approval),
                 ..MutateRequest::default()
             },
             test_scope(""),
@@ -4172,7 +4335,7 @@ async fn foreach_rejects_vars_space_conflict_with_dollar_var_bound_space_vec_008
         st.collections.insert(
             "allowed_space".to_owned(),
             vec![StoredPoint {
-                id: "a1".to_owned(),
+                id: "acme:a1".to_owned(),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload: serde_json::from_value(json!({ "tenant_id": "acme", "text": "ok" }))
                     .unwrap(),
@@ -4181,7 +4344,7 @@ async fn foreach_rejects_vars_space_conflict_with_dollar_var_bound_space_vec_008
         st.collections.insert(
             "forbidden_space".to_owned(),
             vec![StoredPoint {
-                id: "f1".to_owned(),
+                id: "acme:f1".to_owned(),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload: serde_json::from_value(json!({ "tenant_id": "acme", "text": "secret" }))
                     .unwrap(),
@@ -4637,7 +4800,7 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
         st.collections.insert(
             "docs".to_owned(),
             vec![StoredPoint {
-                id: "shared-id-1".to_owned(),
+                id: "tenant-a:shared-id-1".to_owned(),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload: payload_a,
             }],
@@ -4647,10 +4810,12 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
     let q_cfg = VectorConfig::new("kb_q_xtenant", BackendKind::Qdrant, q_srv.url())
         .with_allow_insecure(true)
         .with_space(docs_space(4));
+    let (xt_sk, xt_vk) = test_approval_keys(0x14);
     let q_conn = VectorConnector::new(
         q_cfg.clone(),
         QdrantBackend::from_config(&q_cfg).expect("qdrant"),
-    );
+    )
+    .with_approval_verifying_key(xt_vk.clone());
 
     let mut attack_args = Map::new();
     attack_args.insert(
@@ -4667,7 +4832,7 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
 
     for dry_run in [true, false] {
         q_state.lock().await.requests.clear();
-        let err = q_conn
+        let resp = q_conn
             .mutate(
                 MutateRequest {
                     operation: "upsertPoints".to_owned(),
@@ -4678,22 +4843,32 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
                 test_scope("tenant-b"),
             )
             .await
-            .expect_err("Tenant B must not overwrite Tenant A's Qdrant point ID");
-        assert_eq!(err.code, NgcErrorCode::PermissionDenied);
+            .expect("Tenant B upsert is isolated into tenant-b namespace");
+        let expected_outcome = if dry_run {
+            MutationOutcome::OutcomeDryRun as i32
+        } else {
+            MutationOutcome::OutcomeApplied as i32
+        };
+        assert_eq!(resp.outcome, expected_outcome);
         let st = q_state.lock().await;
-        assert!(
-            !st.requests
-                .iter()
-                .any(|r| r.method == "PUT" && r.path.ends_with("/points")),
-            "PUT /points must not be sent on cross-tenant conflict (dry_run={dry_run})"
-        );
-        let pt = &st.collections["docs"][0];
-        assert_eq!(pt.payload.get("tenant_id"), Some(&json!("tenant-a")));
+        let pt_a = st.collections["docs"]
+            .iter()
+            .find(|p| p.id == "tenant-a:shared-id-1")
+            .expect("Tenant A point remains untouched");
+        assert_eq!(pt_a.payload.get("tenant_id"), Some(&json!("tenant-a")));
         assert_eq!(
-            pt.payload.get("title"),
+            pt_a.payload.get("title"),
             Some(&json!("tenant-a-confidential"))
         );
-        assert_eq!(pt.vector, vec![1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(pt_a.vector, vec![1.0, 0.0, 0.0, 0.0]);
+        if !dry_run {
+            let pt_b = st.collections["docs"]
+                .iter()
+                .find(|p| p.id == "tenant-b:shared-id-1")
+                .expect("Tenant B writes strictly to tenant-b namespace");
+            assert_eq!(pt_b.payload.get("tenant_id"), Some(&json!("tenant-b")));
+            assert_eq!(pt_b.payload.get("title"), Some(&json!("overwritten-by-b")));
+        }
     }
 
     // Duplicate IDs in same batch are rejected pre-backend.
@@ -4769,11 +4944,24 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
     let mut del_args = Map::new();
     del_args.insert("space".to_owned(), json!("docs"));
     del_args.insert("ids".to_owned(), json!(["shared-id-1"]));
+    let q_del_approval = sign_delete_approval(
+        &xt_sk,
+        "apr-q-xt-del-1",
+        "ops@example.com",
+        &del_args,
+        "idem-q-xt-del-1",
+    );
     let del_res = q_conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenant-a".to_owned(),
+                    idempotency_key: "idem-q-xt-del-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(q_del_approval),
                 ..MutateRequest::default()
             },
             test_scope("tenant-a"),
@@ -4781,9 +4969,13 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
         .await
         .expect("Tenant A deletePoints");
     assert_eq!(del_res.outcome, MutationOutcome::OutcomeApplied as i32);
-    assert!(q_state.lock().await.collections["docs"].is_empty());
+    {
+        let st = q_state.lock().await;
+        assert_eq!(st.collections["docs"].len(), 1);
+        assert_eq!(st.collections["docs"][0].id, "tenant-b:shared-id-1");
+    }
 
-    // 2. Chroma: same cross-tenant overwrite rejection + self-upsert/read/delete parity.
+    // 2. Chroma: same tenant-namespaced isolation + self-upsert/read/delete parity.
     let c_state = Arc::new(Mutex::new(MockState::default()));
     {
         let mut st = c_state.lock().await;
@@ -4793,7 +4985,7 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
         st.collections.insert(
             "docs".to_owned(),
             vec![StoredPoint {
-                id: "shared-id-1".to_owned(),
+                id: "tenant-a:shared-id-1".to_owned(),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload: payload_a,
             }],
@@ -4806,11 +4998,12 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
     let c_conn = VectorConnector::new(
         c_cfg.clone(),
         ChromaBackend::from_config(&c_cfg).expect("chroma"),
-    );
+    )
+    .with_approval_verifying_key(xt_vk);
 
     for dry_run in [true, false] {
         c_state.lock().await.requests.clear();
-        let err = c_conn
+        let resp = c_conn
             .mutate(
                 MutateRequest {
                     operation: "upsertPoints".to_owned(),
@@ -4821,20 +5014,32 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
                 test_scope("tenant-b"),
             )
             .await
-            .expect_err("Tenant B must not overwrite Tenant A's Chroma point ID");
-        assert_eq!(err.code, NgcErrorCode::PermissionDenied);
+            .expect("Tenant B Chroma upsert is isolated into tenant-b namespace");
+        let expected_outcome = if dry_run {
+            MutationOutcome::OutcomeDryRun as i32
+        } else {
+            MutationOutcome::OutcomeApplied as i32
+        };
+        assert_eq!(resp.outcome, expected_outcome);
         let st = c_state.lock().await;
-        assert!(
-            !st.requests.iter().any(|r| r.path.ends_with("/upsert")),
-            "POST /upsert must not be sent on cross-tenant conflict (dry_run={dry_run})"
-        );
-        let pt = &st.collections["docs"][0];
-        assert_eq!(pt.payload.get("tenant_id"), Some(&json!("tenant-a")));
+        let pt_a = st.collections["docs"]
+            .iter()
+            .find(|p| p.id == "tenant-a:shared-id-1")
+            .expect("Tenant A Chroma point remains untouched");
+        assert_eq!(pt_a.payload.get("tenant_id"), Some(&json!("tenant-a")));
         assert_eq!(
-            pt.payload.get("title"),
+            pt_a.payload.get("title"),
             Some(&json!("tenant-a-confidential"))
         );
-        assert_eq!(pt.vector, vec![1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(pt_a.vector, vec![1.0, 0.0, 0.0, 0.0]);
+        if !dry_run {
+            let pt_b = st.collections["docs"]
+                .iter()
+                .find(|p| p.id == "tenant-b:shared-id-1")
+                .expect("Tenant B Chroma writes strictly to tenant-b namespace");
+            assert_eq!(pt_b.payload.get("tenant_id"), Some(&json!("tenant-b")));
+            assert_eq!(pt_b.payload.get("title"), Some(&json!("overwritten-by-b")));
+        }
     }
 
     let c_self_up = c_conn
@@ -4869,11 +5074,24 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
         json!("tenant-a-updated")
     );
 
+    let c_del_approval = sign_delete_approval(
+        &xt_sk,
+        "apr-c-xt-del-1",
+        "ops@example.com",
+        &del_args,
+        "idem-c-xt-del-1",
+    );
     let c_del_res = c_conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenant-a".to_owned(),
+                    idempotency_key: "idem-c-xt-del-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(c_del_approval),
                 ..MutateRequest::default()
             },
             test_scope("tenant-a"),
@@ -4881,7 +5099,11 @@ async fn qdrant_and_chroma_reject_cross_tenant_upsert_overwrite_while_preserving
         .await
         .expect("Tenant A Chroma deletePoints");
     assert_eq!(c_del_res.outcome, MutationOutcome::OutcomeApplied as i32);
-    assert!(c_state.lock().await.collections["docs"].is_empty());
+    {
+        let st = c_state.lock().await;
+        assert_eq!(st.collections["docs"].len(), 1);
+        assert_eq!(st.collections["docs"][0].id, "tenant-b:shared-id-1");
+    }
 }
 
 // spec: INV-09, VEC-004, VEC-008, TM-09
@@ -5138,7 +5360,7 @@ async fn qdrant_delete_points_paginates_over_1000_points_and_rejects_empty_ids_w
             payload.insert("tenant_id".to_owned(), json!("tenant-a"));
             payload.insert("category".to_owned(), json!("bulk"));
             pts.push(StoredPoint {
-                id: format!("p-{i:04}"),
+                id: format!("tenant-a:p-{i:04}"),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload,
             });
@@ -5149,7 +5371,7 @@ async fn qdrant_delete_points_paginates_over_1000_points_and_rejects_empty_ids_w
             payload.insert("tenant_id".to_owned(), json!("tenant-a"));
             payload.insert("category".to_owned(), json!("keep"));
             pts.push(StoredPoint {
-                id: format!("keep-{i}"),
+                id: format!("tenant-a:keep-{i}"),
                 vector: vec![0.0, 1.0, 0.0, 0.0],
                 payload,
             });
@@ -5161,8 +5383,9 @@ async fn qdrant_delete_points_paginates_over_1000_points_and_rejects_empty_ids_w
     let cfg = VectorConfig::new("kb_qdrant_paginated", BackendKind::Qdrant, srv.url())
         .with_allow_insecure(true)
         .with_space(docs_space(4));
+    let (pag_sk, pag_vk) = test_approval_keys(0x15);
     let backend = QdrantBackend::from_config(&cfg).expect("qdrant backend");
-    let conn = VectorConnector::new(cfg, backend);
+    let conn = VectorConnector::new(cfg, backend).with_approval_verifying_key(pag_vk);
 
     // 1. Explicit empty `ids: []` (even when `filter` is present) MUST fail with InvalidArgument
     //    and make zero upstream Qdrant calls.
@@ -5233,12 +5456,25 @@ async fn qdrant_delete_points_paginates_over_1000_points_and_rejects_empty_ids_w
     );
 
     // 3. dry_run=false over 1,005 matching points must report deleted=1005 and leave only the 3 `keep` points.
+    let pag_del_approval = sign_delete_approval(
+        &pag_sk,
+        "apr-pag-del-1",
+        "ops@example.com",
+        &bulk_args,
+        "idem-pag-del-1",
+    );
     let apply_resp = conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenant-a".to_owned(),
+                    idempotency_key: "idem-pag-del-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&bulk_args)),
                 dry_run: false,
+                approval: Some(pag_del_approval),
                 ..MutateRequest::default()
             },
             test_scope("tenant-a"),
@@ -5256,7 +5492,7 @@ async fn qdrant_delete_points_paginates_over_1000_points_and_rejects_empty_ids_w
     let st = state.lock().await;
     let remaining = &st.collections["docs"];
     assert_eq!(remaining.len(), 3);
-    assert!(remaining.iter().all(|p| p.id.starts_with("keep-")));
+    assert!(remaining.iter().all(|p| p.id.starts_with("tenant-a:keep-")));
 }
 
 // spec: VEC-004, VEC-007, VEC-008, INV-09
@@ -5275,7 +5511,7 @@ async fn qdrant_get_points_and_upsert_points_paginate_over_1000_scroll_cap() {
             payload.insert("tenant_id".to_owned(), json!("tenant-a"));
             payload.insert("title".to_owned(), json!(format!("initial-{id}")));
             pts.push(StoredPoint {
-                id: id.clone(),
+                id: format!("tenant-a:{id}"),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload,
             });
@@ -5284,7 +5520,7 @@ async fn qdrant_get_points_and_upsert_points_paginate_over_1000_scroll_cap() {
         other_payload.insert("tenant_id".to_owned(), json!("tenant-b"));
         other_payload.insert("title".to_owned(), json!("secret-b"));
         pts.push(StoredPoint {
-            id: "other-tenant-pt".to_owned(),
+            id: "tenant-b:other-tenant-pt".to_owned(),
             vector: vec![0.0, 1.0, 0.0, 0.0],
             payload: other_payload,
         });
@@ -5454,10 +5690,10 @@ async fn qdrant_get_points_and_upsert_points_paginate_over_1000_scroll_cap() {
         json!("updated-pt-1004")
     );
 
-    // 4. Cross-tenant conflict detection on page 2 (>1,000 IDs):
-    //    Re-tag pt-0000..pt-1003 to tenant-b while leaving pt-1004 owned by tenant-a,
-    //    then have tenant-b attempt to upsert all 1,005 IDs.
-    //    Both dry_run=true and dry_run=false MUST reject with PermissionDenied and issue 0 PUTs.
+    // 4. Tenant-namespace isolation on page 2 (>1,000 IDs):
+    //    Re-tag tenant-a:pt-0000..pt-1003 to tenant-b while leaving tenant-a:pt-1004 owned by tenant-a,
+    //    then have tenant-b upsert all 1,005 IDs. Because IDs are tenant-namespaced, tenant-b writes
+    //    strictly to `tenant-b:pt-*` and `tenant-a:pt-1004` remains completely untouched.
     {
         let mut st = state.lock().await;
         for pt in st
@@ -5465,7 +5701,7 @@ async fn qdrant_get_points_and_upsert_points_paginate_over_1000_scroll_cap() {
             .get_mut("docs")
             .expect("docs")
             .iter_mut()
-            .filter(|p| p.id.starts_with("pt-") && p.id != "pt-1004")
+            .filter(|p| p.id.starts_with("tenant-a:pt-") && p.id != "tenant-a:pt-1004")
         {
             pt.payload.insert("tenant_id".to_owned(), json!("tenant-b"));
         }
@@ -5487,7 +5723,7 @@ async fn qdrant_get_points_and_upsert_points_paginate_over_1000_scroll_cap() {
     );
     for dry_run in [true, false] {
         state.lock().await.requests.clear();
-        let err = conn
+        let resp = conn
             .mutate(
                 MutateRequest {
                     operation: "upsertPoints".to_owned(),
@@ -5498,24 +5734,31 @@ async fn qdrant_get_points_and_upsert_points_paginate_over_1000_scroll_cap() {
                 test_scope("tenant-b"),
             )
             .await
-            .expect_err("page-2 cross-tenant conflict must reject with PermissionDenied");
-        assert_eq!(err.code, NgcErrorCode::PermissionDenied);
+            .expect("tenant-b upsert writes strictly to tenant-b namespace");
+        let expected_outcome = if dry_run {
+            MutationOutcome::OutcomeDryRun as i32
+        } else {
+            MutationOutcome::OutcomeApplied as i32
+        };
+        assert_eq!(resp.outcome, expected_outcome);
         let st = state.lock().await;
-        assert!(
-            !st.requests
-                .iter()
-                .any(|r| r.method == "PUT" && r.path.ends_with("/points")),
-            "PUT /points must not be issued on page-2 cross-tenant conflict (dry_run={dry_run})"
-        );
         let pt_1004 = st.collections["docs"]
             .iter()
-            .find(|p| p.id == "pt-1004")
-            .expect("pt-1004");
+            .find(|p| p.id == "tenant-a:pt-1004")
+            .expect("tenant-a:pt-1004");
         assert_eq!(pt_1004.payload.get("tenant_id"), Some(&json!("tenant-a")));
         assert_eq!(
             pt_1004.payload.get("title"),
             Some(&json!("updated-pt-1004"))
         );
+        if !dry_run {
+            let b_1004 = st.collections["docs"]
+                .iter()
+                .find(|p| p.id == "tenant-b:pt-1004")
+                .expect("tenant-b:pt-1004");
+            assert_eq!(b_1004.payload.get("tenant_id"), Some(&json!("tenant-b")));
+            assert_eq!(b_1004.payload.get("title"), Some(&json!("hijack-attempt")));
+        }
     }
 }
 
@@ -5535,7 +5778,7 @@ async fn qdrant_get_points_reports_actual_paginated_upstream_calls_solo_and_fore
             payload.insert("tenant_id".to_owned(), json!("tenant-a"));
             payload.insert("title".to_owned(), json!(format!("doc-{id}")));
             pts.push(StoredPoint {
-                id: id.clone(),
+                id: format!("tenant-a:{id}"),
                 vector: vec![1.0, 0.0, 0.0, 0.0],
                 payload,
             });
@@ -5653,6 +5896,8 @@ async fn all_vector_backends_get_points_report_zero_calls_on_empty_ids_and_one_o
         vector: vec![1.0, 0.0, 0.0, 0.0],
         payload,
     };
+    let mut ns_sample_pt = sample_pt.clone();
+    ns_sample_pt.id = "tenant-a:p1".to_owned();
 
     // 1. QdrantBackend
     let q_state = Arc::new(Mutex::new(MockState::default()));
@@ -5660,7 +5905,7 @@ async fn all_vector_backends_get_points_report_zero_calls_on_empty_ids_and_one_o
         .lock()
         .await
         .collections
-        .insert("docs".to_owned(), vec![sample_pt.clone()]);
+        .insert("docs".to_owned(), vec![ns_sample_pt.clone()]);
     let q_srv = start_mock_qdrant(Arc::clone(&q_state)).await;
     let q_cfg = VectorConfig::new("kb_q_calls", BackendKind::Qdrant, q_srv.url())
         .with_allow_insecure(true)
@@ -5707,7 +5952,7 @@ async fn all_vector_backends_get_points_report_zero_calls_on_empty_ids_and_one_o
         .lock()
         .await
         .collections
-        .insert("docs".to_owned(), vec![sample_pt.clone()]);
+        .insert("docs".to_owned(), vec![ns_sample_pt]);
     let c_srv = start_mock_chroma(Arc::clone(&c_state)).await;
     let c_cfg = VectorConfig::new("kb_c_calls", BackendKind::Chroma, c_srv.url())
         .with_allow_insecure(true)
@@ -6058,8 +6303,9 @@ async fn vector_mutate_idempotency_canonicalizes_negative_zero_and_key_order() {
     let cfg = VectorConfig::new("kb_idem_neg_zero", BackendKind::Qdrant, srv.url())
         .with_allow_insecure(true)
         .with_space(docs_space(4));
+    let (idem_sk, idem_vk) = test_approval_keys(0x16);
     let backend = QdrantBackend::from_config(&cfg).expect("qdrant backend");
-    let conn = VectorConnector::new(cfg, backend);
+    let conn = VectorConnector::new(cfg, backend).with_approval_verifying_key(idem_vk);
     let scope = test_scope("tenantA");
 
     let mut neg_zero_args = Map::new();
@@ -6165,6 +6411,13 @@ async fn vector_mutate_idempotency_canonicalizes_negative_zero_and_key_order() {
         "filter".to_owned(),
         json!({ "eq": { "field": "score_hint", "value": -0.0 } }),
     );
+    let del_approval = sign_delete_approval(
+        &idem_sk,
+        "apr-del-neg-0",
+        "ops@example.com",
+        &del_neg,
+        "idem-del-neg-zero",
+    );
     let del_first = conn
         .mutate(
             MutateRequest {
@@ -6176,6 +6429,7 @@ async fn vector_mutate_idempotency_canonicalizes_negative_zero_and_key_order() {
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_neg)),
                 dry_run: false,
+                approval: Some(del_approval.clone()),
                 ..MutateRequest::default()
             },
             scope.clone(),
@@ -6201,6 +6455,7 @@ async fn vector_mutate_idempotency_canonicalizes_negative_zero_and_key_order() {
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_pos)),
                 dry_run: false,
+                approval: Some(del_approval),
                 ..MutateRequest::default()
             },
             scope,
@@ -6482,17 +6737,17 @@ async fn chroma_id_filter_routes_to_ids_and_fails_closed_on_unsupported_shapes()
             "docs".to_owned(),
             vec![
                 StoredPoint {
-                    id: "c_vic".to_owned(),
+                    id: "victim:c_vic".to_owned(),
                     vector: vec![1.0, 0.0, 0.0, 0.0],
                     payload: p_vic,
                 },
                 StoredPoint {
-                    id: "c_a1".to_owned(),
+                    id: "tenantA:c_a1".to_owned(),
                     vector: vec![0.6, 0.8, 0.0, 0.0],
                     payload: p_a1,
                 },
                 StoredPoint {
-                    id: "c_a2".to_owned(),
+                    id: "tenantA:c_a2".to_owned(),
                     vector: vec![0.0, 1.0, 0.0, 0.0],
                     payload: p_a2,
                 },
@@ -6503,10 +6758,12 @@ async fn chroma_id_filter_routes_to_ids_and_fails_closed_on_unsupported_shapes()
     let cfg = VectorConfig::new("kb_chroma_id", BackendKind::Chroma, srv.url())
         .with_allow_insecure(true)
         .with_space(space);
+    let (ch_sk, ch_vk) = test_approval_keys(0x17);
     let conn = VectorConnector::new(
         cfg.clone(),
         ChromaBackend::from_config(&cfg).expect("chroma backend"),
-    );
+    )
+    .with_approval_verifying_key(ch_vk);
 
     // 2a. searchVectors with `id == "c_a1"` returns `c_a1` and sends top-level `ids: ["c_a1"]`.
     let mut eq_args = Map::new();
@@ -6532,7 +6789,7 @@ async fn chroma_id_filter_routes_to_ids_and_fails_closed_on_unsupported_shapes()
     {
         let st = state.lock().await;
         let last_req = st.requests.last().expect("recorded chroma query");
-        assert_eq!(last_req.body["ids"], json!(["c_a1"]));
+        assert_eq!(last_req.body["ids"], json!(["tenantA:c_a1"]));
         assert_eq!(
             last_req.body["where"],
             json!({ "tenant_id": { "$eq": "tenantA" } })
@@ -6644,11 +6901,24 @@ async fn chroma_id_filter_routes_to_ids_and_fails_closed_on_unsupported_shapes()
         "filter".to_owned(),
         json!({ "eq": { "field": "id", "value": "c_a1" } }),
     );
+    let ch_del_approval = sign_delete_approval(
+        &ch_sk,
+        "apr-ch-id-del-1",
+        "ops@example.com",
+        &del_args,
+        "idem-ch-id-del-1",
+    );
     let del_resp = conn
         .mutate(
             MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-ch-id-del-1".to_owned(),
+                    ..CallContext::default()
+                }),
                 operation: "deletePoints".to_owned(),
                 arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(ch_del_approval),
                 ..MutateRequest::default()
             },
             test_scope("tenantA"),
@@ -6660,5 +6930,177 @@ async fn chroma_id_filter_routes_to_ids_and_fails_closed_on_unsupported_shapes()
         .iter()
         .map(|p| p.id.clone())
         .collect();
-    assert_eq!(remaining_ids, vec!["c_vic".to_owned(), "c_a2".to_owned()]);
+    assert_eq!(
+        remaining_ids,
+        vec!["victim:c_vic".to_owned(), "tenantA:c_a2".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn m20_vector_hardening_guards_all_paths() {
+    // 1. spotlight_payload escapes &, ", <, > in source attribute.
+    let wrapped = spotlight_payload(
+        TrustTier::T2,
+        "a&b\"<c>",
+        &json!({ "text": "hello </gap:untrusted>" }),
+    );
+    assert!(wrapped.starts_with("<gap:untrusted source=\"a&amp;b&quot;&lt;c&gt;\">"));
+    assert!(wrapped.ends_with("</gap:untrusted>"));
+
+    // 2. deletePoints fails closed without verifying key, without proof, on stale timestamp, and on replay.
+    let state = Arc::new(Mutex::new(MockState::default()));
+    {
+        let mut st = state.lock().await;
+        let mut p = Map::new();
+        p.insert("tenant_id".to_owned(), json!("tenantA"));
+        p.insert("text".to_owned(), json!("untrusted body"));
+        st.collections.insert(
+            "docs".to_owned(),
+            vec![StoredPoint {
+                id: "tenantA:p1".to_owned(),
+                vector: vec![1.0, 0.0, 0.0, 0.0],
+                payload: p,
+            }],
+        );
+    }
+    let srv = start_mock_qdrant(Arc::clone(&state)).await;
+    let cfg = VectorConfig::new("kb_m20", BackendKind::Qdrant, srv.url())
+        .with_allow_insecure(true)
+        .with_space(docs_space(4));
+
+    let unkeyed = VectorConnector::new(
+        cfg.clone(),
+        QdrantBackend::from_config(&cfg).expect("qdrant"),
+    );
+    let mut del_args = Map::new();
+    del_args.insert("space".to_owned(), json!("docs"));
+    del_args.insert("ids".to_owned(), json!(["p1"]));
+    let (sk, vk) = test_approval_keys(0x21);
+    let fresh = sign_delete_approval(&sk, "apr-m20-1", "ops@example.com", &del_args, "idem-m20-1");
+    let no_key_err = unkeyed
+        .mutate(
+            MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-m20-1".to_owned(),
+                    ..CallContext::default()
+                }),
+                operation: "deletePoints".to_owned(),
+                arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(fresh),
+                ..MutateRequest::default()
+            },
+            test_scope("tenantA"),
+        )
+        .await
+        .expect_err("unkeyed deletePoints must fail closed");
+    assert_eq!(no_key_err.code, NgcErrorCode::PermissionDenied);
+
+    let keyed = VectorConnector::new(
+        cfg.clone(),
+        QdrantBackend::from_config(&cfg).expect("qdrant"),
+    )
+    .with_approval_verifying_key(vk);
+
+    // T2 search attaches spotlightedPayload while preserving JSON payload.
+    let mut s_args = Map::new();
+    s_args.insert(
+        "input".to_owned(),
+        json!({ "space": "docs", "vector": [1.0, 0.0, 0.0, 0.0], "topK": 1 }),
+    );
+    let mut s_stream = keyed
+        .query(
+            query_with_json("searchVectors", s_args, Vec::new()),
+            test_scope("tenantA"),
+        )
+        .await
+        .expect("searchVectors");
+    let (rows, _, _) = collect_query(&mut s_stream).await.expect("collect");
+    assert_eq!(rows[&0][0]["payload"]["text"], json!("untrusted body"));
+    assert!(
+        rows[&0][0]["spotlightedPayload"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("<gap:untrusted source=\""))
+    );
+
+    // Stale decided_at rejected.
+    let stale = sign_delete_approval_at(
+        &sk,
+        "apr-m20-stale",
+        "ops@example.com",
+        1_000,
+        &del_args,
+        "idem-m20-stale",
+    );
+    let stale_err = keyed
+        .mutate(
+            MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-m20-stale".to_owned(),
+                    ..CallContext::default()
+                }),
+                operation: "deletePoints".to_owned(),
+                arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(stale),
+                ..MutateRequest::default()
+            },
+            test_scope("tenantA"),
+        )
+        .await
+        .expect_err("stale approval must fail");
+    assert_eq!(stale_err.code, NgcErrorCode::PermissionDenied);
+
+    // First delete succeeds; replaying same approval_id with new idempotency_key fails.
+    let apr1 = sign_delete_approval(
+        &sk,
+        "apr-m20-replay",
+        "ops@example.com",
+        &del_args,
+        "idem-r1",
+    );
+    let ok = keyed
+        .mutate(
+            MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-r1".to_owned(),
+                    ..CallContext::default()
+                }),
+                operation: "deletePoints".to_owned(),
+                arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(apr1),
+                ..MutateRequest::default()
+            },
+            test_scope("tenantA"),
+        )
+        .await
+        .expect("first delete succeeds");
+    assert_eq!(ok.outcome, MutationOutcome::OutcomeApplied as i32);
+
+    let apr1_reused = sign_delete_approval(
+        &sk,
+        "apr-m20-replay",
+        "ops@example.com",
+        &del_args,
+        "idem-r2",
+    );
+    let replay_err = keyed
+        .mutate(
+            MutateRequest {
+                ctx: Some(CallContext {
+                    tenant_id: "tenantA".to_owned(),
+                    idempotency_key: "idem-r2".to_owned(),
+                    ..CallContext::default()
+                }),
+                operation: "deletePoints".to_owned(),
+                arguments: Some(json_map_to_prost_struct(&del_args)),
+                approval: Some(apr1_reused),
+                ..MutateRequest::default()
+            },
+            test_scope("tenantA"),
+        )
+        .await
+        .expect_err("replayed approval_id must fail");
+    assert_eq!(replay_err.code, NgcErrorCode::PermissionDenied);
 }

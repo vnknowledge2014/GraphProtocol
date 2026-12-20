@@ -16,8 +16,8 @@ use gap_core::ids::IdempotencyKey;
 use gap_net::TlsClientConfig;
 use gap_proto::ngc::v1::ApprovalProof;
 use gap_sec::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, hex_encode};
-use gap_sec::egress::{EgressGuard, EgressPolicy, PinnedEndpoint};
-use gap_sec::vault::{Redactor, SecretString, Vault, read_secret_file_strict};
+use gap_sec::egress::{EgressGuard, EgressPolicy, PinnedEndpoint, parse_target_url};
+use gap_sec::vault::{Redactor, SecretString, Vault};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::time::Instant;
@@ -357,7 +357,11 @@ pub fn escape_spotlight_tags(raw: &str) -> String {
 /// Wraps untrusted UI/DOM/WebMCP text inside `<gap:untrusted source="...">...</gap:untrusted>` (`CUA-002`, `SEC-083`).
 #[must_use]
 pub fn spotlight_untrusted(source: &str, text: &str) -> String {
-    let escaped_source = source.replace('"', "&quot;");
+    let escaped_source = source
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     let escaped_body = escape_spotlight_tags(text);
     format!("<gap:untrusted source=\"{escaped_source}\">{escaped_body}</gap:untrusted>")
 }
@@ -453,7 +457,7 @@ pub fn mask_and_spotlight_snapshot(
 
     AxSnapshot {
         snapshot_id: snapshot.snapshot_id.clone(),
-        url: redactor.redact_text(&snapshot.url),
+        url: spotlight_untrusted(source, &redactor.redact_text(&snapshot.url)),
         title: spotlight_untrusted(source, &redactor.redact_text(&snapshot.title)),
         viewport_width: snapshot.viewport_width,
         viewport_height: snapshot.viewport_height,
@@ -500,24 +504,58 @@ pub fn is_destructive_action(
             return true;
         }
     }
-    if let Some(combo) = key_combo {
-        let norm = combo.trim().to_ascii_lowercase().replace(' ', "");
-        if matches!(
-            norm.as_str(),
+    if let Some(combo) = key_combo
+        && let Some(canon) = canonicalize_hotkey(combo)
+        && matches!(
+            canon.as_str(),
             "ctrl+shift+delete"
-                | "ctrl+shift+del"
-                | "cmd+shift+backspace"
-                | "cmd+backspace"
+                | "meta+shift+backspace"
+                | "meta+shift+delete"
+                | "meta+backspace"
                 | "shift+delete"
-                | "shift+del"
                 | "alt+f4"
-                | "cmd+q"
+                | "meta+q"
                 | "ctrl+q"
-        ) {
-            return true;
-        }
+                | "alt+ctrl+delete"
+        )
+    {
+        return true;
     }
     false
+}
+
+/// Canonicalizes a hotkey string by splitting on `+`/`-`, mapping modifier/key synonyms, and
+/// sorting modifiers alphabetically before primary keys (`CUA-006`).
+#[must_use]
+pub fn canonicalize_hotkey(combo: &str) -> Option<String> {
+    let mut modifiers: Vec<&str> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
+    for raw_tok in combo.split(['+', '-']) {
+        let tok = raw_tok.trim().to_ascii_lowercase();
+        if tok.is_empty() {
+            continue;
+        }
+        match tok.as_str() {
+            "ctrl" | "control" => modifiers.push("ctrl"),
+            "alt" | "option" | "opt" => modifiers.push("alt"),
+            "shift" => modifiers.push("shift"),
+            "cmd" | "command" | "meta" | "super" | "win" | "windows" => modifiers.push("meta"),
+            "del" | "delete" => keys.push("delete".to_owned()),
+            "bksp" | "backspace" => keys.push("backspace".to_owned()),
+            other => keys.push(other.to_owned()),
+        }
+    }
+    if modifiers.is_empty() && keys.is_empty() {
+        return None;
+    }
+    modifiers.sort_unstable();
+    modifiers.dedup();
+    keys.sort_unstable();
+    let mut parts: Vec<&str> = modifiers;
+    for k in &keys {
+        parts.push(k.as_str());
+    }
+    Some(parts.join("+"))
 }
 
 /// Cooperative lock-free kill switch checked before and during every browser action (`CUA-010`).
@@ -888,11 +926,12 @@ impl BrowserPolicy {
     }
 
     /// Validates a browser navigation URL (`http://` or `https://`, no forbidden schemes, no userinfo,
-    /// and matching `allowed_hosts` when configured) (`CUA-003`).
+    /// no control chars/backslashes, no private/loopback/link-local/metadata IPs via `EgressGuard`,
+    /// and matching non-empty `allowed_hosts`) (`CUA-003`).
     ///
     /// # Errors
     ///
-    /// Returns [`CuaError::ForbiddenUrl`] or [`CuaError::HostNotAllowed`].
+    /// Returns [`CuaError::ForbiddenUrl`], [`CuaError::HostNotAllowed`], or [`CuaError::EgressDenied`].
     pub fn validate_navigation_url(&self, raw_url: &str) -> Result<(), CuaError> {
         let trimmed = raw_url.trim();
         if has_forbidden_cua_scheme(trimmed) {
@@ -900,35 +939,50 @@ impl BrowserPolicy {
                 "navigation URL scheme is forbidden (CUA-003)".to_owned(),
             ));
         }
+        if trimmed.chars().any(char::is_control) || trimmed.contains('\\') {
+            return Err(CuaError::ForbiddenUrl(
+                "navigation URL contains forbidden control character or backslash (CUA-003)"
+                    .to_owned(),
+            ));
+        }
         if has_embedded_userinfo(trimmed) {
             return Err(CuaError::ForbiddenUrl(
                 "embedded URL userinfo is forbidden (CUA-003, INV-15)".to_owned(),
             ));
         }
-        let lower = trimmed.to_ascii_lowercase();
-        let after_scheme = if let Some(rest) = lower.strip_prefix("https://") {
-            rest
-        } else if let Some(rest) = lower.strip_prefix("http://") {
-            rest
-        } else {
-            return Err(CuaError::ForbiddenUrl(
-                "navigation URL must use http:// or https:// (CUA-003)".to_owned(),
-            ));
-        };
-        if after_scheme.is_empty()
-            || after_scheme.starts_with('/')
-            || after_scheme.chars().any(char::is_whitespace)
-        {
-            return Err(CuaError::ForbiddenUrl(
-                "malformed navigation URL authority (CUA-003)".to_owned(),
+        let parsed = parse_target_url(trimmed).map_err(|err| {
+            CuaError::ForbiddenUrl(format!("invalid navigation URL (CUA-003): {err}"))
+        })?;
+        if self.spec.allowed_hosts.is_empty() {
+            return Err(CuaError::HostNotAllowed(
+                "allowed_hosts is empty (fail-closed, CUA-003)".to_owned(),
             ));
         }
-        let authority = extract_authority(after_scheme);
-        let host_only = strip_port(authority);
-        if !self.spec.allowed_hosts.is_empty()
-            && !host_matches_allowlist(authority, host_only, &self.spec.allowed_hosts)
-        {
-            return Err(CuaError::HostNotAllowed(host_only.to_owned()));
+        if parsed.blocked_internal_hostname {
+            return Err(CuaError::EgressDenied(format!(
+                "blocked internal/metadata hostname `{}` (CUA-003)",
+                parsed.normalized_host
+            )));
+        }
+        // Run literal IPs directly through EgressGuard so private/loopback/link-local/metadata
+        // targets are blocked deterministically without depending on external DNS reachability.
+        if parsed.literal_ip.is_some() {
+            let guard = EgressGuard::new(EgressPolicy::default());
+            guard
+                .check_and_pin(trimmed)
+                .map_err(|err| CuaError::EgressDenied(err.to_string()))?;
+        }
+        let authority = if parsed.port == parsed.scheme.default_port() {
+            parsed.normalized_host.clone()
+        } else {
+            format!("{}:{}", parsed.normalized_host, parsed.port)
+        };
+        if !host_matches_allowlist(
+            &authority,
+            &parsed.normalized_host,
+            &self.spec.allowed_hosts,
+        ) {
+            return Err(CuaError::HostNotAllowed(parsed.normalized_host));
         }
         Ok(())
     }
@@ -966,15 +1020,13 @@ impl BrowserPolicy {
                     .map_err(|_| CuaError::SecretError("env secret lookup failed".to_owned()))?
             }
             SecretRef::File { path } => {
-                if let Some(vault) = &self.vault
-                    && let Ok(found) = vault.get_secret(&format!("file://{path}"))
-                {
-                    found
-                } else {
-                    read_secret_file_strict(std::path::Path::new(path)).map_err(|_| {
-                        CuaError::SecretError("file secret lookup failed".to_owned())
-                    })?
-                }
+                let vault = self
+                    .vault
+                    .as_ref()
+                    .ok_or_else(|| CuaError::SecretError("no vault configured".to_owned()))?;
+                vault
+                    .get_secret(&format!("file://{path}"))
+                    .map_err(|_| CuaError::SecretError("file secret lookup failed".to_owned()))?
             }
         };
         self.redactor.register_secret(&secret);
@@ -1032,20 +1084,24 @@ impl BrowserPolicy {
                 "incomplete ApprovalProof metadata (CUA-006)".to_owned(),
             ));
         }
-        if let Some(verifying_key) = &self.approval_verifying_key {
-            let args_bytes = serde_json::to_vec(canonical_args)
-                .map_err(|err| CuaError::InvalidArgument(err.to_string()))?;
-            let args_hash = blake3_hash(&args_bytes);
-            let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
-                CuaError::ApprovalRequired("malformed ApprovalProof signature (CUA-006)".to_owned())
-            })?;
-            let msg = approval_signing_bytes(proof, operation, args_hash, idem.as_str());
-            verifying_key.verify(&msg, &raw_sig).map_err(|_| {
-                CuaError::ApprovalRequired(
-                    "invalid ApprovalProof signature or argument binding (CUA-006)".to_owned(),
-                )
-            })?;
-        }
+        let verifying_key = self.approval_verifying_key.as_ref().ok_or_else(|| {
+            CuaError::ApprovalRequired(
+                "approval_verifying_key is not configured; failing closed for destructive action (CUA-006)"
+                    .to_owned(),
+            )
+        })?;
+        let args_bytes = serde_json::to_vec(canonical_args)
+            .map_err(|err| CuaError::InvalidArgument(err.to_string()))?;
+        let args_hash = blake3_hash(&args_bytes);
+        let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+            CuaError::ApprovalRequired("malformed ApprovalProof signature (CUA-006)".to_owned())
+        })?;
+        let msg = approval_signing_bytes(proof, operation, args_hash, idem.as_str());
+        verifying_key.verify(&msg, &raw_sig).map_err(|_| {
+            CuaError::ApprovalRequired(
+                "invalid ApprovalProof signature or argument binding (CUA-006)".to_owned(),
+            )
+        })?;
         Ok(escalation)
     }
 

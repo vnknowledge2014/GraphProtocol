@@ -773,3 +773,134 @@ async fn ing_064_connector_describe_query_foreach_and_strict_bounds() {
     assert!(seen_idx1_err);
     assert_eq!(upstream_calls, 1);
 }
+
+#[tokio::test]
+async fn m20_code_hardening_guards() {
+    use gap_proto::ngc::v1::Page;
+
+    let tmp_repo = TempDir::new().expect("temp repo");
+    let outside = TempDir::new().expect("outside dir");
+    let outside_rs = outside.path().join("secret.rs");
+    fs::write(&outside_rs, "pub fn leaked() -> u32 { 42 }\n").expect("write outside");
+
+    fs::write(
+        tmp_repo.path().join("ok.rs"),
+        "pub fn ok_fn() -> u32 { helper() }\npub fn helper() -> u32 { 1 }\n",
+    )
+    .expect("write ok.rs");
+    fs::write(
+        tmp_repo.path().join("huge.rs"),
+        format!("pub fn big() {{ /* {} */ }}\n", "x".repeat(512)),
+    )
+    .expect("write huge.rs");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside_rs, tmp_repo.path().join("link.rs"))
+        .expect("symlink outside");
+
+    let tmp_db = TempDir::new().expect("temp db");
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let store = open_test_store(tmp_db.path(), clock);
+    let tenant = TenantScope::new(TenantId::new("acme").expect("tenant"));
+    let writer = Caller::new("indexer-svc");
+
+    let cfg = CodeIndexConfig::new("m20_repo", tmp_repo.path()).with_max_file_bytes(128);
+    let mut indexer = CodeIndexer::new(cfg, Arc::clone(&store), tenant.clone(), writer.clone());
+    let _ = indexer.reindex_full().expect("index");
+    let snap = indexer.export_golden_snapshot(None).expect("snap");
+    assert!(snap.nodes.iter().any(|n| n.label == "ok_fn"));
+    assert!(
+        !snap.nodes.iter().any(|n| n.label == "leaked"),
+        "symlink target must never be indexed"
+    );
+    assert!(
+        !snap.nodes.iter().any(|n| n.label == "big"),
+        "oversized file must be skipped before reading"
+    );
+
+    let conn = CodeGraphConnector::new("code_m20", store, tenant, writer).with_strict_tenant(true);
+
+    // Strict tenant rejects missing ctx/tenant/principal.
+    let no_tenant_err = conn
+        .query(
+            QueryRequest {
+                operation: "code_node".to_owned(),
+                arguments: Some(json_struct(json!({ "id": "repo::m20_repo" }))),
+                ..QueryRequest::default()
+            },
+            CallScope::for_test(Instant::now() + Duration::from_secs(10)),
+        )
+        .await
+        .err()
+        .expect("strict tenant must reject missing ctx");
+    assert_eq!(no_tenant_err.code, NgcErrorCode::Unauthenticated);
+
+    // Foreach rejects shared top-level page.cursor.
+    let mut auth_scope = CallScope::for_test(Instant::now() + Duration::from_secs(10));
+    auth_scope.tenant_id = "acme".to_owned();
+    let shared_cursor_err = conn
+        .query(
+            QueryRequest {
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    tenant_id: "acme".to_owned(),
+                    principal: Some(gap_proto::ngc::v1::Principal {
+                        id: "alice".to_owned(),
+                        ..gap_proto::ngc::v1::Principal::default()
+                    }),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                operation: "code_traverse".to_owned(),
+                arguments: Some(json_struct(json!({ "from": "repo::m20_repo" }))),
+                page: Some(Page {
+                    limit: 5,
+                    cursor: "cur-shared".to_owned(),
+                    offset: 0,
+                }),
+                foreach: vec![VariableSet {
+                    index: 0,
+                    values: Some(json_struct(json!({}))),
+                }],
+                ..QueryRequest::default()
+            },
+            auth_scope.clone(),
+        )
+        .await
+        .err()
+        .expect("foreach must reject shared top-level page.cursor");
+    assert_eq!(shared_cursor_err.code, NgcErrorCode::InvalidArgument);
+
+    // code_node populates incident edges when requested.
+    let mut node_stream = conn
+        .query(
+            QueryRequest {
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    tenant_id: "acme".to_owned(),
+                    principal: Some(gap_proto::ngc::v1::Principal {
+                        id: "alice".to_owned(),
+                        ..gap_proto::ngc::v1::Principal::default()
+                    }),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
+                operation: "code_node".to_owned(),
+                arguments: Some(json_struct(json!({ "id": "repo::m20_repo" }))),
+                ..QueryRequest::default()
+            },
+            auth_scope,
+        )
+        .await
+        .expect("code_node ok");
+    let mut saw_edges = false;
+    while let Some(item) = node_stream.next().await {
+        if let Some(query_response::Chunk::Rows(rc)) = item.expect("chunk ok").chunk {
+            for r in rc.rows {
+                let m = prost_struct_to_json_map(&r);
+                if m.get("edges")
+                    .and_then(JsonValue::as_array)
+                    .is_some_and(|a| !a.is_empty())
+                {
+                    saw_edges = true;
+                }
+            }
+        }
+    }
+    assert!(saw_edges, "code_node must populate incident edges");
+}

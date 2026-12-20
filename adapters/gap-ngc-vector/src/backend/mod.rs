@@ -17,6 +17,31 @@ pub use chroma::ChromaBackend;
 pub use pgvector::PgVectorBackend;
 pub use qdrant::QdrantBackend;
 
+/// Deterministically namespaces a logical point ID by `tenant_id` (`INV-09`) so distinct tenants
+/// cannot collide or overwrite each other's points in shared Qdrant/Chroma collections.
+#[must_use]
+pub(crate) fn namespace_point_id(tenant_id: &str, logical_id: &str) -> String {
+    if tenant_id.is_empty() {
+        return logical_id.to_owned();
+    }
+    let prefix = format!("{tenant_id}:");
+    if logical_id.starts_with(&prefix) {
+        logical_id.to_owned()
+    } else {
+        format!("{prefix}{logical_id}")
+    }
+}
+
+/// Strips the tenant namespace prefix added by [`namespace_point_id`] when returning point IDs.
+#[must_use]
+pub(crate) fn strip_tenant_prefix(tenant_id: &str, wire_id: &str) -> String {
+    if tenant_id.is_empty() {
+        return wire_id.to_owned();
+    }
+    let prefix = format!("{tenant_id}:");
+    wire_id.strip_prefix(&prefix).unwrap_or(wire_id).to_owned()
+}
+
 /// Single vector search request after pre-backend validation and pre-filter compilation.
 #[derive(Debug, Clone)]
 pub struct SearchQuery {

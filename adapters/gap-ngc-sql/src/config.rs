@@ -34,7 +34,8 @@ impl SqlType {
     #[must_use]
     pub fn graphql_scalar(&self) -> &'static str {
         match self {
-            SqlType::Text | SqlType::Timestamp | SqlType::Json | SqlType::Bytes => "String",
+            SqlType::Text | SqlType::Timestamp | SqlType::Bytes => "String",
+            SqlType::Json => "JSON",
             SqlType::Integer => "Int",
             SqlType::Float => "Float",
             SqlType::Boolean => "Boolean",

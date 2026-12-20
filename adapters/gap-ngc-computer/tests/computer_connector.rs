@@ -21,14 +21,15 @@ use gap_ngc_computer::{
     OP_COMPUTER_ACT, OP_COMPUTER_CAPTURE_SCREEN, OP_COMPUTER_COMPILE_MACRO, OP_COMPUTER_FIND_NODES,
     OP_COMPUTER_LIST_WINDOWS, OP_COMPUTER_PRESS_HOTKEY, OP_COMPUTER_SNAPSHOT_TREE,
     OP_COMPUTER_TYPE_SECRET, RawAxSnapshot, RawScreenCapture, SECRET_MASK, SandboxedDesktopDriver,
-    SessionBudget, WindowsUiaDriver,
+    SessionBudget, WindowsUiaDriver, approval_signing_bytes, is_destructive_hotkey, spotlight_text,
 };
 use gap_ngc_sdk::connector::{CallScope, Connector};
 use gap_ngc_sdk::json::{from_json_str, to_json_string};
 use gap_proto::ngc::v1::{
     ApprovalProof, CallContext, DescribeRequest, HealthRequest, MutateRequest, MutationOutcome,
-    Protocol, QueryRequest, ServingStatus,
+    Protocol, QueryRequest, ServingStatus, VariableSet,
 };
+use gap_sec::authn::crypto::{Ed25519SigningKey, base64url_encode, blake3_hash};
 use gap_sec::vault::{Redactor, SecretString, Vault, VaultError};
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -121,13 +122,94 @@ fn make_mutate(
     req
 }
 
-fn valid_approval() -> ApprovalProof {
-    ApprovalProof {
-        approval_id: "appr-001".to_owned(),
-        decided_by: "alice".to_owned(),
-        decided_at: None,
-        signature: "ed25519-sig-placeholder".to_owned(),
+fn test_signing_key() -> Ed25519SigningKey {
+    Ed25519SigningKey::from_seed([42_u8; 32]).expect("ed25519 test signing key")
+}
+
+fn rfc3339_utc(secs: i64) -> String {
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    let hh = sod / 3600;
+    let mm = (sod % 3600) / 60;
+    let ss = sod % 60;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
+}
+
+fn signed_approval(
+    approval_id: &str,
+    op: &str,
+    args: &Value,
+    idem: &str,
+    age_secs: i64,
+) -> ApprovalProof {
+    let now_secs = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs(),
+    )
+    .expect("secs");
+    let ts_secs = now_secs - age_secs;
+    let mut proof: ApprovalProof = from_json_str(
+        &json!({
+            "approvalId": approval_id,
+            "decidedBy": "alice",
+            "decidedAt": rfc3339_utc(ts_secs),
+            "signature": "",
+        })
+        .to_string(),
+    )
+    .expect("valid ApprovalProof JSON");
+    // Match `connector.rs` canonical args hash after protobuf round-trip through `MutateRequest`.
+    let req_roundtrip = make_mutate(op, args.clone(), None, Some(idem));
+    let req_json = to_json_string(&req_roundtrip).expect("serialize MutateRequest");
+    let req_root: Value = serde_json::from_str(&req_json).expect("parse MutateRequest");
+    let canon_args = req_root
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let args_hash = blake3_hash(&serde_json::to_vec(&canon_args).expect("encode args"));
+    let msg = approval_signing_bytes(&proof, op, args_hash, idem);
+    let sig = test_signing_key().sign(&msg).expect("sign");
+    proof.signature = base64url_encode(&sig);
+    proof
+}
+
+fn attach_test_vk(connector: ComputerConnector) -> ComputerConnector {
+    let vk = test_signing_key().verifying_key().expect("vk");
+    connector.with_approval_verifying_key(vk)
+}
+
+async fn run_query_rows(
+    connector: &ComputerConnector,
+    op: &str,
+    args: Value,
+    session: &str,
+) -> Vec<Value> {
+    let mut stream = connector
+        .query(make_query(op, args), scope_for(session))
+        .await
+        .expect("query succeeds");
+    let mut out = Vec::new();
+    while let Some(item) = stream.next().await {
+        let resp = item.expect("chunk ok");
+        let json_str = to_json_string(&resp).expect("serialize QueryResponse");
+        let root: Value = serde_json::from_str(&json_str).expect("parse QueryResponse");
+        if let Some(arr) = root["rows"]["rows"].as_array() {
+            out.extend(arr.iter().cloned());
+        }
     }
+    out
 }
 
 async fn run_query_value(
@@ -136,22 +218,9 @@ async fn run_query_value(
     args: Value,
     session: &str,
 ) -> Value {
-    let mut stream = connector
-        .query(make_query(op, args), scope_for(session))
-        .await
-        .expect("query succeeds");
-    let first = stream
-        .next()
-        .await
-        .expect("at least one chunk")
-        .expect("chunk ok");
-    let json_str = to_json_string(&first).expect("serialize QueryResponse");
-    let root: Value = serde_json::from_str(&json_str).expect("parse QueryResponse");
-    if let Some(arr) = root["rows"]["rows"].as_array() {
-        arr[0].clone()
-    } else {
-        root
-    }
+    let rows = run_query_rows(connector, op, args, session).await;
+    assert!(!rows.is_empty(), "expected at least one row");
+    rows[0].clone()
 }
 
 fn mutate_result_value(resp: &gap_proto::ngc::v1::MutateResponse) -> Value {
@@ -428,12 +497,10 @@ async fn snapshot_spotlights_untrusted_text_masks_secure_fields_and_diffs_increm
     cfg.snapshot_generation = 42;
     let connector = ComputerConnector::new(cfg).expect("connector ok");
 
-    // Denied app window filtered from computerListWindows.
-    let list = run_query_value(&connector, OP_COMPUTER_LIST_WINDOWS, json!({}), "s-tree").await;
-    let windows = list["windows"].as_array().expect("windows array");
+    // Denied app window filtered from computerListWindows (1 RowSetChunk row per window).
+    let windows = run_query_rows(&connector, OP_COMPUTER_LIST_WINDOWS, json!({}), "s-tree").await;
+    assert!(!windows.is_empty());
     assert!(windows.iter().all(|w| w["appId"] == "notes"));
-    assert_eq!(list["cacheable"], false);
-    assert_eq!(list["snapshotGeneration"].as_f64(), Some(42.0));
     let evil_win = windows
         .iter()
         .find(|w| w["windowId"] == "win-notes-evil")
@@ -503,16 +570,17 @@ async fn snapshot_spotlights_untrusted_text_masks_secure_fields_and_diffs_increm
     );
     assert_eq!(diff_resp["diff"]["updated"][0]["node_id"], "n-1");
 
-    // computerFindNodes locates secure node still masked.
-    let found = run_query_value(
+    // computerFindNodes emits 1 RowSetChunk row per matched node with camelCase keys.
+    let nodes = run_query_rows(
         &connector,
         OP_COMPUTER_FIND_NODES,
         json!({ "windowId": "win-notes-evil", "role": "AXSecureTextField" }),
         "s-tree",
     )
     .await;
-    let nodes = found["nodes"].as_array().expect("nodes array");
     assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0]["nodeId"], "n-sec");
+    assert_eq!(nodes[0]["isSecure"], true);
     assert_eq!(nodes[0]["value"], SECRET_MASK);
     assert_eq!(nodes[0]["masked"], true);
 }
@@ -529,20 +597,27 @@ async fn type_secret_requires_secret_ref_redacts_everywhere_and_enforces_rule_of
     cfg.driver = Some(driver.clone());
     cfg.vault = Some(vault);
     cfg.redactor = redactor.clone();
-    let connector = ComputerConnector::new(cfg).expect("connector ok");
+    let connector = attach_test_vk(ComputerConnector::new(cfg).expect("connector ok"));
 
     // Plaintext argument rejected unconditionally.
+    let pt_args = json!({
+        "windowId": "win-notes-1",
+        "nodeId": "node-password",
+        "secretRef": "secret://vault/app_pw",
+        "value": raw_secret,
+    });
     let pt_err = connector
         .mutate(
             make_mutate(
                 OP_COMPUTER_TYPE_SECRET,
-                json!({
-                    "windowId": "win-notes-1",
-                    "nodeId": "node-password",
-                    "secretRef": "secret://vault/app_pw",
-                    "value": raw_secret,
-                }),
-                Some(valid_approval()),
+                pt_args.clone(),
+                Some(signed_approval(
+                    "appr-pt",
+                    OP_COMPUTER_TYPE_SECRET,
+                    &pt_args,
+                    "idem-1",
+                    0,
+                )),
                 Some("idem-1"),
             ),
             scope_for("s-sec"),
@@ -553,18 +628,14 @@ async fn type_secret_requires_secret_ref_redacts_everywhere_and_enforces_rule_of
     assert!(!pt_err.message().contains(raw_secret));
 
     // Rule-of-Two escalation: T2 untrusted (A) + sensitive secret (B) + state change (C) without approval fails closed.
+    let sec_args = json!({
+        "windowId": "win-notes-1",
+        "nodeId": "node-password",
+        "secretRef": "secret://vault/app_pw",
+    });
     let r2_err = connector
         .mutate(
-            make_mutate(
-                OP_COMPUTER_TYPE_SECRET,
-                json!({
-                    "windowId": "win-notes-1",
-                    "nodeId": "node-password",
-                    "secretRef": "secret://vault/app_pw",
-                }),
-                None,
-                None,
-            ),
+            make_mutate(OP_COMPUTER_TYPE_SECRET, sec_args.clone(), None, None),
             scope_for("s-sec"),
         )
         .await
@@ -577,12 +648,14 @@ async fn type_secret_requires_secret_ref_redacts_everywhere_and_enforces_rule_of
         .mutate(
             make_mutate(
                 OP_COMPUTER_TYPE_SECRET,
-                json!({
-                    "windowId": "win-notes-1",
-                    "nodeId": "node-password",
-                    "secretRef": "secret://vault/app_pw",
-                }),
-                Some(valid_approval()),
+                sec_args.clone(),
+                Some(signed_approval(
+                    "appr-sec-ok",
+                    OP_COMPUTER_TYPE_SECRET,
+                    &sec_args,
+                    "idem-sec-ok",
+                    0,
+                )),
                 Some("idem-sec-ok"),
             ),
             scope_for("s-sec"),
@@ -598,17 +671,24 @@ async fn type_secret_requires_secret_ref_redacts_everywhere_and_enforces_rule_of
     assert!(!driver.recorded_actions().join("\n").contains(raw_secret));
 
     // Direct set_value on secure field rejected.
+    let sv_args = json!({
+        "windowId": "win-notes-1",
+        "nodeId": "node-password",
+        "action": "set_value",
+        "text": "guess",
+    });
     let sv_err = connector
         .mutate(
             make_mutate(
                 OP_COMPUTER_ACT,
-                json!({
-                    "windowId": "win-notes-1",
-                    "nodeId": "node-password",
-                    "action": "set_value",
-                    "text": "guess",
-                }),
-                Some(valid_approval()),
+                sv_args.clone(),
+                Some(signed_approval(
+                    "appr-sv",
+                    OP_COMPUTER_ACT,
+                    &sv_args,
+                    "idem-sv",
+                    0,
+                )),
                 Some("idem-sv"),
             ),
             scope_for("s-sec"),
@@ -628,19 +708,16 @@ async fn type_secret_requires_secret_ref_redacts_everywhere_and_enforces_rule_of
 #[tokio::test]
 // spec: CUA-006
 async fn destructive_label_and_hotkey_gates_require_approval_and_idempotency_key() {
-    let connector =
+    let connector = attach_test_vk(
         ComputerConnector::new(ComputerConnectorConfig::sandboxed("comp-gate", base_spec()))
-            .expect("connector ok");
+            .expect("connector ok"),
+    );
 
+    let del_args = json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" });
     // Destructive label without approval -> rejected.
     let err1 = connector
         .mutate(
-            make_mutate(
-                OP_COMPUTER_ACT,
-                json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" }),
-                None,
-                Some("idem-del-1"),
-            ),
+            make_mutate(OP_COMPUTER_ACT, del_args.clone(), None, Some("idem-del-1")),
             scope_for("s-gate"),
         )
         .await
@@ -652,8 +729,14 @@ async fn destructive_label_and_hotkey_gates_require_approval_and_idempotency_key
         .mutate(
             make_mutate(
                 OP_COMPUTER_ACT,
-                json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" }),
-                Some(valid_approval()),
+                del_args.clone(),
+                Some(signed_approval(
+                    "appr-del-2",
+                    OP_COMPUTER_ACT,
+                    &del_args,
+                    "",
+                    0,
+                )),
                 None,
             ),
             scope_for("s-gate"),
@@ -662,13 +745,19 @@ async fn destructive_label_and_hotkey_gates_require_approval_and_idempotency_key
         .expect_err("missing idempotency key fails");
     assert_eq!(err2.code, NgcErrorCode::InvalidArgument);
 
-    // Destructive label with BOTH approval + idempotency key -> succeeds.
+    // Destructive label with BOTH valid Ed25519 approval + idempotency key -> succeeds.
     let ok = connector
         .mutate(
             make_mutate(
                 OP_COMPUTER_ACT,
-                json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" }),
-                Some(valid_approval()),
+                del_args.clone(),
+                Some(signed_approval(
+                    "appr-del-ok",
+                    OP_COMPUTER_ACT,
+                    &del_args,
+                    "idem-del-ok",
+                    0,
+                )),
                 Some("idem-del-ok"),
             ),
             scope_for("s-gate"),
@@ -677,12 +766,34 @@ async fn destructive_label_and_hotkey_gates_require_approval_and_idempotency_key
         .expect("approved destructive click ok");
     assert_eq!(ok.outcome, MutationOutcome::OutcomeApplied as i32);
 
+    // Replaying the same approval_id is rejected.
+    let replay_err = connector
+        .mutate(
+            make_mutate(
+                OP_COMPUTER_ACT,
+                del_args.clone(),
+                Some(signed_approval(
+                    "appr-del-ok",
+                    OP_COMPUTER_ACT,
+                    &del_args,
+                    "idem-del-ok",
+                    0,
+                )),
+                Some("idem-del-ok"),
+            ),
+            scope_for("s-gate"),
+        )
+        .await
+        .expect_err("replayed approval must fail");
+    assert_eq!(replay_err.code, NgcErrorCode::PermissionDenied);
+
     // Destructive hotkey without approval -> rejected (modifier order normalized).
+    let hk_args = json!({ "windowId": "win-notes-1", "hotkey": "shift+cmd+delete" });
     let hk_err = connector
         .mutate(
             make_mutate(
                 OP_COMPUTER_PRESS_HOTKEY,
-                json!({ "windowId": "win-notes-1", "hotkey": "shift+cmd+delete" }),
+                hk_args.clone(),
                 None,
                 Some("idem-hk-1"),
             ),
@@ -697,8 +808,14 @@ async fn destructive_label_and_hotkey_gates_require_approval_and_idempotency_key
         .mutate(
             make_mutate(
                 OP_COMPUTER_PRESS_HOTKEY,
-                json!({ "windowId": "win-notes-1", "hotkey": "shift+cmd+delete" }),
-                Some(valid_approval()),
+                hk_args.clone(),
+                Some(signed_approval(
+                    "appr-hk-ok",
+                    OP_COMPUTER_PRESS_HOTKEY,
+                    &hk_args,
+                    "idem-hk-ok",
+                    0,
+                )),
                 Some("idem-hk-ok"),
             ),
             scope_for("s-gate"),
@@ -799,6 +916,7 @@ async fn screenshot_opt_in_bounds_blake3_non_cacheable_and_set_of_mark() {
     assert_eq!(cap["cacheable"], false);
     assert_eq!(cap["coordSpace"], "normalized_0_1000");
     assert_eq!(cap["byteLen"].as_f64(), Some(2048.0));
+    assert!(cap["data"].as_str().is_some_and(|s| !s.is_empty()));
     assert_eq!(cap["blake3"].as_str().expect("blake3 hex").len(), 64);
     let marks = cap["setOfMark"].as_array().expect("SoM array");
     assert_eq!(marks.len(), 4);
@@ -884,7 +1002,7 @@ async fn macro_compilation_is_deterministic_strips_secrets_and_retains_authz_gat
     let vault = Arc::new(MapVault::with_entry("env://NOTES_PASSWORD", raw_secret));
     let mut cfg = ComputerConnectorConfig::sandboxed("comp-macro", base_spec());
     cfg.vault = Some(vault);
-    let connector = ComputerConnector::new(cfg).expect("connector ok");
+    let connector = attach_test_vk(ComputerConnector::new(cfg).expect("connector ok"));
 
     // Record a verified sequence: non-secret edit, secret entry, destructive click.
     connector
@@ -899,28 +1017,43 @@ async fn macro_compilation_is_deterministic_strips_secrets_and_retains_authz_gat
         )
         .await
         .expect("edit ok");
+    let m_sec_args = json!({
+        "windowId": "win-notes-1",
+        "nodeId": "node-password",
+        "secretRef": "env://NOTES_PASSWORD",
+    });
     connector
         .mutate(
             make_mutate(
                 OP_COMPUTER_TYPE_SECRET,
-                json!({
-                    "windowId": "win-notes-1",
-                    "nodeId": "node-password",
-                    "secretRef": "env://NOTES_PASSWORD",
-                }),
-                Some(valid_approval()),
+                m_sec_args.clone(),
+                Some(signed_approval(
+                    "appr-m-sec",
+                    OP_COMPUTER_TYPE_SECRET,
+                    &m_sec_args,
+                    "idem-m-sec",
+                    0,
+                )),
                 Some("idem-m-sec"),
             ),
             scope_for("s-macro"),
         )
         .await
         .expect("secret ok");
+    let m_del_args =
+        json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" });
     connector
         .mutate(
             make_mutate(
                 OP_COMPUTER_ACT,
-                json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" }),
-                Some(valid_approval()),
+                m_del_args.clone(),
+                Some(signed_approval(
+                    "appr-m-del",
+                    OP_COMPUTER_ACT,
+                    &m_del_args,
+                    "idem-m-del",
+                    0,
+                )),
                 Some("idem-m-del"),
             ),
             scope_for("s-macro"),
@@ -955,4 +1088,273 @@ async fn macro_compilation_is_deterministic_strips_secrets_and_retains_authz_gat
         "env://NOTES_PASSWORD"
     );
     assert!(!m1.to_string().contains(raw_secret));
+}
+
+#[tokio::test]
+// spec: CUA-005, CUA-006, CUA-008, CUA-009, CUA-010
+async fn m20_computer_hardening_guards_all_paths() {
+    // 1. Missing x-gap-session-id binds budget to (tenant, principal), never request_id.
+    let mut spec = base_spec();
+    spec.max_actions_per_session = 1;
+    let cap_conn = ComputerConnector::new(ComputerConnectorConfig::sandboxed("c-ses", spec))
+        .expect("connector ok");
+    let mut s1 = CallScope::for_test(Instant::now() + Duration::from_secs(10));
+    s1.tenant_id = "tenant-a".to_owned();
+    s1.request_id = "req-1".to_owned();
+    let mut s2 = CallScope::for_test(Instant::now() + Duration::from_secs(10));
+    s2.tenant_id = "tenant-a".to_owned();
+    s2.request_id = "req-2".to_owned();
+    assert!(
+        cap_conn
+            .query(make_query(OP_COMPUTER_LIST_WINDOWS, json!({})), s1)
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        cap_conn
+            .query(make_query(OP_COMPUTER_LIST_WINDOWS, json!({})), s2)
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::ResourceExhausted)
+    );
+
+    // 2. Approval fails closed when verifying key is absent or timestamp is stale.
+    let no_vk = ComputerConnector::new(ComputerConnectorConfig::sandboxed("c-novk", base_spec()))
+        .expect("connector ok");
+    let del_args = json!({ "windowId": "win-notes-1", "nodeId": "node-delete", "action": "click" });
+    assert_eq!(
+        no_vk
+            .mutate(
+                make_mutate(
+                    OP_COMPUTER_ACT,
+                    del_args.clone(),
+                    Some(signed_approval(
+                        "a-novk",
+                        OP_COMPUTER_ACT,
+                        &del_args,
+                        "i-1",
+                        0
+                    )),
+                    Some("i-1"),
+                ),
+                scope_for("s-novk"),
+            )
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::PermissionDenied)
+    );
+    let with_vk = attach_test_vk(no_vk);
+    assert_eq!(
+        with_vk
+            .mutate(
+                make_mutate(
+                    OP_COMPUTER_ACT,
+                    del_args.clone(),
+                    Some(signed_approval(
+                        "a-stale",
+                        OP_COMPUTER_ACT,
+                        &del_args,
+                        "i-2",
+                        600
+                    )),
+                    Some("i-2"),
+                ),
+                scope_for("s-novk"),
+            )
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::PermissionDenied)
+    );
+
+    // 3. computerAct checks description for destructive words, rejects empty nodeId, and uses
+    //    is_secure_node (not raw is_secure) for SetValue.
+    let driver = Arc::new(SandboxedDesktopDriver::with_fixture_workspace());
+    driver.insert_window(RawAxSnapshot {
+        window: AxWindow {
+            window_id: "win-desc".to_owned(),
+            app_id: "notes".to_owned(),
+            title: "Desc Test".to_owned(),
+            focused: true,
+            bounds: NormalizedRect {
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 100,
+            },
+        },
+        nodes: vec![
+            AxNode {
+                node_id: "n-hidden-del".to_owned(),
+                parent_id: None,
+                role: "AXButton".to_owned(),
+                name: "Confirm".to_owned(),
+                description: "Permanently wipe account".to_owned(),
+                value: None,
+                bounds: NormalizedRect {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10,
+                },
+                enabled: true,
+                focused: false,
+                is_secure: false,
+                masked: false,
+            },
+            AxNode {
+                node_id: "n-unflagged-pw".to_owned(),
+                parent_id: None,
+                role: "AXSecureTextField".to_owned(),
+                name: "Code".to_owned(),
+                description: String::new(),
+                value: None,
+                bounds: NormalizedRect {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10,
+                },
+                enabled: true,
+                focused: false,
+                is_secure: false,
+                masked: false,
+            },
+        ],
+    });
+    let mut cfg = ComputerConnectorConfig::sandboxed("c-act", base_spec());
+    cfg.driver = Some(driver);
+    let act_conn = attach_test_vk(ComputerConnector::new(cfg).expect("ok"));
+    assert_eq!(
+        act_conn
+            .mutate(
+                make_mutate(
+                    OP_COMPUTER_ACT,
+                    json!({ "windowId": "win-desc", "nodeId": "n-hidden-del", "action": "click" }),
+                    None,
+                    Some("i-d1"),
+                ),
+                scope_for("s-act"),
+            )
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::PermissionDenied)
+    );
+    assert_eq!(
+        act_conn
+            .mutate(
+                make_mutate(
+                    OP_COMPUTER_ACT,
+                    json!({ "windowId": "win-desc", "action": "click" }),
+                    None,
+                    None,
+                ),
+                scope_for("s-act"),
+            )
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::InvalidArgument)
+    );
+    assert_eq!(
+        act_conn
+            .mutate(
+                make_mutate(
+                    OP_COMPUTER_ACT,
+                    json!({ "windowId": "win-desc", "nodeId": "n-unflagged-pw", "action": "set_value", "text": "x" }),
+                    None,
+                    None,
+                ),
+                scope_for("s-act"),
+            )
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::PermissionDenied)
+    );
+    // typeSecret rejects non-secure node BEFORE vault lookup (vault is None here).
+    assert_eq!(
+        act_conn
+            .mutate(
+                make_mutate(
+                    OP_COMPUTER_TYPE_SECRET,
+                    json!({ "windowId": "win-notes-1", "nodeId": "node-title", "secretRef": "env://MISSING" }),
+                    None,
+                    None,
+                ),
+                scope_for("s-act"),
+            )
+            .await
+            .err()
+            .map(|e| e.code),
+        Some(NgcErrorCode::PermissionDenied)
+    );
+
+    // 4. App denylist normalization, hotkey canonicalization, spotlight escaping.
+    for denied in [
+        "/Applications/1Password.app/",
+        "/Applications/Terminal.app/Contents/MacOS/Terminal",
+        "C:\\Windows\\System32\\cmd.exe\\",
+        "com.agilebits.1password",
+    ] {
+        let mut s = base_spec();
+        s.allowed_apps = vec![denied.to_owned()];
+        assert!(
+            matches!(
+                ComputerPolicy::from_spec(&s, Profile::Dev, None),
+                Err(ComputerPolicyError::DeniedApp { .. })
+            ),
+            "expected denied for {denied}"
+        );
+    }
+    assert!(is_destructive_hotkey("del-shift-ctrl"));
+    assert!(is_destructive_hotkey("win+bksp"));
+    let spot = spotlight_text(TrustTier::T2, "a&b\"<x>", "hi");
+    assert!(spot.contains("source=\"a&amp;b&quot;&lt;x&gt;\""));
+
+    // 5. Driver blocks leading `-` flag injection and versioned interpreters/wrappers.
+    let mac = MacOsAxDriver::default();
+    assert!(
+        mac.build_command("snapshot-tree", &[("--window-id", "--evil")])
+            .is_err()
+    );
+    for bad in [
+        "python3.11",
+        "env",
+        "open",
+        "swift",
+        "mshta",
+        "wscript",
+        "cscript",
+        "rundll32",
+    ] {
+        assert!(
+            MacOsAxDriver::new(PathBuf::from(bad)).is_err(),
+            "{bad} must be rejected"
+        );
+    }
+
+    // 6. foreach merges base request.arguments into each VariableSet.
+    let base_args_struct =
+        from_json_str(&json!({ "windowId": "win-notes-1" }).to_string()).expect("struct");
+    let vs: VariableSet = from_json_str(
+        &json!({ "index": 0, "values": { "role": "AXSecureTextField" } }).to_string(),
+    )
+    .expect("vs");
+    let fe_req = QueryRequest {
+        operation: OP_COMPUTER_FIND_NODES.to_owned(),
+        arguments: Some(base_args_struct),
+        foreach: vec![vs],
+        ..QueryRequest::default()
+    };
+    let mut stream = act_conn
+        .query(fe_req, scope_for("s-fe"))
+        .await
+        .expect("foreach ok");
+    let first = stream.next().await.expect("chunk").expect("ok");
+    let root: Value = serde_json::from_str(&to_json_string(&first).expect("json")).expect("val");
+    assert_eq!(root["rows"]["rows"][0]["nodeId"], "node-password");
 }

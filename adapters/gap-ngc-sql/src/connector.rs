@@ -428,6 +428,7 @@ struct SqlShared<D> {
     config: SqlConfig,
     description: ConnectorDescription,
     in_flight_gate: Arc<Semaphore>,
+    cursor_key: [u8; 32],
     driver: D,
 }
 
@@ -508,6 +509,7 @@ impl<D: Driver> SqlConnector<D> {
                 config,
                 description,
                 in_flight_gate: Arc::new(Semaphore::new(permits)),
+                cursor_key: cursor::ephemeral_cursor_key(),
                 driver,
             }),
         })
@@ -823,7 +825,13 @@ impl<D: Driver> Connector for SqlConnector<D> {
 
                 if let Some(page) = &request.page {
                     if !page.cursor.is_empty() {
-                        offset = cursor::decode(&op.name, &q_hash, &scope.tenant_id, &page.cursor)?;
+                        offset = cursor::decode(
+                            &op.name,
+                            &q_hash,
+                            &scope.tenant_id,
+                            &page.cursor,
+                            &self.shared.cursor_key,
+                        )?;
                     } else if page.offset > 0 {
                         offset = usize::try_from(page.offset).unwrap_or(usize::MAX);
                     }
@@ -957,6 +965,7 @@ impl<D: Driver> Connector for SqlConnector<D> {
                                 &st.q_hash,
                                 &st.scope.tenant_id,
                                 st.start_offset.saturating_add(emitted),
+                                &st.shared.cursor_key,
                             ) {
                                 Ok(tok) => tok,
                                 Err(err) => {

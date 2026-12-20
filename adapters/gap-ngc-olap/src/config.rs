@@ -43,7 +43,7 @@ pub enum OlapEngine {
 pub enum OlapScalarType {
     /// UTF-8 string (`String` / ClickHouse `String`).
     String,
-    /// 64-bit signed integer (`Int` / ClickHouse `Int64`).
+    /// 64-bit signed integer (`String` matching ClickHouse `FORMAT JSON` 64-bit integer strings).
     Int64,
     /// 64-bit floating point (`Float` / ClickHouse `Float64`).
     Float64,
@@ -76,8 +76,7 @@ impl OlapScalarType {
     #[must_use]
     pub const fn graphql_type(self) -> &'static str {
         match self {
-            Self::String | Self::Date => "String",
-            Self::Int64 => "Int",
+            Self::String | Self::Date | Self::Int64 => "String",
             Self::Float64 => "Float",
             Self::Bool => "Boolean",
             Self::DateTime => "DateTime",

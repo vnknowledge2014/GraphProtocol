@@ -55,10 +55,10 @@ impl ArgConstraint {
                         ),
                     ));
                 }
-                if s.starts_with('-') {
+                if s.starts_with('-') || s.contains("..") {
                     return Err(NgcErrorInfo::new(
                         NgcErrorCode::InvalidArgument,
-                        format!("argument `{field}` may not start with `-`"),
+                        format!("argument `{field}` may not start with `-` or contain `..`"),
                     ));
                 }
                 if !s
@@ -73,13 +73,25 @@ impl ArgConstraint {
                 Ok(s.to_owned())
             }
             Self::Integer { min, max } => {
+                const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0; // 2^53
                 let n = match value {
                     JsonValue::Int(i) => *i,
-                    JsonValue::Float(f) if f.is_finite() && f.fract() == 0.0 => *f as i64,
+                    JsonValue::Float(f)
+                        if f.is_finite()
+                            && f.fract() == 0.0
+                            && (-MAX_EXACT_F64_INT..=MAX_EXACT_F64_INT).contains(f) =>
+                    {
+                        format!("{f:.0}").parse::<i64>().map_err(|_| {
+                            NgcErrorInfo::new(
+                                NgcErrorCode::InvalidArgument,
+                                format!("argument `{field}` integer value out of range"),
+                            )
+                        })?
+                    }
                     _ => {
                         return Err(NgcErrorInfo::new(
                             NgcErrorCode::InvalidArgument,
-                            format!("argument `{field}` must be an integer"),
+                            format!("argument `{field}` must be an exact integer"),
                         ));
                     }
                 };
@@ -130,7 +142,9 @@ impl ArgConstraint {
                         ),
                     ));
                 }
-                if s.bytes().any(|b| b == 0 || (b < 0x20 && b != b' ')) {
+                if s.bytes()
+                    .any(|b| b == 0 || (b < 0x20 && b != b' ') || b == 0x7f)
+                {
                     return Err(NgcErrorInfo::new(
                         NgcErrorCode::InvalidArgument,
                         format!("argument `{field}` contains forbidden control bytes"),
@@ -178,6 +192,16 @@ impl ArgvTemplate {
     #[must_use]
     pub const fn new(tokens: Vec<TemplateToken>) -> Self {
         Self { tokens }
+    }
+
+    /// Returns `true` if this template explicitly declares a token bound to `arg_name`.
+    #[must_use]
+    pub fn has_arg(&self, arg_name: &str) -> bool {
+        self.tokens.iter().any(|tok| match tok {
+            TemplateToken::Literal(_) => false,
+            TemplateToken::BoundArg { arg_name: name, .. }
+            | TemplateToken::BoolFlag { arg_name: name, .. } => name == arg_name,
+        })
     }
 
     /// Renders `argv` directly from `arguments`, rejecting unknown/excess arguments and unsafe values (`CMP-060`).

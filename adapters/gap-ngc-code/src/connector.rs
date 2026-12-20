@@ -117,6 +117,7 @@ pub struct CodeGraphConnector<S: ContextStore> {
     default_tenant: TenantScope,
     default_caller: Caller,
     description: ConnectorDescription,
+    strict_tenant: bool,
 }
 
 impl<S: ContextStore> CodeGraphConnector<S> {
@@ -138,7 +139,15 @@ impl<S: ContextStore> CodeGraphConnector<S> {
             default_tenant,
             default_caller,
             description,
+            strict_tenant: false,
         }
+    }
+
+    /// Requires explicit non-empty `tenant_id` and `principal` on every query when `true`.
+    #[must_use]
+    pub const fn with_strict_tenant(mut self, strict: bool) -> Self {
+        self.strict_tenant = strict;
+        self
     }
 
     /// Returns the static connector descriptor.
@@ -189,8 +198,12 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
             ));
         }
 
-        let (tenant, caller) =
-            resolve_tenant_and_caller(&request, &default_tenant, &default_caller)?;
+        let (tenant, caller) = resolve_tenant_and_caller(
+            &request,
+            &default_tenant,
+            &default_caller,
+            self.strict_tenant,
+        )?;
         let req_as_of = if request.as_of.is_empty() {
             None
         } else {
@@ -259,6 +272,13 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
             return Ok(boxed);
         }
 
+        if page_cursor.is_some() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "shared `page.cursor` cannot be combined with `foreach`; supply per-item `after`",
+            ));
+        }
+
         let foreach_items: Vec<(u32, JsonMap<String, JsonValue>)> = request
             .foreach
             .iter()
@@ -289,7 +309,7 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
                     &merged,
                     req_as_of,
                     page_limit,
-                    page_cursor.as_deref(),
+                    None,
                     &selected_fields,
                 ) {
                     Ok(out) => {
@@ -395,12 +415,36 @@ fn execute_single<S: ContextStore>(
             let node = store
                 .get_node(tenant, caller, &id, as_of)
                 .map_err(CodeNgcError::from)?;
+            let wants_edges = return_fields
+                .as_ref()
+                .is_none_or(|fields| fields.iter().any(|f| f == "edges"));
             let rows = match node {
-                Some(n) => vec![json_map_to_prost_struct(&project_node(
-                    &n,
-                    &[],
-                    return_fields.as_deref(),
-                ))],
+                Some(n) => {
+                    let incident_edges = if wants_edges {
+                        let mut q = TraverseQuery::new(n.id.clone());
+                        q.direction = Direction::Both;
+                        q.max_depth = 1;
+                        q.first = 100;
+                        q.as_of = as_of;
+                        store
+                            .traverse(tenant, caller, &q)
+                            .map(|r| {
+                                r.edges
+                                    .into_iter()
+                                    .filter(|e| e.from == n.id || e.to == n.id)
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    let refs: Vec<&Edge> = incident_edges.iter().collect();
+                    vec![json_map_to_prost_struct(&project_node(
+                        &n,
+                        &refs,
+                        return_fields.as_deref(),
+                    ))]
+                }
                 None => Vec::new(),
             };
             Ok(SingleQueryOutput {
@@ -422,9 +466,33 @@ fn execute_single<S: ContextStore>(
             let nodes = store
                 .search_nodes(tenant, caller, query, limit, as_of)
                 .map_err(CodeNgcError::from)?;
+            let wants_edges = return_fields
+                .as_ref()
+                .is_none_or(|fields| fields.iter().any(|f| f == "edges"));
             let rows = nodes
                 .iter()
-                .map(|n| json_map_to_prost_struct(&project_node(n, &[], return_fields.as_deref())))
+                .map(|n| {
+                    let incident_edges = if wants_edges {
+                        let mut q = TraverseQuery::new(n.id.clone());
+                        q.direction = Direction::Both;
+                        q.max_depth = 1;
+                        q.first = 100;
+                        q.as_of = as_of;
+                        store
+                            .traverse(tenant, caller, &q)
+                            .map(|r| {
+                                r.edges
+                                    .into_iter()
+                                    .filter(|e| e.from == n.id || e.to == n.id)
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    let refs: Vec<&Edge> = incident_edges.iter().collect();
+                    json_map_to_prost_struct(&project_node(n, &refs, return_fields.as_deref()))
+                })
                 .collect();
             Ok(SingleQueryOutput {
                 rows,
@@ -740,11 +808,24 @@ fn resolve_tenant_and_caller(
     request: &QueryRequest,
     default_tenant: &TenantScope,
     default_caller: &Caller,
+    strict: bool,
 ) -> NgcResult<(TenantScope, Caller)> {
     let Some(ctx) = request.ctx.as_ref() else {
+        if strict {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::Unauthenticated,
+                "strict mode requires CallContext with non-empty tenant_id and principal.id",
+            ));
+        }
         return Ok((default_tenant.clone(), default_caller.clone()));
     };
-    let tenant = if ctx.tenant_id.is_empty() {
+    let tenant = if ctx.tenant_id.trim().is_empty() {
+        if strict {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "strict mode requires non-empty tenant_id",
+            ));
+        }
         default_tenant.clone()
     } else {
         let tid = TenantId::new(&ctx.tenant_id).map_err(|err| {
@@ -756,8 +837,18 @@ fn resolve_tenant_and_caller(
         TenantScope::new(tid)
     };
     let caller = match ctx.principal.as_ref() {
-        Some(p) if !p.id.is_empty() => Caller::new(&p.id).with_groups(p.scopes.iter().cloned()),
-        _ => default_caller.clone(),
+        Some(p) if !p.id.trim().is_empty() => {
+            Caller::new(&p.id).with_groups(p.scopes.iter().cloned())
+        }
+        _ => {
+            if strict {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::Unauthenticated,
+                    "strict mode requires non-empty principal.id",
+                ));
+            }
+            default_caller.clone()
+        }
     };
     Ok((tenant, caller))
 }

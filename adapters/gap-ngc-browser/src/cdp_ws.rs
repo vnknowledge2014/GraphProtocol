@@ -2,12 +2,13 @@
 //! `gap_net::stream::connect_pinned_stream` (`CUA-003`, `CUA-011`, `ADR-033`).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
+use gap_core::fill_csprng_bytes;
 use gap_net::TlsClientConfig;
 use gap_net::stream::{PinnedStream, connect_pinned_stream};
-use gap_sec::crypto::{blake3_hash, ct_eq};
+use gap_sec::crypto::ct_eq;
 use gap_sec::egress::PinnedEndpoint;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -26,6 +27,13 @@ const MAX_HANDSHAKE_HEADER_BYTES: usize = 16 * 1024;
 /// Maximum queued CDP unsolicited events skipped while awaiting a JSON-RPC reply.
 const MAX_SKIPPED_EVENTS: usize = 4096;
 
+/// Maximum unsolicited ping/pong control frames accepted while reading a single message.
+const MAX_CONTROL_FRAMES_PER_MESSAGE: usize = 64;
+
+/// Initial incremental allocation cap when reading WebSocket frame payloads (avoids allocating
+/// up to 16 MiB from an unverified 10-byte frame header).
+const INITIAL_FRAME_ALLOC_CAP: usize = 8192;
+
 /// RFC 6455 §1.3 WebSocket accept GUID.
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -35,8 +43,6 @@ const OPCODE_BINARY: u8 = 0x2;
 const OPCODE_CLOSE: u8 = 0x8;
 const OPCODE_PING: u8 = 0x9;
 const OPCODE_PONG: u8 = 0xA;
-
-static MASK_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Pure-Rust RFC 3174 SHA-1 digest used solely for RFC 6455 `Sec-WebSocket-Accept` handshake
 /// validation (never for security signatures or password hashing).
@@ -141,28 +147,16 @@ pub fn ws_accept_key(client_key: &str) -> String {
     base64_encode(&sha1(&buf))
 }
 
-fn next_entropy(label: &[u8]) -> [u8; 32] {
-    let seq = MASK_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0_u128, |d| d.as_nanos());
-    let mut buf = Vec::with_capacity(label.len() + 24);
-    buf.extend_from_slice(label);
-    buf.extend_from_slice(&seq.to_le_bytes());
-    buf.extend_from_slice(&nanos.to_le_bytes());
-    blake3_hash(&buf)
-}
-
 fn generate_ws_key() -> String {
-    let entropy = next_entropy(b"gap-cdp-ws-key");
     let mut nonce = [0_u8; 16];
-    nonce.copy_from_slice(&entropy[..16]);
+    fill_csprng_bytes(&mut nonce);
     base64_encode(&nonce)
 }
 
 fn generate_mask_key() -> [u8; 4] {
-    let entropy = next_entropy(b"gap-cdp-ws-mask");
-    [entropy[0], entropy[1], entropy[2], entropy[3]]
+    let mut mask = [0_u8; 4];
+    fill_csprng_bytes(&mut mask);
+    mask
 }
 
 #[derive(Debug)]
@@ -182,7 +176,7 @@ struct WsConn {
 
 impl WsConn {
     async fn read_exact_buffered(&mut self, len: usize) -> Result<Vec<u8>, CuaError> {
-        let mut out = Vec::with_capacity(len);
+        let mut out = Vec::with_capacity(len.min(INITIAL_FRAME_ALLOC_CAP));
         while out.len() < len {
             let avail = self.read_buf.len().saturating_sub(self.read_pos);
             if avail > 0 {
@@ -319,13 +313,27 @@ impl WsConn {
     async fn read_message(&mut self) -> Result<(u8, Vec<u8>), CuaError> {
         let mut msg_opcode: Option<u8> = None;
         let mut assembled = Vec::new();
+        let mut control_frames = 0_usize;
         loop {
             let frame = self.read_frame().await?;
             match frame.opcode {
                 OPCODE_PING => {
+                    control_frames += 1;
+                    if control_frames > MAX_CONTROL_FRAMES_PER_MESSAGE {
+                        return Err(CuaError::Protocol(
+                            "exceeded unsolicited ping/pong frame limit".to_owned(),
+                        ));
+                    }
                     self.write_frame(OPCODE_PONG, &frame.payload).await?;
                 }
-                OPCODE_PONG => {}
+                OPCODE_PONG => {
+                    control_frames += 1;
+                    if control_frames > MAX_CONTROL_FRAMES_PER_MESSAGE {
+                        return Err(CuaError::Protocol(
+                            "exceeded unsolicited ping/pong frame limit".to_owned(),
+                        ));
+                    }
+                }
                 OPCODE_CLOSE => {
                     self.closed = true;
                     let _ = self.write_frame(OPCODE_CLOSE, &[]).await;
@@ -374,17 +382,30 @@ impl WsConn {
 pub struct CdpWsClient {
     conn: Arc<Mutex<WsConn>>,
     next_id: Arc<AtomicU64>,
+    closed: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for CdpWsClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CdpWsClient")
             .field("next_id", &self.next_id.load(Ordering::Relaxed))
+            .field("closed", &self.is_closed())
             .finish()
     }
 }
 
 impl CdpWsClient {
+    /// Returns `true` when this connection has been closed or invalidated by timeout/cancel/error.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    fn mark_closed(&self, conn: &mut WsConn) {
+        conn.closed = true;
+        self.closed.store(true, Ordering::Release);
+    }
+
     /// Connects to a DNS-pinned [`PinnedEndpoint`] strictly via [`connect_pinned_stream`] and
     /// completes an RFC 6455 HTTP/1.1 Upgrade handshake (`CUA-003`, `ADR-033`).
     ///
@@ -397,6 +418,20 @@ impl CdpWsClient {
         timeout: Duration,
         max_frame_bytes: usize,
     ) -> Result<Self, CuaError> {
+        if pinned
+            .host_header
+            .chars()
+            .any(|c| matches!(c, '\r' | '\n' | '\0'))
+            || pinned
+                .path_and_query
+                .chars()
+                .any(|c| matches!(c, '\r' | '\n' | '\0'))
+        {
+            return Err(CuaError::Protocol(
+                "CR/LF/NUL rejected in WebSocket handshake host or path".to_owned(),
+            ));
+        }
+        let handshake_deadline = Instant::now() + timeout;
         let mut stream = connect_pinned_stream(pinned, tls, timeout)
             .await
             .map_err(|err| CuaError::Transport(format!("pinned CDP connect failed: {err}")))?;
@@ -405,13 +440,13 @@ impl CdpWsClient {
             "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
             pinned.path_and_query, pinned.host_header
         );
-        stream
-            .write_all(req.as_bytes())
+        tokio::time::timeout_at(handshake_deadline, stream.write_all(req.as_bytes()))
             .await
+            .map_err(|_| CuaError::DeadlineExceeded)?
             .map_err(|err| CuaError::Transport(format!("WebSocket upgrade write failed: {err}")))?;
-        stream
-            .flush()
+        tokio::time::timeout_at(handshake_deadline, stream.flush())
             .await
+            .map_err(|_| CuaError::DeadlineExceeded)?
             .map_err(|err| CuaError::Transport(format!("WebSocket upgrade flush failed: {err}")))?;
 
         let mut buf = Vec::with_capacity(1024);
@@ -425,7 +460,7 @@ impl CdpWsClient {
                 ));
             }
             let mut chunk = [0_u8; 1024];
-            let n = tokio::time::timeout(timeout, stream.read(&mut chunk))
+            let n = tokio::time::timeout_at(handshake_deadline, stream.read(&mut chunk))
                 .await
                 .map_err(|_| CuaError::DeadlineExceeded)?
                 .map_err(|err| {
@@ -454,6 +489,7 @@ impl CdpWsClient {
                 closed: false,
             })),
             next_id: Arc::new(AtomicU64::new(1)),
+            closed: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -474,21 +510,35 @@ impl CdpWsClient {
                 "WebSocket connection already closed".to_owned(),
             ));
         }
-        tokio::select! {
-            () = cancel.cancelled() => return Err(CuaError::Cancelled("CDP request cancelled".to_owned())),
-            () = tokio::time::sleep_until(deadline) => return Err(CuaError::DeadlineExceeded),
-            res = conn.write_frame(OPCODE_TEXT, text.as_bytes()) => res?,
+        let write_res = tokio::select! {
+            () = cancel.cancelled() => Err(CuaError::Cancelled("CDP request cancelled".to_owned())),
+            () = tokio::time::sleep_until(deadline) => Err(CuaError::DeadlineExceeded),
+            res = conn.write_frame(OPCODE_TEXT, text.as_bytes()) => res,
+        };
+        if let Err(err) = write_res {
+            self.mark_closed(&mut conn);
+            return Err(err);
         }
-        let (op, bytes) = tokio::select! {
-            () = cancel.cancelled() => return Err(CuaError::Cancelled("CDP response cancelled".to_owned())),
-            () = tokio::time::sleep_until(deadline) => return Err(CuaError::DeadlineExceeded),
-            res = conn.read_message() => res?,
+        let read_res = tokio::select! {
+            () = cancel.cancelled() => Err(CuaError::Cancelled("CDP response cancelled".to_owned())),
+            () = tokio::time::sleep_until(deadline) => Err(CuaError::DeadlineExceeded),
+            res = conn.read_message() => res,
+        };
+        let (op, bytes) = match read_res {
+            Ok(v) => v,
+            Err(err) => {
+                self.mark_closed(&mut conn);
+                return Err(err);
+            }
         };
         if op != OPCODE_TEXT && op != OPCODE_BINARY {
+            self.mark_closed(&mut conn);
             return Err(CuaError::Protocol(format!("unexpected opcode {op}")));
         }
-        String::from_utf8(bytes)
-            .map_err(|_| CuaError::Protocol("CDP response frame was not valid UTF-8".to_owned()))
+        String::from_utf8(bytes).map_err(|_| {
+            self.mark_closed(&mut conn);
+            CuaError::Protocol("CDP response frame was not valid UTF-8".to_owned())
+        })
     }
 
     /// Invokes a CDP JSON-RPC method, skipping unsolicited CDP event notifications until the
@@ -519,23 +569,41 @@ impl CdpWsClient {
                 "WebSocket connection already closed".to_owned(),
             ));
         }
-        tokio::select! {
-            () = cancel.cancelled() => return Err(CuaError::Cancelled("CDP command cancelled".to_owned())),
-            () = tokio::time::sleep_until(deadline) => return Err(CuaError::DeadlineExceeded),
-            res = conn.write_frame(OPCODE_TEXT, encoded.as_bytes()) => res?,
+        let write_res = tokio::select! {
+            () = cancel.cancelled() => Err(CuaError::Cancelled("CDP command cancelled".to_owned())),
+            () = tokio::time::sleep_until(deadline) => Err(CuaError::DeadlineExceeded),
+            res = conn.write_frame(OPCODE_TEXT, encoded.as_bytes()) => res,
+        };
+        if let Err(err) = write_res {
+            self.mark_closed(&mut conn);
+            return Err(err);
         }
 
         for _ in 0..MAX_SKIPPED_EVENTS {
-            let (op, bytes) = tokio::select! {
-                () = cancel.cancelled() => return Err(CuaError::Cancelled("CDP response cancelled".to_owned())),
-                () = tokio::time::sleep_until(deadline) => return Err(CuaError::DeadlineExceeded),
-                res = conn.read_message() => res?,
+            let read_res = tokio::select! {
+                () = cancel.cancelled() => Err(CuaError::Cancelled("CDP response cancelled".to_owned())),
+                () = tokio::time::sleep_until(deadline) => Err(CuaError::DeadlineExceeded),
+                res = conn.read_message() => res,
+            };
+            let (op, bytes) = match read_res {
+                Ok(v) => v,
+                Err(err) => {
+                    self.mark_closed(&mut conn);
+                    return Err(err);
+                }
             };
             if op != OPCODE_TEXT {
                 continue;
             }
-            let parsed: Value = serde_json::from_slice(&bytes)
-                .map_err(|err| CuaError::Protocol(format!("invalid CDP JSON response: {err}")))?;
+            let parsed: Value = match serde_json::from_slice(&bytes) {
+                Ok(v) => v,
+                Err(err) => {
+                    self.mark_closed(&mut conn);
+                    return Err(CuaError::Protocol(format!(
+                        "invalid CDP JSON response: {err}"
+                    )));
+                }
+            };
             if parsed.get("id").and_then(Value::as_u64) != Some(id) {
                 continue;
             }
@@ -548,6 +616,7 @@ impl CdpWsClient {
             }
             return Ok(parsed.get("result").cloned().unwrap_or(Value::Null));
         }
+        self.mark_closed(&mut conn);
         Err(CuaError::Protocol(format!(
             "exceeded {MAX_SKIPPED_EVENTS} unsolicited CDP events awaiting reply {id}"
         )))
@@ -557,7 +626,7 @@ impl CdpWsClient {
     pub async fn close(&self) {
         let mut conn = self.conn.lock().await;
         if !conn.closed {
-            conn.closed = true;
+            self.mark_closed(&mut conn);
             let _ = conn
                 .write_frame(OPCODE_CLOSE, &1000_u16.to_be_bytes())
                 .await;

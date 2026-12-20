@@ -3,14 +3,32 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use gap_core::csprng_bytes_32;
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_proto::ngc::v1::{Expr, QueryRequest, expr};
+use gap_sec::crypto::ct_eq;
 use serde::{Deserialize, Serialize};
 
-const CURSOR_VERSION: u8 = 1;
+const CURSOR_VERSION: u8 = 2;
+const CURSOR_MAC_DOMAIN: &[u8] = b"gap-sql-cursor-v2";
+const MAX_PREDICATE_HASH_DEPTH: usize = 32;
 
 /// Default cursor lifetime (`>= 10 min` per `NGC-022`).
 pub const CURSOR_TTL: Duration = Duration::from_secs(15 * 60);
+
+/// Generates a fresh 32-byte CSPRNG cursor signing key for a connector instance.
+#[must_use]
+pub fn ephemeral_cursor_key() -> [u8; 32] {
+    csprng_bytes_32()
+}
+
+fn compute_cursor_mac(key: &[u8; 32], payload: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new_keyed(key);
+    hasher.update(CURSOR_MAC_DOMAIN);
+    hasher.update(b"\x00");
+    hasher.update(payload);
+    *hasher.finalize().as_bytes()
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CursorToken {
@@ -106,16 +124,33 @@ fn canonical_prost_struct(st: &prost_types::Struct) -> String {
 }
 
 fn canonical_predicate(predicate: &Expr) -> String {
+    canonical_predicate_depth(predicate, 0)
+}
+
+fn canonical_predicate_depth(predicate: &Expr, depth: usize) -> String {
+    if depth >= MAX_PREDICATE_HASH_DEPTH {
+        return "max_depth".to_owned();
+    }
     match &predicate.node {
         None => "none".to_owned(),
         Some(expr::Node::Exists(path)) => format!("exists({path})"),
-        Some(expr::Node::Not(child)) => format!("not({})", canonical_predicate(child)),
+        Some(expr::Node::Not(child)) => {
+            format!("not({})", canonical_predicate_depth(child, depth + 1))
+        }
         Some(expr::Node::And(list)) => {
-            let items: Vec<String> = list.exprs.iter().map(canonical_predicate).collect();
+            let items: Vec<String> = list
+                .exprs
+                .iter()
+                .map(|c| canonical_predicate_depth(c, depth + 1))
+                .collect();
             format!("and([{}])", items.join(","))
         }
         Some(expr::Node::Or(list)) => {
-            let items: Vec<String> = list.exprs.iter().map(canonical_predicate).collect();
+            let items: Vec<String> = list
+                .exprs
+                .iter()
+                .map(|c| canonical_predicate_depth(c, depth + 1))
+                .collect();
             format!("or([{}])", items.join(","))
         }
         Some(expr::Node::Cmp(cmp)) => format!(
@@ -159,23 +194,25 @@ pub fn query_hash(request: &QueryRequest) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
-/// Encodes a cursor with the default 15-minute TTL (`>= 10 min`, `NGC-022`).
+/// Encodes a keyed-MAC authenticated cursor with the default 15-minute TTL (`>= 10 min`, `NGC-022`).
 pub fn encode(
     op: &str,
     args_hash: &str,
     tenant: &str,
     offset: usize,
+    key: &[u8; 32],
 ) -> Result<String, NgcErrorInfo> {
-    encode_with_ttl(op, args_hash, tenant, offset, CURSOR_TTL)
+    encode_with_ttl(op, args_hash, tenant, offset, CURSOR_TTL, key)
 }
 
-/// Encodes a cursor with a custom TTL (intended for expiry tests).
+/// Encodes a keyed-MAC authenticated cursor with a custom TTL (intended for expiry tests).
 pub fn encode_with_ttl(
     op: &str,
     args_hash: &str,
     tenant: &str,
     offset: usize,
     ttl: Duration,
+    key: &[u8; 32],
 ) -> Result<String, NgcErrorInfo> {
     let ttl_ms = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX);
     let token = CursorToken {
@@ -188,19 +225,32 @@ pub fn encode_with_ttl(
     };
     let encoded = serde_json::to_vec(&token)
         .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "failed to serialize cursor"))?;
-    Ok(encode_hex(&encoded))
+    let mac = compute_cursor_mac(key, &encoded);
+    let mut framed = Vec::with_capacity(encoded.len() + mac.len());
+    framed.extend_from_slice(&encoded);
+    framed.extend_from_slice(&mac);
+    Ok(encode_hex(&framed))
 }
 
-/// Decodes and validates a cursor against expected operation, query hash, tenant, and expiry.
+/// Decodes and validates a keyed-MAC cursor against expected operation, query hash, tenant, and expiry.
 pub fn decode(
     expected_op: &str,
     expected_args_hash: &str,
     expected_tenant: &str,
     token: &str,
+    key: &[u8; 32],
 ) -> Result<usize, NgcErrorInfo> {
-    let raw = decode_hex(token).ok_or_else(|| invalid("invalid pagination cursor encoding"))?;
+    let framed = decode_hex(token).ok_or_else(|| invalid("invalid pagination cursor encoding"))?;
+    if framed.len() <= 32 {
+        return Err(invalid("malformed pagination cursor payload"));
+    }
+    let (raw, provided_mac) = framed.split_at(framed.len() - 32);
+    let expected_mac = compute_cursor_mac(key, raw);
+    if !ct_eq(provided_mac, &expected_mac) {
+        return Err(invalid("invalid pagination cursor signature"));
+    }
     let parsed: CursorToken =
-        serde_json::from_slice(&raw).map_err(|_| invalid("malformed pagination cursor payload"))?;
+        serde_json::from_slice(raw).map_err(|_| invalid("malformed pagination cursor payload"))?;
     if parsed.v != CURSOR_VERSION {
         return Err(invalid("unsupported pagination cursor version"));
     }
@@ -242,17 +292,39 @@ mod tests {
     // spec: NGC-022
     #[test]
     fn cursor_roundtrips_and_rejects_mismatched_scope_or_expiry() -> Result<(), NgcErrorInfo> {
+        let key = ephemeral_cursor_key();
+        let other_key = ephemeral_cursor_key();
         let hash = query_hash(&sample_request());
-        let token = encode("list_customers", &hash, "tenant-a", 12)?;
-        assert_eq!(decode("list_customers", &hash, "tenant-a", &token)?, 12);
-        assert!(decode("other_op", &hash, "tenant-a", &token).is_err());
-        assert!(decode("list_customers", "different-hash", "tenant-a", &token).is_err());
-        assert!(decode("list_customers", &hash, "tenant-b", &token).is_err());
-        assert!(decode("list_customers", &hash, "tenant-a", "not-hex").is_err());
+        let token = encode("list_customers", &hash, "tenant-a", 12, &key)?;
+        assert_eq!(
+            decode("list_customers", &hash, "tenant-a", &token, &key)?,
+            12
+        );
+        assert!(decode("list_customers", &hash, "tenant-a", &token, &other_key).is_err());
+        assert!(decode("other_op", &hash, "tenant-a", &token, &key).is_err());
+        assert!(decode("list_customers", "different-hash", "tenant-a", &token, &key).is_err());
+        assert!(decode("list_customers", &hash, "tenant-b", &token, &key).is_err());
+        assert!(decode("list_customers", &hash, "tenant-a", "not-hex", &key).is_err());
+        // Tampered byte must fail keyed MAC verification.
+        let mut tampered = decode_hex(&token).unwrap_or_default();
+        if let Some(first) = tampered.first_mut() {
+            *first ^= 0x01;
+        }
+        assert!(
+            decode(
+                "list_customers",
+                &hash,
+                "tenant-a",
+                &encode_hex(&tampered),
+                &key
+            )
+            .is_err()
+        );
 
-        let expired = encode_with_ttl("list_customers", &hash, "tenant-a", 5, Duration::ZERO)?;
+        let expired =
+            encode_with_ttl("list_customers", &hash, "tenant-a", 5, Duration::ZERO, &key)?;
         std::thread::sleep(Duration::from_millis(2));
-        assert!(decode("list_customers", &hash, "tenant-a", &expired).is_err());
+        assert!(decode("list_customers", &hash, "tenant-a", &expired, &key).is_err());
         Ok(())
     }
 }

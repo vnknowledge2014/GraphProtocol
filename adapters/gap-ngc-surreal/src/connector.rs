@@ -165,14 +165,38 @@ impl IdempotencyCache {
 }
 
 #[derive(Default)]
-struct ApprovalReplayCache {
-    seen: BTreeMap<String, String>,
+struct TenantApprovalBucket {
+    seen: BTreeMap<String, (String, SystemTime)>,
     order: VecDeque<String>,
 }
 
+#[derive(Default)]
+struct ApprovalReplayCache {
+    tenants: BTreeMap<String, TenantApprovalBucket>,
+}
+
 impl ApprovalReplayCache {
-    fn check_and_record(&mut self, approval_id: &str, idempotency_key: &str) -> NgcResult<()> {
-        if let Some(prior_key) = self.seen.get(approval_id) {
+    fn check_and_record(
+        &mut self,
+        tenant_id: &str,
+        approval_id: &str,
+        idempotency_key: &str,
+        now: SystemTime,
+    ) -> NgcResult<()> {
+        let bucket = self.tenants.entry(tenant_id.to_owned()).or_default();
+        while let Some(front) = bucket.order.front() {
+            let expired = bucket.seen.get(front).is_some_and(|(_, ts)| {
+                now.duration_since(*ts).unwrap_or_default() >= IDEMPOTENCY_TTL
+            });
+            if expired {
+                if let Some(k) = bucket.order.pop_front() {
+                    bucket.seen.remove(&k);
+                }
+            } else {
+                break;
+            }
+        }
+        if let Some((prior_key, _)) = bucket.seen.get(approval_id) {
             if prior_key != idempotency_key || idempotency_key.is_empty() {
                 return Err(approval_required_error(
                     "ApprovalProof replay rejected across distinct operations (NGC-032)",
@@ -180,16 +204,17 @@ impl ApprovalReplayCache {
             }
             return Ok(());
         }
-        while self.seen.len() >= APPROVAL_REPLAY_MAX_ENTRIES {
-            if let Some(oldest) = self.order.pop_front() {
-                self.seen.remove(&oldest);
+        while bucket.seen.len() >= APPROVAL_REPLAY_MAX_ENTRIES {
+            if let Some(oldest) = bucket.order.pop_front() {
+                bucket.seen.remove(&oldest);
             } else {
                 break;
             }
         }
-        self.order.push_back(approval_id.to_owned());
-        self.seen
-            .insert(approval_id.to_owned(), idempotency_key.to_owned());
+        bucket.order.push_back(approval_id.to_owned());
+        bucket
+            .seen
+            .insert(approval_id.to_owned(), (idempotency_key.to_owned(), now));
         Ok(())
     }
 }
@@ -860,6 +885,37 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
         }
 
         let permit = self.acquire_permit()?;
+        if request.operation == "surreal_ping" && request.foreach.is_empty() {
+            let started = Instant::now();
+            let health = self.health(HealthRequest::default(), scope).await?;
+            let ok = health.status == ServingStatus::Serving as i32;
+            let mut row = Map::new();
+            row.insert("surreal_ping".to_owned(), Value::Bool(ok));
+            let latency_us = u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX);
+            let stream_out: BoxStream<QueryResponse> = Box::pin(stream::iter(vec![
+                Ok(QueryResponse {
+                    chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                        foreach_index: 0,
+                        rows: vec![json_map_to_prost_struct(&row)],
+                        last_for_index: true,
+                        error: None,
+                    })),
+                }),
+                Ok(QueryResponse {
+                    chunk: Some(query_response::Chunk::Complete(Complete {
+                        next_cursor: String::new(),
+                        truncated: false,
+                        rows_total: 1,
+                        upstream_calls: 1,
+                        latency_us,
+                    })),
+                }),
+            ]));
+            return Ok(Box::pin(GuardedQueryStream {
+                inner: stream_out,
+                _permit: permit,
+            }));
+        }
         let schema = self.schema_snapshot()?;
 
         if !request.foreach.is_empty() {
@@ -1080,6 +1136,7 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
         validate_approval_proof(
             verifying_key,
             proof,
+            &tenant_id,
             &request.operation,
             args_hash,
             &idempotency_key,
@@ -1094,6 +1151,11 @@ impl<T: SurrealTransport + 'static> Connector for SurrealConnector<T> {
             result_map.insert("deleted".to_owned(), json!(rows.len()));
         } else if let Some(first) = rows.into_iter().next() {
             result_map = first;
+        } else if request.operation.starts_with("update_") {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::NotFound,
+                format!("SurrealDB mutation `{}` matched 0 rows", request.operation),
+            ));
         }
 
         let resp = MutateResponse {
@@ -1339,18 +1401,32 @@ fn project_row_to_struct(row: Map<String, Value>, selected: &[String]) -> prost_
 fn validate_approval_proof(
     verifying_key: &Ed25519VerifyingKey,
     proof: &ApprovalProof,
+    tenant_id: &str,
     expected_operation: &str,
     expected_args_hash: [u8; 32],
     expected_idempotency_key: &str,
     replay_cache: &Mutex<ApprovalReplayCache>,
 ) -> NgcResult<()> {
+    let Some(decided_at) = proof.decided_at.as_ref() else {
+        return Err(approval_required_error(
+            "incomplete ApprovalProof metadata for SurrealDB mutation (NGC-032)",
+        ));
+    };
     if proof.approval_id.trim().is_empty()
         || proof.decided_by.trim().is_empty()
-        || proof.decided_at.is_none()
         || proof.signature.trim().is_empty()
     {
         return Err(approval_required_error(
             "incomplete ApprovalProof metadata for SurrealDB mutation (NGC-032)",
+        ));
+    }
+    let now = SystemTime::now();
+    let now_secs = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if now_secs.abs_diff(decided_at.seconds) > IDEMPOTENCY_TTL.as_secs() {
+        return Err(approval_required_error(
+            "ApprovalProof decided_at timestamp is stale or outside TTL (NGC-032)",
         ));
     }
 
@@ -1374,7 +1450,7 @@ fn validate_approval_proof(
     let mut guard = replay_cache
         .lock()
         .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned"))?;
-    guard.check_and_record(&proof.approval_id, expected_idempotency_key)
+    guard.check_and_record(tenant_id, &proof.approval_id, expected_idempotency_key, now)
 }
 
 fn approval_proof_signing_bytes(

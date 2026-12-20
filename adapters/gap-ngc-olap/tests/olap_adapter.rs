@@ -87,7 +87,13 @@ fn sign_approval(
 ) -> ApprovalProof {
     let args_hash = blake3_hash(&serde_json::to_vec(args).unwrap());
     let args_hex = hex_encode(&args_hash);
-    let secs = 1_763_730_000_i64;
+    let secs = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    )
+    .unwrap_or(0);
     let nanos = 0_i32;
     let mut msg = Vec::new();
     msg.extend_from_slice(b"gap-approval-v1");
@@ -741,4 +747,107 @@ async fn olap_https_loopback_tls_enforces_tls_config_and_succeeds_with_ca() {
 
     let _ = stop_tx.send(());
     srv.abort();
+}
+
+#[tokio::test]
+async fn m20_olap_hardening_guards() {
+    use gap_proto::ngc::v1::{Cmp, Expr, Page, PredicateOp, expr};
+
+    // 1. Int64 maps to GraphQL String (matching ClickHouse FORMAT JSON).
+    assert_eq!(OlapScalarType::Int64.graphql_type(), "String");
+
+    // 2. Non-ASCII datetime never panics during UTF-8 prefix slicing.
+    let mut dt_table = sample_events_table();
+    dt_table.columns.push(OlapColumnSpec {
+        name: "created_at".to_owned(),
+        scalar_type: OlapScalarType::DateTime,
+        nullable: false,
+        pii: false,
+    });
+    let mut cfg = OlapConfig::new("olap-m20", "http://127.0.0.1:1/", vec![dt_table]);
+    cfg.allow_insecure_http = true;
+    cfg.read_only = false;
+    cfg.allow_append_insert = true;
+    cfg.writable_tables = BTreeSet::from(["events".to_owned()]);
+    let scope = scope_for("t1");
+    let non_ascii_dt = compile_append_insert(
+        &cfg,
+        "events",
+        &[json!({
+            "event_date": "2026-12-01",
+            "event_id": "e1",
+            "latency_ms": 1,
+            "created_at": "éééééééééé"
+        })],
+        &scope,
+    )
+    .expect_err("non-ASCII datetime must return InvalidArgument without panicking");
+    assert_eq!(non_ascii_dt.code, NgcErrorCode::InvalidArgument);
+
+    // 3. Unsupported predicate, page, and non-integer float limit are rejected cleanly.
+    let conn = OlapConnector::new(
+        cfg,
+        MockOlapTransport::new(Vec::new(), Arc::new(Redactor::new())),
+    )
+    .unwrap();
+    let pred_err = conn
+        .query(
+            QueryRequest {
+                operation: "olap-m20.query_events".to_owned(),
+                arguments: Some(json_obj_struct(
+                    &json!({ "where": { "event_date": "2026-12-01" } }),
+                )),
+                predicate: Some(Expr {
+                    node: Some(expr::Node::Cmp(Cmp {
+                        path: "event_id".to_owned(),
+                        op: PredicateOp::PEq as i32,
+                        value: Some(gap_ngc_sdk::error::json_to_prost_value(&json!("e1"))),
+                    })),
+                }),
+                ..QueryRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+        .err()
+        .expect("unsupported predicate must fail");
+    assert_eq!(pred_err.code, NgcErrorCode::InvalidArgument);
+
+    let page_err = conn
+        .query(
+            QueryRequest {
+                operation: "olap-m20.query_events".to_owned(),
+                arguments: Some(json_obj_struct(
+                    &json!({ "where": { "event_date": "2026-12-01" } }),
+                )),
+                page: Some(Page {
+                    limit: 5,
+                    cursor: String::new(),
+                    offset: 0,
+                }),
+                ..QueryRequest::default()
+            },
+            scope.clone(),
+        )
+        .await
+        .err()
+        .expect("unsupported page must fail");
+    assert_eq!(page_err.code, NgcErrorCode::InvalidArgument);
+
+    let limit_err = conn
+        .query(
+            QueryRequest {
+                operation: "olap-m20.query_events".to_owned(),
+                arguments: Some(json_obj_struct(&json!({
+                    "where": { "event_date": "2026-12-01" },
+                    "limit": 1.5
+                }))),
+                ..QueryRequest::default()
+            },
+            scope,
+        )
+        .await
+        .err()
+        .expect("non-integer limit must fail");
+    assert_eq!(limit_err.code, NgcErrorCode::InvalidArgument);
 }

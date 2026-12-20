@@ -65,11 +65,14 @@ pub fn build_olap_sdl(config: &OlapConfig) -> String {
         } else {
             format!(" [partition keys: {}]", table.partition_keys.join(", "))
         };
-        let desc = table
-            .description
-            .as_deref()
-            .unwrap_or("Read analytical table rows");
-        let _ = writeln!(sdl, "  \"{desc}{pk_hint}\"");
+        let desc = escape_graphql_string(
+            table
+                .description
+                .as_deref()
+                .unwrap_or("Read analytical table rows"),
+        );
+        let pk_hint_escaped = escape_graphql_string(&pk_hint);
+        let _ = writeln!(sdl, "  \"{desc}{pk_hint_escaped}\"");
         let _ = writeln!(
             sdl,
             "  {op_name}(where: JSON, columns: [String!], limit: Int): [{type_name}!]! @cost(weight: 10)"
@@ -129,7 +132,7 @@ pub fn build_operation_descriptors(config: &OlapConfig) -> Vec<OperationDescript
             compensation_operation: String::new(),
             examples: Vec::new(),
             cost_weight: 10,
-            pagination: PaginationKind::PaginationOffset as i32,
+            pagination: PaginationKind::PaginationNone as i32,
             key_fields: table.partition_keys.clone(),
             annotations: read_annotations,
         });
@@ -189,6 +192,20 @@ pub fn read_op_name(table: &OlapTableSpec) -> String {
 #[must_use]
 pub fn insert_op_name(table: &OlapTableSpec) -> String {
     format!("insert_{}", table.name)
+}
+
+fn escape_graphql_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\r' => out.push_str("\\r"),
+            '\n' => out.push_str("\\n"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn pascal_case(raw: &str) -> String {

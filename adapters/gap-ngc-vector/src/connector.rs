@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::stream::{self, Stream};
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
@@ -14,12 +14,12 @@ use gap_ngc_sdk::error::json_map_to_prost_struct;
 use gap_ngc_sdk::foreach::{ForeachConfig, SlotRows, foreach, truncate_rows_to_byte_cap};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
+    ApprovalProof, Capabilities, Complete, ConnectorDescription, DescribeRequest, DescribeResponse,
     ExplainResponse, HealthRequest, HealthResponse, Limits, MetaSummary, MutateRequest,
     MutateResponse, MutationOutcome, PaginationKind, Protocol, QueryRequest, QueryResponse,
     RowSetChunk, ServingStatus, query_response,
 };
-use gap_sec::crypto::blake3_hash;
+use gap_sec::crypto::{Ed25519VerifyingKey, base64url_decode, blake3_hash, hex_encode};
 use serde_json::{Map, Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, sleep_until};
@@ -30,7 +30,7 @@ use crate::backend::{
 };
 use crate::config::{BackendKind, SpaceConfig, VectorConfig, VectorConfigError};
 use crate::filter::{advertised_predicate_ops, compile_combined_filter};
-use crate::provenance::build_provenance;
+use crate::provenance::{build_provenance, spotlight_payload};
 use crate::sdl::{build_operation_descriptors, build_vector_sdl, compute_spec_hash};
 use crate::validate::{
     prost_struct_to_json_map_strict, resolve_space_or_forbidden, validate_bool_arg,
@@ -41,6 +41,9 @@ use crate::validate::{
 const SATURATED_RETRY_AFTER_MS: u32 = 100;
 const IDEMPOTENCY_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const IDEMPOTENCY_MAX_ENTRIES: usize = 4096;
+const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
+const APPROVAL_REPLAY_TTL: Duration = Duration::from_secs(15 * 60);
+const APPROVAL_REPLAY_PER_TENANT: usize = 1024;
 const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
 
 fn canonicalize_json_for_hash(val: &Value) -> Value {
@@ -211,12 +214,49 @@ impl IdempotencyCache {
     }
 }
 
+#[derive(Default)]
+struct VectorApprovalReplayCache {
+    tenants: BTreeMap<String, BTreeMap<String, SystemTime>>,
+}
+
+impl VectorApprovalReplayCache {
+    fn check_and_record(
+        &mut self,
+        tenant_id: &str,
+        approval_id: &str,
+        now: SystemTime,
+    ) -> NgcResult<()> {
+        let bucket = self.tenants.entry(tenant_id.to_owned()).or_default();
+        bucket.retain(|_, ts| now.duration_since(*ts).unwrap_or_default() < APPROVAL_REPLAY_TTL);
+        if bucket.contains_key(approval_id) {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::PermissionDenied,
+                "ApprovalProof approval_id already consumed (NGC-032)",
+            ));
+        }
+        while bucket.len() >= APPROVAL_REPLAY_PER_TENANT {
+            let Some(oldest) = bucket
+                .iter()
+                .min_by_key(|(_, ts)| *ts)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            bucket.remove(&oldest);
+        }
+        bucket.insert(approval_id.to_owned(), now);
+        Ok(())
+    }
+}
+
 struct VectorShared<B> {
     config: VectorConfig,
     description: ConnectorDescription,
     spaces: Mutex<BTreeMap<String, SpaceConfig>>,
     in_flight_gate: Arc<Semaphore>,
     idempotency: Mutex<IdempotencyCache>,
+    approval_verifying_key: Option<Ed25519VerifyingKey>,
+    approval_replay: Mutex<VectorApprovalReplayCache>,
     backend: B,
 }
 
@@ -257,8 +297,39 @@ impl<B: VectorBackend> VectorConnector<B> {
                 spaces: Mutex::new(spaces),
                 in_flight_gate: Arc::new(Semaphore::new(permits)),
                 idempotency: Mutex::new(IdempotencyCache::default()),
+                approval_verifying_key: None,
+                approval_replay: Mutex::new(VectorApprovalReplayCache::default()),
                 backend,
             }),
+        }
+    }
+
+    /// Attaches an Ed25519 verifying key used to verify `ApprovalProof` on non-dry-run
+    /// `deletePoints` (`IRREVERSIBLE`) mutations.
+    #[must_use]
+    pub fn with_approval_verifying_key(self, key: Ed25519VerifyingKey) -> Self {
+        let s = &self.shared;
+        let spaces = s
+            .spaces
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| s.config.spaces.clone());
+        let permits = usize::try_from(s.config.max_in_flight.max(1)).unwrap_or(usize::MAX);
+        // Preserve existing backend via `Arc::try_unwrap` when unshared; callers invoke this at build time.
+        match Arc::try_unwrap(self.shared) {
+            Ok(owned) => Self {
+                shared: Arc::new(VectorShared {
+                    config: owned.config,
+                    description: owned.description,
+                    spaces: Mutex::new(spaces),
+                    in_flight_gate: Arc::new(Semaphore::new(permits)),
+                    idempotency: Mutex::new(IdempotencyCache::default()),
+                    approval_verifying_key: Some(key),
+                    approval_replay: Mutex::new(VectorApprovalReplayCache::default()),
+                    backend: owned.backend,
+                }),
+            },
+            Err(shared) => Self { shared },
         }
     }
 
@@ -1189,7 +1260,11 @@ impl<B: VectorBackend> Connector for VectorConnector<B> {
         let args_hash = blake3_hash(&canonical_args);
 
         let cache_key = if !request.dry_run && !idempotency_key.is_empty() {
-            let key = (tenant_id.clone(), op_name.to_owned(), idempotency_key);
+            let key = (
+                tenant_id.clone(),
+                op_name.to_owned(),
+                idempotency_key.clone(),
+            );
             let mut guard = self.shared.idempotency.lock().map_err(|_| {
                 NgcErrorInfo::new(NgcErrorCode::Internal, "idempotency mutex poisoned")
             })?;
@@ -1332,6 +1407,17 @@ impl<B: VectorBackend> Connector for VectorConnector<B> {
                         NgcErrorCode::InvalidArgument,
                         "deletePoints requires non-empty `ids` or a `filter`",
                     ));
+                }
+                if !request.dry_run {
+                    verify_delete_approval(
+                        self.shared.approval_verifying_key.as_ref(),
+                        request.approval.as_ref(),
+                        &tenant_id,
+                        op_name,
+                        args_hash,
+                        &idempotency_key,
+                        &self.shared.approval_replay,
+                    )?;
                 }
                 let filter =
                     compile_combined_filter(&space, &tenant_id, None, raw_filter.as_ref())?;
@@ -1873,6 +1959,13 @@ fn hit_to_json_map(
     map.insert("id".to_owned(), Value::String(hit.id));
     map.insert("score".to_owned(), json!(hit.score));
     if let Some(payload) = hit.payload {
+        if !matches!(config.trust_tier, gap_core::snapshot::TrustTier::T0) {
+            let src = format!("{}/{operation}/{space}", config.connector_id);
+            map.insert(
+                "spotlightedPayload".to_owned(),
+                Value::String(spotlight_payload(config.trust_tier, &src, &payload)),
+            );
+        }
         map.insert("payload".to_owned(), payload);
     }
     if let Some(vector) = hit.vector {
@@ -1902,6 +1995,13 @@ fn point_to_json_map(
     let mut map = Map::new();
     map.insert("id".to_owned(), Value::String(pt.id));
     if let Some(payload) = pt.payload {
+        if !matches!(config.trust_tier, gap_core::snapshot::TrustTier::T0) {
+            let src = format!("{}/{operation}/{space}", config.connector_id);
+            map.insert(
+                "spotlightedPayload".to_owned(),
+                Value::String(spotlight_payload(config.trust_tier, &src, &payload)),
+            );
+        }
         map.insert("payload".to_owned(), payload);
     }
     if let Some(vector) = pt.vector {
@@ -1919,4 +2019,84 @@ fn point_to_json_map(
         ),
     );
     map
+}
+
+fn verify_delete_approval(
+    verifying_key: Option<&Ed25519VerifyingKey>,
+    approval: Option<&ApprovalProof>,
+    tenant_id: &str,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+    replay_cache: &Mutex<VectorApprovalReplayCache>,
+) -> NgcResult<()> {
+    let Some(proof) = approval else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "deletePoints (IRREVERSIBLE) requires ApprovalProof (NGC-032)",
+        ));
+    };
+    let Some(decided_at) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof requires decided_at timestamp (NGC-032)",
+        ));
+    };
+    if proof.approval_id.trim().is_empty()
+        || proof.decided_by.trim().is_empty()
+        || idempotency_key.trim().is_empty()
+    {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete ApprovalProof metadata or idempotency_key (NGC-032)",
+        ));
+    }
+    let now = SystemTime::now();
+    let now_secs = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if now_secs.abs_diff(decided_at.seconds) > APPROVAL_REPLAY_TTL.as_secs() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof decided_at timestamp is stale (NGC-032)",
+        ));
+    }
+    let Some(vk) = verifying_key else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval_verifying_key is not configured; failing closed for deletePoints (NGC-032)",
+        ));
+    };
+    let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "malformed ApprovalProof Ed25519 signature (NGC-032)",
+        )
+    })?;
+    let args_hex = hex_encode(&args_hash);
+    let mut msg = Vec::with_capacity(128);
+    msg.extend_from_slice(APPROVAL_PROOF_DOMAIN);
+    msg.push(0);
+    msg.extend_from_slice(proof.approval_id.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(proof.decided_by.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(&decided_at.seconds.to_le_bytes());
+    msg.extend_from_slice(&decided_at.nanos.to_le_bytes());
+    msg.push(0);
+    msg.extend_from_slice(operation.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(args_hex.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(idempotency_key.as_bytes());
+    vk.verify(&msg, &raw_sig).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "invalid ApprovalProof signature or argument binding (NGC-032)",
+        )
+    })?;
+    let mut guard = replay_cache
+        .lock()
+        .map_err(|_| NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay mutex poisoned"))?;
+    guard.check_and_record(tenant_id, &proof.approval_id, now)
 }

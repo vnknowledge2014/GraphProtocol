@@ -11,6 +11,9 @@ use gap_proto::ngc::v1::{Expr, PredicateOp, expr};
 use crate::config::{Dialect, OperationConfig, SqlType};
 use crate::driver::SqlParam;
 
+const MAX_PREDICATE_DEPTH: usize = 32;
+const MAX_P_IN_ITEMS: usize = 1_024;
+
 fn invalid(msg: impl Into<String>) -> NgcErrorInfo {
     NgcErrorInfo::new(NgcErrorCode::InvalidArgument, msg)
 }
@@ -379,7 +382,7 @@ pub fn build_list_with_args(
         )?);
     }
     if let Some(predicate) = predicate {
-        let pred_sql = render_expr(op, dialect, predicate, &mut param_index, &mut params)?;
+        let pred_sql = render_expr(op, dialect, predicate, &mut param_index, &mut params, 0)?;
         where_parts.push(format!("({pred_sql})"));
     }
 
@@ -496,7 +499,7 @@ pub fn render_simple_predicate(
 ) -> Result<(String, Vec<SqlParam>), NgcErrorInfo> {
     let mut params = Vec::new();
     let mut index = param_base;
-    let sql = render_expr(op, dialect, predicate, &mut index, &mut params)?;
+    let sql = render_expr(op, dialect, predicate, &mut index, &mut params, 0)?;
     Ok((sql, params))
 }
 
@@ -506,15 +509,23 @@ fn render_expr(
     expression: &Expr,
     param_index: &mut usize,
     params: &mut Vec<SqlParam>,
+    depth: usize,
 ) -> Result<String, NgcErrorInfo> {
+    if depth >= MAX_PREDICATE_DEPTH {
+        return Err(invalid(format!(
+            "predicate nesting depth exceeds maximum {MAX_PREDICATE_DEPTH}"
+        )));
+    }
     match &expression.node {
         Some(expr::Node::And(list)) => {
-            render_junction(op, dialect, list, "AND", param_index, params)
+            render_junction(op, dialect, list, "AND", param_index, params, depth + 1)
         }
-        Some(expr::Node::Or(list)) => render_junction(op, dialect, list, "OR", param_index, params),
+        Some(expr::Node::Or(list)) => {
+            render_junction(op, dialect, list, "OR", param_index, params, depth + 1)
+        }
         Some(expr::Node::Not(child)) => Ok(format!(
             "NOT ({})",
-            render_expr(op, dialect, child, param_index, params)?
+            render_expr(op, dialect, child, param_index, params, depth + 1)?
         )),
         Some(expr::Node::Exists(path)) => {
             let _ = require_predicate_column(op, path)?;
@@ -575,6 +586,12 @@ fn render_expr(
                     else {
                         return Err(invalid("P_IN requires a list value"));
                     };
+                    if list.values.len() > MAX_P_IN_ITEMS {
+                        return Err(invalid(format!(
+                            "P_IN list length {} exceeds maximum {MAX_P_IN_ITEMS}",
+                            list.values.len()
+                        )));
+                    }
                     let values = list
                         .values
                         .iter()
@@ -637,6 +654,7 @@ fn render_junction(
     junction: &str,
     param_index: &mut usize,
     params: &mut Vec<SqlParam>,
+    depth: usize,
 ) -> Result<String, NgcErrorInfo> {
     if list.exprs.is_empty() {
         return Err(invalid(format!("empty {junction} predicate")));
@@ -644,7 +662,7 @@ fn render_junction(
     let children = list
         .exprs
         .iter()
-        .map(|child| render_expr(op, dialect, child, param_index, params))
+        .map(|child| render_expr(op, dialect, child, param_index, params, depth))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("({})", children.join(&format!(" {junction} "))))
 }

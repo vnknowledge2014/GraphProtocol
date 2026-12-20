@@ -3,8 +3,11 @@
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gap_core::error::{NgcErrorCode, NgcErrorInfo};
 use gap_ngc_sdk::connector::{BoxStream, CallScope, Connector, NgcResult};
@@ -12,16 +15,24 @@ use gap_ngc_sdk::foreach::{ForeachConfig, foreach};
 use gap_ngc_sdk::json::{from_json_str, to_json_string};
 use gap_proto::NGC_WIRE_VERSION;
 use gap_proto::ngc::v1::{
-    CallContext, Capabilities, ConnectorDescription, DescribeRequest, DescribeResponse,
-    HealthRequest, HealthResponse, MutateRequest, MutateResponse, MutationOutcome, OpKind,
-    OperationDescriptor, Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus,
-    SideEffectHint, VariableSet,
+    ApprovalProof, CallContext, Capabilities, ConnectorDescription, DescribeRequest,
+    DescribeResponse, HealthRequest, HealthResponse, MutateRequest, MutateResponse,
+    MutationOutcome, OpKind, OperationDescriptor, Protocol, QueryRequest, QueryResponse,
+    RowSetChunk, ServingStatus, SideEffectHint, VariableSet,
 };
-use gap_sec::authn::crypto::{ct_eq, hex_encode, sha256};
+use gap_sec::authn::crypto::{
+    Ed25519VerifyingKey, base64url_decode, blake3_hash, ct_eq, hex_encode, sha256,
+};
 use gap_sec::authn::json::JsonValue;
 use gap_sec::sandbox::{SandboxError, SandboxLauncher, SandboxProfile};
+use gap_sec::vault::Redactor;
 
 use crate::template::ArgvTemplate;
+
+const APPROVAL_PROOF_DOMAIN: &[u8] = b"gap-approval-v1";
+const MAX_APPROVAL_AGE_SECS: i64 = 300;
+const MAX_BLOCKING_WORKERS: usize = 64;
+static ACTIVE_BLOCKING_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 /// Gateway caller authentication mode enforced by [`CliConnector`] (`NGC-082`).
 ///
@@ -82,10 +93,24 @@ pub struct CliConnectorConfig {
 }
 
 /// Allow-listed, sandboxed CLI Native Graph Connector (`CMP-060`, `SEC-070`, `NGC-082`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CliConnector {
     config: Arc<CliConnectorConfig>,
     spec_hash: String,
+    approval_verifying_key: Option<Ed25519VerifyingKey>,
+}
+
+impl std::fmt::Debug for CliConnector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CliConnector")
+            .field("config", &self.config)
+            .field("spec_hash", &self.spec_hash)
+            .field(
+                "has_approval_verifying_key",
+                &self.approval_verifying_key.is_some(),
+            )
+            .finish()
+    }
 }
 
 impl CliConnector {
@@ -106,7 +131,15 @@ impl CliConnector {
         Self {
             config: Arc::new(config),
             spec_hash,
+            approval_verifying_key: None,
         }
+    }
+
+    /// Attaches an Ed25519 verifying key required for `SE_IRREVERSIBLE` CLI mutations.
+    #[must_use]
+    pub fn with_approval_verifying_key(mut self, key: Ed25519VerifyingKey) -> Self {
+        self.approval_verifying_key = Some(key);
+        self
     }
 
     /// Validates gateway call authentication metadata strictly independent of `ctx.principal` (`NGC-082`).
@@ -260,6 +293,23 @@ impl Connector for CliConnector {
         if let Err(err) = self.verify_call_auth_metadata(&scope.metadata, request.ctx.as_ref()) {
             return ready(Err(err));
         }
+        if scope.cancel.is_cancelled() {
+            return ready(Err(NgcErrorInfo::new(
+                NgcErrorCode::Cancelled,
+                "CLI query cancelled",
+            )));
+        }
+        let Some(remaining) = scope
+            .deadline
+            .into_std()
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+        else {
+            return ready(Err(NgcErrorInfo::new(
+                NgcErrorCode::DeadlineExceeded,
+                "CLI query deadline exceeded",
+            )));
+        };
         let Some(op) = self.config.operations.get(&request.operation).cloned() else {
             return ready(Err(NgcErrorInfo::new(
                 NgcErrorCode::NotFound,
@@ -277,10 +327,16 @@ impl Connector for CliConnector {
         }
 
         let launcher = Arc::clone(&self.config.launcher);
-        let remaining = scope
-            .deadline
-            .into_std()
-            .checked_duration_since(Instant::now());
+        let base_args = match request.arguments.as_ref() {
+            Some(st) => match to_json_string(st) {
+                Ok(s) => JsonValue::parse(&s)
+                    .ok()
+                    .and_then(|v| v.as_object().cloned())
+                    .unwrap_or_default(),
+                Err(err) => return ready(Err(err)),
+            },
+            None => BTreeMap::new(),
+        };
         let sets = if request.foreach.is_empty() {
             vec![VariableSet {
                 index: 0,
@@ -291,24 +347,50 @@ impl Connector for CliConnector {
         };
 
         let run_res = foreach(sets, ForeachConfig::new(16, 4), &scope, move |batch| {
-            let mut results = Vec::with_capacity(batch.len());
-            for item in batch {
-                let outcome = to_json_string(&item).and_then(|json_str| {
-                    let parsed = JsonValue::parse(&json_str).map_err(|err| {
-                        NgcErrorInfo::new(
-                            NgcErrorCode::InvalidArgument,
-                            format!("invalid query argument struct: {err}"),
-                        )
-                    })?;
-                    let empty = BTreeMap::new();
-                    let args_map = parsed.as_object().unwrap_or(&empty);
-                    let json_out = execute_cli_spec(&launcher, &op, args_map, remaining)?;
-                    let chunk = parse_rows_chunk(&json_out)?;
-                    Ok(chunk.rows)
-                });
-                results.push(outcome);
+            let launcher = Arc::clone(&launcher);
+            let op = op.clone();
+            let base_args = base_args.clone();
+            async move {
+                let mut results = Vec::with_capacity(batch.len());
+                for item in batch {
+                    let merged = to_json_string(&item).and_then(|json_str| {
+                        let parsed = JsonValue::parse(&json_str).map_err(|err| {
+                            NgcErrorInfo::new(
+                                NgcErrorCode::InvalidArgument,
+                                format!("invalid query argument struct: {err}"),
+                            )
+                        })?;
+                        let mut args_map = base_args.clone();
+                        let item_obj = parsed
+                            .as_object()
+                            .and_then(|root| root.get("values"))
+                            .and_then(JsonValue::as_object)
+                            .or_else(|| parsed.as_object());
+                        if let Some(map) = item_obj {
+                            for (k, v) in map {
+                                args_map.insert(k.clone(), v.clone());
+                            }
+                        }
+                        Ok(args_map)
+                    });
+                    let outcome = match merged {
+                        Ok(args_map) => {
+                            let l = Arc::clone(&launcher);
+                            let op_c = op.clone();
+                            run_blocking(move || {
+                                let json_out =
+                                    execute_cli_spec(&l, &op_c, &args_map, Some(remaining))?;
+                                let chunk = parse_rows_chunk(&json_out)?;
+                                Ok(chunk.rows)
+                            })
+                            .await
+                        }
+                        Err(err) => Err(err),
+                    };
+                    results.push(outcome);
+                }
+                Ok(results)
             }
-            ready(Ok(results))
         });
 
         ready(run_res.map(gap_ngc_sdk::foreach::ForeachRun::into_query_stream))
@@ -319,64 +401,107 @@ impl Connector for CliConnector {
         request: MutateRequest,
         scope: CallScope,
     ) -> impl Future<Output = NgcResult<MutateResponse>> + Send {
-        if let Err(err) = self.verify_call_auth_metadata(&scope.metadata, request.ctx.as_ref()) {
-            return ready(Err(err));
-        }
-        let Some(op) = self.config.operations.get(&request.operation) else {
-            return ready(Err(NgcErrorInfo::new(
-                NgcErrorCode::NotFound,
-                format!("unknown CLI mutate operation `{}`", request.operation),
-            )));
-        };
-        if request.dry_run && !op.supports_dry_run {
-            return ready(Err(NgcErrorInfo::new(
-                NgcErrorCode::InvalidArgument,
-                format!("operation `{}` does not support dry_run", request.operation),
-            )));
-        }
+        let this = self.clone();
+        async move {
+            this.verify_call_auth_metadata(&scope.metadata, request.ctx.as_ref())?;
+            if scope.cancel.is_cancelled() {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::Cancelled,
+                    "CLI mutation cancelled",
+                ));
+            }
+            let Some(remaining) = scope
+                .deadline
+                .into_std()
+                .checked_duration_since(Instant::now())
+                .filter(|d| !d.is_zero())
+            else {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "CLI mutation deadline exceeded",
+                ));
+            };
+            let op = this
+                .config
+                .operations
+                .get(&request.operation)
+                .cloned()
+                .ok_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::NotFound,
+                        format!("unknown CLI mutate operation `{}`", request.operation),
+                    )
+                })?;
+            if op.kind != OpKind::Mutation {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    format!(
+                        "operation `{}` is not a mutation; refuse Mutate",
+                        request.operation
+                    ),
+                ));
+            }
+            if request.dry_run && (!op.supports_dry_run || !op.template.has_arg("dry_run")) {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    format!(
+                        "operation `{}` does not declare a `dry_run` template placeholder",
+                        request.operation
+                    ),
+                ));
+            }
 
-        let req_json = match to_json_string(&request) {
-            Ok(s) => s,
-            Err(err) => return ready(Err(err)),
-        };
-        let mut args_map = match JsonValue::parse(&req_json) {
-            Ok(JsonValue::Object(mut root)) => match root.remove("arguments") {
-                Some(JsonValue::Object(map)) => map,
+            let req_json = to_json_string(&request)?;
+            let mut args_map = match JsonValue::parse(&req_json) {
+                Ok(JsonValue::Object(mut root)) => match root.remove("arguments") {
+                    Some(JsonValue::Object(map)) => map,
+                    _ => BTreeMap::new(),
+                },
                 _ => BTreeMap::new(),
-            },
-            _ => BTreeMap::new(),
-        };
-        if request.dry_run {
-            args_map.insert("dry_run".to_owned(), JsonValue::Bool(true));
-        }
+            };
+            if op.side_effect == SideEffectHint::SeIrreversible && !request.dry_run {
+                let idem_key = request
+                    .ctx
+                    .as_ref()
+                    .map_or("", |c| c.idempotency_key.trim());
+                let args_canon = JsonValue::Object(args_map.clone()).to_jcs_string();
+                let args_hash = blake3_hash(args_canon.as_bytes());
+                verify_cli_approval(
+                    this.approval_verifying_key.as_ref(),
+                    request.approval.as_ref(),
+                    &request.operation,
+                    args_hash,
+                    idem_key,
+                )?;
+            }
+            if request.dry_run {
+                args_map.insert("dry_run".to_owned(), JsonValue::Bool(true));
+            }
 
-        let remaining = scope
-            .deadline
-            .into_std()
-            .checked_duration_since(Instant::now());
-        let res = execute_cli_spec(&self.config.launcher, op, &args_map, remaining).and_then(
-            |json_out| {
-                let mut wrapper = BTreeMap::new();
-                let result_obj = match json_out {
-                    JsonValue::Object(map) => JsonValue::Object(map),
-                    other => {
-                        let mut wrap = BTreeMap::new();
-                        wrap.insert("value".to_owned(), other);
-                        JsonValue::Object(wrap)
-                    }
-                };
-                wrapper.insert("result".to_owned(), result_obj);
-                let mut resp: MutateResponse =
-                    from_json_str(&JsonValue::Object(wrapper).to_jcs_string())?;
-                resp.outcome = if request.dry_run {
-                    MutationOutcome::OutcomeDryRun as i32
-                } else {
-                    MutationOutcome::OutcomeApplied as i32
-                };
-                Ok(resp)
-            },
-        );
-        ready(res)
+            let launcher = Arc::clone(&this.config.launcher);
+            let json_out =
+                run_blocking(move || execute_cli_spec(&launcher, &op, &args_map, Some(remaining)))
+                    .await?;
+
+            let mut wrapper = BTreeMap::new();
+            let result_obj = match json_out {
+                JsonValue::Object(map) => JsonValue::Object(map),
+                other => {
+                    let mut wrap = BTreeMap::new();
+                    wrap.insert("value".to_owned(), other);
+                    JsonValue::Object(wrap)
+                }
+            };
+            wrapper.insert("result".to_owned(), result_obj);
+            let mut resp: MutateResponse =
+                from_json_str(&JsonValue::Object(wrapper).to_jcs_string())?;
+            resp.outcome = if request.dry_run {
+                MutationOutcome::OutcomeDryRun as i32
+            } else {
+                MutationOutcome::OutcomeApplied as i32
+            };
+            Ok(resp)
+        }
     }
 
     fn health(
@@ -425,10 +550,11 @@ fn execute_cli_spec(
     if out.status_code != 0 {
         let stderr_text = String::from_utf8_lossy(&out.stderr);
         let excerpt: String = stderr_text.chars().take(200).collect();
+        let redacted = Redactor::new().redact_error_message(&excerpt);
         return Err(NgcErrorInfo::new(
             NgcErrorCode::Unavailable,
             format!(
-                "CLI operation `{}` exited {}: {excerpt}",
+                "CLI operation `{}` exited {}: {redacted}",
                 op.name, out.status_code
             ),
         ));
@@ -453,7 +579,19 @@ fn execute_cli_spec(
 
 fn parse_rows_chunk(json_out: &JsonValue) -> NgcResult<RowSetChunk> {
     let rows_val = match json_out {
-        JsonValue::Array(items) => JsonValue::Array(items.clone()),
+        JsonValue::Array(items) => JsonValue::Array(
+            items
+                .iter()
+                .map(|item| match item {
+                    JsonValue::Object(map) => JsonValue::Object(map.clone()),
+                    scalar => {
+                        let mut row = BTreeMap::new();
+                        row.insert("value".to_owned(), scalar.clone());
+                        JsonValue::Object(row)
+                    }
+                })
+                .collect(),
+        ),
         JsonValue::Object(map) => JsonValue::Array(vec![JsonValue::Object(map.clone())]),
         other => {
             let mut row = BTreeMap::new();
@@ -464,6 +602,181 @@ fn parse_rows_chunk(json_out: &JsonValue) -> NgcResult<RowSetChunk> {
     let mut root = BTreeMap::new();
     root.insert("rows".to_owned(), rows_val);
     from_json_str::<RowSetChunk>(&JsonValue::Object(root).to_jcs_string())
+}
+
+fn verify_cli_approval(
+    verifying_key: Option<&Ed25519VerifyingKey>,
+    approval: Option<&ApprovalProof>,
+    operation: &str,
+    args_hash: [u8; 32],
+    idempotency_key: &str,
+) -> NgcResult<()> {
+    let Some(proof) = approval else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "SE_IRREVERSIBLE CLI mutation requires ApprovalProof",
+        ));
+    };
+    let Some(decided_at) = proof.decided_at.as_ref() else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof requires decided_at timestamp",
+        ));
+    };
+    if proof.approval_id.trim().is_empty()
+        || proof.decided_by.trim().is_empty()
+        || idempotency_key.trim().is_empty()
+    {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "incomplete ApprovalProof metadata or idempotency_key",
+        ));
+    }
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if now_secs.abs_diff(decided_at.seconds) > MAX_APPROVAL_AGE_SECS.unsigned_abs() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "ApprovalProof decided_at timestamp is stale",
+        ));
+    }
+    let Some(vk) = verifying_key else {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "approval_verifying_key is not configured (fail-closed)",
+        ));
+    };
+    let raw_sig = base64url_decode(&proof.signature).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "malformed ApprovalProof signature",
+        )
+    })?;
+    let args_hex = hex_encode(&args_hash);
+    let mut msg = Vec::with_capacity(128);
+    msg.extend_from_slice(APPROVAL_PROOF_DOMAIN);
+    msg.push(0);
+    msg.extend_from_slice(proof.approval_id.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(proof.decided_by.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(&decided_at.seconds.to_le_bytes());
+    msg.extend_from_slice(&decided_at.nanos.to_le_bytes());
+    msg.push(0);
+    msg.extend_from_slice(operation.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(args_hex.as_bytes());
+    msg.push(0);
+    msg.extend_from_slice(idempotency_key.as_bytes());
+    vk.verify(&msg, &raw_sig).map_err(|_| {
+        NgcErrorInfo::new(
+            NgcErrorCode::PermissionDenied,
+            "invalid ApprovalProof Ed25519 signature",
+        )
+    })
+}
+
+struct BlockingWorkerSlot;
+
+impl BlockingWorkerSlot {
+    fn acquire() -> NgcResult<Self> {
+        let mut cur = ACTIVE_BLOCKING_WORKERS.load(Ordering::Acquire);
+        loop {
+            if cur >= MAX_BLOCKING_WORKERS {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::ResourceExhausted,
+                    "CLI blocking worker pool saturated",
+                ));
+            }
+            match ACTIVE_BLOCKING_WORKERS.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Ok(Self),
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+}
+
+impl Drop for BlockingWorkerSlot {
+    fn drop(&mut self) {
+        ACTIVE_BLOCKING_WORKERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+struct SpawnState<T> {
+    result: Option<NgcResult<T>>,
+    waker: Option<Waker>,
+}
+
+struct BlockingTaskFuture<T> {
+    state: Arc<Mutex<SpawnState<T>>>,
+}
+
+impl<T> Future for BlockingTaskFuture<T> {
+    type Output = NgcResult<T>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let Ok(mut guard) = self.state.lock() else {
+            return Poll::Ready(Err(NgcErrorInfo::new(
+                NgcErrorCode::Internal,
+                "CLI blocking worker state poisoned",
+            )));
+        };
+        if let Some(res) = guard.result.take() {
+            return Poll::Ready(res);
+        }
+        guard.waker = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+// Offloads blocking `SandboxLauncher::launch` off the async executor without adding a `tokio`
+// dependency to `gap-ngc-cli/Cargo.toml`.
+fn run_blocking<F, T>(f: F) -> BlockingTaskFuture<T>
+where
+    F: FnOnce() -> NgcResult<T> + Send + 'static,
+    T: Send + 'static,
+{
+    let state = Arc::new(Mutex::new(SpawnState {
+        result: None,
+        waker: None,
+    }));
+    let slot = match BlockingWorkerSlot::acquire() {
+        Ok(s) => s,
+        Err(err) => {
+            if let Ok(mut g) = state.lock() {
+                g.result = Some(Err(err));
+            }
+            return BlockingTaskFuture { state };
+        }
+    };
+    let state_bg = Arc::clone(&state);
+    let spawn_res = std::thread::Builder::new()
+        .name("gap-cli-exec".to_owned())
+        .spawn(move || {
+            let _slot = slot;
+            let res = f();
+            if let Ok(mut g) = state_bg.lock() {
+                g.result = Some(res);
+                if let Some(waker) = g.waker.take() {
+                    waker.wake();
+                }
+            }
+        });
+    if let Err(err) = spawn_res
+        && let Ok(mut g) = state.lock()
+    {
+        g.result = Some(Err(NgcErrorInfo::new(
+            NgcErrorCode::Unavailable,
+            format!("failed spawning CLI worker thread: {err}"),
+        )));
+    }
+    BlockingTaskFuture { state }
 }
 
 fn map_sandbox_error(err: SandboxError) -> NgcErrorInfo {

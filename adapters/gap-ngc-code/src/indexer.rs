@@ -35,6 +35,8 @@ const SKIPPED_DIRS: &[&str] = &[
 const PROVENANCE_SOURCE: &str = "gap-ngc-code";
 const PROVENANCE_AGENT: &str = "gap-ngc-code/1.0";
 const MAX_STORE_BATCH_ITEMS: usize = 10_000;
+/// Default maximum source file size indexed (4 MiB) before skipping/failing safely.
+pub const DEFAULT_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Configuration for [`CodeIndexer`] (`ING-060`..`ING-062`, `spec/09-compat.md`).
 #[derive(Debug, Clone)]
@@ -47,6 +49,8 @@ pub struct CodeIndexConfig {
     pub scip_paths: Vec<PathBuf>,
     /// File-watcher debounce interval in milliseconds (`spec/09-compat.md`: `500` ms default).
     pub debounce_ms: u64,
+    /// Maximum single file size in bytes read during indexing (`DEFAULT_MAX_FILE_BYTES`).
+    pub max_file_bytes: u64,
 }
 
 impl CodeIndexConfig {
@@ -58,7 +62,15 @@ impl CodeIndexConfig {
             root_dir: root_dir.into(),
             scip_paths: Vec::new(),
             debounce_ms: 500,
+            max_file_bytes: DEFAULT_MAX_FILE_BYTES,
         }
+    }
+
+    /// Configures the maximum file size in bytes allowed during indexing.
+    #[must_use]
+    pub const fn with_max_file_bytes(mut self, max_file_bytes: u64) -> Self {
+        self.max_file_bytes = max_file_bytes;
+        self
     }
 
     /// Configures optional SCIP/LSIF manifest paths (`ING-060`).
@@ -227,6 +239,25 @@ impl<S: ContextStore> CodeIndexer<S> {
         // 2. Hash files on disk and re-extract only changed or new files (`ING-062`).
         let mut changed_files: BTreeMap<String, (String, ExtractedFileGraph)> = BTreeMap::new();
         for (rel_path, (lang, abs_path)) in &disk_files {
+            let meta = fs::symlink_metadata(abs_path).map_err(|source| CodeNgcError::Io {
+                path: abs_path.display().to_string(),
+                source,
+            })?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                continue;
+            }
+            if meta.len() > self.config.max_file_bytes {
+                report.parse_failures.push(FileParseFailure {
+                    path: rel_path.clone(),
+                    language: Some(lang.as_str().to_owned()),
+                    reason: format!(
+                        "file size {} exceeds max_file_bytes {}",
+                        meta.len(),
+                        self.config.max_file_bytes
+                    ),
+                });
+                continue;
+            }
             let bytes = fs::read(abs_path).map_err(|source| CodeNgcError::Io {
                 path: abs_path.display().to_string(),
                 source,
@@ -1003,24 +1034,32 @@ fn walk_dir(
         path: current.display().to_string(),
         source,
     })?;
-    let mut sorted_paths = Vec::new();
+    let mut sorted_entries = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|source| CodeNgcError::Io {
             path: current.display().to_string(),
             source,
         })?;
-        sorted_paths.push(entry.path());
+        let file_type = entry.file_type().map_err(|source| CodeNgcError::Io {
+            path: entry.path().display().to_string(),
+            source,
+        })?;
+        sorted_entries.push((entry.path(), file_type));
     }
-    sorted_paths.sort();
+    sorted_entries.sort_by(|(a, _), (b, _)| a.cmp(b));
 
-    for path in sorted_paths {
+    for (path, file_type) in sorted_entries {
+        // Never follow symlinks out of `root_dir` or into directory cycles.
+        if file_type.is_symlink() {
+            continue;
+        }
         let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if path.is_dir() {
+        if file_type.is_dir() {
             if SKIPPED_DIRS.contains(&file_name) || file_name.starts_with('.') {
                 continue;
             }
             walk_dir(root, &path, out)?;
-        } else if path.is_file()
+        } else if file_type.is_file()
             && let Some(lang) = Language::from_path(&path)
         {
             let rel = path.strip_prefix(root).unwrap_or(&path);

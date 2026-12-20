@@ -568,6 +568,7 @@ async fn list_supports_predicates_projection_ordering_and_bound_cursors() {
         "tenant-a",
         5,
         Duration::from_millis(1),
+        &cursor::ephemeral_cursor_key(),
     )
     .expect("encode short ttl");
     std::thread::sleep(Duration::from_millis(5));
@@ -1018,4 +1019,63 @@ async fn foreach_with_small_row_cap_returns_all_keys_and_enforces_per_slot_cap()
         skewed_out.errors_by_index.get(&1).copied(),
         Some(ProtoErrorCode::ResourceExhausted as i32)
     );
+}
+
+#[tokio::test]
+async fn m20_sql_hardening_guards() {
+    // 1. SqlType::Json maps to GraphQL JSON scalar.
+    assert_eq!(SqlType::Json.graphql_scalar(), "JSON");
+
+    let conn = sqlite_shop_connector(shop_config(Dialect::Sqlite));
+
+    // 2. Predicate AST depth > 32 is rejected with InvalidArgument.
+    let mut deep = Expr {
+        node: Some(expr::Node::Cmp(Cmp {
+            path: "tier".to_owned(),
+            op: PredicateOp::PEq as i32,
+            value: Some(gap_ngc_sdk::error::json_to_prost_value(&serde_json::json!(
+                "gold"
+            ))),
+        })),
+    };
+    for _ in 0..34 {
+        deep = Expr {
+            node: Some(expr::Node::And(ExprList { exprs: vec![deep] })),
+        };
+    }
+    let deep_err = conn
+        .query(
+            QueryRequest {
+                operation: "customers".to_owned(),
+                predicate: Some(deep),
+                ..QueryRequest::default()
+            },
+            scope(),
+        )
+        .await
+        .err()
+        .expect("deep predicate must fail");
+    assert_eq!(deep_err.code, NgcErrorCode::InvalidArgument);
+
+    // 3. P_IN list exceeding 1,024 items is rejected with InvalidArgument.
+    let huge_list = serde_json::Value::Array((0..1_025).map(serde_json::Value::from).collect());
+    let in_err = conn
+        .query(
+            QueryRequest {
+                operation: "customers".to_owned(),
+                predicate: Some(Expr {
+                    node: Some(expr::Node::Cmp(Cmp {
+                        path: "id".to_owned(),
+                        op: PredicateOp::PIn as i32,
+                        value: Some(gap_ngc_sdk::error::json_to_prost_value(&huge_list)),
+                    })),
+                }),
+                ..QueryRequest::default()
+            },
+            scope(),
+        )
+        .await
+        .err()
+        .expect("oversized P_IN must fail");
+    assert_eq!(in_err.code, NgcErrorCode::InvalidArgument);
 }

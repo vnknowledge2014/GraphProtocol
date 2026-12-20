@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 use crate::backend::{
     BackendHit, BackendPoint, BatchSearchReq, DeleteOutcome, DeletePointsReq, GetPointsOutcome,
     GetPointsReq, SearchBatchOutcome, SearchByTextOutcome, SpaceIntrospection, TextSearchReq,
-    UpsertOutcome, UpsertPointsReq, VectorBackend, looks_like_prefilter_unsupported, parse_f32_vec,
-    value_to_id_string,
+    UpsertOutcome, UpsertPointsReq, VectorBackend, looks_like_prefilter_unsupported,
+    namespace_point_id, parse_f32_vec, strip_tenant_prefix, value_to_id_string,
 };
 use crate::config::{
     BackendKind, DistanceMetric, MetadataFieldType, VectorAuthConfig, VectorConfig,
@@ -561,7 +561,12 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            let hits = Self::parse_hit_array(arr, q.include_payload, q.include_vector);
+            let mut hits = Self::parse_hit_array(arr, q.include_payload, q.include_vector);
+            if let Ok(ref mut list) = hits {
+                for hit in list {
+                    hit.id = strip_tenant_prefix(&q.tenant_id, &hit.id);
+                }
+            }
             return SearchBatchOutcome {
                 result: Ok(vec![hits]),
                 upstream_calls: calls,
@@ -576,7 +581,10 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
                 let mut entry = Map::new();
                 entry.insert("vector".to_owned(), json!(q.vector));
                 entry.insert("limit".to_owned(), json!(q.top_k));
-                entry.insert("filter".to_owned(), to_qdrant_filter(&q.filter));
+                entry.insert(
+                    "filter".to_owned(),
+                    to_qdrant_filter(&namespace_id_filter(&q.tenant_id, &q.filter)),
+                );
                 entry.insert("with_payload".to_owned(), Value::Bool(q.include_payload));
                 entry.insert("with_vector".to_owned(), Value::Bool(q.include_vector));
                 if let Some(min_score) = q.min_score {
@@ -632,11 +640,14 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
                     upstream_calls: calls,
                 };
             };
-            out.push(Self::parse_hit_array(
-                arr.as_slice(),
-                q.include_payload,
-                q.include_vector,
-            ));
+            let mut hits =
+                Self::parse_hit_array(arr.as_slice(), q.include_payload, q.include_vector);
+            if let Ok(ref mut list) = hits {
+                for hit in list {
+                    hit.id = strip_tenant_prefix(&q.tenant_id, &hit.id);
+                }
+            }
+            out.push(hits);
         }
         SearchBatchOutcome {
             result: Ok(out),
@@ -677,7 +688,10 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
         let mut body = Map::new();
         body.insert("query".to_owned(), json!({ "text": req.query_text }));
         body.insert("limit".to_owned(), json!(req.top_k));
-        body.insert("filter".to_owned(), to_qdrant_filter(&req.filter));
+        body.insert(
+            "filter".to_owned(),
+            to_qdrant_filter(&namespace_id_filter(&req.tenant_id, &req.filter)),
+        );
         body.insert("with_payload".to_owned(), Value::Bool(req.include_payload));
         body.insert("with_vector".to_owned(), Value::Bool(req.include_vector));
         if let Some(min_score) = req.min_score {
@@ -708,8 +722,14 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
             .or_else(|| resp.get("result").and_then(Value::as_array))
             .map(Vec::as_slice)
             .unwrap_or(&[]);
+        let mut result = Self::parse_hit_array(arr, req.include_payload, req.include_vector);
+        if let Ok(ref mut list) = result {
+            for hit in list {
+                hit.id = strip_tenant_prefix(&req.tenant_id, &hit.id);
+            }
+        }
         SearchByTextOutcome {
-            result: Self::parse_hit_array(arr, req.include_payload, req.include_vector),
+            result,
             upstream_calls: calls,
         }
     }
@@ -752,20 +772,32 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
         let id_filter = FilterAst::Cmp {
             field: "id".to_owned(),
             op: FilterOp::In,
-            value: FilterValue::List(req.ids.iter().cloned().map(FilterValue::String).collect()),
+            value: FilterValue::List(
+                req.ids
+                    .iter()
+                    .map(|id| FilterValue::String(namespace_point_id(&req.tenant_id, id)))
+                    .collect(),
+            ),
         };
-        let combined = match &req.filter {
+        let combined = match namespace_id_filter(&req.tenant_id, &req.filter) {
             FilterAst::And(items) if items.is_empty() => id_filter,
-            _ => FilterAst::And(vec![req.filter, id_filter]),
+            other => FilterAst::And(vec![other, id_filter]),
         };
-        self.scroll_all_points_outcome(
-            &col,
-            &to_qdrant_filter(&combined),
-            req.ids.len().clamp(1, 1000),
-            (req.include_payload, req.include_vector),
-            scope,
-        )
-        .await
+        let mut outcome = self
+            .scroll_all_points_outcome(
+                &col,
+                &to_qdrant_filter(&combined),
+                req.ids.len().clamp(1, 1000),
+                (req.include_payload, req.include_vector),
+                scope,
+            )
+            .await;
+        if let Ok(ref mut pts) = outcome.result {
+            for pt in pts {
+                pt.id = strip_tenant_prefix(&req.tenant_id, &pt.id);
+            }
+        }
+        outcome
     }
 
     async fn upsert_points(
@@ -830,9 +862,10 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
                 }
                 payload_map.insert("tenant_id".to_owned(), Value::String(req.tenant_id.clone()));
             }
-            ids.push(pt.id.clone());
+            let wire_id = namespace_point_id(&req.tenant_id, &pt.id);
+            ids.push(wire_id.clone());
             encoded_points.push(json!({
-                "id": pt.id,
+                "id": wire_id,
                 "vector": pt.vector,
                 "payload": payload_map,
             }));
@@ -925,14 +958,18 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
             let id_filter = FilterAst::Cmp {
                 field: "id".to_owned(),
                 op: FilterOp::In,
-                value: FilterValue::List(ids.iter().cloned().map(FilterValue::String).collect()),
+                value: FilterValue::List(
+                    ids.iter()
+                        .map(|id| FilterValue::String(namespace_point_id(&req.tenant_id, id)))
+                        .collect(),
+                ),
             };
-            match &req.filter {
+            match namespace_id_filter(&req.tenant_id, &req.filter) {
                 FilterAst::And(items) if items.is_empty() => id_filter,
-                _ => FilterAst::And(vec![req.filter.clone(), id_filter]),
+                other => FilterAst::And(vec![other, id_filter]),
             }
         } else {
-            req.filter.clone()
+            namespace_id_filter(&req.tenant_id, &req.filter)
         };
         let qdrant_filter = to_qdrant_filter(&combined);
 
@@ -998,5 +1035,49 @@ impl<R: DnsResolver + 'static> VectorBackend for QdrantBackend<R> {
             deleted: total_matched,
             upstream_calls: scroll_calls.saturating_add(1),
         })
+    }
+}
+
+fn namespace_id_filter(tenant_id: &str, filter: &FilterAst) -> FilterAst {
+    if tenant_id.is_empty() {
+        return filter.clone();
+    }
+    match filter {
+        FilterAst::And(items) => FilterAst::And(
+            items
+                .iter()
+                .map(|c| namespace_id_filter(tenant_id, c))
+                .collect(),
+        ),
+        FilterAst::Or(items) => FilterAst::Or(
+            items
+                .iter()
+                .map(|c| namespace_id_filter(tenant_id, c))
+                .collect(),
+        ),
+        FilterAst::Not(child) => FilterAst::Not(Box::new(namespace_id_filter(tenant_id, child))),
+        FilterAst::Cmp { field, op, value } if field == "id" => {
+            let new_val = match value {
+                FilterValue::String(s) => FilterValue::String(namespace_point_id(tenant_id, s)),
+                FilterValue::List(items) => FilterValue::List(
+                    items
+                        .iter()
+                        .map(|item| match item {
+                            FilterValue::String(s) => {
+                                FilterValue::String(namespace_point_id(tenant_id, s))
+                            }
+                            other => other.clone(),
+                        })
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
+            FilterAst::Cmp {
+                field: field.clone(),
+                op: *op,
+                value: new_val,
+            }
+        }
+        other => other.clone(),
     }
 }

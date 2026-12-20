@@ -1533,24 +1533,47 @@ pub fn query_hash(request: &QueryRequest) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
+const MAX_CANONICAL_DEPTH: usize = 32;
+
 fn canonical_predicate(predicate: &Expr) -> String {
+    canonical_predicate_depth(predicate, 0)
+}
+
+fn canonical_predicate_depth(predicate: &Expr, depth: usize) -> String {
+    if depth >= MAX_CANONICAL_DEPTH {
+        return "max_depth".to_owned();
+    }
     match &predicate.node {
         None => "none".to_owned(),
         Some(expr::Node::Exists(path)) => format!("exists({path})"),
-        Some(expr::Node::Not(child)) => format!("not({})", canonical_predicate(child)),
+        Some(expr::Node::Not(child)) => {
+            format!("not({})", canonical_predicate_depth(child, depth + 1))
+        }
         Some(expr::Node::And(list)) => {
-            let items: Vec<String> = list.exprs.iter().map(canonical_predicate).collect();
+            let items: Vec<String> = list
+                .exprs
+                .iter()
+                .map(|c| canonical_predicate_depth(c, depth + 1))
+                .collect();
             format!("and([{}])", items.join(","))
         }
         Some(expr::Node::Or(list)) => {
-            let items: Vec<String> = list.exprs.iter().map(canonical_predicate).collect();
+            let items: Vec<String> = list
+                .exprs
+                .iter()
+                .map(|c| canonical_predicate_depth(c, depth + 1))
+                .collect();
             format!("or([{}])", items.join(","))
         }
         Some(expr::Node::Cmp(cmp)) => {
             let val_str = cmp.value.as_ref().map_or_else(
                 || "none".to_owned(),
                 |v| {
-                    canonicalize_json_value(&gap_ngc_sdk::error::prost_value_to_json(v)).to_string()
+                    canonicalize_json_value_depth(
+                        &gap_ngc_sdk::error::prost_value_to_json(v),
+                        depth + 1,
+                    )
+                    .to_string()
                 },
             );
             format!("cmp({},{},{val_str})", cmp.path, cmp.op)
@@ -1561,6 +1584,13 @@ fn canonical_predicate(predicate: &Expr) -> String {
 /// Canonicalizes JSON values (`-0.0 == 0`, integer floats normalized, sorted object keys) for deterministic hashing (`NGC-032`, `NGC-096`).
 #[must_use]
 pub fn canonicalize_json_value(val: &Value) -> Value {
+    canonicalize_json_value_depth(val, 0)
+}
+
+fn canonicalize_json_value_depth(val: &Value, depth: usize) -> Value {
+    if depth >= MAX_CANONICAL_DEPTH {
+        return Value::Null;
+    }
     const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
     match val {
         Value::Null | Value::Bool(_) | Value::String(_) => val.clone(),
@@ -1583,11 +1613,15 @@ pub fn canonicalize_json_value(val: &Value) -> Value {
                 val.clone()
             }
         }
-        Value::Array(arr) => Value::Array(arr.iter().map(canonicalize_json_value).collect()),
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|item| canonicalize_json_value_depth(item, depth + 1))
+                .collect(),
+        ),
         Value::Object(map) => {
             let sorted: BTreeMap<String, Value> = map
                 .iter()
-                .map(|(k, v)| (k.clone(), canonicalize_json_value(v)))
+                .map(|(k, v)| (k.clone(), canonicalize_json_value_depth(v, depth + 1)))
                 .collect();
             let mut out = Map::with_capacity(sorted.len());
             for (k, v) in sorted {

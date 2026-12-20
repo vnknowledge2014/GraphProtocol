@@ -268,9 +268,14 @@ impl<R: DnsResolver> PgVectorBackend<R> {
     ) -> NgcResult<PgQueryOutcome> {
         let mut wire = Vec::with_capacity(sql.len() + 128);
         // Parse ('P')
-        let parse_len = 4 + 1 + sql.len() + 1 + 2;
+        let parse_len = u32::try_from(4 + 1 + sql.len() + 1 + 2).map_err(|_| {
+            NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "PostgreSQL Parse frame length exceeds u32::MAX",
+            )
+        })?;
         wire.push(b'P');
-        wire.extend_from_slice(&(u32::try_from(parse_len).unwrap_or(u32::MAX)).to_be_bytes());
+        wire.extend_from_slice(&parse_len.to_be_bytes());
         wire.push(0); // unnamed statement
         wire.extend_from_slice(sql.as_bytes());
         wire.push(0);
@@ -281,19 +286,33 @@ impl<R: DnsResolver> PgVectorBackend<R> {
         bind_body.push(0); // unnamed portal
         bind_body.push(0); // unnamed statement
         bind_body.extend_from_slice(&0_u16.to_be_bytes()); // all param formats text
-        bind_body
-            .extend_from_slice(&(u16::try_from(params.len()).unwrap_or(u16::MAX)).to_be_bytes());
+        let param_count = u16::try_from(params.len()).map_err(|_| {
+            NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "PostgreSQL bind parameter count exceeds u16::MAX",
+            )
+        })?;
+        bind_body.extend_from_slice(&param_count.to_be_bytes());
         for p in params {
             let pb = p.as_bytes();
-            bind_body
-                .extend_from_slice(&(i32::try_from(pb.len()).unwrap_or(i32::MAX)).to_be_bytes());
+            let param_len = i32::try_from(pb.len()).map_err(|_| {
+                NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    "PostgreSQL bind parameter length exceeds i32::MAX",
+                )
+            })?;
+            bind_body.extend_from_slice(&param_len.to_be_bytes());
             bind_body.extend_from_slice(pb);
         }
         bind_body.extend_from_slice(&0_u16.to_be_bytes()); // all result formats text
         wire.push(b'B');
-        wire.extend_from_slice(
-            &(u32::try_from(4 + bind_body.len()).unwrap_or(u32::MAX)).to_be_bytes(),
-        );
+        let bind_len = u32::try_from(4 + bind_body.len()).map_err(|_| {
+            NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "PostgreSQL Bind frame length exceeds u32::MAX",
+            )
+        })?;
+        wire.extend_from_slice(&bind_len.to_be_bytes());
         wire.extend_from_slice(&bind_body);
 
         // Describe ('D') portal ""
@@ -524,7 +543,7 @@ impl<R: DnsResolver + 'static> VectorBackend for PgVectorBackend<R> {
     async fn list_spaces(&self, scope: &CallScope) -> NgcResult<Vec<SpaceIntrospection>> {
         let outcome = self
             .exec_extended(
-                "SELECT table_name FROM information_schema.tables",
+                "SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')",
                 &[],
                 scope,
             )
@@ -945,7 +964,9 @@ impl<R: DnsResolver + 'static> VectorBackend for PgVectorBackend<R> {
         };
 
         if dry_run {
-            let sql = format!("SELECT id FROM {table}{where_clause}");
+            const MAX_DRY_RUN_DELETE_ROWS: usize = 10_000;
+            let sql =
+                format!("SELECT id FROM {table}{where_clause} LIMIT {MAX_DRY_RUN_DELETE_ROWS}");
             let outcome = self.exec_extended(&sql, &raw_params, scope).await?;
             return Ok(DeleteOutcome {
                 deleted: u64::try_from(outcome.rows.len()).unwrap_or(u64::MAX),
@@ -1163,17 +1184,23 @@ async fn pg_read_msg(
             "PostgreSQL wire message exceeded frame cap",
         ));
     }
-    let mut payload = vec![0_u8; payload_len];
-    if payload_len > 0 {
+    const INITIAL_PG_BUF_CAP: usize = 8192;
+    let mut payload = Vec::with_capacity(payload_len.min(INITIAL_PG_BUF_CAP));
+    let mut remaining = payload_len;
+    let mut chunk = [0_u8; INITIAL_PG_BUF_CAP];
+    while remaining > 0 {
+        let take = remaining.min(chunk.len());
         pg_read_exact(
             stream,
-            &mut payload,
+            &mut chunk[..take],
             scope,
             deadline,
             redactor,
             endpoint_hint,
         )
         .await?;
+        payload.extend_from_slice(&chunk[..take]);
+        remaining -= take;
     }
     Ok((tag, payload))
 }

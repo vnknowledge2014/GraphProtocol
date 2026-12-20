@@ -18,7 +18,7 @@ use gap_proto::ngc::v1::{
     HealthResponse, MutateRequest, MutateResponse, MutationOutcome, OpKind, OperationDescriptor,
     Protocol, QueryRequest, QueryResponse, RowSetChunk, ServingStatus, SideEffectHint, VariableSet,
 };
-use gap_sec::authn::crypto::{blake3_hash, ct_eq, hex_encode};
+use gap_sec::authn::crypto::{Ed25519VerifyingKey, base64_encode, blake3_hash, ct_eq, hex_encode};
 use gap_sec::session_risk::RuleOfTwoFlags;
 use gap_sec::vault::{Redactor, SecretString, Vault, VaultError};
 use serde_json::{Value, json};
@@ -30,10 +30,14 @@ use crate::driver::{
 use crate::macro_distill::{ActionTraceEntry, compile_macro};
 use crate::policy::{
     ActionGateRequest, AxTreeSnapshot, COMPUTER_PROTOCOL_TAG, ComputerPolicy, ComputerPolicyError,
-    DeadlineGuard, KillSwitch, SessionBudget, SetOfMarkEntry, diff_ax_trees,
-    finalize_screen_capture, is_destructive_hotkey, is_destructive_label, mask_node_if_sensitive,
-    spotlight_text,
+    DeadlineGuard, KillSwitch, MAX_APPROVAL_AGE_SECS, SessionBudget, SetOfMarkEntry, diff_ax_trees,
+    finalize_screen_capture, is_destructive_hotkey, is_destructive_label, is_secure_node,
+    mask_node_if_sensitive, spotlight_text,
 };
+
+const MAX_SESSIONS: usize = 256;
+const MAX_TRACES_PER_SESSION: usize = 512;
+const MAX_REPLAY_IDS_PER_TENANT: usize = 1024;
 
 /// List open windows across allowlisted desktop apps (`CUA-001`, `CUA-008`).
 pub const OP_COMPUTER_LIST_WINDOWS: &str = "computerListWindows";
@@ -161,6 +165,8 @@ struct ComputerConnectorInner {
     kill_switch: KillSwitch,
     snapshot_generation: u64,
     sessions: Mutex<BTreeMap<String, SessionState>>,
+    /// Per-tenant replay cache for verified `ApprovalProof.approval_id` values (`CUA-006`, `INV-09`).
+    approval_replay: Mutex<BTreeMap<String, BTreeMap<String, std::time::Instant>>>,
 }
 
 /// Semantic-first desktop accessibility [`Connector`] (`CUA-001`..`CUA-014`).
@@ -204,8 +210,31 @@ impl ComputerConnector {
                 kill_switch: config.kill_switch,
                 snapshot_generation: config.snapshot_generation,
                 sessions: Mutex::new(BTreeMap::new()),
+                approval_replay: Mutex::new(BTreeMap::new()),
             }),
         })
+    }
+
+    /// Returns a clone of this connector configured with an Ed25519 verifying key for
+    /// cryptographic `ApprovalProof` verification (`CUA-006`).
+    #[must_use]
+    pub fn with_approval_verifying_key(&self, key: Ed25519VerifyingKey) -> Self {
+        let inner = &self.inner;
+        Self {
+            inner: Arc::new(ComputerConnectorInner {
+                connector_id: inner.connector_id.clone(),
+                connector_version: inner.connector_version.clone(),
+                spec_hash: inner.spec_hash.clone(),
+                policy: inner.policy.clone().with_approval_verifying_key(key),
+                driver: Arc::clone(&inner.driver),
+                vault: inner.vault.clone(),
+                redactor: Arc::clone(&inner.redactor),
+                kill_switch: inner.kill_switch.clone(),
+                snapshot_generation: inner.snapshot_generation,
+                sessions: Mutex::new(BTreeMap::new()),
+                approval_replay: Mutex::new(BTreeMap::new()),
+            }),
+        }
     }
 
     /// Returns the validated [`ComputerPolicy`].
@@ -234,20 +263,70 @@ impl ComputerConnector {
 
     fn session_key(
         tenant_id: &str,
-        request_id: &str,
+        principal_id: &str,
         metadata: &BTreeMap<String, String>,
     ) -> String {
-        let session = metadata
+        if let Some(session) = metadata
             .get("x-gap-session-id")
             .or_else(|| metadata.get("session-id"))
             .map(String::as_str)
             .filter(|s| !s.is_empty())
-            .unwrap_or(if request_id.is_empty() {
-                "default"
-            } else {
-                request_id
-            });
-        format!("{tenant_id}\0{session}")
+        {
+            let digest =
+                blake3_hash(format!("{}\0{tenant_id}\0{session}", tenant_id.len()).as_bytes());
+            return format!("sid:{}:{}", tenant_id.len(), hex_encode(&digest));
+        }
+        // When `x-gap-session-id` is absent, bind session budgets and Rule-of-Two taint to the
+        // canonical `(tenant_id, principal_id)` tuple — never `request_id`.
+        let fallback_principal = if principal_id.is_empty() {
+            metadata
+                .get("x-gap-principal-id")
+                .or_else(|| metadata.get("x-gap-principal"))
+                .or_else(|| metadata.get("principal"))
+                .map_or("anonymous", String::as_str)
+        } else {
+            principal_id
+        };
+        let digest = blake3_hash(
+            format!(
+                "{}:{tenant_id}:{}:{fallback_principal}",
+                tenant_id.len(),
+                fallback_principal.len()
+            )
+            .as_bytes(),
+        );
+        format!("tp:{}", hex_encode(&digest))
+    }
+
+    fn check_and_record_approval_replay(
+        &self,
+        tenant_id: &str,
+        approval_id: &str,
+    ) -> NgcResult<()> {
+        let mut guard = self.inner.approval_replay.lock().map_err(|_| {
+            NgcErrorInfo::new(NgcErrorCode::Internal, "approval replay lock poisoned")
+        })?;
+        let now = std::time::Instant::now();
+        let ttl = std::time::Duration::from_secs(
+            u64::try_from(MAX_APPROVAL_AGE_SECS.max(1)).unwrap_or(300),
+        );
+        let bucket = guard.entry(tenant_id.to_owned()).or_default();
+        bucket.retain(|_, seen| now.saturating_duration_since(*seen) <= ttl);
+        if bucket.contains_key(approval_id) {
+            return Err(self.policy_err(ComputerPolicyError::ApprovalRequired {
+                reason: "replayed ApprovalProof approval_id".to_owned(),
+            }));
+        }
+        if bucket.len() >= MAX_REPLAY_IDS_PER_TENANT
+            && let Some(oldest_key) = bucket
+                .iter()
+                .min_by_key(|(_, ts)| *ts)
+                .map(|(k, _)| k.clone())
+        {
+            bucket.remove(&oldest_key);
+        }
+        bucket.insert(approval_id.to_owned(), now);
+        Ok(())
     }
 
     fn ensure_session_guard(
@@ -258,6 +337,12 @@ impl ComputerConnector {
         let mut sessions = self.inner.sessions.lock().map_err(|_| {
             NgcErrorInfo::new(NgcErrorCode::Internal, "session state lock poisoned")
         })?;
+        if !sessions.contains_key(session_key)
+            && sessions.len() >= MAX_SESSIONS
+            && let Some(oldest) = sessions.keys().next().cloned()
+        {
+            sessions.remove(&oldest);
+        }
         let state = sessions
             .entry(session_key.to_owned())
             .or_insert_with(|| SessionState {
@@ -306,6 +391,10 @@ impl ComputerConnector {
         if let Ok(mut sessions) = self.inner.sessions.lock()
             && let Some(state) = sessions.get_mut(session_key)
         {
+            if state.traces.len() >= MAX_TRACES_PER_SESSION {
+                let overflow = state.traces.len() - MAX_TRACES_PER_SESSION + 1;
+                state.traces.drain(0..overflow);
+            }
             state.traces.push(entry);
         }
     }
@@ -514,9 +603,10 @@ impl ComputerConnector {
         &self,
         op: &str,
         args: &serde_json::Map<String, Value>,
+        principal_id: &str,
         scope: &CallScope,
-    ) -> NgcResult<Value> {
-        let session_key = Self::session_key(&scope.tenant_id, &scope.request_id, &scope.metadata);
+    ) -> NgcResult<Vec<Value>> {
+        let session_key = Self::session_key(&scope.tenant_id, principal_id, &scope.metadata);
         let (guard, _prior_flags) = self.ensure_session_guard(&session_key, scope)?;
         let cancel_flag = guard.cancellation_flag();
         let trust = self.inner.policy.trust_tier;
@@ -558,14 +648,8 @@ impl ComputerConnector {
                         },
                     );
                 }
-                Ok(json!({
-                    "windows": allowed,
-                    "protocol": COMPUTER_PROTOCOL_TAG,
-                    "trust": trust_label(trust),
-                    "untrusted": untrusted,
-                    "cacheable": false,
-                    "snapshotGeneration": self.inner.snapshot_generation,
-                }))
+                // SDL declares `[ComputerWindow!]!`: emit 1 row per window.
+                Ok(allowed)
             }
             OP_COMPUTER_SNAPSHOT_TREE => {
                 self.consume_action(&session_key)?;
@@ -603,14 +687,15 @@ impl ComputerConnector {
                         },
                     );
                 }
-                self.store_and_optionally_diff(
+                let payload = self.store_and_optionally_diff(
                     &session_key,
                     &raw.window.window_id,
                     &norm_app,
                     title,
                     nodes,
                     diff_from,
-                )
+                )?;
+                Ok(vec![payload])
             }
             OP_COMPUTER_FIND_NODES => {
                 self.consume_action(&session_key)?;
@@ -637,7 +722,7 @@ impl ComputerConnector {
                     .policy
                     .check_app(&raw.window.app_id)
                     .map_err(|e| self.policy_err(e))?;
-                let matched: Vec<AxNode> = raw
+                let matched: Vec<Value> = raw
                     .nodes
                     .iter()
                     .filter(|n| {
@@ -649,7 +734,9 @@ impl ComputerConnector {
                                 .is_none_or(|nf| n.name.to_ascii_lowercase().contains(nf))
                             && (!focused_only || n.focused)
                     })
-                    .map(|n| self.sanitize_node(n, &raw.window.window_id))
+                    .filter_map(|n| {
+                        serde_json::to_value(self.sanitize_node(n, &raw.window.window_id)).ok()
+                    })
                     .collect();
                 if untrusted {
                     self.record_session_flags(
@@ -661,15 +748,8 @@ impl ComputerConnector {
                         },
                     );
                 }
-                Ok(json!({
-                    "windowId": raw.window.window_id,
-                    "nodes": matched,
-                    "protocol": COMPUTER_PROTOCOL_TAG,
-                    "trust": trust_label(trust),
-                    "untrusted": untrusted,
-                    "cacheable": false,
-                    "snapshotGeneration": self.inner.snapshot_generation,
-                }))
+                // SDL declares `[ComputerAxNode!]!`: emit 1 row per matched node.
+                Ok(matched)
             }
             OP_COMPUTER_CAPTURE_SCREEN => {
                 self.consume_action(&session_key)?;
@@ -723,11 +803,12 @@ impl ComputerConnector {
                     marks,
                 )
                 .map_err(|e| self.policy_err(e))?;
-                Ok(json!({
+                Ok(vec![json!({
                     "windowId": window_id,
                     "width": capture.width,
                     "height": capture.height,
                     "mimeType": capture.mime_type,
+                    "data": base64_encode(&capture.data),
                     "byteLen": capture.data.len(),
                     "blake3": capture.blake3_hex,
                     "coordSpace": capture.coord_space,
@@ -737,7 +818,7 @@ impl ComputerConnector {
                     "untrusted": untrusted,
                     "cacheable": false,
                     "snapshotGeneration": self.inner.snapshot_generation,
-                }))
+                })])
             }
             OP_COMPUTER_COMPILE_MACRO => {
                 self.consume_action(&session_key)?;
@@ -765,13 +846,13 @@ impl ComputerConnector {
                 };
                 let compiled = compile_macro(&norm_app, &trace, &self.inner.redactor)
                     .map_err(|e| self.policy_err(e))?;
-                Ok(json!({
+                Ok(vec![json!({
                     "macro": compiled,
                     "protocol": COMPUTER_PROTOCOL_TAG,
                     "trust": trust_label(trust),
                     "cacheable": false,
                     "snapshotGeneration": self.inner.snapshot_generation,
-                }))
+                })])
             }
             other => Err(NgcErrorInfo::new(
                 NgcErrorCode::NotFound,
@@ -785,11 +866,18 @@ impl ComputerConnector {
         request: MutateRequest,
         scope: CallScope,
     ) -> NgcResult<MutateResponse> {
-        let session_key = Self::session_key(&scope.tenant_id, &scope.request_id, &scope.metadata);
+        let principal_id = request
+            .ctx
+            .as_ref()
+            .and_then(|c| c.principal.as_ref())
+            .map_or("", |p| p.id.as_str());
+        let session_key = Self::session_key(&scope.tenant_id, principal_id, &scope.metadata);
         let (guard, prior_flags) = self.ensure_session_guard(&session_key, &scope)?;
         let cancel_flag = guard.cancellation_flag();
         let req_json = to_json_string(&request)?;
         let args = extract_args_map(&req_json);
+        let args_hash =
+            blake3_hash(&serde_json::to_vec(&Value::Object(args.clone())).unwrap_or_default());
         let idempotency_key = request
             .ctx
             .as_ref()
@@ -802,10 +890,7 @@ impl ComputerConnector {
                 let window_id = required_str(&args, "windowId")?;
                 let action_str = required_str(&args, "action")?;
                 let kind = parse_action_kind(action_str)?;
-                let node_id = args
-                    .get("nodeId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
+                let node_id = required_str(&args, "nodeId")?.to_owned();
                 let text = args.get("text").and_then(Value::as_str).map(str::to_owned);
                 let external_egress = args
                     .get("externalEgress")
@@ -827,11 +912,17 @@ impl ComputerConnector {
                     .policy
                     .check_app(&raw_snap.window.app_id)
                     .map_err(|e| self.policy_err(e))?;
-                let target_node = node_id
-                    .as_deref()
-                    .and_then(|nid| raw_snap.nodes.iter().find(|n| n.node_id == nid));
-                if let Some(n) = target_node
-                    && n.is_secure
+                let target_node = raw_snap
+                    .nodes
+                    .iter()
+                    .find(|n| n.node_id == node_id)
+                    .ok_or_else(|| {
+                        self.driver_err(crate::driver::DriverError::NodeNotFound {
+                            window_id: window_id.to_owned(),
+                            node_id: node_id.clone(),
+                        })
+                    })?;
+                if is_secure_node(&target_node.role, target_node.is_secure, &target_node.name)
                     && kind == DesktopActionKind::SetValue
                 {
                     return Err(NgcErrorInfo::new(
@@ -839,12 +930,12 @@ impl ComputerConnector {
                         "secure fields require computerTypeSecret with SecretRef (CUA-005)",
                     ));
                 }
-                let target_label = target_node.map_or("", |n| n.name.as_str());
+                let combined_label = format!("{} {}", target_node.name, target_node.description);
                 let (effective_flags, escalated) = self
                     .inner
                     .policy
                     .validate_action_gate(&ActionGateRequest {
-                        target_label,
+                        target_label: &combined_label,
                         hotkey: None,
                         is_state_changing: true,
                         accesses_sensitive,
@@ -852,14 +943,19 @@ impl ComputerConnector {
                         prior_flags,
                         approval: request.approval.as_ref(),
                         idempotency_key,
+                        operation: OP_COMPUTER_ACT,
+                        args_hash,
                     })
                     .map_err(|e| self.policy_err(e))?;
+                if escalated && let Some(proof) = request.approval.as_ref() {
+                    self.check_and_record_approval_replay(&scope.tenant_id, &proof.approval_id)?;
+                }
                 self.record_session_flags(&session_key, effective_flags);
 
                 guard.check_active().map_err(|e| self.policy_err(e))?;
                 let action = DesktopAction {
                     window_id: window_id.to_owned(),
-                    node_id: node_id.clone(),
+                    node_id: Some(node_id.clone()),
                     kind,
                     text: text.clone(),
                     hotkey: None,
@@ -889,14 +985,14 @@ impl ComputerConnector {
                             op: OP_COMPUTER_ACT.to_owned(),
                             app_id: norm_app.clone(),
                             window_id: window_id.to_owned(),
-                            node_id,
-                            node_role: target_node.map(|n| n.role.clone()),
-                            node_label: target_node.map(|n| n.name.clone()),
+                            node_id: Some(node_id),
+                            node_role: Some(target_node.role.clone()),
+                            node_label: Some(target_node.name.clone()),
                             action_kind: action_str.to_ascii_lowercase(),
                             text_literal: text,
                             hotkey: None,
                             secret_ref: None,
-                            destructive: is_destructive_label(target_label),
+                            destructive: is_destructive_label(&combined_label),
                             succeeded: res.applied,
                         },
                     );
@@ -941,14 +1037,29 @@ impl ComputerConnector {
                     .policy
                     .check_app(&raw_snap.window.app_id)
                     .map_err(|e| self.policy_err(e))?;
-                let target_node = raw_snap.nodes.iter().find(|n| n.node_id == node_id);
-                let (parsed_ref, secret_val) = self.resolve_secret(secret_ref_raw)?;
-
+                // Verify target exists AND is a secure field BEFORE resolving secret material (`CUA-005`).
+                let target_node = raw_snap
+                    .nodes
+                    .iter()
+                    .find(|n| n.node_id == node_id)
+                    .ok_or_else(|| {
+                        self.driver_err(crate::driver::DriverError::NodeNotFound {
+                            window_id: window_id.to_owned(),
+                            node_id: node_id.to_owned(),
+                        })
+                    })?;
+                if !is_secure_node(&target_node.role, target_node.is_secure, &target_node.name) {
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::PermissionDenied,
+                        "computerTypeSecret target node is not a secure password/OTP/PIN field (CUA-005)",
+                    ));
+                }
+                let combined_label = format!("{} {}", target_node.name, target_node.description);
                 let (effective_flags, escalated) = self
                     .inner
                     .policy
                     .validate_action_gate(&ActionGateRequest {
-                        target_label: target_node.map_or("", |n| n.name.as_str()),
+                        target_label: &combined_label,
                         hotkey: None,
                         is_state_changing: true,
                         accesses_sensitive: true,
@@ -956,8 +1067,14 @@ impl ComputerConnector {
                         prior_flags,
                         approval: request.approval.as_ref(),
                         idempotency_key,
+                        operation: OP_COMPUTER_TYPE_SECRET,
+                        args_hash,
                     })
                     .map_err(|e| self.policy_err(e))?;
+                if escalated && let Some(proof) = request.approval.as_ref() {
+                    self.check_and_record_approval_replay(&scope.tenant_id, &proof.approval_id)?;
+                }
+                let (parsed_ref, secret_val) = self.resolve_secret(secret_ref_raw)?;
                 self.record_session_flags(&session_key, effective_flags);
 
                 guard.check_active().map_err(|e| self.policy_err(e))?;
@@ -985,8 +1102,8 @@ impl ComputerConnector {
                             app_id: norm_app.clone(),
                             window_id: window_id.to_owned(),
                             node_id: Some(node_id.to_owned()),
-                            node_role: target_node.map(|n| n.role.clone()),
-                            node_label: target_node.map(|n| n.name.clone()),
+                            node_role: Some(target_node.role.clone()),
+                            node_label: Some(target_node.name.clone()),
                             action_kind: "type_secret".to_owned(),
                             text_literal: None,
                             hotkey: None,
@@ -1043,8 +1160,13 @@ impl ComputerConnector {
                         prior_flags,
                         approval: request.approval.as_ref(),
                         idempotency_key,
+                        operation: OP_COMPUTER_PRESS_HOTKEY,
+                        args_hash,
                     })
                     .map_err(|e| self.policy_err(e))?;
+                if escalated && let Some(proof) = request.approval.as_ref() {
+                    self.check_and_record_approval_replay(&scope.tenant_id, &proof.approval_id)?;
+                }
                 self.record_session_flags(&session_key, effective_flags);
 
                 guard.check_active().map_err(|e| self.policy_err(e))?;
@@ -1252,15 +1374,34 @@ impl Connector for ComputerConnector {
         let this = self.clone();
         async move {
             let op = request.operation.clone();
+            let principal_id = request
+                .ctx
+                .as_ref()
+                .and_then(|c| c.principal.as_ref())
+                .map(|p| p.id.clone())
+                .unwrap_or_default();
+            let base_args = match request.arguments.as_ref() {
+                Some(st) => {
+                    let s = to_json_string(st)?;
+                    serde_json::from_str::<Value>(&s)
+                        .ok()
+                        .and_then(|v| match v {
+                            Value::Object(map) => Some(map),
+                            _ => None,
+                        })
+                        .unwrap_or_default()
+                }
+                None => serde_json::Map::new(),
+            };
             if request.foreach.is_empty() {
                 let single_set = VariableSet {
                     index: 0,
                     values: request.arguments,
                 };
-                let json_str = to_json_string(&single_set)?;
-                let args = extract_root_object(&json_str, "values");
-                let payload = this.run_query_op(&op, &args, &scope).await?;
-                let wrapper = json!({ "rows": [payload] });
+                let rows = this
+                    .run_query_op(&op, &base_args, &principal_id, &scope)
+                    .await?;
+                let wrapper = json!({ "rows": rows });
                 let chunk: RowSetChunk = from_json_str(&wrapper.to_string())?;
                 let run = foreach(
                     vec![single_set],
@@ -1275,24 +1416,41 @@ impl Connector for ComputerConnector {
             let run = foreach(sets, ForeachConfig::new(16, 1), &scope, move |batch| {
                 let this = this.clone();
                 let op = op.clone();
+                let principal_id = principal_id.clone();
+                let base_args = base_args.clone();
                 let scope = scope_owned.clone();
                 async move {
                     let mut results = Vec::with_capacity(batch.len());
                     for item in batch {
                         let res = match to_json_string(&item) {
                             Ok(json_str) => {
-                                let args = serde_json::from_str::<Value>(&json_str)
-                                    .ok()
-                                    .and_then(|v| match v {
-                                        Value::Object(map) => Some(map),
-                                        _ => None,
+                                let mut merged = base_args.clone();
+                                if let Ok(Value::Object(item_map)) =
+                                    serde_json::from_str::<Value>(&json_str)
+                                {
+                                    // `foreach` yields unwrapped `VariableSet.values` structs;
+                                    // fall back to `"values"` if a wrapper object is present.
+                                    if item_map.contains_key("values")
+                                        && item_map.len() <= 2
+                                        && let Some(Value::Object(inner)) = item_map.get("values")
+                                    {
+                                        for (k, v) in inner {
+                                            merged.insert(k.clone(), v.clone());
+                                        }
+                                    } else {
+                                        for (k, v) in item_map {
+                                            merged.insert(k, v);
+                                        }
+                                    }
+                                }
+                                this.run_query_op(&op, &merged, &principal_id, &scope)
+                                    .await
+                                    .and_then(|rows| {
+                                        let wrapper = json!({ "rows": rows });
+                                        let chunk: RowSetChunk =
+                                            from_json_str(&wrapper.to_string())?;
+                                        Ok(chunk.rows)
                                     })
-                                    .unwrap_or_default();
-                                this.run_query_op(&op, &args, &scope).await.and_then(|val| {
-                                    let wrapper = json!({ "rows": [val] });
-                                    let chunk: RowSetChunk = from_json_str(&wrapper.to_string())?;
-                                    Ok(chunk.rows)
-                                })
                             }
                             Err(err) => Err(err),
                         };

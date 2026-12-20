@@ -8,7 +8,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use gap_core::error::NgcErrorCode;
@@ -111,8 +111,11 @@ fn sign_test_approval(
     args: &Value,
     idempotency_key: &str,
 ) -> ApprovalProof {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     let ts = Timestamp {
-        seconds: 1_764_800_000,
+        seconds: now_secs,
         nanos: 0,
     };
     let args_hash = canonical_args_hash(operation, args);
