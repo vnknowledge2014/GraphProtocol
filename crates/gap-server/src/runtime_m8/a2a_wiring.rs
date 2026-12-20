@@ -23,6 +23,26 @@ use gap_core::clock::Clock;
 use gap_core::config::{A2aBranchSpec, BranchAuthKind, GapConfig};
 use gap_core::context::RequestContext;
 use gap_core::error::{ErrorCode, GapError, GapResult, NgcErrorCode, NgcErrorInfo};
+
+fn percent_encode_path_segment(raw: &str) -> NgcResult<String> {
+    if raw.is_empty() || raw.len() > 256 || raw == "." || raw == ".." {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "invalid A2A task_id path segment",
+        ));
+    }
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push('%');
+            let hex = gap_sec::crypto::hex_encode(&[b]).to_ascii_uppercase();
+            out.push_str(&hex);
+        }
+    }
+    Ok(out)
+}
 use gap_core::ids::TenantId;
 use gap_core::traits::BoxFuture;
 use gap_exec::tasks::{
@@ -396,7 +416,8 @@ impl A2aPeerTransport for GapNetA2aTransport {
                 let (status, json) = self.send_json_request(&self.client, req).await?;
                 self.decode_jsonrpc_task(status, &json)
             } else {
-                let endpoint = format!("{trimmed}/tasks/{task_id}");
+                let encoded_id = percent_encode_path_segment(task_id)?;
+                let endpoint = format!("{trimmed}/tasks/{encoded_id}");
                 let req = HttpRequest::get(endpoint)
                     .with_header(
                         HeaderName::from_static("accept"),
@@ -455,7 +476,8 @@ impl A2aPeerTransport for GapNetA2aTransport {
                 let (status, json) = self.send_json_request(&self.client, req).await?;
                 self.decode_jsonrpc_task(status, &json)
             } else {
-                let endpoint = format!("{trimmed}/tasks/{task_id}:cancel");
+                let encoded_id = percent_encode_path_segment(task_id)?;
+                let endpoint = format!("{trimmed}/tasks/{encoded_id}:cancel");
                 let req = HttpRequest::post(endpoint, b"{}".to_vec())
                     .with_header(CONTENT_TYPE, HeaderValue::from_static(A2A_CONTENT_TYPE))
                     .with_timeout(self.timeout)
@@ -538,7 +560,15 @@ pub async fn build_default_a2a_branch(
         .clamp(1, 16);
     peer_cfg.default_timeout_ms = u32::try_from(spec.timeout_ms).unwrap_or(10_000).max(1);
 
-    let connector = A2aPeerConnector::new(peer_cfg, transport);
+    let egress_policy =
+        EgressPolicy::for_branch(&spec.url, spec.allow_loopback, &[] as &[&str]).map_err(|err| {
+            BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: format!("branches[{branch_index}].a2a invalid egress policy: {err}"),
+            }
+        })?;
+    let connector = A2aPeerConnector::new(peer_cfg, transport)
+        .with_egress_guard(Arc::new(gap_sec::egress::EgressGuard::new(egress_policy)));
     wrap_connector_with_redactor(branch_id, connector, server_file.secret_redactor()).await
 }
 
@@ -748,6 +778,9 @@ pub fn build_a2a_facade_config(
         resolve_top_k: 8,
         card,
         card_signing: None,
+        max_request_bytes: usize::try_from(cfg.limits.max_request_body_bytes)
+            .unwrap_or(512 * 1024)
+            .min(512 * 1024),
     }
 }
 
@@ -1225,6 +1258,14 @@ impl A2aTaskBackend for ServerA2aTaskBackend {
                 .recorded
                 .lock()
                 .map_err(|_| GapError::new(ErrorCode::Internal, "A2A recorded store poisoned"))?;
+            const MAX_RECORDED_A2A_TASKS: usize = 4_096;
+            while guard.len() >= MAX_RECORDED_A2A_TASKS {
+                if let Some(oldest_key) = guard.keys().next().cloned() {
+                    guard.remove(&oldest_key);
+                } else {
+                    break;
+                }
+            }
             guard.insert((ctx.tenant_scope().tenant().clone(), task.id.clone()), task);
             Ok(())
         })

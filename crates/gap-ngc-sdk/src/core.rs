@@ -23,8 +23,8 @@ use tokio_util::sync::{CancellationToken, DropGuard, WaitForCancellationFutureOw
 
 use crate::connector::{BoxStream, CallScope, Connector, NgcResult};
 use crate::error::{
-    CONNECTOR_PANIC_MESSAGE, DEFAULT_MAX_ERROR_DETAILS_BYTES, sanitize_error_info,
-    sanitize_proto_error,
+    CONNECTOR_PANIC_MESSAGE, DEFAULT_MAX_ERROR_DETAILS_BYTES, sanitize_error_info_opt_redact,
+    sanitize_proto_error_opt_redact,
 };
 
 /// Default timeout (`60 s`) applied when `CallContext.deadline_unix_ms == 0` (`NGC-093` (a)).
@@ -66,6 +66,8 @@ pub struct ServerConfig {
     pub allow_insecure_non_loopback: bool,
     /// `retry_after_ms` returned with `RESOURCE_EXHAUSTED` when `max_in_flight` is saturated.
     pub saturated_retry_after_ms: u32,
+    /// Redact secret patterns and sensitive keys in error messages and `details` (`true` by default).
+    pub error_secret_redaction: bool,
 }
 
 impl Default for ServerConfig {
@@ -80,6 +82,7 @@ impl Default for ServerConfig {
             stream_buffer: DEFAULT_STREAM_BUFFER,
             allow_insecure_non_loopback: false,
             saturated_retry_after_ms: DEFAULT_SATURATED_RETRY_AFTER_MS,
+            error_secret_redaction: true,
         }
     }
 }
@@ -147,6 +150,14 @@ impl ServerConfig {
         self.saturated_retry_after_ms = retry_after_ms;
         self
     }
+
+    /// Enables or disables secret redaction in error messages and `details` (default: `true`).
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn with_error_secret_redaction(mut self, enabled: bool) -> Self {
+        self.error_secret_redaction = enabled;
+        self
+    }
 }
 
 fn is_identity_spoofing_header(lower_name: &str) -> bool {
@@ -210,7 +221,8 @@ pub struct CoreStream<T> {
     abs_deadline_ms: Option<i64>,
     clock: Arc<dyn Clock>,
     max_error_details_bytes: usize,
-    sanitize_item: fn(&mut T, usize),
+    error_secret_redaction: bool,
+    sanitize_item: fn(&mut T, usize, bool),
 }
 
 impl<T> CoreStream<T> {
@@ -232,9 +244,10 @@ impl<T> Stream for CoreStream<T> {
 
         if this.cancel_fut.as_mut().poll(cx).is_ready() {
             this.terminate();
-            return Poll::Ready(Some(Err(sanitize_error_info(
+            return Poll::Ready(Some(Err(sanitize_error_info_opt_redact(
                 NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"),
                 this.max_error_details_bytes,
+                this.error_secret_redaction,
             ))));
         }
 
@@ -243,9 +256,10 @@ impl<T> Stream for CoreStream<T> {
             .is_some_and(|abs_ms| this.clock.unix_millis() >= abs_ms);
         if wall_expired || this.sleep.as_mut().poll(cx).is_ready() {
             this.terminate();
-            return Poll::Ready(Some(Err(sanitize_error_info(
+            return Poll::Ready(Some(Err(sanitize_error_info_opt_redact(
                 NgcErrorInfo::new(NgcErrorCode::DeadlineExceeded, "call deadline exceeded"),
                 this.max_error_details_bytes,
+                this.error_secret_redaction,
             ))));
         }
 
@@ -259,9 +273,10 @@ impl<T> Stream for CoreStream<T> {
         match poll_res {
             Err(_panic) => {
                 this.terminate();
-                Poll::Ready(Some(Err(sanitize_error_info(
+                Poll::Ready(Some(Err(sanitize_error_info_opt_redact(
                     NgcErrorInfo::new(NgcErrorCode::Internal, CONNECTOR_PANIC_MESSAGE),
                     this.max_error_details_bytes,
+                    this.error_secret_redaction,
                 ))))
             }
             Ok(Poll::Pending) => Poll::Pending,
@@ -270,39 +285,44 @@ impl<T> Stream for CoreStream<T> {
                 Poll::Ready(None)
             }
             Ok(Poll::Ready(Some(Ok(mut item)))) => {
-                (this.sanitize_item)(&mut item, this.max_error_details_bytes);
+                (this.sanitize_item)(
+                    &mut item,
+                    this.max_error_details_bytes,
+                    this.error_secret_redaction,
+                );
                 Poll::Ready(Some(Ok(item)))
             }
             Ok(Poll::Ready(Some(Err(err)))) => {
                 this.terminate();
-                Poll::Ready(Some(Err(sanitize_error_info(
+                Poll::Ready(Some(Err(sanitize_error_info_opt_redact(
                     err,
                     this.max_error_details_bytes,
+                    this.error_secret_redaction,
                 ))))
             }
         }
     }
 }
 
-fn noop_sanitize<T>(_item: &mut T, _max_bytes: usize) {}
+fn noop_sanitize<T>(_item: &mut T, _max_bytes: usize, _redact_secrets: bool) {}
 
-fn sanitize_mutate_response(resp: &mut MutateResponse, max_bytes: usize) {
+fn sanitize_mutate_response(resp: &mut MutateResponse, max_bytes: usize, redact_secrets: bool) {
     if let Some(ref mut err) = resp.error {
-        sanitize_proto_error(err, max_bytes);
+        sanitize_proto_error_opt_redact(err, max_bytes, redact_secrets);
     }
 }
 
-fn sanitize_task_status(status: &mut TaskStatus, max_bytes: usize) {
+fn sanitize_task_status(status: &mut TaskStatus, max_bytes: usize, redact_secrets: bool) {
     if let Some(ref mut err) = status.error {
-        sanitize_proto_error(err, max_bytes);
+        sanitize_proto_error_opt_redact(err, max_bytes, redact_secrets);
     }
 }
 
-fn sanitize_query_response(resp: &mut QueryResponse, max_bytes: usize) {
+fn sanitize_query_response(resp: &mut QueryResponse, max_bytes: usize, redact_secrets: bool) {
     if let Some(query_response::Chunk::Rows(ref mut rows_chunk)) = resp.chunk
         && let Some(ref mut err) = rows_chunk.error
     {
-        sanitize_proto_error(err, max_bytes);
+        sanitize_proto_error_opt_redact(err, max_bytes, redact_secrets);
     }
 }
 
@@ -346,7 +366,11 @@ impl<C: Connector> ServerCore<C> {
     }
 
     fn sanitize_err(&self, err: NgcErrorInfo) -> NgcErrorInfo {
-        sanitize_error_info(err, self.config.max_error_details_bytes)
+        sanitize_error_info_opt_redact(
+            err,
+            self.config.max_error_details_bytes,
+            self.config.error_secret_redaction,
+        )
     }
 
     fn deadline_exceeded_err(&self) -> NgcErrorInfo {
@@ -461,7 +485,7 @@ impl<C: Connector> ServerCore<C> {
         metadata: BTreeMap<String, String>,
         transport_cancel: CancellationToken,
         invoke: F,
-        sanitize_ok: fn(&mut Resp, usize),
+        sanitize_ok: fn(&mut Resp, usize, bool),
     ) -> NgcResult<Resp>
     where
         F: FnOnce(CallScope) -> Fut,
@@ -504,7 +528,11 @@ impl<C: Connector> ServerCore<C> {
                                 call_cancel.cancel();
                                 Err(self.deadline_exceeded_err())
                             } else {
-                                sanitize_ok(&mut resp, self.config.max_error_details_bytes);
+                                sanitize_ok(
+                                    &mut resp,
+                                    self.config.max_error_details_bytes,
+                                    self.config.error_secret_redaction,
+                                );
                                 Ok(resp)
                             }
                         }
@@ -525,7 +553,7 @@ impl<C: Connector> ServerCore<C> {
         metadata: BTreeMap<String, String>,
         transport_cancel: CancellationToken,
         invoke: F,
-        sanitize_item: fn(&mut Item, usize),
+        sanitize_item: fn(&mut Item, usize, bool),
     ) -> NgcResult<CoreStream<Item>>
     where
         F: FnOnce(CallScope) -> Fut,
@@ -592,6 +620,7 @@ impl<C: Connector> ServerCore<C> {
             abs_deadline_ms,
             clock: Arc::clone(&self.config.clock),
             max_error_details_bytes: self.config.max_error_details_bytes,
+            error_secret_redaction: self.config.error_secret_redaction,
             sanitize_item,
         })
     }

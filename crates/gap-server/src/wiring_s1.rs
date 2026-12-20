@@ -175,6 +175,8 @@ pub struct S1WiringConfig {
     pub embedder: Option<Arc<dyn Embedder>>,
     /// Optional principal-aware schema visibility policy factory (`INV-05`).
     pub visibility_factory: Option<VisibilityFactory>,
+    /// Shared gateway secret redactor reused by `S1DecisionService` (`SEC-041`, `INV-15`).
+    pub secret_redactor: Option<Arc<gap_sec::vault::Redactor>>,
     /// Resolved custom PEM CA certificate(s) for `https://` router endpoints (`RTE-049`, `INV-15`).
     pub tls_ca_pem: Option<Vec<u8>>,
     /// Whether to load host system root CA certificates when `tls_ca_pem` is `None` (`RTE-049`).
@@ -221,6 +223,7 @@ impl S1WiringConfig {
             profile,
             embedder: None,
             visibility_factory: None,
+            secret_redactor: None,
             tls_ca_pem: None,
             use_system_ca_bundle: true,
             pqc_tls_mode: "hybrid_preferred".to_owned(),
@@ -272,6 +275,7 @@ impl S1WiringConfig {
         let mut out = Self::from_profile(cfg.profile);
         out.discovery.s1_timeout_ms = cfg.router.timeout_ms;
         out.embedder = embedder;
+        out.secret_redactor = Some(Arc::clone(server_file.secret_redactor()));
         out.use_system_ca_bundle = cfg.router.use_system_ca_bundle;
         out.pqc_tls_mode = cfg.router.pqc_tls_mode.clone();
         out.tls_ca_pem = match &cfg.router.tls_ca_secret {
@@ -434,6 +438,7 @@ pub struct S1DecisionService<B> {
     backend: Arc<B>,
     router_id: String,
     timeout: Duration,
+    redactor: Arc<gap_sec::vault::Redactor>,
 }
 
 #[cfg(feature = "s1")]
@@ -445,11 +450,19 @@ impl<B: MultiHeadDecisionBackend + 'static> S1DecisionService<B> {
             backend,
             router_id: router_id.into(),
             timeout: timeout.max(Duration::from_millis(1)),
+            redactor: Arc::new(gap_sec::vault::Redactor::new()),
         }
     }
 
+    /// Reuses the shared gateway [`gap_sec::vault::Redactor`] for degraded warnings (`SEC-041`, `INV-15`).
+    #[must_use]
+    pub fn with_redactor(mut self, redactor: Arc<gap_sec::vault::Redactor>) -> Self {
+        self.redactor = redactor;
+        self
+    }
+
     fn degraded(&self, reason: &str) -> DecisionBatchView {
-        let scrubbed = gap_sec::vault::Redactor::new().redact_error_message(reason);
+        let scrubbed = self.redactor.redact_error_message(reason);
         DecisionBatchView {
             status: DecisionStatus::Degraded,
             model: self.backend.model_id().to_owned(),
@@ -917,11 +930,11 @@ where
     let shared = Arc::new(backend);
     let mut wired = wire_s1_with_backend(SharedDecisionBackend(Arc::clone(&shared)), cfg);
     let timeout = Duration::from_millis(cfg.discovery.s1_timeout_ms.max(1));
-    wired.decision_service = Arc::new(S1DecisionService::new(
-        shared,
-        wired.router_id.clone(),
-        timeout,
-    ));
+    let mut decision_svc = S1DecisionService::new(shared, wired.router_id.clone(), timeout);
+    if let Some(ref redactor) = cfg.secret_redactor {
+        decision_svc = decision_svc.with_redactor(Arc::clone(redactor));
+    }
+    wired.decision_service = Arc::new(decision_svc);
     wired
 }
 

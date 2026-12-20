@@ -48,7 +48,7 @@ use gap_ingest::worker::{WorkerOutcome, WorkerPool, WorkerPoolConfig};
 use gap_models::{ModelManager, ModelManifest};
 use gap_route::sanitize::{DEFAULT_MAX_QUERY_CHARS, sanitize};
 use gap_sec::audit::{ProvAuditRecord, export_prov_jsonld};
-use gap_sec::authz::{CompiledPolicySet, PolicyStore};
+use gap_sec::authz::CompiledPolicySet;
 use gap_sec::vault::Redactor;
 use gap_server::embed_wiring::{
     ConfiguredEmbedders, build_configured_embedders, embedding_provider_label,
@@ -60,7 +60,6 @@ use gap_server::{
     EXIT_RUNTIME_ERROR as SERVER_EXIT_RUNTIME, ServerFile, derive_branch_uid, run_server_from_path,
 };
 use gap_snapshot::diff::diff_snapshots;
-use gap_snapshot::publisher::{PublisherActor, PublisherConfig};
 use gap_store::audit::{
     AuditChain, AuditLog, AuditVerifyReport, SqliteAuditConfig, SqliteAuditLog, hex_encode_32,
 };
@@ -946,6 +945,46 @@ fn handle_models(
     }
 }
 
+const MAX_CLI_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+
+fn read_bounded_cli_file(path: &Path, label: &str) -> Result<Vec<u8>, (i32, String)> {
+    let meta = fs::symlink_metadata(path).map_err(|e| {
+        let code = if e.kind() == io::ErrorKind::NotFound {
+            EXIT_NOT_FOUND
+        } else {
+            EXIT_CONFIG_ERROR
+        };
+        (
+            code,
+            format!("failed inspecting {label} `{}`: {e}", path.display()),
+        )
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err((
+            EXIT_CONFIG_ERROR,
+            format!(
+                "{label} `{}` must be a regular non-symlink file",
+                path.display()
+            ),
+        ));
+    }
+    if meta.len() > MAX_CLI_INPUT_BYTES {
+        return Err((
+            EXIT_CONFIG_ERROR,
+            format!(
+                "{label} `{}` exceeds maximum allowed input size ({MAX_CLI_INPUT_BYTES} bytes)",
+                path.display()
+            ),
+        ));
+    }
+    fs::read(path).map_err(|e| {
+        (
+            EXIT_RUNTIME_ERROR,
+            format!("failed reading {label} `{}`: {e}", path.display()),
+        )
+    })
+}
+
 fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
     if !path.is_file() {
         return Err((
@@ -955,10 +994,11 @@ fn load_snapshot_from_path(path: &Path) -> Result<Snapshot, (i32, String)> {
     }
 
     if path.extension().and_then(|e| e.to_str()) == Some("json") {
-        let raw = fs::read_to_string(path).map_err(|e| {
+        let raw_bytes = read_bounded_cli_file(path, "snapshot JSON file")?;
+        let raw = String::from_utf8(raw_bytes).map_err(|e| {
             (
-                EXIT_RUNTIME_ERROR,
-                format!("failed reading `{}`: {e}", path.display()),
+                EXIT_CONFIG_ERROR,
+                format!("snapshot JSON `{}` is not valid UTF-8: {e}", path.display()),
             )
         })?;
         let val: Value = serde_json::from_str(&raw).map_err(|e| {
@@ -1369,47 +1409,18 @@ fn handle_snapshot(
         SnapshotSubCmd::Rollback {
             to,
             before,
-            reason,
-            force,
+            reason: _,
+            force: _,
         } => {
             let bad_gen = before.unwrap_or_else(|| to.saturating_add(1));
-            let actor = PublisherActor::new(Snapshot::empty(0), PublisherConfig::default());
-            let top = to.max(bad_gen);
-            for gen_num in 1..=top {
-                let next = Snapshot::empty(gen_num);
-                if let Err(err) = actor.publish(
-                    next,
-                    &gap_snapshot::publisher::PublishOptions::default(),
-                    Vec::new(),
-                ) {
-                    return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string());
-                }
-            }
-            match actor.rollback_to_generation(to, bad_gen, &reason, force) {
-                Ok(audit_rec) => {
-                    if json_mode {
-                        emit_json(
-                            stdout,
-                            stderr,
-                            &json!({
-                                "ok": true,
-                                "restored_from": to,
-                                "quarantined_bad_gen": bad_gen,
-                                "active_generation": audit_rec.generation,
-                                "note": audit_rec.note,
-                            }),
-                        )
-                    } else {
-                        let _ = writeln!(
-                            stdout,
-                            "rolled back to g{} (bad=g{}, new active=g{})",
-                            to, bad_gen, audit_rec.generation
-                        );
-                        EXIT_OK
-                    }
-                }
-                Err(err) => emit_err(stderr, json_mode, EXIT_CONFIG_ERROR, &err.to_string()),
-            }
+            emit_err(
+                stderr,
+                json_mode,
+                EXIT_CONFIG_ERROR,
+                &format!(
+                    "offline snapshot rollback (to=g{to}, before=g{bad_gen}) is not supported without a live gateway admin endpoint; refusing no-op rollback"
+                ),
+            )
         }
     }
 }
@@ -1550,45 +1561,19 @@ fn handle_policy(
             dir,
             schema,
             policy,
-        } => {
-            let store = match PolicyStore::default_builtin() {
-                Ok(s) => s,
-                Err(err) => {
-                    return emit_err(stderr, json_mode, EXIT_SECURITY_DENIED, &err.to_string());
-                }
-            };
-            let prev_hex = store.pin().policy_version_hex().to_owned();
-            match load_compiled_policy_from_args(dir, schema, policy) {
-                Ok(compiled) => {
-                    // Atomically swap into PolicyStore via reload using compiled schema & source check
-                    let reloaded_store = PolicyStore::new(compiled);
-                    let active = reloaded_store.pin();
-                    if json_mode {
-                        emit_json(
-                            stdout,
-                            stderr,
-                            &json!({
-                                "ok": true,
-                                "action": "reload",
-                                "previous_version_hex": prev_hex,
-                                "policy_count": active.policy_count(),
-                                "policy_version_hex": active.policy_version_hex(),
-                                "policy_version_u64": active.policy_version_u64(),
-                            }),
-                        )
-                    } else {
-                        let _ = writeln!(
-                            stdout,
-                            "ok: reloaded {} Cedar policies (version {})",
-                            active.policy_count(),
-                            active.policy_version_hex()
-                        );
-                        EXIT_OK
-                    }
-                }
-                Err((code, msg)) => emit_err(stderr, json_mode, code, &msg),
-            }
-        }
+        } => match load_compiled_policy_from_args(dir, schema, policy) {
+            Ok(compiled) => emit_err(
+                stderr,
+                json_mode,
+                EXIT_CONFIG_ERROR,
+                &format!(
+                    "compiled {} Cedar policies (version {}) locally, but `gap policy reload` requires a live gateway admin endpoint; refusing no-op reload (use `gap policy check` for offline validation)",
+                    compiled.policy_count(),
+                    compiled.policy_version_hex()
+                ),
+            ),
+            Err((code, msg)) => emit_err(stderr, json_mode, code, &msg),
+        },
     }
 }
 
@@ -1848,7 +1833,20 @@ fn handle_audit(
                 {
                     return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string());
                 }
-                if let Err(err) = fs::write(&dest, &rendered) {
+                let mut opts = fs::OpenOptions::new();
+                opts.write(true).create(true).truncate(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt as _;
+                    opts.mode(0o600);
+                }
+                let mut file = match opts.open(&dest) {
+                    Ok(f) => f,
+                    Err(err) => {
+                        return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string());
+                    }
+                };
+                if let Err(err) = file.write_all(rendered.as_bytes()) {
                     return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string());
                 }
                 if json_mode {
@@ -2047,9 +2045,9 @@ async fn handle_ingest(
                 &format!("spec file `{}` not found", spec_path.display()),
             );
         }
-        let bytes = match fs::read(&spec_path) {
+        let bytes = match read_bounded_cli_file(&spec_path, "spec file") {
             Ok(b) => b,
-            Err(err) => return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &err.to_string()),
+            Err((_, msg)) => return emit_err(stderr, json_mode, EXIT_RUNTIME_ERROR, &msg),
         };
         items.push((spec_path.display().to_string(), bytes));
         if config_path.is_file() {
@@ -2435,24 +2433,9 @@ pub(crate) fn run_ingest_prisma(
         );
     }
 
-    let bytes = match fs::read(&args.schema) {
+    let bytes = match read_bounded_cli_file(&args.schema, "Prisma schema file") {
         Ok(b) => b,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return emit_err(
-                stderr,
-                json_mode,
-                EXIT_NOT_FOUND,
-                &format!("Prisma schema file `{}` not found", args.schema.display()),
-            );
-        }
-        Err(err) => {
-            return emit_err(
-                stderr,
-                json_mode,
-                EXIT_CONFIG_ERROR,
-                &format!("failed to read `{}`: {err}", args.schema.display()),
-            );
-        }
+        Err((code, msg)) => return emit_err(stderr, json_mode, code, &msg),
     };
 
     let canonical = fs::canonicalize(&args.schema).unwrap_or_else(|_| args.schema.clone());

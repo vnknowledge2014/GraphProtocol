@@ -11,6 +11,7 @@ pub(crate) use axum::body::Body;
 pub(crate) use axum::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 pub(crate) use axum::http::{Request, StatusCode};
 pub(crate) use futures_util::stream;
+pub(crate) use gap_core::clock::Clock as _;
 pub(crate) use gap_core::config::{BranchProtocol, BranchSpec};
 pub(crate) use gap_core::ids::BranchUid;
 pub(crate) use gap_core::traits::BoxFuture;

@@ -291,7 +291,7 @@ async fn snapshot_show_diff_and_rollback_work_end_to_end() {
     let diff_val: Value = serde_json::from_str(&diff_out).unwrap();
     assert_eq!(diff_val["operations"].as_array().unwrap().len(), 1);
 
-    let (rb_code, rb_out, rb_err) = run_cmd(&[
+    let (rb_code, _rb_out, rb_err) = run_cmd(&[
         "--json",
         "snapshot",
         "rollback",
@@ -303,9 +303,8 @@ async fn snapshot_show_diff_and_rollback_work_end_to_end() {
         "regression test",
     ])
     .await;
-    assert_eq!(rb_code, EXIT_OK, "err={rb_err}");
-    let rb_val: Value = serde_json::from_str(&rb_out).unwrap();
-    assert_eq!(rb_val["active_generation"], 3);
+    assert_eq!(rb_code, EXIT_CONFIG_ERROR, "err={rb_err}");
+    assert!(rb_err.contains("admin endpoint"), "err={rb_err}");
 }
 
 // spec: OPS-044, SEC-020
@@ -323,7 +322,7 @@ async fn policy_check_and_reload_validate_and_reject_invalid_cedar() {
     let chk_val: Value = serde_json::from_str(&chk_out).unwrap();
     assert_eq!(chk_val["ok"], true);
 
-    let (rel_code, rel_out, _) = run_cmd(&[
+    let (rel_code, _rel_out, rel_err) = run_cmd(&[
         "--json",
         "policy",
         "reload",
@@ -331,9 +330,8 @@ async fn policy_check_and_reload_validate_and_reject_invalid_cedar() {
         pdir.to_str().unwrap(),
     ])
     .await;
-    assert_eq!(rel_code, EXIT_OK);
-    let rel_val: Value = serde_json::from_str(&rel_out).unwrap();
-    assert_eq!(rel_val["action"], "reload");
+    assert_eq!(rel_code, EXIT_CONFIG_ERROR, "err={rel_err}");
+    assert!(rel_err.contains("admin endpoint"), "err={rel_err}");
 
     // Corrupt Cedar syntax -> EXIT_SECURITY_DENIED (3)
     fs::write(pdir.join("broken.cedar"), "permit(not_valid_syntax").unwrap();

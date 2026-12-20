@@ -1774,7 +1774,8 @@ base_url = "https://shop.mock.local"
 
     // 2. Build a real ApprovalProof signed by the server's signing key for ("shop.createOrder", args_hash, "idem-live-peer-1").
     let state_dir = resolve_state_dir(&sf);
-    let (signing_key, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
+    let signing_key =
+        gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
     let gate = ApprovalGate::new(
         Arc::new(InMemoryTaskStore::new()),
         Arc::new(gap_core::clock::SystemClock),

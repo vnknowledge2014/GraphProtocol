@@ -110,8 +110,8 @@ async fn serve_module(
         Err(error) => return refuse(status_for_error(error.code()), error),
     };
 
-    // INV-01: one snapshot per request, pinned right after authentication.
-    let snapshot = state.snapshot.pin();
+    // INV-01, INV-09: one snapshot per request, pinned right after authentication and scoped to principal tenant.
+    let snapshot = crate::engine::scope_snapshot_to_tenant(state.snapshot.pin(), &principal.tenant);
     let now = std::time::Instant::now();
     let deadline = now + state.config.default_deadline.min(state.config.max_deadline);
     let ctx = match RequestContext::try_new(

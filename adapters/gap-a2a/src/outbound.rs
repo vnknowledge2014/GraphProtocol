@@ -357,6 +357,9 @@ where
                 return Ok(skill.id.clone());
             }
         }
+        if requested == "run" {
+            return Ok("run".to_owned());
+        }
         Err(NgcErrorInfo::new(
             NgcErrorCode::NotFound,
             format!("A2A skill operation `{requested}` not declared in AgentCard"),

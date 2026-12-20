@@ -140,48 +140,31 @@ fn check_referenced_files(
         }
     }
 
-    let mut file_secrets: Vec<(&str, &SecretRef)> = Vec::new();
-    if let Some(s) = cfg.server.tls_cert_secret.as_ref() {
-        file_secrets.push(("server.tls_cert_secret", s));
-    }
-    if let Some(s) = cfg.server.tls_key_secret.as_ref() {
-        file_secrets.push(("server.tls_key_secret", s));
-    }
-    if let Some(s) = cfg.auth.introspection_client_secret.as_ref() {
-        file_secrets.push(("auth.introspection_client_secret", s));
-    }
-    if let Some(s) = cfg.security.approval_signing_key_secret.as_ref() {
-        file_secrets.push(("security.approval_signing_key_secret", s));
-    }
-    if let Some(s) = cfg.telemetry.otlp_auth_header_secret.as_ref() {
-        file_secrets.push(("telemetry.otlp_auth_header_secret", s));
-    }
-    if let Some(s) = cfg.embeddings.api_key_secret.as_ref() {
-        file_secrets.push(("embeddings.api_key_secret", s));
-    }
-    for branch in &cfg.branches {
-        if let Some(oa) = branch.openapi.as_ref()
-            && let Some(s) = oa.auth.secret.as_ref()
-        {
-            file_secrets.push(("branches.openapi.auth.secret", s));
-        }
-        if let Some(mcp) = branch.mcp.as_ref()
-            && let Some(s) = mcp.auth.secret.as_ref()
-        {
-            file_secrets.push(("branches.mcp.auth.secret", s));
-        }
-    }
-
+    let file_secrets = crate::commands::doctor_full::collect_all_secret_refs(cfg);
     for (field, sec) in file_secrets {
         if let SecretRef::File { path } = sec {
-            match fs::metadata(path) {
-                Ok(meta) if meta.is_file() => {
+            match fs::symlink_metadata(path) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        problems.push(format!(
+                            "{field} `{path}` must be a regular non-symlink file (SEC-040)"
+                        ));
+                        continue;
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt as _;
+                        let mode = meta.permissions().mode() & 0o777;
+                        if mode & 0o077 != 0 {
+                            problems.push(format!(
+                                "{field} `{path}` permissions are {mode:#05o}; require 0600 or stricter (SEC-040)"
+                            ));
+                            continue;
+                        }
+                    }
                     if let Err(err) = fs::File::open(path) {
                         problems.push(format!("{field} `{path}` is not readable ({err})"));
                     }
-                }
-                Ok(_) => {
-                    problems.push(format!("{field} `{path}` is not a regular file"));
                 }
                 Err(err) => {
                     problems.push(format!("{field} `{path}` is missing ({err})"));
@@ -432,6 +415,7 @@ fn check_cua_branches(cfg: &GapConfig, stdout: &mut dyn Write, fail_count: &mut 
                             .next()
                             .unwrap_or_default()
                             .trim_end_matches(".app")
+                            .trim_end_matches(".exe")
                             .to_owned();
                         if DEFAULT_CUA_DENIED_APPS.contains(&norm.as_str()) {
                             failures.push(format!(

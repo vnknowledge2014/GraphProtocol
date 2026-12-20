@@ -112,6 +112,7 @@ pub fn evaluate_authz(
                             &coerced_vars,
                             &vk,
                             &proof,
+                            state.clock.now_timestamp(),
                         )
                     {
                         committed_ctx.approved = true;
@@ -189,6 +190,7 @@ pub fn evaluate_authz(
                             &coerced_vars,
                             &vk,
                             &proof,
+                            state.clock.now_timestamp(),
                         )
                     {
                         committed_ctx.approved = true;
@@ -252,6 +254,7 @@ pub fn evaluate_authz(
                             &coerced_vars,
                             &vk,
                             &proof,
+                            state.clock.now_timestamp(),
                         )
                     {
                         committed_ctx.approved = true;
@@ -572,7 +575,14 @@ pub(super) fn evaluate_standard_surface_authz_with_commit(
             .as_ref()
             .and_then(|d| d.approval_gate.as_ref())
             .and_then(|g| g.verifying_key().ok())
-        && direct_mutation_approval_verifies(req, validated_for_surface, coerced_vars, &vk, &proof)
+        && direct_mutation_approval_verifies(
+            req,
+            validated_for_surface,
+            coerced_vars,
+            &vk,
+            &proof,
+            state.clock.now_timestamp(),
+        )
     {
         authz_context.approved = true;
         let is_self_or_delegator = proof.decided_by == req.principal.id
@@ -609,7 +619,10 @@ pub(super) fn evaluate_standard_surface_authz_with_commit(
         state.decision_logger.as_deref(),
     );
 
-    if !report.allowed_execution || report.document_error.is_some() {
+    if !report.policy_version_matches
+        || !report.allowed_execution
+        || report.document_error.is_some()
+    {
         return Err(forbidden_transport_error());
     }
 
@@ -795,6 +808,7 @@ pub(super) fn direct_mutation_approval_verifies(
     coerced_vars: &Map<String, Value>,
     vk: &gap_sec::crypto::Ed25519VerifyingKey,
     proof: &ApprovalProof,
+    now: Timestamp,
 ) -> bool {
     let fields = collect_direct_mutation_fields(&req.snapshot, validated_for_surface, coerced_vars);
     let total_fields = fields
@@ -858,8 +872,22 @@ pub(super) fn direct_mutation_approval_verifies(
                 &format!("{}:{}", req.request_id, op_id),
             )
         });
-        if gap_exec::mutate::verify_approval_proof(vk, proof, &op_id, args_hash, &idem_key, None)
-            .is_ok()
+        // Cryptographic + tenant + branch + binding + TTL verification here (`replay_cache = None`);
+        // `MutationPipeline` consumes `deps.approval_replay_guard` right after the `IdempotencyStore`
+        // check so valid idempotent replays still return cached results cleanly (`NGC-032`, `RUN-072`).
+        if gap_exec::mutate::verify_approval_proof_v2(
+            vk,
+            proof,
+            req.principal.tenant.as_str(),
+            bd.id.as_str(),
+            &op_id,
+            args_hash,
+            &idem_key,
+            now,
+            gap_exec::mutate::DEFAULT_MAX_APPROVAL_TTL_MS,
+            None,
+        )
+        .is_ok()
         {
             verified_any = true;
         } else if matches!(

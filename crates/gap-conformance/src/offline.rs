@@ -1086,7 +1086,7 @@ impl OfflineDriver {
             tenant: tenant.clone(),
             ..Default::default()
         };
-        let snapshot = SnapshotBuilder::new(&base, composition)
+        let mut snapshot = SnapshotBuilder::new(&base, composition)
             .built_at(built_at)
             .builder("gap-conformance-offline")
             .with_auto_index_and_origins(index_cfg, BTreeMap::new())
@@ -1149,6 +1149,9 @@ impl OfflineDriver {
             None
         };
 
+        if let Some(ref ps) = policy_store {
+            snapshot.policy_version = ps.pin().policy_version_u64();
+        }
         let snapshot_handle = Arc::new(SnapshotHandle::new(snapshot));
         let engine_slot = Arc::new(OnceCell::new());
         let gapql_runner = Arc::new(OfflineGapqlRunner {

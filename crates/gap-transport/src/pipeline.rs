@@ -1322,10 +1322,10 @@ where
                             Ok((branch_op_opt, false)) => {
                                 let target_op = branch_op_opt.as_ref().unwrap_or(&clean_op);
                                 if authz.snapshot.joins.active_edge_count() > 0 {
-                                    state.plan_cache.get_or_plan_federated(
+                                    state.plan_cache.get_or_plan_federated_for_operation(
                                         &authz.snapshot,
                                         doc_hash,
-                                        authz.validated.operation_name.clone(),
+                                        target_op,
                                         &plan_cfg,
                                         || {
                                             let mut plan = gap_plan::planner::plan(
@@ -1346,11 +1346,29 @@ where
                                         },
                                     )
                                 } else {
-                                    state.plan_cache.get_or_plan(
+                                    let policy_vis = authz_outcome.policy.as_deref().map(|policy| {
+                                        crate::m8_runtime::RequestPolicyVisibility::new(
+                                            &authz.snapshot,
+                                            policy,
+                                            &authz.principal,
+                                            &authz_outcome.authz_context,
+                                        )
+                                        .with_execution(true)
+                                    });
+                                    let allow_all = AllowAllVisibility::default();
+                                    let vis: &dyn gap_ql::Visibility = match policy_vis.as_ref() {
+                                        Some(pv) => pv,
+                                        None => &allow_all,
+                                    };
+                                    state.plan_cache.get_or_plan_with_context(
                                         &authz.snapshot,
                                         doc_hash,
                                         target_op,
                                         &plan_cfg,
+                                        state.config.effective_operation_mode(),
+                                        authz.is_registered,
+                                        state.persisted_store.as_ref(),
+                                        vis,
                                     )
                                 }
                             }
@@ -1365,10 +1383,10 @@ where
                                     Ok(full_cost) => {
                                         let mut res = if authz.snapshot.joins.active_edge_count() > 0
                                         {
-                                            state.plan_cache.get_or_plan_federated(
+                                            state.plan_cache.get_or_plan_federated_for_operation(
                                                 &authz.snapshot,
                                                 doc_hash,
-                                                authz.validated.operation_name.clone(),
+                                                &branch_op,
                                                 &plan_cfg,
                                                 || {
                                                     let mut plan = gap_plan::planner::plan(
@@ -1390,11 +1408,31 @@ where
                                                 },
                                             )
                                         } else {
-                                            state.plan_cache.get_or_plan(
+                                            let policy_vis =
+                                                authz_outcome.policy.as_deref().map(|policy| {
+                                                    crate::m8_runtime::RequestPolicyVisibility::new(
+                                                        &authz.snapshot,
+                                                        policy,
+                                                        &authz.principal,
+                                                        &authz_outcome.authz_context,
+                                                    )
+                                                    .with_execution(true)
+                                                });
+                                            let allow_all = AllowAllVisibility::default();
+                                            let vis: &dyn gap_ql::Visibility =
+                                                match policy_vis.as_ref() {
+                                                    Some(pv) => pv,
+                                                    None => &allow_all,
+                                                };
+                                            state.plan_cache.get_or_plan_with_context(
                                                 &authz.snapshot,
                                                 doc_hash,
                                                 &branch_op,
                                                 &plan_cfg,
+                                                state.config.effective_operation_mode(),
+                                                authz.is_registered,
+                                                state.persisted_store.as_ref(),
+                                                vis,
                                             )
                                         };
                                         if let Ok(ref mut cp) = res {
@@ -1404,10 +1442,10 @@ where
                                     }
                                 }
                             }
-                            Ok((None, true)) => state.plan_cache.get_or_plan_federated(
+                            Ok((None, true)) => state.plan_cache.get_or_plan_federated_for_operation(
                                 &authz.snapshot,
                                 doc_hash,
-                                authz.validated.operation_name.clone(),
+                                &clean_op,
                                 &plan_cfg,
                                 || {
                                     let cost = enforce_operation_cost(
@@ -1450,10 +1488,10 @@ where
                             match full_cost {
                                 Err(err) => Err(err),
                                 Ok(fc) => {
-                                    let mut res = state.plan_cache.get_or_plan_federated(
+                                    let mut res = state.plan_cache.get_or_plan_federated_for_operation(
                                         &authz.snapshot,
                                         doc_hash,
-                                        authz.validated.operation_name.clone(),
+                                        branch_op,
                                         &plan_cfg,
                                         || {
                                             let mut plan = gap_plan::planner::plan(
@@ -1497,10 +1535,10 @@ where
                                 "mixing direct branch mutations with built-in GAP mutations in a single Mutation operation is unsupported",
                             ))
                         } else {
-                            state.plan_cache.get_or_plan_federated(
+                            state.plan_cache.get_or_plan_federated_for_operation(
                                 &authz.snapshot,
                                 doc_hash,
-                                authz.validated.operation_name.clone(),
+                                &authz.validated,
                                 &plan_cfg,
                                 || {
                                     let cost = enforce_operation_cost(
@@ -1523,10 +1561,10 @@ where
                     }
                     OperationDispatchKind::DirectMutation
                     | OperationDispatchKind::BranchSubscription => {
-                        state.plan_cache.get_or_plan_federated(
+                        state.plan_cache.get_or_plan_federated_for_operation(
                             &authz.snapshot,
                             doc_hash,
-                            authz.validated.operation_name.clone(),
+                            &authz.validated,
                             &plan_cfg,
                             || {
                                 let cost = enforce_operation_cost(
@@ -2042,13 +2080,9 @@ where
                     }
                 })?;
 
-            // INV-01: Pin the supergraph snapshot ONCE per request right after authentication.
-            let mut snapshot = state.snapshot.pin();
-            if snapshot.tenant_id != principal.tenant {
-                let mut tenant_scoped = (*snapshot).clone();
-                tenant_scoped.tenant_id = principal.tenant.clone();
-                snapshot = Arc::new(tenant_scoped);
-            }
+            // INV-01, INV-09: Pin the supergraph snapshot ONCE per request right after authentication.
+            let snapshot =
+                crate::engine::scope_snapshot_to_tenant(state.snapshot.pin(), &principal.tenant);
             req.request_span
                 .record("gap.generation", snapshot.generation);
             req.request_span

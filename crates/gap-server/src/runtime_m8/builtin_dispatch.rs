@@ -498,6 +498,14 @@ impl BuiltinDispatcherHook for ServerBuiltinDispatcher {
             );
         }
         if let Ok(mut guard) = self.suspended_pipelines.lock() {
+            const MAX_SUSPENDED_PIPELINES: usize = 4_096;
+            while guard.len() >= MAX_SUSPENDED_PIPELINES {
+                if let Some(oldest_key) = guard.keys().next().cloned() {
+                    guard.remove(&oldest_key);
+                } else {
+                    break;
+                }
+            }
             let entry = SuspendedPipelineEntry {
                 task_id: task_id.to_owned(),
                 approval_id: approval_id.to_owned(),
@@ -1299,7 +1307,54 @@ impl ServerBuiltinDispatcher {
                 )
                 .await
             }
-            ValidatedGapMutation::ProposeSource { input } => {
+            ValidatedGapMutation::ProposeSource { mut input } => {
+                let is_admin = req.principal.scopes.contains("admin")
+                    || req.principal.scopes.contains("admin:ingest");
+                if let Some(ref policy) = self.active_policy() {
+                    let delegators = builtin_delegators(req.principal);
+                    let authz_ctx = self.caller_authz_context(ctx, req.principal);
+                    let res = ResourceAttributes::operation(
+                        "gap.proposeSource",
+                        req.principal.tenant.clone(),
+                        "gap",
+                        input.trust,
+                        SideEffectLevel::Reversible,
+                    );
+                    let eval = policy.evaluate_with_delegators(
+                        req.principal,
+                        &delegators,
+                        AuthzAction::Mutate,
+                        &res,
+                        &authz_ctx,
+                    );
+                    if eval.decision != DecisionKind::Allow {
+                        return Err(GapError::new(ErrorCode::Forbidden, "access denied"));
+                    }
+                } else if !is_admin {
+                    return Err(GapError::new(ErrorCode::Forbidden, "access denied"));
+                }
+                if !is_admin {
+                    input.trust = TrustTier::T2;
+                }
+                let is_local_origin = matches!(
+                    req.principal.transport_origin(),
+                    Some(
+                        gap_core::transport_mode::TransportOrigin::LocalUnixSocket
+                            | gap_core::transport_mode::TransportOrigin::LocalStdio
+                    )
+                );
+                if !is_local_origin {
+                    let loc_trim = input.location.trim();
+                    let loc_lower = loc_trim.to_ascii_lowercase();
+                    let is_remote_url =
+                        loc_lower.starts_with("https://") || loc_lower.starts_with("http://");
+                    if loc_lower.starts_with("file://") || !is_remote_url {
+                        return Err(GapError::new(
+                            ErrorCode::Forbidden,
+                            "remote callers may not propose local or file:// sources",
+                        ));
+                    }
+                }
                 let cisg = propose_source_graphql(
                     &self.proposal_service,
                     &ctx.tenant_scope(),
@@ -1483,6 +1538,14 @@ impl ServerBuiltinDispatcher {
             .get("document")
             .and_then(Value::as_str)
             .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `document`"))?;
+        let max_query_bytes =
+            usize::try_from(self.cfg.limits.max_request_body_bytes).unwrap_or(1_048_576);
+        if document.len() > max_query_bytes {
+            return Err(GapError::new(
+                ErrorCode::ComplexityExceeded,
+                "explain `document` exceeds max_request_body_bytes",
+            ));
+        }
         let vars: serde_json::Map<String, Value> = match args.get("variables") {
             Some(Value::Object(map)) => map.clone(),
             Some(Value::Null) | None => serde_json::Map::new(),

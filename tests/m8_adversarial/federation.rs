@@ -26,7 +26,7 @@ use gap_core::traits::BoxFuture;
 use gap_exec::join::{
     ForeachBatchFetcher, ForeachChunkOutput, JoinExecConfig, execute_foreach_join,
 };
-use gap_exec::mutate::{canonical_args_hash, sign_approval_proof};
+use gap_exec::mutate::{canonical_args_hash, sign_approval_proof_v2};
 use gap_ngc_peer::context::prepare_peer_call_context;
 use gap_ngc_peer::transport::HttpPeerTransport;
 use gap_ngc_peer::{PeerConnector, PeerConnectorConfig};
@@ -51,7 +51,7 @@ use gap_proto::ngc::v1::{
 };
 use gap_sec::crypto::{blake3_hash, hex_encode};
 use gap_server::assemble::{DefaultBranchFactory, ServerFile, assemble};
-use gap_server::runtime_m8::{load_or_create_signing_key, resolve_state_dir};
+use gap_server::runtime_m8::resolve_state_dir;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -656,7 +656,9 @@ base_url = "https://shop.mock.local"
 
     // 3. Forged ApprovalProof on /gap/ngc/v1/Mutate rejected without poisoning replay guard;
     //    valid four-eyes ApprovalProof succeeds once and replay fails.
-    let (sk, _) = load_or_create_signing_key(&sf, &resolve_state_dir(&sf)).unwrap();
+    let sk =
+        gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &resolve_state_dir(&sf))
+            .unwrap();
     let args_hash = canonical_args_hash("shop.deleteOrder", &json!({ "id": "ord-42" }));
 
     let forged_body = json!({
@@ -683,9 +685,13 @@ base_url = "https://shop.mock.local"
 
     // Now mint a real four-eyes ApprovalProof from the server's signing key using a distinct reviewer
     // and the SAME approvalId (verifying forged attempt did not poison replay guard).
-    let decided_at = Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
-    let proof = sign_approval_proof(
+    use gap_core::clock::Clock as _;
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
+    let proof = sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "01930000-0000-7000-8000-000000000099",
         "distinct-human-reviewer",
         decided_at,
@@ -703,7 +709,7 @@ base_url = "https://shop.mock.local"
         "approval": {
             "approvalId": proof.approval_id,
             "decidedBy": proof.decided_by,
-            "decidedAt": "2025-01-01T00:00:00Z",
+            "decidedAt": decided_at_str,
             "signature": proof.signature
         }
     });
@@ -767,6 +773,7 @@ async fn m8_adv_federation_t2_join_isolation_sketch_privacy_and_quarantine_surfa
         PeerConnectorConfig::new("peer-eu", "local-node", format!("http://{addr}"));
     client_cfg.allow_insecure = true;
     client_cfg.max_batch_size = 2;
+    client_cfg.trust_tier = TrustTier::T1;
     let conn = PeerConnector::new(
         client_cfg,
         HttpPeerTransport::from_config(&PeerConnectorConfig {

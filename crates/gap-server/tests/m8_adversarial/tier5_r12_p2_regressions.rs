@@ -1998,24 +1998,35 @@ base_url = "https://shop.mock.local"
         "Interface query leaked implementor secrets: {raw}"
     );
 
-    // Omitted `__typename` on `Interface` must fail closed across all implementors.
+    // Omitted `__typename` on `Interface` must fail closed (`data: null` + `GAP_TYPE_MISMATCH` / `GAP_FORBIDDEN`).
     omit_typename.store(true, Ordering::SeqCst);
     let q_no_tn = "{ accounts { id email secretNote } }";
     let (st2, body2, raw2) = post_graphql(&app, "key-operator", json!({ "query": q_no_tn })).await;
     assert_eq!(st2, StatusCode::OK, "raw={raw2}");
-    assert_eq!(body2["data"]["accounts"][0]["email"], "***", "raw={raw2}");
     assert!(
-        body2["data"]["accounts"][0]["secretNote"].is_null(),
-        "raw={raw2}"
+        body2["data"].is_null(),
+        "omitted __typename on Interface must fail closed with data: null: {raw2}"
     );
-    assert_eq!(body2["data"]["accounts"][1]["email"], "***", "raw={raw2}");
+    let err_codes: Vec<&str> = body2["errors"]
+        .as_array()
+        .expect("errors array")
+        .iter()
+        .filter_map(|e| e["extensions"]["code"].as_str())
+        .collect();
     assert!(
-        body2["data"]["accounts"][1]["secretNote"].is_null(),
-        "raw={raw2}"
+        err_codes.contains(&"GAP_TYPE_MISMATCH"),
+        "expected GAP_TYPE_MISMATCH on omitted __typename: {raw2}"
     );
     assert!(
-        !raw2.contains("alice@secret.com") && !raw2.contains("SECRET_NOTE"),
-        "omitted __typename on Interface leaked secrets: {raw2}"
+        err_codes.contains(&"GAP_FORBIDDEN"),
+        "expected GAP_FORBIDDEN on omitted __typename: {raw2}"
+    );
+    assert!(
+        !raw2.contains("alice@secret.com")
+            && !raw2.contains("SECRET_NOTE")
+            && !raw2.contains("bob@public.com")
+            && !raw2.contains("PUBLIC_OK"),
+        "omitted __typename on Interface leaked implementor fields: {raw2}"
     );
 }
 

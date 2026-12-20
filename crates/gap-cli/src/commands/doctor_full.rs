@@ -260,6 +260,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
         check_ingest_enricher(&mut report, &opts.config_path, cfg);
         check_embeddings_provider(&mut report, &opts.config_path, cfg);
         check_vault_posture(&mut report, cfg);
+        check_transport_tls_and_db_posture(&mut report, &opts.config_path, cfg);
         check_policy_dir(&mut report, &opts.config_path, cfg);
         check_runtime_and_fast_path(&mut report, cfg);
     }
@@ -780,6 +781,26 @@ fn check_s1_router(report: &mut DoctorReport, config_path: &Path, cfg: &GapConfi
             return;
         }
     } else {
+        let is_cloud = endpoint_is_statically_cloud(endpoint, false);
+        if is_cloud
+            || matches!(
+                router.provider,
+                RouterProviderConfig::Jev
+                    | RouterProviderConfig::JevLts
+                    | RouterProviderConfig::GeminiDecision1
+                    | RouterProviderConfig::GeminiDecisions
+            )
+        {
+            push_s1_router(
+                report,
+                DoctorStatus::Fail,
+                format!(
+                    "provider={provider_label} cloud router endpoint `{endpoint}` uses cleartext http://; require https:// (RTE-049, SEC-075)"
+                ),
+                Some("switch `router.endpoint` to https://".to_owned()),
+            );
+            return;
+        }
         "none(cleartext)"
     };
 
@@ -1242,50 +1263,320 @@ fn check_runtime_and_fast_path(report: &mut DoctorReport, cfg: &GapConfig) {
     });
 }
 
-fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
-    let mut refs: Vec<(&str, &SecretRef)> = Vec::new();
-    if let Some(ref sec) = cfg.auth.introspection_client_secret {
-        refs.push(("auth.introspection_client_secret", sec));
-    }
-    if let Some(ref sec) = cfg.security.approval_signing_key_secret {
-        refs.push(("security.approval_signing_key_secret", sec));
-    }
-    if let Some(ref sec) = cfg.telemetry.otlp_auth_header_secret {
-        refs.push(("telemetry.otlp_auth_header_secret", sec));
-    }
-    if let Some(ref sec) = cfg.ingest.enricher.api_key_secret {
-        refs.push(("ingest.enricher.api_key_secret", sec));
-    }
-    if let Some(ref sec) = cfg.ingest.enricher.tls_ca_secret {
-        refs.push(("ingest.enricher.tls_ca_secret", sec));
-    }
-    if let Some(ref sec) = cfg.ingest.enricher.tls_client_cert_secret {
-        refs.push(("ingest.enricher.tls_client_cert_secret", sec));
-    }
-    if let Some(ref sec) = cfg.ingest.enricher.tls_client_key_secret {
-        refs.push(("ingest.enricher.tls_client_key_secret", sec));
-    }
-    if let Some(ref sec) = cfg.embeddings.api_key_secret {
-        refs.push(("embeddings.api_key_secret", sec));
-    }
-    if let Some(ref sec) = cfg.router.api_key_secret {
-        refs.push(("router.api_key_secret", sec));
-    }
-    if let Some(ref sec) = cfg.router.tls_ca_secret {
-        refs.push(("router.tls_ca_secret", sec));
-    }
+/// Exhaustively enumerates every configured [`SecretRef`] in `cfg` (`SEC-040`, `INV-15`).
+pub(crate) fn collect_all_secret_refs<'a>(cfg: &'a GapConfig) -> Vec<(String, &'a SecretRef)> {
+    let mut refs: Vec<(String, &'a SecretRef)> = Vec::new();
+    let mut push = |name: String, opt: &'a Option<SecretRef>| {
+        if let Some(sec) = opt.as_ref() {
+            refs.push((name, sec));
+        }
+    };
+    push(
+        "server.tls_cert_secret".to_owned(),
+        &cfg.server.tls_cert_secret,
+    );
+    push(
+        "server.tls_key_secret".to_owned(),
+        &cfg.server.tls_key_secret,
+    );
+    push(
+        "audit.signing_key_secret".to_owned(),
+        &cfg.audit.signing_key_secret,
+    );
+    push(
+        "security.approval_signing_key_secret".to_owned(),
+        &cfg.security.approval_signing_key_secret,
+    );
+    push(
+        "auth.introspection_client_secret".to_owned(),
+        &cfg.auth.introspection_client_secret,
+    );
+    push(
+        "telemetry.otlp_auth_header_secret".to_owned(),
+        &cfg.telemetry.otlp_auth_header_secret,
+    );
+    push(
+        "ingest.enricher.api_key_secret".to_owned(),
+        &cfg.ingest.enricher.api_key_secret,
+    );
+    push(
+        "ingest.enricher.tls_ca_secret".to_owned(),
+        &cfg.ingest.enricher.tls_ca_secret,
+    );
+    push(
+        "ingest.enricher.tls_client_cert_secret".to_owned(),
+        &cfg.ingest.enricher.tls_client_cert_secret,
+    );
+    push(
+        "ingest.enricher.tls_client_key_secret".to_owned(),
+        &cfg.ingest.enricher.tls_client_key_secret,
+    );
+    push(
+        "embeddings.api_key_secret".to_owned(),
+        &cfg.embeddings.api_key_secret,
+    );
+    push(
+        "router.api_key_secret".to_owned(),
+        &cfg.router.api_key_secret,
+    );
+    push("router.tls_ca_secret".to_owned(), &cfg.router.tls_ca_secret);
+    push(
+        "federation.mtls.ca_cert_secret".to_owned(),
+        &cfg.federation.mtls.ca_cert_secret,
+    );
+    push(
+        "federation.mtls.cert_secret".to_owned(),
+        &cfg.federation.mtls.cert_secret,
+    );
+    push(
+        "federation.mtls.key_secret".to_owned(),
+        &cfg.federation.mtls.key_secret,
+    );
+    push(
+        "federation.token_exchange.client_secret".to_owned(),
+        &cfg.federation.token_exchange.client_secret,
+    );
+
     for branch in &cfg.branches {
-        if let Some(ref openapi) = branch.openapi
-            && let Some(ref sec) = openapi.auth.secret
-        {
-            refs.push(("branches.openapi.auth.secret", sec));
+        let bid = &branch.id;
+        if let Some(ref openapi) = branch.openapi {
+            push(
+                format!("branches.{bid}.openapi.auth.secret"),
+                &openapi.auth.secret,
+            );
         }
-        if let Some(ref mcp) = branch.mcp
-            && let Some(ref sec) = mcp.auth.secret
-        {
-            refs.push(("branches.mcp.auth.secret", sec));
+        if let Some(ref mcp) = branch.mcp {
+            push(format!("branches.{bid}.mcp.auth.secret"), &mcp.auth.secret);
+        }
+        if let Some(ref vector) = branch.vector {
+            push(
+                format!("branches.{bid}.vector.auth.secret"),
+                &vector.auth.secret,
+            );
+            push(
+                format!("branches.{bid}.vector.tls_ca_secret"),
+                &vector.tls_ca_secret,
+            );
+            push(
+                format!("branches.{bid}.vector.tls_cert_secret"),
+                &vector.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.vector.tls_key_secret"),
+                &vector.tls_key_secret,
+            );
+        }
+        if let Some(ref a2a) = branch.a2a {
+            push(format!("branches.{bid}.a2a.auth.secret"), &a2a.auth.secret);
+            push(
+                format!("branches.{bid}.a2a.ca_cert_secret"),
+                &a2a.ca_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.a2a.tls_cert_secret"),
+                &a2a.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.a2a.tls_key_secret"),
+                &a2a.tls_key_secret,
+            );
+        }
+        if let Some(ref peer) = branch.peer {
+            push(
+                format!("branches.{bid}.peer.tls_ca_secret"),
+                &peer.tls_ca_secret,
+            );
+            push(
+                format!("branches.{bid}.peer.tls_cert_secret"),
+                &peer.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.peer.tls_key_secret"),
+                &peer.tls_key_secret,
+            );
+        }
+        if let Some(ref gql) = branch.graphql {
+            push(
+                format!("branches.{bid}.graphql.auth.secret"),
+                &gql.auth.secret,
+            );
+            push(
+                format!("branches.{bid}.graphql.tls_ca_secret"),
+                &gql.tls_ca_secret,
+            );
+            push(
+                format!("branches.{bid}.graphql.tls_cert_secret"),
+                &gql.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.graphql.tls_key_secret"),
+                &gql.tls_key_secret,
+            );
+        }
+        if let Some(ref sql) = branch.sql {
+            push(
+                format!("branches.{bid}.sql.password_secret"),
+                &sql.password_secret,
+            );
+        }
+        if let Some(ref grpc) = branch.grpc {
+            push(
+                format!("branches.{bid}.grpc.auth.secret"),
+                &grpc.auth.secret,
+            );
+        }
+        if let Some(ref cli) = branch.cli {
+            push(
+                format!("branches.{bid}.cli.gateway_auth_secret"),
+                &cli.gateway_auth_secret,
+            );
+        }
+        if let Some(ref ndc) = branch.ndc {
+            push(format!("branches.{bid}.ndc.auth.secret"), &ndc.auth.secret);
+            push(
+                format!("branches.{bid}.ndc.tls_ca_secret"),
+                &ndc.tls_ca_secret,
+            );
+            push(
+                format!("branches.{bid}.ndc.tls_cert_secret"),
+                &ndc.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.ndc.tls_key_secret"),
+                &ndc.tls_key_secret,
+            );
+        }
+        if let Some(ref olap) = branch.olap {
+            push(
+                format!("branches.{bid}.olap.auth.secret"),
+                &olap.auth.secret,
+            );
+            push(
+                format!("branches.{bid}.olap.tls_ca_secret"),
+                &olap.tls_ca_secret,
+            );
+            push(
+                format!("branches.{bid}.olap.tls_cert_secret"),
+                &olap.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.olap.tls_key_secret"),
+                &olap.tls_key_secret,
+            );
+        }
+        if let Some(ref surreal) = branch.surreal {
+            push(
+                format!("branches.{bid}.surreal.auth.username_secret"),
+                &surreal.auth.username_secret,
+            );
+            push(
+                format!("branches.{bid}.surreal.auth.secret"),
+                &surreal.auth.secret,
+            );
+            push(
+                format!("branches.{bid}.surreal.tls_ca_secret"),
+                &surreal.tls_ca_secret,
+            );
+            push(
+                format!("branches.{bid}.surreal.tls_cert_secret"),
+                &surreal.tls_cert_secret,
+            );
+            push(
+                format!("branches.{bid}.surreal.tls_key_secret"),
+                &surreal.tls_key_secret,
+            );
         }
     }
+    refs
+}
+
+fn check_transport_tls_and_db_posture(
+    report: &mut DoctorReport,
+    config_path: &Path,
+    cfg: &GapConfig,
+) {
+    let has_cert = cfg.server.tls_cert_secret.is_some();
+    let has_key = cfg.server.tls_key_secret.is_some();
+    if cfg.server.http3_listen.is_some() && !(has_cert && has_key) {
+        let status = if cfg.profile == Profile::Prod {
+            DoctorStatus::Fail
+        } else {
+            DoctorStatus::Warn
+        };
+        report.push(DoctorCheckEntry {
+            id: "server.tls".to_owned(),
+            status,
+            message: "`server.http3_listen` is set without both `server.tls_cert_secret` and `server.tls_key_secret` (OPS-005)".to_owned(),
+            fix: Some("configure both `server.tls_cert_secret` and `server.tls_key_secret`".to_owned()),
+        });
+    } else if has_cert != has_key {
+        report.push(DoctorCheckEntry {
+            id: "server.tls".to_owned(),
+            status: DoctorStatus::Fail,
+            message: "incomplete TCP TLS config: specify both `server.tls_cert_secret` and `server.tls_key_secret`".to_owned(),
+            fix: Some("configure both TLS cert and key secrets".to_owned()),
+        });
+    } else if has_cert && has_key {
+        report.push(DoctorCheckEntry {
+            id: "server.tls".to_owned(),
+            status: DoctorStatus::Ok,
+            message: "TLS cert and key secrets configured for TCP/HTTP3 listeners".to_owned(),
+            fix: None,
+        });
+    }
+
+    let base_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
+    let raw_db = Path::new(&cfg.storage.sqlite_path);
+    let db_path = if raw_db.is_absolute() {
+        raw_db.to_path_buf()
+    } else {
+        base_dir.join(raw_db)
+    };
+    if let Ok(meta) = fs::symlink_metadata(&db_path) {
+        if meta.file_type().is_symlink() {
+            report.push(DoctorCheckEntry {
+                id: "storage.sqlite_permissions".to_owned(),
+                status: DoctorStatus::Fail,
+                message: format!("SQLite DB `{}` is a symlink", db_path.display()),
+                fix: Some("replace symlink with a regular 0600 SQLite database file".to_owned()),
+            });
+        } else {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mode = meta.permissions().mode() & 0o777;
+                if mode & 0o077 != 0 {
+                    report.push(DoctorCheckEntry {
+                        id: "storage.sqlite_permissions".to_owned(),
+                        status: if cfg.profile == Profile::Prod {
+                            DoctorStatus::Fail
+                        } else {
+                            DoctorStatus::Warn
+                        },
+                        message: format!(
+                            "SQLite DB `{}` permissions are {mode:#05o}; expected 0600 or stricter (SEC-040)",
+                            db_path.display()
+                        ),
+                        fix: Some(format!("run `chmod 0600 {}`", db_path.display())),
+                    });
+                } else {
+                    report.push(DoctorCheckEntry {
+                        id: "storage.sqlite_permissions".to_owned(),
+                        status: DoctorStatus::Ok,
+                        message: format!(
+                            "SQLite DB `{}` permissions are strict ({mode:#05o})",
+                            db_path.display()
+                        ),
+                        fix: None,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn check_vault_posture(report: &mut DoctorReport, cfg: &GapConfig) {
+    let refs = collect_all_secret_refs(cfg);
 
     if refs.is_empty() {
         report.push(DoctorCheckEntry {
@@ -1501,18 +1792,46 @@ fn check_models(report: &mut DoctorReport, opts: &DoctorOptions) {
         Ok(paths) => report.push(DoctorCheckEntry {
             id: "models.s1".to_owned(),
             status: DoctorStatus::Ok,
-            message: format!("all {} model artifacts verified against pinned sha256", paths.len()),
+            message: format!(
+                "all {} model artifacts verified against pinned sha256",
+                paths.len()
+            ),
             fix: None,
         }),
-        Err(err) => report.push(DoctorCheckEntry {
-            id: "models.s1".to_owned(),
-            status: DoctorStatus::Warn,
-            message: format!(
-                "model cache incomplete or unverified offline ({}); runtime will degrade safely to router baseline (RTE-044): {err}",
-                manifest.entries().len()
-            ),
-            fix: Some("run `gap models pull` in an online environment to populate cache".to_owned()),
-        }),
+        Err(err) => {
+            let msg = err.message().to_ascii_lowercase();
+            let is_tamper = err.code() == gap_core::error::ErrorCode::ValidationError
+                || msg.contains("sha256 mismatch")
+                || msg.contains("size mismatch")
+                || msg.contains("corrupt")
+                || msg.contains("symlink");
+            if is_tamper {
+                report.push(DoctorCheckEntry {
+                    id: "models.s1".to_owned(),
+                    status: DoctorStatus::Fail,
+                    message: format!(
+                        "model artifact integrity/tamper verification failed (SEC-102): {err}"
+                    ),
+                    fix: Some(
+                        "delete tampered cached artifact and re-pull verified weights via `gap models pull`"
+                            .to_owned(),
+                    ),
+                });
+            } else {
+                report.push(DoctorCheckEntry {
+                    id: "models.s1".to_owned(),
+                    status: DoctorStatus::Warn,
+                    message: format!(
+                        "model cache incomplete offline ({}); runtime will degrade safely to router baseline (RTE-044): {err}",
+                        manifest.entries().len()
+                    ),
+                    fix: Some(
+                        "run `gap models pull` in an online environment to populate cache"
+                            .to_owned(),
+                    ),
+                });
+            }
+        }
     }
 }
 

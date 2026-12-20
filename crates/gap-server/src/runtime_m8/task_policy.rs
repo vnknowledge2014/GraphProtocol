@@ -80,16 +80,20 @@ pub(super) fn build_req_ctx_from_builtin(
         })?),
         None => None,
     };
+    let scoped_snap = gap_transport::engine::scope_snapshot_to_tenant(
+        Arc::clone(req.snapshot),
+        &req.principal.tenant,
+    );
     RequestContext::try_new(
         uuid::Uuid::now_v7(),
         req.principal.tenant.clone(),
         req.principal.clone(),
-        std::time::Instant::now() + Duration::from_secs(30),
+        req.deadline.into_std(),
         Budget::new(100_000),
         gap_core::context::TraceCtx::generate_root(false),
         0,
         idem_key,
-        Arc::clone(req.snapshot),
+        scoped_snap,
     )
 }
 

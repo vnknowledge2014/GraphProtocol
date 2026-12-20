@@ -1520,7 +1520,7 @@ mod tests {
                 .expect_err("__Schema as field must fail ReservedName");
         assert_eq!(res_err[0].code(), ErrorCode::ReservedName);
 
-        // 4. Negative list-size arg rejected, and arg_ls > default_list_size is not clamped down.
+        // 4. Negative list-size arg rejected, and arg_ls > default_list_size clamps per GQL-041 with warning.
         let neg_doc = crate::validate_document(
             &schema,
             "{ items(first: -5) { id } }",
@@ -1551,9 +1551,16 @@ mod tests {
             crate::cost::CostModelConfig::default(),
         )
         .expect("cost computes");
+        assert_eq!(
+            big_est.planned_cost, 101,
+            "GQL-041 clamps m(F) to min(arg_ls, @cost.listSize, default_list=100): {big_est:?}"
+        );
         assert!(
-            big_est.planned_cost >= 250,
-            "requested list size 250 must not clamp down to default 100: {big_est:?}"
+            big_est
+                .warnings
+                .iter()
+                .any(|w| w.contains("clamped to 100")),
+            "expected clamp warning: {big_est:?}"
         );
 
         // 5. Billion-laughs fragment DAG bomb terminates bounded with ComplexityExceeded.

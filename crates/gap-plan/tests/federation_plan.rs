@@ -1078,6 +1078,8 @@ fn m20_batch2a_zero_spec_hash_and_cache_hit_recost_regressions() {
     assert_eq!(err_empty.code(), ErrorCode::BranchDrift);
 
     // 3. `get_or_plan_federated_for_operation` re-costs Request 2's variables on cache hit.
+    // Per GQL-041, `items(first: $n) { id }` costs `1 + min(n, default_list_size=100)`, so
+    // `n=2` costs `3 <= 100` while `n=5000` clamps to `100` and costs `101 > 100`.
     let sdl = "type Item { id: ID! } type Query { items(first: Int!): [Item!]! }";
     let schema =
         apollo_compiler::Schema::parse_and_validate(sdl, "recost.graphql").expect("schema");
@@ -1100,7 +1102,7 @@ fn m20_batch2a_zero_spec_hash_and_cache_hit_recost_regressions() {
     )
     .expect("big valid");
     let mut cfg = PlanConfig::default();
-    cfg.limits.max_cost_units = 500;
+    cfg.limits.max_cost_units = 100;
     let cache = PlanCache::default();
     let doc_hash = [0x44; 32];
     let build_plan = || {

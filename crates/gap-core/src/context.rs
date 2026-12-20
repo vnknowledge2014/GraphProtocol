@@ -401,6 +401,12 @@ impl RequestContext {
                 "principal tenant does not match request tenant",
             ));
         }
+        if snapshot.tenant_id != principal.tenant {
+            return Err(GapError::new(
+                ErrorCode::TenantMismatch,
+                "snapshot tenant does not match principal tenant",
+            ));
+        }
         Ok(Self {
             request_id,
             tenant,
@@ -481,7 +487,7 @@ mod tests {
     fn inv_09_request_context_enforces_tenant_match_and_mints_tenant_scope() {
         let acme: TenantId = "acme".parse().expect("valid tenant");
         let globex: TenantId = "globex".parse().expect("valid tenant");
-        let snap = Arc::new(Snapshot::empty(7));
+        let snap = Arc::new(Snapshot::empty_for_tenant(7, acme.clone()));
         let now = Instant::now();
 
         let mismatched = RequestContext::try_new(

@@ -22,7 +22,9 @@ use gap_core::transport_mode::{
 use gap_sec::crypto::{blake3_hash, hex_decode, hex_encode};
 use gap_sec::egress::EgressPolicy;
 use gap_sec::pairing::{HybridPeerKeypair, LanTrustStore, PairingError, generate_pairing_nonce};
-use gap_sec::vault::{Redactor, SecretString as VaultSecretString};
+use gap_sec::vault::{
+    Redactor, SecretString as VaultSecretString, VaultError, read_secret_file_strict,
+};
 use gap_server::Bytes;
 use gap_server::net_http_client::{HttpClient, HttpRequest};
 use gap_server::net_lan_peer::{LanPeerRequest, LanPqcClient, LanPqcConfig};
@@ -440,10 +442,21 @@ pub fn load_or_create_lan_identity_in(
                     path.display()
                 )));
             }
-            let raw = fs::read_to_string(&path).map_err(|e| {
-                CliExecError::runtime(format!("read LAN identity `{}`: {e}", path.display()))
+            let secret = read_secret_file_strict(&path).map_err(|err| match err {
+                VaultError::InsecurePermissions { mode, .. } => CliExecError::security(format!(
+                    "insecure permissions {mode:04o} on LAN identity `{}`; require 0600 or stricter (SEC-040)",
+                    path.display()
+                )),
+                VaultError::InvalidKey { .. } => CliExecError::security(format!(
+                    "refusing symlink or non-regular key file `{}`",
+                    path.display()
+                )),
+                other => CliExecError::runtime(format!(
+                    "read LAN identity `{}`: {other}",
+                    path.display()
+                )),
             })?;
-            let decoded = hex_decode(raw.trim()).map_err(|e| {
+            let decoded = hex_decode(secret.expose_secret().trim()).map_err(|e| {
                 CliExecError::runtime(format!(
                     "corrupt LAN identity hex `{}`: {e}",
                     path.display()
@@ -483,15 +496,30 @@ pub fn load_or_create_lan_identity_in(
             let mut f = opts.open(&tmp_path).map_err(|e| {
                 CliExecError::runtime(format!("create temp key `{}`: {e}", tmp_path.display()))
             })?;
-            f.write_all(hex.as_bytes()).map_err(|e| {
-                CliExecError::runtime(format!("write temp key `{}`: {e}", tmp_path.display()))
-            })?;
-            f.sync_all().map_err(|e| {
-                CliExecError::runtime(format!("sync temp key `{}`: {e}", tmp_path.display()))
-            })?;
-            fs::rename(&tmp_path, &path).map_err(|e| {
-                CliExecError::runtime(format!("commit LAN identity `{}`: {e}", path.display()))
-            })?;
+            if let Err(e) = f.write_all(hex.as_bytes()) {
+                drop(f);
+                let _ = fs::remove_file(&tmp_path);
+                return Err(CliExecError::runtime(format!(
+                    "write temp key `{}`: {e}",
+                    tmp_path.display()
+                )));
+            }
+            if let Err(e) = f.sync_all() {
+                drop(f);
+                let _ = fs::remove_file(&tmp_path);
+                return Err(CliExecError::runtime(format!(
+                    "sync temp key `{}`: {e}",
+                    tmp_path.display()
+                )));
+            }
+            drop(f);
+            if let Err(e) = fs::rename(&tmp_path, &path) {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(CliExecError::runtime(format!(
+                    "commit LAN identity `{}`: {e}",
+                    path.display()
+                )));
+            }
             let fp = keypair
                 .fingerprint()
                 .map_err(|e| CliExecError::runtime(e.message().to_owned()))?;

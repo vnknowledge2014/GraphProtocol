@@ -834,9 +834,24 @@ pub fn build_configured_enricher_with_redactor<R: DnsResolver + 'static>(
                 .map(str::trim)
                 .filter(|m| !m.is_empty())
                 .unwrap_or("heuristic-constrained-v1");
+            let tenant_id = server_file
+                .config()
+                .gateway
+                .default_tenant
+                .as_str()
+                .to_owned();
+            let policy_hash = gap_sec::crypto::hex_encode(&gap_sec::crypto::blake3_hash(
+                format!(
+                    "enricher:{}:{tenant_id}:{model_id}",
+                    server_file.config().security.policy_dir
+                )
+                .as_bytes(),
+            ));
             Ok(ConfiguredEnricher::Heuristic {
                 enricher: LlmEnricher::new(HeuristicConstrainedBackend, cache_arc)
-                    .with_redactor(redactor),
+                    .with_redactor(redactor)
+                    .with_tenant_id(tenant_id)
+                    .with_policy_hash(policy_hash),
                 config: derive_enrichment_config(cfg, "gap-heuristic-enricher", model_id),
             })
         }
@@ -949,9 +964,25 @@ pub fn build_configured_enricher_with_redactor<R: DnsResolver + 'static>(
                         use_response_format: cfg.use_response_format,
                         has_local_cidrs: !local_cidrs.is_empty(),
                     };
+                    let tenant_id = server_file
+                        .config()
+                        .gateway
+                        .default_tenant
+                        .as_str()
+                        .to_owned();
+                    let policy_hash = gap_sec::crypto::hex_encode(&gap_sec::crypto::blake3_hash(
+                        format!(
+                            "enricher:{}:{tenant_id}:{model}",
+                            server_file.config().security.policy_dir
+                        )
+                        .as_bytes(),
+                    ));
                     let backend = OpenAiCompatLlmBackend::new(oai_cfg, transport);
                     Ok(ConfiguredEnricher::OpenAiCompatible {
-                        enricher: LlmEnricher::new(backend, cache_arc).with_redactor(redactor),
+                        enricher: LlmEnricher::new(backend, cache_arc)
+                            .with_redactor(redactor)
+                            .with_tenant_id(tenant_id)
+                            .with_policy_hash(policy_hash),
                         config: derive_enrichment_config(
                             cfg,
                             "gap-openai-compatible-enricher",
@@ -971,9 +1002,25 @@ pub fn build_configured_enricher_with_redactor<R: DnsResolver + 'static>(
                         max_tokens: cfg.max_tokens,
                         has_local_cidrs: !local_cidrs.is_empty(),
                     };
+                    let tenant_id = server_file
+                        .config()
+                        .gateway
+                        .default_tenant
+                        .as_str()
+                        .to_owned();
+                    let policy_hash = gap_sec::crypto::hex_encode(&gap_sec::crypto::blake3_hash(
+                        format!(
+                            "enricher:{}:{tenant_id}:{model}",
+                            server_file.config().security.policy_dir
+                        )
+                        .as_bytes(),
+                    ));
                     let backend = AnthropicLlmBackend::new(anth_cfg, transport);
                     Ok(ConfiguredEnricher::Anthropic {
-                        enricher: LlmEnricher::new(backend, cache_arc).with_redactor(redactor),
+                        enricher: LlmEnricher::new(backend, cache_arc)
+                            .with_redactor(redactor)
+                            .with_tenant_id(tenant_id)
+                            .with_policy_hash(policy_hash),
                         config: derive_enrichment_config(cfg, "gap-anthropic-enricher", model),
                     })
                 }

@@ -1625,13 +1625,7 @@ pub(crate) fn evaluate_pipeline_request_cost(
                     prod = prod.saturating_mul(edge_bound.max(1));
                 }
                 if per_key_fallback_used && prod > 16 {
-                    return Err(GapError::new(
-                        ErrorCode::ComplexityExceeded,
-                        format!(
-                            "pipeline step `{}` multiplicative fanout {prod} exceeds per-key fallback cap 16 (FLOW-005)",
-                            step.id
-                        ),
-                    ));
+                    prod = 16;
                 }
                 let prod = prod.max(1);
                 if prod > u64::from(config.limits.max_pipeline_fanout) {
@@ -1852,14 +1846,8 @@ fn build_pipeline_plan_core(
                     prod = prod.saturating_mul(edge_bound.max(1));
                 }
 
-                if enforce_request_caps && per_key_fallback_used && prod > 16 {
-                    return Err(GapError::new(
-                        ErrorCode::ComplexityExceeded,
-                        format!(
-                            "pipeline step `{}` multiplicative fanout {prod} exceeds per-key fallback cap 16 (FLOW-005)",
-                            step.id
-                        ),
-                    ));
+                if per_key_fallback_used && prod > 16 {
+                    prod = 16;
                 }
 
                 let prod = prod.max(1);

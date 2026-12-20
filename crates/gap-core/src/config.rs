@@ -1207,10 +1207,45 @@ pub(crate) fn str_has_parent_dir_or_nul(raw: &str) -> bool {
     path_has_parent_dir_or_nul(Path::new(raw))
 }
 
+fn is_recognized_helper_gap_env(env_key: &str) -> bool {
+    matches!(
+        env_key,
+        "GAP_CONFIG" | "GAP_DRIFT_POLL_INTERVAL_MS" | "GAP_PEER_SUBJECT_ASSERTION"
+    ) || env_key.starts_with("GAP_WORKER_")
+        || env_key.starts_with("GAP_VAULT_")
+}
+
+fn extract_env_secret_refs(toml_str: &str) -> BTreeSet<String> {
+    let mut refs = BTreeSet::new();
+    let mut rest = toml_str;
+    while let Some(pos) = rest.find("env://") {
+        let after = &rest[pos + "env://".len()..];
+        let mut len = 0usize;
+        for (i, b) in after.bytes().enumerate() {
+            let ok = if i == 0 {
+                b.is_ascii_uppercase() || b == b'_'
+            } else {
+                b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'
+            };
+            if ok {
+                len = i + 1;
+            } else {
+                break;
+            }
+        }
+        if len > 0 {
+            refs.insert(after[..len].to_owned());
+        }
+        rest = &after[len..];
+    }
+    refs
+}
+
 fn insert_env_override(
     root: &mut Table,
     env_key: &str,
     raw_value: &str,
+    referenced_env_vars: &BTreeSet<String>,
 ) -> Result<(), ConfigError> {
     let Some(stripped) = env_key.strip_prefix(ENV_OVERRIDE_PREFIX) else {
         return Ok(());
@@ -1218,17 +1253,23 @@ fn insert_env_override(
     if stripped.is_empty() {
         return Err(ConfigError::InvalidEnvKey(env_key.to_owned()));
     }
-    // Only treat `GAP_*__*` nested keys and explicit known top-level scalars (`GAP_PROFILE`) as
-    // config overrides; leave single-underscore `GAP_*` secret variables (e.g. `GAP_BILLING_TOKEN`)
-    // untouched for `env://` resolution (`INV-15`).
+    // Only treat `GAP_*__*` nested keys and `GAP_PROFILE` as config overrides; skip recognized
+    // runtime helper env vars and variables referenced as `env://<VAR>` in the TOML (`INV-15`),
+    // and fail closed on unknown single-underscore `GAP_*` keys.
     if !stripped.contains("__") {
         if stripped.eq_ignore_ascii_case("PROFILE") {
             root.insert(
                 "profile".to_owned(),
                 toml::Value::String(raw_value.to_owned()),
             );
+            return Ok(());
         }
-        return Ok(());
+        if is_recognized_helper_gap_env(env_key) || referenced_env_vars.contains(env_key) {
+            return Ok(());
+        }
+        return Err(ConfigError::Parse(format!(
+            "unknown environment override variable `{env_key}` (expected `GAP_*__*`, `GAP_PROFILE`, a recognized helper var, or an `env://` reference)"
+        )));
     }
     let segments: Vec<String> = stripped
         .split("__")
@@ -1303,8 +1344,9 @@ impl GapConfig {
         let mut table: Table = toml_str
             .parse()
             .map_err(|e: toml::de::Error| ConfigError::Parse(e.message().to_owned()))?;
+        let referenced_env_vars = extract_env_secret_refs(toml_str);
         for (k, v) in env_vars {
-            insert_env_override(&mut table, k.as_ref(), v.as_ref())?;
+            insert_env_override(&mut table, k.as_ref(), v.as_ref(), &referenced_env_vars)?;
         }
         let cfg = Self::deserialize(table)
             .map_err(|e: toml::de::Error| ConfigError::Parse(e.message().to_owned()))?;
@@ -3119,17 +3161,30 @@ x-org-id = "acme"
     // spec: INV-15, SEC-001, SEC-020, SEC-071, RUN-071, FED-008, OPS-010, RTE-049
     #[test]
     fn m20_env_override_ignores_secret_vars_and_validates_prod_security_urls_and_paths() {
-        // Single-underscore GAP_* secret env vars must be ignored; GAP_PROFILE applies.
+        // Referenced `env://` GAP_* secret vars and recognized helper vars are skipped;
+        // GAP_PROFILE applies; unknown unreferenced GAP_* vars fail closed.
+        let secret_ref_toml = r#"
+[auth]
+introspection_client_secret = "env://GAP_BILLING_TOKEN"
+[router]
+provider = "http_sidecar"
+endpoint = "https://router.example.com"
+api_key_secret = "env://GAP_API_KEY"
+"#;
         let cfg = GapConfig::from_toml_and_env(
-            "",
+            secret_ref_toml,
             [
                 ("GAP_BILLING_TOKEN", "super-secret-token"),
                 ("GAP_API_KEY", "another-secret"),
                 ("GAP_PROFILE", "dev"),
             ],
         )
-        .expect("single-underscore GAP_* secret vars must not break deserialization");
+        .expect("referenced env:// GAP_* secret vars must not break deserialization");
         assert_eq!(cfg.profile, Profile::Dev);
+        assert!(
+            GapConfig::from_toml_and_env("", [("GAP_COMPLETELY_UNKNOWN_KEY_XYZ", "1")]).is_err(),
+            "unknown unreferenced GAP_* env var must fail closed"
+        );
 
         // Security posture checks.
         assert!(matches!(

@@ -98,9 +98,11 @@ async fn run_fixture_dir_offline(
                         .expect("single step executes");
                     assert!(
                         obs.matches(expect).is_ok(),
-                        "fixture `{}` mismatch: {:?}",
+                        "fixture `{}` mismatch: {:?} (data={}, errors={:?})",
                         fixture.relative_path,
-                        obs.matches(expect).err()
+                        obs.matches(expect).err(),
+                        obs.data,
+                        obs.errors,
                     );
                     observed_all.push((fixture.relative_path.clone(), obs));
                 }
@@ -112,9 +114,11 @@ async fn run_fixture_dir_offline(
                             .expect("step executes");
                         assert!(
                             obs.matches(&step.expect).is_ok(),
-                            "fixture `{}` step {idx} mismatch: {:?}",
+                            "fixture `{}` step {idx} mismatch: {:?} (data={}, errors={:?})",
                             fixture.relative_path,
-                            obs.matches(&step.expect).err()
+                            obs.matches(&step.expect).err(),
+                            obs.data,
+                            obs.errors,
                         );
                         observed_all.push((format!("{}#{idx}", fixture.relative_path), obs));
                     }
@@ -611,7 +615,9 @@ fn sign_olap_approval(
 ) -> ApprovalProof {
     let args_hash = blake3_hash(&serde_json::to_vec(args).unwrap());
     let args_hex = hex_encode(&args_hash);
-    let secs = 1_764_800_000_i64;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0_i64, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     let nanos = 0_i32;
     let mut msg = Vec::new();
     msg.extend_from_slice(b"gap-approval-v1");

@@ -866,9 +866,11 @@ async fn fed_023_025_setup_and_run() {
         .expect("paired LAN peer succeeds");
     assert_eq!(resp.status, 200);
 
-    // Present a divergent keypair claiming `"peer-alpha"` -> server quarantines as `Drift` (`FED-024`, `FED-025`).
+    // Present a divergent keypair claiming `"peer-alpha"`: unauthenticated inbound handshake MUST be
+    // rejected WITHOUT quarantining the legitimate `"peer-alpha"` record (C-3 DoS resistance).
     let drifted_id =
         Arc::new(HybridPeerKeypair::from_seed(blake3_hash(b"peer-alpha-evil")).unwrap());
+    let drifted_pk = drifted_id.public_key().unwrap();
     let drifted_client = LanPqcClient::from_config_and_store(
         LanPqcConfig::new("peer-alpha", drifted_id).unwrap(),
         &lan_mode,
@@ -876,18 +878,37 @@ async fn fed_023_025_setup_and_run() {
     )
     .unwrap();
     let drift_err = lan_send_boxed(&drifted_client, &mut cli_store, &ok_req).await;
-    assert!(drift_err.is_err(), "drifted key must be rejected");
+    assert!(drift_err.is_err(), "spoofed inbound key must be rejected");
 
-    // Verify controller's `LanTrustStore` quarantined `peer-alpha` as `BranchStatus::Drift`.
-    let updated_store = gateway.transport_controller().trust_store().snapshot();
-    let peer_rec = updated_store.get("peer-alpha").expect("peer still present");
-    assert_eq!(peer_rec.status, BranchStatus::Drift);
+    // Legitimate `"peer-alpha"` stays `BranchStatus::Active` and continues to succeed.
+    let after_spoof = gateway.transport_controller().trust_store().snapshot();
+    assert_eq!(
+        after_spoof.get("peer-alpha").expect("peer still present").status,
+        BranchStatus::Active
+    );
+    let (_p2, resp2) = lan_send_boxed(&ok_client, &mut cli_store, &ok_req)
+        .await
+        .expect("legitimate peer must remain active after inbound spoof attempt");
+    assert_eq!(resp2.status, 200);
 
-    // Even original keypair is now blocked until operator re-verifies/unquarantines!
+    // Outbound verification (`verify_peer_public_key`) DOES quarantine a drifted key as `BranchStatus::Drift`
+    // (`FED-024`, `FED-025`), blocking even the original key until operator re-verification.
+    let mut outbound_store = gateway.transport_controller().trust_store().snapshot();
     assert!(
-        lan_send_boxed(&ok_client, &mut cli_store, &ok_req)
-            .await
-            .is_err()
+        outbound_store
+            .verify_peer_public_key("peer-alpha", &drifted_pk, SystemClock.now_timestamp())
+            .is_err(),
+        "outbound drifted key must be rejected"
+    );
+    assert_eq!(
+        outbound_store.get("peer-alpha").expect("peer still present").status,
+        BranchStatus::Drift
+    );
+    assert!(
+        outbound_store
+            .verify_peer_public_key("peer-alpha", &peer_pk_1, SystemClock.now_timestamp())
+            .is_err(),
+        "quarantined peer must block subsequent verification until cleared"
     );
 
     Box::pin(gateway.transport_controller().shutdown()).await;

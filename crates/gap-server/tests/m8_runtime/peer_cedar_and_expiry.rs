@@ -487,7 +487,7 @@ type Mutation {
 #[tokio::test]
 async fn peer_inbound_omitted_embedding_space_header_still_enforces_cedar_across_query_foreach_subgraph_and_mutate()
  {
-    use gap_exec::mutate::{canonical_args_hash, sign_approval_proof};
+    use gap_exec::mutate::{canonical_args_hash, sign_approval_proof_v2};
 
     let dir = TempDir::new().unwrap();
     let policies_dir = setup_policies_dir(dir.path());
@@ -782,12 +782,15 @@ type Mutation {
 
     // 4a. Mutate with `arguments.input.space = "secret-space"` (with valid ApprovalProof) and NO header -> 403, 0 calls.
     let state_dir = resolve_state_dir(&sf);
-    let (sk, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
+    let sk = gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
 
     let secret_mut_args = json!({ "input": { "space": "secret-space", "id": "p-1" } });
-    let secret_mut_proof = sign_approval_proof(
+    let secret_mut_proof = sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-secret-mut-1",
         "admin",
         decided_at,
@@ -812,7 +815,7 @@ type Mutation {
             "approval": {
                 "approvalId": secret_mut_proof.approval_id,
                 "decidedBy": secret_mut_proof.decided_by,
-                "decidedAt": "2025-01-01T00:00:00Z",
+                "decidedAt": decided_at_str,
                 "signature": secret_mut_proof.signature
             }
         }),
@@ -827,8 +830,10 @@ type Mutation {
 
     // 4b. Mutate with `arguments.space = "secret-space"` and NO header -> 403, 0 calls.
     let secret_del_args = json!({ "space": "secret-space" });
-    let secret_del_proof = sign_approval_proof(
+    let secret_del_proof = sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-secret-del-1",
         "admin",
         decided_at,
@@ -853,7 +858,7 @@ type Mutation {
             "approval": {
                 "approvalId": secret_del_proof.approval_id,
                 "decidedBy": secret_del_proof.decided_by,
-                "decidedAt": "2025-01-01T00:00:00Z",
+                "decidedAt": decided_at_str,
                 "signature": secret_del_proof.signature
             }
         }),
@@ -915,8 +920,10 @@ type Mutation {
     assert_eq!(st_ok_sub, StatusCode::OK, "{body_ok_sub}");
 
     let ok_mut_args = json!({ "input": { "space": "public-space", "id": "p-2" } });
-    let ok_mut_proof = sign_approval_proof(
+    let ok_mut_proof = sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-ok-mut-1",
         "admin",
         decided_at,
@@ -941,7 +948,7 @@ type Mutation {
             "approval": {
                 "approvalId": ok_mut_proof.approval_id,
                 "decidedBy": ok_mut_proof.decided_by,
-                "decidedAt": "2025-01-01T00:00:00Z",
+                "decidedAt": decided_at_str,
                 "signature": ok_mut_proof.signature
             }
         }),
@@ -954,7 +961,7 @@ type Mutation {
 // spec: FED-008, FED-011, INV-04, VEC-008
 #[tokio::test]
 async fn peer_inbound_delete_points_compensation_and_original_args_cannot_bypass_cedar() {
-    use gap_exec::mutate::{canonical_args_hash, sign_approval_proof};
+    use gap_exec::mutate::{canonical_args_hash, sign_approval_proof_v2};
 
     async fn post_json_with_opt_space(
         app: &Router,
@@ -1145,8 +1152,9 @@ type Mutation {
     .unwrap();
     let app = router(Arc::clone(&assembled.app_state));
     let state_dir = resolve_state_dir(&sf);
-    let (sk, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
+    let sk = gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
 
     // 1. originalArguments smuggling `secret-space` while top-level `space` AND header say `public-space`.
     let orig_smuggle_args = json!({
@@ -1160,8 +1168,10 @@ type Mutation {
     });
     for (idx, hdr) in [None, Some("public-space")].into_iter().enumerate() {
         let idem = format!("idem-orig-smuggle-{idx}");
-        let proof = sign_approval_proof(
+        let proof = sign_approval_proof_v2(
             &sk,
+            "default",
+            "shop",
             &format!("appr-orig-{idx}"),
             "admin",
             decided_at,
@@ -1187,7 +1197,7 @@ type Mutation {
                 "approval": {
                     "approvalId": proof.approval_id,
                     "decidedBy": proof.decided_by,
-                    "decidedAt": "2025-01-01T00:00:00Z",
+                    "decidedAt": decided_at_str,
                     "signature": proof.signature
                 }
             }),
@@ -1208,8 +1218,10 @@ type Mutation {
     });
     for (idx, hdr) in [None, Some("public-space")].into_iter().enumerate() {
         let idem = format!("idem-tok-smuggle-{idx}");
-        let proof = sign_approval_proof(
+        let proof = sign_approval_proof_v2(
             &sk,
+            "default",
+            "shop",
             &format!("appr-tok-{idx}"),
             "admin",
             decided_at,
@@ -1235,7 +1247,7 @@ type Mutation {
                 "approval": {
                     "approvalId": proof.approval_id,
                     "decidedBy": proof.decided_by,
-                    "decidedAt": "2025-01-01T00:00:00Z",
+                    "decidedAt": decided_at_str,
                     "signature": proof.signature
                 }
             }),
@@ -1253,8 +1265,10 @@ type Mutation {
     let ok_comp_args = json!({
         "compensationToken": "{\"space\":\"public-space\",\"ids\":[\"p1\"]}"
     });
-    let ok_proof = sign_approval_proof(
+    let ok_proof = sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-comp-ok",
         "admin",
         decided_at,
@@ -1280,7 +1294,7 @@ type Mutation {
             "approval": {
                 "approvalId": ok_proof.approval_id,
                 "decidedBy": ok_proof.decided_by,
-                "decidedAt": "2025-01-01T00:00:00Z",
+                "decidedAt": decided_at_str,
                 "signature": ok_proof.signature
             }
         }),

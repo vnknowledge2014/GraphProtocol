@@ -1210,20 +1210,41 @@ base_url = "https://ext.mock.local"
         "forbidden RHS T2 @join must not leak RHS data: {deny_body}"
     );
 
-    // Part B: With T2 read permitted, querying `{ users { id ext_notes { id body } } }` escalates
-    // `SessionRiskTracker` (`Rule-of-Two` A-taint), so a subsequent REVERSIBLE `createOrder` in the
-    // same session is blocked by Cedar (`GAP_FORBIDDEN`) without human approval.
+    // Part B: Even with T2 read permitted by Cedar, FED-005 normatively excludes T2 branches from
+    // cross-trust `@join` edges (`spec/13-federation.md`, `spec/17-local-lan-and-scale.md`).
+    // Querying the synthetic T0 -> T2 `@join` must still fail closed with `GAP_FORBIDDEN`, while
+    // reading the T2 branch directly escalates `SessionRiskTracker` (`Rule-of-Two` A-taint) and
+    // blocks a subsequent REVERSIBLE `createOrder` in the same session without human approval.
     let (_dir_b, asm_b, app_b, mut_b) = build_join_app(true).await;
-    let (ok_st, ok_body) = post_json(
+    let (join_st, join_body) = post_json(
         &app_b,
         "/graphql",
         "key-operator",
         json!({ "query": "{ users { id ext_notes { id body } } }" }),
     )
     .await;
-    assert_eq!(ok_st, StatusCode::OK, "rhs permitted body: {ok_body}");
     assert_eq!(
-        ok_body["data"]["users"][0]["ext_notes"][0]["body"],
+        join_st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "FED-005 forbids cross-trust T0 -> T2 @join even when Cedar permits T2 read: {join_body}"
+    );
+    assert!(
+        join_body["errors"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|x| x["extensions"]["code"] == "GAP_FORBIDDEN")),
+        "expected GAP_FORBIDDEN from FED-005 cross-trust T2 join guard: {join_body}"
+    );
+
+    let (ok_st, ok_body) = post_json(
+        &app_b,
+        "/graphql",
+        "key-operator",
+        json!({ "query": r#"{ ext_notes(user_id: "u-1") { id body } }"# }),
+    )
+    .await;
+    assert_eq!(ok_st, StatusCode::OK, "direct t2 read body: {ok_body}");
+    assert_eq!(
+        ok_body["data"]["ext_notes"][0]["body"],
         "untrusted-rhs-note"
     );
 

@@ -1062,6 +1062,12 @@ pub fn compute_pre_execution_visibility_hash(
     ]);
     hasher.update(&authz_context.risk_score.to_le_bytes());
     hasher.update(&authz_context.hop.to_le_bytes());
+    if authz_context.time != 0 {
+        hasher.update(&[1]);
+        hasher.update(&authz_context.time.div_euclid(10_000).to_le_bytes());
+    } else {
+        hasher.update(&[0]);
+    }
     hasher.update(&(authz_context.scopes.len() as u64).to_le_bytes());
     for s in &authz_context.scopes {
         hasher.update(&(s.len() as u64).to_le_bytes());
@@ -2393,6 +2399,12 @@ pub fn compute_principal_visibility_hash(
     ]);
     hasher.update(&authz_context.risk_score.to_le_bytes());
     hasher.update(&authz_context.hop.to_le_bytes());
+    if authz_context.time != 0 {
+        hasher.update(&[1]);
+        hasher.update(&authz_context.time.div_euclid(10_000).to_le_bytes());
+    } else {
+        hasher.update(&[0]);
+    }
     hasher.update(&(authz_context.scopes.len() as u64).to_le_bytes());
     for s in &authz_context.scopes {
         hasher.update(&(s.len() as u64).to_le_bytes());

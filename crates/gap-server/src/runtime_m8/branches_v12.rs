@@ -341,6 +341,8 @@ pub async fn build_default_graphql_branch(
         )?;
     }
 
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, &redactor)?;
     let gcfg = GraphqlConfig {
         connector_id: branch_id.to_string(),
         branch_namespace: branch_id.to_string(),
@@ -360,6 +362,7 @@ pub async fn build_default_graphql_branch(
         max_page_size: spec.max_page_size.unwrap_or(100),
         max_response_bytes: server_file.config().limits.max_response_body_bytes,
         tls,
+        approval_verifying_key: Some(approval_vk),
         ..GraphqlConfig::default()
     };
 
@@ -549,6 +552,8 @@ pub async fn build_default_grpc_branch(
         TrustTier::T1 => GrpcTrustTier::T1,
         TrustTier::T2 => GrpcTrustTier::T2,
     };
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, redactor)?;
     let gcfg = GrpcConfig {
         connector_id: branch_id.to_string(),
         endpoint: spec.endpoint.clone(),
@@ -568,6 +573,7 @@ pub async fn build_default_grpc_branch(
         max_in_flight: spec.max_in_flight.unwrap_or(8),
         max_page_size: spec.max_page_size.unwrap_or(256),
         max_response_bytes: server_file.config().limits.max_response_body_bytes,
+        approval_verifying_key: Some(approval_vk),
         ..GrpcConfig::default()
     };
 
@@ -718,6 +724,8 @@ pub async fn build_default_cli_branch(
         );
     }
 
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, redactor)?;
     let ccfg = CliConnectorConfig {
         connector_id: branch_id.to_string(),
         connector_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -726,7 +734,12 @@ pub async fn build_default_cli_branch(
         auth,
         operations,
     };
-    wrap_connector_with_redactor(branch_id, CliConnector::new(ccfg), redactor).await
+    wrap_connector_with_redactor(
+        branch_id,
+        CliConnector::new(ccfg).with_approval_verifying_key(approval_vk),
+        redactor,
+    )
+    .await
 }
 
 /// Builds a repository code/documentation graph branch (`protocol = "code"`) (`DATA-012`).
@@ -742,7 +755,7 @@ pub async fn build_default_code_branch(
         SqliteContextStore::open(SqliteConfig::new(&db_path), Arc::new(SystemClock))
             .map_err(|e| init_err(branch_id, redactor, format!("code store open failed: {e}")))?,
     );
-    let default_tenant: TenantScope = TenantId::default_tenant().scope();
+    let default_tenant: TenantScope = server_file.config().gateway.default_tenant.scope();
     let caller = Caller::new("gap-server");
     if spec.index_on_startup {
         let root_dir = resolve_rel_path(server_file.base_dir(), &spec.root_dir);
@@ -837,6 +850,8 @@ pub async fn build_default_ndc_branch(
         branch_id,
         &redactor,
     )?;
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, &redactor)?;
     let mut ncfg = NdcConfig::new(branch_id.as_str(), &spec.endpoint)
         .with_auth(auth)
         .with_tenant_column(&spec.tenant_column)
@@ -852,7 +867,8 @@ pub async fn build_default_ndc_branch(
         .with_max_rows(spec.max_rows.unwrap_or(1_000))
         .with_max_batch_size(spec.max_batch_size.unwrap_or(64))
         .with_max_in_flight(spec.max_in_flight.unwrap_or(64))
-        .with_max_response_bytes(server_file.config().limits.max_response_body_bytes);
+        .with_max_response_bytes(server_file.config().limits.max_response_body_bytes)
+        .with_approval_verifying_key(approval_vk);
     if let Some(ms) = spec.timeout_ms {
         ncfg = ncfg.with_timeout(Duration::from_millis(ms));
     }
@@ -1262,13 +1278,23 @@ pub async fn build_default_browser_branch(
     server_file: &ServerFile,
     _branch_index: usize,
     branch_id: &BranchId,
-    _trust_tier: TrustTier,
+    trust_tier: TrustTier,
     spec: &BrowserBranchSpec,
 ) -> Result<BranchRuntime, BranchBuildError> {
     let (redactor, vault) = redacting_vault(server_file);
+    if trust_tier != TrustTier::T2 {
+        return Err(init_err(
+            branch_id,
+            &redactor,
+            "browser branches must remain TrustTier::T2 (external web content is untrusted, CUA-002)",
+        ));
+    }
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, &redactor)?;
     let policy = gap_ngc_browser::BrowserPolicy::from_spec(spec.clone())
         .with_vault(vault)
-        .with_redactor(Arc::clone(&redactor));
+        .with_redactor(Arc::clone(&redactor))
+        .with_approval_verifying_key(approval_vk);
     let driver = Arc::new(gap_ngc_browser::CdpBrowserDriver::new(policy.clone()));
     let connector = gap_ngc_browser::BrowserConnector::new(branch_id.as_str(), policy, driver);
     wrap_connector_with_redactor(branch_id, connector, &redactor).await
@@ -1313,8 +1339,11 @@ pub async fn build_default_computer_branch(
         kill_switch: gap_ngc_computer::KillSwitch::new(),
         snapshot_generation: 1,
     };
+    let approval_vk =
+        super::vault_and_branches::load_approval_verifying_key(server_file, branch_id, &redactor)?;
     let connector = gap_ngc_computer::ComputerConnector::new(cfg)
-        .map_err(|e| init_err(branch_id, &redactor, e.to_string()))?;
+        .map_err(|e| init_err(branch_id, &redactor, e.to_string()))?
+        .with_approval_verifying_key(approval_vk);
     wrap_connector_with_redactor(branch_id, connector, &redactor).await
 }
 

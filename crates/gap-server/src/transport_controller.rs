@@ -1696,12 +1696,12 @@ async fn execute_origin_stamped_graphql(
 
     let raw_json: Value = match serde_json::from_slice(body_bytes) {
         Ok(val) => val,
-        Err(err) => {
+        Err(_) => {
             return json_error_response(
                 StatusCode::BAD_REQUEST,
                 media,
                 "GRAPHQL_PARSE_FAILED",
-                &format!("invalid GraphQL JSON payload: {err}"),
+                "invalid GraphQL JSON payload",
             );
         }
     };
@@ -1719,12 +1719,12 @@ async fn execute_origin_stamped_graphql(
         Value::Object(_) => {
             let gql_req: GraphqlRequest = match serde_json::from_value(raw_json) {
                 Ok(req) => req,
-                Err(err) => {
+                Err(_) => {
                     return json_error_response(
                         StatusCode::BAD_REQUEST,
                         media,
                         "BAD_REQUEST",
-                        &format!("invalid GraphQL request object: {err}"),
+                        "invalid GraphQL request object",
                     );
                 }
             };
@@ -1736,6 +1736,9 @@ async fn execute_origin_stamped_graphql(
             build_graphql_http_response(status, media, body)
         }
         Value::Array(items) => {
+            let max_batch = usize::try_from(state.config.limits.max_root_fields)
+                .unwrap_or(MAX_LAN_BINARY_BATCH_CAP)
+                .clamp(1, MAX_LAN_BINARY_BATCH_CAP);
             if items.is_empty() {
                 return json_error_response(
                     StatusCode::BAD_REQUEST,
@@ -1744,16 +1747,27 @@ async fn execute_origin_stamped_graphql(
                     "empty GraphQL batch array",
                 );
             }
+            if items.len() > max_batch {
+                return json_error_response(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    media,
+                    "COMPLEXITY_EXCEEDED",
+                    &format!(
+                        "GraphQL batch array length {} exceeds cap ({max_batch})",
+                        items.len()
+                    ),
+                );
+            }
             let mut results = Vec::with_capacity(items.len());
             for item in items {
                 let gql_req: GraphqlRequest = match serde_json::from_value(item) {
                     Ok(req) => req,
-                    Err(err) => {
+                    Err(_) => {
                         return json_error_response(
                             StatusCode::BAD_REQUEST,
                             media,
                             "BAD_REQUEST",
-                            &format!("invalid GraphQL batch item: {err}"),
+                            "invalid GraphQL batch item",
                         );
                     }
                 };
@@ -1806,16 +1820,31 @@ async fn execute_single_graphql(
     let request_id_str = resolve_request_id(headers);
     let request_id = Uuid::parse_str(&request_id_str).unwrap_or_else(|_| Uuid::now_v7());
     let idempotency_key = headers
-        .get("x-idempotency-key")
+        .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
         .and_then(|raw| IdempotencyKey::new(raw).ok());
-    let hop = headers
-        .get("x-gap-hop")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|raw| raw.trim().parse::<u8>().ok())
-        .unwrap_or(0);
+    let hop = if principal.transport_origin() == Some(TransportOrigin::OfflineLanPqc) {
+        headers
+            .get("x-gap-hop")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|raw| raw.trim().parse::<u8>().ok())
+            .unwrap_or(0)
+    } else if headers.contains_key("x-gap-hop") {
+        admit_guard.set_outcome(AdmissionOutcome::Ignore);
+        admit_guard.release();
+        return (
+            StatusCode::FORBIDDEN,
+            error_graphql_response(GapError::new(
+                ErrorCode::Forbidden,
+                "caller-supplied `x-gap-hop` header is forbidden on untrusted transports",
+            )),
+        );
+    } else {
+        0
+    };
 
-    let snapshot_arc = state.snapshot.pin();
+    let snapshot_arc =
+        gap_transport::engine::scope_snapshot_to_tenant(state.snapshot.pin(), &principal.tenant);
 
     let ctx = match RequestContext::try_new(
         request_id,
@@ -1876,6 +1905,18 @@ fn status_for_graphql_response(resp: &GraphqlResponse) -> StatusCode {
             }
             ErrorCode::DeadlineExceeded | ErrorCode::BranchTimeout => {
                 return StatusCode::REQUEST_TIMEOUT;
+            }
+            ErrorCode::ParseError
+            | ErrorCode::ValidationError
+            | ErrorCode::TypeMismatch
+            | ErrorCode::UnknownField
+            | ErrorCode::OperationNotAllowed
+            | ErrorCode::ComplexityExceeded
+            | ErrorCode::DepthExceeded
+            | ErrorCode::UnsupportedFeature
+            | ErrorCode::PartitionKeyRequired
+            | ErrorCode::IdempotencyConflict => {
+                return StatusCode::UNPROCESSABLE_ENTITY;
             }
             _ => {}
         }
@@ -2018,13 +2059,25 @@ async fn run_offline_lan_accept_loop(
     ctx: OfflineLanServeContext,
     cancel: CancellationToken,
 ) {
+    let conn_permits = Arc::new(tokio::sync::Semaphore::new(MAX_LAN_CONNECTIONS));
     let drain_notify = Arc::new(Notify::new());
     loop {
-        let accepted_tcp = tokio::select! {
+        let permit = tokio::select! {
             () = cancel.cancelled() => break,
+            p = Arc::clone(&conn_permits).acquire_owned() => match p {
+                Ok(p) => p,
+                Err(_) => break,
+            },
+        };
+        let accepted_tcp = tokio::select! {
+            () = cancel.cancelled() => {
+                drop(permit);
+                break;
+            }
             res = listener.accept() => match res {
                 Ok(pair) => pair,
                 Err(err) => {
+                    drop(permit);
                     tracing::warn!(error = %err, "offline_lan TCP accept error");
                     tokio::time::sleep(Duration::from_millis(10)).await;
                     continue;
@@ -2039,6 +2092,7 @@ async fn run_offline_lan_accept_loop(
                 .iter()
                 .any(|cidr| cidr.contains(peer_addr.ip()))
         {
+            drop(permit);
             tracing::warn!(%peer_addr, "offline_lan rejected connection outside lan_allow_cidrs");
             drop(tcp);
             continue;
@@ -2048,6 +2102,7 @@ async fn run_offline_lan_accept_loop(
         let conn_cancel = cancel.child_token();
         let notify = Arc::clone(&drain_notify);
         tokio::spawn(async move {
+            let _permit = permit;
             let _guard = ActiveCounterGuard::acquire(Arc::clone(&conn_ctx.active_connections));
             handle_offline_lan_connection(tcp, conn_ctx, conn_cancel).await;
             drop(_guard);
@@ -2065,6 +2120,7 @@ async fn run_offline_lan_accept_loop(
     }
 }
 
+const MAX_LAN_CONNECTIONS: usize = 64;
 const MAX_LAN_BINARY_INFLIGHT: usize = 32;
 const MAX_LAN_BINARY_BATCH_CAP: usize = 64;
 const CREDENTIAL_HEADER_NAMES: &[&str] = &[
@@ -2261,12 +2317,22 @@ async fn try_read_lan_wire_frame<S: tokio::io::AsyncRead + Unpin>(
         .await
         .map_err(|err| format!("reading LAN GAPB header failed: {err}"))?;
     let parsed = parse_frame_header(&header, max_frame_bytes).map_err(|err| err.to_string())?;
-    let mut buf = vec![0_u8; GAPB_HEADER_LEN + parsed.payload_len];
-    buf[..GAPB_HEADER_LEN].copy_from_slice(&header);
-    stream
-        .read_exact(&mut buf[GAPB_HEADER_LEN..])
-        .await
-        .map_err(|err| format!("reading LAN GAPB payload failed: {err}"))?;
+    let mut buf = Vec::with_capacity(GAPB_HEADER_LEN + parsed.payload_len.min(64 * 1024));
+    buf.extend_from_slice(&header);
+    let mut remaining = parsed.payload_len;
+    let mut chunk = [0_u8; 8192];
+    while remaining > 0 {
+        let want = remaining.min(chunk.len());
+        let n = stream
+            .read(&mut chunk[..want])
+            .await
+            .map_err(|err| format!("reading LAN GAPB payload failed: {err}"))?;
+        if n == 0 {
+            return Err("truncated LAN GAPB payload".to_owned());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        remaining -= n;
+    }
     let (frame, _) = decode_frame(&buf, max_frame_bytes).map_err(|err| err.to_string())?;
     Ok(Some(frame))
 }
@@ -2314,12 +2380,8 @@ fn parse_wire_json_object(
     }
     check_json_depth(raw, max_json_depth)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.message().to_owned()))?;
-    let val: Value = serde_json::from_slice(raw).map_err(|e| {
-        (
-            StatusCode::BAD_REQUEST,
-            format!("invalid `{field}` JSON: {e}"),
-        )
-    })?;
+    let val: Value = serde_json::from_slice(raw)
+        .map_err(|_| (StatusCode::BAD_REQUEST, format!("invalid `{field}` JSON")))?;
     if find_spoofed_origin_in_json(&val) {
         return Err((
             StatusCode::FORBIDDEN,
@@ -2481,6 +2543,48 @@ async fn execute_offline_lan_wire_request(
     }
 }
 
+fn encode_lan_frame_or_error(
+    frame: &GapWireFrame,
+    stream_id: u64,
+    max_frame_cap: usize,
+) -> Option<Bytes> {
+    match encode_frame(frame, max_frame_cap) {
+        Ok(encoded) => Some(encoded),
+        Err(err) => {
+            let err_frame = gapb_protocol_error_frame(
+                stream_id,
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "RESPONSE_TOO_LARGE",
+                &format!("failed encoding GAPB response frame: {err}"),
+            );
+            encode_frame(&err_frame, max_frame_cap.max(1024)).ok()
+        }
+    }
+}
+
+async fn write_lan_bytes_with_timeout<W: tokio::io::AsyncWrite + Unpin>(
+    writer: &mut W,
+    bytes: &[u8],
+    flush: bool,
+    timeout: Duration,
+) -> bool {
+    if !matches!(
+        tokio::time::timeout(timeout, writer.write_all(bytes)).await,
+        Ok(Ok(()))
+    ) {
+        return false;
+    }
+    if flush
+        && !matches!(
+            tokio::time::timeout(timeout, writer.flush()).await,
+            Ok(Ok(()))
+        )
+    {
+        return false;
+    }
+    true
+}
+
 async fn serve_offline_lan_binary_stream<S>(
     stream: BufReader<S>,
     ctx: OfflineLanServeContext,
@@ -2498,6 +2602,7 @@ async fn serve_offline_lan_binary_stream<S>(
 
     let (mut read_half, mut write_half) = tokio::io::split(stream);
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(MAX_LAN_BINARY_INFLIGHT * 2);
+    let inflight_permits = Arc::new(tokio::sync::Semaphore::new(MAX_LAN_BINARY_INFLIGHT));
     let mut tasks: JoinSet<()> = JoinSet::new();
 
     loop {
@@ -2508,11 +2613,7 @@ async fn serve_offline_lan_binary_stream<S>(
             }
             maybe_bytes = out_rx.recv() => {
                 if let Some(bytes) = maybe_bytes {
-                    if write_half.write_all(&bytes).await.is_err() {
-                        tasks.abort_all();
-                        return;
-                    }
-                    if out_rx.is_empty() && write_half.flush().await.is_err() {
+                    if !write_lan_bytes_with_timeout(&mut write_half, &bytes, out_rx.is_empty(), io_timeout).await {
                         tasks.abort_all();
                         return;
                     }
@@ -2529,24 +2630,25 @@ async fn serve_offline_lan_binary_stream<S>(
                                 let pong = GapWireFrame {
                                     payload: Some(gap_wire_frame::Payload::Pong(nonce)),
                                 };
-                                if let Ok(encoded) = encode_frame(&pong, max_frame_cap) {
+                                if let Some(encoded) = encode_lan_frame_or_error(&pong, 0, max_frame_cap) {
                                     let _ = out_tx.send(encoded).await;
                                 }
                             }
                             Some(gap_wire_frame::Payload::Request(wire_req)) => {
-                                let req_ctx = OfflineLanServeContext {
-                                    assembled: Arc::clone(&ctx.assembled),
-                                    acceptor: Arc::clone(&ctx.acceptor),
-                                    trust_store: ctx.trust_store.clone(),
-                                    allow_cidrs: Arc::clone(&ctx.allow_cidrs),
-                                    local_node_id: ctx.local_node_id.clone(),
-                                    max_hops: ctx.max_hops,
-                                    shutdown_grace: ctx.shutdown_grace,
-                                    active_connections: Arc::clone(&ctx.active_connections),
+                                let permit = tokio::select! {
+                                    biased;
+                                    () = cancel.cancelled() => break,
+                                    p = Arc::clone(&inflight_permits).acquire_owned() => match p {
+                                        Ok(p) => p,
+                                        Err(_) => break,
+                                    },
                                 };
+                                let req_ctx = ctx.clone();
                                 let peer = remote_peer.clone();
                                 let tx = out_tx.clone();
                                 tasks.spawn(async move {
+                                    let _permit = permit;
+                                    let sid = wire_req.stream_id;
                                     let resp = Box::pin(execute_offline_lan_wire_request(
                                         &req_ctx,
                                         &peer,
@@ -2557,15 +2659,16 @@ async fn serve_offline_lan_binary_stream<S>(
                                     let out = GapWireFrame {
                                         payload: Some(gap_wire_frame::Payload::Response(resp)),
                                     };
-                                    if let Ok(encoded) = encode_frame(&out, max_frame_cap) {
+                                    if let Some(encoded) = encode_lan_frame_or_error(&out, sid, max_frame_cap) {
                                         let _ = tx.send(encoded).await;
                                     }
                                 });
                             }
                             Some(gap_wire_frame::Payload::BatchRequest(batch)) => {
                                 if batch.requests.len() > max_batch {
+                                    let bid = batch.batch_id;
                                     let err_frame = gapb_protocol_error_frame(
-                                        batch.batch_id,
+                                        bid,
                                         StatusCode::UNPROCESSABLE_ENTITY,
                                         "COMPLEXITY_EXCEEDED",
                                         &format!(
@@ -2573,41 +2676,67 @@ async fn serve_offline_lan_binary_stream<S>(
                                             batch.requests.len()
                                         ),
                                     );
-                                    if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                                    if let Some(encoded) = encode_lan_frame_or_error(&err_frame, bid, max_frame_cap) {
                                         let _ = out_tx.send(encoded).await;
                                     }
                                 } else {
-                                    let req_ctx = OfflineLanServeContext {
-                                        assembled: Arc::clone(&ctx.assembled),
-                                        acceptor: Arc::clone(&ctx.acceptor),
-                                        trust_store: ctx.trust_store.clone(),
-                                        allow_cidrs: Arc::clone(&ctx.allow_cidrs),
-                                        local_node_id: ctx.local_node_id.clone(),
-                                        max_hops: ctx.max_hops,
-                                        shutdown_grace: ctx.shutdown_grace,
-                                        active_connections: Arc::clone(&ctx.active_connections),
-                                    };
+                                    let req_ctx = ctx.clone();
                                     let peer = remote_peer.clone();
                                     let tx = out_tx.clone();
+                                    let permits = Arc::clone(&inflight_permits);
+                                    let shut_c = cancel.clone();
                                     tasks.spawn(async move {
+                                        let bid = batch.batch_id;
                                         let futs = batch.requests.into_iter().map(|item| {
-                                            Box::pin(execute_offline_lan_wire_request(
-                                                &req_ctx,
-                                                &peer,
-                                                item,
-                                                max_body,
-                                            ))
+                                            let rctx = req_ctx.clone();
+                                            let p_c = peer.clone();
+                                            let perm_c = Arc::clone(&permits);
+                                            let cancel_c = shut_c.clone();
+                                            async move {
+                                                let sid = item.stream_id;
+                                                let _permit = tokio::select! {
+                                                    biased;
+                                                    () = cancel_c.cancelled() => {
+                                                        return GapWireResponse {
+                                                            stream_id: sid,
+                                                            status_code: 503,
+                                                            body_json: Bytes::from_static(br#"{"errors":[{"message":"LAN peer shutting down","extensions":{"code":"GAP_OVERLOADED"}}]}"#),
+                                                            content_type: "application/graphql-response+json".to_owned(),
+                                                            cache_hit: false,
+                                                        };
+                                                    }
+                                                    p = perm_c.acquire_owned() => match p {
+                                                        Ok(p) => p,
+                                                        Err(_) => {
+                                                            return GapWireResponse {
+                                                                stream_id: sid,
+                                                                status_code: 503,
+                                                                body_json: Bytes::from_static(br#"{"errors":[{"message":"LAN inflight capacity closed","extensions":{"code":"GAP_OVERLOADED"}}]}"#),
+                                                                content_type: "application/graphql-response+json".to_owned(),
+                                                                cache_hit: false,
+                                                            };
+                                                        }
+                                                    },
+                                                };
+                                                Box::pin(execute_offline_lan_wire_request(
+                                                    &rctx,
+                                                    &p_c,
+                                                    item,
+                                                    max_body,
+                                                ))
+                                                .await
+                                            }
                                         });
                                         let responses = futures_util::future::join_all(futs).await;
                                         let out = GapWireFrame {
                                             payload: Some(gap_wire_frame::Payload::BatchResponse(
                                                 GapWireBatchResponse {
-                                                    batch_id: batch.batch_id,
+                                                    batch_id: bid,
                                                     responses,
                                                 },
                                             )),
                                         };
-                                        if let Ok(encoded) = encode_frame(&out, max_frame_cap) {
+                                        if let Some(encoded) = encode_lan_frame_or_error(&out, bid, max_frame_cap) {
                                             let _ = tx.send(encoded).await;
                                         }
                                     });
@@ -2620,7 +2749,7 @@ async fn serve_offline_lan_binary_stream<S>(
                                     "VALIDATION_ERROR",
                                     "unsupported GAPB frame payload for LAN PQC tunnel",
                                 );
-                                if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                                if let Some(encoded) = encode_lan_frame_or_error(&err_frame, 0, max_frame_cap) {
                                     let _ = out_tx.send(encoded).await;
                                 }
                             }
@@ -2631,14 +2760,14 @@ async fn serve_offline_lan_binary_stream<S>(
                     }
                     Ok(Err(msg)) => {
                         let err_frame = gapb_protocol_error_frame(0, StatusCode::BAD_REQUEST, "BAD_REQUEST", &msg);
-                        if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                        if let Some(encoded) = encode_lan_frame_or_error(&err_frame, 0, max_frame_cap) {
                             let _ = out_tx.send(encoded).await;
                         }
                         break;
                     }
                     Err(_) => {
                         let err_frame = gapb_protocol_error_frame(0, StatusCode::REQUEST_TIMEOUT, "TIMEOUT", "LAN GAPB frame read timed out");
-                        if let Ok(encoded) = encode_frame(&err_frame, max_frame_cap) {
+                        if let Some(encoded) = encode_lan_frame_or_error(&err_frame, 0, max_frame_cap) {
                             let _ = out_tx.send(encoded).await;
                         }
                         break;
@@ -2659,7 +2788,7 @@ async fn serve_offline_lan_binary_stream<S>(
             biased;
             maybe_bytes = out_rx.recv() => {
                 if let Some(bytes) = maybe_bytes {
-                    if write_half.write_all(&bytes).await.is_err() {
+                    if !write_lan_bytes_with_timeout(&mut write_half, &bytes, false, io_timeout).await {
                         tasks.abort_all();
                         break;
                     }
@@ -2674,8 +2803,8 @@ async fn serve_offline_lan_binary_stream<S>(
             }
         }
     }
-    let _ = write_half.flush().await;
-    let _ = write_half.shutdown().await;
+    let _ = tokio::time::timeout(io_timeout, write_half.flush()).await;
+    let _ = tokio::time::timeout(io_timeout, write_half.shutdown()).await;
 }
 
 async fn dispatch_offline_lan_request(
@@ -2799,7 +2928,9 @@ where
     let mut header_buf = Vec::new();
     loop {
         let mut line = String::new();
+        let remaining_hdr = MAX_LAN_HTTP_HEADER_BYTES.saturating_sub(header_buf.len());
         let n = reader
+            .take((remaining_hdr + 1) as u64)
             .read_line(&mut line)
             .await
             .map_err(|err| (StatusCode::BAD_REQUEST, format!("read failed: {err}")))?;
@@ -2849,7 +2980,7 @@ where
         .to_owned();
 
     let mut headers = HeaderMap::new();
-    let mut content_length: usize = 0;
+    let mut content_length: Option<usize> = None;
     for raw_line in lines {
         let trimmed = raw_line.trim_end_matches('\r');
         if trimmed.is_empty() {
@@ -2863,19 +2994,32 @@ where
         })?;
         let key_lower = k.trim().to_ascii_lowercase();
         let val_trimmed = v.trim();
+        if key_lower == "transfer-encoding" {
+            return Err((
+                StatusCode::NOT_IMPLEMENTED,
+                "`Transfer-Encoding` is forbidden on offline LAN HTTP/1.1".to_owned(),
+            ));
+        }
         if key_lower == "content-length" {
-            content_length = val_trimmed.parse::<usize>().map_err(|_| {
+            if content_length.is_some() {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "duplicate `Content-Length` header".to_owned(),
+                ));
+            }
+            let parsed_len = val_trimmed.parse::<usize>().map_err(|_| {
                 (
                     StatusCode::BAD_REQUEST,
                     "invalid `Content-Length` header".to_owned(),
                 )
             })?;
-            if content_length > max_body_bytes {
+            if parsed_len > max_body_bytes {
                 return Err((
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "request `Content-Length` exceeds max_request_body_bytes".to_owned(),
                 ));
             }
+            content_length = Some(parsed_len);
         }
         if let (Ok(name), Ok(val)) = (
             HeaderName::from_bytes(key_lower.as_bytes()),
@@ -2885,14 +3029,28 @@ where
         }
     }
 
-    let mut body = vec![0_u8; content_length];
+    let content_length = content_length.unwrap_or(0);
+    let mut body = Vec::with_capacity(content_length.min(64 * 1024));
     if content_length > 0 {
-        reader.read_exact(&mut body).await.map_err(|err| {
-            (
-                StatusCode::BAD_REQUEST,
-                format!("failed reading HTTP request body: {err}"),
-            )
-        })?;
+        let mut remaining = content_length;
+        let mut chunk = [0_u8; 8192];
+        while remaining > 0 {
+            let want = remaining.min(chunk.len());
+            let n = reader.read(&mut chunk[..want]).await.map_err(|err| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("failed reading HTTP request body: {err}"),
+                )
+            })?;
+            if n == 0 {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "truncated HTTP request body".to_owned(),
+                ));
+            }
+            body.extend_from_slice(&chunk[..n]);
+            remaining -= n;
+        }
     }
 
     Ok(ParsedLanHttpRequest {

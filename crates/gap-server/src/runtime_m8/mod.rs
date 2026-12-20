@@ -46,7 +46,7 @@ use gap_exec::exec::{CostSummary, GapExtensions, GraphqlError, ResponseProvenanc
 use gap_exec::mutate::{
     ApprovalDecisionOutcome, ApprovalGate, ApprovalReplayGuard, MutationExecutionRequest,
     MutationExecutionResult, MutationPipeline, MutationPipelineConfig, MutationTarget,
-    PendingApproval, bound_idempotency_key, canonical_args_hash, verify_approval_proof,
+    PendingApproval, bound_idempotency_key, canonical_args_hash,
 };
 use gap_exec::pipeline::{PipelineExecContext, PipelineExecutor, PipelineRuntimeDeps};
 use gap_exec::response::{gql051_partial, gql051_partial_flag, pipeline_result_partial};
@@ -201,9 +201,11 @@ pub use sketch_and_drift::{
     verify_proposed_peer_joins_at_startup_with_config,
 };
 pub use step_runner::{GatewayGapqlStepRunner, TaskStepRuntimeTracker};
+pub(crate) use vault_and_branches::load_approval_verifying_key;
 pub use vault_and_branches::{
     ServerFileVaultAdapter, build_default_peer_branch, build_default_vector_branch,
-    load_or_create_signing_key, resolve_state_dir, resolve_vault_reference,
+    load_or_create_approval_signing_key, load_or_create_signing_key, resolve_state_dir,
+    resolve_vault_reference,
 };
 
 #[allow(unused_imports)]
@@ -353,7 +355,7 @@ pub fn init_m8_runtime_bundle_with_options(
 /// Returns [`AssembleError`] if signing key creation, policy compilation, or SQLite store opening fails.
 pub fn init_m8_runtime_bundle_with_dynamic(
     server_file: &ServerFile,
-    initial_snapshot: Snapshot,
+    mut initial_snapshot: Snapshot,
     registry_handle: Arc<ConnectorRegistryHandle>,
     branch_inputs: &[BranchInput],
     pending_joins: &[ComposedJoinDirective],
@@ -362,13 +364,17 @@ pub fn init_m8_runtime_bundle_with_dynamic(
 ) -> Result<M8RuntimeBundle, AssembleError> {
     let cfg = server_file.config();
     let state_dir = resolve_state_dir(server_file);
-    let (signing_key, tenant_salt) = load_or_create_signing_key(server_file, &state_dir)?;
-    let verifying_key = signing_key.verifying_key().ok();
+    let (signing_key, approval_signing_key, tenant_salt) =
+        load_or_create_approval_signing_key_with_receipt(server_file, &state_dir)?;
+    let verifying_key = approval_signing_key.verifying_key().ok();
 
     let policy_store = match policy_store_override {
         Some(ps) => Some(ps),
         None => load_policy_store(server_file)?,
     };
+    if let Some(ref ps) = policy_store {
+        initial_snapshot.policy_version = ps.pin().policy_version_u64();
+    }
     let decision_logger: Option<Arc<dyn DecisionLogger>> = Some(Arc::new(TracingDecisionLogger));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let session_risk = Arc::new(SessionRiskTracker::with_clock(
@@ -434,7 +440,7 @@ pub fn init_m8_runtime_bundle_with_dynamic(
     let approval_gate = Arc::new(ApprovalGate::new(
         Arc::clone(&task_store),
         Arc::clone(&clock),
-        signing_key.clone(),
+        approval_signing_key,
     ));
     let approval_replay_guard = Arc::new(ApprovalReplayGuard::new());
 

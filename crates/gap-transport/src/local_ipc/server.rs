@@ -366,7 +366,7 @@ async fn run_local_engine_request(
     )
     .into_std();
 
-    let snapshot = state.snapshot.pin();
+    let snapshot = crate::engine::scope_snapshot_to_tenant(state.snapshot.pin(), &principal.tenant);
     let budget = Budget::new(state.config.limits.max_cost_units);
     let ctx = match RequestContext::try_new(
         Uuid::now_v7(),
@@ -717,27 +717,34 @@ async fn read_next_binary_frame<R: AsyncBufRead + Unpin>(
         }
     };
 
-    let mut full = Vec::with_capacity(GAPB_HEADER_LEN + parsed_hdr.payload_len);
+    let mut full = Vec::with_capacity(GAPB_HEADER_LEN + parsed_hdr.payload_len.min(64 * 1024));
     full.extend_from_slice(&hdr);
-    full.resize(GAPB_HEADER_LEN + parsed_hdr.payload_len, 0);
-    match tokio::time::timeout(timeout, reader.read_exact(&mut full[GAPB_HEADER_LEN..])).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
-            return Ok(NextWireFrame::Fatal(GapWireError {
-                stream_id: 0,
-                status_code: 400,
-                code: "PARSE_ERROR".to_owned(),
-                message: "truncated GAPB local IPC frame payload".to_owned(),
-            }));
-        }
-        Ok(Err(e)) => return Err(e),
-        Err(_) => {
-            return Ok(NextWireFrame::Fatal(GapWireError {
-                stream_id: 0,
-                status_code: 408,
-                code: "DEADLINE_EXCEEDED".to_owned(),
-                message: "timed out reading GAPB local IPC payload".to_owned(),
-            }));
+    let mut remaining = parsed_hdr.payload_len;
+    let mut chunk = [0_u8; 8192];
+    while remaining > 0 {
+        let want = remaining.min(chunk.len());
+        match tokio::time::timeout(timeout, reader.read(&mut chunk[..want])).await {
+            Ok(Ok(0)) => {
+                return Ok(NextWireFrame::Fatal(GapWireError {
+                    stream_id: 0,
+                    status_code: 400,
+                    code: "PARSE_ERROR".to_owned(),
+                    message: "truncated GAPB local IPC frame payload".to_owned(),
+                }));
+            }
+            Ok(Ok(n)) => {
+                full.extend_from_slice(&chunk[..n]);
+                remaining -= n;
+            }
+            Ok(Err(e)) => return Err(e),
+            Err(_) => {
+                return Ok(NextWireFrame::Fatal(GapWireError {
+                    stream_id: 0,
+                    status_code: 408,
+                    code: "DEADLINE_EXCEEDED".to_owned(),
+                    message: "timed out reading GAPB local IPC payload".to_owned(),
+                }));
+            }
         }
     }
 
@@ -750,6 +757,58 @@ async fn read_next_binary_frame<R: AsyncBufRead + Unpin>(
             message: format!("invalid GAPB Protobuf frame: {err}"),
         })),
     }
+}
+
+fn encode_frame_or_error(
+    frame: &GapWireFrame,
+    stream_id: u64,
+    max_frame_out: usize,
+) -> Option<Bytes> {
+    match encode_frame(frame, max_frame_out) {
+        Ok(encoded) => Some(encoded),
+        Err(err) => {
+            let err_frame = GapWireFrame {
+                payload: Some(gap_wire_frame::Payload::Error(GapWireError {
+                    stream_id,
+                    status_code: 413,
+                    code: "RESPONSE_TOO_LARGE".to_owned(),
+                    message: format!("failed encoding GAPB response frame: {err}"),
+                })),
+            };
+            encode_frame(&err_frame, max_frame_out.max(1024)).ok()
+        }
+    }
+}
+
+async fn write_frame_with_timeout<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    bytes: &[u8],
+    flush: bool,
+    timeout: Duration,
+) -> io::Result<()> {
+    match tokio::time::timeout(timeout, writer.write_all(bytes)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(e),
+        Err(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "timed out writing GAPB local IPC frame",
+            ));
+        }
+    }
+    if flush {
+        match tokio::time::timeout(timeout, writer.flush()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(e),
+            Err(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "timed out flushing GAPB local IPC frame",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -770,6 +829,7 @@ where
 {
     let engine = TransportEngine::new(Arc::clone(&state));
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(MAX_BINARY_INFLIGHT * 2);
+    let inflight_permits = Arc::new(Semaphore::new(MAX_BINARY_INFLIGHT));
     let mut tasks: JoinSet<()> = JoinSet::new();
     let max_frame_out = max_response_bytes.max(DEFAULT_MAX_FRAME_BYTES);
     let max_batch = usize::try_from(state.config.limits.max_root_fields)
@@ -786,10 +846,7 @@ where
             maybe_out = out_rx.recv() => {
                 match maybe_out {
                     Some(bytes) => {
-                        writer.write_all(&bytes).await?;
-                        if out_rx.is_empty() {
-                            writer.flush().await?;
-                        }
+                        write_frame_with_timeout(&mut writer, &bytes, out_rx.is_empty(), line_timeout).await?;
                     }
                     None if tasks.is_empty() => break,
                     None => {}
@@ -807,12 +864,12 @@ where
                         reader_eof = true;
                     }
                     NextWireFrame::Fatal(err) => {
+                        let sid = err.stream_id;
                         let f = GapWireFrame {
                             payload: Some(gap_wire_frame::Payload::Error(err)),
                         };
-                        if let Ok(encoded) = encode_frame(&f, max_frame_out) {
-                            let _ = writer.write_all(&encoded).await;
-                            let _ = writer.flush().await;
+                        if let Some(encoded) = encode_frame_or_error(&f, sid, max_frame_out) {
+                            let _ = write_frame_with_timeout(&mut writer, &encoded, true, line_timeout).await;
                         }
                         break;
                     }
@@ -822,16 +879,29 @@ where
                                 let pong = GapWireFrame {
                                     payload: Some(gap_wire_frame::Payload::Pong(ctrl)),
                                 };
-                                if let Ok(encoded) = encode_frame(&pong, max_frame_out) {
+                                if let Some(encoded) = encode_frame_or_error(&pong, 0, max_frame_out) {
                                     let _ = out_tx.send(encoded).await;
                                 }
                             }
                             Some(gap_wire_frame::Payload::Request(wire_req)) => {
+                                let permit = tokio::select! {
+                                    biased;
+                                    () = shutdown.cancelled() => {
+                                        reader_eof = true;
+                                        continue;
+                                    }
+                                    p = Arc::clone(&inflight_permits).acquire_owned() => match p {
+                                        Ok(p) => p,
+                                        Err(_) => break,
+                                    },
+                                };
                                 let st = Arc::clone(&state);
                                 let eng = engine.clone();
                                 let opts = options.clone();
                                 let tx = out_tx.clone();
                                 tasks.spawn(async move {
+                                    let _permit = permit;
+                                    let sid = wire_req.stream_id;
                                     let resp = execute_binary_wire_request(
                                         wire_req,
                                         &st,
@@ -844,16 +914,17 @@ where
                                     let f = GapWireFrame {
                                         payload: Some(gap_wire_frame::Payload::Response(resp)),
                                     };
-                                    if let Ok(encoded) = encode_frame(&f, max_frame_out) {
+                                    if let Some(encoded) = encode_frame_or_error(&f, sid, max_frame_out) {
                                         let _ = tx.send(encoded).await;
                                     }
                                 });
                             }
                             Some(gap_wire_frame::Payload::BatchRequest(batch)) => {
                                 if batch.requests.len() > max_batch {
+                                    let bid = batch.batch_id;
                                     let f = GapWireFrame {
                                         payload: Some(gap_wire_frame::Payload::Error(GapWireError {
-                                            stream_id: batch.batch_id,
+                                            stream_id: bid,
                                             status_code: 422,
                                             code: "COMPLEXITY_EXCEEDED".to_owned(),
                                             message: format!(
@@ -862,7 +933,7 @@ where
                                             ),
                                         })),
                                     };
-                                    if let Ok(encoded) = encode_frame(&f, max_frame_out) {
+                                    if let Some(encoded) = encode_frame_or_error(&f, bid, max_frame_out) {
                                         let _ = out_tx.send(encoded).await;
                                     }
                                 } else {
@@ -870,12 +941,44 @@ where
                                     let eng = engine.clone();
                                     let opts = options.clone();
                                     let tx = out_tx.clone();
+                                    let permits = Arc::clone(&inflight_permits);
+                                    let shutdown_child = shutdown.clone();
                                     tasks.spawn(async move {
+                                        let bid = batch.batch_id;
                                         let futs = batch.requests.into_iter().map(|req_item| {
                                             let st_c = Arc::clone(&st);
                                             let eng_c = eng.clone();
                                             let opts_c = opts.clone();
+                                            let permits_c = Arc::clone(&permits);
+                                            let shut_c = shutdown_child.clone();
                                             async move {
+                                                let sid = req_item.stream_id;
+                                                let _permit = tokio::select! {
+                                                    biased;
+                                                    () = shut_c.cancelled() => {
+                                                        return encode_graphql_wire_response(
+                                                            sid,
+                                                            &graphql_error_response(GapError::new(
+                                                                ErrorCode::Overloaded,
+                                                                "server shutting down",
+                                                            )),
+                                                            max_response_bytes,
+                                                        );
+                                                    }
+                                                    p = permits_c.acquire_owned() => match p {
+                                                        Ok(p) => p,
+                                                        Err(_) => {
+                                                            return encode_graphql_wire_response(
+                                                                sid,
+                                                                &graphql_error_response(GapError::new(
+                                                                    ErrorCode::Overloaded,
+                                                                    "local IPC inflight capacity closed",
+                                                                )),
+                                                                max_response_bytes,
+                                                            );
+                                                        }
+                                                    },
+                                                };
                                                 execute_binary_wire_request(
                                                     req_item,
                                                     &st_c,
@@ -891,12 +994,12 @@ where
                                         let f = GapWireFrame {
                                             payload: Some(gap_wire_frame::Payload::BatchResponse(
                                                 GapWireBatchResponse {
-                                                    batch_id: batch.batch_id,
+                                                    batch_id: bid,
                                                     responses,
                                                 },
                                             )),
                                         };
-                                        if let Ok(encoded) = encode_frame(&f, max_frame_out) {
+                                        if let Some(encoded) = encode_frame_or_error(&f, bid, max_frame_out) {
                                             let _ = tx.send(encoded).await;
                                         }
                                     });
@@ -912,7 +1015,7 @@ where
                                             .to_owned(),
                                     })),
                                 };
-                                if let Ok(encoded) = encode_frame(&f, max_frame_out) {
+                                if let Some(encoded) = encode_frame_or_error(&f, 0, max_frame_out) {
                                     let _ = out_tx.send(encoded).await;
                                 }
                             }
@@ -934,7 +1037,7 @@ where
             biased;
             maybe_out = out_rx.recv() => {
                 if let Some(bytes) = maybe_out {
-                    let _ = writer.write_all(&bytes).await;
+                    let _ = write_frame_with_timeout(&mut writer, &bytes, false, line_timeout).await;
                 } else if tasks.is_empty() {
                     break;
                 }
@@ -946,8 +1049,8 @@ where
             }
         }
     }
-    let _ = writer.flush().await;
-    let _ = writer.shutdown().await;
+    let _ = tokio::time::timeout(line_timeout, writer.flush()).await;
+    let _ = tokio::time::timeout(line_timeout, writer.shutdown()).await;
     Ok(())
 }
 
@@ -1062,7 +1165,7 @@ where
             let n = tokio::select! {
                 biased;
                 () = shutdown.cancelled() => return Ok(()),
-                res = tokio::time::timeout(line_timeout, buf_reader.read(&mut head[read_len..])) => {
+                res = tokio::time::timeout(line_timeout, buf_reader.read(&mut head[read_len..read_len + 1])) => {
                     match res {
                         Ok(Ok(n)) => n,
                         Ok(Err(e)) => return Err(e),
@@ -1074,6 +1177,9 @@ where
                 break;
             }
             read_len += n;
+            if head[read_len - 1] == b'\n' || !GAPB_MAGIC.starts_with(&head[..read_len]) {
+                break;
+            }
         }
         let chained =
             BufReader::new(std::io::Cursor::new(head[..read_len].to_vec()).chain(buf_reader));

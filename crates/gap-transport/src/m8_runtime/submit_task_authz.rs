@@ -1842,7 +1842,10 @@ pub(super) fn authorize_submit_task_parsed_steps(
                         FieldDecisionOutcome::NullWithError | FieldDecisionOutcome::FailWhole
                     )
                 });
-        if !report.allowed_execution || report.document_error.is_some() || all_included_roots_denied
+        if !report.policy_version_matches
+            || !report.allowed_execution
+            || report.document_error.is_some()
+            || all_included_roots_denied
         {
             return Err(forbidden_transport_error());
         }

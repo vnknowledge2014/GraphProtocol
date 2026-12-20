@@ -349,13 +349,17 @@ async fn direct_mutation_multi_field_idempotency_taint_summary_and_approval_proo
     assert!(mutated_t0.lock().unwrap().is_empty());
 
     let state_dir = resolve_state_dir(&sf_t0);
-    let (sk, _) = load_or_create_signing_key(&sf_t0, &state_dir).unwrap();
+    let sk =
+        gap_server::runtime_m8::load_or_create_approval_signing_key(&sf_t0, &state_dir).unwrap();
     let approval_id = "appr-direct-irrev-1";
     let args_hash =
         gap_exec::mutate::canonical_args_hash("shop.deleteOrder", &json!({ "id": "ord-77" }));
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
-    let real_proof = gap_exec::mutate::sign_approval_proof(
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
+    let real_proof = gap_exec::mutate::sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         approval_id,
         "admin",
         decided_at,
@@ -380,7 +384,7 @@ async fn direct_mutation_multi_field_idempotency_taint_summary_and_approval_proo
                         "approval": {
                             "approvalId": real_proof.approval_id,
                             "decidedBy": real_proof.decided_by,
-                            "decidedAt": "2025-01-01T00:00:00Z",
+                            "decidedAt": decided_at_str,
                             "idempotencyKey": "idem-direct-irrev-1",
                             "signature": real_proof.signature
                         }
@@ -600,12 +604,15 @@ async fn direct_mutation_forged_approval_on_reversible_and_mixed_failure_omit_ap
     // 2. Mixed `{ m1: createOrder (Reversible), m2: deleteOrder (Irreversible, fails downstream) }`:
     //    even with a valid ApprovalProof for m2, m1 applying while m2 fails must NOT attest approvalProofRef.
     let state_dir = resolve_state_dir(&sf);
-    let (sk, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
+    let sk = gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
     let args_hash =
         gap_exec::mutate::canonical_args_hash("shop.deleteOrder", &json!({ "id": "ord-fail" }));
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
-    let proof_m2 = gap_exec::mutate::sign_approval_proof(
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
+    let proof_m2 = gap_exec::mutate::sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-mix-m2",
         "admin",
         decided_at,
@@ -630,7 +637,7 @@ async fn direct_mutation_forged_approval_on_reversible_and_mixed_failure_omit_ap
                         "approval": {
                             "approvalId": proof_m2.approval_id,
                             "decidedBy": proof_m2.decided_by,
-                            "decidedAt": "2025-01-01T00:00:00Z",
+                            "decidedAt": decided_at_str,
                             "idempotencyKey": "idem-mix-fail-1:1:m2",
                             "signature": proof_m2.signature
                         }
@@ -1842,12 +1849,15 @@ async fn direct_mutation_inline_fragment_and_fragment_spread_with_receipt_and_ap
     );
 
     let state_dir = resolve_state_dir(&sf);
-    let (sk, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
+    let sk = gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
     let args_hash =
         gap_exec::mutate::canonical_args_hash("shop.deleteOrder", &json!({ "id": "ord-frag-1" }));
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
-    let proof = gap_exec::mutate::sign_approval_proof(
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
+    let proof = gap_exec::mutate::sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-frag-spread-1",
         "admin",
         decided_at,
@@ -1875,7 +1885,7 @@ async fn direct_mutation_inline_fragment_and_fragment_spread_with_receipt_and_ap
                         "approval": {
                             "approvalId": proof.approval_id,
                             "decidedBy": proof.decided_by,
-                            "decidedAt": "2025-01-01T00:00:00Z",
+                            "decidedAt": decided_at_str,
                             "idempotencyKey": "idem-frag-spread-1",
                             "signature": proof.signature
                         }

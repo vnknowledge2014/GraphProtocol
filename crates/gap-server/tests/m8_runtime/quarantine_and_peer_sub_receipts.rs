@@ -735,13 +735,16 @@ async fn inbound_peer_query_dispatches_openapi_branch_operation_from_describe() 
     );
 
     let state_dir = resolve_state_dir(&sf);
-    let (sk, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
+    let sk = gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
     let args = json!({ "sku": "SKU-INBOUND" });
     let idem = "idem-oa-inbound-1";
     let args_hash = gap_exec::mutate::canonical_args_hash("shop.createOrder", &args);
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
-    let proof = gap_exec::mutate::sign_approval_proof(
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
+    let proof = gap_exec::mutate::sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         "appr-oa-inbound-1",
         "admin",
         decided_at,
@@ -766,7 +769,7 @@ async fn inbound_peer_query_dispatches_openapi_branch_operation_from_describe() 
             "approval": {
                 "approvalId": proof.approval_id,
                 "decidedBy": proof.decided_by,
-                "decidedAt": "2025-01-01T00:00:00Z",
+                "decidedAt": decided_at_str,
                 "signature": proof.signature
             }
         }),

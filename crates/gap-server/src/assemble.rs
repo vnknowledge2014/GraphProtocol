@@ -280,31 +280,68 @@ impl ServerFile {
                     }));
                 };
                 let spec_ref = Path::new(&openapi.spec);
-                let resolved = if spec_ref.is_absolute() {
+                let is_abs = spec_ref.is_absolute();
+                let resolved = if is_abs {
                     spec_ref.to_path_buf()
                 } else {
                     base_dir.join(spec_ref)
                 };
                 let resolved_path = resolved.display().to_string();
 
-                let metadata =
-                    fs::metadata(&resolved).map_err(|err| ServerConfigError::BranchFile {
+                let sym_meta = fs::symlink_metadata(&resolved).map_err(|err| {
+                    ServerConfigError::BranchFile {
+                        field_path: field_path.clone(),
+                        resolved_path: resolved_path.clone(),
+                        reason: err.kind().to_string(),
+                    }
+                })?;
+                if sym_meta.file_type().is_symlink() || !sym_meta.is_file() {
+                    return Err(ServerConfigError::BranchFile {
+                        field_path,
+                        resolved_path,
+                        reason: "path must be a regular non-symlink file".to_owned(),
+                    });
+                }
+                let max_spec_bytes = config.limits.max_request_body_bytes.max(16 * 1024 * 1024);
+                if sym_meta.len() > max_spec_bytes {
+                    return Err(ServerConfigError::BranchFile {
+                        field_path,
+                        resolved_path,
+                        reason: format!(
+                            "OpenAPI spec size {} exceeds cap ({max_spec_bytes} bytes)",
+                            sym_meta.len()
+                        ),
+                    });
+                }
+                let canonical_target =
+                    fs::canonicalize(&resolved).map_err(|err| ServerConfigError::BranchFile {
                         field_path: field_path.clone(),
                         resolved_path: resolved_path.clone(),
                         reason: err.kind().to_string(),
                     })?;
-                if !metadata.is_file() {
-                    return Err(ServerConfigError::BranchFile {
+                if !is_abs {
+                    let canonical_base = fs::canonicalize(&base_dir).map_err(|err| {
+                        ServerConfigError::BranchFile {
+                            field_path: field_path.clone(),
+                            resolved_path: resolved_path.clone(),
+                            reason: err.kind().to_string(),
+                        }
+                    })?;
+                    if !canonical_target.starts_with(&canonical_base) {
+                        return Err(ServerConfigError::BranchFile {
+                            field_path,
+                            resolved_path,
+                            reason: "relative OpenAPI spec escapes config base directory"
+                                .to_owned(),
+                        });
+                    }
+                }
+                let bytes =
+                    fs::read(&canonical_target).map_err(|err| ServerConfigError::BranchFile {
                         field_path,
                         resolved_path,
-                        reason: "path is not a regular file".to_owned(),
-                    });
-                }
-                let bytes = fs::read(&resolved).map_err(|err| ServerConfigError::BranchFile {
-                    field_path,
-                    resolved_path,
-                    reason: err.kind().to_string(),
-                })?;
+                        reason: err.kind().to_string(),
+                    })?;
                 openapi_documents.insert(branch.id.clone(), bytes);
             }
         }
@@ -674,6 +711,11 @@ async fn build_default_openapi_branch(
         branch_id: branch_id.clone(),
         reason: err.to_string(),
     })?;
+    let approval_vk = crate::runtime_m8::load_approval_verifying_key(
+        server_file,
+        branch_id,
+        server_file.secret_redactor(),
+    )?;
     let cfg = OpenApiConfig {
         connector_id: branch_id.to_string(),
         base_url: spec.base_url.clone(),
@@ -684,6 +726,7 @@ async fn build_default_openapi_branch(
         max_page_size: spec.max_page_size.unwrap_or(DEFAULT_MAX_PAGE_SIZE),
         max_response_bytes: server_file.config().limits.max_response_body_bytes,
         enable_mutations: true,
+        approval_verifying_key: Some(approval_vk),
         ..OpenApiConfig::default()
     };
     let connector = OpenApiConnector::from_document_bytes(doc_bytes, cfg, &creds, upstream)
@@ -706,6 +749,11 @@ async fn build_default_mcp_branch(
         max_response_bytes: server_file.config().limits.max_response_body_bytes,
         ..McpConfig::default()
     };
+    let approval_vk = crate::runtime_m8::load_approval_verifying_key(
+        server_file,
+        branch_id,
+        server_file.secret_redactor(),
+    )?;
 
     match spec.transport {
         McpTransportKind::Http => {
@@ -725,12 +773,12 @@ async fn build_default_mcp_branch(
                                 reason: err.to_string(),
                             })?;
                     let transport = Arc::new(HttpTransport::new(post, mcp_cfg.max_frame_bytes));
-                    let connector = McpConnector::new(transport, mcp_cfg).map_err(|err| {
-                        BranchBuildError::ConnectorInit {
+                    let connector = McpConnector::new(transport, mcp_cfg)
+                        .map_err(|err| BranchBuildError::ConnectorInit {
                             branch_id: branch_id.clone(),
                             reason: err.to_string(),
-                        }
-                    })?;
+                        })?
+                        .with_approval_verifying_key(approval_vk);
                     wrap_connector_with_redactor(
                         branch_id,
                         connector,
@@ -758,12 +806,12 @@ async fn build_default_mcp_branch(
                         reason: err.to_string(),
                     })?;
                     let transport = Arc::new(HttpTransport::new(post, mcp_cfg.max_frame_bytes));
-                    let connector = McpConnector::new(transport, mcp_cfg).map_err(|err| {
-                        BranchBuildError::ConnectorInit {
+                    let connector = McpConnector::new(transport, mcp_cfg)
+                        .map_err(|err| BranchBuildError::ConnectorInit {
                             branch_id: branch_id.clone(),
                             reason: err.to_string(),
-                        }
-                    })?;
+                        })?
+                        .with_approval_verifying_key(approval_vk);
                     wrap_connector_with_redactor(
                         branch_id,
                         connector,
@@ -835,12 +883,12 @@ async fn build_default_mcp_branch(
                         secret,
                     };
                     let transport = Arc::new(HttpTransport::new(post, mcp_cfg.max_frame_bytes));
-                    let connector = McpConnector::new(transport, mcp_cfg).map_err(|err| {
-                        BranchBuildError::ConnectorInit {
+                    let connector = McpConnector::new(transport, mcp_cfg)
+                        .map_err(|err| BranchBuildError::ConnectorInit {
                             branch_id: branch_id.clone(),
                             reason: err.to_string(),
-                        }
-                    })?;
+                        })?
+                        .with_approval_verifying_key(approval_vk);
                     wrap_connector_with_redactor(
                         branch_id,
                         connector,
@@ -880,13 +928,12 @@ async fn build_default_mcp_branch(
                         reason: err.to_string(),
                     }
                 })?;
-            let connector =
-                McpConnector::new(Arc::new(stdio_transport), mcp_cfg).map_err(|err| {
-                    BranchBuildError::ConnectorInit {
-                        branch_id: branch_id.clone(),
-                        reason: err.to_string(),
-                    }
-                })?;
+            let connector = McpConnector::new(Arc::new(stdio_transport), mcp_cfg)
+                .map_err(|err| BranchBuildError::ConnectorInit {
+                    branch_id: branch_id.clone(),
+                    reason: err.to_string(),
+                })?
+                .with_approval_verifying_key(approval_vk);
             let mut runtime =
                 wrap_connector_with_redactor(branch_id, connector, server_file.secret_redactor())
                     .await?;
@@ -2112,6 +2159,25 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         ttl: Duration::from_secs(cfg.gateway.response_cache.ttl_secs),
     }));
 
+    let rate_cfg = gap_transport::ratelimit::RateLimitConfig {
+        cluster_replicas: cfg.limits.cluster_quota.cluster_replicas.max(1),
+        ..gap_transport::ratelimit::RateLimitConfig::default()
+    };
+    let limiter_cfg = gap_transport::shed::LimiterConfig::default();
+    let admission: Arc<dyn gap_transport::AdmissionPolicy> = Arc::new(
+        gap_transport::GatewayAdmission::new(
+            limiter_cfg,
+            rate_cfg,
+            Arc::new(gap_core::clock::SystemClock),
+        )
+        .map_err(|err| {
+            AssembleError::Config(ServerConfigError::Config(ConfigError::InvalidEntry {
+                path: "limits".to_owned(),
+                reason: err.to_string(),
+            }))
+        })?,
+    );
+
     let secret_redactor = Arc::clone(server_file.secret_redactor());
     let attach_m8 = |mut state: AppState| -> AppState {
         if let Some(ref ps) = m8_bundle.policy_store {
@@ -2122,6 +2188,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         }
         state
             .with_persisted_store(Arc::clone(&persisted_store))
+            .with_admission_policy(Arc::clone(&admission))
             .with_secret_redactor(Arc::clone(&secret_redactor))
             .with_response_cache(Arc::clone(&response_cache))
             .with_session_risk(Arc::clone(&m8_bundle.session_risk))
@@ -2162,6 +2229,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     let facade = McpFacade::builder(Arc::new(engine.clone()))
         .visibility(visibility)
         .config(facade_cfg)
+        .redactor(Arc::clone(&secret_redactor))
         .tasks(Arc::clone(&m8_bundle.builtin_dispatcher) as Arc<dyn gap_mcp::inbound::TaskBackend>)
         .build()?;
 
@@ -2186,6 +2254,39 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         );
     }
 
+    let profile_for_vis = cfg.profile;
+    let policy_for_vis = m8_bundle.policy_store.clone();
+    type BranchVisibilityFn =
+        dyn Fn(&gap_core::context::RequestContext, &BranchDescriptor) -> bool + Send + Sync;
+    let branch_visibility: Arc<BranchVisibilityFn> = Arc::new(move |ctx, bd| {
+        if profile_for_vis == Profile::Prod && bd.trust == TrustTier::T2 {
+            return false;
+        }
+        if let Some(ref ps) = policy_for_vis {
+            let policy = ps.pin();
+            let authz_ctx = gap_sec::authz::AuthzContext::minimal(ctx.principal.tenant.clone());
+            let mut res = gap_sec::authz::ResourceAttributes::operation(
+                bd.id.as_str(),
+                ctx.principal.tenant.clone(),
+                bd.id.as_str(),
+                bd.trust,
+                gap_core::snapshot::SideEffectLevel::None,
+            );
+            res.kind = gap_sec::authz::ResourceKind::Branch;
+            res.status = bd.status;
+            return policy
+                .evaluate_principal(
+                    &ctx.principal,
+                    gap_sec::authz::AuthzAction::Discover,
+                    &res,
+                    &authz_ctx,
+                )
+                .decision
+                == gap_sec::authz::DecisionKind::Allow;
+        }
+        true
+    });
+
     let agui_cfg = AgUiConfig {
         spotlight: cfg.gateway.facade_spotlight,
         max_request_bytes: max_request_bytes.min(MAX_AGUI_REQUEST_BYTES),
@@ -2194,7 +2295,8 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     let agui_facade = AgUiFacade::new(Arc::new(engine.clone()))
         .with_config(agui_cfg)
         .with_discovery(discovery.as_discovery_service())
-        .with_secret_redactor(Arc::clone(&secret_redactor));
+        .with_secret_redactor(Arc::clone(&secret_redactor))
+        .with_branch_visibility(Arc::clone(&branch_visibility));
 
     let a2a_backend = extras.a2a_backend_override.unwrap_or_else(|| {
         let mut backend = crate::runtime_m8::ServerA2aTaskBackend::new(
@@ -2211,22 +2313,24 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         Arc::new(crate::runtime_m8::DynA2aTaskBackend::new(a2a_backend)),
         Arc::clone(&discovery.discovery),
         Arc::new(gap_core::clock::SystemClock),
-    );
+    )
+    .with_branch_visibility(branch_visibility);
 
-    let app_state = Arc::new(
-        attach_m8(AppState::try_new(
-            Arc::clone(&snapshot_handle),
-            registry,
-            plan_cache,
-            transport_config,
-            metrics,
-        )?)
-        .with_registry_handle(Arc::clone(&registry_handle))
-        .with_peer_inbound(Arc::clone(&m8_bundle.peer_inbound))
-        .with_http_module(Arc::new(facade.clone()))
-        .with_http_module(Arc::new(a2a_facade))
-        .with_http_module(Arc::new(agui_facade)),
-    );
+    let mut built_state = attach_m8(AppState::try_new(
+        Arc::clone(&snapshot_handle),
+        registry,
+        plan_cache,
+        transport_config,
+        metrics,
+    )?)
+    .with_registry_handle(Arc::clone(&registry_handle))
+    .with_http_module(Arc::new(facade.clone()))
+    .with_http_module(Arc::new(a2a_facade))
+    .with_http_module(Arc::new(agui_facade));
+    if cfg.federation.inbound_enabled {
+        built_state = built_state.with_peer_inbound(Arc::clone(&m8_bundle.peer_inbound));
+    }
+    let app_state = Arc::new(built_state);
     let publisher = Arc::clone(&m8_bundle.publisher);
     let delegated_clients = Arc::clone(&m8_bundle.delegated_clients);
     let dynamic_manager = Arc::new(DynamicBranchManager::new(
@@ -2278,7 +2382,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
             let (tls, cert_der) = Http3TlsConfig::self_signed_for_dev_with_options(
                 &["localhost".to_owned(), "127.0.0.1".to_owned()],
                 fed_client_ca_pem.as_deref(),
-                cfg.federation.mtls.require_client_cert,
+                cfg.federation.inbound_enabled && cfg.federation.mtls.require_client_cert,
                 cfg.server.pqc_tls_mode,
             )
             .map_err(|err| AssembleError::Http3Tls(err.to_string()))?;
@@ -2306,7 +2410,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     let want_tcp_tls = (cfg.federation.inbound_enabled
         && cfg.federation.mtls.require_client_cert
         && (has_server_pem || has_fed_pem))
-        || (has_server_pem && cfg.server.http3_listen.is_none());
+        || has_server_pem;
     let tcp_tls = if want_tcp_tls {
         let (cert_ref, cert_field, key_ref, key_field) =
             match (&cfg.server.tls_cert_secret, &cfg.server.tls_key_secret) {
@@ -2331,7 +2435,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
                 cert_sec.expose_secret().as_bytes(),
                 key_sec.expose_secret().as_bytes(),
                 fed_client_ca_pem.as_deref(),
-                cfg.federation.mtls.require_client_cert,
+                cfg.federation.inbound_enabled && cfg.federation.mtls.require_client_cert,
                 cfg.server.pqc_tls_mode,
             )
             .map_err(|err| AssembleError::Http3Tls(err.to_string()))?,

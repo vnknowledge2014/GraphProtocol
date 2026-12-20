@@ -52,7 +52,6 @@ impl PeerInboundHandler for ServerPeerInboundHandler {
             self.router.clone()
         };
         let enabled = self.inbound_enabled;
-        let has_grpc = self.grpc_router.is_some();
         let receipt_requested = req
             .headers()
             .get(HDR_REQUEST_PEER_RECEIPT)
@@ -62,7 +61,7 @@ impl PeerInboundHandler for ServerPeerInboundHandler {
                 t.eq_ignore_ascii_case("true") || t == "1"
             });
         Box::pin(async move {
-            if !enabled && !(is_grpc && has_grpc) {
+            if !enabled {
                 return build_transport_error_response(
                     StatusCode::FORBIDDEN,
                     None,
@@ -578,13 +577,34 @@ impl PeerPolicyAuthorizer for ServerPeerPolicyAuthorizer {
         };
         let args_val = Value::Object(args_map);
         let args_hash = canonical_args_hash(&req.operation, &args_val);
+        let snap = self.snapshot_handle.pin();
+        let target_branch = snap
+            .branches
+            .values()
+            .find(|bd| {
+                bd.operations
+                    .iter()
+                    .any(|o| o.id.as_str() == req.operation || o.id.name() == req.operation)
+            })
+            .map(|bd| bd.id.as_str().to_owned())
+            .or_else(|| req.operation.split_once('.').map(|(b, _)| b.to_owned()))
+            .unwrap_or_else(|| "peer".to_owned());
+        let expected_tenant = if !ctx.tenant_id.is_empty() {
+            ctx.tenant_id.as_str()
+        } else {
+            peer.tenant_id.as_str()
+        };
         let replay_guard = (!req.dry_run).then_some(&*self.replay_guard);
-        let verified = verify_approval_proof(
+        let verified = gap_exec::mutate::verify_approval_proof_v2(
             vk,
             proof,
+            expected_tenant,
+            &target_branch,
             &req.operation,
             args_hash,
             &ctx.idempotency_key,
+            SystemClock.now_timestamp(),
+            gap_exec::mutate::DEFAULT_MAX_APPROVAL_TTL_MS,
             replay_guard,
         );
 
@@ -1891,21 +1911,22 @@ pub(super) fn build_peer_inbound_handler_with_parts(
         NgcPeerService::with_components(peer_cfg, backend, verifier, authorizer, receipt_hook);
     let core = service.into_server_core(SdkServerConfig::default());
     let router = NgcPeerService::http_router(Arc::clone(&core));
-    let grpc_svc = NgcPeerService::grpc_service(core).into_server();
-    let grpc_router = axum::Router::new().route(
-        "/gap.ngc.v1.Connector/{*rpc}",
-        axum::routing::any(move |req: Request<Body>| {
-            let svc = grpc_svc.clone();
-            async move {
-                match svc.oneshot(req).await {
-                    Ok(resp) => resp.map(Body::new),
-                    Err(never) => match never {},
+    let mut handler = ServerPeerInboundHandler::new(router, cfg.federation.inbound_enabled);
+    if cfg.federation.inbound_enabled {
+        let grpc_svc = NgcPeerService::grpc_service(core).into_server();
+        let grpc_router = axum::Router::new().route(
+            "/gap.ngc.v1.Connector/{*rpc}",
+            axum::routing::any(move |req: Request<Body>| {
+                let svc = grpc_svc.clone();
+                async move {
+                    match svc.oneshot(req).await {
+                        Ok(resp) => resp.map(Body::new),
+                        Err(never) => match never {},
+                    }
                 }
-            }
-        }),
-    );
-    Arc::new(
-        ServerPeerInboundHandler::new(router, cfg.federation.inbound_enabled)
-            .with_grpc_router(grpc_router),
-    )
+            }),
+        );
+        handler = handler.with_grpc_router(grpc_router);
+    }
+    Arc::new(handler)
 }

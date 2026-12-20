@@ -229,7 +229,11 @@ impl BrowserConnector {
         let cancel = permit.cancel_token();
         let deadline = permit.deadline();
 
-        let mut val = match request.operation.as_str() {
+        let op_name = request
+            .operation
+            .strip_prefix(&format!("{}.", self.connector_id))
+            .unwrap_or(request.operation.as_str());
+        let mut val = match op_name {
             OP_BROWSER_SNAPSHOT_TREE => {
                 let raw = self
                     .driver
@@ -458,7 +462,11 @@ impl BrowserConnector {
         let cancel = permit.cancel_token();
         let deadline = permit.deadline();
 
-        let out = match request.operation.as_str() {
+        let op_name = request
+            .operation
+            .strip_prefix(&format!("{}.", self.connector_id))
+            .unwrap_or(request.operation.as_str());
+        let out = match op_name {
             OP_BROWSER_NAVIGATE => {
                 let url = args
                     .get("url")
@@ -805,7 +813,7 @@ impl Connector for BrowserConnector {
                             .saturating_mul(2),
                     }),
                     schema_sdl: format!(
-                        "directive @browser on OBJECT\n# protocol_tag: {BROWSER_PROTOCOL_TAG}\n# trust_tier: T2\ntype Query {{\n  {OP_BROWSER_SNAPSHOT_TREE}(incremental: Boolean, sinceSnapshotId: String): JSON!\n  {OP_BROWSER_QUERY_NODES}(role: String, text: String, interactiveOnly: Boolean): JSON!\n  {OP_BROWSER_CAPTURE_SCREEN}: JSON!\n  {OP_WEBMCP_LIST_TOOLS}(origin: String): JSON!\n}}\ntype Mutation {{\n  {OP_BROWSER_NAVIGATE}(url: String!): JSON!\n  {OP_BROWSER_ACT}(action: String, nodeId: String, value: String, keyCombo: String, label: String, labelHint: String): JSON!\n  {OP_BROWSER_TYPE_SECRET}(nodeId: String!, secretRef: String!): JSON!\n  {OP_WEBMCP_CALL_TOOL}(name: String!, arguments: JSON): JSON!\n  {OP_BROWSER_COMPILE_MACRO}(macroId: String, trace: JSON!): JSON!\n}}"
+                        "# protocol_tag: {BROWSER_PROTOCOL_TAG}\n# trust_tier: T2\ntype Query {{\n  {OP_BROWSER_SNAPSHOT_TREE}(incremental: Boolean, sinceSnapshotId: String): JSON!\n  {OP_BROWSER_QUERY_NODES}(role: String, text: String, interactiveOnly: Boolean): JSON!\n  {OP_BROWSER_CAPTURE_SCREEN}: JSON!\n  {OP_WEBMCP_LIST_TOOLS}(origin: String): JSON!\n}}\ntype Mutation {{\n  {OP_BROWSER_NAVIGATE}(url: String!): JSON!\n  {OP_BROWSER_ACT}(action: String, nodeId: String, value: String, keyCombo: String, label: String, labelHint: String): JSON!\n  {OP_BROWSER_TYPE_SECRET}(nodeId: String!, secretRef: String!): JSON!\n  {OP_WEBMCP_CALL_TOOL}(name: String!, arguments: JSON): JSON!\n  {OP_BROWSER_COMPILE_MACRO}(macroId: String, trace: JSON!): JSON!\n}}"
                     ),
                     operations: self.describe_operations(),
                     meta: Some(MetaSummary {

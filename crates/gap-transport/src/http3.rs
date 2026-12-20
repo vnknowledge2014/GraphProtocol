@@ -23,6 +23,7 @@ use rustls_pki_types::pem::PemObject as _;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 
 use crate::serve::ServeOptions;
@@ -336,29 +337,52 @@ async fn handle_http3_stream<S>(
     resolver: h3::server::RequestResolver<S, Bytes>,
     app: Router,
     max_body_bytes: usize,
+    stream_timeout: Duration,
 ) where
     S: h3::quic::Connection<Bytes>,
     S::BidiStream: h3::quic::SendStream<Bytes> + h3::quic::RecvStream,
 {
-    let (parts, mut stream) = match resolver.resolve_request().await {
-        Ok((req, stream)) => (req.into_parts().0, stream),
-        Err(err) => {
+    let (parts, mut stream) = match tokio::time::timeout(stream_timeout, resolver.resolve_request())
+        .await
+    {
+        Ok(Ok((req, stream))) => (req.into_parts().0, stream),
+        Ok(Err(err)) => {
             tracing::debug!(%err, "failed resolving HTTP/3 request headers");
+            return;
+        }
+        Err(_) => {
+            tracing::debug!(timeout = ?stream_timeout, "timed out resolving HTTP/3 request headers");
             return;
         }
     };
 
-    let body_bytes = match read_bounded_request_body(&mut stream, max_body_bytes).await {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(status)) => {
+    let body_bytes = match tokio::time::timeout(
+        stream_timeout,
+        read_bounded_request_body(&mut stream, max_body_bytes),
+    )
+    .await
+    {
+        Ok(Ok(Ok(bytes))) => bytes,
+        Ok(Ok(Err(status))) => {
             if let Ok(resp) = Response::builder().status(status).body(()) {
                 let _ = stream.send_response(resp).await;
                 let _ = stream.finish().await;
             }
             return;
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             tracing::debug!(%err, "failed reading HTTP/3 request body");
+            return;
+        }
+        Err(_) => {
+            tracing::debug!(timeout = ?stream_timeout, "timed out reading HTTP/3 request body");
+            if let Ok(resp) = Response::builder()
+                .status(StatusCode::REQUEST_TIMEOUT)
+                .body(())
+            {
+                let _ = stream.send_response(resp).await;
+                let _ = stream.finish().await;
+            }
             return;
         }
     };
@@ -406,6 +430,7 @@ async fn handle_http3_connection(
     app: Router,
     header_read_timeout: Duration,
     max_body_bytes: usize,
+    shutdown: CancellationToken,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     let _permit = permit;
@@ -441,6 +466,10 @@ async fn handle_http3_connection(
     let mut streams = JoinSet::new();
     loop {
         tokio::select! {
+            () = shutdown.cancelled() => {
+                let _ = h3_conn.shutdown(0).await;
+                break;
+            }
             _ = streams.join_next(), if !streams.is_empty() => {}
             accepted = h3_conn.accept() => {
                 match accepted {
@@ -450,7 +479,12 @@ async fn handle_http3_connection(
                         streams.spawn(async move {
                             gap_ngc_sdk::peer::with_peer_tls_evidence(
                                 evidence,
-                                handle_http3_stream(resolver, app_clone, max_body_bytes),
+                                handle_http3_stream(
+                                    resolver,
+                                    app_clone,
+                                    max_body_bytes,
+                                    header_read_timeout,
+                                ),
                             )
                             .await;
                         });
@@ -503,12 +537,16 @@ pub async fn serve_http3(
     )?;
 
     let permits = Arc::new(Semaphore::new(options.serve.max_connections));
+    let shutdown_token = CancellationToken::new();
     let mut conn_tasks = JoinSet::new();
 
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
-            () = &mut shutdown => break,
+            () = &mut shutdown => {
+                shutdown_token.cancel();
+                break;
+            }
             _ = conn_tasks.join_next(), if !conn_tasks.is_empty() => {}
             incoming_opt = endpoint.accept() => {
                 let Some(incoming) = incoming_opt else {
@@ -522,8 +560,9 @@ pub async fn serve_http3(
                 let app_clone = app.clone();
                 let timeout = options.serve.header_read_timeout;
                 let max_body = options.max_request_body_bytes;
+                let tok = shutdown_token.clone();
                 conn_tasks.spawn(async move {
-                    handle_http3_connection(incoming, app_clone, timeout, max_body, permit).await;
+                    handle_http3_connection(incoming, app_clone, timeout, max_body, tok, permit).await;
                 });
             }
         }

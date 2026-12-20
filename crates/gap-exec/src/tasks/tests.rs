@@ -42,13 +42,13 @@ fn make_ctx(tenant_slug: &str, principal_id: &str, clock: &dyn Clock) -> Request
     RequestContext::try_new(
         TaskId::new_v7().as_uuid(),
         tenant.clone(),
-        Principal::new(principal_id, PrincipalKind::Agent, tenant),
+        Principal::new(principal_id, PrincipalKind::Agent, tenant.clone()),
         clock.now_instant() + Duration::from_secs(60),
         Budget::new(10_000),
         TraceCtx::generate_root(true),
         0,
         None,
-        Arc::new(Snapshot::empty(1)),
+        Arc::new(Snapshot::empty_for_tenant(1, tenant)),
     )
     .unwrap()
 }

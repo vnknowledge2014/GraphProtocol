@@ -334,12 +334,11 @@ impl CostWalkCtx<'_> {
             if let Some(arg_ls) = arg_bound {
                 if arg_ls > m {
                     self.warnings.push(format!(
-                        "list size {arg_ls} on `{parent_type}.{}` exceeds default cap {m}; billing full requested size",
+                        "list size {arg_ls} on `{parent_type}.{}` clamped to {m}",
                         field.name
                     ));
                 }
-                // Never clamp downward below the requested list size when exceeding default_list_size.
-                m = arg_ls;
+                m = m.min(arg_ls);
             } else if parsed_cost.list_size.is_none() {
                 self.warnings.push(format!(
                     "unspecified list size on `{parent_type}.{}` defaulted to {default_list}",

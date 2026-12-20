@@ -2,6 +2,107 @@
 
 use super::*;
 
+const MAX_POLICY_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn canonical_policy_dir(
+    server_file: &ServerFile,
+) -> Result<Option<(PathBuf, PathBuf)>, AssembleError> {
+    let cfg = server_file.config();
+    let raw_dir = Path::new(&cfg.security.policy_dir);
+    let is_abs = raw_dir.is_absolute();
+    let joined = if is_abs {
+        raw_dir.to_path_buf()
+    } else {
+        server_file.base_dir().join(raw_dir)
+    };
+    if !joined.exists() {
+        return Ok(None);
+    }
+    let meta = fs::symlink_metadata(&joined).map_err(|err| {
+        AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: joined.display().to_string(),
+            reason: err.kind().to_string(),
+        })
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: joined.display().to_string(),
+            reason: "policy_dir must be a real directory (symlinks rejected)".to_owned(),
+        }));
+    }
+    let canon_dir = fs::canonicalize(&joined).map_err(|err| {
+        AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: joined.display().to_string(),
+            reason: err.kind().to_string(),
+        })
+    })?;
+    if !is_abs {
+        let canon_base = fs::canonicalize(server_file.base_dir()).map_err(|err| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.policy_dir".to_owned(),
+                resolved_path: joined.display().to_string(),
+                reason: err.kind().to_string(),
+            })
+        })?;
+        if !canon_dir.starts_with(&canon_base) {
+            return Err(AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.policy_dir".to_owned(),
+                resolved_path: joined.display().to_string(),
+                reason: "relative security.policy_dir escapes config base directory".to_owned(),
+            }));
+        }
+    }
+    Ok(Some((joined, canon_dir)))
+}
+
+fn read_contained_policy_file(canon_dir: &Path, path: &Path) -> Result<String, AssembleError> {
+    let meta = fs::symlink_metadata(path).map_err(|err| {
+        AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: path.display().to_string(),
+            reason: err.kind().to_string(),
+        })
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: path.display().to_string(),
+            reason: "policy file must be a regular non-symlink file".to_owned(),
+        }));
+    }
+    if meta.len() > MAX_POLICY_FILE_BYTES {
+        return Err(AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: path.display().to_string(),
+            reason: "policy file exceeds maximum allowed size".to_owned(),
+        }));
+    }
+    let canon_file = fs::canonicalize(path).map_err(|err| {
+        AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: path.display().to_string(),
+            reason: err.kind().to_string(),
+        })
+    })?;
+    if !canon_file.starts_with(canon_dir) {
+        return Err(AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: path.display().to_string(),
+            reason: "policy file escapes security.policy_dir".to_owned(),
+        }));
+    }
+    fs::read_to_string(&canon_file).map_err(|err| {
+        AssembleError::Config(ServerConfigError::BranchFile {
+            field_path: "security.policy_dir".to_owned(),
+            resolved_path: path.display().to_string(),
+            reason: err.kind().to_string(),
+        })
+    })
+}
+
 /// Compiles [`PolicyStore`] from `[security].policy_dir` whenever `schema.cedarschema` exists
 /// (`Dev` and `Prod`), falling back to [`PolicyStore::default_builtin`] in `Prod`, and remaining
 /// permissive (`None`) in `Dev` when no `policy_dir` schema is present (`TEST_READY.md` #4).
@@ -13,25 +114,28 @@ pub fn load_policy_store(
     server_file: &ServerFile,
 ) -> Result<Option<Arc<PolicyStore>>, AssembleError> {
     let cfg = server_file.config();
-    let raw_dir = Path::new(&cfg.security.policy_dir);
-    let policy_dir = if raw_dir.is_absolute() {
-        raw_dir.to_path_buf()
-    } else {
-        server_file.base_dir().join(raw_dir)
+    let dir_pair = canonical_policy_dir(server_file)?;
+    let (policy_dir, canon_dir_opt) = match dir_pair {
+        Some((p, c)) => (p, Some(c)),
+        None => {
+            let raw_dir = Path::new(&cfg.security.policy_dir);
+            let p = if raw_dir.is_absolute() {
+                raw_dir.to_path_buf()
+            } else {
+                server_file.base_dir().join(raw_dir)
+            };
+            (p, None)
+        }
     };
     let schema_path = policy_dir.join("schema.cedarschema");
 
-    if schema_path.is_file() {
-        let schema_src = fs::read_to_string(&schema_path).map_err(|err| {
-            AssembleError::Config(ServerConfigError::BranchFile {
-                field_path: "security.policy_dir".to_owned(),
-                resolved_path: schema_path.display().to_string(),
-                reason: err.kind().to_string(),
-            })
-        })?;
+    if let Some(canon_dir) = canon_dir_opt.as_deref()
+        && fs::symlink_metadata(&schema_path).is_ok()
+    {
+        let schema_src = read_contained_policy_file(canon_dir, &schema_path)?;
 
         let mut cedar_files = Vec::new();
-        let entries = fs::read_dir(&policy_dir).map_err(|err| {
+        let entries = fs::read_dir(canon_dir).map_err(|err| {
             AssembleError::Config(ServerConfigError::BranchFile {
                 field_path: "security.policy_dir".to_owned(),
                 resolved_path: policy_dir.display().to_string(),
@@ -47,8 +151,7 @@ pub fn load_policy_store(
                 })
             })?;
             let p = entry.path();
-            if p.is_file()
-                && p.extension().and_then(|e| e.to_str()) == Some("cedar")
+            if p.extension().and_then(|e| e.to_str()) == Some("cedar")
                 && p.file_name().and_then(|n| n.to_str()) != Some("auto-approve.cedar")
             {
                 cedar_files.push(p);
@@ -58,14 +161,7 @@ pub fn load_policy_store(
 
         let mut sources = Vec::with_capacity(cedar_files.len());
         for p in &cedar_files {
-            let content = fs::read_to_string(p).map_err(|err| {
-                AssembleError::Config(ServerConfigError::BranchFile {
-                    field_path: "security.policy_dir".to_owned(),
-                    resolved_path: p.display().to_string(),
-                    reason: err.kind().to_string(),
-                })
-            })?;
-            sources.push(content);
+            sources.push(read_contained_policy_file(canon_dir, p)?);
         }
         let slices: Vec<&str> = sources.iter().map(String::as_str).collect();
         let compiled = CompiledPolicySet::compile(&schema_src, &slices).map_err(|err| {
@@ -112,32 +208,16 @@ pub fn load_policy_store(
 pub fn load_auto_approve_policies(
     server_file: &ServerFile,
 ) -> Result<Option<Arc<CompiledPolicySet>>, AssembleError> {
-    let cfg = server_file.config();
-    let raw_dir = Path::new(&cfg.security.policy_dir);
-    let policy_dir = if raw_dir.is_absolute() {
-        raw_dir.to_path_buf()
-    } else {
-        server_file.base_dir().join(raw_dir)
+    let Some((_, canon_dir)) = canonical_policy_dir(server_file)? else {
+        return Ok(None);
     };
-    let schema_path = policy_dir.join("schema.cedarschema");
-    let auto_path = policy_dir.join("auto-approve.cedar");
-    if !schema_path.is_file() || !auto_path.is_file() {
+    let schema_path = canon_dir.join("schema.cedarschema");
+    let auto_path = canon_dir.join("auto-approve.cedar");
+    if fs::symlink_metadata(&schema_path).is_err() || fs::symlink_metadata(&auto_path).is_err() {
         return Ok(None);
     }
-    let schema_src = fs::read_to_string(&schema_path).map_err(|err| {
-        AssembleError::Config(ServerConfigError::BranchFile {
-            field_path: "security.policy_dir".to_owned(),
-            resolved_path: schema_path.display().to_string(),
-            reason: err.kind().to_string(),
-        })
-    })?;
-    let auto_src = fs::read_to_string(&auto_path).map_err(|err| {
-        AssembleError::Config(ServerConfigError::BranchFile {
-            field_path: "security.policy_dir".to_owned(),
-            resolved_path: auto_path.display().to_string(),
-            reason: err.kind().to_string(),
-        })
-    })?;
+    let schema_src = read_contained_policy_file(&canon_dir, &schema_path)?;
+    let auto_src = read_contained_policy_file(&canon_dir, &auto_path)?;
     let compiled = CompiledPolicySet::compile(&schema_src, &[&auto_src]).map_err(|err| {
         AssembleError::Config(ServerConfigError::BranchFile {
             field_path: "security.policy_dir".to_owned(),

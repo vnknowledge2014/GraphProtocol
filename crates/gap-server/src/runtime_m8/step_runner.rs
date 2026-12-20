@@ -224,7 +224,10 @@ impl GatewayGapqlStepRunner {
         cancel: CancellationToken,
     ) -> TaskFuture<'a, Value> {
         let engine_opt = self.engine.get().cloned();
-        let snap = self.snapshot_handle.pin();
+        let snap = gap_transport::engine::scope_snapshot_to_tenant(
+            self.snapshot_handle.pin(),
+            &ctx.principal.tenant,
+        );
         let base_map = base_variables.as_object().cloned().unwrap_or_default();
         let items = item_vars.to_vec();
         let step_id_owned = step_id.to_owned();
@@ -865,7 +868,10 @@ impl GatewayGapqlStepRunner {
         cancel: CancellationToken,
     ) -> AttributionStepFuture<'a> {
         let engine_opt = self.engine.get().cloned();
-        let snap = self.snapshot_handle.pin();
+        let snap = gap_transport::engine::scope_snapshot_to_tenant(
+            self.snapshot_handle.pin(),
+            &ctx.principal.tenant,
+        );
         let vars = variables.as_object().cloned().unwrap_or_default();
         let mut step_ctx = RequestContext::try_new(
             uuid::Uuid::now_v7(),
@@ -1278,7 +1284,10 @@ impl GapqlStepRunner for GatewayGapqlStepRunner {
         }
 
         let engine_opt = self.engine.get().cloned();
-        let snap = self.snapshot_handle.pin();
+        let snap = gap_transport::engine::scope_snapshot_to_tenant(
+            self.snapshot_handle.pin(),
+            &ctx.principal.tenant,
+        );
         let vars = variables.as_object().cloned().unwrap_or_default();
         let doc = document.to_owned();
         let step_id_owned = step_id.to_owned();

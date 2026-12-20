@@ -10,7 +10,7 @@
 //! cleanly invalidate affected cached entries and fence concurrent in-flight reads from storing
 //! stale results.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -251,7 +251,49 @@ pub struct ResponseCacheStats {
 type BranchIndexMap = Arc<RwLock<HashMap<(TenantId, BranchId), BTreeSet<Arc<ResponseCacheKey>>>>>;
 type FastPathBranchIndexMap =
     Arc<RwLock<HashMap<(TenantId, BranchId), BTreeSet<Arc<PreParseFastPathKey>>>>>;
+type TenantQueueMap<K> = Mutex<HashMap<TenantId, VecDeque<Arc<K>>>>;
 type BranchEpochMapData = HashMap<(TenantId, BranchId), Arc<AtomicU64>>;
+
+fn record_and_evict_for_cap<K>(
+    queues: &TenantQueueMap<K>,
+    tenant: TenantId,
+    new_key: Arc<K>,
+    max_entries: u64,
+    cache: &Cache<Arc<K>, impl Clone + Send + Sync + 'static>,
+) where
+    K: Eq + std::hash::Hash + Send + Sync + 'static,
+{
+    let cap = usize::try_from(max_entries).unwrap_or(usize::MAX).max(1);
+    let mut to_evict = Vec::new();
+    if let Ok(mut map) = queues.lock() {
+        let mut total: usize = map.values().map(VecDeque::len).sum();
+        while total >= cap {
+            // Evict oldest entry from the tenant holding the largest queue (fair per-tenant quota).
+            let victim_tenant = map
+                .iter()
+                .max_by_key(|(_, q)| q.len())
+                .map(|(t, _)| t.clone());
+            let Some(vt) = victim_tenant else {
+                break;
+            };
+            let mut empty = false;
+            if let Some(q) = map.get_mut(&vt) {
+                if let Some(old_key) = q.pop_front() {
+                    to_evict.push(old_key);
+                    total = total.saturating_sub(1);
+                }
+                empty = q.is_empty();
+            }
+            if empty {
+                map.remove(&vt);
+            }
+        }
+        map.entry(tenant).or_default().push_back(new_key);
+    }
+    for old_key in to_evict {
+        cache.invalidate(&old_key);
+    }
+}
 
 /// Bounded, branch-tracked, authorization-safe GraphQL [`ResponseCache`].
 pub struct ResponseCache {
@@ -260,6 +302,8 @@ pub struct ResponseCache {
     fast_path: Option<Cache<Arc<PreParseFastPathKey>, PreParseCachedEntry>>,
     branch_index: BranchIndexMap,
     fast_path_branch_index: FastPathBranchIndexMap,
+    response_tenant_queues: TenantQueueMap<ResponseCacheKey>,
+    fast_path_tenant_queues: TenantQueueMap<PreParseFastPathKey>,
     branch_epochs: Arc<ArcSwap<BranchEpochMapData>>,
     epoch_write_mu: Mutex<()>,
     hits: AtomicU64,
@@ -296,6 +340,8 @@ impl ResponseCache {
             fast_path: None,
             branch_index: Arc::new(RwLock::new(HashMap::new())),
             fast_path_branch_index: Arc::new(RwLock::new(HashMap::new())),
+            response_tenant_queues: Mutex::new(HashMap::new()),
+            fast_path_tenant_queues: Mutex::new(HashMap::new()),
             branch_epochs: Arc::new(ArcSwap::from_pointee(HashMap::new())),
             epoch_write_mu: Mutex::new(()),
             hits: AtomicU64::new(0),
@@ -371,6 +417,8 @@ impl ResponseCache {
             fast_path: Some(fast_path),
             branch_index,
             fast_path_branch_index,
+            response_tenant_queues: Mutex::new(HashMap::new()),
+            fast_path_tenant_queues: Mutex::new(HashMap::new()),
             branch_epochs: Arc::new(ArcSwap::from_pointee(HashMap::new())),
             epoch_write_mu: Mutex::new(()),
             hits: AtomicU64::new(0),
@@ -612,14 +660,14 @@ impl ResponseCache {
             return false;
         };
 
-        // Enforce entry count cap deterministically in case weight capacity exceeds max_entries.
-        cache.run_pending_tasks();
-        if cache.entry_count() >= self.config.max_entries {
-            self.skipped_uncacheable.fetch_add(1, Ordering::Relaxed);
-            return false;
-        }
-
         let key_arc = Arc::new(key);
+        record_and_evict_for_cap(
+            &self.response_tenant_queues,
+            key_arc.tenant.clone(),
+            Arc::clone(&key_arc),
+            self.config.max_entries,
+            cache,
+        );
         if let Ok(mut idx) = self.branch_index.write() {
             for bid in &branches {
                 idx.entry((key_arc.tenant.clone(), bid.clone()))
@@ -675,12 +723,14 @@ impl ResponseCache {
             return false;
         };
 
-        cache.run_pending_tasks();
-        if cache.entry_count() >= self.config.max_entries {
-            return false;
-        }
-
         let key_arc = Arc::new(key);
+        record_and_evict_for_cap(
+            &self.fast_path_tenant_queues,
+            key_arc.tenant.clone(),
+            Arc::clone(&key_arc),
+            self.config.max_entries,
+            cache,
+        );
         if let Ok(mut idx) = self.fast_path_branch_index.write() {
             for bid in &branches {
                 idx.entry((key_arc.tenant.clone(), bid.clone()))

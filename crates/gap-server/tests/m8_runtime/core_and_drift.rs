@@ -471,7 +471,7 @@ allow_insecure = true
 // spec: FED-010, NGC-032
 #[tokio::test]
 async fn inbound_peer_mutate_rejects_forged_approval_proof_without_poisoning_replay_guard() {
-    use gap_exec::mutate::{canonical_args_hash, sign_approval_proof};
+    use gap_exec::mutate::{canonical_args_hash, sign_approval_proof_v2};
 
     let dir = TempDir::new().unwrap();
     let (_assembled, app, mutated, sf) =
@@ -544,11 +544,14 @@ async fn inbound_peer_mutate_rejects_forged_approval_proof_without_poisoning_rep
     // 3. Real Ed25519 proof signed by the server's key for the SAME (approvalId, idempotencyKey)
     //    must STILL succeed because failed verifications did not poison the replay guard.
     let state_dir = resolve_state_dir(&sf);
-    let (sk, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
+    let sk = gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
     let args_hash = canonical_args_hash("shop.deleteOrder", &json!({ "id": "ord-101" }));
-    let decided_at = gap_core::clock::Timestamp::from_unix_millis(1_735_689_600_000).unwrap();
-    let real_proof = sign_approval_proof(
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let decided_at_str = decided_at.to_string();
+    let real_proof = sign_approval_proof_v2(
         &sk,
+        "default",
+        "shop",
         approval_id,
         "admin",
         decided_at,
@@ -573,7 +576,7 @@ async fn inbound_peer_mutate_rejects_forged_approval_proof_without_poisoning_rep
             "approval": {
                 "approvalId": real_proof.approval_id,
                 "decidedBy": real_proof.decided_by,
-                "decidedAt": "2025-01-01T00:00:00Z",
+                "decidedAt": decided_at_str,
                 "signature": real_proof.signature
             }
         }),

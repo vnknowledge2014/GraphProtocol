@@ -6,7 +6,7 @@
 //! - `gap receipt pubkey export [--config <gap.toml>] [--key <key_file>] [--format <pem|jwk>] [--kid <id>] [--out <file>]`
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand, ValueEnum};
@@ -285,6 +285,11 @@ fn handle_verify(
     match verify_execution_receipt_pqc_json(&receipt_raw, verifying_key.as_ref(), &opts) {
         Ok((ed_info, pqc_proof)) => {
             let pqc_verified = pqc_proof.is_some();
+            let pqc_fallback = if ed_info.is_none() {
+                serde_json::from_str::<serde_json::Value>(&receipt_raw).ok()
+            } else {
+                None
+            };
             let (
                 id,
                 request_id,
@@ -298,26 +303,48 @@ fn handle_verify(
             ) = if let Some(ref info) = ed_info {
                 let cs = &info.receipt.credential_subject;
                 (
-                    info.receipt.id.as_str(),
-                    cs.request_id.as_str(),
-                    cs.decision.as_str(),
+                    info.receipt.id.clone(),
+                    cs.request_id.clone(),
+                    cs.decision.as_str().to_owned(),
                     cs.snapshot_generation.to_string(),
-                    cs.policy_version_hex.as_str(),
+                    cs.policy_version_hex.clone(),
                     cs.policy_version_u64.to_string(),
                     cs.audit_seq.to_string(),
                     cs.branches.len(),
                     info.anchor_verified,
                 )
             } else {
+                let cs = pqc_fallback
+                    .as_ref()
+                    .and_then(|v| v.get("credentialSubject"));
+                let str_field = |obj: Option<&serde_json::Value>, key: &str, default: &str| {
+                    obj.and_then(|o| o.get(key))
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(default)
+                        .to_owned()
+                };
+                let num_or_str = |obj: Option<&serde_json::Value>, key: &str| {
+                    obj.and_then(|o| o.get(key)).map_or_else(
+                        || "0".to_owned(),
+                        |v| {
+                            v.as_u64()
+                                .map(|n| n.to_string())
+                                .or_else(|| v.as_str().map(str::to_owned))
+                                .unwrap_or_else(|| "0".to_owned())
+                        },
+                    )
+                };
                 (
-                    "pqc-verified",
-                    "pqc-verified",
-                    "ALLOW",
-                    "0".to_owned(),
-                    "",
-                    "0".to_owned(),
-                    "0".to_owned(),
-                    0,
+                    str_field(pqc_fallback.as_ref(), "id", "unknown"),
+                    str_field(cs, "requestId", "unknown"),
+                    str_field(cs, "decision", "UNKNOWN"),
+                    num_or_str(cs, "snapshotGeneration"),
+                    str_field(cs, "policyVersionHex", ""),
+                    num_or_str(cs, "policyVersionU64"),
+                    num_or_str(cs, "auditSeq"),
+                    cs.and_then(|o| o.get("branches"))
+                        .and_then(serde_json::Value::as_array)
+                        .map_or(0, Vec::len),
                     false,
                 )
             };
@@ -806,28 +833,7 @@ fn read_hex_seed_key_file(key_path: &Path) -> Result<Ed25519SigningKey, (i32, St
 }
 
 fn generate_csprng_seed_32() -> Result<[u8; 32], String> {
-    #[cfg(unix)]
-    {
-        let mut file = fs::File::open("/dev/urandom")
-            .map_err(|e| format!("failed opening /dev/urandom for CSPRNG key generation: {e}"))?;
-        let mut seed = [0_u8; 32];
-        file.read_exact(&mut seed)
-            .map_err(|e| format!("failed reading 32 bytes from /dev/urandom: {e}"))?;
-        Ok(seed)
-    }
-    #[cfg(not(unix))]
-    {
-        use std::collections::hash_map::RandomState;
-        use std::hash::{BuildHasher, Hasher};
-
-        let mut buf = [0_u8; 64];
-        for chunk in buf.chunks_exact_mut(8) {
-            let mut h = RandomState::new().build_hasher();
-            h.write_u128(gap_core::ids::TaskId::new_v7().as_u128());
-            chunk.copy_from_slice(&h.finish().to_le_bytes());
-        }
-        Ok(gap_sec::crypto::blake3_hash(&buf))
-    }
+    Ok(gap_core::csprng_bytes_32())
 }
 
 fn parse_public_or_private_ed25519(raw: &str) -> Option<Ed25519VerifyingKey> {

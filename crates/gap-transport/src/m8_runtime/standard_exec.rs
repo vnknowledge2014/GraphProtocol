@@ -168,6 +168,7 @@ pub(crate) async fn execute_standard_plan_with_executed_branches(
                 deadline: req.deadline,
                 cancel: req.cancel.clone(),
                 limits: state.config.exec,
+                principal: Some(req.principal.clone()),
             };
             let r = exec_layer.execute(exec_req).await;
             let branches = collect_executed_branches_from_plan(
@@ -318,6 +319,7 @@ pub(super) fn execute_plan_node_with_branches<'a>(
                         deadline: req.deadline,
                         cancel: req.cancel.clone(),
                         limits: state.config.exec,
+                        principal: Some(req.principal.clone()),
                     })
                     .await;
                 let mut map = BTreeMap::new();
@@ -340,7 +342,7 @@ pub(super) fn execute_plan_node_with_branches<'a>(
 pub(super) struct TransportPiiRedactor {
     pub(super) inner: Arc<dyn ResponseRedactor>,
     pub(super) has_pii_scope: bool,
-    pub(super) protected_fields: BTreeSet<String>,
+    pub(super) protected_fields: BTreeSet<(String, String)>,
 }
 
 impl ResponseRedactor for TransportPiiRedactor {
@@ -355,8 +357,11 @@ impl ResponseRedactor for TransportPiiRedactor {
         let val = self
             .inner
             .redact_field(snapshot, parent_type, field_name, path, value)?;
+        let is_protected = self.protected_fields.iter().any(|(pt, fn_name)| {
+            fn_name == field_name && schema_type_matches(&snapshot.schema, pt, parent_type)
+        });
         if !self.has_pii_scope
-            && !self.protected_fields.contains(field_name)
+            && !is_protected
             && schema_type_field_is_pii(&snapshot.schema, parent_type, field_name)
         {
             return Some(Value::String("***".to_owned()));
@@ -372,24 +377,44 @@ pub(super) fn principal_has_pii_read(principal: &Principal) -> bool {
         && (principal.delegation.is_empty() || !delegators.is_empty())
 }
 
-pub(super) fn collect_all_join_source_keys_in_plan(node: &PlanNode, out: &mut BTreeSet<String>) {
+pub(super) fn resolve_join_lhs_row_type(snapshot: &Snapshot, lhs: &PlanNode) -> Option<String> {
+    let query_root = snapshot
+        .schema
+        .schema_definition
+        .query
+        .as_ref()
+        .map_or("Query", |n| n.as_str());
+    let op_name = base_lhs_operation(lhs)?;
+    lookup_schema_field(&snapshot.schema, query_root, op_name)
+        .map(|fd| fd.ty.inner_named_type().as_str().to_owned())
+}
+
+pub(super) fn collect_all_join_source_keys_in_plan(
+    snapshot: &Snapshot,
+    node: &PlanNode,
+    out: &mut BTreeSet<(String, String)>,
+) {
     match node {
         PlanNode::Join(j) => {
-            for kp in &j.keys {
-                out.insert(kp.from.clone());
+            if let Some(parent_type) = resolve_join_lhs_row_type(snapshot, &j.lhs) {
+                for kp in &j.keys {
+                    out.insert((parent_type.clone(), kp.from.clone()));
+                }
             }
-            collect_all_join_source_keys_in_plan(&j.lhs, out);
-            collect_all_join_source_keys_in_plan(&j.rhs, out);
+            collect_all_join_source_keys_in_plan(snapshot, &j.lhs, out);
+            collect_all_join_source_keys_in_plan(snapshot, &j.rhs, out);
         }
         PlanNode::Parallel { nodes } | PlanNode::Sequence { nodes } => {
             for child in nodes {
-                collect_all_join_source_keys_in_plan(child, out);
+                collect_all_join_source_keys_in_plan(snapshot, child, out);
             }
         }
-        PlanNode::Flatten { child, .. } => collect_all_join_source_keys_in_plan(child, out),
-        PlanNode::Gate(g) => collect_all_join_source_keys_in_plan(&g.child, out),
-        PlanNode::DataflowBind(b) => collect_all_join_source_keys_in_plan(&b.child, out),
-        PlanNode::BatchBind(b) => collect_all_join_source_keys_in_plan(&b.child, out),
+        PlanNode::Flatten { child, .. } => {
+            collect_all_join_source_keys_in_plan(snapshot, child, out)
+        }
+        PlanNode::Gate(g) => collect_all_join_source_keys_in_plan(snapshot, &g.child, out),
+        PlanNode::DataflowBind(b) => collect_all_join_source_keys_in_plan(snapshot, &b.child, out),
+        PlanNode::BatchBind(b) => collect_all_join_source_keys_in_plan(snapshot, &b.child, out),
         PlanNode::Fetch(_)
         | PlanNode::Mutate(_)
         | PlanNode::Traverse(_)
@@ -404,7 +429,11 @@ pub(crate) fn build_transport_redactor(
     req: &ExecStageRequest,
 ) -> Arc<dyn ResponseRedactor> {
     let mut protected_fields = BTreeSet::new();
-    collect_all_join_source_keys_in_plan(&req.cached_plan.plan.root, &mut protected_fields);
+    collect_all_join_source_keys_in_plan(
+        &req.snapshot,
+        &req.cached_plan.plan.root,
+        &mut protected_fields,
+    );
     Arc::new(TransportPiiRedactor {
         inner: Arc::clone(&state.redactor),
         has_pii_scope: principal_has_pii_read(&req.principal),
@@ -415,6 +444,7 @@ pub(crate) fn build_transport_redactor(
 pub(super) struct RegistryForeachFetcher {
     pub(super) registry: Arc<ConnectorRegistry>,
     pub(super) snapshot: Arc<Snapshot>,
+    pub(super) tenant: TenantId,
     pub(super) branch_uid: BranchUid,
     pub(super) branch_id: String,
     pub(super) operation: String,
@@ -472,7 +502,7 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
             let query_req = QueryRequest {
                 ctx: Some(CallContext {
                     request_id: "join-batch".to_owned(),
-                    tenant_id: self.snapshot.tenant_id.as_str().to_owned(),
+                    tenant_id: self.tenant.as_str().to_owned(),
                     principal: None,
                     deadline_unix_ms,
                     remaining_cost_units: 1000,
@@ -500,7 +530,7 @@ impl ForeachBatchFetcher for RegistryForeachFetcher {
                 cancel: self.cancel.child_token(),
                 deadline: self.deadline,
                 request_id: "join-batch".to_owned(),
-                tenant_id: self.snapshot.tenant_id.as_str().to_owned(),
+                tenant_id: self.tenant.as_str().to_owned(),
                 traceparent: String::new(),
                 metadata,
             };
@@ -811,10 +841,71 @@ pub(super) fn base_lhs_operation(node: &PlanNode) -> Option<&str> {
     }
 }
 
+pub(super) fn collect_join_source_keys_typed(
+    snapshot: &Snapshot,
+    node: &JoinNode,
+    out: &mut BTreeSet<(String, String)>,
+) {
+    if let Some(parent_type) = resolve_join_lhs_row_type(snapshot, &node.lhs) {
+        for kp in &node.keys {
+            out.insert((parent_type.clone(), kp.from.clone()));
+        }
+    }
+    if let PlanNode::Join(ref inner) = node.lhs {
+        collect_join_source_keys_typed(snapshot, inner, out);
+    }
+}
+
+pub(super) fn redact_kept_pii_join_keys(
+    val: &mut Value,
+    snapshot: &Snapshot,
+    row_type_hint: Option<&str>,
+    join_keys: &BTreeSet<String>,
+    keep_keys: &BTreeSet<String>,
+) {
+    match val {
+        Value::Array(items) => {
+            for item in items {
+                redact_kept_pii_join_keys(item, snapshot, row_type_hint, join_keys, keep_keys);
+            }
+        }
+        Value::Object(map) => {
+            let Some(parent_type) = map
+                .get("__typename")
+                .and_then(Value::as_str)
+                .or(row_type_hint)
+                .map(str::to_owned)
+            else {
+                return;
+            };
+            for k in join_keys {
+                if keep_keys.contains(k)
+                    && map.contains_key(k)
+                    && schema_type_field_is_pii(&snapshot.schema, &parent_type, k)
+                {
+                    map.insert(k.clone(), Value::String("***".to_owned()));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(super) fn collect_nested_rhs_join_keys(node: &PlanNode) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     if let PlanNode::Join(j) = node {
         collect_join_source_keys(j, &mut out);
+    }
+    out
+}
+
+pub(super) fn collect_nested_rhs_join_keys_typed(
+    snapshot: &Snapshot,
+    node: &PlanNode,
+) -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    if let PlanNode::Join(j) = node {
+        collect_join_source_keys_typed(snapshot, j, &mut out);
     }
     out
 }
@@ -1014,11 +1105,12 @@ pub(super) fn execute_join_edge_on_rows<'a>(
         let redactor: Arc<dyn ResponseRedactor> = Arc::new(TransportPiiRedactor {
             inner: Arc::clone(&state.redactor),
             has_pii_scope: principal_has_pii_read(&req.principal),
-            protected_fields: collect_nested_rhs_join_keys(&join_node.rhs),
+            protected_fields: collect_nested_rhs_join_keys_typed(&req.snapshot, &join_node.rhs),
         });
         let fetcher = RegistryForeachFetcher {
             registry: state.current_registry(),
             snapshot: Arc::clone(&req.snapshot),
+            tenant: req.principal.tenant.clone(),
             branch_uid: rhs_fetch.branch_uid,
             branch_id: rhs_fetch.branch.as_str().to_owned(),
             operation: rhs_fetch.operation.clone(),
@@ -1117,8 +1209,20 @@ pub(super) fn execute_join_edge_on_rows<'a>(
                             .await;
                         errors.extend(nested_errs);
                         executed_bindings.extend(nested_bindings);
+                        let rhs_row_type =
+                            resolve_join_lhs_row_type(&req.snapshot, &nested_rhs_join.lhs);
+                        let has_pii_read = principal_has_pii_read(&req.principal);
                         for obj in &mut enriched_objs {
                             strip_unselected_join_keys(obj, &rhs_join_keys, &rhs_keep_keys);
+                            if !has_pii_read {
+                                redact_kept_pii_join_keys(
+                                    obj,
+                                    &req.snapshot,
+                                    rhs_row_type.as_deref(),
+                                    &rhs_join_keys,
+                                    &rhs_keep_keys,
+                                );
+                            }
                         }
                         for ((row_idx, arr_idx_opt), enriched) in
                             positions.into_iter().zip(enriched_objs)
@@ -1253,6 +1357,16 @@ pub(super) async fn execute_join_root_inner(
     };
     if strip_join_keys {
         strip_unselected_join_keys(&mut stitched, &join_keys, &keep_keys);
+        if !principal_has_pii_read(&req.principal) {
+            let lhs_row_type = resolve_join_lhs_row_type(&req.snapshot, &join_node.lhs);
+            redact_kept_pii_join_keys(
+                &mut stitched,
+                &req.snapshot,
+                lhs_row_type.as_deref(),
+                &join_keys,
+                &keep_keys,
+            );
+        }
     }
     data_map.insert(lhs_root_key, stitched);
 

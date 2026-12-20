@@ -514,18 +514,26 @@ fn redact_json_map(
     }
 }
 
-/// Redacts secrets, clamps [`NgcErrorInfo`] message to `<= 300` Unicode scalar values, and drops `details` when its JSON encoding exceeds `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
-#[must_use]
-pub fn sanitize_error_info(mut err: NgcErrorInfo, max_error_details_bytes: usize) -> NgcErrorInfo {
+pub(crate) fn sanitize_error_info_opt_redact(
+    mut err: NgcErrorInfo,
+    max_error_details_bytes: usize,
+    redact_secrets: bool,
+) -> NgcErrorInfo {
     let redactor = default_error_redactor();
     if let Some(ref mut details) = err.details {
-        redact_json_map(details, redactor, 0);
+        if redact_secrets {
+            redact_json_map(details, redactor, 0);
+        }
         if details_exceed_limit(details, max_error_details_bytes) {
             err.details = None;
         }
     }
-    let scrubbed_msg = redactor.redact_error_message(err.message());
-    let clamped = clamp_error_message(&scrubbed_msg);
+    let msg = if redact_secrets {
+        redactor.redact_error_message(err.message())
+    } else {
+        err.message().to_owned()
+    };
+    let clamped = clamp_error_message(&msg);
     let mut out =
         NgcErrorInfo::new(err.code, clamped).with_retry(err.retryable, err.retry_after_ms);
     if let Some(details) = err.details {
@@ -534,21 +542,41 @@ pub fn sanitize_error_info(mut err: NgcErrorInfo, max_error_details_bytes: usize
     out
 }
 
-/// Redacts secrets, clamps an embedded wire [`NgcError`] message to `<= 300` Unicode scalar values, and drops `details` exceeding `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
-pub fn sanitize_proto_error(proto: &mut NgcError, max_error_details_bytes: usize) {
+/// Redacts secrets, clamps [`NgcErrorInfo`] message to `<= 300` Unicode scalar values, and drops `details` when its JSON encoding exceeds `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
+#[must_use]
+pub fn sanitize_error_info(err: NgcErrorInfo, max_error_details_bytes: usize) -> NgcErrorInfo {
+    sanitize_error_info_opt_redact(err, max_error_details_bytes, true)
+}
+
+pub(crate) fn sanitize_proto_error_opt_redact(
+    proto: &mut NgcError,
+    max_error_details_bytes: usize,
+    redact_secrets: bool,
+) {
     let redactor = default_error_redactor();
     if NgcErrorCode::try_from(proto.code).is_err() {
         proto.code = i32::from(NgcErrorCode::Unspecified);
     }
-    let scrubbed_msg = redactor.redact_error_message(&proto.message);
-    proto.message = clamp_error_message(&scrubbed_msg);
+    let msg = if redact_secrets {
+        redactor.redact_error_message(&proto.message)
+    } else {
+        proto.message.clone()
+    };
+    proto.message = clamp_error_message(&msg);
     if let Some(ref st) = proto.details {
         let mut json_map = prost_struct_to_json_map(st);
-        redact_json_map(&mut json_map, redactor, 0);
+        if redact_secrets {
+            redact_json_map(&mut json_map, redactor, 0);
+        }
         if details_exceed_limit(&json_map, max_error_details_bytes) {
             proto.details = None;
         } else {
             proto.details = Some(json_map_to_prost_struct(&json_map));
         }
     }
+}
+
+/// Redacts secrets, clamps an embedded wire [`NgcError`] message to `<= 300` Unicode scalar values, and drops `details` exceeding `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
+pub fn sanitize_proto_error(proto: &mut NgcError, max_error_details_bytes: usize) {
+    sanitize_proto_error_opt_redact(proto, max_error_details_bytes, true);
 }

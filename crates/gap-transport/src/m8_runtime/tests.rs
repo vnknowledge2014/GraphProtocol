@@ -1917,6 +1917,7 @@ async fn registry_foreach_fetcher_enforces_foreach_collector_and_missing_complet
             let fetcher = RegistryForeachFetcher {
                 registry,
                 snapshot: snap,
+                tenant: TenantId::default_tenant(),
                 branch_uid: rhs_uid,
                 branch_id: "orders".to_owned(),
                 operation: "ordersByCustomer".to_owned(),

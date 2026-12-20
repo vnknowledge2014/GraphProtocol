@@ -151,6 +151,96 @@ pub fn load_or_create_signing_key(
     }
 }
 
+pub(crate) fn load_or_create_approval_signing_key_with_receipt(
+    server_file: &ServerFile,
+    state_dir: &Path,
+) -> Result<(Ed25519SigningKey, Ed25519SigningKey, [u8; 32]), AssembleError> {
+    let redactor = server_file.secret_redactor();
+    let (receipt_sk, tenant_salt) = load_or_create_signing_key(server_file, state_dir)?;
+    let approval_sk = if let Some(ref secret_ref) =
+        server_file.config().security.approval_signing_key_secret
+    {
+        let sec = server_file.resolve_secret(secret_ref, "security.approval_signing_key_secret")?;
+        let (sk, seed_hex) = parse_hex_signing_key(sec.expose_secret()).map_err(|reason| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.approval_signing_key_secret".to_owned(),
+                resolved_path: secret_ref.to_string(),
+                reason,
+            })
+        })?;
+        redactor.register_secret(&VaultSecretString::from_slice(&seed_hex));
+        let receipt_vk = receipt_sk.verifying_key().map_err(|err| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "audit.signing_key_secret".to_owned(),
+                resolved_path: secret_ref.to_string(),
+                reason: err.message().to_owned(),
+            })
+        })?;
+        let approval_vk = sk.verifying_key().map_err(|err| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.approval_signing_key_secret".to_owned(),
+                resolved_path: secret_ref.to_string(),
+                reason: err.message().to_owned(),
+            })
+        })?;
+        if receipt_vk == approval_vk {
+            return Err(AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.approval_signing_key_secret".to_owned(),
+                resolved_path: secret_ref.to_string(),
+                reason: "approval signing key must be distinct from audit receipt signing key (key separation, SEC-040)".to_owned(),
+            }));
+        }
+        sk
+    } else {
+        // Domain-separated key derived from `tenant_salt` (which is BLAKE3 of the receipt key seed),
+        // keeping approval proofs cryptographically isolated from audit receipt signing (`SEC-040`).
+        let mut h = blake3::Hasher::new();
+        h.update(b"gap.approval-signing-key.v1\0");
+        h.update(&tenant_salt);
+        let derived_seed = *h.finalize().as_bytes();
+        Ed25519SigningKey::from_seed(derived_seed).map_err(|err| {
+            AssembleError::Config(ServerConfigError::BranchFile {
+                field_path: "security.approval_signing_key_secret".to_owned(),
+                resolved_path: state_dir.display().to_string(),
+                reason: err.message().to_owned(),
+            })
+        })?
+    };
+    Ok((receipt_sk, approval_sk, tenant_salt))
+}
+
+/// Loads the gateway's dedicated Ed25519 approval signing key (`security.approval_signing_key_secret`),
+/// or derives a domain-separated key distinct from the audit receipt signing key (`SEC-040`, `NGC-032`).
+///
+/// # Errors
+///
+/// Returns [`AssembleError`] if secret resolution, key parsing, key separation, or I/O fails.
+pub fn load_or_create_approval_signing_key(
+    server_file: &ServerFile,
+    state_dir: &Path,
+) -> Result<Ed25519SigningKey, AssembleError> {
+    load_or_create_approval_signing_key_with_receipt(server_file, state_dir).map(|(_, a, _)| a)
+}
+
+pub(crate) fn load_approval_verifying_key(
+    server_file: &ServerFile,
+    branch_id: &BranchId,
+    redactor: &gap_sec::vault::Redactor,
+) -> Result<gap_sec::crypto::Ed25519VerifyingKey, BranchBuildError> {
+    let state_dir = resolve_state_dir(server_file);
+    let sk = load_or_create_approval_signing_key(server_file, &state_dir).map_err(|err| {
+        BranchBuildError::ConnectorInit {
+            branch_id: branch_id.clone(),
+            reason: redactor.redact_error_message(&err.to_string()),
+        }
+    })?;
+    sk.verifying_key()
+        .map_err(|err| BranchBuildError::ConnectorInit {
+            branch_id: branch_id.clone(),
+            reason: redactor.redact_error_message(err.message()),
+        })
+}
+
 pub(super) fn random_seed_32() -> Result<[u8; 32], String> {
     let mut seed = [0_u8; 32];
     let mut f = File::open("/dev/urandom").map_err(|e| format!("cannot open /dev/urandom: {e}"))?;
@@ -586,6 +676,7 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
         })?;
     vcfg.require_tenant_id = true;
 
+    let approval_vk = load_approval_verifying_key(server_file, branch_id, &redactor)?;
     let backend_init =
         build_backend(&vcfg, Arc::clone(&vault), Arc::clone(&redactor)).map_err(|err| {
             BranchBuildError::ConnectorInit {
@@ -593,7 +684,8 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
                 reason: redactor.redact_error_message(err.message()),
             }
         })?;
-    let conn_init = VectorConnector::new(vcfg, backend_init);
+    let conn_init =
+        VectorConnector::new(vcfg, backend_init).with_approval_verifying_key(approval_vk.clone());
 
     let mut intro_scope = CallScope::for_test(Instant::now() + Duration::from_secs(5));
     intro_scope.tenant_id = server_file
@@ -613,7 +705,8 @@ pub(super) async fn finish_vector_branch<B: VectorBackend>(
     {
         vcfg_full.require_tenant_id = true;
         if let Ok(backend_full) = build_backend(&vcfg_full, vault, Arc::clone(&redactor)) {
-            let conn_full = VectorConnector::new(vcfg_full, backend_full);
+            let conn_full = VectorConnector::new(vcfg_full, backend_full)
+                .with_approval_verifying_key(approval_vk);
             let wrapped = ServerVectorConnector::new(branch_id.as_str(), conn_full, true);
             return wrap_connector_with_redactor(branch_id, wrapped, &redactor).await;
         }

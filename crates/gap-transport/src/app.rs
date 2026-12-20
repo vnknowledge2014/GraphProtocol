@@ -305,6 +305,8 @@ pub struct AppState {
     pub response_cache: Arc<ResponseCache>,
     /// Bounded, Cedar-isolated validated operation template cache (`RUN-107`).
     pub operation_cache: Arc<OperationCache>,
+    /// Extra allowed `Host` header hostnames for localhost dev DNS-rebinding defense (lowercase).
+    pub allowed_hosts: BTreeSet<String>,
 }
 
 impl fmt::Debug for AppState {
@@ -379,7 +381,19 @@ impl AppState {
             peer_inbound: None,
             response_cache: Arc::new(ResponseCache::default()),
             operation_cache,
+            allowed_hosts: BTreeSet::new(),
         }
+    }
+
+    /// Configures additional allowed `Host` header hostnames for DNS-rebinding defense on dev servers.
+    #[must_use]
+    pub fn with_allowed_hosts(mut self, hosts: impl IntoIterator<Item = String>) -> Self {
+        self.allowed_hosts = hosts
+            .into_iter()
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+            .collect();
+        self
     }
 
     /// Attaches a custom Cedar-isolated [`OperationCache`] builder-style (`RUN-107`).
@@ -596,6 +610,28 @@ where
             let trace = resolve_trace_context(req.headers());
             let traceparent_hdr = trace.traceparent();
 
+            if state.config.profile == crate::config::Profile::Dev
+                && state.config.allow_anonymous
+                && !host_header_allowed(req.headers(), &state.allowed_hosts)
+            {
+                let resp = build_transport_error_response(
+                    StatusCode::MISDIRECTED_REQUEST,
+                    None,
+                    GapError::new(
+                        ErrorCode::Forbidden,
+                        "request Host header is not permitted on localhost dev server",
+                    ),
+                    &request_id,
+                );
+                state.metrics.observe_request(
+                    route,
+                    resp.status().as_u16(),
+                    std::time::Duration::ZERO,
+                );
+                drop(in_flight_guard);
+                return Ok(resp);
+            }
+
             req.extensions_mut().insert(RequestCorrelation {
                 request_id: request_id.clone(),
                 trace,
@@ -632,6 +668,45 @@ where
             Ok(resp)
         })
     }
+}
+
+fn host_header_allowed(headers: &axum::http::HeaderMap, extra_hosts: &BTreeSet<String>) -> bool {
+    let mut vals = headers.get_all(axum::http::header::HOST).iter();
+    let Some(first) = vals.next() else {
+        // In-process router oneshot calls and HTTP/2 requests using `:authority` may omit `Host`.
+        return true;
+    };
+    if vals.next().is_some() {
+        return false;
+    }
+    let Ok(raw) = first.to_str() else {
+        return false;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains(['/', '\\', '@', ' ', '\t']) {
+        return false;
+    }
+    let host = if let Some(rest) = trimmed.strip_prefix('[') {
+        let Some((ipv6, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        if !tail.is_empty()
+            && !tail
+                .strip_prefix(':')
+                .is_some_and(|p| p.parse::<u16>().is_ok())
+        {
+            return false;
+        }
+        format!("[{}]", ipv6.to_ascii_lowercase())
+    } else if let Some((h, port)) = trimmed.rsplit_once(':') {
+        if port.parse::<u16>().is_err() {
+            return false;
+        }
+        h.to_ascii_lowercase()
+    } else {
+        trimmed.to_ascii_lowercase()
+    };
+    matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]") || extra_hosts.contains(&host)
 }
 
 fn correlation_id_from_req(req: &Request<Body>) -> String {

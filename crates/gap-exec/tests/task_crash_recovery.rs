@@ -44,13 +44,13 @@ fn make_ctx(clock: &dyn Clock) -> RequestContext {
     RequestContext::try_new(
         TaskId::new_v7().as_uuid(),
         tenant.clone(),
-        Principal::new("worker-caller", PrincipalKind::Agent, tenant),
+        Principal::new("worker-caller", PrincipalKind::Agent, tenant.clone()),
         clock.now_instant() + Duration::from_secs(120),
         Budget::new(10_000),
         TraceCtx::generate_root(true),
         0,
         None,
-        Arc::new(Snapshot::empty(1)),
+        Arc::new(Snapshot::empty_for_tenant(1, tenant)),
     )
     .unwrap()
 }
@@ -318,13 +318,13 @@ async fn task_worker_lease_heartbeat_renews_while_working() {
     let ctx = RequestContext::try_new(
         TaskId::new_v7().as_uuid(),
         tenant.clone(),
-        Principal::new("hb-user", PrincipalKind::Agent, tenant),
+        Principal::new("hb-user", PrincipalKind::Agent, tenant.clone()),
         std::time::Instant::now() + Duration::from_secs(10),
         Budget::new(100),
         TraceCtx::generate_root(true),
         0,
         None,
-        Arc::new(Snapshot::empty(1)),
+        Arc::new(Snapshot::empty_for_tenant(1, tenant)),
     )
     .unwrap();
 

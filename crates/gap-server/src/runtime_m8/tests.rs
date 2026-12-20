@@ -265,7 +265,10 @@ async fn server_vector_connector_strips_branch_prefix_and_executes_query_mutate_
     let mut vcfg =
         VectorConfig::from_branch_spec("docs", &spec, TrustTier::T1, discovered).unwrap();
     vcfg.require_tenant_id = true;
-    let conn = VectorConnector::new(vcfg, TestVectorBackend);
+    let approval_sk = gap_sec::crypto::Ed25519SigningKey::from_seed([0x5a; 32]).unwrap();
+    let approval_vk = approval_sk.verifying_key().unwrap();
+    let conn =
+        VectorConnector::new(vcfg, TestVectorBackend).with_approval_verifying_key(approval_vk);
     let wrapped = ServerVectorConnector::new("docs", conn, true);
 
     let args = json_map_to_prost_struct(&serde_json::Map::from_iter([
@@ -330,15 +333,35 @@ async fn server_vector_connector_strips_branch_prefix_and_executes_query_mutate_
         .expect("prefixed docs.upsertPoints must succeed");
     assert_eq!(upsert_res.outcome, MutationOutcome::OutcomeApplied as i32);
 
-    let del_args = json_map_to_prost_struct(&serde_json::Map::from_iter([
-        ("space".to_owned(), json!("docs")),
+    let del_args_map = serde_json::Map::from_iter([
         ("ids".to_owned(), json!(["p-new"])),
-    ]));
+        ("space".to_owned(), json!("docs")),
+    ]);
+    let del_args_val = serde_json::Value::Object(del_args_map.clone());
+    let del_args = json_map_to_prost_struct(&del_args_map);
+    let decided_at = gap_core::clock::SystemClock.now_timestamp();
+    let vec_args_hash = blake3_hash(&serde_json::to_vec(&del_args_val).unwrap());
+    let proof = gap_exec::mutate::sign_approval_proof(
+        &approval_sk,
+        "appr-vec-del-1",
+        "admin",
+        decided_at,
+        "deletePoints",
+        vec_args_hash,
+        "idem-vec-del-1",
+    )
+    .unwrap();
     let del_res = wrapped
         .mutate(
             MutateRequest {
+                ctx: Some(gap_proto::ngc::v1::CallContext {
+                    idempotency_key: "idem-vec-del-1".to_owned(),
+                    tenant_id: "default".to_owned(),
+                    ..gap_proto::ngc::v1::CallContext::default()
+                }),
                 operation: "docs.deletePoints".to_owned(),
                 arguments: Some(del_args),
+                approval: Some(proof),
                 ..MutateRequest::default()
             },
             scope,

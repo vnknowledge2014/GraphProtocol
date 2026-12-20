@@ -688,6 +688,16 @@ impl ServerBuiltinDispatcher {
                         task.task_id,
                         &pipe_res.step_runtime_records,
                     );
+                    if let Some(engine) = self.engine_slot.get() {
+                        let resp_cache = &engine.state().response_cache;
+                        for rec in pipe_res.step_runtime_records.values() {
+                            for binding in &rec.bindings {
+                                if let Ok(bid) = BranchId::new(&binding.branch_id) {
+                                    resp_cache.invalidate_branch(&principal.tenant, &bid);
+                                }
+                            }
+                        }
+                    }
                     if let Err(err) =
                         gap_transport::m8_runtime::finalize_pipeline_receipt_with_redactor(
                             &mut pipe_res.receipt,

@@ -755,21 +755,14 @@ impl<T: McpTransport> McpConnector<T> {
     }
 }
 
-fn rows_response(rows: Vec<Value>, op_name: &str, max_bytes: u64) -> SlotRows {
-    let mut out: Vec<prost_types::Struct> = if rows.len() > 1 {
-        // Wrap JSON arrays / multi-block resources/read into a single row keyed by op_name
-        // so scalar `JSON` fields in gap-exec never drop rows[1..].
-        let mut wrap = Map::new();
-        wrap.insert(op_name.to_owned(), Value::Array(rows));
-        vec![json_map_to_prost_struct(&wrap)]
-    } else {
-        rows.into_iter()
-            .filter_map(|row| match row {
-                Value::Object(map) => Some(json_map_to_prost_struct(&map)),
-                _ => None,
-            })
-            .collect()
-    };
+fn rows_response(rows: Vec<Value>, max_bytes: u64) -> SlotRows {
+    let mut out: Vec<prost_types::Struct> = rows
+        .into_iter()
+        .filter_map(|row| match row {
+            Value::Object(map) => Some(json_map_to_prost_struct(&map)),
+            _ => None,
+        })
+        .collect();
     let truncated = truncate_rows_to_byte_cap(&mut out, max_bytes);
     SlotRows::with_truncated(out, truncated)
 }
@@ -830,7 +823,7 @@ impl<T: McpTransport> Connector for McpConnector<T> {
             let inner: BoxStream<QueryResponse> = Box::pin(
                 stream::once(async move {
                     let rows = this.call_op(&op, &base_args, &scope, &attempts_c).await?;
-                    let slot = rows_response(rows, &op.name, max_bytes);
+                    let slot = rows_response(rows, max_bytes);
                     let total = u64::try_from(slot.rows.len()).unwrap_or(u64::MAX);
                     let latency_us =
                         u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX);
@@ -893,7 +886,7 @@ impl<T: McpTransport> Connector for McpConnector<T> {
                         }
                         match this.call_op(&op, &merged, &scope, &attempts).await {
                             Ok(rows) => {
-                                results.push(Ok(rows_response(rows, &op.name, max_bytes)));
+                                results.push(Ok(rows_response(rows, max_bytes)));
                             }
                             Err(err)
                                 if matches!(
@@ -921,6 +914,12 @@ impl<T: McpTransport> Connector for McpConnector<T> {
 
     async fn mutate(&self, request: MutateRequest, scope: CallScope) -> NgcResult<MutateResponse> {
         check_scope(&scope)?;
+        if self.inner.cfg.classification.mutations.is_empty() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::Unimplemented,
+                "mutations are not supported by this connector",
+            ));
+        }
         let disc = self
             .ensure_discovery(&scope)
             .await
@@ -1047,7 +1046,7 @@ impl<T: McpTransport> Connector for McpConnector<T> {
         let _permit = self.acquire()?;
         let attempts = AtomicU32::new(0);
         let rows = self.call_op(&op, &args, &scope, &attempts).await?;
-        let slot = rows_response(rows, &op.name, self.inner.cfg.max_response_bytes);
+        let slot = rows_response(rows, self.inner.cfg.max_response_bytes);
         let resp = MutateResponse {
             result: slot.rows.into_iter().next(),
             outcome: MutationOutcome::OutcomeApplied as i32,

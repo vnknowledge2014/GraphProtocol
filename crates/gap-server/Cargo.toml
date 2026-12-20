@@ -153,6 +153,10 @@ name = "m19_computer_use"
 required-features = ["full"]
 
 [[test]]
+name = "m20_security_hardening"
+required-features = ["full"]
+
+[[test]]
 name = "sandbox_smoke"
 required-features = ["full"]
 

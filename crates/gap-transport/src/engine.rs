@@ -9,6 +9,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use gap_core::context::RequestContext;
 use gap_core::error::{ErrorCode, GapError};
+use gap_core::ids::TenantId;
+use gap_core::snapshot::Snapshot;
 use gap_core::telemetry::tenant_bucket;
 use gap_core::traits::{BoxFuture, GraphqlEngine, GraphqlRequest, GraphqlResponse};
 use serde_json::{Map, Value};
@@ -101,6 +103,18 @@ impl GraphqlEngine for TransportEngine {
     }
 }
 
+/// Returns `snapshot` scoped to `tenant`, cloning only when `snapshot.tenant_id != tenant` (`INV-09`).
+#[must_use]
+pub fn scope_snapshot_to_tenant(snapshot: Arc<Snapshot>, tenant: &TenantId) -> Arc<Snapshot> {
+    if snapshot.tenant_id == *tenant {
+        snapshot
+    } else {
+        let mut tenant_scoped = (*snapshot).clone();
+        tenant_scoped.tenant_id = tenant.clone();
+        Arc::new(tenant_scoped)
+    }
+}
+
 async fn run_with_attribution(
     state: Arc<AppState>,
     ctx: &RequestContext,
@@ -108,6 +122,7 @@ async fn run_with_attribution(
     promote_non_null_vars: std::collections::BTreeSet<String>,
 ) -> (GraphqlResponse, Option<RuntimeExecAttribution>) {
     clamp_deadline_to_context(ctx, &mut req);
+    let snapshot = scope_snapshot_to_tenant(Arc::clone(&ctx.snapshot), &ctx.principal.tenant);
     let GraphqlRequest {
         query,
         operation_name,
@@ -171,7 +186,7 @@ async fn run_with_attribution(
             media: NegotiatedMedia::GraphqlResponseJson,
             request_span,
             principal: ctx.principal.clone(),
-            snapshot: Arc::clone(&ctx.snapshot),
+            snapshot,
             is_get: false,
             raw_uri_query: None,
             body_bytes: Bytes::new(),

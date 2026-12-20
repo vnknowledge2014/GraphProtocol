@@ -698,6 +698,12 @@ pub(super) fn parse_propose_source_input(val: &Value) -> GapResult<ProposeSource
         .and_then(Value::as_str)
         .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "missing `input.location`"))?
         .to_owned();
+    if location.trim().is_empty() || location.chars().any(|c| c.is_control()) {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "`input.location` must be non-empty without control characters",
+        ));
+    }
     let trust = match obj.get("trust").and_then(Value::as_str) {
         Some(raw) => parse_trust_tier(raw)
             .map_err(|e| GapError::new(ErrorCode::ValidationError, e.to_string()))?,

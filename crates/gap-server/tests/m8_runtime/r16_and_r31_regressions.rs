@@ -359,7 +359,8 @@ permit (
     let app = router(Arc::clone(&assembled.app_state));
 
     let state_dir = resolve_state_dir(&sf);
-    let (signing_key, _) = load_or_create_signing_key(&sf, &state_dir).unwrap();
+    let signing_key =
+        gap_server::runtime_m8::load_or_create_approval_signing_key(&sf, &state_dir).unwrap();
     let gate = gap_exec::mutate::ApprovalGate::new(
         Arc::new(gap_store::tasks::InMemoryTaskStore::new()),
         Arc::new(gap_core::clock::SystemClock),

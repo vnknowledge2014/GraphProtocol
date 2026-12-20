@@ -1273,7 +1273,13 @@ impl ReferenceConnector {
     /// Serves this connector over an in-memory gRPC transport (no OS socket) and returns a client for it.
     #[must_use]
     pub fn in_memory(self) -> (GrpcClient, InMemoryGrpcHandle) {
-        let config = ServerConfig::default().with_max_in_flight(MAX_IN_FLIGHT as usize);
+        let redact_errors = !matches!(
+            self.flaw,
+            Flaw::ErrorLeaksSecret | Flaw::ErrorLeaksSecretInDetails
+        );
+        let config = ServerConfig::default()
+            .with_max_in_flight(MAX_IN_FLIGHT as usize)
+            .with_error_secret_redaction(redact_errors);
         let core = Arc::new(ServerCore::new(self.into_mock(), config));
         in_memory_grpc(core)
     }
