@@ -10,6 +10,9 @@ use super::hash::{ct_eq, sha256};
 /// Minimum allowed RSA modulus size in bits (`SEC-113`, `ADR-041`: RSA-2048/3072 forbidden).
 pub const MIN_RSA_MODULUS_BITS: usize = 4096;
 
+const MAX_RSA_MODULUS_BITS: usize = 16_384;
+const MAX_RSA_EXPONENT_BITS: usize = 64;
+
 /// DER `DigestInfo` prefix for SHA-256 (`RFC 8017` §9.2 Notes 1).
 const SHA256_DIGEST_INFO_PREFIX: [u8; 19] = [
     0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05,
@@ -175,14 +178,40 @@ impl BigUint {
     note = "Legacy interop only (>=4096-bit RSA); use ML-DSA-65, ML-DSA-87, or HybridEd25519MlDsa65 per ADR-041"
 )]
 pub fn rsa_rs256_verify(n_be: &[u8], e_be: &[u8], message: &[u8], sig: &[u8]) -> GapResult<()> {
-    let n = BigUint::from_be_bytes(n_be);
+    let n_trimmed = strip_leading_zeros(n_be);
+    let e_trimmed = strip_leading_zeros(e_be);
+    if n_trimmed.len() > MAX_RSA_MODULUS_BITS / 8 {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "RSA modulus exceeds maximum 16384 bits",
+        ));
+    }
+    if e_trimmed.len() > MAX_RSA_EXPONENT_BITS / 8 {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "RSA public exponent exceeds maximum 64 bits",
+        ));
+    }
+    let n = BigUint::from_be_bytes(n_trimmed);
     if n.bit_len() < MIN_RSA_MODULUS_BITS {
         return Err(GapError::new(
             ErrorCode::ValidationError,
             "RSA modulus below minimum 4096 bits (RSA-2048 is forbidden per ADR-041 / SEC-113)",
         ));
     }
-    let e = BigUint::from_be_bytes(e_be);
+    if n.bit_len() > MAX_RSA_MODULUS_BITS {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "RSA modulus exceeds maximum 16384 bits",
+        ));
+    }
+    let e = BigUint::from_be_bytes(e_trimmed);
+    if e.bit_len() > MAX_RSA_EXPONENT_BITS {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "RSA public exponent exceeds maximum 64 bits",
+        ));
+    }
     if e.0.is_empty() || (e.0[0] & 1) == 0 || (e.0.len() == 1 && e.0[0] < 3) {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -232,4 +261,9 @@ pub fn rsa_rs256_verify(n_be: &[u8], e_be: &[u8], message: &[u8], sig: &[u8]) ->
             "RS256 signature verification failed",
         ))
     }
+}
+
+fn strip_leading_zeros(bytes: &[u8]) -> &[u8] {
+    let first_nonzero = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
+    &bytes[first_nonzero..]
 }

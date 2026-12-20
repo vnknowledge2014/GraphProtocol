@@ -66,11 +66,14 @@ impl<C: Connector> GrpcService<C> {
         Self { core }
     }
 
-    /// Converts `self` into a configured [`ConnectorServer`] enforcing `max_request_bytes` (`NGC-093` (f)).
+    /// Converts `self` into a configured [`ConnectorServer`] enforcing `max_request_bytes` and
+    /// bounded outbound response encoding size (`NGC-093` (f)).
     #[must_use]
     pub fn into_server(self) -> ConnectorServer<Self> {
         let max_req = self.core.config().max_request_bytes;
-        ConnectorServer::new(self).max_decoding_message_size(max_req)
+        ConnectorServer::new(self)
+            .max_decoding_message_size(max_req)
+            .max_encoding_message_size(DEFAULT_CLIENT_MAX_DECODING_BYTES)
     }
 }
 
@@ -304,8 +307,20 @@ where
     IO: AsyncRead + AsyncWrite + Connected + Unpin + Send + 'static,
     IE: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    // Keep headroom above `max_in_flight` so `Health` probes and immediate `ResourceExhausted`
+    // rejections from `ServerCore` never queue in Tower or HTTP/2, while still bounding per-conn
+    // stream flooding (`N-8`).
+    let conn_limit = core
+        .config()
+        .max_in_flight
+        .max(1)
+        .saturating_add(32)
+        .min(4096);
+    let max_streams = u32::try_from(conn_limit).unwrap_or(4096);
     let svc = GrpcService::new(core).into_server();
     Server::builder()
+        .concurrency_limit_per_connection(conn_limit)
+        .max_concurrent_streams(max_streams)
         .add_service(svc)
         .serve_with_incoming(incoming)
         .await?;
@@ -329,8 +344,17 @@ where
     IE: Into<Box<dyn std::error::Error + Send + Sync>>,
     F: Future<Output = ()>,
 {
+    let conn_limit = core
+        .config()
+        .max_in_flight
+        .max(1)
+        .saturating_add(32)
+        .min(4096);
+    let max_streams = u32::try_from(conn_limit).unwrap_or(4096);
     let svc = GrpcService::new(core).into_server();
     Server::builder()
+        .concurrency_limit_per_connection(conn_limit)
+        .max_concurrent_streams(max_streams)
         .add_service(svc)
         .serve_with_incoming_shutdown(incoming, shutdown)
         .await?;
@@ -356,19 +380,42 @@ pub async fn serve_tcp<C: Connector>(
     serve_incoming(core, incoming).await
 }
 
-/// Serves `core` over a Unix-domain socket at `path` (`NGC-001`, `NGC-093` (g)).
+/// Serves `core` over a Unix-domain socket at `path` with secure `0700`/`0600` binding and kernel
+/// peer-credential verification (`NGC-001`, `NGC-093` (g), `FED-020`).
 ///
 /// # Errors
 ///
-/// Returns [`ServeError::Io`] on socket bind failure or [`ServeError::Transport`] on transport failure.
+/// Returns [`ServeError::Io`] on socket bind/security failure or [`ServeError::Transport`] on transport failure.
 #[cfg(unix)]
 pub async fn serve_uds<C: Connector>(
     core: Arc<ServerCore<C>>,
     path: impl AsRef<Path>,
 ) -> Result<(), ServeError> {
-    let listener = tokio::net::UnixListener::bind(path.as_ref())?;
-    let incoming = tokio_stream::wrappers::UnixListenerStream::new(listener);
-    serve_incoming(core, incoming).await
+    let socket_path = path.as_ref();
+    let listener = crate::uds::bind_secure_uds(socket_path)?;
+    let owner_uid = crate::uds::socket_owner_uid(socket_path)?;
+    let policy = crate::uds::UdsAuthPolicy::owner_only();
+    let incoming =
+        tokio_stream::wrappers::UnixListenerStream::new(listener).filter_map(move |accepted| {
+            let policy = policy.clone();
+            async move {
+                match accepted {
+                    Ok(stream) => {
+                        match crate::uds::authenticate_uds_peer(&stream, owner_uid, &policy) {
+                            Ok(_peer) => Some(Ok(stream)),
+                            Err(err) => {
+                                tracing::warn!(error = %err.message(), "rejected unauthorized gRPC UDS peer");
+                                None
+                            }
+                        }
+                    }
+                    Err(err) => Some(Err(err)),
+                }
+            }
+        });
+    let res = serve_incoming(core, incoming).await;
+    let _ = std::fs::remove_file(socket_path);
+    res
 }
 
 fn build_tonic_request<T>(

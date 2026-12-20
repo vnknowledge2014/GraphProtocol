@@ -888,6 +888,8 @@ fn tokenize(raw: &str) -> GapResult<Vec<Token>> {
     Ok(tokens)
 }
 
+const MAX_EXPR_DEPTH: usize = 64;
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -988,7 +990,7 @@ impl Parser {
             };
             self.next()?;
             self.expect(&Token::LBrace)?;
-            let expr = self.parse_expr()?;
+            let expr = self.parse_expr(0)?;
             self.expect(&Token::RBrace)?;
             clauses.push((kind, expr));
         }
@@ -1124,32 +1126,38 @@ impl Parser {
         }
     }
 
-    fn parse_expr(&mut self) -> GapResult<Expr> {
-        self.parse_or()
+    fn parse_expr(&mut self, depth: usize) -> GapResult<Expr> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("Cedar expression nesting exceeds maximum depth {MAX_EXPR_DEPTH}"),
+            ));
+        }
+        self.parse_or(depth)
     }
 
-    fn parse_or(&mut self) -> GapResult<Expr> {
-        let mut lhs = self.parse_and()?;
+    fn parse_or(&mut self, depth: usize) -> GapResult<Expr> {
+        let mut lhs = self.parse_and(depth)?;
         while matches!(self.peek(), Some(Token::OrOr)) {
             self.next()?;
-            let rhs = self.parse_and()?;
+            let rhs = self.parse_and(depth)?;
             lhs = Expr::Or(Box::new(lhs), Box::new(rhs));
         }
         Ok(lhs)
     }
 
-    fn parse_and(&mut self) -> GapResult<Expr> {
-        let mut lhs = self.parse_cmp()?;
+    fn parse_and(&mut self, depth: usize) -> GapResult<Expr> {
+        let mut lhs = self.parse_cmp(depth)?;
         while matches!(self.peek(), Some(Token::AndAnd)) {
             self.next()?;
-            let rhs = self.parse_cmp()?;
+            let rhs = self.parse_cmp(depth)?;
             lhs = Expr::And(Box::new(lhs), Box::new(rhs));
         }
         Ok(lhs)
     }
 
-    fn parse_cmp(&mut self) -> GapResult<Expr> {
-        let lhs = self.parse_unary()?;
+    fn parse_cmp(&mut self, depth: usize) -> GapResult<Expr> {
+        let lhs = self.parse_unary(depth)?;
         let op = match self.peek() {
             Some(Token::EqEq) => Some(CmpOp::Eq),
             Some(Token::BangEq) => Some(CmpOp::Ne),
@@ -1159,7 +1167,7 @@ impl Parser {
             Some(Token::Ge) => Some(CmpOp::Ge),
             Some(Token::Ident(kw)) if kw == "in" => {
                 self.next()?;
-                let rhs = self.parse_unary()?;
+                let rhs = self.parse_unary(depth)?;
                 return Ok(Expr::In {
                     lhs: Box::new(lhs),
                     rhs: Box::new(rhs),
@@ -1188,7 +1196,7 @@ impl Parser {
         };
         if let Some(cmp_op) = op {
             self.next()?;
-            let rhs = self.parse_unary()?;
+            let rhs = self.parse_unary(depth)?;
             Ok(Expr::Cmp {
                 op: cmp_op,
                 lhs: Box::new(lhs),
@@ -1199,17 +1207,23 @@ impl Parser {
         }
     }
 
-    fn parse_unary(&mut self) -> GapResult<Expr> {
+    fn parse_unary(&mut self, depth: usize) -> GapResult<Expr> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("Cedar expression nesting exceeds maximum depth {MAX_EXPR_DEPTH}"),
+            ));
+        }
         if matches!(self.peek(), Some(Token::Bang)) {
             self.next()?;
-            Ok(Expr::Not(Box::new(self.parse_unary()?)))
+            Ok(Expr::Not(Box::new(self.parse_unary(depth + 1)?)))
         } else {
-            self.parse_postfix()
+            self.parse_postfix(depth)
         }
     }
 
-    fn parse_postfix(&mut self) -> GapResult<Expr> {
-        let mut expr = self.parse_primary()?;
+    fn parse_postfix(&mut self, depth: usize) -> GapResult<Expr> {
+        let mut expr = self.parse_primary(depth)?;
         while matches!(self.peek(), Some(Token::Dot)) {
             self.next()?;
             let method = match self.next()? {
@@ -1223,7 +1237,7 @@ impl Parser {
             };
             if matches!(self.peek(), Some(Token::LParen)) {
                 self.next()?;
-                let arg = self.parse_expr()?;
+                let arg = self.parse_expr(depth + 1)?;
                 self.expect(&Token::RParen)?;
                 match method.as_str() {
                     "contains" => {
@@ -1274,17 +1288,23 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_primary(&mut self) -> GapResult<Expr> {
+    fn parse_primary(&mut self, depth: usize) -> GapResult<Expr> {
+        if depth > MAX_EXPR_DEPTH {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                format!("Cedar expression nesting exceeds maximum depth {MAX_EXPR_DEPTH}"),
+            ));
+        }
         match self.next()? {
             Token::LParen => {
-                let inner = self.parse_expr()?;
+                let inner = self.parse_expr(depth + 1)?;
                 self.expect(&Token::RParen)?;
                 Ok(inner)
             }
             Token::LBracket => {
                 let mut items = Vec::new();
                 while !matches!(self.peek(), Some(Token::RBracket)) {
-                    items.push(self.parse_expr()?);
+                    items.push(self.parse_expr(depth + 1)?);
                     if matches!(self.peek(), Some(Token::Comma)) {
                         self.next()?;
                     } else {

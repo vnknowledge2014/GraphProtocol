@@ -109,11 +109,16 @@ pub fn render_macos_seatbelt_profile(
 
     let net_rule = match profile.allow_network_via_egress_proxy {
         None => "(deny network*)".to_owned(),
-        Some(proxy_addr) => format!(
-            "(deny network*)\n(allow network-outbound (remote ip \"{}:{}\"))",
-            proxy_addr.ip(),
-            proxy_addr.port()
-        ),
+        Some(proxy_addr) if proxy_addr.port() == 0 || proxy_addr.ip().is_unspecified() => {
+            "(deny network*)".to_owned()
+        }
+        Some(proxy_addr) => {
+            let formatted_addr = match proxy_addr.ip() {
+                std::net::IpAddr::V4(v4) => format!("{v4}:{}", proxy_addr.port()),
+                std::net::IpAddr::V6(v6) => format!("[{v6}]:{}", proxy_addr.port()),
+            };
+            format!("(deny network*)\n(allow network-outbound (remote ip \"{formatted_addr}\"))")
+        }
     };
 
     format!(
@@ -122,10 +127,24 @@ pub fn render_macos_seatbelt_profile(
          (allow process-fork process-exec* process-info*)\n\
          (allow sysctl-read mach-lookup ipc-posix-shm* file-map-executable file-ioctl)\n\
          (allow signal (target self))\n\
-         (allow file-read*)\n\
-         (deny file-read* (subpath \"/Users\") (subpath \"/home\") (subpath \"/private/var/folders\") (subpath \"/private/tmp\"))\n\
+         (deny file-read*)\n\
          (allow file-read-metadata)\n\
-         (allow file-read* (literal \"{bin_escaped}\") (subpath \"{work_escaped}\"))\n\
+         (allow file-read* \
+           (subpath \"/System/Library\") \
+           (subpath \"/usr/lib\") \
+           (subpath \"/usr/bin\") \
+           (subpath \"/usr/share\") \
+           (subpath \"/bin\") \
+           (subpath \"/sbin\") \
+           (subpath \"/etc/ssl\") \
+           (subpath \"/private/etc/ssl\") \
+           (literal \"/etc/hosts\") \
+           (literal \"/private/etc/hosts\") \
+           (literal \"/dev/null\") \
+           (literal \"/dev/urandom\") \
+           (literal \"/dev/random\") \
+           (literal \"{bin_escaped}\") \
+           (subpath \"{work_escaped}\"))\n\
          (allow file-write* (subpath \"{work_escaped}\") (literal \"/dev/null\"))\n\
          {net_rule}\n"
     )
@@ -134,15 +153,30 @@ pub fn render_macos_seatbelt_profile(
 /// Renders deterministic Linux `bwrap` (bubblewrap) CLI arguments (`SEC-070`).
 #[must_use]
 pub fn render_linux_bwrap_args(
-    profile: &SandboxProfile,
+    _profile: &SandboxProfile,
     binary_canonical: &Path,
     work_dir_canonical: &Path,
     argv: &[String],
 ) -> Vec<OsString> {
     let mut out: Vec<OsString> = vec![
         OsString::from("--ro-bind"),
-        OsString::from("/"),
-        OsString::from("/"),
+        OsString::from("/usr"),
+        OsString::from("/usr"),
+        OsString::from("--ro-bind-try"),
+        OsString::from("/lib"),
+        OsString::from("/lib"),
+        OsString::from("--ro-bind-try"),
+        OsString::from("/lib64"),
+        OsString::from("/lib64"),
+        OsString::from("--ro-bind"),
+        OsString::from("/bin"),
+        OsString::from("/bin"),
+        OsString::from("--ro-bind-try"),
+        OsString::from("/etc/ssl/certs"),
+        OsString::from("/etc/ssl/certs"),
+        OsString::from("--ro-bind-try"),
+        OsString::from("/etc/ld.so.cache"),
+        OsString::from("/etc/ld.so.cache"),
         OsString::from("--dev"),
         OsString::from("/dev"),
         OsString::from("--proc"),
@@ -152,32 +186,28 @@ pub fn render_linux_bwrap_args(
         OsString::from("--bind"),
         work_dir_canonical.as_os_str().to_os_string(),
         work_dir_canonical.as_os_str().to_os_string(),
+    ];
+
+    if !binary_canonical.starts_with(work_dir_canonical) {
+        out.push(OsString::from("--ro-bind"));
+        out.push(binary_canonical.as_os_str().to_os_string());
+        out.push(binary_canonical.as_os_str().to_os_string());
+    }
+
+    out.extend([
         OsString::from("--chdir"),
         work_dir_canonical.as_os_str().to_os_string(),
         OsString::from("--unshare-user"),
         OsString::from("--unshare-pid"),
         OsString::from("--unshare-ipc"),
         OsString::from("--unshare-uts"),
+        // Always isolate the network namespace, even when an egress proxy is configured (`SEC-070`).
+        OsString::from("--unshare-net"),
         OsString::from("--die-with-parent"),
         OsString::from("--new-session"),
         OsString::from("--cap-drop"),
         OsString::from("ALL"),
-    ];
-
-    if !binary_canonical.starts_with(work_dir_canonical) {
-        out.splice(
-            14..14,
-            [
-                OsString::from("--ro-bind"),
-                binary_canonical.as_os_str().to_os_string(),
-                binary_canonical.as_os_str().to_os_string(),
-            ],
-        );
-    }
-
-    if profile.allow_network_via_egress_proxy.is_none() {
-        out.push(OsString::from("--unshare-net"));
-    }
+    ]);
 
     out.push(OsString::from("--"));
     out.push(binary_canonical.as_os_str().to_os_string());

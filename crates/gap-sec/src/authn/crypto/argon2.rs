@@ -1,8 +1,13 @@
 //! Pure-Rust RFC 9106 Argon2id password/API-key hashing and PHC formatting (`WP-M6-01`).
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use zeroize::Zeroize;
 
 use super::hash::{base64_decode, base64_encode, ct_eq};
+
+const MAX_ARGON2_M_COST_KIB: u32 = 262_144;
+const MAX_ARGON2_T_COST: u32 = 32;
+const MAX_ARGON2_P_COST: u32 = 16;
 
 const BLAKE2B_IV: [u64; 8] = [
     0x6a09e667f3bcc908,
@@ -293,13 +298,23 @@ pub fn argon2id_hash_full(
     associated_data: &[u8],
     params: Argon2Params,
 ) -> GapResult<Vec<u8>> {
-    if params.p_cost == 0 || params.t_cost == 0 || params.tag_len < 4 || salt.len() < 8 {
+    if params.p_cost == 0
+        || params.t_cost == 0
+        || params.tag_len < 4
+        || salt.len() < 8
+        || params.m_cost_kib > MAX_ARGON2_M_COST_KIB
+        || params.t_cost > MAX_ARGON2_T_COST
+        || params.p_cost > MAX_ARGON2_P_COST
+    {
         return Err(GapError::new(
             ErrorCode::ValidationError,
             "invalid Argon2id parameters",
         ));
     }
-    let min_m = params.p_cost.saturating_mul(8);
+    let min_m = params
+        .p_cost
+        .checked_mul(8)
+        .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "Argon2id p_cost overflow"))?;
     if params.m_cost_kib < min_m {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -307,7 +322,10 @@ pub fn argon2id_hash_full(
         ));
     }
     let sync_points = 4_u32;
-    let lane_group = params.p_cost.saturating_mul(sync_points);
+    let lane_group = params
+        .p_cost
+        .checked_mul(sync_points)
+        .ok_or_else(|| GapError::new(ErrorCode::ValidationError, "Argon2id lane_group overflow"))?;
     let memory_blocks = (params.m_cost_kib / lane_group) * lane_group;
     let lane_length = memory_blocks / params.p_cost;
     let segment_length = lane_length / sync_points;
@@ -315,6 +333,12 @@ pub fn argon2id_hash_full(
         .map_err(|_| GapError::new(ErrorCode::ValidationError, "Argon2id p_cost overflow"))?;
     let q = usize::try_from(lane_length)
         .map_err(|_| GapError::new(ErrorCode::ValidationError, "Argon2id lane_length overflow"))?;
+    if q < 4 {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "Argon2id lane length below minimum 4 blocks",
+        ));
+    }
     let seg_len = usize::try_from(segment_length)
         .map_err(|_| GapError::new(ErrorCode::ValidationError, "Argon2id segment overflow"))?;
 
@@ -330,9 +354,13 @@ pub fn argon2id_hash_full(
         h0_in.extend_from_slice(&(slice.len() as u32).to_le_bytes());
         h0_in.extend_from_slice(slice);
     }
-    let h0 = blake2b_hash(64, &h0_in);
+    let mut h0 = blake2b_hash(64, &h0_in);
+    h0_in.zeroize();
 
-    let total_blocks = p * q;
+    let total_blocks = p.checked_mul(q).ok_or_else(|| {
+        h0.zeroize();
+        GapError::new(ErrorCode::ValidationError, "Argon2id memory size overflow")
+    })?;
     let mut mem = vec![Block::zero(); total_blocks];
 
     for lane in 0..p {
@@ -340,14 +368,21 @@ pub fn argon2id_hash_full(
         seed0.extend_from_slice(&h0);
         seed0.extend_from_slice(&0_u32.to_le_bytes());
         seed0.extend_from_slice(&(lane as u32).to_le_bytes());
-        mem[lane * q] = Block::from_bytes(&blake2b_long(1024, &seed0));
+        let mut b0 = blake2b_long(1024, &seed0);
+        seed0.zeroize();
+        mem[lane * q] = Block::from_bytes(&b0);
+        b0.zeroize();
 
         let mut seed1 = Vec::with_capacity(72);
         seed1.extend_from_slice(&h0);
         seed1.extend_from_slice(&1_u32.to_le_bytes());
         seed1.extend_from_slice(&(lane as u32).to_le_bytes());
-        mem[lane * q + 1] = Block::from_bytes(&blake2b_long(1024, &seed1));
+        let mut b1 = blake2b_long(1024, &seed1);
+        seed1.zeroize();
+        mem[lane * q + 1] = Block::from_bytes(&b1);
+        b1.zeroize();
     }
+    h0.zeroize();
 
     for pass in 0..params.t_cost {
         for slice in 0..sync_points {
@@ -445,7 +480,14 @@ pub fn argon2id_hash_full(
     for lane in 1..p {
         final_block.xor_with(&mem[lane * q + q - 1]);
     }
-    Ok(blake2b_long(params.tag_len, &final_block.to_bytes()))
+    let mut final_bytes = final_block.to_bytes();
+    final_block.0.zeroize();
+    for block in &mut mem {
+        block.0.zeroize();
+    }
+    let digest = blake2b_long(params.tag_len, &final_bytes);
+    final_bytes.zeroize();
+    Ok(digest)
 }
 
 /// Encodes an Argon2id hash into standard PHC string format (`$argon2id$v=19$m=...,t=...,p=...$salt$hash`).
@@ -521,6 +563,33 @@ pub fn argon2id_phc_verify(password: &[u8], phc: &str) -> GapResult<bool> {
     };
     let actual = argon2id_hash(password, &salt, params)?;
     Ok(ct_eq(&actual, &expected))
+}
+
+pub(crate) fn parse_phc_params(phc: &str) -> Option<Argon2Params> {
+    let parts: Vec<&str> = phc.split('$').collect();
+    if parts.len() != 6 || !parts[0].is_empty() || parts[1] != "argon2id" || parts[2] != "v=19" {
+        return None;
+    }
+    let mut m_cost = None;
+    let mut t_cost = None;
+    let mut p_cost = None;
+    for kv in parts[3].split(',') {
+        let (k, v) = kv.split_once('=')?;
+        let parsed: u32 = v.parse().ok()?;
+        match k {
+            "m" => m_cost = Some(parsed),
+            "t" => t_cost = Some(parsed),
+            "p" => p_cost = Some(parsed),
+            _ => return None,
+        }
+    }
+    let expected = decode_unpadded_std_b64(parts[5]).ok()?;
+    Some(Argon2Params {
+        m_cost_kib: m_cost?,
+        t_cost: t_cost?,
+        p_cost: p_cost?,
+        tag_len: expected.len(),
+    })
 }
 
 fn decode_unpadded_std_b64(raw: &str) -> GapResult<Vec<u8>> {

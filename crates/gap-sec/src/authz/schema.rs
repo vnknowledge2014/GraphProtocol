@@ -269,13 +269,8 @@ impl CedarSchema {
     }
 
     fn parse_entity_stmt(&mut self, rest: &str) -> GapResult<()> {
-        let (header, body) = if let Some(brace_idx) = rest.find('{') {
-            let close_idx = rest.rfind('}').ok_or_else(|| {
-                GapError::new(
-                    ErrorCode::ValidationError,
-                    "unclosed `{` in entity declaration",
-                )
-            })?;
+        let (header, body) = if let Some(brace_idx) = find_unquoted_byte(rest, b'{')? {
+            let close_idx = find_matching_brace(rest, brace_idx)?;
             (&rest[..brace_idx], Some(&rest[brace_idx + 1..close_idx]))
         } else {
             (rest, None)
@@ -342,22 +337,18 @@ impl CedarSchema {
             AuthzAction::parse(raw_name)?;
             self.actions.insert(raw_name.to_owned());
         }
-        let brace_open = applies_part.find('{').ok_or_else(|| {
+        let brace_open = find_unquoted_byte(applies_part, b'{')?.ok_or_else(|| {
             GapError::new(
                 ErrorCode::ValidationError,
                 "missing `{` in `appliesTo` block",
             )
         })?;
-        let brace_close = applies_part.rfind('}').ok_or_else(|| {
-            GapError::new(
-                ErrorCode::ValidationError,
-                "unclosed `{` in `appliesTo` block",
-            )
-        })?;
+        let brace_close = find_matching_brace(applies_part, brace_open)?;
         let body = &applies_part[brace_open + 1..brace_close];
-        if let Some(ctx_pos) = body.find("context") {
+        if let Some(ctx_pos) = find_unquoted_keyword(body, "context")? {
             let after_ctx = &body[ctx_pos + "context".len()..];
-            if let (Some(c_open), Some(c_close)) = (after_ctx.find('{'), after_ctx.rfind('}')) {
+            if let Some(c_open) = find_unquoted_byte(after_ctx, b'{')? {
+                let c_close = find_matching_brace(after_ctx, c_open)?;
                 let ctx_body = &after_ctx[c_open + 1..c_close];
                 let parsed_ctx = parse_attr_block(ctx_body)?;
                 for (k, v) in parsed_ctx {
@@ -463,13 +454,154 @@ fn strip_line_comments(input: &str) -> String {
     out
 }
 
+fn find_unquoted_byte(input: &str, needle: u8) -> GapResult<Option<usize>> {
+    let mut in_str = false;
+    let mut escape = false;
+    for (idx, &b) in input.as_bytes().iter().enumerate() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if in_str {
+            if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+        } else if b == needle {
+            return Ok(Some(idx));
+        }
+    }
+    if in_str {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "unclosed string literal in Cedar schema",
+        ));
+    }
+    Ok(None)
+}
+
+fn find_matching_brace(input: &str, open_idx: usize) -> GapResult<usize> {
+    let mut depth: usize = 0;
+    let mut in_str = false;
+    let mut escape = false;
+    for (offset, &b) in input.as_bytes()[open_idx..].iter().enumerate() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if in_str {
+            if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                if depth == 0 {
+                    return Err(GapError::new(
+                        ErrorCode::ValidationError,
+                        "unmatched `}` in Cedar schema",
+                    ));
+                }
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(open_idx + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    if in_str {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "unclosed string literal in Cedar schema",
+        ));
+    }
+    Err(GapError::new(
+        ErrorCode::ValidationError,
+        "unclosed `{` in Cedar schema",
+    ))
+}
+
+fn find_unquoted_keyword(input: &str, keyword: &str) -> GapResult<Option<usize>> {
+    let bytes = input.as_bytes();
+    let kw = keyword.as_bytes();
+    let mut in_str = false;
+    let mut escape = false;
+    let mut idx = 0;
+    while idx < bytes.len() {
+        let b = bytes[idx];
+        if escape {
+            escape = false;
+            idx += 1;
+            continue;
+        }
+        if in_str {
+            if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            idx += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+            idx += 1;
+            continue;
+        }
+        if bytes[idx..].starts_with(kw) {
+            let prev_ok =
+                idx == 0 || !(bytes[idx - 1].is_ascii_alphanumeric() || bytes[idx - 1] == b'_');
+            let next_idx = idx + kw.len();
+            let next_ok = next_idx >= bytes.len()
+                || !(bytes[next_idx].is_ascii_alphanumeric() || bytes[next_idx] == b'_');
+            if prev_ok && next_ok {
+                return Ok(Some(idx));
+            }
+        }
+        idx += 1;
+    }
+    if in_str {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "unclosed string literal in Cedar schema",
+        ));
+    }
+    Ok(None)
+}
+
 fn split_top_level_statements(input: &str) -> GapResult<Vec<String>> {
     let mut out = Vec::new();
     let mut depth: usize = 0;
+    let mut in_str = false;
+    let mut escape = false;
     let mut start = 0;
     let bytes = input.as_bytes();
     for (idx, &b) in bytes.iter().enumerate() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if in_str {
+            if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
         match b {
+            b'"' => in_str = true,
             b'{' => depth += 1,
             b'}' => {
                 if depth == 0 {
@@ -486,6 +618,12 @@ fn split_top_level_statements(input: &str) -> GapResult<Vec<String>> {
             }
             _ => {}
         }
+    }
+    if in_str {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "unclosed string literal in Cedar schema",
+        ));
     }
     if depth != 0 {
         return Err(GapError::new(

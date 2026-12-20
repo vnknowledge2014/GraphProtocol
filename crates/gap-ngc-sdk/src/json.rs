@@ -162,13 +162,23 @@ pub fn dynamic_to_json_vec(msg: &DynamicMessage) -> NgcResult<Vec<u8>> {
 /// (`Struct`, `Value`, `ListValue`, `Timestamp`, etc.) intact so arbitrary `Struct` user keys
 /// survive and `prost_reflect` can run with `deny_unknown_fields(true)` — rejecting unknown enum
 /// string names and wrong JSON types with `INVALID_ARGUMENT` (`NGC-002`).
-fn prune_unknown_fields(desc: &MessageDescriptor, val: &mut serde_json::Value) {
+fn prune_unknown_fields(
+    desc: &MessageDescriptor,
+    val: &mut serde_json::Value,
+    depth: usize,
+) -> NgcResult<()> {
+    if depth > crate::error::MAX_PROTO_STRUCT_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "JSON message nesting exceeds maximum depth",
+        ));
+    }
     if desc.full_name().starts_with("google.protobuf.") {
-        return;
+        return Ok(());
     }
 
     let serde_json::Value::Object(map) = val else {
-        return;
+        return Ok(());
     };
 
     let unknown_keys: Vec<String> = map
@@ -199,7 +209,7 @@ fn prune_unknown_fields(desc: &MessageDescriptor, val: &mut serde_json::Value) {
                 && let serde_json::Value::Object(entries) = field_val
             {
                 for entry_val in entries.values_mut() {
-                    prune_unknown_fields(&val_msg_desc, entry_val);
+                    prune_unknown_fields(&val_msg_desc, entry_val, depth + 1)?;
                 }
             }
         } else if field.is_list() {
@@ -207,13 +217,40 @@ fn prune_unknown_fields(desc: &MessageDescriptor, val: &mut serde_json::Value) {
                 && let serde_json::Value::Array(items) = field_val
             {
                 for item in items.iter_mut() {
-                    prune_unknown_fields(&elem_msg_desc, item);
+                    prune_unknown_fields(&elem_msg_desc, item, depth + 1)?;
                 }
             }
         } else if let Kind::Message(child_msg_desc) = field.kind() {
-            prune_unknown_fields(&child_msg_desc, field_val);
+            prune_unknown_fields(&child_msg_desc, field_val, depth + 1)?;
         }
     }
+    Ok(())
+}
+
+fn check_json_depth(root: &serde_json::Value) -> NgcResult<()> {
+    let mut stack: Vec<(&serde_json::Value, usize)> = vec![(root, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        if depth > crate::error::MAX_PROTO_STRUCT_DEPTH {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "JSON message nesting exceeds maximum depth",
+            ));
+        }
+        match node {
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    stack.push((item, depth + 1));
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for v in map.values() {
+                    stack.push((v, depth + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Deserializes a [`DynamicMessage`] from JSON, ignoring unknown message fields while rejecting
@@ -226,7 +263,8 @@ pub fn dynamic_from_json_value(
     desc: &MessageDescriptor,
     mut value: serde_json::Value,
 ) -> NgcResult<DynamicMessage> {
-    prune_unknown_fields(desc, &mut value);
+    check_json_depth(&value)?;
+    prune_unknown_fields(desc, &mut value, 0)?;
     let opts = DeserializeOptions::new().deny_unknown_fields(true);
     DynamicMessage::deserialize_with_options(desc.clone(), &value, &opts).map_err(|err| {
         NgcErrorInfo::new(

@@ -292,15 +292,18 @@ impl SessionRiskTracker {
         let action_flags = action.into_flags();
 
         let Ok(mut guard) = self.state.lock() else {
-            // Mutex poisoned fallback: fail conservative on the candidate flags alone.
-            let score = action_flags.risk_score();
-            let tainted = action_flags.a_ingested_untrusted && action_flags.c_external_side_effect;
+            // Mutex poisoned fallback: fail closed at maximum risk so mutations cannot bypass approval.
+            let max_flags = RuleOfTwoFlags {
+                a_ingested_untrusted: true,
+                b_accessed_sensitive: true,
+                c_external_side_effect: true,
+            };
             return SessionRiskAssessment {
-                prior_flags: RuleOfTwoFlags::default(),
-                effective_flags: action_flags,
-                risk_score: score,
-                requires_human_approval: action_flags.all_three() || tainted,
-                tainted_dataflow: tainted,
+                prior_flags: max_flags,
+                effective_flags: max_flags,
+                risk_score: RULE_OF_TWO_HIGH_RISK_SCORE,
+                requires_human_approval: true,
+                tainted_dataflow: true,
             };
         };
 
@@ -337,7 +340,13 @@ impl SessionRiskTracker {
         let requires_human_approval = effective_flags.all_three() || tainted_dataflow;
 
         if commit {
-            enforce_bounded_capacity(&mut guard.sessions, now_ms, ttl_ms, self.cfg.max_sessions);
+            enforce_bounded_capacity(
+                &mut guard.sessions,
+                &key.tenant,
+                now_ms,
+                ttl_ms,
+                self.cfg.max_sessions,
+            );
             guard.sessions.insert(
                 key.clone(),
                 SessionEntry {
@@ -355,6 +364,7 @@ impl SessionRiskTracker {
             if next_a || next_b || next_high {
                 enforce_bounded_principal_capacity(
                     &mut guard.principals,
+                    &key.tenant,
                     now_ms,
                     ttl_ms,
                     self.cfg.max_sessions,
@@ -386,7 +396,14 @@ impl SessionRiskTracker {
         let now_ms = self.clock.unix_millis();
         let ttl_ms = i64::try_from(self.cfg.ttl.as_millis()).unwrap_or(i64::MAX);
         let Ok(mut guard) = self.state.lock() else {
-            return None;
+            return Some((
+                RuleOfTwoFlags {
+                    a_ingested_untrusted: true,
+                    b_accessed_sensitive: true,
+                    c_external_side_effect: true,
+                },
+                RULE_OF_TWO_HIGH_RISK_SCORE,
+            ));
         };
         match guard.sessions.get(key).copied() {
             Some(entry) if now_ms.saturating_sub(entry.last_updated_ms) < ttl_ms => {
@@ -486,6 +503,7 @@ impl SessionRiskTracker {
 
 fn enforce_bounded_principal_capacity(
     map: &mut BTreeMap<PrincipalRiskKey, PrincipalEntry>,
+    incoming_tenant: &TenantId,
     now_ms: i64,
     ttl_ms: i64,
     max_sessions: usize,
@@ -505,11 +523,37 @@ fn enforce_bounded_principal_capacity(
     }
 
     while map.len() >= cap {
-        if let Some(oldest_key) = map
+        let mut counts: BTreeMap<&TenantId, usize> = BTreeMap::new();
+        for k in map.keys() {
+            *counts.entry(&k.tenant).or_insert(0) += 1;
+        }
+        // Evict oldest non-latched entry from the largest tenant (breaking ties toward incoming_tenant)
+        // so one tenant's flood cannot clear another tenant's latched high-risk principal (`INV-09`).
+        let victim = map
             .iter()
-            .min_by_key(|(_, entry)| entry.last_updated_ms)
-            .map(|(k, _)| k.clone())
-        {
+            .filter(|(_, e)| !e.latched_high_risk)
+            .min_by_key(|(k, e)| {
+                let tenant_count = counts.get(&k.tenant).copied().unwrap_or(0);
+                let tie_incoming = u8::from(&k.tenant != incoming_tenant);
+                (
+                    std::cmp::Reverse(tenant_count),
+                    tie_incoming,
+                    e.last_updated_ms,
+                )
+            })
+            .or_else(|| {
+                map.iter().min_by_key(|(k, e)| {
+                    let tenant_count = counts.get(&k.tenant).copied().unwrap_or(0);
+                    let tie_incoming = u8::from(&k.tenant != incoming_tenant);
+                    (
+                        std::cmp::Reverse(tenant_count),
+                        tie_incoming,
+                        e.last_updated_ms,
+                    )
+                })
+            })
+            .map(|(k, _)| k.clone());
+        if let Some(oldest_key) = victim {
             map.remove(&oldest_key);
         } else {
             break;
@@ -519,6 +563,7 @@ fn enforce_bounded_principal_capacity(
 
 fn enforce_bounded_capacity(
     map: &mut BTreeMap<SessionRiskKey, SessionEntry>,
+    incoming_tenant: &TenantId,
     now_ms: i64,
     ttl_ms: i64,
     max_sessions: usize,
@@ -538,11 +583,35 @@ fn enforce_bounded_capacity(
     }
 
     while map.len() >= cap {
-        if let Some(oldest_key) = map
+        let mut counts: BTreeMap<&TenantId, usize> = BTreeMap::new();
+        for k in map.keys() {
+            *counts.entry(&k.tenant).or_insert(0) += 1;
+        }
+        let victim = map
             .iter()
-            .min_by_key(|(_, entry)| entry.last_updated_ms)
-            .map(|(k, _)| k.clone())
-        {
+            .filter(|(_, e)| !e.flags.all_three())
+            .min_by_key(|(k, e)| {
+                let tenant_count = counts.get(&k.tenant).copied().unwrap_or(0);
+                let tie_incoming = u8::from(&k.tenant != incoming_tenant);
+                (
+                    std::cmp::Reverse(tenant_count),
+                    tie_incoming,
+                    e.last_updated_ms,
+                )
+            })
+            .or_else(|| {
+                map.iter().min_by_key(|(k, e)| {
+                    let tenant_count = counts.get(&k.tenant).copied().unwrap_or(0);
+                    let tie_incoming = u8::from(&k.tenant != incoming_tenant);
+                    (
+                        std::cmp::Reverse(tenant_count),
+                        tie_incoming,
+                        e.last_updated_ms,
+                    )
+                })
+            })
+            .map(|(k, _)| k.clone());
+        if let Some(oldest_key) = victim {
             map.remove(&oldest_key);
         } else {
             break;

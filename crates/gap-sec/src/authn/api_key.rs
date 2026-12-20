@@ -8,6 +8,7 @@ use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::TenantId;
 use gap_core::secret::Secret;
 
+use super::crypto::argon2::parse_phc_params;
 use super::crypto::{Argon2Params, argon2id_phc_encode, argon2id_phc_verify};
 use super::principal::{
     CredentialClaims, DerivedPrincipalOutput, UntrustedRequestHints, derive_authenticated_principal,
@@ -96,27 +97,49 @@ impl ApiKeyRecord {
 }
 
 /// Verifies `<key_id>.<secret>` API keys against Argon2id records (`SEC-001`, `SEC-003`).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ApiKeyAuthenticator {
     records: BTreeMap<String, ApiKeyRecord>,
     dummy_phc: Option<String>,
 }
 
+impl Default for ApiKeyAuthenticator {
+    fn default() -> Self {
+        let dummy = argon2id_phc_encode(
+            b"gap-dummy-key-mitigation",
+            b"gap-dummy-salt-01",
+            Argon2Params::default(),
+        )
+        .ok();
+        Self {
+            records: BTreeMap::new(),
+            dummy_phc: dummy,
+        }
+    }
+}
+
 impl ApiKeyAuthenticator {
-    /// Creates an empty API-key authenticator initialized with a uniform-cost dummy Argon2id target.
+    /// Creates an API-key authenticator initialized with a uniform-cost dummy Argon2id target.
+    ///
+    /// Uses the first record's Argon2id parameters when present (so test suites match their
+    /// configured cost) and falls back to [`Argon2Params::default()`] when empty.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorCode::ValidationError`] only if internal dummy hash setup fails.
     pub fn new(records: impl IntoIterator<Item = ApiKeyRecord>) -> GapResult<Self> {
         let mut map = BTreeMap::new();
+        let mut dummy_params = None;
         for rec in records {
+            if dummy_params.is_none() {
+                dummy_params = parse_phc_params(&rec.phc_hash);
+            }
             map.insert(rec.key_id.clone(), rec);
         }
         let dummy = argon2id_phc_encode(
             b"gap-dummy-key-mitigation",
             b"gap-dummy-salt-01",
-            Argon2Params::testing(),
+            dummy_params.unwrap_or_default(),
         )?;
         Ok(Self {
             records: map,

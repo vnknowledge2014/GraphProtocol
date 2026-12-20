@@ -6,8 +6,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -276,9 +276,19 @@ pub fn doctor_check() -> SandboxDoctorReport {
         let probe = Command::new(&bwrap_path)
             .args([
                 "--ro-bind",
-                "/",
-                "/",
+                "/usr",
+                "/usr",
+                "--ro-bind-try",
+                "/lib",
+                "/lib",
+                "--ro-bind-try",
+                "/lib64",
+                "/lib64",
+                "--ro-bind",
+                "/bin",
+                "/bin",
                 "--unshare-pid",
+                "--unshare-net",
                 "--die-with-parent",
                 "/bin/true",
             ])
@@ -511,6 +521,11 @@ impl SandboxLauncher {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
 
         let mut child = cmd
             .spawn()
@@ -529,21 +544,30 @@ impl SandboxLauncher {
         let max_out = profile.max_stdout_bytes;
         let max_err = profile.max_stderr_bytes;
 
+        let (out_tx, out_rx) = mpsc::sync_channel(1);
         let out_abort = Arc::clone(&aborted);
-        let out_handle =
-            thread::spawn(move || read_bounded_stream(child_stdout, max_out, out_abort));
+        thread::spawn(move || {
+            let res = read_bounded_stream(child_stdout, max_out, out_abort);
+            let _ = out_tx.send(res);
+        });
+        let (err_tx, err_rx) = mpsc::sync_channel(1);
         let err_abort = Arc::clone(&aborted);
-        let err_handle =
-            thread::spawn(move || read_bounded_stream(child_stderr, max_err, err_abort));
+        thread::spawn(move || {
+            let res = read_bounded_stream(child_stderr, max_err, err_abort);
+            let _ = err_tx.send(res);
+        });
 
-        let deadline = Instant::now() + profile.timeout;
+        let deadline = Instant::now().checked_add(profile.timeout).ok_or_else(|| {
+            aborted.store(true, Ordering::Release);
+            kill_process_group_and_child(&mut child);
+            SandboxError::SpawnFailed("sandbox timeout overflowed Instant".to_owned())
+        })?;
         let mut exit_status = None;
         let mut timed_out = false;
 
         loop {
             if aborted.load(Ordering::Acquire) {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_process_group_and_child(&mut child);
                 break;
             }
             match child.try_wait() {
@@ -555,28 +579,37 @@ impl SandboxLauncher {
                     if Instant::now() >= deadline {
                         timed_out = true;
                         aborted.store(true, Ordering::Release);
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        kill_process_group_and_child(&mut child);
                         break;
                     }
                     thread::sleep(Duration::from_millis(5));
                 }
                 Err(err) => {
                     aborted.store(true, Ordering::Release);
-                    let _ = child.kill();
-                    let _ = out_handle.join();
-                    let _ = err_handle.join();
+                    kill_process_group_and_child(&mut child);
+                    let _ = out_rx.recv_timeout(READER_JOIN_GRACE);
+                    let _ = err_rx.recv_timeout(READER_JOIN_GRACE);
                     return Err(SandboxError::SpawnFailed(err.to_string()));
                 }
             }
         }
 
-        let out_res = out_handle
-            .join()
-            .map_err(|_| SandboxError::SpawnFailed("stdout reader panicked".to_owned()))?;
-        let err_res = err_handle
-            .join()
-            .map_err(|_| SandboxError::SpawnFailed("stderr reader panicked".to_owned()))?;
+        let drain_wait = if timed_out || aborted.load(Ordering::Acquire) {
+            READER_JOIN_GRACE
+        } else {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .max(READER_JOIN_GRACE)
+        };
+        let out_res = recv_reader_bounded(&out_rx, drain_wait);
+        let err_wait = if timed_out || aborted.load(Ordering::Acquire) {
+            READER_JOIN_GRACE
+        } else {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .max(READER_JOIN_GRACE)
+        };
+        let err_res = recv_reader_bounded(&err_rx, err_wait);
 
         if timed_out {
             return Err(SandboxError::TimedOut {
@@ -584,12 +617,20 @@ impl SandboxLauncher {
             });
         }
 
+        let out_res = out_res.unwrap_or(BoundedRead::TimedOut);
+        let err_res = err_res.unwrap_or(BoundedRead::TimedOut);
+
         let stdout = match out_res {
             BoundedRead::Ok(bytes) => bytes,
             BoundedRead::Overflow => {
                 return Err(SandboxError::OutputLimitExceeded {
                     stream: OutputStreamKind::Stdout,
                     limit: max_out,
+                });
+            }
+            BoundedRead::TimedOut => {
+                return Err(SandboxError::TimedOut {
+                    timeout: profile.timeout,
                 });
             }
             BoundedRead::Io(msg) => return Err(SandboxError::SpawnFailed(msg)),
@@ -601,6 +642,11 @@ impl SandboxLauncher {
                 return Err(SandboxError::OutputLimitExceeded {
                     stream: OutputStreamKind::Stderr,
                     limit: max_err,
+                });
+            }
+            BoundedRead::TimedOut => {
+                return Err(SandboxError::TimedOut {
+                    timeout: profile.timeout,
                 });
             }
             BoundedRead::Io(msg) => return Err(SandboxError::SpawnFailed(msg)),
@@ -664,9 +710,45 @@ fn build_scrubbed_env(
     clean
 }
 
+const READER_JOIN_GRACE: Duration = Duration::from_millis(50);
+
+fn kill_process_group_and_child(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let pid = child.id();
+        if pid > 0 {
+            let group_arg = format!("-{pid}");
+            let kill_bin = if Path::new("/bin/kill").is_file() {
+                "/bin/kill"
+            } else {
+                "/usr/bin/kill"
+            };
+            let _ = Command::new(kill_bin)
+                .args(["-KILL", &group_arg])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn recv_reader_bounded(rx: &mpsc::Receiver<BoundedRead>, wait: Duration) -> Option<BoundedRead> {
+    match rx.recv_timeout(wait) {
+        Ok(res) => Some(res),
+        Err(mpsc::RecvTimeoutError::Timeout) => None,
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Some(BoundedRead::Io("reader thread panicked".to_owned()))
+        }
+    }
+}
+
 enum BoundedRead {
     Ok(Vec<u8>),
     Overflow,
+    TimedOut,
     Io(String),
 }
 

@@ -17,10 +17,16 @@ use tokio::time::{Instant, Sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use crate::connector::{BoxStream, CallScope, NgcResult};
-use crate::error::{ngc_error_from_proto, ngc_error_to_proto};
+use crate::error::{MAX_PROTO_STRUCT_DEPTH, ngc_error_from_proto, ngc_error_to_proto};
 
 /// Default maximum number of rows packed into a single [`RowSetChunk`] (`NGC-020`).
 pub const DEFAULT_MAX_ROWS_PER_CHUNK: usize = 256;
+
+/// Default maximum total rows buffered by a single [`ForeachCollector`] (`NGC-020`).
+pub const DEFAULT_COLLECTOR_MAX_ROWS: u64 = 100_000;
+
+/// Default maximum cumulative encoded row bytes buffered by a single [`ForeachCollector`] (`NGC-027`).
+pub const DEFAULT_COLLECTOR_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Maximum integer magnitude represented without precision loss in IEEE-754 `f64` (`2^53`).
 const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
@@ -251,36 +257,118 @@ impl CanonicalKey {
         Self::FloatBits(n.to_bits())
     }
 
-    /// Canonicalizes a [`prost_types::Value`].
+    /// Canonicalizes a [`prost_types::Value`] (depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
     #[must_use]
     pub fn from_prost_value(val: &prost_types::Value) -> Self {
+        Self::from_prost_value_depth(val, 0)
+    }
+
+    fn from_prost_value_depth(val: &prost_types::Value, depth: usize) -> Self {
+        if depth > MAX_PROTO_STRUCT_DEPTH {
+            return Self::Null;
+        }
         match &val.kind {
             None | Some(prost_types::value::Kind::NullValue(_)) => Self::Null,
             Some(prost_types::value::Kind::BoolValue(b)) => Self::Bool(*b),
             Some(prost_types::value::Kind::NumberValue(n)) => Self::from_f64(*n),
             Some(prost_types::value::Kind::StringValue(s)) => Self::String(s.clone()),
-            Some(prost_types::value::Kind::ListValue(list)) => {
-                Self::Array(list.values.iter().map(Self::from_prost_value).collect())
+            Some(prost_types::value::Kind::ListValue(list)) => Self::Array(
+                list.values
+                    .iter()
+                    .map(|v| Self::from_prost_value_depth(v, depth + 1))
+                    .collect(),
+            ),
+            Some(prost_types::value::Kind::StructValue(st)) => {
+                Self::from_prost_struct_depth(Some(st), depth + 1)
             }
-            Some(prost_types::value::Kind::StructValue(st)) => Self::from_prost_struct(Some(st)),
         }
     }
 
-    /// Canonicalizes an optional [`prost_types::Struct`] (`None` normalizes identically to `{}`).
+    /// Canonicalizes an optional [`prost_types::Struct`] (`None` normalizes identically to `{}`,
+    /// depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
     #[must_use]
     pub fn from_prost_struct(st: Option<&prost_types::Struct>) -> Self {
+        Self::from_prost_struct_depth(st, 0)
+    }
+
+    fn from_prost_struct_depth(st: Option<&prost_types::Struct>, depth: usize) -> Self {
+        if depth > MAX_PROTO_STRUCT_DEPTH {
+            return Self::Null;
+        }
         let mut map = BTreeMap::new();
         if let Some(s) = st {
             for (k, v) in &s.fields {
-                map.insert(k.clone(), Self::from_prost_value(v));
+                map.insert(k.clone(), Self::from_prost_value_depth(v, depth + 1));
             }
         }
         Self::Object(map)
     }
 
-    /// Canonicalizes a [`serde_json::Value`] with exact integer equality (`1 == 1.0`, `-0.0 == 0`).
+    /// Strictly canonicalizes an optional [`prost_types::Struct`], rejecting nesting beyond
+    /// [`MAX_PROTO_STRUCT_DEPTH`] with `INVALID_ARGUMENT`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NgcErrorCode::InvalidArgument`] if nesting exceeds [`MAX_PROTO_STRUCT_DEPTH`].
+    pub fn try_from_prost_struct(st: Option<&prost_types::Struct>) -> NgcResult<Self> {
+        Self::try_from_prost_struct_depth(st, 0)
+    }
+
+    fn try_from_prost_value_depth(val: &prost_types::Value, depth: usize) -> NgcResult<Self> {
+        if depth > MAX_PROTO_STRUCT_DEPTH {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "foreach variable nesting exceeds maximum depth",
+            ));
+        }
+        match &val.kind {
+            None | Some(prost_types::value::Kind::NullValue(_)) => Ok(Self::Null),
+            Some(prost_types::value::Kind::BoolValue(b)) => Ok(Self::Bool(*b)),
+            Some(prost_types::value::Kind::NumberValue(n)) => Ok(Self::from_f64(*n)),
+            Some(prost_types::value::Kind::StringValue(s)) => Ok(Self::String(s.clone())),
+            Some(prost_types::value::Kind::ListValue(list)) => {
+                let mut items = Vec::with_capacity(list.values.len());
+                for item in &list.values {
+                    items.push(Self::try_from_prost_value_depth(item, depth + 1)?);
+                }
+                Ok(Self::Array(items))
+            }
+            Some(prost_types::value::Kind::StructValue(st)) => {
+                Self::try_from_prost_struct_depth(Some(st), depth + 1)
+            }
+        }
+    }
+
+    fn try_from_prost_struct_depth(
+        st: Option<&prost_types::Struct>,
+        depth: usize,
+    ) -> NgcResult<Self> {
+        if depth > MAX_PROTO_STRUCT_DEPTH {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "foreach variable nesting exceeds maximum depth",
+            ));
+        }
+        let mut map = BTreeMap::new();
+        if let Some(s) = st {
+            for (k, v) in &s.fields {
+                map.insert(k.clone(), Self::try_from_prost_value_depth(v, depth + 1)?);
+            }
+        }
+        Ok(Self::Object(map))
+    }
+
+    /// Canonicalizes a [`serde_json::Value`] with exact integer equality (`1 == 1.0`, `-0.0 == 0`,
+    /// depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
     #[must_use]
     pub fn from_json_value(val: &serde_json::Value) -> Self {
+        Self::from_json_value_depth(val, 0)
+    }
+
+    fn from_json_value_depth(val: &serde_json::Value, depth: usize) -> Self {
+        if depth > MAX_PROTO_STRUCT_DEPTH {
+            return Self::Null;
+        }
         match val {
             serde_json::Value::Null => Self::Null,
             serde_json::Value::Bool(b) => Self::Bool(*b),
@@ -296,13 +384,15 @@ impl CanonicalKey {
                 }
             }
             serde_json::Value::String(s) => Self::String(s.clone()),
-            serde_json::Value::Array(arr) => {
-                Self::Array(arr.iter().map(Self::from_json_value).collect())
-            }
+            serde_json::Value::Array(arr) => Self::Array(
+                arr.iter()
+                    .map(|v| Self::from_json_value_depth(v, depth + 1))
+                    .collect(),
+            ),
             serde_json::Value::Object(map) => {
                 let mut sorted = BTreeMap::new();
                 for (k, v) in map {
-                    sorted.insert(k.clone(), Self::from_json_value(v));
+                    sorted.insert(k.clone(), Self::from_json_value_depth(v, depth + 1));
                 }
                 Self::Object(sorted)
             }
@@ -668,7 +758,7 @@ where
             ));
         }
 
-        let canon = CanonicalKey::from_prost_struct(vs.values.as_ref());
+        let canon = CanonicalKey::try_from_prost_struct(vs.values.as_ref())?;
         if let Some(&group_pos) = distinct_by_key.get(&canon) {
             distinct_groups[group_pos].indices.push(vs.index);
         } else {
@@ -878,6 +968,29 @@ pub enum ForeachProtocolError {
         /// Sorted list of expected indices that never received `last_for_index = true`.
         open_indices: Vec<u32>,
     },
+    /// A [`QueryResponse`] arrived with `chunk = None` (`NGC-020`).
+    #[error("foreach protocol violation: QueryResponse missing chunk")]
+    EmptyResponseChunk,
+    /// A [`RowSetChunk`] carried both `error = Some(..)` and non-empty `rows` (`NGC-020`).
+    #[error(
+        "foreach protocol violation: error chunk for foreach_index {index} carried non-empty rows"
+    )]
+    ErrorChunkWithRows {
+        /// `foreach_index` that emitted rows alongside an error.
+        index: u32,
+    },
+    /// Buffered row count exceeded the collector's bounded row limit (`NGC-027`).
+    #[error("foreach protocol violation: buffered row count exceeded limit ({limit})")]
+    RowLimitExceeded {
+        /// Configured row ceiling.
+        limit: u64,
+    },
+    /// Buffered encoded byte size exceeded the collector's bounded byte limit (`NGC-027`).
+    #[error("foreach protocol violation: buffered bytes exceeded limit ({limit})")]
+    ByteLimitExceeded {
+        /// Configured byte ceiling.
+        limit: u64,
+    },
 }
 
 impl ForeachProtocolError {
@@ -1001,6 +1114,7 @@ impl IndexLookup {
 struct SlotState {
     rows: Vec<prost_types::Struct>,
     row_count: u64,
+    byte_count: u64,
     error: Option<NgcErrorInfo>,
     closed: bool,
 }
@@ -1013,6 +1127,8 @@ struct SlotState {
 /// - Rejects duplicate `last_for_index = true` (double close).
 /// - Rejects any chunk arriving for an index after it closed.
 /// - Rejects per-index errors on non-closing chunks (`NGC-020`).
+/// - Rejects empty `QueryResponse` frames and error chunks carrying rows.
+/// - Enforces bounded row and byte caps across buffered rows.
 /// - Rejects chunks arriving after `Complete` and duplicate `Complete` frames.
 /// - Rejects streams ending with any expected index still unclosed (`NGC-020`).
 /// - Treats a missing `Complete` frame at stream end as `truncated = true` (`saw_complete = false`).
@@ -1023,6 +1139,9 @@ pub struct ForeachCollector {
     slots: Vec<SlotState>,
     closed_count: usize,
     rows_total: u64,
+    bytes_total: u64,
+    max_rows: u64,
+    max_bytes: u64,
     complete: Option<Complete>,
 }
 
@@ -1035,6 +1154,9 @@ impl ForeachCollector {
             slots: vec![SlotState::default(); expected_slots],
             closed_count: 0,
             rows_total: 0,
+            bytes_total: 0,
+            max_rows: DEFAULT_COLLECTOR_MAX_ROWS,
+            max_bytes: DEFAULT_COLLECTOR_MAX_BYTES,
             complete: None,
         }
     }
@@ -1064,8 +1186,25 @@ impl ForeachCollector {
             slots: vec![SlotState::default(); len],
             closed_count: 0,
             rows_total: 0,
+            bytes_total: 0,
+            max_rows: DEFAULT_COLLECTOR_MAX_ROWS,
+            max_bytes: DEFAULT_COLLECTOR_MAX_BYTES,
             complete: None,
         })
+    }
+
+    /// Overrides the maximum buffered row count (`0` disables the cap).
+    #[must_use]
+    pub const fn with_max_rows(mut self, max_rows: u64) -> Self {
+        self.max_rows = max_rows;
+        self
+    }
+
+    /// Overrides the maximum buffered encoded row byte count (`0` disables the cap).
+    #[must_use]
+    pub const fn with_max_bytes(mut self, max_bytes: u64) -> Self {
+        self.max_bytes = max_bytes;
+        self
     }
 
     /// Returns the number of expected `foreach` slots.
@@ -1114,6 +1253,11 @@ impl ForeachCollector {
                 index: chunk.foreach_index,
             });
         }
+        if chunk.error.is_some() && !chunk.rows.is_empty() {
+            return Err(ForeachProtocolError::ErrorChunkWithRows {
+                index: chunk.foreach_index,
+            });
+        }
         Ok(pos)
     }
 
@@ -1122,21 +1266,43 @@ impl ForeachCollector {
     /// # Errors
     ///
     /// Returns [`ForeachProtocolError`] on unknown index, double close, row after close,
-    /// non-closing error chunk, or chunk after `Complete`.
+    /// non-closing error chunk, error chunk with rows, limit breach, or chunk after `Complete`.
     pub fn push_chunk(&mut self, chunk: RowSetChunk) -> Result<(), ForeachProtocolError> {
         let pos = self.validate_slot_for_chunk(&chunk)?;
-        let slot = &mut self.slots[pos];
         if let Some(proto_err) = chunk.error {
+            let slot = &mut self.slots[pos];
             self.rows_total = self.rows_total.saturating_sub(slot.row_count);
+            self.bytes_total = self.bytes_total.saturating_sub(slot.byte_count);
             slot.row_count = 0;
+            slot.byte_count = 0;
             slot.rows.clear();
             slot.error = Some(ngc_error_from_proto(&proto_err));
             slot.closed = true;
             self.closed_count = self.closed_count.saturating_add(1);
         } else {
             let added = u64::try_from(chunk.rows.len()).unwrap_or(u64::MAX);
+            let next_rows_total = self.rows_total.saturating_add(added);
+            if self.max_rows > 0 && next_rows_total > self.max_rows {
+                return Err(ForeachProtocolError::RowLimitExceeded {
+                    limit: self.max_rows,
+                });
+            }
+            let chunk_bytes: u64 = chunk
+                .rows
+                .iter()
+                .map(encoded_row_bytes)
+                .fold(0_u64, u64::saturating_add);
+            let next_bytes_total = self.bytes_total.saturating_add(chunk_bytes);
+            if self.max_bytes > 0 && next_bytes_total > self.max_bytes {
+                return Err(ForeachProtocolError::ByteLimitExceeded {
+                    limit: self.max_bytes,
+                });
+            }
+            let slot = &mut self.slots[pos];
             slot.row_count = slot.row_count.saturating_add(added);
-            self.rows_total = self.rows_total.saturating_add(added);
+            slot.byte_count = slot.byte_count.saturating_add(chunk_bytes);
+            self.rows_total = next_rows_total;
+            self.bytes_total = next_bytes_total;
             slot.rows.extend(chunk.rows);
             if chunk.last_for_index {
                 slot.closed = true;
@@ -1204,7 +1370,7 @@ impl ForeachCollector {
         match response.chunk {
             Some(query_response::Chunk::Rows(chunk)) => self.push_chunk(chunk),
             Some(query_response::Chunk::Complete(comp)) => self.push_complete(comp),
-            None => Ok(()),
+            None => Err(ForeachProtocolError::EmptyResponseChunk),
         }
     }
 
@@ -1220,7 +1386,7 @@ impl ForeachCollector {
         match &response.chunk {
             Some(query_response::Chunk::Rows(chunk)) => self.observe_chunk(chunk),
             Some(query_response::Chunk::Complete(comp)) => self.observe_complete(comp.clone()),
-            None => Ok(()),
+            None => Err(ForeachProtocolError::EmptyResponseChunk),
         }
     }
 

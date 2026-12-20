@@ -17,7 +17,7 @@
 //! Every pass is `O(n)`, idempotent (`redact_text(&redact_text(x)) == redact_text(x)`),
 //! and fails toward over-redaction (`ADR-034`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::RwLock;
 
 use super::secret::SecretString;
@@ -25,11 +25,15 @@ use super::secret::SecretString;
 /// Canonical replacement token emitted whenever secret material is scrubbed (`SEC-041`).
 pub const REDACTED_TOKEN: &str = "***";
 
+/// Maximum exact secret entries (including encoded variants) retained by a [`Redactor`].
+const MAX_REGISTERED_SECRETS: usize = 4096;
+
 const SENSITIVE_KEY_NAMES: &[&str] = &[
     "proxy-authorization",
     "authorization",
     "set-cookie",
     "cookie",
+    "x-goog-api-key",
     "x-api-key",
     "api_key",
     "api-key",
@@ -77,7 +81,7 @@ const TOKEN_PREFIXES: &[(&str, usize)] = &[
 /// receipts, and model inputs (`SEC-041`, `SEC-042`, `INV-15`, `ADR-034`).
 #[derive(Default)]
 pub struct Redactor {
-    registered_secrets: RwLock<Vec<SecretString>>,
+    registered_secrets: RwLock<VecDeque<SecretString>>,
 }
 
 impl std::fmt::Debug for Redactor {
@@ -96,18 +100,30 @@ impl Redactor {
         Self::default()
     }
 
-    /// Registers an exact secret string so every occurrence is masked even if it does not match
-    /// a built-in pattern (`SEC-041`, `INV-15`).
+    /// Registers an exact secret string (plus URL-encoded and JSON-escaped variants) so every
+    /// occurrence is masked even if it does not match a built-in pattern (`SEC-041`, `INV-15`).
+    ///
+    /// Bounded to [`MAX_REGISTERED_SECRETS`] entries (FIFO eviction of oldest entries).
     pub fn register_secret(&self, secret: &SecretString) {
         let raw = secret.expose_secret();
         if raw.is_empty() || REDACTED_TOKEN.contains(raw) {
             return;
         }
-        if let Ok(mut guard) = self.registered_secrets.write()
-            && !guard.iter().any(|existing| existing.ct_equals(raw))
-        {
-            guard.push(secret.duplicate());
-            guard.sort_by_key(|a| std::cmp::Reverse(a.expose_secret().len()));
+        let Ok(mut guard) = self.registered_secrets.write() else {
+            return;
+        };
+        push_bounded_secret(&mut guard, raw);
+        let pct_upper = percent_encode_secret(raw, true);
+        if pct_upper != raw {
+            push_bounded_secret(&mut guard, &pct_upper);
+        }
+        let pct_lower = percent_encode_secret(raw, false);
+        if pct_lower != raw && pct_lower != pct_upper {
+            push_bounded_secret(&mut guard, &pct_lower);
+        }
+        let json_esc = json_escape_secret(raw);
+        if json_esc != raw {
+            push_bounded_secret(&mut guard, &json_esc);
         }
     }
 
@@ -122,9 +138,14 @@ impl Redactor {
         let mut s = scrub_builtin_patterns(input);
         let mut replaced_exact = false;
         if let Ok(guard) = self.registered_secrets.read() {
-            for sec in guard.iter() {
-                let needle = sec.expose_secret();
-                if !needle.is_empty() && s.contains(needle) {
+            let mut needles: Vec<&str> = guard
+                .iter()
+                .map(SecretString::expose_secret)
+                .filter(|n| !n.is_empty())
+                .collect();
+            needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
+            for needle in needles {
+                if s.contains(needle) {
                     s = s.replace(needle, REDACTED_TOKEN);
                     replaced_exact = true;
                 }
@@ -135,9 +156,14 @@ impl Redactor {
             if after_patterns != s {
                 s = after_patterns;
                 if let Ok(guard) = self.registered_secrets.read() {
-                    for sec in guard.iter() {
-                        let needle = sec.expose_secret();
-                        if !needle.is_empty() && s.contains(needle) {
+                    let mut needles: Vec<&str> = guard
+                        .iter()
+                        .map(SecretString::expose_secret)
+                        .filter(|n| !n.is_empty())
+                        .collect();
+                    needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
+                    for needle in needles {
+                        if s.contains(needle) {
                             s = s.replace(needle, REDACTED_TOKEN);
                         }
                     }
@@ -270,6 +296,57 @@ impl gap_core::telemetry::TextRedactor for Redactor {
     fn redact_text(&self, input: &str) -> String {
         self.redact_log(input)
     }
+}
+
+fn push_bounded_secret(guard: &mut VecDeque<SecretString>, value: &str) {
+    if value.is_empty() || REDACTED_TOKEN.contains(value) {
+        return;
+    }
+    if guard.iter().any(|existing| existing.ct_equals(value)) {
+        return;
+    }
+    while guard.len() >= MAX_REGISTERED_SECRETS {
+        guard.pop_front();
+    }
+    guard.push_back(SecretString::from_slice(value));
+}
+
+fn percent_encode_secret(raw: &str, uppercase: bool) -> String {
+    let hex_digits = if uppercase {
+        b"0123456789ABCDEF"
+    } else {
+        b"0123456789abcdef"
+    };
+    let mut out = String::with_capacity(raw.len());
+    for &b in raw.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(hex_digits[usize::from(b >> 4)] as char);
+            out.push(hex_digits[usize::from(b & 0x0f)] as char);
+        }
+    }
+    out
+}
+
+fn json_escape_secret(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let code = c as u32;
+                out.push_str(&format!("\\u{code:04x}"));
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn scrub_builtin_patterns(input: &str) -> String {
@@ -420,20 +497,21 @@ fn match_sensitive_key(
     lower: &[u8],
     i: usize,
 ) -> Option<(&'static str, usize, bool)> {
-    if !is_word_boundary_before(bytes, i) {
-        return None;
-    }
+    // Allow identifier, `_`, and `-` prefixes (e.g. `db_password=`, `x-custom-api-key:`).
     for &key in SENSITIVE_KEY_NAMES {
         let kb = key.as_bytes();
         if !lower[i..].starts_with(kb) {
             continue;
         }
         let after = i + kb.len();
-        let (key_quoted, mut sep) = if matches!(bytes.get(after), Some(b'"' | b'\'')) {
-            (true, after + 1)
-        } else {
-            (false, after)
-        };
+        let (key_quoted, mut sep) =
+            if bytes.get(after) == Some(&b'\\') && bytes.get(after + 1) == Some(&b'"') {
+                (true, after + 2)
+            } else if matches!(bytes.get(after), Some(b'"' | b'\'')) {
+                (true, after + 1)
+            } else {
+                (false, after)
+            };
         while sep < bytes.len() && matches!(bytes[sep], b' ' | b'\t') {
             sep += 1;
         }
@@ -444,6 +522,46 @@ fn match_sensitive_key(
         }
     }
     None
+}
+
+fn emit_escaped_quoted_redacted(input: &str, esc_quote_pos: usize, out: &mut String) -> usize {
+    let bytes = input.as_bytes();
+    out.push_str("\\\"");
+    let val_start = esc_quote_pos + 2;
+    let mut k = val_start;
+    let mut closed = false;
+    while k < bytes.len() {
+        match bytes[k] {
+            b'\r' | b'\n' | b'\0' => break,
+            b'\\' => {
+                let mut bs = 0_usize;
+                while k + bs < bytes.len() && bytes[k + bs] == b'\\' {
+                    bs += 1;
+                }
+                if bytes.get(k + bs) == Some(&b'"') {
+                    if bs % 4 == 1 {
+                        k = k + bs - 1;
+                        closed = true;
+                        break;
+                    }
+                    k += bs + 1;
+                } else {
+                    k += bs;
+                }
+            }
+            b if b.is_ascii() => k += 1,
+            _ => k += next_char_len(input, k),
+        }
+    }
+    if k > val_start {
+        out.push_str(REDACTED_TOKEN);
+    }
+    if closed {
+        out.push_str("\\\"");
+        k + 2
+    } else {
+        k
+    }
 }
 
 fn emit_quoted_redacted(input: &str, quote_pos: usize, out: &mut String) -> usize {
@@ -489,6 +607,10 @@ fn scrub_kv_assignments(input: &str) -> String {
                 }
                 out.push_str(&input[val_end..k]);
                 i = k;
+                continue;
+            }
+            if bytes.get(j) == Some(&b'\\') && bytes.get(j + 1) == Some(&b'"') {
+                i = emit_escaped_quoted_redacted(input, j, &mut out);
                 continue;
             }
             if matches!(bytes.get(j), Some(b'"' | b'\'')) {

@@ -9,7 +9,7 @@ use gap_core::ids::TenantId;
 
 use super::crypto::sha256;
 use super::json::JsonValue;
-use super::jwt::MAX_ALLOWED_CLOCK_SKEW_SECS;
+use super::jwt::{MAX_ALLOWED_CLOCK_SKEW_SECS, parse_numeric_date_claim};
 use super::principal::{
     CredentialClaims, DerivedPrincipalOutput, UntrustedRequestHints,
     derive_authenticated_principal, parse_principal_kind, parse_rfc8693_act_chain,
@@ -65,8 +65,10 @@ impl IntrospectionResponse {
             _ => Vec::new(),
         };
         let resource = doc.get_str("resource").map(str::to_owned);
-        let exp = doc.get_i64("exp");
-        let nbf = doc.get_i64("nbf");
+        let exp = parse_numeric_date_claim(&doc, "exp", false)
+            .map_err(|e| GapError::new(ErrorCode::ValidationError, e.message().to_owned()))?;
+        let nbf = parse_numeric_date_claim(&doc, "nbf", true)
+            .map_err(|e| GapError::new(ErrorCode::ValidationError, e.message().to_owned()))?;
         let mut scopes = BTreeSet::new();
         if let Some(s) = doc.get_str("scope") {
             for item in s.split_whitespace() {
@@ -302,7 +304,7 @@ impl<'a> TokenIntrospector<'a> {
         let subject = resp
             .sub
             .as_deref()
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| GapError::new(ErrorCode::Unauthenticated, "missing sub"))?
             .to_owned();
         let tenant_raw = resp

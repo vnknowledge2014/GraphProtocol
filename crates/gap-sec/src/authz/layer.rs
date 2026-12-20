@@ -193,6 +193,15 @@ pub fn should_log_decision(
     bucket.is_multiple_of(100)
 }
 
+const fn outcome_severity(outcome: FieldDecisionOutcome) -> u8 {
+    match outcome {
+        FieldDecisionOutcome::Allowed => 0,
+        FieldDecisionOutcome::RedactedPii => 1,
+        FieldDecisionOutcome::NullWithError => 2,
+        FieldDecisionOutcome::FailWhole => 3,
+    }
+}
+
 /// Evaluates every field and operation touched by a plan — including joined RHS fields (`SEC-021`, `TM-21`).
 pub fn authorize_plan_surface(
     policy: &CompiledPolicySet,
@@ -206,8 +215,44 @@ pub fn authorize_plan_surface(
     let policy_version_matches = surface.plan_policy_version == policy.policy_version_u64();
     let action = match surface.operation_kind {
         OpKind::Mutation => AuthzAction::Mutate,
-        OpKind::Query | OpKind::Subscription | OpKind::Task => AuthzAction::Execute,
+        OpKind::Task => AuthzAction::SubmitTask,
+        OpKind::Query | OpKind::Subscription => AuthzAction::Execute,
     };
+
+    if !policy_version_matches {
+        // Fail closed when a cached plan references a stale or mismatched policy version (`TM-22`).
+        let err = GapError::new(ErrorCode::Forbidden, GENERIC_FORBIDDEN_MESSAGE);
+        let mut field_decisions = Vec::with_capacity(surface.fields.len());
+        let mut redaction_map = BTreeMap::new();
+        for field in &surface.fields {
+            if let Some(sink) = logger {
+                sink.record(DecisionLogEntry {
+                    request_id: surface.request_id.clone(),
+                    principal_chain: vec![principal.id.clone()],
+                    action,
+                    resource_id: field.resource.id.clone(),
+                    decision: DecisionKind::Deny,
+                    policy_version_hex: policy.policy_version_hex().to_owned(),
+                    determining_policy_ids: vec!["policy_version_mismatch".to_owned()],
+                });
+            }
+            let key = format!("{}.{}", field.type_name, field.field_name);
+            redaction_map.insert(key, FieldDecisionOutcome::FailWhole);
+            field_decisions.push(FieldDecision {
+                path: field.path.clone(),
+                outcome: FieldDecisionOutcome::FailWhole,
+                client_error: Some(err.clone()),
+            });
+        }
+        return PlanAuthzReport {
+            allowed_execution: false,
+            policy_version_matches: false,
+            policy_version_u64: policy.policy_version_u64(),
+            field_decisions,
+            redaction_map,
+            document_error: Some(err),
+        };
+    }
 
     let has_pii_scope = principal.scopes.contains("pii:read")
         && delegators.iter().all(|d| d.scopes.contains("pii:read"));
@@ -271,7 +316,14 @@ pub fn authorize_plan_surface(
         };
 
         let key = format!("{}.{}", field.type_name, field.field_name);
-        redaction_map.insert(key, outcome);
+        redaction_map
+            .entry(key)
+            .and_modify(|existing| {
+                if outcome_severity(outcome) > outcome_severity(*existing) {
+                    *existing = outcome;
+                }
+            })
+            .or_insert(outcome);
         field_decisions.push(FieldDecision {
             path: field.path.clone(),
             outcome,

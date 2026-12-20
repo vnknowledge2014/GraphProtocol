@@ -449,41 +449,13 @@ pub fn verify_hybrid_branch_manifest(
         .verify(&msg, &pq_sig)
         .map_err(|err| ManifestError::InvalidSignature(err.to_string()))?;
 
-    if !envelope.manifest.signature_b64.trim().is_empty() {
-        return verify_branch_manifest(&envelope.manifest, keyring, policy);
+    if envelope.manifest.signature_b64.trim().is_empty() {
+        return Err(ManifestError::InvalidSignature(
+            "missing required classical Ed25519 manifest signature for hybrid verification"
+                .to_owned(),
+        ));
     }
-
-    // Pure ML-DSA-65 signed manifest: validate digest/revocation rules cleanly without requiring Ed25519.
-    let manifest_digest = envelope
-        .manifest
-        .artifact_sha256
-        .trim()
-        .to_ascii_lowercase();
-    let actual_digest = policy.actual_artifact_sha256.trim().to_ascii_lowercase();
-    if keyring.is_digest_revoked(&manifest_digest) {
-        return Err(ManifestError::DigestRevoked(manifest_digest));
-    }
-    if keyring.is_digest_revoked(&actual_digest) {
-        return Err(ManifestError::DigestRevoked(actual_digest));
-    }
-    if !is_valid_sha256_hex(&manifest_digest)
-        || !is_valid_sha256_hex(&actual_digest)
-        || !ct_eq(manifest_digest.as_bytes(), actual_digest.as_bytes())
-    {
-        return Err(ManifestError::DigestMismatch {
-            expected: manifest_digest,
-            actual: actual_digest,
-        });
-    }
-    Ok(VerifiedManifestOutcome {
-        trust_tier: envelope.manifest.trust_tier,
-        signature_verified: true,
-        requires_sandbox: !matches!(envelope.manifest.trust_tier, TrustTier::T0),
-        auto_activate_allowed: matches!(
-            envelope.manifest.trust_tier,
-            TrustTier::T0 | TrustTier::T1
-        ),
-    })
+    verify_branch_manifest(&envelope.manifest, keyring, policy)
 }
 
 fn is_valid_sha256_hex(s: &str) -> bool {

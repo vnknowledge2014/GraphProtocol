@@ -290,6 +290,8 @@ async fn read_next_stdio_frame<R: AsyncBufRead + Unpin>(
     max_bytes: usize,
     line_timeout: Duration,
 ) -> std::io::Result<BoundedWireInput> {
+    const PAYLOAD_GROW_STEP: usize = 64 * 1024;
+
     loop {
         let avail = reader.fill_buf().await?;
         if avail.is_empty() {
@@ -301,8 +303,33 @@ async fn read_next_stdio_frame<R: AsyncBufRead + Unpin>(
             continue;
         }
         if first == GAPB_MAGIC[0] {
+            let dl = Instant::now()
+                .checked_add(line_timeout)
+                .unwrap_or_else(|| Instant::now() + Duration::from_secs(60));
             let mut hdr = [0_u8; GAPB_HEADER_LEN];
-            match tokio::time::timeout(line_timeout, reader.read_exact(&mut hdr)).await {
+            // Sniff the `GAPB` magic byte-by-byte so malformed `'G'...\n` input fails immediately
+            // rather than stalling until `line_timeout`.
+            for (idx, &expected) in GAPB_MAGIC.iter().enumerate() {
+                let mut byte = [0_u8; 1];
+                match tokio::time::timeout_at(dl, reader.read_exact(&mut byte)).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                        return Ok(BoundedWireInput::MalformedBinary(
+                            "truncated GAPB frame magic".to_owned(),
+                        ));
+                    }
+                    Ok(Err(e)) => return Err(e),
+                    Err(_) => return Ok(BoundedWireInput::TimedOut),
+                }
+                if byte[0] == b'\n' || byte[0] != expected {
+                    return Ok(BoundedWireInput::MalformedBinary(
+                        "invalid GAPB magic prefix".to_owned(),
+                    ));
+                }
+                hdr[idx] = byte[0];
+            }
+            match tokio::time::timeout_at(dl, reader.read_exact(&mut hdr[GAPB_MAGIC.len()..])).await
+            {
                 Ok(Ok(_)) => {}
                 Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                     return Ok(BoundedWireInput::MalformedBinary(
@@ -319,24 +346,32 @@ async fn read_next_stdio_frame<R: AsyncBufRead + Unpin>(
                 }
                 Err(err) => return Ok(BoundedWireInput::MalformedBinary(err.to_string())),
             };
-            let mut full = Vec::with_capacity(GAPB_HEADER_LEN + parsed_hdr.payload_len);
+            // Grow payload storage incrementally in bounded 64 KiB steps so an attacker cannot
+            // force an upfront multi-MiB allocation before sending bytes.
+            let target_len = GAPB_HEADER_LEN.saturating_add(parsed_hdr.payload_len);
+            let mut full =
+                Vec::with_capacity(GAPB_HEADER_LEN + parsed_hdr.payload_len.min(PAYLOAD_GROW_STEP));
             full.extend_from_slice(&hdr);
-            full.resize(GAPB_HEADER_LEN + parsed_hdr.payload_len, 0);
-            match tokio::time::timeout(
-                line_timeout,
-                reader.read_exact(&mut full[GAPB_HEADER_LEN..]),
-            )
-            .await
-            {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    return Ok(BoundedWireInput::MalformedBinary(
-                        "truncated GAPB frame payload".to_owned(),
-                    ));
+            let mut remaining = parsed_hdr.payload_len;
+            while remaining > 0 {
+                let step = remaining.min(PAYLOAD_GROW_STEP);
+                let prev = full.len();
+                full.resize(prev + step, 0);
+                match tokio::time::timeout_at(dl, reader.read_exact(&mut full[prev..prev + step]))
+                    .await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                        return Ok(BoundedWireInput::MalformedBinary(
+                            "truncated GAPB frame payload".to_owned(),
+                        ));
+                    }
+                    Ok(Err(e)) => return Err(e),
+                    Err(_) => return Ok(BoundedWireInput::TimedOut),
                 }
-                Ok(Err(e)) => return Err(e),
-                Err(_) => return Ok(BoundedWireInput::TimedOut),
+                remaining -= step;
             }
+            debug_assert_eq!(full.len(), target_len);
             return match decode_frame(&full, max_bytes) {
                 Ok((frame, _)) => Ok(BoundedWireInput::Binary(frame)),
                 Err(err) => Ok(BoundedWireInput::MalformedBinary(err.to_string())),
@@ -649,6 +684,9 @@ where
     let mut tasks: JoinSet<()> = JoinSet::new();
 
     loop {
+        // Drain completed worker tasks non-blockingly so an in-flight frame read is never dropped.
+        while tasks.try_join_next().is_some() {}
+
         let next_input = tokio::select! {
             biased;
             () = shutdown.cancelled() => {
@@ -663,7 +701,6 @@ where
                     Err(join_err) => Err(std::io::Error::other(join_err)),
                 };
             }
-            Some(_) = tasks.join_next(), if !tasks.is_empty() => continue,
             res = read_next_stdio_frame(&mut reader, max_bytes, line_timeout) => res?,
         };
 
@@ -1021,9 +1058,24 @@ async fn dispatch_binary_frame<C: Connector>(
                 let _ = push_binary_frame(out_tx, &f, max_resp_bytes).await;
                 return;
             }
+            let call_seq = *next_call_seq;
+            *next_call_seq = next_call_seq.wrapping_add(1);
+            let Some((batch_tok, entry_guard)) = try_register_in_flight(
+                in_flight_map,
+                session_cancel,
+                RpcIdKey::Bin(batch.batch_id),
+                call_seq,
+            ) else {
+                let err = NgcErrorInfo::new(
+                    NgcErrorCode::InvalidArgument,
+                    "batch_id is already in flight",
+                );
+                let f = encode_ngc_wire_error(batch.batch_id, &err, max_details);
+                let _ = push_binary_frame(out_tx, &f, max_resp_bytes).await;
+                return;
+            };
             let core = Arc::clone(core);
             let tx = out_tx.clone();
-            let batch_tok = session_cancel.child_token();
             tasks.spawn(async move {
                 let futs =
                     batch.requests.into_iter().map(|req| {
@@ -1042,6 +1094,7 @@ async fn dispatch_binary_frame<C: Connector>(
                         },
                     )),
                 };
+                drop(entry_guard);
                 let _ = push_binary_frame(&tx, &frame, max_resp_bytes).await;
             });
         }
@@ -1976,9 +2029,13 @@ impl StdioRpcClient {
                                     .lock()
                                     .ok()
                                     .and_then(|g| g.streams.get(&resp.stream_id).cloned());
-                                if let Some(tx) = tx {
-                                    let _ =
-                                        tx.send(Ok(RpcPayloadValue::Proto(resp.body_json))).await;
+                                if let Some(tx) = tx
+                                    && tx
+                                        .try_send(Ok(RpcPayloadValue::Proto(resp.body_json)))
+                                        .is_err()
+                                    && let Ok(mut g) = reader_demux.lock()
+                                {
+                                    g.streams.remove(&resp.stream_id);
                                 }
                             } else {
                                 let unary_tx = reader_demux
@@ -2012,7 +2069,7 @@ impl StdioRpcClient {
                             if let Some(tx) = unary_tx {
                                 let _ = tx.send(Err(err));
                             } else if let Some(tx) = stream_tx {
-                                let _ = tx.send(Err(err)).await;
+                                let _ = tx.try_send(Err(err));
                             }
                         }
                         Some(gap_wire_frame::Payload::BatchResponse(batch)) => {
@@ -2050,8 +2107,11 @@ impl StdioRpcClient {
                                     .lock()
                                     .ok()
                                     .and_then(|g| g.streams.get(&id).cloned());
-                                if let Some(tx) = tx {
-                                    let _ = tx.send(Ok(RpcPayloadValue::Json(item))).await;
+                                if let Some(tx) = tx
+                                    && tx.try_send(Ok(RpcPayloadValue::Json(item))).is_err()
+                                    && let Ok(mut g) = reader_demux.lock()
+                                {
+                                    g.streams.remove(&id);
                                 }
                             }
                             continue;
@@ -2082,7 +2142,7 @@ impl StdioRpcClient {
                                 if let Some(tx) = unary_tx {
                                     let _ = tx.send(Err(err));
                                 } else if let Some(tx) = stream_tx {
-                                    let _ = tx.send(Err(err)).await;
+                                    let _ = tx.try_send(Err(err));
                                 }
                             } else {
                                 if let Ok(mut g) = reader_demux.lock()
@@ -2104,6 +2164,7 @@ impl StdioRpcClient {
                 g.fatal_error = Some(close_reason.clone());
             }
             reader_closed.store(true, Ordering::Release);
+            reader_shutdown.cancel();
             fail_all_waiters(&reader_demux, &close_reason);
         });
 
@@ -2352,11 +2413,52 @@ impl StdioRpcClient {
         let id = self.alloc_id();
         let frame_bytes = self.encode_request_bytes(id, method, req)?;
         let (tx, rx) = oneshot::channel();
-        if let Ok(mut guard) = self.demux.lock() {
+        {
+            let mut guard = self.demux.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "stdio demux lock poisoned")
+            })?;
+            if self.is_closed() {
+                return Err(guard.fatal_error.clone().unwrap_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::Unavailable,
+                        "stdio transport session is closed",
+                    )
+                }));
+            }
+            if let Some(err) = guard.fatal_error.clone() {
+                return Err(err);
+            }
             guard.unary.insert(id, tx);
         }
 
-        if self.write_tx.send(frame_bytes).await.is_err() {
+        let send_ok = tokio::select! {
+            biased;
+            () = self.shutdown.cancelled() => {
+                if let Ok(mut guard) = self.demux.lock() {
+                    guard.unary.remove(&id);
+                }
+                return Err(self.fatal_error().unwrap_or_else(|| {
+                    NgcErrorInfo::new(NgcErrorCode::Unavailable, "stdio session closed")
+                }));
+            }
+            () = scope.cancel.cancelled() => {
+                if let Ok(mut guard) = self.demux.lock() {
+                    guard.unary.remove(&id);
+                }
+                return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+            }
+            () = sleep_until(scope.deadline) => {
+                if let Ok(mut guard) = self.demux.lock() {
+                    guard.unary.remove(&id);
+                }
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "call deadline exceeded",
+                ));
+            }
+            res = self.write_tx.send(frame_bytes) => res.is_ok(),
+        };
+        if !send_ok {
             if let Ok(mut guard) = self.demux.lock() {
                 guard.unary.remove(&id);
             }
@@ -2428,11 +2530,52 @@ impl StdioRpcClient {
         let id = self.alloc_id();
         let frame_bytes = self.encode_request_bytes(id, method, req)?;
         let (tx, rx) = mpsc::channel(64);
-        if let Ok(mut demux_guard) = self.demux.lock() {
+        {
+            let mut demux_guard = self.demux.lock().map_err(|_| {
+                NgcErrorInfo::new(NgcErrorCode::Internal, "stdio demux lock poisoned")
+            })?;
+            if self.is_closed() {
+                return Err(demux_guard.fatal_error.clone().unwrap_or_else(|| {
+                    NgcErrorInfo::new(
+                        NgcErrorCode::Unavailable,
+                        "stdio transport session is closed",
+                    )
+                }));
+            }
+            if let Some(err) = demux_guard.fatal_error.clone() {
+                return Err(err);
+            }
             demux_guard.streams.insert(id, tx);
         }
 
-        if self.write_tx.send(frame_bytes).await.is_err() {
+        let send_ok = tokio::select! {
+            biased;
+            () = self.shutdown.cancelled() => {
+                if let Ok(mut demux_guard) = self.demux.lock() {
+                    demux_guard.streams.remove(&id);
+                }
+                return Err(self.fatal_error().unwrap_or_else(|| {
+                    NgcErrorInfo::new(NgcErrorCode::Unavailable, "stdio session closed")
+                }));
+            }
+            () = scope.cancel.cancelled() => {
+                if let Ok(mut demux_guard) = self.demux.lock() {
+                    demux_guard.streams.remove(&id);
+                }
+                return Err(NgcErrorInfo::new(NgcErrorCode::Cancelled, "call cancelled"));
+            }
+            () = sleep_until(scope.deadline) => {
+                if let Ok(mut demux_guard) = self.demux.lock() {
+                    demux_guard.streams.remove(&id);
+                }
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::DeadlineExceeded,
+                    "call deadline exceeded",
+                ));
+            }
+            res = self.write_tx.send(frame_bytes) => res.is_ok(),
+        };
+        if !send_ok {
             if let Ok(mut demux_guard) = self.demux.lock() {
                 demux_guard.streams.remove(&id);
             }

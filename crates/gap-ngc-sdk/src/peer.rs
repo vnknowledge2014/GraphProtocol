@@ -27,7 +27,7 @@ use gap_proto::ngc::v1::{
     QueryRequest, QueryResponse, SketchRequest, SketchResponse, StartTaskRequest, SubscribeRequest,
     TaskStatus, WatchTaskRequest,
 };
-use gap_sec::crypto::{blake3_hash, hex_encode};
+use gap_sec::crypto::{Blake3Hasher, ct_eq, hex_encode, sha256};
 use gap_sec::vault::contains_builtin_secret_pattern;
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ use tokio::time::Instant;
 use crate::connector::{BoxStream, CallScope, Connector, NgcResult, is_sensitive_metadata_key};
 use crate::core::{ServerConfig, ServerCore};
 use crate::error::{
-    drift_error, forbidden_error, hop_limit_error, loop_detected_error,
+    MAX_PROTO_STRUCT_DEPTH, drift_error, forbidden_error, hop_limit_error, loop_detected_error,
     prost_struct_to_json_map_strict,
 };
 use crate::foreach::{ForeachConfig, SlotRows, foreach};
@@ -420,12 +420,18 @@ impl PeerIdentityVerifier for StaticPeerVerifier {
         let require_token = self.require_token;
 
         Box::pin(async move {
+            if require_mtls && allowed_spiffe.is_empty() && spiffe_bindings.is_empty() {
+                return Err(NgcErrorInfo::new(
+                    NgcErrorCode::Unauthenticated,
+                    "mTLS requires non-empty allowed_spiffe_ids or spiffe_bindings",
+                ));
+            }
             let mut spiffe_id = None;
             let mut verified_via_mtls = false;
             if let Some(cert) = tls.as_ref()
                 && cert.chain_verified
             {
-                if allowed_spiffe.is_empty() {
+                if allowed_spiffe.is_empty() && spiffe_bindings.is_empty() {
                     spiffe_id = cert
                         .san_uris
                         .iter()
@@ -433,15 +439,29 @@ impl PeerIdentityVerifier for StaticPeerVerifier {
                         .cloned()
                         .or_else(|| cert.san_uris.first().cloned());
                     verified_via_mtls = spiffe_id.is_some() || cert.subject_dn.is_some();
-                } else if let Some(matched) =
-                    cert.san_uris.iter().find(|u| allowed_spiffe.contains(*u))
+                } else if !allowed_spiffe.is_empty() {
+                    if let Some(matched) =
+                        cert.san_uris.iter().find(|u| allowed_spiffe.contains(*u))
+                    {
+                        spiffe_id = Some(matched.clone());
+                        verified_via_mtls = true;
+                    } else {
+                        return Err(NgcErrorInfo::new(
+                            NgcErrorCode::Unauthenticated,
+                            "client certificate SPIFFE SAN is not allowlisted",
+                        ));
+                    }
+                } else if let Some(matched) = cert
+                    .san_uris
+                    .iter()
+                    .find(|u| spiffe_bindings.contains_key(*u))
                 {
                     spiffe_id = Some(matched.clone());
                     verified_via_mtls = true;
                 } else {
                     return Err(NgcErrorInfo::new(
                         NgcErrorCode::Unauthenticated,
-                        "client certificate SPIFFE SAN is not allowlisted",
+                        "client certificate SPIFFE SAN is not bound to an authorized tenant",
                     ));
                 }
             }
@@ -458,11 +478,20 @@ impl PeerIdentityVerifier for StaticPeerVerifier {
             let mut token_tenant = None;
             let mut token_scopes = Vec::new();
             if let Some(tok) = bearer.as_deref() {
-                if let Some((sub, tenant, scopes)) = tokens.get(tok) {
+                // Hash-and-scan all entries in constant time to avoid token lookup timing leaks.
+                let tok_digest = sha256(tok.as_bytes());
+                let mut matched_entry: Option<(String, String, Vec<String>)> = None;
+                for (expected_tok, val) in &tokens {
+                    let expected_digest = sha256(expected_tok.as_bytes());
+                    if ct_eq(&tok_digest, &expected_digest) {
+                        matched_entry = Some(val.clone());
+                    }
+                }
+                if let Some((sub, tenant, scopes)) = matched_entry {
                     verified_via_token = true;
-                    token_subject = Some(sub.clone());
-                    token_tenant = Some(tenant.clone());
-                    token_scopes = scopes.clone();
+                    token_subject = Some(sub);
+                    token_tenant = Some(tenant);
+                    token_scopes = scopes;
                 } else {
                     return Err(NgcErrorInfo::new(
                         NgcErrorCode::Unauthenticated,
@@ -490,6 +519,18 @@ impl PeerIdentityVerifier for StaticPeerVerifier {
                     return Err(forbidden_error());
                 }
                 let t = token_tenant.unwrap_or_default();
+                // Cross-check mTLS SPIFFE tenant binding when both mTLS and bearer token are presented.
+                if verified_via_mtls && !spiffe_bindings.is_empty() {
+                    let Some(ref sid) = spiffe_id else {
+                        return Err(forbidden_error());
+                    };
+                    let Some((bound_tenant, _)) = spiffe_bindings.get(sid) else {
+                        return Err(forbidden_error());
+                    };
+                    if bound_tenant != &t {
+                        return Err(forbidden_error());
+                    }
+                }
                 (t, token_scopes)
             } else {
                 let Some(ref sid) = spiffe_id else {
@@ -594,24 +635,16 @@ pub trait PeerPolicyAuthorizer: Send + Sync + 'static {
     ) -> BoxFuture<'a, NgcResult<PeerAuthzDecision>>;
 
     /// Verifies `MutateRequest.approval` (`ApprovalProof`) and replay protection (`FED-010`).
+    ///
+    /// Fails closed by default: implementations MUST override this method with cryptographic
+    /// signature and replay verification before authorizing peer mutations.
     fn verify_approval<'a>(
         &'a self,
         _peer: &'a AuthenticatedPeer,
-        req: &'a MutateRequest,
+        _req: &'a MutateRequest,
         _ctx: &'a InboundPeerContext,
     ) -> BoxFuture<'a, NgcResult<()>> {
-        let has_valid = req.approval.as_ref().is_some_and(|proof| {
-            !proof.approval_id.trim().is_empty()
-                && !proof.decided_by.trim().is_empty()
-                && !proof.signature.trim().is_empty()
-        });
-        Box::pin(async move {
-            if has_valid {
-                Ok(())
-            } else {
-                Err(forbidden_error())
-            }
-        })
+        Box::pin(async { Err(forbidden_error()) })
     }
 }
 
@@ -1282,15 +1315,11 @@ fn sha256_digest(input: &[u8]) -> [u8; 32] {
     out
 }
 
-fn canonical_query_result_hash(chunks: &[QueryResponse]) -> String {
-    let mut preimage = Vec::new();
-    for chunk in chunks {
-        let encoded = chunk.encode_to_vec();
-        let len_le = (encoded.len() as u64).to_le_bytes();
-        preimage.extend_from_slice(&len_le);
-        preimage.extend_from_slice(&encoded);
-    }
-    hex_encode(&blake3_hash(&preimage))
+fn hash_query_chunk_into(hasher: &mut Blake3Hasher, chunk: &QueryResponse) {
+    let encoded = chunk.encode_to_vec();
+    let len_le = (encoded.len() as u64).to_le_bytes();
+    hasher.update(&len_le);
+    hasher.update(&encoded);
 }
 
 fn canonical_mutate_result_hash(resp: &MutateResponse) -> String {
@@ -1368,12 +1397,43 @@ pub fn validate_and_advance_inbound_context(
 
     let base = incoming.cloned().unwrap_or_default();
 
+    if base.deadline_unix_ms < 0 {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "inbound peer CallContext.deadline_unix_ms must not be negative",
+        ));
+    }
+    if base.trace_path.len() > usize::from(max_hops) {
+        return Err(hop_limit_error(
+            u32::try_from(base.trace_path.len()).unwrap_or(u32::MAX),
+            max_hops,
+        ));
+    }
+    if base.trace_path.iter().any(|entry| entry.trim().is_empty()) {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "inbound peer CallContext.trace_path entries must be non-empty",
+        ));
+    }
+    let local_trimmed = local_node_id.trim();
     if base
         .trace_path
         .iter()
-        .any(|visited| visited == local_node_id)
+        .any(|visited| visited.trim() == local_trimmed)
     {
         return Err(loop_detected_error(local_node_id));
+    }
+    if base.hop_count > 0 && base.trace_path.is_empty() {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "inbound peer CallContext.trace_path must not be empty when hop_count > 0",
+        ));
+    }
+    if base.trace_path.len() > base.hop_count as usize {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "inbound peer CallContext.trace_path length exceeds hop_count",
+        ));
     }
 
     let next_hop = base
@@ -1517,26 +1577,37 @@ fn push_unique_embedding_space(out: &mut Vec<String>, raw: &str) {
 fn resolve_placeholders_with_vars(
     val: &serde_json::Value,
     vars: &serde_json::Map<String, serde_json::Value>,
-) -> serde_json::Value {
+    depth: usize,
+) -> NgcResult<serde_json::Value> {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return Err(NgcErrorInfo::new(
+            NgcErrorCode::InvalidArgument,
+            "foreach placeholder nesting exceeds maximum depth",
+        ));
+    }
     match val {
         serde_json::Value::String(s) if s.starts_with('$') => {
             let var_name = &s[1..];
-            vars.get(var_name).cloned().unwrap_or_else(|| val.clone())
+            Ok(vars.get(var_name).cloned().unwrap_or_else(|| val.clone()))
         }
-        serde_json::Value::Array(items) => serde_json::Value::Array(
-            items
-                .iter()
-                .map(|i| resolve_placeholders_with_vars(i, vars))
-                .collect(),
-        ),
+        serde_json::Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(resolve_placeholders_with_vars(item, vars, depth + 1)?);
+            }
+            Ok(serde_json::Value::Array(out))
+        }
         serde_json::Value::Object(map) => {
             let mut out = serde_json::Map::with_capacity(map.len());
             for (k, v) in map {
-                out.insert(k.clone(), resolve_placeholders_with_vars(v, vars));
+                out.insert(
+                    k.clone(),
+                    resolve_placeholders_with_vars(v, vars, depth + 1)?,
+                );
             }
-            serde_json::Value::Object(out)
+            Ok(serde_json::Value::Object(out))
         }
-        other => other.clone(),
+        other => Ok(other.clone()),
     }
 }
 
@@ -1678,9 +1749,11 @@ fn collect_embedding_spaces_with_foreach(
             .map(prost_struct_to_json_map_strict)
             .transpose()?
             .unwrap_or_default();
-        if let serde_json::Value::Object(resolved_map) =
-            resolve_placeholders_with_vars(&serde_json::Value::Object(args_map.clone()), &vars_map)
-        {
+        if let serde_json::Value::Object(resolved_map) = resolve_placeholders_with_vars(
+            &serde_json::Value::Object(args_map.clone()),
+            &vars_map,
+            0,
+        )? {
             collect_embedding_spaces_from_map_strict(&resolved_map, out)?;
         }
         collect_embedding_spaces_from_map_strict(&vars_map, out)?;
@@ -1732,14 +1805,18 @@ fn validate_sketch_request(req: &SketchRequest, max_sample_size: u32) -> NgcResu
     Ok(())
 }
 
+fn is_readonly_scope(scope: &str) -> bool {
+    let lower = scope.trim().to_ascii_lowercase();
+    matches!(lower.as_str(), "read" | "sketch" | "query")
+        || lower.starts_with("read:")
+        || lower.starts_with("sketch:")
+        || lower.starts_with("query:")
+        || lower.ends_with(".read")
+        || lower.ends_with(":read")
+}
+
 fn has_non_readonly_scope(scopes: &[String]) -> bool {
-    scopes.iter().any(|s| {
-        let lower = s.to_ascii_lowercase();
-        lower.contains("write")
-            || lower.contains("mutate")
-            || lower.contains("admin")
-            || lower.contains("delete")
-    })
+    scopes.iter().any(|s| !is_readonly_scope(s))
 }
 
 /// Inbound `NgcPeerService` implementing [`Connector`] over Plane 1 traits (`FED-002`).
@@ -1940,8 +2017,17 @@ where
             return Err(forbidden_error());
         }
         ctx.tainted_dataflow |= decision.tainted_dataflow;
-        if ctx.embedding_space.is_none() {
-            ctx.embedding_space.clone_from(&decision.embedding_space);
+        // Cedar `decision.embedding_space` is authoritative; fail closed if caller header conflicts.
+        if let Some(ref policy_space) = decision.embedding_space {
+            let policy_trimmed = policy_space.trim();
+            if !policy_trimmed.is_empty() {
+                if let Some(ref caller_space) = ctx.embedding_space
+                    && caller_space.trim() != policy_trimmed
+                {
+                    return Err(forbidden_error());
+                }
+                ctx.embedding_space = Some(policy_trimmed.to_owned());
+            }
         }
         Ok(decision)
     }
@@ -2169,11 +2255,10 @@ where
                     ));
                 }
                 None => {
-                    ctx.candidate_embedding_spaces = shared_spaces;
-                    let _ = self
-                        .authorize_action(&peer, PeerAction::Query, &request.operation, &mut ctx)
-                        .await?;
-                    self.verify_pinned_generation_and_hash(&ctx, &request.operation)?;
+                    return Err(NgcErrorInfo::new(
+                        NgcErrorCode::InvalidArgument,
+                        "gap.peer.subgraph_query requires a `subqueries` array",
+                    ));
                 }
             }
         } else {
@@ -2185,6 +2270,9 @@ where
         }
 
         let op_for_receipt = request.operation.clone();
+        // Always replace raw caller `request.ctx` with the validated, credential-scrubbed context.
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         let stream = if is_subgraph_query {
             self.backend.execute_subgraph_query(&ctx, request).await?
         } else if !request.foreach.is_empty() {
@@ -2235,7 +2323,7 @@ where
 
         if ctx.receipt_requested {
             let mut buffered: Vec<NgcResult<QueryResponse>> = Vec::new();
-            let mut ok_chunks: Vec<QueryResponse> = Vec::new();
+            let mut hasher = Blake3Hasher::new();
             let mut total_bytes: usize = 0;
             let mut stream = stream;
             let mut saw_error = false;
@@ -2256,7 +2344,7 @@ where
                                 "peer query response exceeded receipt byte limit",
                             ));
                         }
-                        ok_chunks.push(resp.clone());
+                        hash_query_chunk_into(&mut hasher, &resp);
                         buffered.push(Ok(resp));
                     }
                     Err(err) => {
@@ -2267,7 +2355,7 @@ where
                 }
             }
             if !saw_error {
-                let result_hash = canonical_query_result_hash(&ok_chunks);
+                let result_hash = hex_encode(&hasher.finalize());
                 if let Some(receipt) =
                     self.backend
                         .build_receipt(&ctx, &op_for_receipt, &result_hash)
@@ -2312,6 +2400,8 @@ where
         self.verify_pinned_generation_and_hash(&ctx, &request.operation)?;
 
         let op_name = request.operation.clone();
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         let resp = self.backend.mutate(&ctx, request).await?;
         if ctx.receipt_requested {
             let result_hash = canonical_mutate_result_hash(&resp);
@@ -2349,6 +2439,8 @@ where
             .authorize_action(&peer, PeerAction::Subscribe, &request.operation, &mut ctx)
             .await?;
         self.verify_pinned_generation_and_hash(&ctx, &request.operation)?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.subscribe(&ctx, request).await
     }
 
@@ -2373,16 +2465,26 @@ where
         let _ = self
             .authorize_action(&peer, PeerAction::StartTask, &request.operation, &mut ctx)
             .await?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.start_task(&ctx, request).await
     }
 
     async fn get_task(&self, request: GetTaskRequest, scope: CallScope) -> NgcResult<TaskStatus> {
+        if request.task_id.trim().is_empty() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "GetTaskRequest.task_id must not be empty",
+            ));
+        }
         let (peer, mut ctx) = self
             .authenticate_and_prepare(request.ctx.as_ref(), &scope, 0)
             .await?;
         let _ = self
             .authorize_action(&peer, PeerAction::GetTask, &request.task_id, &mut ctx)
             .await?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.get_task(&ctx, request).await
     }
 
@@ -2391,12 +2493,20 @@ where
         request: CancelTaskRequest,
         scope: CallScope,
     ) -> NgcResult<TaskStatus> {
+        if request.task_id.trim().is_empty() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "CancelTaskRequest.task_id must not be empty",
+            ));
+        }
         let (peer, mut ctx) = self
             .authenticate_and_prepare(request.ctx.as_ref(), &scope, 0)
             .await?;
         let _ = self
             .authorize_action(&peer, PeerAction::CancelTask, &request.task_id, &mut ctx)
             .await?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.cancel_task(&ctx, request).await
     }
 
@@ -2405,12 +2515,20 @@ where
         request: WatchTaskRequest,
         scope: CallScope,
     ) -> NgcResult<BoxStream<TaskStatus>> {
+        if request.task_id.trim().is_empty() {
+            return Err(NgcErrorInfo::new(
+                NgcErrorCode::InvalidArgument,
+                "WatchTaskRequest.task_id must not be empty",
+            ));
+        }
         let (peer, mut ctx) = self
             .authenticate_and_prepare(request.ctx.as_ref(), &scope, 0)
             .await?;
         let _ = self
             .authorize_action(&peer, PeerAction::WatchTask, &request.task_id, &mut ctx)
             .await?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.watch_task(&ctx, request).await
     }
 
@@ -2439,6 +2557,8 @@ where
         let _ = self
             .authorize_action(&peer, PeerAction::Sketch, &request.operation, &mut ctx)
             .await?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.sketch(&ctx, request).await
     }
 
@@ -2475,6 +2595,8 @@ where
         let _ = self
             .authorize_action(&peer, PeerAction::Explain, &request.operation, &mut ctx)
             .await?;
+        let mut request = request;
+        request.ctx = Some(ctx.forwarded_ctx.clone());
         self.backend.explain(&ctx, request).await
     }
 }

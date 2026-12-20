@@ -14,8 +14,8 @@ use crate::audit::receipt::{
     ReceiptVerifyErrorKind, ReceiptVerifyOptions, UnsignedExecutionReceipt, VC_TYPE, VC_V2_CONTEXT,
     VerifiedReceiptInfo, contains_forbidden_security_oracle, contains_unredacted_receipt_content,
     default_receipt_context, eddsa_jcs_2022_signing_input, has_non_empty_urn_uuid_suffix,
-    parse_req_str, sanitize_required_str, sign_execution_receipt, verify_err,
-    verify_execution_receipt_json,
+    parse_req_str, sanitize_required_str, sign_execution_receipt,
+    verify_credential_subject_and_anchor, verify_err, verify_execution_receipt_json,
 };
 use crate::authn::crypto::{
     Ed25519SigningKey, Ed25519VerifyingKey, MLDSA65_SIG_LEN, MlDsa65SigningKey,
@@ -634,6 +634,11 @@ pub fn verify_execution_receipt_pqc_json(
         }
         _ => None,
     };
+
+    // Unconditionally enforce structural, spec/policy pin, and anchor checks even on PQC-only paths (`REC-010`, `REC-011`).
+    if ed_info.is_none() {
+        let _ = verify_credential_subject_and_anchor(root_obj, ed_vk, &opts.base)?;
+    }
 
     Ok((ed_info, pqc_proof))
 }

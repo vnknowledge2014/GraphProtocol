@@ -3,12 +3,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, RwLock};
 use std::time::UNIX_EPOCH;
 
 use gap_core::clock::Clock;
+use zeroize::Zeroize;
 
 use super::redactor::Redactor;
 use super::secret::{SecretBytes, SecretString};
@@ -269,10 +271,56 @@ fn read_secret_file_bytes_with_label(
             key: key_label.to_owned(),
         });
     }
-    enforce_secret_file_permissions(key_label, &meta)?;
-    let bytes = fs::read(path).map_err(|_| VaultError::ProviderUnavailable {
-        reason: "failed to read secret file",
+
+    let mut open_opts = fs::OpenOptions::new();
+    open_opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        const O_NOFOLLOW: i32 = 0x0100;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const O_NOFOLLOW: i32 = 0o0400_000;
+        open_opts.custom_flags(O_NOFOLLOW);
+    }
+
+    let mut file = open_opts.open(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            VaultError::NotFound {
+                key: key_label.to_owned(),
+            }
+        } else {
+            VaultError::ProviderUnavailable {
+                reason: "failed to open secret file safely",
+            }
+        }
     })?;
+    // Re-validate file type and permissions on the open descriptor (`fstat`) to close TOCTOU window.
+    let fmeta = file
+        .metadata()
+        .map_err(|_| VaultError::ProviderUnavailable {
+            reason: "failed to fstat secret file",
+        })?;
+    if !fmeta.file_type().is_file() {
+        return Err(VaultError::InvalidKey {
+            key: key_label.to_owned(),
+        });
+    }
+    enforce_secret_file_permissions(key_label, &fmeta)?;
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        bytes.zeroize();
+        return Err(VaultError::ProviderUnavailable {
+            reason: "failed to read secret file",
+        });
+    }
     Ok(SecretBytes::new(bytes))
 }
 
@@ -392,12 +440,20 @@ impl KeychainBackend for MacOsSecurityCliBackend {
                 key: account.to_owned(),
             });
         }
-        let secret = String::from_utf8(output.stdout)
-            .map_err(|_| VaultError::InvalidUtf8 {
-                key: account.to_owned(),
-            })?
-            .trim_end_matches(['\r', '\n'])
-            .to_owned();
+        let mut raw_bytes = output.stdout;
+        while matches!(raw_bytes.last(), Some(b'\r' | b'\n')) {
+            raw_bytes.pop();
+        }
+        let secret = match String::from_utf8(raw_bytes) {
+            Ok(s) => s,
+            Err(err) => {
+                let mut bad = err.into_bytes();
+                bad.zeroize();
+                return Err(VaultError::InvalidUtf8 {
+                    key: account.to_owned(),
+                });
+            }
+        };
         Ok(SecretString::new(secret))
     }
 }

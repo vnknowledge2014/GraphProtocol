@@ -1,19 +1,20 @@
 //! Zeroized, non-displaying secret containers (`SEC-040`, `SEC-041`, `INV-15`).
 
 use std::fmt;
-use std::hint::black_box;
-use std::sync::atomic::{Ordering, compiler_fence};
+
+use zeroize::Zeroize;
 
 use crate::authn::crypto::ct_eq;
 
 const REDACTED_DISPLAY: &str = "***";
 
-fn scrub_bytes(buf: &mut [u8]) {
-    for byte in buf.iter_mut() {
-        *byte = 0;
+fn scrub_vec(buf: &mut Vec<u8>) {
+    let cap = buf.capacity();
+    if cap > buf.len() {
+        buf.resize(cap, 0);
     }
-    let _ = black_box(buf.as_mut_ptr());
-    compiler_fence(Ordering::SeqCst);
+    buf.as_mut_slice().zeroize();
+    buf.clear();
 }
 
 /// Heap-allocated byte secret that zeroizes on [`Drop`] and formats as `***` (`SEC-040`, `INV-15`).
@@ -60,7 +61,7 @@ impl SecretBytes {
 
 impl Drop for SecretBytes {
     fn drop(&mut self) {
-        scrub_bytes(&mut self.bytes);
+        scrub_vec(&mut self.bytes);
     }
 }
 
@@ -134,7 +135,7 @@ impl SecretString {
 
 impl Drop for SecretString {
     fn drop(&mut self) {
-        scrub_bytes(&mut self.utf8_bytes);
+        scrub_vec(&mut self.utf8_bytes);
     }
 }
 

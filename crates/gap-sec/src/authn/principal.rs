@@ -232,28 +232,33 @@ fn json_to_attr_value(v: &JsonValue) -> Option<AttrValue> {
 
 fn is_reserved_or_secret_claim(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "iss"
-            | "sub"
-            | "aud"
-            | "exp"
-            | "nbf"
-            | "iat"
-            | "jti"
-            | "act"
-            | "scope"
-            | "scp"
-            | "access_token"
-            | "refresh_token"
-            | "id_token"
-            | "token"
-            | "client_secret"
-            | "authorization"
-            | "secret"
-            | "password"
-            | "api_key"
-    )
+    lower.starts_with("delegator:")
+        || matches!(
+            lower.as_str(),
+            "iss"
+                | "sub"
+                | "aud"
+                | "exp"
+                | "nbf"
+                | "iat"
+                | "jti"
+                | "act"
+                | "scope"
+                | "scp"
+                | "delegated_scopes"
+                | "transport_origin"
+                | "transport_uid"
+                | "transport_fingerprint"
+                | "access_token"
+                | "refresh_token"
+                | "id_token"
+                | "token"
+                | "client_secret"
+                | "authorization"
+                | "secret"
+                | "password"
+                | "api_key"
+        )
 }
 
 fn strip_secret_claim_keys(mut attrs: BTreeMap<String, AttrValue>) -> BTreeMap<String, AttrValue> {

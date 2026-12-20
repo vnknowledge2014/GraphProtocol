@@ -123,6 +123,12 @@ pub fn base64_decode(raw: &str) -> GapResult<Vec<u8>> {
 fn decode_b64(raw: &str, url: bool) -> GapResult<Vec<u8>> {
     let trimmed = raw.trim_end_matches('=');
     let pad_len = raw.len() - trimmed.len();
+    if url && pad_len > 0 {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "base64url padding is not allowed",
+        ));
+    }
     if pad_len > 2 {
         return Err(GapError::new(
             ErrorCode::ValidationError,
@@ -159,6 +165,17 @@ fn decode_b64(raw: &str, url: bool) -> GapResult<Vec<u8>> {
             }
         };
         vals.push(v);
+    }
+
+    if url
+        && let Some(last_quad) = vals.chunks(4).next_back()
+        && ((last_quad.len() == 2 && (last_quad[1] & 0x0f) != 0)
+            || (last_quad.len() == 3 && (last_quad[2] & 0x03) != 0))
+    {
+        return Err(GapError::new(
+            ErrorCode::ValidationError,
+            "non-canonical base64url trailing bits",
+        ));
     }
 
     let mut out = Vec::with_capacity(vals.len() * 3 / 4);
@@ -650,4 +667,67 @@ pub fn blake3_hash(data: &[u8]) -> [u8; 32] {
         acc = parent_output(left, acc.chaining_value(), BLAKE3_IV, 0);
     }
     acc.root_hash_bytes()
+}
+
+/// Streaming canonical BLAKE3 hasher matching [`blake3_hash`] byte-for-byte.
+#[derive(Clone, Debug)]
+pub struct Blake3Hasher {
+    chunk_buf: Vec<u8>,
+    chunk_counter: u64,
+    cv_stack: Vec<[u32; 8]>,
+}
+
+impl Default for Blake3Hasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Blake3Hasher {
+    /// Creates a new empty BLAKE3 hasher.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            chunk_buf: Vec::new(),
+            chunk_counter: 0,
+            cv_stack: Vec::new(),
+        }
+    }
+
+    fn push_chunk_cv(&mut self, mut cv: [u32; 8], mut total_chunks: u64) {
+        while total_chunks & 1 == 0 {
+            if let Some(left) = self.cv_stack.pop() {
+                cv = parent_output(left, cv, BLAKE3_IV, 0).chaining_value();
+            }
+            total_chunks >>= 1;
+        }
+        self.cv_stack.push(cv);
+    }
+
+    /// Feeds `input` bytes incrementally into the hash state.
+    pub fn update(&mut self, mut input: &[u8]) {
+        while !input.is_empty() {
+            if self.chunk_buf.len() == 1024 {
+                let cv =
+                    compress_chunk_output(&self.chunk_buf, self.chunk_counter).chaining_value();
+                self.chunk_counter += 1;
+                self.chunk_buf.clear();
+                self.push_chunk_cv(cv, self.chunk_counter);
+            }
+            let want = 1024 - self.chunk_buf.len();
+            let take = want.min(input.len());
+            self.chunk_buf.extend_from_slice(&input[..take]);
+            input = &input[take..];
+        }
+    }
+
+    /// Finalizes and returns the 32-byte BLAKE3 digest without consuming the hasher.
+    #[must_use]
+    pub fn finalize(&self) -> [u8; 32] {
+        let mut acc = compress_chunk_output(&self.chunk_buf, self.chunk_counter);
+        for &left in self.cv_stack.iter().rev() {
+            acc = parent_output(left, acc.chaining_value(), BLAKE3_IV, 0);
+        }
+        acc.root_hash_bytes()
+    }
 }

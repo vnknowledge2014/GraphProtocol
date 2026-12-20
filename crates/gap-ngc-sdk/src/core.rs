@@ -388,8 +388,10 @@ impl<C: Connector> ServerCore<C> {
                 }
                 let remaining_ms =
                     u64::try_from(c.deadline_unix_ms.saturating_sub(now_ms)).unwrap_or(u64::MAX);
+                // Cap caller-supplied deadlines to the server's configured timeout so a remote
+                // caller cannot pin concurrency permits indefinitely (`NGC-093`).
                 (
-                    Duration::from_millis(remaining_ms),
+                    Duration::from_millis(remaining_ms).min(fallback_timeout),
                     Some(c.deadline_unix_ms),
                 )
             }

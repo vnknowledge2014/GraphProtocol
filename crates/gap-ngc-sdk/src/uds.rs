@@ -245,16 +245,86 @@ mod unix_impl {
         }
     }
 
-    /// Rejects symlinked ancestor directories and creates/tightens `parent_dir` with mode `0700`.
+    fn is_shared_system_dir(path: &Path) -> bool {
+        let trimmed = path.as_os_str();
+        if trimmed == "/" {
+            return true;
+        }
+        matches!(
+            path.to_str().map(|s| s.trim_end_matches('/')),
+            Some("" | "/tmp" | "/var/tmp" | "/private/tmp" | "/private/var/tmp")
+        )
+    }
+
+    fn current_effective_uid() -> std::io::Result<u32> {
+        #[cfg(target_os = "linux")]
+        {
+            let status = std::fs::read_to_string("/proc/self/status")?;
+            for line in status.lines() {
+                if let Some(rest) = line.strip_prefix("Uid:") {
+                    let euid_str = rest.split_whitespace().nth(1).ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            "malformed Uid line in /proc/self/status",
+                        )
+                    })?;
+                    return euid_str.parse::<u32>().map_err(|_| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            "invalid effective UID in /proc/self/status",
+                        )
+                    });
+                }
+            }
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "missing Uid line in /proc/self/status",
+            ))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let out = std::process::Command::new("/usr/bin/id")
+                .arg("-u")
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()?;
+            if !out.status.success() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "failed determining effective UID via /usr/bin/id -u",
+                ));
+            }
+            let txt = String::from_utf8_lossy(&out.stdout);
+            txt.trim().parse::<u32>().map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "invalid effective UID from /usr/bin/id -u",
+                )
+            })
+        }
+    }
+
+    /// Rejects symlinked ancestor directories and shared system dirs, verifies directory ownership,
+    /// and creates/tightens `parent_dir` with mode `0700`.
     ///
     /// # Errors
-    /// Returns an `io::Error` if any non-system directory component is a symlink, if a component
-    /// exists as a non-directory, or if directory creation / permission tightening fails.
+    /// Returns an `io::Error` if any non-system directory component is a symlink, if `parent_dir`
+    /// is a shared system directory or owned by a different UID, if a component exists as a
+    /// non-directory, or if directory creation / permission tightening fails.
     pub fn ensure_secure_uds_parent_dir(parent_dir: &Path) -> std::io::Result<()> {
         if parent_dir.as_os_str().is_empty() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "UDS parent directory path must not be empty",
+            ));
+        }
+        if is_shared_system_dir(parent_dir) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "refusing to use shared system directory {} as UDS parent dir",
+                    parent_dir.display()
+                ),
             ));
         }
 
@@ -322,6 +392,28 @@ mod unix_impl {
                 format!(
                     "UDS parent directory {} must be a real directory",
                     parent_dir.display()
+                ),
+            ));
+        }
+        if let Ok(canonical) = std::fs::canonicalize(parent_dir)
+            && is_shared_system_dir(&canonical)
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "refusing to chmod shared system directory {}",
+                    canonical.display()
+                ),
+            ));
+        }
+        let my_uid = current_effective_uid()?;
+        if parent_meta.uid() != my_uid {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "UDS parent directory {} is owned by uid {}, expected {my_uid}",
+                    parent_dir.display(),
+                    parent_meta.uid()
                 ),
             ));
         }

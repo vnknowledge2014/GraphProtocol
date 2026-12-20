@@ -499,7 +499,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
 
     let mut q_stream = client
         .query(QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         })
@@ -514,7 +514,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
     let started = client
         .start_task_with_metadata(
             StartTaskRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "run_job".to_owned(),
                 ..Default::default()
             },
@@ -527,7 +527,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
     let got = client
         .get_task_with_metadata(
             GetTaskRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 task_id: "task-1".to_owned(),
             },
             &meta,
@@ -539,7 +539,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
     let mut watch_s = client
         .watch_task_with_metadata(
             WatchTaskRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 task_id: "task-1".to_owned(),
                 from_seq: 0,
             },
@@ -553,7 +553,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
     let canceled = client
         .cancel_task_with_metadata(
             CancelTaskRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 task_id: "task-1".to_owned(),
                 reason: "done".to_owned(),
             },
@@ -566,7 +566,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
     let explained = client
         .explain_with_metadata(
             QueryRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "users_list".to_owned(),
                 ..Default::default()
             },
@@ -579,7 +579,7 @@ async fn fed_002_disabled_fails_closed_and_enabled_translates_all_rpcs_via_grpc_
     let sketch = client
         .sketch_with_metadata(
             SketchRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "users_list".to_owned(),
                 field_path: "id".to_owned(),
                 sample_size: 100,
@@ -631,7 +631,7 @@ async fn inv_20_inbound_rejects_cycle_and_hop_limit_and_propagates_trace_and_bud
     let loop_body = serde_json::to_vec(&json!({
         "ctx": {
             "tenantId": "acme",
-            "hopCount": 1,
+            "hopCount": 2,
             "tracePath": ["agg", "peer-b"],
             "remainingCostUnits": 50
         },
@@ -763,7 +763,7 @@ async fn fed_007_inbound_foreach_deduplicates_batches_isolates_errors_and_report
     // 4 items with 3 distinct variable sets, max_batch_size=2 => ceil(3/2) = 2 batch calls!
     let mut stream = client
         .query(QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             foreach: vec![
                 make_vs(0, "k1", false),
@@ -850,7 +850,7 @@ async fn fed_008_mtls_zero_bearer_passthrough_uniform_forbidden_and_sketch_reado
     let err = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         },
@@ -876,7 +876,7 @@ async fn fed_008_mtls_zero_bearer_passthrough_uniform_forbidden_and_sketch_reado
     rich_scope
         .metadata
         .insert("x-safe-header".to_owned(), "safe-val".to_owned());
-    let mut ctx_with_leaked_attr = make_ctx("acme", 0, vec!["agg"]);
+    let mut ctx_with_leaked_attr = make_ctx("acme", 1, vec!["agg"]);
     ctx_with_leaked_attr
         .principal
         .as_mut()
@@ -928,7 +928,7 @@ async fn fed_008_mtls_zero_bearer_passthrough_uniform_forbidden_and_sketch_reado
         gap_ngc_sdk::connector::Connector::query(
             &svc,
             QueryRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "secret_op".to_owned(),
                 ..Default::default()
             },
@@ -951,7 +951,7 @@ async fn fed_008_mtls_zero_bearer_passthrough_uniform_forbidden_and_sketch_reado
         gap_ngc_sdk::connector::Connector::query(
             &svc,
             QueryRequest {
-                ctx: Some(make_ctx("globex", 0, vec!["agg"])),
+                ctx: Some(make_ctx("globex", 1, vec!["agg"])),
                 operation: "users_list".to_owned(),
                 ..Default::default()
             },
@@ -965,7 +965,7 @@ async fn fed_008_mtls_zero_bearer_passthrough_uniform_forbidden_and_sketch_reado
     assert_eq!(tenant_err.message(), "access denied");
 
     // 5. Sketch rejects write/admin scopes (NGC-052) and Mutate rejects missing ApprovalProof (FED-010)
-    let mut bad_sketch_ctx = make_ctx("acme", 0, vec!["agg"]);
+    let mut bad_sketch_ctx = make_ctx("acme", 1, vec!["agg"]);
     bad_sketch_ctx
         .principal
         .as_mut()
@@ -997,7 +997,7 @@ async fn fed_008_mtls_zero_bearer_passthrough_uniform_forbidden_and_sketch_reado
         gap_ngc_sdk::connector::Connector::mutate(
             &svc,
             MutateRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "update_user".to_owned(),
                 approval: None,
                 ..Default::default()
@@ -1029,7 +1029,7 @@ async fn fed_005_inv_08_drift_and_strict_proto_struct_rejection() {
     let err = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         },
@@ -1045,7 +1045,7 @@ async fn fed_005_inv_08_drift_and_strict_proto_struct_rejection() {
     );
 
     // Snapshot generation mismatch also returns DRIFT
-    let mut gen_ctx = make_ctx("acme", 0, vec!["agg"]);
+    let mut gen_ctx = make_ctx("acme", 1, vec!["agg"]);
     gen_ctx.snapshot_generation = 41;
     let gen_err = gap_ngc_sdk::connector::Connector::query(
         &svc,
@@ -1099,6 +1099,29 @@ async fn fed_005_inv_08_drift_and_strict_proto_struct_rejection() {
     );
 }
 
+struct TestAllowMutationsAuthorizer;
+
+impl PeerPolicyAuthorizer for TestAllowMutationsAuthorizer {
+    fn authorize<'a>(
+        &'a self,
+        peer: &'a AuthenticatedPeer,
+        action: PeerAction,
+        operation: &'a str,
+        ctx: &'a InboundPeerContext,
+    ) -> BoxFuture<'a, NgcResult<PeerAuthzDecision>> {
+        AllowAllAuthorizer.authorize(peer, action, operation, ctx)
+    }
+
+    fn verify_approval<'a>(
+        &'a self,
+        _peer: &'a AuthenticatedPeer,
+        _req: &'a MutateRequest,
+        _ctx: &'a InboundPeerContext,
+    ) -> BoxFuture<'a, NgcResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 // spec: FED-011, FED-012
 #[tokio::test]
 async fn fed_011_and_fed_012_receipt_hook_taint_vector_metadata_and_subgraph_dispatch() {
@@ -1108,7 +1131,7 @@ async fn fed_011_and_fed_012_receipt_hook_taint_vector_metadata_and_subgraph_dis
         permissive_peer_config(true),
         Arc::clone(&backend),
         Arc::new(StaticPeerVerifier::default()),
-        Arc::new(AllowAllAuthorizer),
+        Arc::new(TestAllowMutationsAuthorizer),
         Arc::clone(&receipt_hook),
     );
 
@@ -1123,11 +1146,19 @@ async fn fed_011_and_fed_012_receipt_hook_taint_vector_metadata_and_subgraph_dis
         .metadata
         .insert(HDR_REQUEST_PEER_RECEIPT.to_owned(), "true".to_owned());
 
+    let mut sub_args = Struct::default();
+    sub_args.fields.insert(
+        "subqueries".to_owned(),
+        gap_ngc_sdk::error::json_to_prost_value(&json!([
+            { "operation": "users_list", "arguments": {} }
+        ])),
+    );
     let mut stream = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: ANN_PEER_SUBGRAPH_QUERY.to_owned(),
+            arguments: Some(sub_args),
             ..Default::default()
         },
         scope.clone(),
@@ -1138,7 +1169,7 @@ async fn fed_011_and_fed_012_receipt_hook_taint_vector_metadata_and_subgraph_dis
 
     assert_eq!(backend.subgraph_calls.load(Ordering::Acquire), 1);
 
-    let mut ctx_mutate = make_ctx("acme", 0, vec!["agg"]);
+    let mut ctx_mutate = make_ctx("acme", 1, vec!["agg"]);
     ctx_mutate.snapshot_generation = 7;
     let mutate_resp = gap_ngc_sdk::connector::Connector::mutate(
         &svc,
@@ -1195,7 +1226,7 @@ async fn fed_005_inv_08_caller_desc_hash_hint_cannot_bypass_server_pinned_desc_h
     let err = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         },
@@ -1325,7 +1356,7 @@ async fn sec_011_extract_bearer_rfc9110_case_insensitive_and_mandatory_whitespac
     let stream = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         },
@@ -1344,7 +1375,7 @@ async fn sec_011_extract_bearer_rfc9110_case_insensitive_and_mandatory_whitespac
     let err = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         },
@@ -1496,14 +1527,14 @@ async fn fed_007_fed_011_upstream_calls_honest_accounting_and_mutate_result_hash
         permissive_peer_config(true),
         Arc::clone(&backend),
         Arc::new(StaticPeerVerifier::default()),
-        Arc::new(AllowAllAuthorizer),
+        Arc::new(TestAllowMutationsAuthorizer),
         Arc::clone(&receipt_hook),
     );
 
     let mut q_stream = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             foreach: vec![VariableSet {
                 index: 0,
@@ -1532,7 +1563,7 @@ async fn fed_007_fed_011_upstream_calls_honest_accounting_and_mutate_result_hash
     let _ = gap_ngc_sdk::connector::Connector::mutate(
         &svc,
         MutateRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "create_order".to_owned(),
             approval: Some(ApprovalProof {
                 approval_id: "appr-1".to_owned(),
@@ -1568,7 +1599,7 @@ async fn fed_011_streaming_query_emits_real_blake3_result_hash_in_http_and_grpc_
         permissive_peer_config(true),
         Arc::clone(&backend),
         Arc::new(StaticPeerVerifier::default()),
-        Arc::new(AllowAllAuthorizer),
+        Arc::new(TestAllowMutationsAuthorizer),
         Arc::clone(&receipt_hook),
     );
 
@@ -1580,7 +1611,7 @@ async fn fed_011_streaming_query_emits_real_blake3_result_hash_in_http_and_grpc_
     let mut q_stream = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "users_list".to_owned(),
             ..Default::default()
         },
@@ -1600,7 +1631,7 @@ async fn fed_011_streaming_query_emits_real_blake3_result_hash_in_http_and_grpc_
     let core = Arc::new(ServerCore::new(svc, ServerConfig::default()));
     let app = gap_ngc_sdk::http::router(Arc::clone(&core));
     let req_body = serde_json::to_vec(&json!({
-        "ctx": { "tenantId": "acme", "hopCount": 0, "remainingCostUnits": 100, "tracePath": ["agg"] },
+        "ctx": { "tenantId": "acme", "hopCount": 1, "remainingCostUnits": 100, "tracePath": ["agg"] },
         "operation": "users_list"
     }))
     .expect("json");
@@ -1636,7 +1667,7 @@ async fn fed_011_streaming_query_emits_real_blake3_result_hash_in_http_and_grpc_
     let (mut g_stream, q_meta) = grpc_client
         .query_with_metadata_and_response_metadata(
             QueryRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "users_list".to_owned(),
                 ..Default::default()
             },
@@ -1654,7 +1685,7 @@ async fn fed_011_streaming_query_emits_real_blake3_result_hash_in_http_and_grpc_
     let (mut_resp, m_meta) = grpc_client
         .mutate_with_metadata_and_response_metadata(
             MutateRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "create_order".to_owned(),
                 approval: Some(ApprovalProof {
                     approval_id: "appr-fed11".to_owned(),
@@ -1956,7 +1987,7 @@ async fn fed_010_ngc_031_peer_mutate_dry_run_skips_required_approval_proof_unles
     let dry_resp = gap_ngc_sdk::connector::Connector::mutate(
         &svc,
         MutateRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "orders_create".to_owned(),
             dry_run: true,
             approval: None,
@@ -1974,7 +2005,7 @@ async fn fed_010_ngc_031_peer_mutate_dry_run_skips_required_approval_proof_unles
     let bad_dry = gap_ngc_sdk::connector::Connector::mutate(
         &svc,
         MutateRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "orders_create".to_owned(),
             dry_run: true,
             approval: Some(ApprovalProof {
@@ -1996,7 +2027,7 @@ async fn fed_010_ngc_031_peer_mutate_dry_run_skips_required_approval_proof_unles
     let live_err = gap_ngc_sdk::connector::Connector::mutate(
         &svc,
         MutateRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: "orders_create".to_owned(),
             dry_run: false,
             approval: None,
@@ -2068,7 +2099,7 @@ async fn subgraph_query_propagates_consistent_authorizer_embedding_space_and_rej
     let mut stream = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: ANN_PEER_SUBGRAPH_QUERY.to_owned(),
             arguments: Some(args),
             ..Default::default()
@@ -2100,7 +2131,7 @@ async fn subgraph_query_propagates_consistent_authorizer_embedding_space_and_rej
     let err = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: ANN_PEER_SUBGRAPH_QUERY.to_owned(),
             arguments: Some(conflict_args),
             ..Default::default()
@@ -2161,7 +2192,7 @@ async fn fed_008_sec_011_inv_15_sanitize_strips_wrapped_b64_and_vtab_bearer_toke
         ("x-ff-note", "Bearer\x0Cexchanged-sts-token"),
     ];
 
-    let mut ctx = make_ctx("acme", 0, vec!["agg"]);
+    let mut ctx = make_ctx("acme", 1, vec!["agg"]);
     let principal = ctx.principal.as_mut().expect("principal");
     for (k, v) in payloads {
         principal.attributes.insert(k.to_owned(), v.to_owned());
@@ -2272,7 +2303,7 @@ async fn fed_008_sec_011_inv_15_sanitize_scrubs_alg_none_wrapped_eq_delim_nbsp_a
     // `forwarded_ctx.principal.delegation_chain`, `forwarded_ctx.principal.attributes`,
     // `peer.subject`, or `sanitized_metadata`.
     for (label, token) in adv_tokens {
-        let mut ctx = make_ctx("acme", 0, vec!["agg"]);
+        let mut ctx = make_ctx("acme", 1, vec!["agg"]);
         let principal = ctx.principal.as_mut().expect("principal");
         principal.id = token.to_owned();
         principal.delegation_chain = vec![token.to_owned(), "agent:safe-1".to_owned()];
@@ -2367,7 +2398,7 @@ async fn fed_008_sec_011_inv_15_inbound_scrubs_credentials_from_call_context_ide
     ];
 
     for raw_idem in secret_idem_cases {
-        let mut ctx = make_ctx("acme", 0, vec!["agg"]);
+        let mut ctx = make_ctx("acme", 1, vec!["agg"]);
         ctx.idempotency_key = raw_idem.to_owned();
         let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(10));
         scope.tenant_id = "acme".to_owned();
@@ -2402,7 +2433,7 @@ async fn fed_008_sec_011_inv_15_inbound_scrubs_credentials_from_call_context_ide
     }
 
     // Benign idempotency_key is preserved unchanged.
-    let mut benign_ctx = make_ctx("acme", 0, vec!["agg"]);
+    let mut benign_ctx = make_ctx("acme", 1, vec!["agg"]);
     benign_ctx.idempotency_key = "idem-safe-001".to_owned();
     let mut scope = CallScope::for_test(Instant::now() + Duration::from_secs(10));
     scope.tenant_id = "acme".to_owned();
@@ -2459,7 +2490,7 @@ async fn sec_011_sec_041_inv_15_inbound_peer_scrubs_non_bearer_secrets() {
     ];
 
     for (label, secret) in secret_cases {
-        let mut ctx = make_ctx("acme", 0, vec!["agg"]);
+        let mut ctx = make_ctx("acme", 1, vec!["agg"]);
         ctx.idempotency_key = secret.to_owned();
         ctx.principal = Some(Principal {
             id: secret.to_owned(),
@@ -2560,7 +2591,7 @@ async fn fed_008_inv_02_inbound_peer_query_jose_whitespace_scan_is_linear_time()
         "ICAg".repeat(64)
     );
 
-    let mut ctx = make_ctx("acme", 0, vec!["agg"]);
+    let mut ctx = make_ctx("acme", 1, vec!["agg"]);
     ctx.principal = Some(Principal {
         id: "agent:ok".to_owned(),
         kind: PrincipalKind::Agent as i32,
@@ -2828,7 +2859,7 @@ async fn fed_011_rec_003_query_stream_error_omits_peer_receipt_over_grpc_and_htt
 
         // 1. HTTP /gap/ngc/v1/Query must NOT emit x-gap-peer-receipt or record a receipt.
         let req_body = serde_json::to_vec(&json!({
-            "ctx": { "tenantId": "acme", "hopCount": 0, "remainingCostUnits": 100, "tracePath": ["agg"] },
+            "ctx": { "tenantId": "acme", "hopCount": 1, "remainingCostUnits": 100, "tracePath": ["agg"] },
             "operation": "users_list"
         }))
         .expect("json");
@@ -2873,7 +2904,7 @@ async fn fed_011_rec_003_query_stream_error_omits_peer_receipt_over_grpc_and_htt
         let (mut g_stream, q_meta) = grpc_client
             .query_with_metadata_and_response_metadata(
                 QueryRequest {
-                    ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                    ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                     operation: "users_list".to_owned(),
                     ..Default::default()
                 },
@@ -2908,7 +2939,7 @@ async fn fed_011_rec_003_query_stream_error_omits_peer_receipt_over_grpc_and_htt
     // 3. Successful query on the same service still generates and emits x-gap-peer-receipt.
     *backend.mode.lock().expect("lock") = StreamMode::Success;
     let ok_body = serde_json::to_vec(&json!({
-        "ctx": { "tenantId": "acme", "hopCount": 0, "remainingCostUnits": 100, "tracePath": ["agg"] },
+        "ctx": { "tenantId": "acme", "hopCount": 1, "remainingCostUnits": 100, "tracePath": ["agg"] },
         "operation": "users_list"
     }))
     .expect("json");
@@ -2929,7 +2960,7 @@ async fn fed_011_rec_003_query_stream_error_omits_peer_receipt_over_grpc_and_htt
     let (mut g_ok_stream, g_ok_meta) = grpc_client
         .query_with_metadata_and_response_metadata(
             QueryRequest {
-                ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+                ctx: Some(make_ctx("acme", 1, vec!["agg"])),
                 operation: "users_list".to_owned(),
                 ..Default::default()
             },
@@ -2975,7 +3006,7 @@ async fn fed_001_subgraph_query_with_foreach_returns_invalid_argument_never_not_
     let err = gap_ngc_sdk::connector::Connector::query(
         &svc,
         QueryRequest {
-            ctx: Some(make_ctx("acme", 0, vec!["agg"])),
+            ctx: Some(make_ctx("acme", 1, vec!["agg"])),
             operation: ANN_PEER_SUBGRAPH_QUERY.to_owned(),
             arguments: Some(args),
             foreach: vec![VariableSet {
@@ -3003,7 +3034,7 @@ async fn fed_001_subgraph_query_with_foreach_returns_invalid_argument_never_not_
         NoopPeerReceiptHook,
     >::http_router(core);
     let body = serde_json::to_vec(&json!({
-        "ctx": { "tenantId": "acme", "hopCount": 0, "remainingCostUnits": 100, "tracePath": ["agg"] },
+        "ctx": { "tenantId": "acme", "hopCount": 1, "remainingCostUnits": 100, "tracePath": ["agg"] },
         "operation": ANN_PEER_SUBGRAPH_QUERY,
         "arguments": { "subqueries": [{ "operation": "users_list", "arguments": {} }] },
         "foreach": [{ "index": 0, "values": { "id": "k1" } }]

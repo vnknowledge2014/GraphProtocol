@@ -1,6 +1,7 @@
 //! Pure-Rust RFC 8032 Ed25519 signing and canonical verification (`WP-M6-01`).
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
+use zeroize::Zeroize;
 
 use super::hash::{ct_eq, sha512};
 
@@ -227,6 +228,17 @@ impl Fe {
     fn eq_mod_p(self, rhs: Self) -> bool {
         ct_eq(&self.to_bytes(), &rhs.to_bytes())
     }
+
+    fn ct_select(a: Self, b: Self, choice: u64) -> Self {
+        let mask = 0_u64.wrapping_sub(choice & 1);
+        Self([
+            a.0[0] ^ (mask & (a.0[0] ^ b.0[0])),
+            a.0[1] ^ (mask & (a.0[1] ^ b.0[1])),
+            a.0[2] ^ (mask & (a.0[2] ^ b.0[2])),
+            a.0[3] ^ (mask & (a.0[3] ^ b.0[3])),
+            a.0[4] ^ (mask & (a.0[4] ^ b.0[4])),
+        ])
+    }
 }
 
 fn curve_d() -> Fe {
@@ -279,6 +291,15 @@ impl Point {
         self.add(self, d2)
     }
 
+    fn ct_select(a: Self, b: Self, choice: u64) -> Self {
+        Self {
+            x: Fe::ct_select(a.x, b.x, choice),
+            y: Fe::ct_select(a.y, b.y, choice),
+            z: Fe::ct_select(a.z, b.z, choice),
+            t: Fe::ct_select(a.t, b.t, choice),
+        }
+    }
+
     fn scalar_mul(self, scalar: &[u8; 32]) -> Self {
         let d = curve_d();
         let d2 = d.add(d);
@@ -286,9 +307,9 @@ impl Point {
         let mut q = self;
         for &byte in scalar {
             for bit in 0..8 {
-                if ((byte >> bit) & 1) == 1 {
-                    r = r.add(q, d2);
-                }
+                let choice = u64::from((byte >> bit) & 1);
+                let next_r = r.add(q, d2);
+                r = Self::ct_select(r, next_r, choice);
                 q = q.double(d2);
             }
         }
@@ -396,41 +417,31 @@ fn scalar_reduce_64(bytes: &[u8; 64]) -> [u8; 32] {
                 carry = *limb >> 7;
                 *limb = next;
             }
-            if ge_33(&acc, &l_ext) {
-                sub_in_place_33(&mut acc, &l_ext);
-            }
+            ct_sub_if_ge_33(&mut acc, &l_ext);
         }
     }
     let mut out = [0_u8; 32];
     out.copy_from_slice(&acc[..32]);
+    acc.zeroize();
     out
 }
 
-fn ge_33(a: &[u8; 33], b: &[u8; 33]) -> bool {
-    for i in (0..33).rev() {
-        if a[i] > b[i] {
-            return true;
-        }
-        if a[i] < b[i] {
-            return false;
-        }
-    }
-    true
-}
-
-fn sub_in_place_33(a: &mut [u8; 33], b: &[u8; 33]) {
+fn ct_sub_if_ge_33(a: &mut [u8; 33], b: &[u8; 33]) {
+    let mut diff = [0_u8; 33];
     let mut borrow = 0_u16;
     for i in 0..33 {
         let av = u16::from(a[i]);
         let bv = u16::from(b[i]) + borrow;
-        if av >= bv {
-            a[i] = (av - bv) as u8;
-            borrow = 0;
-        } else {
-            a[i] = (av + 256 - bv) as u8;
-            borrow = 1;
-        }
+        let sub = av.wrapping_sub(bv);
+        diff[i] = sub as u8;
+        borrow = (sub >> 8) & 1;
     }
+    // borrow == 0 means a >= b -> select diff; borrow == 1 means a < b -> keep a.
+    let mask = 0_u8.wrapping_sub((borrow ^ 1) as u8);
+    for i in 0..33 {
+        a[i] ^= mask & (a[i] ^ diff[i]);
+    }
+    diff.zeroize();
 }
 
 fn scalar_mul_add_mod_l(a: &[u8; 32], b: &[u8; 32], c: &[u8; 32]) -> [u8; 32] {
@@ -476,18 +487,11 @@ pub struct Ed25519SigningKey {
     public_bytes: [u8; 32],
 }
 
-fn scrub_32(buf: &mut [u8; 32]) {
-    for b in buf.iter_mut() {
-        *b = 0;
-    }
-    std::hint::black_box(buf);
-}
-
 impl Drop for Ed25519SigningKey {
     fn drop(&mut self) {
-        scrub_32(&mut self.seed);
-        scrub_32(&mut self.a_scalar);
-        scrub_32(&mut self.prefix);
+        self.seed.zeroize();
+        self.a_scalar.zeroize();
+        self.prefix.zeroize();
     }
 }
 
@@ -498,10 +502,11 @@ impl Ed25519SigningKey {
     ///
     /// Returns [`ErrorCode::Internal`] only if curve basepoint derivation fails.
     pub fn from_seed(seed: [u8; 32]) -> GapResult<Self> {
-        let h = sha512(&seed);
+        let mut h = sha512(&seed);
         let a_scalar = clamp_scalar(&h[..32]);
         let mut prefix = [0_u8; 32];
         prefix.copy_from_slice(&h[32..]);
+        h.zeroize();
         let public_bytes = basepoint()?.scalar_mul(&a_scalar).encode();
         Ok(Self {
             seed,
@@ -529,8 +534,10 @@ impl Ed25519SigningKey {
         let mut r_in = Vec::with_capacity(32 + message.len());
         r_in.extend_from_slice(&self.prefix);
         r_in.extend_from_slice(message);
-        let r_hash = sha512(&r_in);
-        let r = scalar_reduce_64(&r_hash);
+        let mut r_hash = sha512(&r_in);
+        r_in.zeroize();
+        let mut r = scalar_reduce_64(&r_hash);
+        r_hash.zeroize();
         let r_point = basepoint()?.scalar_mul(&r);
         let r_bytes = r_point.encode();
 
@@ -542,6 +549,7 @@ impl Ed25519SigningKey {
         let k = scalar_reduce_64(&k_hash);
 
         let s = scalar_mul_add_mod_l(&k, &self.a_scalar, &r);
+        r.zeroize();
         let mut sig = [0_u8; 64];
         sig[..32].copy_from_slice(&r_bytes);
         sig[32..].copy_from_slice(&s);
@@ -598,6 +606,19 @@ impl Ed25519VerifyingKey {
             )
         })?;
         let point = Point::decode(&arr)?;
+        let d = curve_d();
+        let d2 = d.add(d);
+        if point
+            .double(d2)
+            .double(d2)
+            .double(d2)
+            .eq_projective(Point::IDENTITY)
+        {
+            return Err(GapError::new(
+                ErrorCode::ValidationError,
+                "Ed25519 public key is a small-order torsion point",
+            ));
+        }
         Ok(Self { bytes: arr, point })
     }
 

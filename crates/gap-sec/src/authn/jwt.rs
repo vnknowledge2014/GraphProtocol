@@ -363,6 +363,7 @@ struct JwksState {
     active: BTreeMap<String, Jwk>,
     retired: Vec<RetiredKey>,
     last_refresh_unix: Option<i64>,
+    last_attempt_unix: Option<i64>,
     refresh_count: u64,
 }
 
@@ -394,6 +395,7 @@ impl JwksCache {
                 active,
                 retired: Vec::new(),
                 last_refresh_unix: Some(now_unix_secs),
+                last_attempt_unix: Some(now_unix_secs),
                 refresh_count: 0,
             }),
         }
@@ -452,17 +454,17 @@ impl JwksCache {
                 }
             }
 
-            let cooldown_ok = guard.last_refresh_unix.is_none_or(|last| {
+            let cooldown_ok = guard.last_attempt_unix.is_none_or(|last| {
                 now_unix_secs.saturating_sub(last) >= self.config.min_refresh_interval_secs
             });
-            let can_fetch = fetcher.is_some() && (expired || cooldown_ok);
-            if !can_fetch {
-                if let Some(k) = guard.active.get(kid) {
-                    return Ok(k.clone());
-                }
-                if let Some(r) = guard.retired.iter().find(|r| r.jwk.kid == kid) {
-                    return Ok(r.jwk.clone());
-                }
+            let can_fetch = fetcher.is_some() && cooldown_ok;
+            if can_fetch {
+                guard.last_attempt_unix = Some(now_unix_secs);
+            } else if expired {
+                return Err(GapError::new(
+                    ErrorCode::Unauthenticated,
+                    "JWKS cache expired",
+                ));
             }
             can_fetch
         };
@@ -484,6 +486,15 @@ impl JwksCache {
             .lock()
             .map_err(|_| GapError::new(ErrorCode::Internal, "JWKS cache lock poisoned"))?;
         guard.retired.retain(|r| r.valid_until > now_unix_secs);
+        let expired = guard
+            .last_refresh_unix
+            .is_none_or(|last| now_unix_secs.saturating_sub(last) >= self.config.cache_ttl_secs);
+        if expired {
+            return Err(GapError::new(
+                ErrorCode::Unauthenticated,
+                "JWKS cache expired",
+            ));
+        }
         if let Some(k) = guard.active.get(kid) {
             return Ok(k.clone());
         }
@@ -519,6 +530,7 @@ fn apply_rotation(
         }
     }
     state.last_refresh_unix = Some(now_unix_secs);
+    state.last_attempt_unix = Some(now_unix_secs);
 }
 
 /// Validation policy configuration for [`JwtValidator`] (`SEC-001`, `SEC-004`, `SEC-010`, `SEC-113`).
@@ -713,14 +725,14 @@ impl<'a> JwtValidator<'a> {
             }
         }
 
-        let exp = claims.get_i64("exp").ok_or_else(|| {
+        let exp = parse_numeric_date_claim(claims, "exp", false)?.ok_or_else(|| {
             GapError::new(ErrorCode::Unauthenticated, "JWT missing numeric exp claim")
         })?;
         if now_unix_secs.saturating_sub(skew) >= exp {
             return Err(GapError::new(ErrorCode::Unauthenticated, "JWT expired"));
         }
 
-        if let Some(nbf) = claims.get_i64("nbf")
+        if let Some(nbf) = parse_numeric_date_claim(claims, "nbf", true)?
             && now_unix_secs.saturating_add(skew) < nbf
         {
             return Err(GapError::new(
@@ -729,7 +741,7 @@ impl<'a> JwtValidator<'a> {
             ));
         }
 
-        let sub = claims.get_str("sub").filter(|s| !s.is_empty());
+        let sub = claims.get_str("sub").filter(|s| !s.trim().is_empty());
         if sub.is_none() {
             return Err(GapError::new(
                 ErrorCode::Unauthenticated,
@@ -743,6 +755,7 @@ impl<'a> JwtValidator<'a> {
         let iss = claims.get_str("iss").unwrap_or("");
         let subject = claims
             .get_str("sub")
+            .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| GapError::new(ErrorCode::Unauthenticated, "JWT missing sub"))?
             .to_owned();
 
@@ -786,6 +799,35 @@ impl<'a> JwtValidator<'a> {
             attrs,
             delegation,
         })
+    }
+}
+
+pub(crate) fn parse_numeric_date_claim(
+    claims: &JsonValue,
+    key: &str,
+    round_up: bool,
+) -> GapResult<Option<i64>> {
+    let Some(val) = claims.get(key) else {
+        return Ok(None);
+    };
+    match val {
+        JsonValue::Int(i) => Ok(Some(*i)),
+        JsonValue::Float(f) if f.is_finite() => {
+            let rounded = if round_up { f.ceil() } else { f.floor() };
+            // 2^63 is exactly representable in f64; i64::MAX rounds up to 2^63.
+            if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&rounded) {
+                Ok(Some(rounded as i64))
+            } else {
+                Err(GapError::new(
+                    ErrorCode::Unauthenticated,
+                    format!("malformed out-of-range `{key}` NumericDate claim"),
+                ))
+            }
+        }
+        _ => Err(GapError::new(
+            ErrorCode::Unauthenticated,
+            format!("malformed non-numeric `{key}` NumericDate claim"),
+        )),
     }
 }
 

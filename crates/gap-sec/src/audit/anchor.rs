@@ -378,23 +378,40 @@ impl<T: SyslogTransport> SyslogAnchorSink<T> {
     }
 }
 
+fn escape_sd_param_value(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\r' | '\n' | '\0' => {}
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            ']' => out.push_str("\\]"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn strip_syslog_ctl(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+        .collect()
+}
+
 impl<T: SyslogTransport> AnchorSink for SyslogAnchorSink<T> {
     fn sink_kind(&self) -> &'static str {
         "syslog"
     }
 
     fn emit_anchor(&self, anchor: &AuditAnchor) -> GapResult<()> {
-        let json = anchor.to_json_string();
+        let json = strip_syslog_ctl(&anchor.to_json_string());
+        let hostname = strip_syslog_ctl(&self.hostname);
+        let chain_esc = escape_sd_param_value(&anchor.chain_id);
+        let key_id_esc = escape_sd_param_value(&anchor.key_id);
         let hash_hex = hex_encode(&anchor.head_hash);
         let msg = format!(
             "<134>1 {} {} gap-gateway audit - [gapAudit@0 chain=\"{}\" seq=\"{}\" hash=\"{}\" key_id=\"{}\"] {}",
-            anchor.anchored_at,
-            self.hostname,
-            anchor.chain_id,
-            anchor.head_seq,
-            hash_hex,
-            anchor.key_id,
-            json
+            anchor.anchored_at, hostname, chain_esc, anchor.head_seq, hash_hex, key_id_esc, json
         );
         self.transport.send_syslog_line(&msg)
     }

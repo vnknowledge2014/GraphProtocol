@@ -14,7 +14,7 @@ use crate::pairing::LanTrustStore;
 
 use super::ip::{
     BlockedIpReason, CidrBlock, classify_blocked_ip, is_unconditionally_blocked_in_lan,
-    validate_offline_lan_cidr,
+    is_wildcard_or_imds_cidr, validate_offline_lan_cidr,
 };
 use super::url_parse::{
     LanTargetScheme, ParsedTargetUrl, Scheme, UrlParseError, is_mdns_local_hostname,
@@ -169,6 +169,11 @@ impl AllowRule {
         }
         if trimmed.contains('/') || trimmed.parse::<IpAddr>().is_ok() {
             let cidr = CidrBlock::parse(trimmed).map_err(EgressError::InvalidPolicy)?;
+            if is_wildcard_or_imds_cidr(&cidr) {
+                return Err(EgressError::InvalidPolicy(format!(
+                    "branch egress.allow[] CIDR `{cidr}` is a wildcard or overlaps a forbidden cloud IMDS endpoint"
+                )));
+            }
             return Ok(Self::Cidr(cidr));
         }
         if trimmed.contains("://") || trimmed.contains('@') || trimmed.contains(' ') {
@@ -397,14 +402,6 @@ impl EgressPolicy {
             && self.insecure_http_allowed_for("localhost")
             && (self.ip_allowed_by_cidr(IpAddr::V4(Ipv4Addr::LOCALHOST))
                 || self.ip_allowed_by_cidr(IpAddr::V6(Ipv6Addr::LOCALHOST)))
-    }
-
-    fn ip_is_explicitly_allowed(&self, ip: IpAddr, normalized_host: &str) -> bool {
-        self.allow_rules.iter().any(|rule| match rule {
-            AllowRule::Host(h) => h == normalized_host,
-            AllowRule::Cidr(cidr) => cidr.contains(ip),
-            AllowRule::OfflineLan(_) => false,
-        })
     }
 
     fn insecure_http_allowed_for(&self, normalized_host: &str) -> bool {
@@ -671,7 +668,14 @@ impl PinnedEndpoint {
                 "pinned TCP connect timed out",
             ));
         }
-        let deadline = tokio::time::Instant::now() + timeout;
+        let deadline = tokio::time::Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "pinned TCP connect timeout overflowed Instant",
+                )
+            })?;
         let mut last_err = io::Error::new(
             io::ErrorKind::NotConnected,
             "failed to connect to any pinned socket address",
@@ -1013,8 +1017,9 @@ impl<R: DnsResolver> EgressGuard<R> {
 
         for addr in &resolved {
             let ip = addr.ip();
+            let blocked_reason = classify_blocked_ip(ip);
             if mdns_lan_only {
-                if let Some(reason) = classify_blocked_ip(ip)
+                if let Some(reason) = blocked_reason
                     && is_unconditionally_blocked_in_lan(reason)
                 {
                     return Err(EgressError::BlockedIp {
@@ -1027,17 +1032,25 @@ impl<R: DnsResolver> EgressGuard<R> {
                     return Err(EgressError::BlockedIp {
                         host: parsed.normalized_host.clone(),
                         addr: ip,
-                        reason: classify_blocked_ip(ip)
-                            .unwrap_or(BlockedIpReason::ReservedOrDocumentation),
+                        reason: blocked_reason.unwrap_or(BlockedIpReason::ReservedOrDocumentation),
                     });
                 }
                 continue;
             }
             if loopback_only_localhost {
+                if let Some(reason) = blocked_reason
+                    && is_unconditionally_blocked_in_lan(reason)
+                {
+                    return Err(EgressError::BlockedIp {
+                        host: parsed.normalized_host.clone(),
+                        addr: ip,
+                        reason,
+                    });
+                }
                 if self.policy.ip_allowed_by_cidr(ip) {
                     continue;
                 }
-                if let Some(reason) = classify_blocked_ip(ip) {
+                if let Some(reason) = blocked_reason {
                     return Err(EgressError::BlockedIp {
                         host: parsed.normalized_host.clone(),
                         addr: ip,
@@ -1048,15 +1061,36 @@ impl<R: DnsResolver> EgressGuard<R> {
                     host: parsed.raw_host.clone(),
                 });
             }
-            if self
-                .policy
-                .ip_is_explicitly_allowed(ip, &parsed.normalized_host)
-            {
-                continue;
-            }
-            if let Some(reason) = classify_blocked_ip(ip) {
-                if !is_unconditionally_blocked_in_lan(reason)
-                    && self.policy.is_offline_lan_peer_allowed(ip)
+            if let Some(reason) = blocked_reason {
+                // C-1: Unconditionally block CloudMetadata, Unspecified, LinkLocal, Multicast,
+                // ReservedOrDocumentation, and EmbeddedTunnelAddress regardless of AllowRule.
+                if is_unconditionally_blocked_in_lan(reason) {
+                    return Err(EgressError::BlockedIp {
+                        host: parsed.normalized_host.clone(),
+                        addr: ip,
+                        reason,
+                    });
+                }
+                if matches!(reason, BlockedIpReason::Loopback) {
+                    let loopback_host_allowed =
+                        self.policy.has_explicit_host_rule(&parsed.normalized_host)
+                            && (parsed.normalized_host == "localhost"
+                                || self
+                                    .policy
+                                    .insecure_http_allowed_for(&parsed.normalized_host));
+                    if self.policy.ip_allowed_by_cidr(ip)
+                        || loopback_host_allowed
+                        || self.policy.is_offline_lan_peer_allowed(ip)
+                    {
+                        continue;
+                    }
+                    return Err(EgressError::BlockedIp {
+                        host: parsed.normalized_host.clone(),
+                        addr: ip,
+                        reason,
+                    });
+                }
+                if self.policy.ip_allowed_by_cidr(ip) || self.policy.is_offline_lan_peer_allowed(ip)
                 {
                     continue;
                 }

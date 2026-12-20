@@ -15,6 +15,7 @@ use gap_proto::ngc::v1::{
     SketchRequest, StartTaskRequest, SubscribeRequest, WatchTaskRequest,
 };
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
@@ -63,9 +64,25 @@ impl HttpRpc {
     }
 }
 
+struct HttpState<C> {
+    core: Arc<ServerCore<C>>,
+    body_ingress: Arc<Semaphore>,
+}
+
+impl<C> Clone for HttpState<C> {
+    fn clone(&self) -> Self {
+        Self {
+            core: Arc::clone(&self.core),
+            body_ingress: Arc::clone(&self.body_ingress),
+        }
+    }
+}
+
 /// Builds an [`axum::Router`] implementing `NGC-002` and `NGC-094` over `core`.
 pub fn router<C: Connector>(core: Arc<ServerCore<C>>) -> Router {
-    Router::new().fallback(dispatch::<C>).with_state(core)
+    let body_ingress = Arc::new(Semaphore::new(core.config().max_in_flight.max(1)));
+    let state = HttpState { core, body_ingress };
+    Router::new().fallback(dispatch::<C>).with_state(state)
 }
 
 fn is_application_json(headers: &HeaderMap) -> bool {
@@ -340,7 +357,8 @@ fn sse_stream_response<Item: ProtoMessage + Send + 'static>(
     resp
 }
 
-async fn dispatch<C: Connector>(State(core): State<Arc<ServerCore<C>>>, req: Request) -> Response {
+async fn dispatch<C: Connector>(State(state): State<HttpState<C>>, req: Request) -> Response {
+    let core = state.core;
     let max_details = core.config().max_error_details_bytes;
     let Some(rpc) = HttpRpc::from_path(req.uri().path()) else {
         let err = NgcErrorInfo::new(NgcErrorCode::NotFound, "unknown NGC HTTP endpoint");
@@ -371,6 +389,24 @@ async fn dispatch<C: Connector>(State(core): State<Arc<ServerCore<C>>>, req: Req
         );
     }
 
+    // Acquire a bounded ingress permit before buffering the request body to prevent slow-loris
+    // memory exhaustion from bypassing `ServerCore::max_in_flight`.
+    let body_permit = if rpc.is_health() {
+        None
+    } else {
+        match Arc::clone(&state.body_ingress).try_acquire_owned() {
+            Ok(permit) => Some(permit),
+            Err(_) => {
+                let err = NgcErrorInfo::new(
+                    NgcErrorCode::ResourceExhausted,
+                    "server max_in_flight saturated",
+                )
+                .with_retry(true, core.config().saturated_retry_after_ms.max(1));
+                return ngc_error_response(None, &[], &err, max_details);
+            }
+        }
+    };
+
     let (parts, body) = req.into_parts();
     let body_timeout = if rpc.is_health() {
         core.config().health_timeout
@@ -389,6 +425,7 @@ async fn dispatch<C: Connector>(State(core): State<Arc<ServerCore<C>>>, req: Req
         Ok(b) => b,
         Err(resp) => return *resp,
     };
+    drop(body_permit);
 
     let metadata = headers_to_metadata(&parts.headers);
     let cancel = CancellationToken::new();

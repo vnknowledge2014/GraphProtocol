@@ -236,26 +236,49 @@ const PERMITTED_LAN_CIDRS: [CidrBlock; 7] = [
     },
 ];
 
-const IMDS_EXACT_V4: CidrBlock = CidrBlock::V4 {
-    network: u32::from_be_bytes([100, 100, 100, 200]),
-    prefix: 32,
-};
+const IMDS_EXACT_V4_LIST: [CidrBlock; 3] = [
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([169, 254, 169, 254]),
+        prefix: 32,
+    },
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([169, 254, 170, 2]),
+        prefix: 32,
+    },
+    CidrBlock::V4 {
+        network: u32::from_be_bytes([100, 100, 100, 200]),
+        prefix: 32,
+    },
+];
 
 const IMDS_EXACT_V6: CidrBlock = CidrBlock::V6 {
     network: 0xfd00_0ec2_0000_0000_0000_0000_0000_0254,
     prefix: 128,
 };
 
+/// Returns `true` when `cidr` is a wildcard prefix (`/0`) or overlaps any forbidden cloud IMDS
+/// endpoint (`SEC-075`, `FED-026`).
+#[must_use]
+pub(crate) fn is_wildcard_or_imds_cidr(cidr: &CidrBlock) -> bool {
+    let is_wildcard = matches!(
+        *cidr,
+        CidrBlock::V4 { prefix: 0, .. } | CidrBlock::V6 { prefix: 0, .. }
+    );
+    is_wildcard
+        || IMDS_EXACT_V4_LIST.iter().any(|imds| cidr.overlaps(imds))
+        || cidr.overlaps(&IMDS_EXACT_V6)
+}
+
 /// Validates that `cidr` lies strictly within RFC 1918 / RFC 4193 / RFC 6598 / explicit loopback
-/// address space and does not target an IMDS address directly (`FED-026`).
+/// address space and does not overlap an IMDS address (`FED-026`).
 ///
 /// # Errors
 ///
-/// Returns an error description when `cidr` falls outside permitted local LAN space or targets IMDS.
+/// Returns an error description when `cidr` falls outside permitted local LAN space or overlaps IMDS.
 pub fn validate_offline_lan_cidr(cidr: &CidrBlock) -> Result<(), String> {
-    if cidr.is_subset_of(&IMDS_EXACT_V4) || cidr.is_subset_of(&IMDS_EXACT_V6) {
+    if is_wildcard_or_imds_cidr(cidr) {
         return Err(format!(
-            "offline LAN allow CIDR `{cidr}` directly targets a forbidden cloud IMDS endpoint"
+            "offline LAN allow CIDR `{cidr}` is a wildcard or overlaps a forbidden cloud IMDS endpoint"
         ));
     }
     if PERMITTED_LAN_CIDRS

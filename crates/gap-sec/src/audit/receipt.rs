@@ -1628,7 +1628,36 @@ pub fn verify_execution_receipt_json(
             )
         })?;
 
-    // Validate `credentialSubject` fields
+    // Validate `credentialSubject`, expected spec/policy pins, and anchors.
+    let (credential_subject, anchor_verified) =
+        verify_credential_subject_and_anchor(root_obj, Some(verifying_key), opts)?;
+
+    Ok(VerifiedReceiptInfo {
+        receipt: ExecutionReceipt {
+            context: ctx_val.clone(),
+            id,
+            types,
+            issuer,
+            valid_from,
+            credential_subject,
+            proof: DataIntegrityProof {
+                type_: p_type.to_owned(),
+                cryptosuite: p_suite.to_owned(),
+                created: p_created.to_owned(),
+                verification_method: p_vm.to_owned(),
+                proof_purpose: p_purpose.to_owned(),
+                proof_value: p_value.to_owned(),
+            },
+        },
+        anchor_verified,
+    })
+}
+
+pub(crate) fn verify_credential_subject_and_anchor(
+    root_obj: &BTreeMap<String, JsonValue>,
+    verifying_key: Option<&Ed25519VerifyingKey>,
+    opts: &ReceiptVerifyOptions,
+) -> Result<(ReceiptCredentialSubject, bool), ReceiptVerifyError> {
     let subj_obj = root_obj
         .get("credentialSubject")
         .and_then(JsonValue::as_object)
@@ -1887,7 +1916,13 @@ pub fn verify_execution_receipt_json(
 
     let mut anchor_verified = false;
     if let Some(ref ext_anchor) = opts.anchor {
-        ext_anchor.verify_signature(verifying_key).map_err(|e| {
+        let ed_vk = verifying_key.ok_or_else(|| {
+            verify_err(
+                ReceiptVerifyErrorKind::InvalidKeyOrConfig,
+                "Ed25519 `--pubkey` required to verify external `--anchor` checkpoint",
+            )
+        })?;
+        ext_anchor.verify_signature(ed_vk).map_err(|e| {
             verify_err(
                 ReceiptVerifyErrorKind::VerificationFailed,
                 format!("external AuditAnchor v2 signature failed: {}", e.message()),
@@ -1911,63 +1946,44 @@ pub fn verify_execution_receipt_json(
                 "receipt anchorProof.anchor does not match trusted `--anchor` checkpoint",
             ));
         }
-        ap.verify(
-            verifying_key,
-            &chain_comm_bytes,
-            audit_seq,
-            &record_hash_bytes,
-        )
-        .map_err(|e| verify_err(ReceiptVerifyErrorKind::VerificationFailed, e.message()))?;
+        ap.verify(ed_vk, &chain_comm_bytes, audit_seq, &record_hash_bytes)
+            .map_err(|e| verify_err(ReceiptVerifyErrorKind::VerificationFailed, e.message()))?;
         anchor_verified = true;
     } else if let Some(ref ap) = anchor_proof {
-        ap.verify(
-            verifying_key,
-            &chain_comm_bytes,
-            audit_seq,
-            &record_hash_bytes,
-        )
-        .map_err(|e| verify_err(ReceiptVerifyErrorKind::VerificationFailed, e.message()))?;
+        let ed_vk = verifying_key.ok_or_else(|| {
+            verify_err(
+                ReceiptVerifyErrorKind::InvalidKeyOrConfig,
+                "Ed25519 `--pubkey` required to verify `credentialSubject.anchorProof`",
+            )
+        })?;
+        ap.verify(ed_vk, &chain_comm_bytes, audit_seq, &record_hash_bytes)
+            .map_err(|e| verify_err(ReceiptVerifyErrorKind::VerificationFailed, e.message()))?;
         anchor_verified = true;
     }
 
-    Ok(VerifiedReceiptInfo {
-        receipt: ExecutionReceipt {
-            context: ctx_val.clone(),
-            id,
-            types,
-            issuer,
-            valid_from,
-            credential_subject: ReceiptCredentialSubject {
-                id: subj_id,
-                audit_chain_commitment,
-                request_id,
-                snapshot_generation,
-                branch_set_hash,
-                plan_hash,
-                policy_version_u64,
-                policy_version_hex,
-                decision,
-                actor_chain,
-                approval_proof_ref,
-                branches,
-                args_hash,
-                result_hash,
-                taint_summary,
-                audit_seq,
-                audit_prev_hash,
-                audit_record_hash,
-                anchor_proof,
-                sub_receipts,
-            },
-            proof: DataIntegrityProof {
-                type_: p_type.to_owned(),
-                cryptosuite: p_suite.to_owned(),
-                created: p_created.to_owned(),
-                verification_method: p_vm.to_owned(),
-                proof_purpose: p_purpose.to_owned(),
-                proof_value: p_value.to_owned(),
-            },
+    Ok((
+        ReceiptCredentialSubject {
+            id: subj_id,
+            audit_chain_commitment,
+            request_id,
+            snapshot_generation,
+            branch_set_hash,
+            plan_hash,
+            policy_version_u64,
+            policy_version_hex,
+            decision,
+            actor_chain,
+            approval_proof_ref,
+            branches,
+            args_hash,
+            result_hash,
+            taint_summary,
+            audit_seq,
+            audit_prev_hash,
+            audit_record_hash,
+            anchor_proof,
+            sub_receipts,
         },
         anchor_verified,
-    })
+    ))
 }

@@ -344,11 +344,24 @@ impl CompiledPolicySet {
         resource: &ResourceAttributes,
         context: &AuthzContext,
     ) -> EvalDecision {
-        let mut all_actors = Vec::with_capacity(1 + delegators.len());
+        let synthesized: Vec<Principal>;
+        let effective_delegators: &[Principal] =
+            if delegators.is_empty() && !actor.delegation.is_empty() {
+                synthesized = actor
+                    .delegation
+                    .iter()
+                    .map(|actor_ref| synthesize_delegator_principal(actor, actor_ref))
+                    .collect();
+                &synthesized
+            } else {
+                delegators
+            };
+
+        let mut all_actors = Vec::with_capacity(1 + effective_delegators.len());
         all_actors.push(actor.id.clone());
         let actor_res = self.evaluate_single(actor, action, resource, context);
         if actor_res.decision == DecisionKind::Deny {
-            for d in delegators {
+            for d in effective_delegators {
                 all_actors.push(d.id.clone());
             }
             return EvalDecision {
@@ -361,7 +374,7 @@ impl CompiledPolicySet {
         }
 
         let mut permits = actor_res.determining_policies;
-        for delegator in delegators {
+        for delegator in effective_delegators {
             all_actors.push(delegator.id.clone());
             let sub_res = self.evaluate_single(delegator, action, resource, context);
             if sub_res.decision == DecisionKind::Deny {
@@ -398,24 +411,20 @@ impl CompiledPolicySet {
         resource: &ResourceAttributes,
         context: &AuthzContext,
     ) -> EvalDecision {
-        if principal.delegation.is_empty() {
-            return self.evaluate_single(principal, action, resource, context);
-        }
-        let delegators: Vec<Principal> = principal
-            .delegation
-            .iter()
-            .map(|actor_ref| synthesize_delegator_principal(principal, actor_ref))
-            .collect();
-        self.evaluate_with_delegators(principal, &delegators, action, resource, context)
+        self.evaluate_with_delegators(principal, &[], action, resource, context)
     }
 }
 
 fn synthesize_delegator_principal(outer: &Principal, actor_ref: &ActorRef) -> Principal {
     let mut sub = Principal::new(actor_ref.id.clone(), actor_ref.kind, outer.tenant.clone());
-    // Scopes embedded in `RequestContext` after RFC 8693 exchange are already intersected; keep
-    // read/traverse scopes while stripping group elevation so agents cannot widen human rights.
+    // Scopes embedded in `RequestContext` after RFC 8693 exchange are always intersected with
+    // `outer.scopes` so tampered attributes can never widen permissions (`SEC-012`).
     if let Some(AttrValue::List(delegated_scopes)) = outer.attrs.get("delegated_scopes") {
-        sub.scopes = delegated_scopes.iter().cloned().collect();
+        sub.scopes = delegated_scopes
+            .iter()
+            .filter(|s| outer.scopes.contains(*s))
+            .cloned()
+            .collect();
     } else {
         sub.scopes = outer.scopes.clone();
     }
@@ -580,9 +589,11 @@ fn match_resource(constraint: &ResourceConstraint, resource: &ResourceAttributes
         }
         ResourceConstraint::In(uid) => {
             if uid.entity_type == "Branch" {
-                resource.branch == uid.id
+                (resource.kind == ResourceKind::Branch && resource.id == uid.id)
+                    || resource.branch == uid.id
             } else if uid.entity_type == "Tenant" {
-                resource.tenant.as_str() == uid.id
+                (resource.kind == ResourceKind::Tenant && resource.id == uid.id)
+                    || resource.tenant.as_str() == uid.id
             } else {
                 uid.entity_type == resource.kind.as_str() && uid.id == resource.id
             }

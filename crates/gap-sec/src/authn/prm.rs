@@ -267,7 +267,7 @@ impl IpAuthRateLimiter {
             return Ok(None);
         };
         if entry.blocked_until > now_unix_secs {
-            let rem = (entry.blocked_until - now_unix_secs).max(1) as u64;
+            let rem = entry.blocked_until.saturating_sub(now_unix_secs).max(1) as u64;
             return Ok(Some(rem));
         }
         Ok(None)
@@ -286,15 +286,21 @@ impl IpAuthRateLimiter {
             .map_err(|_| GapError::new(ErrorCode::Internal, "auth rate limiter lock poisoned"))?;
 
         if !guard.contains_key(&ip) && guard.len() >= self.config.max_tracked_ips {
-            let cutoff = now_unix_secs - self.config.window_secs;
+            let cutoff = now_unix_secs.saturating_sub(self.config.window_secs);
             guard.retain(|_, w| {
                 w.blocked_until > now_unix_secs
                     || w.failures.back().copied().unwrap_or(i64::MIN) > cutoff
             });
-            if guard.len() >= self.config.max_tracked_ips
-                && let Some(evict_ip) = guard.keys().next().copied()
-            {
-                guard.remove(&evict_ip);
+            if guard.len() >= self.config.max_tracked_ips {
+                let victim = guard
+                    .iter()
+                    .filter(|(_, w)| w.blocked_until <= now_unix_secs)
+                    .min_by_key(|(_, w)| w.failures.back().copied().unwrap_or(i64::MIN))
+                    .or_else(|| guard.iter().min_by_key(|(_, w)| w.blocked_until))
+                    .map(|(k, _)| *k);
+                if let Some(evict_ip) = victim {
+                    guard.remove(&evict_ip);
+                }
             }
         }
 
@@ -303,7 +309,7 @@ impl IpAuthRateLimiter {
             blocked_until: i64::MIN,
         });
 
-        let cutoff = now_unix_secs - self.config.window_secs;
+        let cutoff = now_unix_secs.saturating_sub(self.config.window_secs);
         while let Some(&front) = entry.failures.front() {
             if front <= cutoff {
                 entry.failures.pop_front();

@@ -143,16 +143,31 @@ impl<'a> TokenExchangeClient<'a> {
             ));
         }
 
-        // Enforce tenant & delegation inclusion in key (INV-09).
-        let mut del_buf = String::new();
+        // Enforce tenant & unambiguous length-prefixed delegation inclusion in key (INV-09).
+        let mut del_buf = Vec::new();
         for actor in &principal.delegation {
-            del_buf.push_str(&actor.id);
-            del_buf.push(':');
-            del_buf.push_str(actor.kind.as_str());
-            del_buf.push(';');
+            let id_bytes = actor.id.as_bytes();
+            del_buf.extend_from_slice(&(id_bytes.len() as u64).to_be_bytes());
+            del_buf.extend_from_slice(id_bytes);
+            let kind_bytes = actor.kind.as_str().as_bytes();
+            del_buf.extend_from_slice(&(kind_bytes.len() as u64).to_be_bytes());
+            del_buf.extend_from_slice(kind_bytes);
         }
-        let delegation_digest = hex_encode(&blake3_hash(del_buf.as_bytes()));
-        let scope_vec: Vec<&str> = requested_scopes.iter().map(String::as_str).collect();
+        let delegation_digest = hex_encode(&blake3_hash(&del_buf));
+
+        // Fail closed if requested scopes exceed the authenticated principal's granted scopes.
+        let effective_scopes: BTreeSet<String> = requested_scopes
+            .iter()
+            .filter(|s| principal.scopes.contains(*s))
+            .cloned()
+            .collect();
+        if !requested_scopes.is_empty() && effective_scopes.len() != requested_scopes.len() {
+            return Err(GapError::new(
+                ErrorCode::Forbidden,
+                "requested RFC 8693 scopes exceed principal scopes",
+            ));
+        }
+        let scope_vec: Vec<&str> = effective_scopes.iter().map(String::as_str).collect();
         let scope_key = scope_vec.join(" ");
 
         let key = ExchangeCacheKey {

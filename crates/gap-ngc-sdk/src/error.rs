@@ -1,9 +1,11 @@
 //! Error conversions between [`NgcErrorInfo`], wire [`NgcError`], [`tonic::Status`], and HTTP status codes (`NGC-060`..`063`, `NGC-093`, `NGC-094`).
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use gap_core::error::{NgcErrorCode, NgcErrorInfo, clamp_error_message};
 use gap_proto::ngc::v1::NgcError;
+use gap_sec::vault::{REDACTED_TOKEN, Redactor};
 use http::StatusCode;
 use prost::Message as _;
 use tonic::metadata::MetadataValue;
@@ -163,9 +165,16 @@ pub fn prost_struct_to_json_map_strict(
     prost_struct_to_json_map_strict_depth(st, 0)
 }
 
-/// Converts a [`prost_types::Value`] into a [`serde_json::Value`].
+/// Converts a [`prost_types::Value`] into a [`serde_json::Value`] (depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
 #[must_use]
 pub fn prost_value_to_json(val: &prost_types::Value) -> serde_json::Value {
+    prost_value_to_json_depth(val, 0)
+}
+
+fn prost_value_to_json_depth(val: &prost_types::Value, depth: usize) -> serde_json::Value {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return serde_json::Value::Null;
+    }
     match &val.kind {
         None | Some(prost_types::value::Kind::NullValue(_)) => serde_json::Value::Null,
         Some(prost_types::value::Kind::NumberValue(n)) => serde_json::Number::from_f64(*n)
@@ -173,17 +182,29 @@ pub fn prost_value_to_json(val: &prost_types::Value) -> serde_json::Value {
         Some(prost_types::value::Kind::StringValue(s)) => serde_json::Value::String(s.clone()),
         Some(prost_types::value::Kind::BoolValue(b)) => serde_json::Value::Bool(*b),
         Some(prost_types::value::Kind::StructValue(st)) => {
-            serde_json::Value::Object(prost_struct_to_json_map(st))
+            serde_json::Value::Object(prost_struct_to_json_map_depth(st, depth + 1))
         }
-        Some(prost_types::value::Kind::ListValue(list)) => {
-            serde_json::Value::Array(list.values.iter().map(prost_value_to_json).collect())
-        }
+        Some(prost_types::value::Kind::ListValue(list)) => serde_json::Value::Array(
+            list.values
+                .iter()
+                .map(|item| prost_value_to_json_depth(item, depth + 1))
+                .collect(),
+        ),
     }
 }
 
-/// Converts a [`serde_json::Value`] into a [`prost_types::Value`].
+/// Converts a [`serde_json::Value`] into a [`prost_types::Value`] (depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
 #[must_use]
 pub fn json_to_prost_value(val: &serde_json::Value) -> prost_types::Value {
+    json_to_prost_value_depth(val, 0)
+}
+
+fn json_to_prost_value_depth(val: &serde_json::Value, depth: usize) -> prost_types::Value {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return prost_types::Value {
+            kind: Some(prost_types::value::Kind::NullValue(0)),
+        };
+    }
     let kind = match val {
         serde_json::Value::Null => prost_types::value::Kind::NullValue(0),
         serde_json::Value::Bool(b) => prost_types::value::Kind::BoolValue(*b),
@@ -193,36 +214,61 @@ pub fn json_to_prost_value(val: &serde_json::Value) -> prost_types::Value {
         serde_json::Value::String(s) => prost_types::value::Kind::StringValue(s.clone()),
         serde_json::Value::Array(items) => {
             prost_types::value::Kind::ListValue(prost_types::ListValue {
-                values: items.iter().map(json_to_prost_value).collect(),
+                values: items
+                    .iter()
+                    .map(|item| json_to_prost_value_depth(item, depth + 1))
+                    .collect(),
             })
         }
         serde_json::Value::Object(map) => {
-            prost_types::value::Kind::StructValue(json_map_to_prost_struct(map))
+            prost_types::value::Kind::StructValue(json_map_to_prost_struct_depth(map, depth + 1))
         }
     };
     prost_types::Value { kind: Some(kind) }
 }
 
-/// Converts a [`prost_types::Struct`] into a [`serde_json::Map`].
+/// Converts a [`prost_types::Struct`] into a [`serde_json::Map`] (depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
 #[must_use]
 pub fn prost_struct_to_json_map(
     st: &prost_types::Struct,
 ) -> serde_json::Map<String, serde_json::Value> {
+    prost_struct_to_json_map_depth(st, 0)
+}
+
+fn prost_struct_to_json_map_depth(
+    st: &prost_types::Struct,
+    depth: usize,
+) -> serde_json::Map<String, serde_json::Value> {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return serde_json::Map::new();
+    }
     let mut map = serde_json::Map::with_capacity(st.fields.len());
     for (k, v) in &st.fields {
-        map.insert(k.clone(), prost_value_to_json(v));
+        map.insert(k.clone(), prost_value_to_json_depth(v, depth + 1));
     }
     map
 }
 
-/// Converts a [`serde_json::Map`] into a [`prost_types::Struct`].
+/// Converts a [`serde_json::Map`] into a [`prost_types::Struct`] (depth-capped at [`MAX_PROTO_STRUCT_DEPTH`]).
 #[must_use]
 pub fn json_map_to_prost_struct(
     map: &serde_json::Map<String, serde_json::Value>,
 ) -> prost_types::Struct {
+    json_map_to_prost_struct_depth(map, 0)
+}
+
+fn json_map_to_prost_struct_depth(
+    map: &serde_json::Map<String, serde_json::Value>,
+    depth: usize,
+) -> prost_types::Struct {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        return prost_types::Struct {
+            fields: BTreeMap::new(),
+        };
+    }
     let mut fields = BTreeMap::new();
     for (k, v) in map {
-        fields.insert(k.clone(), json_to_prost_value(v));
+        fields.insert(k.clone(), json_to_prost_value_depth(v, depth + 1));
     }
     prost_types::Struct { fields }
 }
@@ -395,15 +441,91 @@ fn details_exceed_limit(
     }
 }
 
-/// Clamps [`NgcErrorInfo`] message to `<= 300` Unicode scalar values and drops `details` when its JSON encoding exceeds `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
+fn default_error_redactor() -> &'static Redactor {
+    static REDACTOR: OnceLock<Redactor> = OnceLock::new();
+    REDACTOR.get_or_init(Redactor::new)
+}
+
+fn is_sensitive_detail_key(key: &str) -> bool {
+    const KEYS: &[&str] = &[
+        "proxy-authorization",
+        "authorization",
+        "set-cookie",
+        "cookie",
+        "x-goog-api-key",
+        "x-api-key",
+        "api_key",
+        "api-key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "bearer_token",
+        "client_secret",
+        "private_key",
+        "secret_key",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+    ];
+    let lower = key.trim().to_ascii_lowercase();
+    KEYS.iter()
+        .any(|&cand| lower == cand || lower.ends_with(cand))
+}
+
+fn redact_json_value(val: &mut serde_json::Value, redactor: &Redactor, depth: usize) {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        *val = serde_json::Value::Null;
+        return;
+    }
+    match val {
+        serde_json::Value::String(s) => {
+            let scrubbed = redactor.redact_error_message(s);
+            if scrubbed != *s {
+                *s = scrubbed;
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_value(item, redactor, depth + 1);
+            }
+        }
+        serde_json::Value::Object(map) => redact_json_map(map, redactor, depth + 1),
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
+    }
+}
+
+fn redact_json_map(
+    map: &mut serde_json::Map<String, serde_json::Value>,
+    redactor: &Redactor,
+    depth: usize,
+) {
+    if depth > MAX_PROTO_STRUCT_DEPTH {
+        map.clear();
+        return;
+    }
+    for (k, v) in map.iter_mut() {
+        if is_sensitive_detail_key(k) {
+            *v = serde_json::Value::String(REDACTED_TOKEN.to_owned());
+        } else {
+            redact_json_value(v, redactor, depth + 1);
+        }
+    }
+}
+
+/// Redacts secrets, clamps [`NgcErrorInfo`] message to `<= 300` Unicode scalar values, and drops `details` when its JSON encoding exceeds `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
 #[must_use]
 pub fn sanitize_error_info(mut err: NgcErrorInfo, max_error_details_bytes: usize) -> NgcErrorInfo {
-    if let Some(ref details) = err.details
-        && details_exceed_limit(details, max_error_details_bytes)
-    {
-        err.details = None;
+    let redactor = default_error_redactor();
+    if let Some(ref mut details) = err.details {
+        redact_json_map(details, redactor, 0);
+        if details_exceed_limit(details, max_error_details_bytes) {
+            err.details = None;
+        }
     }
-    let clamped = clamp_error_message(err.message());
+    let scrubbed_msg = redactor.redact_error_message(err.message());
+    let clamped = clamp_error_message(&scrubbed_msg);
     let mut out =
         NgcErrorInfo::new(err.code, clamped).with_retry(err.retryable, err.retry_after_ms);
     if let Some(details) = err.details {
@@ -412,16 +534,21 @@ pub fn sanitize_error_info(mut err: NgcErrorInfo, max_error_details_bytes: usize
     out
 }
 
-/// Clamps an embedded wire [`NgcError`] message to `<= 300` Unicode scalar values and drops `details` exceeding `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
+/// Redacts secrets, clamps an embedded wire [`NgcError`] message to `<= 300` Unicode scalar values, and drops `details` exceeding `max_error_details_bytes` (`NGC-061`, `NGC-093` (e), `INV-15`).
 pub fn sanitize_proto_error(proto: &mut NgcError, max_error_details_bytes: usize) {
+    let redactor = default_error_redactor();
     if NgcErrorCode::try_from(proto.code).is_err() {
         proto.code = i32::from(NgcErrorCode::Unspecified);
     }
-    proto.message = clamp_error_message(&proto.message);
+    let scrubbed_msg = redactor.redact_error_message(&proto.message);
+    proto.message = clamp_error_message(&scrubbed_msg);
     if let Some(ref st) = proto.details {
-        let json_map = prost_struct_to_json_map(st);
+        let mut json_map = prost_struct_to_json_map(st);
+        redact_json_map(&mut json_map, redactor, 0);
         if details_exceed_limit(&json_map, max_error_details_bytes) {
             proto.details = None;
+        } else {
+            proto.details = Some(json_map_to_prost_struct(&json_map));
         }
     }
 }

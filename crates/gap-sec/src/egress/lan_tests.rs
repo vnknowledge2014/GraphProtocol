@@ -170,12 +170,29 @@ fn offline_lan_allows_only_paired_peers_strictly_inside_configured_cidrs() {
 #[test]
 fn offline_lan_unconditionally_blocks_imds_unspecified_multicast_link_local_tunnels_and_redirects()
 {
-    // Broad RFC 6598 (`100.64.0.0/10`) and RFC 4193 (`fc00::/7`) CIDRs plus malicious entries in
-    // `paired_peer_ips` MUST STILL unconditionally fail on IMDS / unspecified / multicast /
-    // link-local / embedded IPv4 tunnels (`FED-026`).
+    // Broad private subnets (`192.168.1.0/24`, `100.64.0.0/16`, `fd12:3456:789a::/48`) plus
+    // malicious entries in `paired_peer_ips` MUST STILL unconditionally fail on IMDS / unspecified /
+    // multicast / link-local / embedded IPv4 tunnels (`FED-026`).
+    for forbidden_cidr in [
+        "100.64.0.0/10",
+        "fc00::/7",
+        "100.100.100.192/26",
+        "169.254.169.254/32",
+        "169.254.170.2/32",
+        "fd00:ec2::254/128",
+    ] {
+        assert!(
+            matches!(
+                EgressPolicy::for_offline_lan(true, [forbidden_cidr], []),
+                Err(EgressError::InvalidPolicy(_))
+            ),
+            "offline LAN policy must reject CIDR overlapping IMDS: {forbidden_cidr}"
+        );
+    }
+
     let policy = EgressPolicy::for_offline_lan(
         true,
-        ["192.168.1.0/24", "100.64.0.0/10", "fc00::/7"],
+        ["192.168.1.0/24", "100.64.0.0/16", "fd12:3456:789a::/48"],
         [
             v4(192, 168, 1, 42),
             v4(169, 254, 169, 254),

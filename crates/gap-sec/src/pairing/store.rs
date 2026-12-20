@@ -957,6 +957,12 @@ impl LanTrustStore {
             }
             BranchStatus::Disabled => return Err(PairingError::PeerDisabled(peer_id.to_owned())),
         }
+        if manifest.manifest.branch_id != peer_id {
+            return Err(PairingError::T0ManifestRequired(format!(
+                "manifest branch_id `{}` does not match peer `{peer_id}`",
+                manifest.manifest.branch_id
+            )));
+        }
         let outcome = verify_hybrid_branch_manifest(manifest, keyring, pqc_keys, policy)
             .map_err(|e| PairingError::T0ManifestRequired(e.to_string()))?;
         if outcome.trust_tier != TrustTier::T0 || !outcome.signature_verified {
