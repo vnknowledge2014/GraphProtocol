@@ -1,4 +1,4 @@
-"""Live repository parsers and shared bilingual Wiki renderers (56 ADRs, 49 errors, 15 protocols, 40 crates)."""
+"""Live repository parsers and shared bilingual Wiki renderers (59 ADRs, OPT-001..016, 49 errors, 15 protocols, 40 crates)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -53,11 +53,11 @@ def _md_inline_to_html(raw: str) -> str:
 
 def _classify_adr_topic(num: int, title: str) -> str:
     t = title.lower()
-    if num in (1, 3, 6, 9, 10, 20, 23, 24, 31, 35, 44, 50, 51):
+    if num in (1, 3, 6, 9, 10, 20, 23, 24, 31, 35, 44, 50, 51, 58):
         return "plane"
-    if num in (4, 5, 7, 8, 17, 28, 42, 45, 52, 54):
+    if num in (4, 5, 7, 8, 17, 28, 42, 45, 52, 54, 59):
         return "discovery"
-    if num in (13, 14, 15, 18, 29, 33, 34, 36, 41, 43, 49):
+    if num in (13, 14, 15, 18, 29, 33, 34, 36, 41, 43, 49, 57):
         return "security"
     if num in (12, 30, 37, 38, 39, 40, 55, 56):
         return "connectors"
@@ -126,7 +126,7 @@ def parse_adrs() -> list[AdrEntry]:
                 topic=_classify_adr_topic(num, title),
             )
         )
-    assert len(entries) == 56, f"Expected 56 ADRs in docs/01-DECISIONS.md, got {len(entries)}"
+    assert len(entries) == 59, f"Expected 59 ADRs in docs/01-DECISIONS.md, got {len(entries)}"
     return entries
 
 
@@ -519,12 +519,57 @@ CONCEPT_ENTRIES = [
         "cat_vi": "Công cụ Cho AI Agent",
         "title_en": "agentskills.io Developer Skill Bundle (gap-protocol.zip)",
         "title_vi": "Gói Skill Cho AI Coding Agent (gap-protocol.zip)",
-        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v1.5.1 starter configs, zero-unsafe M20 hardening notes (gap-approval-v2, CUA multi-row SDL), [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
-        "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml, lưu ý cứng hóa M20 không unsafe (gap-approval-v2, SDL đa dòng CUA), [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust v1.5.1—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
-        "specs": ["CMP-029", "SEC-114", "OPS-053"],
+        "body_en": "A validated 9-file agentskills.io bundle teaching Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi exact GAP v2.0.0 starter configs ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016), zero-unsafe 40/40 workspace notes, [router] System-1 v2 / TLS settings, LMAX runtime/cache profiles, Cedar templates, and Rust embed patterns—distinct from the slim 651-token runtime MCP catalog.",
+        "body_vi": "Bộ skill 9 tệp chuẩn agentskills.io giúp các trợ lý AI viết đúng cấu hình gap.toml v2.0.0 ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016), lưu ý 40/40 crate không unsafe, [router] System-1 v2 / TLS, chế độ truyền tải/LMAX/cache, chính sách Cedar và mã nhúng Rust—tách biệt rạch ròi với 5 tool MCP gọn nhẹ (651 tokens) lúc chạy thật.",
+        "specs": ["CMP-029", "SEC-114", "OPS-053", "OPT-016"],
         "backlinks": [
             ("agent-skill", "download-bundle", "Download AI Agent Skill", "Tải Gói Agent Skill (.zip)"),
             ("install-and-rust-sdk", "agent-skill-install", "CLI & SDK Installation", "Hướng dẫn Cài đặt CLI & SDK"),
+        ],
+    },
+    {
+        "id": "concept-adaptive-filters-m21",
+        "topic": "security",
+        "cat_en": "Adaptive Engine (M21)",
+        "cat_vi": "Động cơ Thích ứng (M21)",
+        "title_en": "Negative-Only Probabilistic Filters & Idempotency Shield (OPT-001..005, OPT-012)",
+        "title_vi": "Bộ lọc Xác suất Chỉ Phủ định & Lá chắn Idempotency (OPT-001..005, OPT-012)",
+        "body_en": "SplitBlockBloomFilter (256-bit blocks, 4 MiB cap), BinaryFuse8Filter (auto-fallback to SBBF), CSPRNG-salted CountMinSketch, 10-bit HyperLogLog, and dual-window RotatingNegativeShield strictly prove absence (0% FN) and never emit Allow or bypass Cedar (INV-04, INV-09). Fronts SQLite IdempotencyStore (100.00% fresh DB bypass, 163.0 ns p50) and Bloom semi-joins (-94.24% wire bytes).",
+        "body_vi": "SplitBlockBloomFilter (block 256-bit, tối đa 4 MiB), BinaryFuse8Filter (tự quay về SBBF), CountMinSketch băm CSPRNG, HyperLogLog 10-bit và RotatingNegativeShield cửa sổ kép chỉ chứng minh sự vắng mặt (0% FN), tuyệt đối không tự cấp Allow hay bỏ qua Cedar (INV-04, INV-09). Đứng trước SQLite IdempotencyStore (bỏ qua 100,00% DB ở khóa mới, 163,0 ns p50) và Bloom semi-join (-94,24% wire).",
+        "specs": ["ADR-057", "OPT-001", "OPT-002", "OPT-012"],
+        "backlinks": [
+            ("invariants-and-glossary", "opt-rules-matrix", "OPT-001..016 Rules", "Bảng OPT-001..016"),
+            ("releases-and-benchmarks", "m21-benchmarks", "M21 Benchmark Tables", "Bảng Đo M21"),
+        ],
+    },
+    {
+        "id": "concept-hw-profile-slot-pool",
+        "topic": "plane",
+        "cat_en": "Adaptive Engine (M21)",
+        "cat_vi": "Động cơ Thích ứng (M21)",
+        "title_en": "HardwareProfile, Zero-Alloc SlotPoolRing & Columnar SoA (OPT-006, OPT-007, OPT-013)",
+        "title_vi": "HardwareProfile, SlotPoolRing Không Cấp phát & Bảng SoA (OPT-006, OPT-007, OPT-013)",
+        "body_en": "HardwareProfile::detect() probes SIMD tier, cores, and cache-line width once at startup to feed deterministic zero-ML AdaptiveSelector decisions and [engine] config (checked by gap doctor engine.adaptive). SlotPoolRing recycles Arc buffers in safe Rust (4.8 M ops/s, 100.00% pointer stability), while ColumnarSoaTable cuts RAM 70.49% losslessly.",
+        "body_vi": "HardwareProfile::detect() nhận diện SIMD, số lõi và cache line một lần lúc khởi động cho bộ chọn tất định AdaptiveSelector và cấu hình [engine] (kiểm tra qua gap doctor engine.adaptive). SlotPoolRing tái sử dụng Arc trong Rust an toàn (4,8 M ops/s, ổn định 100,00%), còn ColumnarSoaTable giảm 70,49% RAM không mất mát.",
+        "specs": ["ADR-058", "OPT-006", "OPT-007", "OPT-013"],
+        "backlinks": [
+            ("invariants-and-glossary", "opt-rules-matrix", "OPT-001..016 Rules", "Bảng OPT-001..016"),
+            ("releases-and-benchmarks", "m21-benchmarks", "M21 Benchmark Tables", "Bảng Đo M21"),
+        ],
+    },
+    {
+        "id": "concept-m21-hotpaths",
+        "topic": "discovery",
+        "cat_en": "Adaptive Engine (M21)",
+        "cat_vi": "Động cơ Thích ứng (M21)",
+        "title_en": "Aho-Corasick Redactor, Cedar Bitsets, SQ8/CSR-HNSW, WAND & MPHF (OPT-008..011)",
+        "title_vi": "Redactor Aho-Corasick, Bitset Cedar, SQ8/CSR-HNSW, WAND & MPHF (OPT-008..011)",
+        "body_en": "Immutable lock-free Aho-Corasick Redactor hits 8.19x (108.65 MiB/s); Cedar equivalence-class bitsets hit 61.51x (54.9 ns/res, 20 policies; 13.25x / 53.3 ns/res on 3-policy fixture) with zero mismatches; SQ8 (28.13% f32), mean-centered Binary (3.13% f32), and CSR-HNSW (90.4 us, 10,912.5 QPS) preserve R@10 1.0000; Block-Max WAND BM25 hits 58.11x; SnapshotSymbolTable MPHF gives wait-free O(1) lookup.",
+        "body_vi": "Redactor Aho-Corasick không khóa đạt 8,19x (108,65 MiB/s); bitset lớp tương đương Cedar đạt 61,51x (54,9 ns/res trên 20 policy; 13,25x / 53,3 ns/res trên fixture 3 policy) không sai lệch; SQ8 (28,13% f32), Binary chuẩn hóa trung bình (3,13% f32) và CSR-HNSW (90,4 us, 10.912,5 QPS) giữ nguyên R@10 1.0000; Block-Max WAND BM25 nhanh 58,11x; SnapshotSymbolTable MPHF tra cứu O(1) không khóa.",
+        "specs": ["ADR-059", "OPT-008", "OPT-009", "OPT-010", "OPT-011"],
+        "backlinks": [
+            ("invariants-and-glossary", "opt-rules-matrix", "OPT-001..016 Rules", "Bảng OPT-001..016"),
+            ("releases-and-benchmarks", "m21-benchmarks", "M21 Benchmark Tables", "Bảng Đo M21"),
         ],
     },
 ]
@@ -534,28 +579,28 @@ def render_wiki_graph_svg(lang: str) -> str:
     """Render an interactive 6-hub Knowledge Graph SVG (`#wiki-graph-svg`) with strict 4px geometry."""
     if lang == "en":
         title = "GAP Interactive Knowledge Graph (Click any node to filter Wiki)"
-        desc = "Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 15 Protocols, Multi-Mode & Embed Mesh, and 56 ADRs / 49 Errors / 40 Crates."
+        desc = "Six linked architecture hubs: Execution Plane, Discovery Plane, Zero-Trust Security, 15 Protocols, Multi-Mode & Embed Mesh, and 59 ADRs / 49 Errors / 40 Crates."
         cap = "Interactive Knowledge Graph: click any domain node (or press Enter) to filter both Concepts and Architecture Decision Records below."
         nodes = [
-            ("plane", 24, 20, "1. Execution Plane", "LMAX Rings · ArcSwap · Cedar"),
-            ("discovery", 328, 20, "2. Discovery (651 tok)", "L0/L1/L2 · Fast-Path · S1 v2"),
-            ("security", 632, 20, "3. Zero-Trust & PQC", "T0/T1/T2 · SAS/QR TOFU"),
+            ("plane", 24, 20, "1. Execution Plane", "M21 Pool · LMAX · ArcSwap"),
+            ("discovery", 328, 20, "2. Discovery (651 tok)", "WAND · CSR-HNSW · S1 v2"),
+            ("security", 632, 20, "3. Zero-Trust & PQC", "AC Redact · Bloom · Cedar"),
             ("connectors", 24, 196, "4. 15 Protocols (13 NGC)", "REST, SQL, gRPC, Surreal, A2A"),
             ("federation", 328, 196, "5. Multi-Mode & GAPB", "0-3 modes · GAPB · Thread/Core"),
-            ("decisions", 632, 196, "6. 56 ADRs · 49 Errors", "40 Crates · INV-01..20"),
+            ("decisions", 632, 196, "6. 59 ADRs · 49 Errors", "40 Crates · OPT-001..016"),
         ]
         reset_lbl = "Reset Filter (Show All)"
     else:
         title = "Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)"
-        desc = "Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 15 Giao thức, Đa Chế độ & GAPB, và 56 ADR / 49 Mã lỗi / 40 Crates."
-        cap = "Đồ thị Tri thức Tương tác: nhấn vào từng khối miền kiến trúc để lọc đồng thời Mục từ Khái niệm và Bảng 56 ADR bên dưới."
+        desc = "Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 15 Giao thức, Đa Chế độ & GAPB, và 59 ADR / 49 Mã lỗi / 40 Crates."
+        cap = "Đồ thị Tri thức Tương tác: nhấn vào từng khối miền kiến trúc để lọc đồng thời Mục từ Khái niệm và Bảng 59 ADR bên dưới."
         nodes = [
-            ("plane", 24, 20, "1. Thực thi (0-ML)", "LMAX Rings · ArcSwap · Cedar"),
-            ("discovery", 328, 20, "2. Khám phá (651 tok)", "L0/L1/L2 · Fast-Path · S1 v2"),
-            ("security", 632, 20, "3. Bảo mật & PQC", "T0/T1/T2 · SAS/QR TOFU"),
+            ("plane", 24, 20, "1. Thực thi (0-ML)", "M21 Pool · LMAX · ArcSwap"),
+            ("discovery", 328, 20, "2. Khám phá (651 tok)", "WAND · CSR-HNSW · S1 v2"),
+            ("security", 632, 20, "3. Bảo mật & PQC", "AC Redact · Bloom · Cedar"),
             ("connectors", 24, 196, "4. 15 Giao thức (13 NGC)", "REST, SQL, gRPC, Surreal, A2A"),
             ("federation", 328, 196, "5. Đa Chế độ & GAPB", "0-3 chế độ · GAPB · Thread/Core"),
-            ("decisions", 632, 196, "6. 56 ADR · 49 Mã lỗi", "40 Crates · INV-01..20"),
+            ("decisions", 632, 196, "6. 59 ADR · 49 Mã lỗi", "40 Crates · OPT-001..016"),
         ]
         reset_lbl = "Bỏ lọc (Hiện tất cả)"
 
@@ -603,8 +648,8 @@ def render_wiki_concept_explorer(lang: str) -> str:
     """Render searchable filter controls + A-Z concept cards with backlinks (`#wiki-concept-grid`)."""
     adrs = parse_adrs()
     if lang == "en":
-        lbl_search = "Filter concepts & 56 ADRs by keyword, spec ID, or crate"
-        placeholder = "Filter e.g. Gemini Decision 2, Jev 1.16, LMAX, GAPB, ADR-054..."
+        lbl_search = "Filter concepts & 59 ADRs by keyword, spec ID, or crate"
+        placeholder = "Filter e.g. OPT-008, WAND, CSR-HNSW, Bloom, ADR-057..."
         topics = [
             ("all", "All Domains"),
             ("plane", "Execution & Caches"),
@@ -618,8 +663,8 @@ def render_wiki_concept_explorer(lang: str) -> str:
         links_lbl = "Explore linked pages:"
         title_key, cat_key, body_key, back_idx = "title_en", "cat_en", "body_en", 2
     else:
-        lbl_search = "Lọc mục từ khái niệm & 56 ADR theo từ khóa, mã đặc tả hoặc crate"
-        placeholder = "Tìm nhanh ví dụ: Gemini Decision 2, Jev 1.16, LMAX, ADR-054..."
+        lbl_search = "Lọc mục từ khái niệm & 59 ADR theo từ khóa, mã đặc tả hoặc crate"
+        placeholder = "Tìm nhanh ví dụ: OPT-008, WAND, CSR-HNSW, Bloom, ADR-057..."
         topics = [
             ("all", "Tất cả Miền"),
             ("plane", "Thực thi & Cache"),
@@ -673,13 +718,13 @@ def render_wiki_concept_explorer(lang: str) -> str:
 
 
 def render_adr_ledger_table(lang: str) -> str:
-    """Render filterable `<table id="wiki-adr-table">` covering all 56 ADRs."""
+    """Render filterable `<table id="wiki-adr-table">` covering all 59 ADRs."""
     adrs = parse_adrs()
     if lang == "en":
-        cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-056)"
+        cap = "Complete Architecture Decision Records Ledger (ADR-001 to ADR-059)"
         headers = ["ADR", "Title", "Status", "Key Architecture Decision"]
     else:
-        cap = "Toàn bộ 56 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-056)"
+        cap = "Toàn bộ 59 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-059)"
         headers = ["ADR", "Tiêu đề (Nhân bản từ 01-DECISIONS.md)", "Trạng thái", "Quyết định Kiến trúc Chính"]
 
     col_vars = " ".join(

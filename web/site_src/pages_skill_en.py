@@ -11,7 +11,7 @@ def build_skill_en() -> dict[str, dict]:
 
     page = {
         "lead": (
-            "Give any AI coding assistant instant mastery of GAP v1.5.1—including M20 zero-unsafe hardening (gap-approval-v2, CUA multi-row SDL), System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, native gap-net HTTPS TLS), LMAX Disruptor rings, pre-parse ResponseCache, GAPB v1 binary IPC/LAN, ThreadPerCore SO_REUSEPORT, 0-3 hot-toggle transports, embed-minimal/embed-ipc Rust setup, gap.toml across 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+            "Give any AI coding assistant instant mastery of GAP v2.0.0—including the M21 Adaptive Hardware-Symbiotic Engine ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016, zero-trust probabilistic filters, Aho-Corasick Redactor, Cedar eq-class bitsets, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, SQLite idempotency shield, SlotPoolRing), 40/40 forbid(unsafe_code) & 0 new crates, Computer Use & Browser UI Graph, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, 0-3 hot-toggle transports, 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
         ),
         "learn_bullets": [
             "Download the self-contained gap-protocol.zip archive or individual SKILL.md, references, starter assets, and validator script.",
@@ -66,7 +66,7 @@ def build_skill_en() -> dict[str, dict]:
                 "subheadings": [],
                 "html": """<p>After installing the skill (or pasting <code>SKILL.md</code> into custom instructions), start with a focused prompt like this:</p>"""
                 + code_block(
-                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v1.5.1 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor, and verify gap hub / gap exec --framing auto / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
+                    "Read the gap-protocol skill and inspect our repository.\nHelp me configure a production-hardened GAP v2.0.0 gateway using assets/gap.starter.toml and assets/policy.starter.cedar (including [engine] AdaptiveEngineConfig, [router] System-1 v2/TLS, [server.runtime], [gateway.fast_path], [transport_modes], SnapshotCache, optional [gateway.response_cache], or embed-minimal/embed-ipc in Rust), run gap config check && gap doctor (verifying engine.adaptive / check_adaptive_engine), and verify gap hub / gap exec --framing auto / Query.gap.decide without leaking secrets or disabling Cedar default-deny.",
                     "text",
                     "skill-starter-prompt",
                     "en",

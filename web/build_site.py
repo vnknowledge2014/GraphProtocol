@@ -510,7 +510,7 @@ def render_llms_txt() -> str:
     lines = [
         "# Graph Agent Protocol (GAP) Documentation",
         "",
-        "> Typed GraphQL-profile gateway, 0-3 hot-toggle transport modes (local IPC, offline PQC LAN, HTTP/3), LMAX Disruptor rings & GAPB v1 binary IPC, System-1 Decision v2 over native PQC HTTPS (Gemini Decision 2, Jev 1.16.0 LTSafe), progressive discovery (651 tokens), SnapshotCache & ResponseCache, 4-trait distributed stores, post-quantum W3C VC v2.0 receipts, and zero-trust governance runtime in Rust (GAP v1.4.1 / 13 protocols / 38 crates / 54 ADRs).",
+        "> Typed GraphQL-profile gateway, Adaptive Hardware-Symbiotic Engine (GAP v2.0.0 / M21: OPT-001..016, zero-trust Bloom/Fuse8/CMS/HLL filters, HardwareProfile, SlotPoolRing, 8.19x Aho-Corasick Redactor, 61.51x Cedar bitsets, SQ8/Binary/CSR-HNSW 90.4 us, 58.11x Block-Max WAND, -94.24% Bloom semi-join, -70.49% SoA, 100% SQLite shield bypass), 0-3 hot-toggle transport modes, LMAX Disruptor rings & GAPB v1 IPC, System-1 Decision v2 over PQC HTTPS, progressive discovery (651 tokens), and post-quantum W3C VC v2.0 receipts (15 protocols / 40/40 forbid(unsafe_code) crates / 59 ADRs / 0 new external crates).",
         "",
         "## English Documentation",
         "",

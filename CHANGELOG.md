@@ -10,6 +10,26 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-22
+
+### Added & Changed — GAP `v2.0.0` (`Milestone M21`, Adaptive Hardware-Symbiotic Engine, `OPT-001`..`OPT-016`, `ADR-057`..`ADR-059`)
+
+- **Normative Spec, ADRs, Probabilistic Filters, `HardwareProfile` & `SlotPoolRing` (`WP-M21-01`, `eedb6bb`, `ADR-057`..`ADR-059`):**
+  - Added [`spec/20-adaptive-engine.md`](spec/20-adaptive-engine.md) (`OPT-001`..`OPT-016`; `13` `MUST` / `3` `SHOULD`) and [`ADR-057`..`ADR-059`](docs/01-DECISIONS.md#adr-057) bringing the repository to `59` ADRs and `180/180` work packages.
+  - Added zero-trust negative-only `gap-core::filters` (`SplitBlockBloomFilter` 256-bit register-blocked with `4 MiB` cap, immutable 3-wise `BinaryFuse8Filter` with automatic SBBF fallback, CSPRNG-salted 4-row saturating `CountMinSketch`, 10-bit `HyperLogLog`, and dual-window poison-safe `RotatingNegativeShield`).
+  - Added startup `HardwareProfile::detect()` + pure zero-ML `AdaptiveSelector` (`gap-core::hw_profile`), zero-alloc `SlotPoolRing<T>` (`gap-core::ring::pool`), and validated `[engine]` `AdaptiveEngineConfig` (`docs/config.schema.json`).
+- **Lock-Free Aho-Corasick `Redactor` & Cedar Equivalence-Class Bitsets (`WP-M21-02`, `4f8c7e0`, `f0f6b74`, `b38feda`, `OPT-008`, `OPT-009`):**
+  - Added immutable lock-free Aho-Corasick `Redactor` automaton with zero-alloc fast-paths and 2-byte prefilter (**`8.19x`** speedup, **`108.65 MiB/s`**, `exact_parity = true`).
+  - Added snapshot-pinned Cedar equivalence-class bitset partial evaluation with `DecisionKind` batching and FxHash direct-mapped 256-slot cache (**`61.51x`** / **`54.9 ns/res`** on 20-policy bundle; minimal 3-policy fixture measured earlier at `b38feda` was `13.25x` / `53.3 ns/res`; `0` mismatches).
+- **Quantized Vectors, CSR-HNSW, Block-Max WAND & Snapshot MPHF (`WP-M21-03`, `8ec56d7`, `41cc3c9`, `OPT-010`, `OPT-011`):**
+  - Added `sq8_int8` (**`28.13%`** f32 bytes, `868.7 QPS`, `R@10 1.0000`), mean-centered `binary_1bit` (**`3.13%`** f32 bytes, `553.7 QPS`, `R@10 1.0000`), dimension-adaptive rescore pool, CSR-layout HNSW (**`90.4 us`** p50 / **`10,912.5 QPS`**, `R@10 1.0000`), Block-Max WAND BM25 (**`58.11x`** speedup, `224.7 us` p50, `0` mismatches), and `SnapshotSymbolTable` MPHF (`OPT-011`).
+- **Bloom Semi-Join Pushdown, `ColumnarSoaTable` & SQLite Idempotency Shield (`WP-M21-04`, `3ffbe32`, `OPT-012`, `OPT-013`):**
+  - Added bounded tenant-scoped `BloomSemiJoinFilter` (**`-94.24%`** wire bytes vs raw JSON, `27,646 B` SBBF / `24,576 B` Fuse8, `0` FN, FPR `0.0080`), hash-indexed join, lossless `ColumnarSoaTable` (**`-70.49%`** RAM vs row JSON), and dual-window `RotatingNegativeShield` fronting SQLite `IdempotencyStore` (**`100.00%`** DB bypass on fresh lookups, `0` SQLite reads, `0` FN, `163.0 ns` p50 vs `10812.0 ns` SQLite hit).
+- **Server Wiring, `gap doctor` & M21 Release Gate (`WP-M21-05`..`WP-M21-07`, `1af64ae`, `ba1940b`, `OPT-014`..`OPT-016`):**
+  - Wired `HardwareProfile` and `AdaptiveEngineConfig` in `gap-server`, added `engine.adaptive` (`check_adaptive_engine`) in `gap doctor`, and shipped `gapbench --m21-out` plus 6 verified `--release` suites in [`bench/results/m21/m21-results.json`](bench/results/m21/m21-results.json) (`all_m21_gates_pass = true`).
+  - Maintained **`40/40`** workspace crates enforcing `#![forbid(unsafe_code)]` and **`0` new external crates** (`Cargo.lock` unchanged vs `8c01842`).
+  - Updated [`docs/traceability.md`](docs/traceability.md) (`534` reqs, `235` MUST, `0` uncovered, `5656` markers), [`docs/gates/M21.md`](docs/gates/M21.md), [`work/handoffs/M21.md`](work/handoffs/M21.md), `DESIGN.md` / `web/DESIGN.md`, `book/src/`, `skills/gap-protocol/` (+ `web/skills/gap-protocol.zip`), and the `56`-page bilingual web portal (`59` ADRs).
+
 ## [1.5.1] - 2026-12-20
 
 ### Security & Fixed — GAP `v1.5.1` (`Milestone M20`, Full-Workspace Security, Zero-Day & Contract Hardening across `40` Crates)

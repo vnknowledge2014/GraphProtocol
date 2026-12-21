@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
-          <span class="badge-ver">v1.5.1</span>
+          <span class="badge-ver">v2.0.0 (M21)</span>
         </a>
       </div>
 
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 56 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 40 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 59 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 40 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M20) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M21) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, OPT-001..016 &amp; Paper</a></li>
   </ul>
 </div>
     </nav>
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Wiki &amp; Knowledge Base</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 56 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 40 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Concepts &amp; 59 ADRs</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Error Codes &amp; 40 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Operations &amp; Reference</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M20) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, STE-100 &amp; Paper</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Releases (M8–M21) &amp; Benchmarks</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Invariants, OPT-001..016 &amp; Paper</a></li>
   </ul>
 </div>
       </nav>
@@ -235,12 +235,12 @@
           </span>
         </div>
         <h1 id="article-title" tabindex="-1">Wiki — 49 Error Codes &amp; 40 Crates</h1>
-        <p class="article-lead">Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 15 unified backend protocols, and the 38-crate layered workspace graph.</p>
+        <p class="article-lead">Searchable reference parsed directly from Rust source: inspect all 49 canonical GAP_* wire error codes, their 12 ErrorClasses, all 15 unified backend protocols, and the 40-crate layered workspace graph.</p>
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>Filter all 49 GAP_* wire error codes by ErrorClass, HTTP request status, retryability, or keyword.</li><li>Compare all 13 supported BranchProtocol backends spanning 13 NGC adapters, MCP, and A2A v1.0.</li><li>Audit all 38 workspace Rust crates across L0..L6/Dev with ARC-002 no_ml enforcement tags from tools/layers.toml.</li></ul>
+  <ul><li>Filter all 49 GAP_* wire error codes by ErrorClass, HTTP request status, retryability, or keyword.</li><li>Compare all 15 supported BranchProtocol backends spanning 13 NGC adapters, MCP, and A2A v1.0.</li><li>Audit all 40 workspace Rust crates (40/40 forbid(unsafe_code)) across L0..L6/Dev with ARC-002 no_ml enforcement tags from tools/layers.toml.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#error-codes">1. All 49 Canonical Wire Error Codes (<code>ErrorCode</code>)</a><a class="toc-inline-link" href="#protocol-matrix">2. 15 Unified Protocols across 13 NGC Adapters + MCP &amp; A2A</a><a class="toc-inline-link" href="#crate-matrix">3. 38 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#error-codes">1. All 49 Canonical Wire Error Codes (<code>ErrorCode</code>)</a><a class="toc-inline-link" href="#protocol-matrix">2. 15 Unified Protocols across 13 NGC Adapters + MCP &amp; A2A</a><a class="toc-inline-link" href="#crate-matrix">3. 40 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</a></nav></details>
 
         <section id="error-codes" tabindex="-1" class="doc-section">
   <h2>1. All 49 Canonical Wire Error Codes (<code>ErrorCode</code>)</h2>
@@ -285,8 +285,8 @@
   </table>
 </div>
 </section><section id="crate-matrix" tabindex="-1" class="doc-section">
-  <h2>3. 38 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</h2>
-  <p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="index.html">GAP Wiki Concepts &amp; 56 ADRs</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="40 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml)">
+  <h2>3. 40 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</h2>
+  <p>Enforced on every PR by <code>python3 tools/check_layers.py</code> reading <code>tools/layers.toml</code>: crates may depend strictly on lower layers, and <code>no_ml</code> execution-plane crates never link ML or discovery weights transitively. Back to <a href="index.html">GAP Wiki Concepts &amp; 59 ADRs</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="40 Workspace Rust Crates &amp; Dependency Layering (tools/layers.toml)">
   <button type="button" class="chip wiki-layer-chip is-active" data-crate-filter="all" aria-pressed="true">All 40 Crates</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L0" aria-pressed="false">L0</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L1" aria-pressed="false">L1</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L2" aria-pressed="false">L2</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L3" aria-pressed="false">L3</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L4" aria-pressed="false">L4</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L5" aria-pressed="false">L5/L6</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="no_ml" aria-pressed="false">0-ML Execution</button>
 </div>
 <div tabindex="0" role="region" aria-labelledby="cap-crates-38" class="table-wrapper">
@@ -298,11 +298,11 @@
 </div>
 </section>
 
-        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">GAP Wiki — Concepts &amp; 56 ADRs</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">CLI, Runbooks &amp; 40 Crates</span></a></nav>
+        <nav class="doc-pager" aria-label="Article pagination"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Previous</span><span class="pager-title">GAP Wiki — Concepts &amp; 59 ADRs</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Next &rarr;</span><span class="pager-title">CLI, Runbooks &amp; 40 Crates</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-19, ADR-021..056, and measured M8/M9/M16/M17 benchmarks &amp; M8-M20 gates.</p>
+        <p class="footer-note">Documentation, Learn &amp; Academy grounded 100% in repository source code, specs 00-20, ADR-021..059, OPT-001..016, and measured M8/M9/M16/M17/M21 benchmarks &amp; M8-M21 gates.</p>
         <div class="footer-links">
           <a href="../paper/gap-paper.html">Paper (HTML)</a>
           <a href="../paper/gap-paper.pdf">PDF</a>
@@ -319,7 +319,7 @@
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#error-codes">1. All 49 Canonical Wire Error Codes (<code>ErrorCode</code>)</a><a class="toc-link" href="#protocol-matrix">2. 15 Unified Protocols across 13 NGC Adapters + MCP &amp; A2A</a><a class="toc-link" href="#crate-matrix">3. 38 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</a>
+          <a class="toc-link" href="#error-codes">1. All 49 Canonical Wire Error Codes (<code>ErrorCode</code>)</a><a class="toc-link" href="#protocol-matrix">2. 15 Unified Protocols across 13 NGC Adapters + MCP &amp; A2A</a><a class="toc-link" href="#crate-matrix">3. 40 Layered Workspace Crates (<code>ARC-001</code> &amp; <code>ARC-002</code>)</a>
         </nav>
       </div>
     </aside>

@@ -1,4 +1,4 @@
-# GAP v1.4.1 Starter Configuration (System-1 Decision v2 + Native HTTPS TLS + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v2.0.0 Starter Configuration (M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -139,3 +139,16 @@ scopes = ["read"]
 # use_system_ca_bundle = true
 # pqc_tls_mode = "hybrid_preferred" # "hybrid_preferred" | "hybrid_strict" | "classical_only"
 # tls_ca_secret = "file:///etc/gap/secrets/router-ca.pem"
+#
+# Optional v2.0.0 (M21) Adaptive Hardware-Symbiotic Engine (`ADR-057`..`ADR-059`, `OPT-001`..`OPT-016`)
+# Verify via `gap doctor` check `engine.adaptive` (`check_adaptive_engine`).
+# [engine]
+# bloom_semi_join = true
+# idempotency_shield = true
+# quantized_vector_mode = "auto"
+# redactor_automaton = true
+# cedar_bitset_eval = true
+# slot_pool_ring = true
+# semi_join_selectivity_threshold = 0.20
+# bloom_fpr = 0.01
+# max_bloom_bytes = 262144

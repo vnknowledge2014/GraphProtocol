@@ -57,7 +57,7 @@ All neutrals use cool architectural Zinc/Carbon steps interpolated in `oklab` (`
   `'Geist', 'Plus Jakarta Sans', 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif`
 - **Monospace / Telemetry Stack:**
   `'Geist Mono', 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace`
-- **Numeric Discipline:** `font-variant-numeric: tabular-nums` MUST be applied to all KPI metrics, token counts, latency benchmarks, tables, step counters, and version badges (`1,830+`, `0.21 ms`, `54/54`).
+- **Numeric Discipline:** `font-variant-numeric: tabular-nums` MUST be applied to all KPI metrics, token counts, latency benchmarks, tables, step counters, and version badges (`v2.0.0`, `1,830+`, `90.4 µs`, `59/59`).
 - **Fluid Scale & Ratio Guardrail (WCAG 1.4.4):**
   - Display Hero `h1`: `clamp(2.05rem, 1.4rem + 2.4vw, 3.1rem)` (`line-height: 1.12`, `letter-spacing: -0.03em`, max <= 1.52x min so 500% zoom always reaches >= 200%).
   - Section `h2`: `clamp(1.38rem, 1.18rem + 0.65vw, 1.78rem)` (`line-height: 1.24`, `letter-spacing: -0.02em`).
@@ -77,7 +77,7 @@ All neutrals use cool architectural Zinc/Carbon steps interpolated in `oklab` (`
 - **Interactive Visual Primer Stage (`.primer-stage`):** Off-screen rendered conservatively via `content-visibility: auto; contain-intrinsic-size: auto 620px;`, featuring discrete timeline buttons, clickable `[data-node]` SVG components, Wire Packet Inspector (`<pre><code>`), and automatic timer pausing (`contentvisibilityautostatechange` + `IntersectionObserver`).
 - **Interactive Tour of GAP Split-Pane (`.tour-workspace`):** `290px` curriculum list beside live query/variables sandbox + WAI-ARIA output tabs (`Response JSON`, `Packet Trace`, `Check Result`), collapsing cleanly to single-column stack at `<= 960px`.
 - **AI Agent Skill Download Hub (`.skill-hub-box`, `.skill-hub-stats`):** Self-contained `agentskills.io` bundle summary (`gap-protocol.zip` + live `SKILL.md` preview) adhering strictly to tabular stats and Zinc/Emerald surface hierarchy.
-- **Interactive Deep-Wiki (`.wiki-toolbar`, `.wiki-concept-grid`, `#wiki-graph-svg`):** Keyboard-accessible Knowledge Graph SVG filter nodes (`[data-wiki-topic]`), A–Z concept cards with clickable backlinks (`.wiki-backlink`), and client-side live filtering across all 56 ADRs and 49 `GAP_*` error codes.
+- **Interactive Deep-Wiki (`.wiki-toolbar`, `.wiki-concept-grid`, `#wiki-graph-svg`):** Keyboard-accessible Knowledge Graph SVG filter nodes (`[data-wiki-topic]`), A–Z concept cards with clickable backlinks (`.wiki-backlink`), and client-side live filtering across all 59 ADRs and 49 `GAP_*` error codes.
 - **Deferred Heavy Sections (`.heavy-section-deferred`):** Below-the-fold promo videos and large interactive frames use `content-visibility: auto` and `preload="none"` for fast initial paint (`LCP`).
 - **Focus Visibility (WCAG 2.4.7 / 1.4.11):** `:where(a, button, input, select, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }` with `@media (forced-colors: active)` fallback.
 

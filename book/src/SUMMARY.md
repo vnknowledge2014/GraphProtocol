@@ -50,6 +50,8 @@
 - [16 — Guarded OLAP & SurrealDB Data Adapters](../../spec/16-data-adapters.md)
 - [17 — Local IPC, Offline PQC LAN & Horizontal Scale](../../spec/17-local-lan-and-scale.md)
 - [18 — LMAX High-Throughput Runtime](../../spec/18-lmax-high-throughput.md)
+- [19 — Semantic-First Computer Use & Browser UI Graph](../../spec/19-computer-use.md)
+- [20 — Adaptive Hardware-Symbiotic Engine](../../spec/20-adaptive-engine.md)
 
 # Architecture, Plan, and Verification
 
@@ -86,6 +88,7 @@
 - [M17 Release Gate Report](../../docs/gates/M17.md)
 - [M18 Release Gate Report](../../docs/gates/M18.md)
 - [M19 Release Gate Report](../../docs/gates/M19.md)
+- [M21 Release Gate Report (`v2.0.0`)](../../docs/gates/M21.md)
 - [Known Issues Register](../../docs/known-issues.md)
 - [GAP Architecture Paper](../../docs/paper/GAP-PAPER.md)
 

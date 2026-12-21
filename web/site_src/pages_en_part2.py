@@ -448,7 +448,7 @@ Use this interactive page (`lab/playground.html`) in the browser to:
         "learn_bullets": [
             "Browse all 22 `gap` CLI subcommands (incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`, `receipt`) and run live `--help` locally via `serve.py`.",
             "Inspect all 9 Prometheus alert runbooks with accessible Expand/Collapse All controls.",
-            "Filter all 38 Rust crates (incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`) by dependency layer (`L0` through `L6` and `Dev`).",
+            "Filter all 40 Rust crates (40/40 forbid(unsafe_code), incl. `gap-net`, `gap-ngc-vector`, `gap-ngc-peer`, `gap-ngc-ndc`, `gap-ngc-olap`, `gap-ngc-surreal`, `gap-ngc-browser`, `gap-ngc-computer`) by dependency layer (`L0` through `L6` and `Dev`).",
         ],
         "sections": [
             {
@@ -475,9 +475,9 @@ Use this interactive page (`lab/playground.html`) in the browser to:
             },
             {
                 "id": "crate-layer-map",
-                "h2": "38-Crate Rust Architecture Map (Layers L0-L6)",
+                "h2": "40-Crate Rust Architecture Map (Layers L0-L6)",
                 "subheadings": [],
-                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 40 crates; outbound egress verified across 464 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
+                "html": """<p>Higher-layer crates only depend downward (enforced by <code>tools/check_layers.py</code> across 40 crates; outbound egress verified across 487 production files by <code>tools/check_egress.py</code>). Select a layer chip to filter modules:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Filter crates by architectural layer"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
@@ -527,6 +527,34 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </div>""",
             },
             {
+                "id": "opt-rules-matrix",
+                "h2": "M21 Adaptive Engine Rules (`OPT-001` – `OPT-016`, `spec/20-adaptive-engine.md`)",
+                "subheadings": [],
+                "html": """<p>Sixteen normative requirements govern GAP <code>v2.0.0</code> probabilistic filters, hardware-symbiotic dispatch, and zero-trust execution acceleration (<code>13</code> <code>MUST</code> / <code>3</code> <code>SHOULD</code>, <code>74</code> test markers, <code>0</code> uncovered <code>MUST</code>s):</p>"""
+                + data_table(
+                    "OPT-001..OPT-016 Adaptive Hardware-Symbiotic Engine Rules (spec/20-adaptive-engine.md)",
+                    ["ID", "Obligation", "ADR / Invariant", "Summary & Key Verification"],
+                    [
+                        ["<code>OPT-001</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-04</code>, <code>INV-09</code>", "Negative-only zero-trust filter discipline: 0% FN, never emit <code>Allow</code>, tenant-scoped keys."],
+                        ["<code>OPT-002</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-02</code>", "256-bit register-blocked <code>SplitBlockBloomFilter</code> with hard <code>4 MiB</code> wire cap."],
+                        ["<code>OPT-003</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-02</code>", "Immutable 3-wise <code>BinaryFuse8Filter</code> with auto-fallback to SBBF on stall."],
+                        ["<code>OPT-004</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-15</code>", "4-row CSPRNG-salted saturating <code>u32</code> <code>CountMinSketch</code> (no underestimate before saturation)."],
+                        ["<code>OPT-005</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>OPS-020</code>", "10-bit <code>HyperLogLog</code> (<code>1024</code> byte registers) with linear-counting correction."],
+                        ["<code>OPT-006</code>", "<code>MUST</code>", "<code>ADR-058</code> · <code>ARC-002</code>", "Startup <code>HardwareProfile::detect()</code> and deterministic zero-ML <code>AdaptiveSelector</code>."],
+                        ["<code>OPT-007</code>", "<code>MUST</code>", "<code>ADR-058</code> · <code>RUN-100</code>", "Zero-alloc <code>SlotPoolRing&lt;T&gt;</code> (<code>4.8 M ops/s</code>, <code>100.00%</code> ptr stability) &amp; <code>[engine]</code> config."],
+                        ["<code>OPT-008</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>SEC-042</code>", "Lock-free Aho-Corasick <code>Redactor</code> automaton (<code>8.19x</code>, <code>108.65 MiB/s</code>, exact parity)."],
+                        ["<code>OPT-009</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>INV-04</code>", "Cedar eq-class bitset partial eval (<code>61.51x</code> 20-pol. / <code>13.25x</code> 3-pol., <code>0</code> mismatches)."],
+                        ["<code>OPT-010</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>VEC-001</code>", "SQ8 (<code>28.13%</code>), Binary (<code>3.13%</code>), CSR-HNSW (<code>90.4 us</code>, <code>R@10 1.0000</code>), Block-Max WAND (<code>58.11x</code>)."],
+                        ["<code>OPT-011</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>INV-01</code>", "Immutable snapshot-pinned <code>SnapshotSymbolTable</code> MPHF for wait-free O(1) lookup."],
+                        ["<code>OPT-012</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-18</code>", "Bloom semi-join (<code>-94.24%</code> wire, <code>0</code> FN) &amp; SQLite shield (<code>100.00%</code> bypass, <code>163.0 ns</code> p50)."],
+                        ["<code>OPT-013</code>", "<code>SHOULD</code>", "<code>ADR-058</code> · <code>INV-18</code>", "<code>ColumnarSoaTable</code> typed columnar codec (<code>-70.49%</code> RAM, lossless roundtrip)."],
+                        ["<code>OPT-014</code>", "<code>SHOULD</code>", "<code>ADR-058</code> · <code>RUN-101</code>", "Adaptive backoff &amp; <code>WaitStrategy</code> tuning via <code>AdaptiveSelector</code>."],
+                        ["<code>OPT-015</code>", "<code>SHOULD</code>", "<code>ADR-002</code> · <code>ARC-003</code>", "<code>0</code> new external crates in <code>Cargo.lock</code> &amp; <code>40/40</code> <code>#![forbid(unsafe_code)]</code>."],
+                        ["<code>OPT-016</code>", "<code>MUST</code>", "<code>ADR-021</code> · <code>OPS-044</code>", "<code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>) &amp; <code>gapbench --m21-out</code> gate."],
+                    ],
+                ),
+            },
+            {
                 "id": "ste100-dictionary",
                 "h2": "ASD-STE100 Controlled Terminology",
                 "subheadings": [],
@@ -555,7 +583,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.5.1 (Milestone M20: Zero-Unsafe Production Workspace & Full-Workspace Security/Contract Hardening; M19 v1.5.0: Semantic-First Computer Use & Browser UI Graph; M18 v1.4.1: System-1 Decision v2 gemini-decision-2, Jev 1.16.0 LTSafe, NOUL Criteria & Native gap-net HTTPS TLS; M17: Safe-Rust LMAX Disruptor Rings, Non-Blocking WAL Audit, Pre-Parse ResponseCache, GAPB v1 Binary IPC/LAN Framing, MicroBatch Coalescer, ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports & Caches; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.0.0 (Milestone M21: Adaptive Hardware-Symbiotic Engine, OPT-001..016, ADR-057..059, 40/40 forbid(unsafe_code), 0 new crates; M20 v1.5.1: Zero-Unsafe & Contract Hardening; M19 v1.5.0: Semantic-First Computer Use & Browser UI Graph; M18 v1.4.1: System-1 Decision v2; M17: LMAX Disruptor, GAPB v1 & ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "en",
@@ -813,7 +841,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
                 ),
             },
         ],
-        "markdown": """# Multi-Mode Transports, Cache, Embeddings, `[router]` & PQC (GAP v1.5.1)
+        "markdown": """# Multi-Mode Transports, Cache, Embeddings, `[router]` & PQC (GAP v2.0.0)
 
 - **`[router]` System-1 v2 & Native HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Supports `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), optional 2-key `{"true","false"}` `NOUL` criteria, object/string `score.legend`, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, fail-closed `INV-17` fallback, `RTE-067` recalibration, and `gap doctor` checks.
 
@@ -828,19 +856,20 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Chronological release notes across milestones M8 through M20 (v1.1 through v1.5.1) and verified local release benchmark tables from bench/results/."
+            "Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.0) and verified local release benchmark tables from bench/results/."
         ),
         "learn_bullets": [
-            "Trace every capability shipped from M8 (v1.1) to M20 (v1.5.1) with exact ADR and invariant IDs.",
-            "Inspect measured throughput and p50/p95 latencies across all M8, M9, M16, M17 LMAX, and local transport benchmarks.",
-            "Review egress, redaction, fuzzing, and recovery gates enforced before release.",
+            "Trace every capability shipped from M8 (v1.1) to M21 (v2.0.0) with exact ADR, OPT, and invariant IDs.",
+            "Inspect measured throughput, memory reductions, and p50/p99 latencies across all M21 Adaptive Engine, M17 LMAX, M16, M9, and M8 suites.",
+            "Review egress, redaction, zero-FN, 40/40 forbid(unsafe_code), and 0-new-crate gates enforced before release.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Release Changelog: GAP v1.1 (M8) to v1.5.1 (M20)",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v2.0.0 (Milestone M21 · <code>2026-12-22</code> · <code>40/40</code> zero-<code>unsafe</code> · <code>0</code> new crates · <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Shipped the <strong>Adaptive Hardware-Symbiotic Engine</strong> (<code>spec/20-adaptive-engine.md</code>, <code>180/180</code> WPs done, <code>59</code> ADRs): negative-only zero-trust <code>SplitBlockBloomFilter</code>, <code>BinaryFuse8Filter</code> (auto-fallback), CSPRNG <code>CountMinSketch</code>, <code>HyperLogLog</code>, and dual-window <code>RotatingNegativeShield</code>; startup <code>HardwareProfile</code> &amp; deterministic zero-ML <code>AdaptiveSelector</code>; zero-alloc <code>SlotPoolRing</code> (<strong>4.8 M ops/s</strong>, <strong>100.00%</strong> pointer stability); lock-free Aho-Corasick <code>Redactor</code> (<strong>8.19x</strong>, <strong>108.65 MiB/s</strong>); Cedar eq-class bitsets (<strong>61.51x</strong> / <strong>54.9 ns/res</strong> on 20-policy bundle; <code>13.25x</code> / <code>53.3 ns/res</code> on 3-policy fixture); SQ8 (<strong>28.13%</strong> f32), mean-centered Binary (<strong>3.13%</strong> f32), CSR-HNSW (<strong>90.4 us</strong>, <strong>10,912.5 QPS</strong>, <code>R@10 1.0000</code>), Block-Max WAND BM25 (<strong>58.11x</strong>, <code>0</code> mismatches), and <code>SnapshotSymbolTable</code> MPHF; Bloom semi-join (<strong>-94.24%</strong> wire) &amp; <code>ColumnarSoaTable</code> (<strong>-70.49%</strong> RAM); SQLite <code>IdempotencyStore</code> shield (<strong>100.00%</strong> fresh DB bypass, <strong>163.0 ns</strong> p50, <code>0</code> FN); plus <code>[engine]</code> config and <code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>).</li>
   <li><strong>GAP v1.5.1 (Milestone M20 · <code>2026-12-20</code> · <code>40</code> crates · <code>ADR-002</code>, <code>ARC-003</code>):</strong> Full-workspace security, zero-day, and contract hardening: retired <code>UNS-001</code>..<code>UNS-005</code> in <code>gap-s1</code> for <strong>zero <code>unsafe</code> across 100% of production crates</strong>; added <code>gap-approval-v2</code> tenant/branch/TTL binding; fixed IMDS <code>EgressGuard</code> bypass, fail-closed mTLS, LAN peer no-quarantine DoS, macOS Seatbelt <code>(literal &quot;/&quot;)</code> rule, JWT claim/float <code>NumericDate</code>/Ed25519/PQC receipt anchor checks, <code>grpc::serve_uds</code>, <code>NgcPeerService</code> ctx scrubbing, and <code>stdio</code> cancel-safety; mitigated billion-laughs fragment bombs, <code>T2</code> <code>extend type</code> hijacks, <code>FED-005</code>, <code>__typename</code> spoofing, <code>max_response_bytes</code> (<code>RUN-060</code>), CSPRNG cursor keys, <code>gap-route</code> <code>first &gt;= 65</code> panic &amp; <code>NaN</code> fail-open, and per-tenant BM25/HNSW; shipped <code>gap-ngc-computer</code> multi-row SDL/wire + camelCase <code>AxNode</code> + screenshot <code>data</code> + Ed25519 <code>ApprovalProof</code>, <code>gap-ngc-browser</code> <code>Chunk::Complete</code> + full typed SDL + WebMCP <code>Permissions-Policy</code> + no <code>file://</code> secrets, and OLAP UTF-8 slice panic fix; hardened <code>gap-store</code> (SQLite <code>0o700</code>/<code>0o600</code>, atomic blobs, Surreal conflict/persistence), <code>gap-ingest</code>, <code>gap-transport</code>, <code>gap-server</code> (cross-tenant <code>snapshot.tenant_id</code>, gRPC <code>inbound_enabled=false</code>, TCP TLS/HTTP/3, <code>GatewayAdmission</code>, <code>Idempotency-Key</code>), and <code>gap-cli</code> (<code>doctor_full</code>, Windows CSPRNG).</li>
   <li><strong>GAP v1.5.0 (Milestone M19 · <code>ADR-055</code>, <code>ADR-056</code>, <code>CUA-001</code>..<code>CUA-016</code>):</strong> Shipped semantic-first Computer Use &amp; Browser UI Graph across <code>40</code> crates and <code>15</code> protocols: <code>gap-ngc-browser</code> (pinned CDP WS, AXTree, W3C WebMCP), <code>gap-ngc-computer</code> (sandboxed fixed-argv OS accessibility drivers), <code>typeSecret(SecretRef)</code>, destructive <code>ApprovalProof</code> + Rule-of-Two gates, <code>KillSwitch</code>, <code>ResponseCache</code> exclusion, <code>gap-route</code> <code>CUA-015</code> priority, and <code>gap doctor</code> <code>check_cua_branches</code>.</li>
   <li><strong>GAP v1.4.1 (Milestone M18 · <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Added Google <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, full <code>[0.0, 1.0]</code> <code>noul</code> probabilities, spread-aware <code>score.confidence</code>, and <code>usage.total_input_tokens</code> / <code>total_output_tokens == 0</code>) alongside <code>gemini_decision_1</code> compat; added TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>) + optional 2-key <code>{{"true","false"}}</code> <code>NOUL</code> criteria (<code>DecisionQuestion::NoulWithCriteria</code>) and object/string <code>score.legend</code>; routed System-1 <code>https://</code> calls natively through <code>gap-net</code> TLS (<code>router.tls_ca_secret</code>, <code>router.use_system_ca_bundle</code>, <code>router.pqc_tls_mode</code>) with fail-closed <code>INV-17</code> fallback (<code>GAP_DISCOVERY_DEGRADED</code>), deterministic <code>RTE-067</code> <code>CalibrationTable</code> invalidation across model versions, and <code>gap doctor</code> <code>[router]</code> production deprecation warnings.</li>
@@ -856,8 +885,27 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </ul>""",
             },
             {
+                "id": "m21-benchmarks",
+                "h2": "2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (`bench/results/m21/`)",
+                "subheadings": [],
+                "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m21/m21-results.json</code>, commit <code>b38feda</code>, <code>macos x86_64</code>, SIMD <code>Avx2</code> / <code>16</code> cores / <code>64 B</code> cache line, seed <code>5134473342663852033</code>, <code>all_m21_gates_pass: true</code>):</p>"""
+                + data_table(
+                    "GAP v2.0.0 (M21) Six-Suite Adaptive Engine Release Benchmarks (bench/results/m21/m21-results.json)",
+                    ["M21 Suite & Workload", "Spec & ADR", "Measured p50 / p99 Latency", "Throughput / Reduction / Speedup", "Safety / Gate"],
+                    [
+                        ["<strong>Suite 1: <code>redactor_aho_corasick</code></strong> (<code>1,000</code> secrets, <code>16,384 B</code>)", "<code>OPT-008</code> · <code>ADR-059</code>", "Automaton: <strong>181.7 / 192.3 us</strong> (vs 1234.3 / 1273.7 us)", "<strong>8.19x</strong> speedup · <strong>108.65 MiB/s</strong> (vs 13.26 MiB/s)", "Exact parity · <strong>PASS</strong>"],
+                        ["<strong>Suite 2: <code>vector_quantized_and_csr_hnsw</code></strong> (<code>25k x 128d</code>, top-10)", "<code>OPT-010</code> · <code>ADR-059</code>", "<code>hnsw_csr</code>: <strong>90.4 / 129.9 us</strong> · <code>sq8</code>: 1137.3 / 1286.3 us · <code>bin</code>: 1251.8 / 27736.0 us", "<code>hnsw_csr</code>: <strong>10,912.5 QPS</strong> · <code>sq8</code>: <strong>28.13%</strong> f32 (868.7 QPS) · <code>bin</code>: <strong>3.13%</strong> f32 (553.7 QPS)", "<code>R@10 1.0000</code> all · <strong>PASS</strong>"],
+                        ["<strong>Suite 3: <code>bm25_block_max_wand</code></strong> (<code>50,000</code> docs, <code>4,674</code> blocks)", "<code>OPT-010</code> · <code>ADR-059</code>", "BMW: <strong>224.7 / 569.5 us</strong> (vs 12951.5 / 21872.8 us)", "<strong>58.11x</strong> speedup", "<code>0</code> mismatches · <strong>PASS</strong>"],
+                        ["<strong>Suite 4: <code>cedar_equivalence_bitset</code></strong> (<code>20</code> pol., <code>50k</code> res, <code>32</code> classes)", "<code>OPT-009</code> · <code>ADR-059</code>", "<strong>2744.2 us/round</strong> (vs 168789.9 us/round)", "<strong>61.51x</strong> speedup · <strong>54.9 ns/res</strong> (<strong>18.22M evals/s</strong>)", "<code>0</code> mismatches · <strong>PASS</strong>"],
+                        ["<strong>Suite 5: <code>bloom_semi_join_and_soa</code></strong> (<code>20,000</code> rows, <code>5%</code> sel.)", "<code>OPT-012..013</code> · <code>ADR-057</code>", "Bloom filter: <code>1,595,775.0 rows/s</code>", "Bloom: <strong>-94.24%</strong> wire (27,646 B SBBF / 24,576 B Fuse8) · SoA: <strong>-70.49%</strong> RAM (758,632 B)", "<code>0</code> FN, FPR <code>0.0080</code>, lossless · <strong>PASS</strong>"],
+                        ["<strong>Suite 6: <code>idempotency_shield_and_slot_pool</code></strong>", "<code>OPT-007</code>, <code>OPT-012</code> · <code>ADR-058</code>", "Shield: <strong>163.0 / 293.0 ns</strong> (vs 10812.0 ns SQLite) · Pool: <strong>153.0 / 188.0 ns</strong>", "<strong>100.00%</strong> fresh DB bypass (<code>10k/10k</code>) · Pool: <strong>4.79M ops/s</strong> (<code>4.8 M</code>)", "<code>0</code> FN, <strong>100.00%</strong> ptr stability · <strong>PASS</strong>"],
+                    ],
+                )
+                + """<p class="diagram-caption"><em>Suite 4 Note (ADR-021):</em> On the minimal 3-policy fixture measured earlier at commit <code>b38feda</code>, <code>evaluate_decisions_by_class</code> measured <strong>13.25x</strong> (<code>2666.2 us</code> vs <code>35319.7 us</code> per round, <strong>53.3 ns/res</strong>, <code>0</code> mismatches). The 20-policy bundle above reflects realistic multi-branch policy evaluation cost while staying sub-100 ns/res.</p>""",
+            },
+            {
                 "id": "m17-benchmarks",
-                "h2": "2. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (`bench/results/m17/`)",
+                "h2": "3. GAP v1.4.0 (M17) LMAX & Binary IPC Benchmarks (`bench/results/m17/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m17/m17_suites.json</code>, <code>macos/x86_64</code>, seed <code>0x4741504D31370001</code>, <code>all_m17_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -875,7 +923,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m16-benchmarks",
-                "h2": "3. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
+                "h2": "4. GAP v1.3.0 (M16) Release Benchmarks (`bench/results/m16/`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against the compiled release binary (<code>bench/results/m16/m16_suites.json</code>, deterministic seed <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; dual-stack HTTP/3 QUIC continues verified via <code>crates/gap-transport/tests/http3.rs</code> and <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
                 + data_table(
@@ -892,7 +940,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "m8-m9-benchmarks",
-                "h2": "4. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
+                "h2": "5. M8 & M9 Release Benchmarks (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "GAP v1.1 (M8) & v1.2a (M9) Release Benchmarks (bench/results/m8/ & m9/)",
@@ -910,7 +958,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "5. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
+                "h2": "6. Token Crossover, Transport & Recovery Telemetry (`ADR-021`)",
                 "subheadings": [],
                 "html": """<p>Measured directly against compiled release binaries (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, <code>bench/results/m16/m16_suites.json</code>, and <code>bench/results/m17/m17_suites.json</code>):</p>
 <div class="kpi-grid">
@@ -923,7 +971,9 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 </div>""",
             },
         ],
-        "markdown": """# Releases (M8-M20) & Measured Benchmarks
+        "markdown": """# Releases (M8-M21) & Measured Benchmarks
+
+- **v2.0.0 (M21):** Adaptive Hardware-Symbiotic Engine (`spec/20-adaptive-engine.md`, `ADR-057`..`059`, `OPT-001`..`016`, `40/40` `#![forbid(unsafe_code)]`, `0` new crates, `180/180` WPs): Aho-Corasick `Redactor` (**8.19x**, **108.65 MiB/s**), `sq8_int8` (**28.13%** f32) / `binary_1bit` (**3.13%** f32) / CSR-HNSW (**90.4 us**, **10,912.5 QPS**, `R@10 1.0000`), Block-Max WAND BM25 (**58.11x**, `0` mismatches), Cedar eq-class bitsets (**61.51x** / **54.9 ns/res** on 20-policy bundle; `13.25x` / `53.3 ns/res` on 3-policy fixture), Bloom semi-join (**-94.24%** wire, `0` FN) & `ColumnarSoaTable` (**-70.49%** RAM), SQLite `IdempotencyStore` shield (**100.00%** fresh DB bypass, **163.0 ns** p50), `SlotPoolRing` (**4.8 M ops/s**, **100.00%** pointer stability), `[engine]` config, and `gap doctor` `engine.adaptive`.
 
 - **v1.5.1 (M20):** Full-workspace security, zero-day, and contract hardening across `40` crates: zero `unsafe` in 100% of production crates (`UNS-001`..`UNS-005` retired in `gap-s1`), `gap-approval-v2`, IMDS/mTLS/Seatbelt `(literal "/")`/JWT/PQC fixes, billion-laughs/`extend type`/`FED-005`/`__typename`/`RUN-060` enforcement, `gap-route` panic/`NaN` & per-tenant index fixes, `gap-ngc-computer` multi-row SDL/wire & `gap-ngc-browser` `Chunk::Complete`/WebMCP `Permissions-Policy`, SQLite `0o700`/`0o600` atomic blobs, and cross-tenant/gRPC/`GatewayAdmission`/`Idempotency-Key` hardening.
 - **v1.5.0 (M19):** Semantic-first Computer Use & Browser UI Graph (`ADR-055`, `ADR-056`, `CUA-001`..`CUA-016`): `gap-ngc-browser`, `gap-ngc-computer`, W3C WebMCP, `typeSecret(SecretRef)`, `KillSwitch`, `ResponseCache` exclusion, and `check_cua_branches`.

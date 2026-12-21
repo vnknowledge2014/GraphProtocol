@@ -476,7 +476,7 @@ Trang thực hành tương tác (`vi/lab/playground.html`) giúp bạn:
                 "id": "crate-layer-map",
                 "h2": "Bản đồ Kiến trúc 40 Crates Rust (Phân tầng L0-L6)",
                 "subheadings": [],
-                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 40 crates; cổng egress kiểm định 464 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
+                "html": """<p>Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn (<code>tools/check_layers.py</code> trên 40 crates; cổng egress kiểm định 487 tệp Rust qua <code>tools/check_egress.py</code>). Bấm vào từng tầng để lọc nhanh:</p>
 <div id="layer-chips" class="chip-group" role="group" aria-label="Lọc crate theo tầng kiến trúc"></div>
 <div id="crates-grid" class="crates-grid"></div>""",
             },
@@ -526,6 +526,34 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </div>""",
             },
             {
+                "id": "opt-rules-matrix",
+                "h2": "Quy tắc Động cơ Thích ứng M21 (`OPT-001` – `OPT-016`, `spec/20-adaptive-engine.md`)",
+                "subheadings": [],
+                "html": """<p>Mười sáu yêu cầu chuẩn tắc điều phối bộ lọc xác suất, lựa chọn thích ứng theo phần cứng và tăng tốc thực thi zero-trust của GAP <code>v2.0.0</code> (<code>13</code> <code>MUST</code> / <code>3</code> <code>SHOULD</code>, <code>74</code> marker kiểm thử, <code>0</code> <code>MUST</code> thiếu test):</p>"""
+                + data_table(
+                    "Bảng OPT-001..OPT-016 Động cơ Thích ứng Phần cứng (spec/20-adaptive-engine.md)",
+                    ["Mã", "Nghĩa vụ", "ADR / Bất biến", "Tóm tắt & Kiểm chứng Thực tế"],
+                    [
+                        ["<code>OPT-001</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-04</code>, <code>INV-09</code>", "Kỷ luật bộ lọc chỉ phủ định zero-trust: 0% FN, không cấp <code>Allow</code>, khóa theo tenant."],
+                        ["<code>OPT-002</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-02</code>", "<code>SplitBlockBloomFilter</code> 256-bit theo block cache, giới hạn wire cứng <code>4 MiB</code>."],
+                        ["<code>OPT-003</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-02</code>", "<code>BinaryFuse8Filter</code> 3-wise bất biến, tự quay về SBBF nếu peeling kẹt."],
+                        ["<code>OPT-004</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-15</code>", "<code>CountMinSketch</code> 4 hàng băm CSPRNG (<code>u32</code> bão hòa, không ước lượng thấp)."],
+                        ["<code>OPT-005</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>OPS-020</code>", "<code>HyperLogLog</code> 10-bit (<code>1024</code> thanh ghi byte) kèm hiệu chỉnh đếm tuyến tính."],
+                        ["<code>OPT-006</code>", "<code>MUST</code>", "<code>ADR-058</code> · <code>ARC-002</code>", "<code>HardwareProfile::detect()</code> lúc khởi động &amp; <code>AdaptiveSelector</code> tất định 0-ML."],
+                        ["<code>OPT-007</code>", "<code>MUST</code>", "<code>ADR-058</code> · <code>RUN-100</code>", "<code>SlotPoolRing&lt;T&gt;</code> không cấp phát (<code>4,8 M ops/s</code>, ổn định <code>100,00%</code>) &amp; <code>[engine]</code>."],
+                        ["<code>OPT-008</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>SEC-042</code>", "<code>Redactor</code> Aho-Corasick không khóa (<code>8,19x</code>, <code>108,65 MiB/s</code>, khớp 100%)."],
+                        ["<code>OPT-009</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>INV-04</code>", "Bitset lớp tương đương Cedar (<code>61,51x</code> 20-pol. / <code>13,25x</code> 3-pol., <code>0</code> sai lệch)."],
+                        ["<code>OPT-010</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>VEC-001</code>", "SQ8 (<code>28,13%</code>), Binary (<code>3,13%</code>), CSR-HNSW (<code>90,4 us</code>, <code>R@10 1.0000</code>), WAND (<code>58,11x</code>)."],
+                        ["<code>OPT-011</code>", "<code>MUST</code>", "<code>ADR-059</code> · <code>INV-01</code>", "Bảng ký hiệu MPHF <code>SnapshotSymbolTable</code> ghim snapshot tra cứu O(1) không khóa."],
+                        ["<code>OPT-012</code>", "<code>MUST</code>", "<code>ADR-057</code> · <code>INV-18</code>", "Bloom semi-join (<code>-94,24%</code> wire, <code>0</code> FN) &amp; lá chắn SQLite (<code>100,00%</code> bypass, <code>163,0 ns</code>)."],
+                        ["<code>OPT-013</code>", "<code>SHOULD</code>", "<code>ADR-058</code> · <code>INV-18</code>", "<code>ColumnarSoaTable</code> dạng cột định kiểu (<code>-70,49%</code> RAM, bảo toàn 100%)."],
+                        ["<code>OPT-014</code>", "<code>SHOULD</code>", "<code>ADR-058</code> · <code>RUN-101</code>", "Tự điều chỉnh <code>WaitStrategy</code> &amp; backoff qua <code>AdaptiveSelector</code>."],
+                        ["<code>OPT-015</code>", "<code>SHOULD</code>", "<code>ADR-002</code> · <code>ARC-003</code>", "<code>0</code> crate ngoài mới trong <code>Cargo.lock</code> &amp; <code>40/40</code> <code>#![forbid(unsafe_code)]</code>."],
+                        ["<code>OPT-016</code>", "<code>MUST</code>", "<code>ADR-021</code> · <code>OPS-044</code>", "<code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>) &amp; <code>gapbench --m21-out</code>."],
+                    ],
+                ),
+            },
+            {
                 "id": "ste100-dictionary",
                 "h2": "Từ điển Kiểm soát Chuẩn ASD-STE100",
                 "subheadings": [],
@@ -554,7 +582,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
   <a class="btn" href="{esc(a('CITATION.cff'))}" target="_blank" rel="noopener noreferrer">CITATION.cff</a>
 </div>"""
                 + code_block(
-                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v1.5.1 (Milestone M20: Zero-Unsafe Production Workspace & Full-Workspace Security/Contract Hardening; M19 v1.5.0: Semantic-First Computer Use & Browser UI Graph; M18 v1.4.1: System-1 Decision v2 gemini-decision-2, Jev 1.16.0 LTSafe, NOUL Criteria & Native gap-net HTTPS TLS; M17: Safe-Rust LMAX Disruptor Rings, Non-Blocking WAL Audit, Pre-Parse ResponseCache, GAPB v1 Binary IPC/LAN Framing, MicroBatch Coalescer, ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports & Caches; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
+                    '@article{nguyen2026gap,\n  author  = {Nguy{\\~e}n, Duy {\\DH}{\\\'u}c},\n  title   = {Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents},\n  year    = {2026},\n  note    = {Reference Release v2.0.0 (Milestone M21: Adaptive Hardware-Symbiotic Engine, OPT-001..016, ADR-057..059, 40/40 forbid(unsafe_code), 0 new crates; M20 v1.5.1: Zero-Unsafe & Contract Hardening; M19 v1.5.0: Semantic-First Computer Use & Browser UI Graph; M18 v1.4.1: System-1 Decision v2; M17: LMAX Disruptor, GAPB v1 & ThreadPerCore SO_REUSEPORT; M16 Multi-Mode 0-3 Transports; M15 embed-minimal; M14 A2A & Query.gap.decide; M13 Embeddings; M12 Anti-Harvesting & Bend Fold; M10-M11 PQC X25519MLKEM768/ML-DSA & SurrealDB v4); Infinite Agent Labs; ORCID: 0009-0009-4741-5637},\n  url     = {https://github.com/vnknowledge2014/GraphProtocol}\n}',
                     "bibtex",
                     "ref-bibtex",
                     "vi",
@@ -812,7 +840,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
                 ),
             },
         ],
-        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v1.5.1)
+        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v2.0.0)
 
 - **`[router]` System-1 v2 & HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Hỗ trợ `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), tiêu chí `NOUL` 2 khóa `{"true","false"}`, `score.legend` object/string, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, hạ cấp fail-closed `INV-17`, xóa hiệu chuẩn `RTE-067` và kiểm tra `gap doctor`.
 
@@ -827,19 +855,20 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Lịch sử phát hành qua các cột mốc M8 đến M20 (GAP v1.1 đến v1.5.1) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+            "Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
         ),
         "learn_bullets": [
-            "Theo dõi từng nâng cấp từ M8 (v1.1) đến M20 (v1.5.1) kèm mã ADR và bất biến tương ứng.",
-            "Tra cứu thông lượng và độ trễ p50/p95 qua toàn bộ bài đo M8, M9, M16, M17 LMAX và truyền tải QUIC.",
-            "Xem các cổng kiểm định egress, che bí mật, fuzzing và phục hồi hệ thống.",
+            "Theo dõi từng nâng cấp từ M8 (v1.1) đến M21 (v2.0.0) kèm mã ADR, OPT và bất biến tương ứng.",
+            "Tra cứu thông lượng, mức tiết kiệm RAM/wire và độ trễ p50/p99 trên toàn bộ M21 Động cơ Thích ứng, M17 LMAX, M16, M9 và M8.",
+            "Xem các cổng kiểm định egress, che bí mật, 0 FN, 40/40 forbid(unsafe_code) và 0 crate ngoài mới.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.5.1 (M20)",
+                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>GAP v2.0.0 (Cột mốc M21 · <code>2026-12-22</code> · <code>40/40</code> không <code>unsafe</code> · <code>0</code> crate mới · <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Phát hành <strong>Động cơ Thích ứng Cộng sinh Phần cứng</strong> (<code>spec/20-adaptive-engine.md</code>, <code>180/180</code> WP, <code>59</code> ADR): bộ lọc chỉ phủ định zero-trust <code>SplitBlockBloomFilter</code>, <code>BinaryFuse8Filter</code> (tự quay về SBBF), <code>CountMinSketch</code> CSPRNG, <code>HyperLogLog</code> và <code>RotatingNegativeShield</code>; <code>HardwareProfile</code> &amp; <code>AdaptiveSelector</code> tất định 0-ML; <code>SlotPoolRing</code> không cấp phát (<strong>4,8 M ops/s</strong>, ổn định <strong>100,00%</strong>); <code>Redactor</code> Aho-Corasick không khóa (<strong>8,19x</strong>, <strong>108,65 MiB/s</strong>); bitset lớp tương đương Cedar (<strong>61,51x</strong> / <strong>54,9 ns/res</strong> trên 20 policy; <code>13,25x</code> / <code>53,3 ns/res</code> trên fixture 3 policy); SQ8 (<strong>28,13%</strong> f32), Binary chuẩn hóa trung bình (<strong>3,13%</strong> f32), CSR-HNSW (<strong>90,4 us</strong>, <strong>10.912,5 QPS</strong>, <code>R@10 1.0000</code>), Block-Max WAND BM25 (<strong>58,11x</strong>, <code>0</code> sai lệch) và MPHF <code>SnapshotSymbolTable</code>; Bloom semi-join (<strong>-94,24%</strong> wire) &amp; <code>ColumnarSoaTable</code> (<strong>-70,49%</strong> RAM); lá chắn SQLite <code>IdempotencyStore</code> (<strong>100,00%</strong> bỏ qua DB ở khóa mới, <strong>163,0 ns</strong> p50, <code>0</code> FN); cùng <code>[engine]</code> và <code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>).</li>
   <li><strong>GAP v1.5.1 (Cột mốc M20 · <code>2026-12-20</code> · <code>40</code> crate · <code>ADR-002</code>, <code>ARC-003</code>):</strong> Cứng hóa bảo mật, zero-day và hợp đồng toàn workspace: gỡ bỏ <code>UNS-001</code>..<code>UNS-005</code> trong <code>gap-s1</code> để đạt <strong>0 <code>unsafe</code> trên 100% crate sản xuất</strong>; bổ sung <code>gap-approval-v2</code> ràng buộc tenant/branch/TTL; vá bypass IMDS <code>EgressGuard</code>, fail-closed mTLS, DoS no-quarantine peer LAN, quy tắc macOS Seatbelt <code>(literal &quot;/&quot;)</code>, JWT claim/float <code>NumericDate</code>/Ed25519/PQC receipt anchor, <code>grpc::serve_uds</code>, lọc ngữ cảnh <code>NgcPeerService</code> và cancel-safety <code>stdio</code>; chặn billion-laughs, chiếm quyền <code>extend type</code> <code>T2</code>, <code>FED-005</code>, giả mạo <code>__typename</code>, <code>max_response_bytes</code> (<code>RUN-060</code>), khóa cursor CSPRNG, sửa panic <code>first &gt;= 65</code> &amp; <code>NaN</code> fail-open trong <code>gap-route</code> và cô lập BM25/HNSW theo tenant; hoàn thiện <code>gap-ngc-computer</code> (SDL/wire đa dòng, <code>AxNode</code> camelCase, screenshot <code>data</code>, Ed25519 <code>ApprovalProof</code>), <code>gap-ngc-browser</code> (<code>Chunk::Complete</code>, SDL đầy đủ, WebMCP <code>Permissions-Policy</code>, chặn bí mật <code>file://</code>) và sửa panic cắt UTF-8 trong OLAP; cứng hóa <code>gap-store</code> (SQLite <code>0o700</code>/<code>0o600</code>, ghi blob nguyên tử, conflict/persistence Surreal), <code>gap-ingest</code>, <code>gap-transport</code>, <code>gap-server</code> (<code>snapshot.tenant_id</code> cross-tenant, gRPC <code>inbound_enabled=false</code>, TCP TLS/HTTP/3, <code>GatewayAdmission</code>, <code>Idempotency-Key</code>) và <code>gap-cli</code> (<code>doctor_full</code>, CSPRNG Windows).</li>
   <li><strong>GAP v1.5.0 (Cột mốc M19 · <code>ADR-055</code>, <code>ADR-056</code>, <code>CUA-001</code>..<code>CUA-016</code>):</strong> Phát hành Computer Use &amp; Browser UI Graph ưu tiên ngữ nghĩa trên <code>40</code> crate và <code>15</code> giao thức: <code>gap-ngc-browser</code> (CDP WS ghim, AXTree, W3C WebMCP), <code>gap-ngc-computer</code> (driver OS fixed-argv trong sandbox), <code>typeSecret(SecretRef)</code>, <code>ApprovalProof</code> + Rule-of-Two, <code>KillSwitch</code>, loại trừ <code>ResponseCache</code>, ưu tiên <code>CUA-015</code> trong <code>gap-route</code> và <code>check_cua_branches</code> trong <code>gap doctor</code>.</li>
   <li><strong>GAP v1.4.1 (Cột mốc M18 · <code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>, <code>RTE-067</code>):</strong> Bổ sung Google <code>provider = "gemini_decisions"</code> (alias <code>"gemini_decision_2"</code> &rarr; <code>gemini-decision-2</code>, xác suất <code>noul</code> đầy đủ <code>[0.0, 1.0]</code>, <code>score.confidence</code> theo độ trải và <code>usage.total_input_tokens</code> / <code>total_output_tokens == 0</code>) kèm tương thích <code>gemini_decision_1</code>; hỗ trợ TypeSafe <code>Jev 1.16.0 LTSafe</code> (<code>jev-1.16.0</code>) + tiêu chí <code>NOUL</code> 2 khóa <code>{{"true","false"}}</code> tùy chọn (<code>DecisionQuestion::NoulWithCriteria</code>) và <code>score.legend</code> dạng object/string; truyền tải <code>https://</code> bản địa qua <code>gap-net</code> TLS (<code>router.tls_ca_secret</code>, <code>router.use_system_ca_bundle</code>, <code>router.pqc_tls_mode</code>) kèm hạ cấp fail-closed <code>INV-17</code> (<code>GAP_DISCOVERY_DEGRADED</code>), tự xóa <code>CalibrationTable</code> (<code>RTE-067</code>) khi đổi phiên bản model và cảnh báo deprecation trong <code>gap doctor</code> cho <code>prod</code>.</li>
@@ -855,8 +884,27 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </ul>""",
             },
             {
+                "id": "m21-benchmarks",
+                "h2": "2. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (`bench/results/m21/`)",
+                "subheadings": [],
+                "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m21/m21-results.json</code>, commit <code>b38feda</code>, <code>macos x86_64</code>, SIMD <code>Avx2</code> / <code>16</code> lõi / cache line <code>64 B</code>, seed <code>5134473342663852033</code>, <code>all_m21_gates_pass: true</code>):</p>"""
+                + data_table(
+                    "Bộ 6 Benchmark Phát hành Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/m21-results.json)",
+                    ["Bộ Năng lực M21", "Đặc tả & ADR", "Độ trễ p50 / p99", "Thông lượng / Giảm tải / Tăng tốc", "An toàn / Cổng"],
+                    [
+                        ["<strong>Suite 1: <code>redactor_aho_corasick</code></strong> (<code>1.000</code> bí mật, <code>16.384 B</code>)", "<code>OPT-008</code> · <code>ADR-059</code>", "Automaton: <strong>181,7 / 192,3 us</strong> (vs 1234,3 / 1273,7 us)", "Nhanh <strong>8,19x</strong> · <strong>108,65 MiB/s</strong> (vs 13,26 MiB/s)", "Khớp 100% · <strong>PASS</strong>"],
+                        ["<strong>Suite 2: <code>vector_quantized_and_csr_hnsw</code></strong> (<code>25k x 128d</code>, top-10)", "<code>OPT-010</code> · <code>ADR-059</code>", "<code>hnsw_csr</code>: <strong>90,4 / 129,9 us</strong> · <code>sq8</code>: 1137,3 / 1286,3 us · <code>bin</code>: 1251,8 / 27736,0 us", "<code>hnsw_csr</code>: <strong>10.912,5 QPS</strong> · <code>sq8</code>: <strong>28,13%</strong> f32 (868,7 QPS) · <code>bin</code>: <strong>3,13%</strong> f32 (553,7 QPS)", "<code>R@10 1.0000</code> · <strong>PASS</strong>"],
+                        ["<strong>Suite 3: <code>bm25_block_max_wand</code></strong> (<code>50.000</code> tài liệu, <code>4.674</code> block)", "<code>OPT-010</code> · <code>ADR-059</code>", "BMW: <strong>224,7 / 569,5 us</strong> (vs 12951,5 / 21872,8 us)", "Nhanh <strong>58,11x</strong>", "<code>0</code> sai lệch · <strong>PASS</strong>"],
+                        ["<strong>Suite 4: <code>cedar_equivalence_bitset</code></strong> (<code>20</code> pol., <code>50k</code> res, <code>32</code> lớp)", "<code>OPT-009</code> · <code>ADR-059</code>", "<strong>2744,2 us/round</strong> (vs 168789,9 us/round)", "Nhanh <strong>61,51x</strong> · <strong>54,9 ns/res</strong> (<strong>18,22M evals/s</strong>)", "<code>0</code> sai lệch · <strong>PASS</strong>"],
+                        ["<strong>Suite 5: <code>bloom_semi_join_and_soa</code></strong> (<code>20.000</code> dòng, <code>5%</code> sel.)", "<code>OPT-012..013</code> · <code>ADR-057</code>", "Lọc Bloom: <code>1.595.775,0 rows/s</code>", "Bloom: <strong>-94,24%</strong> wire (27.646 B SBBF / 24.576 B Fuse8) · SoA: <strong>-70,49%</strong> RAM (758.632 B)", "<code>0</code> FN, FPR <code>0,0080</code>, lossless · <strong>PASS</strong>"],
+                        ["<strong>Suite 6: <code>idempotency_shield_and_slot_pool</code></strong>", "<code>OPT-007</code>, <code>OPT-012</code> · <code>ADR-058</code>", "Shield: <strong>163,0 / 293,0 ns</strong> (vs 10812,0 ns SQLite) · Pool: <strong>153,0 / 188,0 ns</strong>", "Bỏ qua <strong>100,00%</strong> DB (<code>10k/10k</code>) · Pool: <strong>4,79M ops/s</strong> (<code>4,8 M</code>)", "<code>0</code> FN, ổn định <strong>100,00%</strong> · <strong>PASS</strong>"],
+                    ],
+                )
+                + """<p class="diagram-caption"><em>Ghi chú minh bạch Suite 4 (ADR-021):</em> Trên fixture tối thiểu 3 policy đo trước đó tại commit <code>b38feda</code>, <code>evaluate_decisions_by_class</code> đạt <strong>13,25x</strong> (<code>2666,2 us</code> vs <code>35319,7 us</code> mỗi vòng, <strong>53,3 ns/res</strong>, <code>0</code> sai lệch). Bộ 20 policy trên phản ánh chi phí đánh giá thực tế đa nhánh trong khi vẫn dưới 100 ns/res.</p>""",
+            },
+            {
                 "id": "m17-benchmarks",
-                "h2": "2. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (`bench/results/m17/`)",
+                "h2": "3. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (`bench/results/m17/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m17/m17_suites.json</code>, <code>macos/x86_64</code>, seed <code>0x4741504D31370001</code>, <code>all_m17_gates_pass: true</code>):</p>"""
                 + data_table(
@@ -874,7 +922,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m16-benchmarks",
-                "h2": "3. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
+                "h2": "4. Số liệu Benchmark GAP v1.3.0 (M16) (`bench/results/m16/`)",
                 "subheadings": [],
                 "html": """<p>Đo trực tiếp trên binary release đã biên dịch (<code>bench/results/m16/m16_suites.json</code>, seed tất định <code>0x4741504D31360001</code>, <code>all_m16_gates_pass: true</code>; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua <code>crates/gap-transport/tests/http3.rs</code> và <code>crates/gap-server/tests/http3_dual_stack.rs</code>):</p>"""
                 + data_table(
@@ -891,7 +939,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "m8-m9-benchmarks",
-                "h2": "4. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
+                "h2": "5. Số liệu Benchmark M8 & M9 (`bench/results/m8/` & `m9/`)",
                 "subheadings": [],
                 "html": data_table(
                     "Số liệu Đo Thực tế GAP v1.1 (M8) & v1.2a (M9) bản Release (bench/results/m8/ & m9/)",
@@ -909,7 +957,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
             },
             {
                 "id": "measured-benchmarks",
-                "h2": "5. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
+                "h2": "6. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (`ADR-021`)",
                 "subheadings": [],
                 "html": """<p>Trích trực tiếp từ binary release đã biên dịch (<code>bench/results/gapbench/baseline.json</code>, <code>bench/results/ga_local/report.json</code>, <code>bench/results/m16/m16_suites.json</code> và <code>bench/results/m17/m17_suites.json</code>):</p>
 <div class="kpi-grid">
@@ -922,7 +970,9 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 </div>""",
             },
         ],
-        "markdown": """# Lịch sử Phát hành (M8-M20) & Benchmark Thực nghiệm
+        "markdown": """# Lịch sử Phát hành (M8-M21) & Benchmark Thực nghiệm
+
+- **v2.0.0 (M21):** Động cơ Thích ứng Cộng sinh Phần cứng (`spec/20-adaptive-engine.md`, `ADR-057`..`059`, `OPT-001`..`016`, `40/40` `#![forbid(unsafe_code)]`, `0` crate mới, `180/180` WP): `Redactor` Aho-Corasick (**8,19x**, **108,65 MiB/s**), `sq8_int8` (**28,13%** f32) / `binary_1bit` (**3,13%** f32) / CSR-HNSW (**90,4 us**, **10.912,5 QPS**, `R@10 1.0000`), Block-Max WAND BM25 (**58,11x**, `0` sai lệch), bitset lớp tương đương Cedar (**61,51x** / **54,9 ns/res** trên 20 policy; `13,25x` / `53,3 ns/res` trên 3 policy), Bloom semi-join (**-94,24%** wire, `0` FN) & `ColumnarSoaTable` (**-70,49%** RAM), lá chắn SQLite `IdempotencyStore` (**100,00%** bỏ qua DB, **163,0 ns** p50), `SlotPoolRing` (**4,8 M ops/s**, ổn định **100,00%**), `[engine]` và `gap doctor` `engine.adaptive`.
 
 - **v1.5.1 (M20):** Cứng hóa bảo mật, zero-day và hợp đồng toàn workspace trên `40` crate: 0 `unsafe` trên 100% crate sản xuất (`UNS-001`..`UNS-005` gỡ bỏ trong `gap-s1`), `gap-approval-v2`, vá IMDS/mTLS/Seatbelt `(literal "/")`/JWT/PQC, chặn billion-laughs/`extend type`/`FED-005`/`__typename`/`RUN-060`, sửa panic/`NaN` trong `gap-route` & cô lập index theo tenant, SDL/wire đa dòng `gap-ngc-computer` & `Chunk::Complete`/WebMCP `Permissions-Policy` `gap-ngc-browser`, quyền SQLite `0o700`/`0o600` nguyên tử và khóa cross-tenant/gRPC/`GatewayAdmission`/`Idempotency-Key`.
 - **v1.5.0 (M19):** Computer Use & Browser UI Graph ưu tiên ngữ nghĩa (`ADR-055`, `ADR-056`, `CUA-001`..`CUA-016`): `gap-ngc-browser`, `gap-ngc-computer`, W3C WebMCP, `typeSecret(SecretRef)`, `KillSwitch`, loại trừ `ResponseCache` và `check_cua_branches`.

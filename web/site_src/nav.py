@@ -253,11 +253,11 @@ PAGES = [
         "wiki-hub",
         "wiki/index.html",
         "wiki",
-        "GAP Wiki — Concepts & 56 ADRs",
-        "GAP Wiki — Khái niệm & 56 ADR",
+        "GAP Wiki — Concepts & 59 ADRs",
+        "GAP Wiki — Khái niệm & 59 ADR",
         10,
-        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 54 Architecture Decision Records (ADR-001..054).",
-        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 56 Quyết định Kiến trúc (ADR-001..054).",
+        "Searchable bilingual knowledge base with an interactive concept graph, A-Z architecture entries with backlinks, and all 59 Architecture Decision Records (ADR-001..059) plus OPT-001..016.",
+        "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 59 Quyết định Kiến trúc (ADR-001..059) và OPT-001..016.",
     ),
     (
         "wiki-errors-and-crates",
@@ -283,21 +283,21 @@ PAGES = [
         "releases-and-benchmarks",
         "reference/releases-and-benchmarks.html",
         "reference",
-        "Releases (M8–M20) & Benchmarks",
-        "Lịch sử Phiên bản (M8–M20) & Đo đạc",
+        "Releases (M8–M21) & Benchmarks",
+        "Lịch sử Phiên bản (M8–M21) & Đo đạc",
         9,
-        "Complete release history from GAP v1.1 (M8) through v1.5.1 (M20), full ADR-021 / M8 / M9 / M16 / M17 LMAX benchmark tables, and verification gate artifacts.",
-        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.5.1 (M20), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX và liên kết cổng kiểm chứng.",
+        "Complete release history from GAP v1.1 (M8) through v2.0.0 (M21), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts.",
+        "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.0 (M21), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng.",
     ),
     (
         "invariants-and-glossary",
         "reference/invariants-and-glossary.html",
         "reference",
-        "20 Invariants, STE-100 & Paper",
-        "20 Bất biến, STE-100 & Bài báo",
+        "20 Invariants, OPT-001..016 & Paper",
+        "20 Bất biến, OPT-001..016 & Bài báo",
         6,
-        "Audit INV-01..20 verification status, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.",
-        "Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.",
+        "Audit INV-01..20 verification status, OPT-001..016 adaptive-engine rules, ASD-STE100 controlled vocabulary, BibTeX citation, and full camera-ready paper PDF/HTML.",
+        "Kiểm tra 20 bất biến chuẩn tắc INV-01..20, quy tắc OPT-001..016 của động cơ thích ứng, từ điển ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.",
     ),
 ]
 
@@ -333,7 +333,7 @@ CHROME = {
     "en": {
         "site_name": "GAP Docs",
         "brand_sub": "Docs",
-        "version_badge": "v1.5.1",
+        "version_badge": "v2.0.0 (M21)",
         "skip_text": "Skip to article content",
         "docs_nav_aria": "Documentation sections",
         "top_nav_aria": "Primary sections",
@@ -357,7 +357,7 @@ CHROME = {
         "prev_label": "Previous",
         "next_label": "Next",
         "footer_note": (
-            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-19, ADR-021..056, and measured M8/M9/M16/M17 benchmarks & M8-M20 gates."
+            "Documentation, Learn & Academy grounded 100% in repository source code, specs 00-20, ADR-021..059, OPT-001..016, and measured M8/M9/M16/M17/M21 benchmarks & M8-M21 gates."
         ),
         "footer_paper": "Paper (HTML)",
         "footer_pdf": "PDF",
@@ -373,7 +373,7 @@ CHROME = {
     "vi": {
         "site_name": "Tài liệu GAP",
         "brand_sub": "Tài liệu",
-        "version_badge": "v1.5.1",
+        "version_badge": "v2.0.0 (M21)",
         "skip_text": "Chuyển tới nội dung bài viết",
         "docs_nav_aria": "Danh mục tài liệu",
         "top_nav_aria": "Nhóm tài liệu chính",
@@ -397,7 +397,7 @@ CHROME = {
         "prev_label": "Bài trước",
         "next_label": "Tiếp theo",
         "footer_note": (
-            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-19, ADR-021..056 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M20."
+            "Tài liệu, Kiến thức Nền & Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-20, ADR-021..059, OPT-001..016 và số liệu thực nghiệm M8/M9/M16/M17/M21 cùng cổng kiểm chứng M8-M21."
         ),
         "footer_paper": "Bài báo (HTML)",
         "footer_pdf": "PDF",

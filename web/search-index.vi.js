@@ -12,7 +12,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
     "snippet": "Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp",
-    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v1.5.1 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
+    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v2.0.0 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -43,18 +43,18 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Vì sao Chọn GAP Trang chủ Tài liệu GAP 01 Cố định 651 Tokens 651 tokens so với 203.421 ở N=1.000. 02 Hết Vòng lặp N+1 Tự gom truy vấn liên nhánh thành 1 lượt. 03 Chặn Rug-Pull &amp; SSRF Ghim hash khóa tool; lọc IP nội bộ. 04 Phân quyền Bằng Mã Luật Cedar tất định thay thế đoán quyền AI. 3 Mặt phẳng Khám phá, đường chạy 0-ML và snapshot. 15 Giao thức REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipt, EgressGuard, PQC TLS 1.3. Phát hành"
   },
   {
-    "title": "Bản Mới: GAP v1.5.1 (M20 — Cứng hóa Bảo mật & Hợp đồng Toàn Workspace) — Trang chủ Tài liệu GAP",
+    "title": "Bản Mới: GAP v2.0.0 (M21 — Động cơ Thích ứng Cộng sinh Phần cứng) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "0 unsafe &amp; Cứng hóa Hợp đồng ( M20 , ADR-002 , 40 crate): Gỡ bỏ UNS-001 .. UNS-005 trong gap-s1 để đạt 0 unsafe trên 100% crate sản xuất ; ràng buộc gap-approval-v2 theo tenant/branch/TT",
-    "keywords": "Bản Mới: GAP v1.5.1 (M20 — Cứng hóa Bảo mật & Hợp đồng Toàn Workspace) Trang chủ Tài liệu GAP 0 unsafe &amp; Cứng hóa Hợp đồng ( M20 , ADR-002 , 40 crate): Gỡ bỏ UNS-001 .. UNS-005 trong gap-s1 để đạt 0 unsafe trên 100% crate sản xuất ; ràng buộc gap-approval-v2 theo tenant/branch/TTL, vá IMDS EgressGuard /mTLS/Seatbelt (literal &quot;/&quot;) /JWT/PQC, chặn billion-laughs/ extend type / FED-005 / __typename / RUN-060 , sửa panic/ NaN gap-route &amp; cô lập index theo tenant, hoàn thiện SDL đa dòng gap-ngc-computer + Chunk::Complete / Per"
+    "snippet": "Động cơ Thích ứng Phần cứng ( M21 , spec/20-adaptive-engine.md , ADR-057 .. 059 , OPT-001 .. 016 ): Bổ sung bộ lọc xác suất chỉ phủ định zero-trust ( SplitBlockBloomFilter , BinaryFuse8Filte",
+    "keywords": "Bản Mới: GAP v2.0.0 (M21 — Động cơ Thích ứng Cộng sinh Phần cứng) Trang chủ Tài liệu GAP Động cơ Thích ứng Phần cứng ( M21 , spec/20-adaptive-engine.md , ADR-057 .. 059 , OPT-001 .. 016 ): Bổ sung bộ lọc xác suất chỉ phủ định zero-trust ( SplitBlockBloomFilter , BinaryFuse8Filter , CountMinSketch , HyperLogLog , RotatingNegativeShield ), HardwareProfile &amp; AdaptiveSelector tất định 0-ML, SlotPoolRing không cấp phát ( 4,8 M ops/s , ổn định con trỏ 100,00% ), cấu hình [engine] + gap doctor engine.adaptive ( check_adaptive_engine ), "
   },
   {
-    "title": "Video Giới thiệu Dự án (1080p) — Trang chủ Tài liệu GAP",
+    "title": "GAP v2.0 Product Launch Overview (1080p) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#launch-videos",
-    "snippet": "Video Giới thiệu (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). Video Giới thiệu (Thuyết minh Tiếng Anh · 1080p) Trình duyệt không hỗ trợ phát M",
-    "keywords": "Video Giới thiệu Dự án (1080p) Trang chủ Tài liệu GAP Video Giới thiệu (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). Video Giới thiệu (Thuyết minh Tiếng Anh · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Anh )."
+    "snippet": "Xem video ra mắt chuẩn 1080p giới thiệu Động cơ Thích ứng Phần cứng M21 , 15 giao thức hợp nhất và 40/40 crate Rust không unsafe (0 crate ngoài mới). GAP v2.0 Product Launch Overview (Thuyết",
+    "keywords": "GAP v2.0 Product Launch Overview (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p giới thiệu Động cơ Thích ứng Phần cứng M21 , 15 giao thức hợp nhất và 40/40 crate Rust không unsafe (0 crate ngoài mới). GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). Động cơ Thích ứng Phần cứng ( M21 ) · 15 Giao thức · 40/40 crate Rust không unsafe . GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p) Trình duyệt không hỗ trợ"
   },
   {
     "title": "GAP là gì?",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Hai Bộ não, Đường chạy Nóng 0-ML (Hạ cấp INV-17) Trực quan Tương tác (5 Primers) Các bộ trợ giúp neural ( System-1 Định tuyến Quyết định System-1 Mô hình phân loại cực nhanh ( Query.gap.decide ) chỉ trả về quyết định đúng/sai và điểm tin cậy mà không sinh một token văn bản nào. outputTokens == 0 , tự hạ cấp an toàn về BM25 nếu tắt ( INV-17 ). / embedding) hỗ trợ tìm kiếm ở tầng ngoài, nhưng tách ly hoàn toàn khỏi đường thực thi không ML Đường Thực thi Không ML Không dùng mô hình AI hay LLM ở khâu kiểm tra quyền và lấy dữ liệu"
   },
   {
-    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v1.4.1) — Trực quan Tương tác (5 Primers)",
+    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.0.0) — Trực quan Tương tác (5 Primers)",
     "section": "Bắt đầu",
     "href": "vi/getting-started/visual-primers.html#primer-mesh",
     "snippet": "Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ",
-    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v1.4.1) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
+    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.0.0) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
   },
   {
     "title": "Tour GAP Thực hành (15 phút)",
@@ -621,14 +621,14 @@ window.GAP_SEARCH_INDEX = [
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v1.5.1 — từ cứng hóa M20 không unsafe (gap-approval-v2, SDL đa dòng CUA), System-1 Decision v2 (gemini-decision-2, Jev 1.16.0 LTSafe, HTTPS TLS qua gap-net), vòng đệm LMAX Disruptor, tiền phân tích ResponseCache, đóng khung nhị phân GAPB v1, ThreadPerCore SO_REUSEPORT, 0-3 chế độ truyền tải động, nhúng Rust embed-minimal/embed-ipc, 15 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.0.0 — từ Động cơ Thích ứng Cộng sinh Phần cứng M21 ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016, bộ lọc xác suất chỉ phủ định, Redactor Aho-Corasick, bitset Cedar, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, lá chắn SQLite, SlotPoolRing), 40/40 crate không unsafe & 0 crate mới, Computer Use & Browser UI Graph, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân GAPB v1, 0-3 chế độ truyền tải động, 15 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html#download-bundle",
     "snippet": "Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~98 dòng) và tự",
-    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~98 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 56 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
+    "keywords": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) Tải Skill cho AI Agent Thay vì phải giải thích lại từ đầu trong mỗi phiên chat, hãy cài trực tiếp bộ skill chuẩn agentskills.io từ skills/gap-protocol/ . AI Agent chỉ nạp mục lục SKILL.md ngắn gọn (~98 dòng) và tự tra cứu các file tham chiếu khi cần viết cấu hình hoặc mã Rust. Kết hợp cùng Bách khoa GAP Wiki để tra nhanh khái niệm và 59 ADR. agentskills.io · Gói Đã Xác Thực Tải Gói Skill gap-protocol cho AI Agent Đóng gói đầy đủ tài liệu hướng dẫn, file cấu hình mẫu, l"
   },
   {
     "title": "2. Cài Nhanh Theo Từng Công Cụ AI Coding — Tải Skill cho AI Agent",
@@ -722,32 +722,32 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Tự kiểm tra Kiến thức (6 Câu hỏi Cốt lõi) Phòng Lab & Bộ tính Token Điểm hiện tại: 0 / 6"
   },
   {
-    "title": "GAP Wiki — Khái niệm & 56 ADR",
+    "title": "GAP Wiki — Khái niệm & 59 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html",
-    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 56 Quyết định Kiến trúc (ADR-001..054).",
-    "keywords": "GAP Wiki — Khái niệm & 56 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks) và toàn bộ 56 Quyết định Kiến trúc (ADR-001..054). Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks, và tra cứu toàn bộ 56 Quyết định Kiến trúc (ADR-001 tới ADR-056)."
+    "snippet": "Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 59 Quyết định Kiến trúc (ADR-001..059) và OPT-001..016.",
+    "keywords": "GAP Wiki — Khái niệm & 59 ADR Bách khoa toàn thư tương tác song ngữ với đồ thị khái niệm, mục từ A-Z kèm liên kết ngược (backlinks), toàn bộ 59 Quyết định Kiến trúc (ADR-001..059) và OPT-001..016. Bách khoa toàn thư tương tác của Graph Agent Protocol: khám phá trực quan 6 trụ cột qua đồ thị tri thức, tìm nhanh khái niệm A-Z kèm backlinks (gồm OPT-001..016 của động cơ thích ứng), và tra cứu toàn bộ 59 Quyết định Kiến trúc (ADR-001 tới ADR-059)."
   },
   {
-    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 56 ADR",
+    "title": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác — GAP Wiki — Khái niệm & 59 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#knowledge-graph",
-    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 56 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
-    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 56 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 56 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 15 Giao thức, Đa Chế độ &amp; GAPB, và 56 ADR / 49 Mã lỗi / 40 Crates. 1. Thực thi (0-ML) LMAX Rings · ArcSwap · Cedar 2. Khám phá (651 tok) L0/L1/L2 · Fast-Path · S1 "
+    "snippet": "Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 59 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki)",
+    "keywords": "1. Đồ Thị Tri Thức Kiến Trúc Tương Tác GAP Wiki — Khái niệm & 59 ADR Chọn bất kỳ miền kiến trúc nào bên dưới (hoặc dùng phím Tab + Enter) để lọc đồng bộ các thẻ khái niệm và bảng 59 ADR theo đúng trụ cột đó: Đồ Thị Tri Thức Tương Tác GAP (Bấm nút để lọc Wiki) Sáu trụ cột kiến trúc liên kết: Mặt phẳng Thực thi, Mặt phẳng Khám phá, Bảo mật Zero-Trust, 15 Giao thức, Đa Chế độ &amp; GAPB, và 59 ADR / 49 Mã lỗi / 40 Crates. 1. Thực thi (0-ML) M21 Pool · LMAX · ArcSwap 2. Khám phá (651 tok) WAND · CSR-HNSW · S1 v2 3. Bả"
   },
   {
-    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 56 ADR",
+    "title": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) — GAP Wiki — Khái niệm & 59 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#concepts-az",
     "snippet": "Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 40 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 40 Crates . Lọc",
-    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 56 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 40 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 40 Crates . Lọc mục từ khái niệm &amp; 56 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 14 mục khái niệm &amp; 56 ADR Tất cả Miền Thực thi &amp; Cache Khám phá &amp; S1 Bảo mật &amp; PQC 15 Giao thức Đa Chế độ &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 "
+    "keywords": "2. Từ Điển Khái Niệm A-Z & Liên Kết Ngược (Backlinks) GAP Wiki — Khái niệm & 59 ADR Mỗi mục từ tóm tắt quy tắc chuẩn tắc từ bộ đặc tả spec/ và gắn liên kết trỏ thẳng về bài giải thích chi tiết. Cần tra bảng mã lỗi hoặc 40 crate Rust? Mở Wiki: 49 Mã lỗi &amp; 40 Crates . Lọc mục từ khái niệm &amp; 59 ADR theo từ khóa, mã đặc tả hoặc crate Đang hiện 17 mục khái niệm &amp; 59 ADR Tất cả Miền Thực thi &amp; Cache Khám phá &amp; S1 Bảo mật &amp; PQC 15 Giao thức Đa Chế độ &amp; Skill Mã lỗi &amp; Hợp đồng Mặt phẳng Kiến trúc ARC-001 "
   },
   {
-    "title": "3. Bảng Tra Toàn Bộ 56 ADR (ADR-001..ADR-054) — GAP Wiki — Khái niệm & 56 ADR",
+    "title": "3. Bảng Tra Toàn Bộ 59 ADR (ADR-001..ADR-059) — GAP Wiki — Khái niệm & 59 ADR",
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/index.html#adr-ledger",
-    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 56 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-056) ADR Ti",
-    "keywords": "3. Bảng Tra Toàn Bộ 56 ADR (ADR-001..ADR-054) GAP Wiki — Khái niệm & 56 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 56 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-056) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
+    "snippet": "Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 59 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-059) ADR Ti",
+    "keywords": "3. Bảng Tra Toàn Bộ 59 ADR (ADR-001..ADR-059) GAP Wiki — Khái niệm & 59 ADR Phân tích trực tiếp từ tệp gốc docs/01-DECISIONS.md khi dựng trang tĩnh — đảm bảo 0 sai lệch so với mã nguồn hiện tại: Toàn bộ 59 Quyết định Kiến trúc Chính thức (ADR-001 tới ADR-059) ADR Tiêu đề (Nhân bản từ 01-DECISIONS.md) Trạng thái Quyết định Kiến trúc Chính ADR-001 GAP-QL is a profile of GraphQL, not a new language Accepted 1. Every GAP-QL request document MUST be a valid GraphQL executable document; every GAP schema MUST be valid GraphQL S"
   },
   {
     "title": "Wiki — 49 Mã lỗi & 40 Crates",
@@ -775,7 +775,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bách khoa Wiki",
     "href": "vi/wiki/errors-and-crates.html#crate-matrix",
     "snippet": "Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML ",
-    "keywords": "3. Ma Trận Phân Tầng 40 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 40 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 56 ADR . Cả 40 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 40 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
+    "keywords": "3. Ma Trận Phân Tầng 40 Crate Rust (ARC-001 & ARC-002) Wiki — 49 Mã lỗi & 40 Crates Được CI kiểm tra tự động qua python3 tools/check_layers.py trên tools/layers.toml : mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng no_ml tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại GAP Wiki Khái niệm &amp; 59 ADR . Cả 40 Crates L0 L1 L2 L3 L4 L5/L6 0-ML Hot-Path Ma trận Phân tầng 40 Crate Rust Trong Workspace (tools/layers.toml) Crate Tầng ARC-002 Đường dẫn Vai trò Cốt lõi gap-core L0 infra / facade crates"
   },
   {
     "title": "Tra cứu CLI, Runbooks & 40 Crates",
@@ -795,77 +795,91 @@ window.GAP_SEARCH_INDEX = [
     "title": "Bản đồ Kiến trúc 40 Crates Rust (Phân tầng L0-L6) — Tra cứu CLI, Runbooks & 40 Crates",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/cli-and-ops.html#crate-layer-map",
-    "snippet": "Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 40 crates; cổng egress kiểm định 464 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để l",
-    "keywords": "Bản đồ Kiến trúc 40 Crates Rust (Phân tầng L0-L6) Tra cứu CLI, Runbooks & 40 Crates Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 40 crates; cổng egress kiểm định 464 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để lọc nhanh:"
+    "snippet": "Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 40 crates; cổng egress kiểm định 487 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để l",
+    "keywords": "Bản đồ Kiến trúc 40 Crates Rust (Phân tầng L0-L6) Tra cứu CLI, Runbooks & 40 Crates Mỗi crate ở tầng cao hơn chỉ được phụ thuộc xuống tầng thấp hơn ( tools/check_layers.py trên 40 crates; cổng egress kiểm định 487 tệp Rust qua tools/check_egress.py ). Bấm vào từng tầng để lọc nhanh:"
   },
   {
-    "title": "Lịch sử Phiên bản (M8–M20) & Đo đạc",
+    "title": "Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.5.1 (M20), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX và liên kết cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M20) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v1.5.1 (M20), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX và liên kết cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M20 (GAP v1.1 đến v1.5.1) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.0 (M21), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M21) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.0 (M21), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
-    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.5.1 (M20) — Lịch sử Phiên bản (M8–M20) & Đo đạc",
+    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v1.5.1 (Cột mốc M20 · 2026-12-20 · 40 crate · ADR-002 , ARC-003 ): Cứng hóa bảo mật, zero-day và hợp đồng toàn workspace: gỡ bỏ UNS-001 .. UNS-005 trong gap-s1 để đạt 0 unsafe trên 100% ",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v1.5.1 (M20) Lịch sử Phiên bản (M8–M20) & Đo đạc GAP v1.5.1 (Cột mốc M20 · 2026-12-20 · 40 crate · ADR-002 , ARC-003 ): Cứng hóa bảo mật, zero-day và hợp đồng toàn workspace: gỡ bỏ UNS-001 .. UNS-005 trong gap-s1 để đạt 0 unsafe trên 100% crate sản xuất ; bổ sung gap-approval-v2 ràng buộc tenant/branch/TTL; vá bypass IMDS EgressGuard , fail-closed mTLS, DoS no-quarantine peer LAN, quy tắc macOS Seatbelt (literal &quot;/&quot;) , JWT claim/float NumericDate /Ed25519/PQC receipt anchor, grpc::ser"
+    "snippet": "GAP v2.0.0 (Cột mốc M21 · 2026-12-22 · 40/40 không unsafe · 0 crate mới · ADR-057 .. 059 , OPT-001 .. 016 ): Phát hành Động cơ Thích ứng Cộng sinh Phần cứng ( spec/20-adaptive-engine.md , 18",
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) Lịch sử Phiên bản (M8–M21) & Đo đạc GAP v2.0.0 (Cột mốc M21 · 2026-12-22 · 40/40 không unsafe · 0 crate mới · ADR-057 .. 059 , OPT-001 .. 016 ): Phát hành Động cơ Thích ứng Cộng sinh Phần cứng ( spec/20-adaptive-engine.md , 180/180 WP, 59 ADR): bộ lọc chỉ phủ định zero-trust SplitBlockBloomFilter , BinaryFuse8Filter (tự quay về SBBF), CountMinSketch CSPRNG, HyperLogLog và RotatingNegativeShield ; HardwareProfile &amp; AdaptiveSelector tất định 0-ML; SlotPoolRing không cấp phát ( 4,"
   },
   {
-    "title": "2. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) — Lịch sử Phiên bản (M8–M20) & Đo đạc",
+    "title": "2. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
+    "section": "Vận hành & Tra cứu",
+    "href": "vi/reference/releases-and-benchmarks.html#m21-benchmarks",
+    "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 lõi / cache line 64 B , seed 5134473342663852033 , all_m21",
+    "keywords": "2. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) Lịch sử Phiên bản (M8–M21) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m21/m21-results.json , commit b38feda , macos x86_64 , SIMD Avx2 / 16 lõi / cache line 64 B , seed 5134473342663852033 , all_m21_gates_pass: true ): Bộ 6 Benchmark Phát hành Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/m21-results.json) Bộ Năng lực M21 Đặc tả &amp; ADR Độ trễ p50 / p99 Thông lượng / Giảm tải / Tăng tốc An toàn / Cổng Suite 1: redactor_aho_corasick ( 1.000 bí m"
+  },
+  {
+    "title": "3. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m17-benchmarks",
     "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): Bộ 6 Benchmark Phát hành GAP v1.4.0 (",
-    "keywords": "2. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) Lịch sử Phiên bản (M8–M20) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): Bộ 6 Benchmark Phát hành GAP v1.4.0 (M17) (bench/results/m17/m17_suites.json) Bộ Năng lực M17 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng Suite 1: Vòng đệm LMAX ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487 ns · SPSC: 306 / 428 ns · MPSC Adapt/Spin: "
+    "keywords": "3. Số liệu Benchmark LMAX & Nhị phân GAPB GAP v1.4.0 (M17) (bench/results/m17/) Lịch sử Phiên bản (M8–M21) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m17/m17_suites.json , macos/x86_64 , seed 0x4741504D31370001 , all_m17_gates_pass: true ): Bộ 6 Benchmark Phát hành GAP v1.4.0 (M17) (bench/results/m17/m17_suites.json) Bộ Năng lực M17 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng Suite 1: Vòng đệm LMAX ( 1P-1C / 4P-1C / 1P-4C ) RUN-100..102 · ADR-051 SPMC: 354 / 487 ns · SPSC: 306 / 428 ns · MPSC Adapt/Spin: "
   },
   {
-    "title": "3. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) — Lịch sử Phiên bản (M8–M20) & Đo đạc",
+    "title": "4. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m16-benchmarks",
     "snippet": "Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác m",
-    "keywords": "3. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) Lịch sử Phiên bản (M8–M20) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua crates/gap-transport/tests/http3.rs và crates/gap-server/tests/http3_dual_stack.rs ): Bộ 5 Benchmark Phát hành GAP v1.3.0 (M16) (bench/results/m16/m16_suites.json) Bộ Năng lực M16 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng "
+    "keywords": "4. Số liệu Benchmark GAP v1.3.0 (M16) (bench/results/m16/) Lịch sử Phiên bản (M8–M21) & Đo đạc Đo trực tiếp trên binary release đã biên dịch ( bench/results/m16/m16_suites.json , seed tất định 0x4741504D31360001 , all_m16_gates_pass: true ; HTTP/3 QUIC hai ngăn xếp tiếp tục được xác minh qua crates/gap-transport/tests/http3.rs và crates/gap-server/tests/http3_dual_stack.rs ): Bộ 5 Benchmark Phát hành GAP v1.3.0 (M16) (bench/results/m16/m16_suites.json) Bộ Năng lực M16 Đặc tả &amp; ADR Độ trễ p50 / p95 Thông lượng / Tăng tốc An toàn / Cổng "
   },
   {
-    "title": "4. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) — Lịch sử Phiên bản (M8–M20) & Đo đạc",
+    "title": "5. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m9-benchmarks",
     "snippet": "Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận",
-    "keywords": "4. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) Lịch sử Phiên bản (M8–M20) & Đo đạc Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận Thực thi (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2,537 ms (đồng bộ) · 0,035 ms ( BATCHED_ASYNC ) 390,2 ops/s · 26.674,5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18,249 ms (tiền lọc Cedar trước ANN) 11.0"
+    "keywords": "5. Số liệu Benchmark M8 & M9 (bench/results/m8/ & m9/) Lịch sử Phiên bản (M8–M21) & Đo đạc Số liệu Đo Thực tế GAP v1.1 (M8) &amp; v1.2a (M9) bản Release (bench/results/m8/ &amp; m9/) Bộ Năng lực Đặc tả &amp; ADR Độ trễ p50 (N=200 trừ khi ghi rõ) Thông lượng Gom lô / Cổng Biên nhận Thực thi (VC v2.0 + Merkle v2) REC-001..010 · ADR-029 2,537 ms (đồng bộ) · 0,035 ms ( BATCHED_ASYNC ) 390,2 ops/s · 26.674,5 ops/s 1 vs 200 flushes · PASS Vector NGC (Qdrant / pgvector / Chroma) VEC-001..012 · ADR-030 18,249 ms (tiền lọc Cedar trước ANN) 11.0"
   },
   {
-    "title": "5. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) — Lịch sử Phiên bản (M8–M20) & Đo đạc",
+    "title": "6. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#measured-benchmarks",
     "snippet": "Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json và bench/results/m17/m17_suites",
-    "keywords": "5. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M20) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json và bench/results/m17/m17_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 8,8 us / 102,9k/s Tiền phân tích ResponseCache p50 &amp; ops/s (35,15x vs chưa cache, 58,5x vs M16) 7,61M / 748k/s Phát tán SPMC thuần Rust &amp; ghi Audit WAL kim "
+    "keywords": "6. Đo Đạt Ngưỡng Token, Truyền tải & Phục hồi (ADR-021) Lịch sử Phiên bản (M8–M21) & Đo đạc Trích trực tiếp từ binary release đã biên dịch ( bench/results/gapbench/baseline.json , bench/results/ga_local/report.json , bench/results/m16/m16_suites.json và bench/results/m17/m17_suites.json ): 651 tokens Chi phí schema MCP cố định từ N=10 tới 1.000 tools (vs Direct-MCP: 203.421) 8,8 us / 102,9k/s Tiền phân tích ResponseCache p50 &amp; ops/s (35,15x vs chưa cache, 58,5x vs M16) 7,61M / 748k/s Phát tán SPMC thuần Rust &amp; ghi Audit WAL kim "
   },
   {
-    "title": "20 Bất biến, STE-100 & Bài báo",
+    "title": "20 Bất biến, OPT-001..016 & Bài báo",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/invariants-and-glossary.html",
-    "snippet": "Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.",
-    "keywords": "20 Bất biến, STE-100 & Bài báo Kiểm tra 20 bất biến chuẩn tắc INV-01..20, từ điển kiểm soát ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML. Tra cứu trọn bộ 20 bất biến kiến trúc (`INV-01..20`), từ điển kiểm soát thuật ngữ chuẩn ASD-STE100, trích dẫn BibTeX và toàn văn bài báo khoa học bản PDF/HTML."
+    "snippet": "Kiểm tra 20 bất biến chuẩn tắc INV-01..20, quy tắc OPT-001..016 của động cơ thích ứng, từ điển ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML.",
+    "keywords": "20 Bất biến, OPT-001..016 & Bài báo Kiểm tra 20 bất biến chuẩn tắc INV-01..20, quy tắc OPT-001..016 của động cơ thích ứng, từ điển ASD-STE100, trích dẫn BibTeX và toàn văn bài báo PDF/HTML. Tra cứu trọn bộ 20 bất biến kiến trúc (`INV-01..20`), từ điển kiểm soát thuật ngữ chuẩn ASD-STE100, trích dẫn BibTeX và toàn văn bài báo khoa học bản PDF/HTML."
   },
   {
-    "title": "Bảng 20 Bất biến Kiến trúc (INV-01 – INV-20) — 20 Bất biến, STE-100 & Bài báo",
+    "title": "Bảng 20 Bất biến Kiến trúc (INV-01 – INV-20) — 20 Bất biến, OPT-001..016 & Bài báo",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/invariants-and-glossary.html#invariants-matrix",
     "snippet": "20 bất biến chuẩn tắc được kiểm tra tự động trong GAP Mã Tên &amp; Yêu cầu Mặt phẳng / Crate thực thi Trạng thái kiểm chứng",
-    "keywords": "Bảng 20 Bất biến Kiến trúc (INV-01 – INV-20) 20 Bất biến, STE-100 & Bài báo 20 bất biến chuẩn tắc được kiểm tra tự động trong GAP Mã Tên &amp; Yêu cầu Mặt phẳng / Crate thực thi Trạng thái kiểm chứng"
+    "keywords": "Bảng 20 Bất biến Kiến trúc (INV-01 – INV-20) 20 Bất biến, OPT-001..016 & Bài báo 20 bất biến chuẩn tắc được kiểm tra tự động trong GAP Mã Tên &amp; Yêu cầu Mặt phẳng / Crate thực thi Trạng thái kiểm chứng"
   },
   {
-    "title": "Từ điển Kiểm soát Chuẩn ASD-STE100 — 20 Bất biến, STE-100 & Bài báo",
+    "title": "Quy tắc Động cơ Thích ứng M21 (OPT-001 – OPT-016, spec/20-adaptive-engine.md) — 20 Bất biến, OPT-001..016 & Bài báo",
+    "section": "Vận hành & Tra cứu",
+    "href": "vi/reference/invariants-and-glossary.html#opt-rules-matrix",
+    "snippet": "Mười sáu yêu cầu chuẩn tắc điều phối bộ lọc xác suất, lựa chọn thích ứng theo phần cứng và tăng tốc thực thi zero-trust của GAP v2.0.0 ( 13 MUST / 3 SHOULD , 74 marker kiểm thử, 0 MUST thiếu",
+    "keywords": "Quy tắc Động cơ Thích ứng M21 (OPT-001 – OPT-016, spec/20-adaptive-engine.md) 20 Bất biến, OPT-001..016 & Bài báo Mười sáu yêu cầu chuẩn tắc điều phối bộ lọc xác suất, lựa chọn thích ứng theo phần cứng và tăng tốc thực thi zero-trust của GAP v2.0.0 ( 13 MUST / 3 SHOULD , 74 marker kiểm thử, 0 MUST thiếu test): Bảng OPT-001..OPT-016 Động cơ Thích ứng Phần cứng (spec/20-adaptive-engine.md) Mã Nghĩa vụ ADR / Bất biến Tóm tắt &amp; Kiểm chứng Thực tế OPT-001 MUST ADR-057 · INV-04 , INV-09 Kỷ luật bộ lọc chỉ phủ định zero-trust: 0% FN, không cấp Allow , khóa theo"
+  },
+  {
+    "title": "Từ điển Kiểm soát Chuẩn ASD-STE100 — 20 Bất biến, OPT-001..016 & Bài báo",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/invariants-and-glossary.html#ste100-dictionary",
     "snippet": "Để tránh LLM tự bịa từ đồng nghĩa khi đọc/viết tài liệu kỹ thuật, bộ docs/ste100/ và dist/check-ste100.py quy định mỗi khái niệm mang một tên chuẩn duy nhất và giới hạn câu thủ tục tối đa 20",
-    "keywords": "Từ điển Kiểm soát Chuẩn ASD-STE100 20 Bất biến, STE-100 & Bài báo Để tránh LLM tự bịa từ đồng nghĩa khi đọc/viết tài liệu kỹ thuật, bộ docs/ste100/ và dist/check-ste100.py quy định mỗi khái niệm mang một tên chuẩn duy nhất và giới hạn câu thủ tục tối đa 20 từ: Thuật ngữ chuẩn ASD-STE100 trong GAP Thuật ngữ chuẩn Nghĩa trong GAP Từ cấm (không dùng thay thế)"
+    "keywords": "Từ điển Kiểm soát Chuẩn ASD-STE100 20 Bất biến, OPT-001..016 & Bài báo Để tránh LLM tự bịa từ đồng nghĩa khi đọc/viết tài liệu kỹ thuật, bộ docs/ste100/ và dist/check-ste100.py quy định mỗi khái niệm mang một tên chuẩn duy nhất và giới hạn câu thủ tục tối đa 20 từ: Thuật ngữ chuẩn ASD-STE100 trong GAP Thuật ngữ chuẩn Nghĩa trong GAP Từ cấm (không dùng thay thế)"
   },
   {
-    "title": "Bài báo Khoa học & Trích dẫn Học thuật — 20 Bất biến, STE-100 & Bài báo",
+    "title": "Bài báo Khoa học & Trích dẫn Học thuật — 20 Bất biến, OPT-001..016 & Bài báo",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/invariants-and-glossary.html#paper-and-citation",
     "snippet": "Đọc Bài báo (HTML) Tải Bài báo PDF CITATION.cff bibtex",
-    "keywords": "Bài báo Khoa học & Trích dẫn Học thuật 20 Bất biến, STE-100 & Bài báo Đọc Bài báo (HTML) Tải Bài báo PDF CITATION.cff bibtex"
+    "keywords": "Bài báo Khoa học & Trích dẫn Học thuật 20 Bất biến, OPT-001..016 & Bài báo Đọc Bài báo (HTML) Tải Bài báo PDF CITATION.cff bibtex"
   }
 ];
