@@ -4,11 +4,17 @@
 //! Spec references: `RUN-020`, `RUN-021`, `RUN-022`, `RUN-023`, `RUN-024`, `RUN-025`, `RUN-026`,
 //! `INV-18`.
 
-use std::collections::{BTreeMap, BTreeSet};
+pub mod bloom_semi_join;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+pub use bloom_semi_join::{
+    BloomSemiJoinFilter, select_join_strategy_for_config, select_join_strategy_with_threshold,
+};
 
 use gap_core::error::{ErrorCode, GapError, GapResult, PathSegment, RetryInfo};
 use gap_core::ids::TenantId;
@@ -139,6 +145,7 @@ impl JoinExecConfig {
 pub struct CanonicalJoinKey {
     encoded: String,
     tuple: Vec<Value>,
+    hash128: u128,
 }
 
 impl Ord for CanonicalJoinKey {
@@ -155,7 +162,7 @@ impl PartialOrd for CanonicalJoinKey {
 
 impl std::hash::Hash for CanonicalJoinKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.encoded.hash(state);
+        self.hash128.hash(state);
     }
 }
 
@@ -172,6 +179,12 @@ impl CanonicalJoinKey {
         &self.encoded
     }
 
+    /// Returns the precomputed deterministic 128-bit BLAKE3 digest of [`Self::as_encoded`].
+    #[must_use]
+    pub const fn hash128(&self) -> u128 {
+        self.hash128
+    }
+
     /// Encodes a slice of key JSON values canonically, preserving number/string type distinctions.
     #[must_use]
     pub fn from_tuple(values: Vec<Value>) -> Self {
@@ -183,11 +196,22 @@ impl CanonicalJoinKey {
             write_canonical_value(val, &mut out);
         }
         out.push(']');
+        let hash128 = canonical_key_hash128(&out);
         Self {
             encoded: out,
             tuple: values,
+            hash128,
         }
     }
+}
+
+/// Computes the deterministic 128-bit BLAKE3 digest of a canonically encoded join key.
+#[inline]
+pub(crate) fn canonical_key_hash128(encoded: &str) -> u128 {
+    let digest = gap_sec::crypto::blake3_hash(encoded.as_bytes());
+    let mut prefix = [0_u8; 16];
+    prefix.copy_from_slice(&digest[..16]);
+    u128::from_le_bytes(prefix)
 }
 
 /// Encodes a single typed JSON value canonically so `42` and `"42"` never collide (`RUN-020`).
@@ -198,7 +222,7 @@ pub fn encode_canonical_key_value(value: &Value) -> String {
     out
 }
 
-fn write_canonical_value(value: &Value, out: &mut String) {
+pub(crate) fn write_canonical_value(value: &Value, out: &mut String) {
     match value {
         Value::Null => out.push('n'),
         Value::Bool(b) => {
@@ -561,7 +585,7 @@ pub async fn execute_foreach_join_with_budget(
 
     let chunk_results = futures_util::future::join_all(chunk_futs).await;
 
-    let mut rhs_by_key: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut rhs_by_key: JoinKeyIndex<Vec<Value>> = JoinKeyIndex::new();
     let mut errors = Vec::new();
     let mut extra_errors = Vec::new();
     let mut partial = false;
@@ -789,16 +813,15 @@ pub async fn execute_remote_predicate_join_with_budget(
         ));
     }
 
-    let mut rhs_by_key: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut rhs_by_key: JoinKeyIndex<Vec<Value>> = JoinKeyIndex::new();
     index_chunk_rows(chunk_out.data, &mut rhs_by_key);
 
-    // Filter out rows whose key is not in `extracted.key_index` when fallback ran.
-    let valid_keys: BTreeSet<&str> = extracted
-        .unique_keys
-        .iter()
-        .map(|entry| entry.key.as_encoded())
-        .collect();
-    rhs_by_key.retain(|k, _| valid_keys.contains(k.as_str()));
+    // Filter out rows whose key is not in `extracted.unique_keys` when fallback ran.
+    let mut valid_keys: JoinKeyIndex<()> = JoinKeyIndex::new();
+    for entry in &extracted.unique_keys {
+        valid_keys.insert(entry.key.clone(), ());
+    }
+    rhs_by_key.retain_keys(|k| valid_keys.get(k).is_some());
 
     let stitched_rhs_rows: usize = rhs_by_key.values().map(Vec::len).sum();
     let mut errors = Vec::new();
@@ -831,6 +854,66 @@ pub async fn execute_remote_predicate_join_with_budget(
     })
 }
 
+/// Collision-safe hash index keyed by precomputed 128-bit digest with exact canonical string
+/// verification inside each bucket (`INV-18`, `OPT-012`).
+struct JoinKeyIndex<V> {
+    buckets: HashMap<u128, Vec<(CanonicalJoinKey, V)>>,
+}
+
+impl<V> JoinKeyIndex<V> {
+    fn new() -> Self {
+        Self {
+            buckets: HashMap::new(),
+        }
+    }
+
+    fn get(&self, key: &CanonicalJoinKey) -> Option<&V> {
+        let bucket = self.buckets.get(&key.hash128())?;
+        bucket
+            .iter()
+            .find_map(|(k, v)| (k.as_encoded() == key.as_encoded()).then_some(v))
+    }
+
+    fn insert(&mut self, key: CanonicalJoinKey, value: V) {
+        let bucket = self.buckets.entry(key.hash128()).or_default();
+        if let Some((_, existing)) = bucket
+            .iter_mut()
+            .find(|(k, _)| k.as_encoded() == key.as_encoded())
+        {
+            *existing = value;
+        } else {
+            bucket.push((key, value));
+        }
+    }
+
+    fn entry_or_default(&mut self, key: CanonicalJoinKey) -> &mut V
+    where
+        V: Default,
+    {
+        let bucket = self.buckets.entry(key.hash128()).or_default();
+        let idx = bucket
+            .iter()
+            .position(|(k, _)| k.as_encoded() == key.as_encoded())
+            .unwrap_or_else(|| {
+                let next = bucket.len();
+                bucket.push((key, V::default()));
+                next
+            });
+        &mut bucket[idx].1
+    }
+
+    fn retain_keys(&mut self, mut keep: impl FnMut(&CanonicalJoinKey) -> bool) {
+        self.buckets.retain(|_, bucket| {
+            bucket.retain(|(k, _)| keep(k));
+            !bucket.is_empty()
+        });
+    }
+
+    fn values(&self) -> impl Iterator<Item = &V> {
+        self.buckets.values().flat_map(|b| b.iter().map(|(_, v)| v))
+    }
+}
+
 struct KeyBucket {
     key: CanonicalJoinKey,
     lhs_indexes: Vec<usize>,
@@ -847,7 +930,7 @@ fn extract_and_dedup_keys(
     max_join_keys: usize,
 ) -> GapResult<ExtractedKeys> {
     let mut unique_keys: Vec<KeyBucket> = Vec::new();
-    let mut key_to_slot: BTreeMap<String, usize> = BTreeMap::new();
+    let mut key_to_slot: JoinKeyIndex<usize> = JoinKeyIndex::new();
     let mut null_row_indexes = Vec::new();
 
     for (row_idx, row) in lhs_rows.iter().enumerate() {
@@ -873,7 +956,7 @@ fn extract_and_dedup_keys(
         }
 
         let canon = CanonicalJoinKey::from_tuple(tuple);
-        if let Some(&slot) = key_to_slot.get(canon.as_encoded()) {
+        if let Some(&slot) = key_to_slot.get(&canon) {
             unique_keys[slot].lhs_indexes.push(row_idx);
         } else {
             if unique_keys.len() >= max_join_keys {
@@ -884,7 +967,7 @@ fn extract_and_dedup_keys(
                 ));
             }
             let slot = unique_keys.len();
-            key_to_slot.insert(canon.as_encoded().to_owned(), slot);
+            key_to_slot.insert(canon.clone(), slot);
             unique_keys.push(KeyBucket {
                 key: canon,
                 lhs_indexes: vec![row_idx],
@@ -915,7 +998,7 @@ fn chunk_row_len(data: &ForeachBatchRows) -> usize {
     }
 }
 
-fn index_chunk_rows(data: ForeachBatchRows, rhs_by_key: &mut BTreeMap<String, Vec<Value>>) {
+fn index_chunk_rows(data: ForeachBatchRows, rhs_by_key: &mut JoinKeyIndex<Vec<Value>>) {
     match data {
         ForeachBatchRows::Keyed(entries) => {
             for (tuple, rhs_row) in entries {
@@ -923,10 +1006,7 @@ fn index_chunk_rows(data: ForeachBatchRows, rhs_by_key: &mut BTreeMap<String, Ve
                     continue;
                 }
                 let key = CanonicalJoinKey::from_tuple(tuple);
-                rhs_by_key
-                    .entry(key.as_encoded().to_owned())
-                    .or_default()
-                    .push(rhs_row);
+                rhs_by_key.entry_or_default(key).push(rhs_row);
             }
         }
         ForeachBatchRows::Flat {
@@ -952,10 +1032,7 @@ fn index_chunk_rows(data: ForeachBatchRows, rhs_by_key: &mut BTreeMap<String, Ve
                     continue;
                 }
                 let key = CanonicalJoinKey::from_tuple(tuple);
-                rhs_by_key
-                    .entry(key.as_encoded().to_owned())
-                    .or_default()
-                    .push(rhs_row);
+                rhs_by_key.entry_or_default(key).push(rhs_row);
             }
         }
     }
@@ -965,7 +1042,7 @@ fn index_chunk_rows(data: ForeachBatchRows, rhs_by_key: &mut BTreeMap<String, Ve
 fn stitch_indexed_rows(
     stitched_rows: &mut [Value],
     extracted: &ExtractedKeys,
-    rhs_by_key: &BTreeMap<String, Vec<Value>>,
+    rhs_by_key: &JoinKeyIndex<Vec<Value>>,
     failed_lhs_indexes: &BTreeSet<usize>,
     config: &JoinExecConfig,
     non_null: bool,
@@ -1012,7 +1089,7 @@ fn stitch_indexed_rows(
             continue;
         }
 
-        let matched = rhs_by_key.get(bucket.key.as_encoded());
+        let matched = rhs_by_key.get(&bucket.key);
         match config.cardinality {
             JoinCardinality::OneToOne | JoinCardinality::ManyToOne => match matched {
                 None => {

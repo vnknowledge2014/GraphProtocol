@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::StoreError;
 
+pub use gap_core::filters::ShieldStats;
 pub use memory::InMemoryIdempotencyStore;
 pub use sqlite::SqliteIdempotencyStore;
 
