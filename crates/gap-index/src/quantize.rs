@@ -17,11 +17,21 @@ const SQ8_MIN_RESCORE_POOL: usize = 64;
 /// Rescore pool multiplier (`4 * limit`) for [`Sq8VectorIndex::search`].
 const SQ8_RESCORE_MULTIPLIER: usize = 4;
 
-/// Minimum candidate pool size rescored in exact `f32` for [`BinaryVectorIndex::search`].
-const BINARY_MIN_RESCORE_POOL: usize = 128;
+/// Dimension threshold below which [`BinaryVectorIndex::search`] uses higher rescore oversampling
+/// to compensate for higher relative Hamming-distance variance at low bit widths.
+const BINARY_LOW_DIM_THRESHOLD: usize = 256;
 
-/// Rescore pool multiplier (`8 * limit`) for [`BinaryVectorIndex::search`].
-const BINARY_RESCORE_MULTIPLIER: usize = 8;
+/// Minimum candidate pool size rescored in exact `f32` for low-dim (`<= 256`) [`BinaryVectorIndex::search`].
+const BINARY_LOW_DIM_MIN_RESCORE_POOL: usize = 768;
+
+/// Rescore pool multiplier (`64 * limit`) for low-dim (`<= 256`) [`BinaryVectorIndex::search`].
+const BINARY_LOW_DIM_RESCORE_MULTIPLIER: usize = 64;
+
+/// Minimum candidate pool size rescored in exact `f32` for higher-dim (`> 256`) [`BinaryVectorIndex::search`].
+const BINARY_HIGH_DIM_MIN_RESCORE_POOL: usize = 256;
+
+/// Rescore pool multiplier (`16 * limit`) for higher-dim (`> 256`) [`BinaryVectorIndex::search`].
+const BINARY_HIGH_DIM_RESCORE_MULTIPLIER: usize = 16;
 
 /// Chunk size (in 16-lane blocks) ensuring `i32` accumulators in [`dot_i8_16x`] never overflow
 /// even for arbitrarily high vector dimensions (`8192 * 16 * 128 * 128 = 2.15e9` -> use `4096`).
@@ -549,12 +559,12 @@ impl Sq8VectorIndex {
     }
 }
 
-fn pack_sign_bits(vec: &[f32], dst: &mut Vec<u64>) {
+fn pack_sign_bits_centered(vec: &[f32], dim_means: &[f32], dst: &mut Vec<u64>) {
     let words = vec.len().div_ceil(64);
     let base = dst.len();
     dst.resize(base + words, 0_u64);
-    for (idx, &val) in vec.iter().enumerate() {
-        if val >= 0.0 {
+    for (idx, (&val, &mean)) in vec.iter().zip(dim_means.iter()).enumerate() {
+        if val - mean >= 0.0 {
             dst[base + idx / 64] |= 1_u64 << (idx % 64);
         }
     }
@@ -569,12 +579,14 @@ fn hamming_distance_u64(a: &[u64], b: &[u64]) -> u32 {
     dist
 }
 
-/// 1-bit sign-quantized packed `u64` binary vector index using hardware `u64::count_ones()`
-/// Hamming distance pre-filtering and exact `f32` rescoring (`OPT-010`, `INV-05`, `INV-09`).
+/// 1-bit mean-centered sign-quantized packed `u64` binary vector index using hardware
+/// `u64::count_ones()` Hamming distance pre-filtering and exact `f32` rescoring (`OPT-010`,
+/// `INV-05`, `INV-09`).
 #[derive(Debug, Clone)]
 pub struct BinaryVectorIndex {
     dim: usize,
     words_per_vec: usize,
+    dim_means: Vec<f32>,
     codes: Vec<u64>,
     raw_vectors: Vec<f32>,
     doc_ids: Vec<usize>,
@@ -612,6 +624,11 @@ impl BinaryVectorIndex {
 
         let n = entries.len();
         let mut codes = Vec::with_capacity(total_words);
+        let mut mean_sums = if n == 0 {
+            Vec::new()
+        } else {
+            vec![0.0_f64; dim]
+        };
         let mut raw_vectors = Vec::with_capacity(total_floats);
         let mut doc_ids = Vec::with_capacity(n);
         let mut tie_keys = Vec::with_capacity(n);
@@ -628,16 +645,33 @@ impl BinaryVectorIndex {
                 ));
             }
             normalize_l2(&mut vec)?;
-            pack_sign_bits(&vec, &mut codes);
+            for (sum, &val) in mean_sums.iter_mut().zip(vec.iter()) {
+                *sum += f64::from(val);
+            }
             raw_vectors.extend_from_slice(&vec);
             doc_ids.push(doc_id);
             tie_keys.push(tie_key);
             tenants.push(tenant);
         }
 
+        let dim_means: Vec<f32> = if n == 0 {
+            Vec::new()
+        } else {
+            let count = n as f64;
+            mean_sums
+                .into_iter()
+                .map(|sum| (sum / count) as f32)
+                .collect()
+        };
+        for slot in 0..n {
+            let start = slot * dim;
+            pack_sign_bits_centered(&raw_vectors[start..start + dim], &dim_means, &mut codes);
+        }
+
         Ok(Self {
             dim,
             words_per_vec,
+            dim_means,
             codes,
             raw_vectors,
             doc_ids,
@@ -680,11 +714,14 @@ impl BinaryVectorIndex {
         self.doc_ids.is_empty()
     }
 
-    /// Heap bytes occupied by the packed 1-bit sign vectors (excluding the exact `f32` rescore
-    /// buffer).
+    /// Heap bytes occupied by the packed 1-bit sign vectors and per-dimension centering means
+    /// (excluding the exact `f32` rescore buffer).
     #[must_use]
     pub fn memory_bytes(&self) -> usize {
-        self.codes.len().saturating_mul(size_of::<u64>())
+        self.codes
+            .len()
+            .saturating_mul(size_of::<u64>())
+            .saturating_add(self.dim_means.len().saturating_mul(size_of::<f32>()))
     }
 
     /// Equivalent raw `f32` vector storage bytes (`len * dim * 4`).
@@ -703,9 +740,10 @@ impl BinaryVectorIndex {
             .saturating_add(self.raw_vectors.len().saturating_mul(size_of::<f32>()))
     }
 
-    /// Searches packed 1-bit sign vectors using hardware `count_ones()` Hamming distance with
-    /// pre-scoring `tenant` + `visibility` filtering, then rescores the top `max(8 * limit, 128)`
-    /// candidates in exact `f32` (`OPT-010`, `INV-05`).
+    /// Searches packed 1-bit mean-centered sign vectors using hardware `count_ones()` Hamming
+    /// distance with pre-scoring `tenant` + `visibility` filtering, then rescores a
+    /// dimension-adaptive candidate pool in exact `f32` (`max(64 * limit, 768)` for `dim <= 256`,
+    /// `max(16 * limit, 256)` for `dim > 256`) (`OPT-010`, `INV-05`).
     ///
     /// # Errors
     ///
@@ -734,13 +772,25 @@ impl BinaryVectorIndex {
         normalize_l2(&mut norm_query)?;
 
         let mut q_bits = Vec::with_capacity(self.words_per_vec);
-        pack_sign_bits(&norm_query, &mut q_bits);
+        pack_sign_bits_centered(&norm_query, &self.dim_means, &mut q_bits);
 
+        let (multiplier, min_pool) = if self.dim <= BINARY_LOW_DIM_THRESHOLD {
+            (
+                BINARY_LOW_DIM_RESCORE_MULTIPLIER,
+                BINARY_LOW_DIM_MIN_RESCORE_POOL,
+            )
+        } else {
+            (
+                BINARY_HIGH_DIM_RESCORE_MULTIPLIER,
+                BINARY_HIGH_DIM_MIN_RESCORE_POOL,
+            )
+        };
         let rescore_k = limit
-            .saturating_mul(BINARY_RESCORE_MULTIPLIER)
-            .max(BINARY_MIN_RESCORE_POOL)
+            .saturating_mul(multiplier)
+            .max(min_pool)
             .min(self.doc_ids.len());
-        let mut top_k: BinaryHeap<WorstHamming<'_>> = BinaryHeap::with_capacity(rescore_k.min(256));
+        let mut top_k: BinaryHeap<WorstHamming<'_>> =
+            BinaryHeap::with_capacity(rescore_k.min(1024));
 
         for (slot, (&doc_id, row_tenant)) in
             self.doc_ids.iter().zip(self.tenants.iter()).enumerate()
@@ -788,5 +838,202 @@ impl BinaryVectorIndex {
             .into_iter()
             .map(|c| (self.doc_ids[c.slot], c.score))
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use crate::FlatVectorIndex;
+
+    struct SplitMix64(u64);
+
+    impl SplitMix64 {
+        const fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+
+        fn next_f32(&mut self) -> f32 {
+            ((self.next_u64() >> 40) as f32) / ((1_u64 << 24) as f32)
+        }
+
+        fn next_approx_normal(&mut self) -> f32 {
+            let mut sum = 0.0_f32;
+            for _ in 0..6 {
+                sum += self.next_f32();
+            }
+            (sum - 3.0) * 2.0_f32.sqrt()
+        }
+
+        fn next_usize(&mut self, bound: usize) -> usize {
+            (self.next_u64() as usize) % bound
+        }
+    }
+
+    // spec: OPT-010
+    #[test]
+    fn binary_dim_means_centering_and_empty_index() {
+        let empty = BinaryVectorIndex::from_f32_vectors(128, &[]).expect("empty build");
+        assert!(empty.is_empty());
+        assert!(empty.dim_means.is_empty());
+        assert_eq!(empty.memory_bytes(), 0);
+
+        // Vectors clustered strictly in the positive orthant with strong shared bias:
+        // uncentered sign bits collapse nearly every code to all-1s, while `dim_means`
+        // centering separates dimensions relative to the corpus mean.
+        let dim = 64_usize;
+        let count = 200_usize;
+        let mut rng = SplitMix64::new(0xB1A5_CE17);
+        let mut vectors = Vec::with_capacity(count);
+        for _ in 0..count {
+            let v: Vec<f32> = (0..dim)
+                .map(|d| {
+                    2.0 + if d % 2 == 0 { 0.35 } else { -0.35 } + rng.next_approx_normal() * 0.25
+                })
+                .collect();
+            vectors.push(v);
+        }
+
+        let bin = BinaryVectorIndex::from_f32_vectors(dim, &vectors).expect("binary build");
+        assert_eq!(bin.dim_means.len(), dim);
+        assert_eq!(
+            bin.memory_bytes(),
+            bin.codes.len() * size_of::<u64>() + dim * size_of::<f32>()
+        );
+        // Verify stored mean matches f64 mean of normalized vectors.
+        for d in 0..dim {
+            let expected = (0..count)
+                .map(|i| f64::from(bin.raw_vectors[i * dim + d]))
+                .sum::<f64>()
+                / (count as f64);
+            assert!(
+                (f64::from(bin.dim_means[d]) - expected).abs() < 1e-6,
+                "dim {d}: got {}, expected {expected}",
+                bin.dim_means[d]
+            );
+        }
+        // Centered codes must contain a healthy mix of 0 and 1 bits instead of collapsing to all-1s.
+        let ones: u32 = bin.codes.iter().map(|w| w.count_ones()).sum();
+        let total_bits = (count * dim) as u32;
+        assert!(
+            ones > total_bits / 4 && ones < (total_bits * 3) / 4,
+            "expected balanced centered sign bits, got {ones}/{total_bits}"
+        );
+
+        let tenant = TenantId::default_tenant();
+        let entries: Vec<_> = vectors
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (i, tenant.clone(), format!("b.{i:08}"), v.clone()))
+            .collect();
+        let flat = FlatVectorIndex::build(dim, entries).expect("flat build");
+        let vis = VisibilityBitset::new_all_visible(count);
+
+        let mut recall_sum = 0.0_f64;
+        let queries = 20_usize;
+        for _ in 0..queries {
+            let base = &vectors[rng.next_usize(count)];
+            let q: Vec<f32> = base
+                .iter()
+                .map(|&x| x + rng.next_approx_normal() * 0.02)
+                .collect();
+            let exact = flat.search(&tenant, &q, &vis, 10).expect("flat search");
+            let approx = bin.search(&tenant, &q, &vis, 10).expect("bin search");
+            let exact_ids: HashSet<usize> = exact.into_iter().map(|(id, _)| id).collect();
+            let hits = approx
+                .into_iter()
+                .filter(|(id, _)| exact_ids.contains(id))
+                .count();
+            recall_sum += hits as f64 / exact_ids.len() as f64;
+        }
+        let recall = recall_sum / queries as f64;
+        assert!(
+            recall >= 0.99,
+            "expected centered Recall@10 >= 0.99 on positive-orthant data, got {recall:.4}"
+        );
+    }
+
+    // spec: OPT-010
+    #[test]
+    fn binary_128d_clustered_recall_at_10_and_memory_ratio() {
+        let dim = 128_usize;
+        let clusters = 64_usize;
+        let per_cluster = 64_usize;
+        let count = clusters * per_cluster;
+        let cluster_sigma = 0.08_f32;
+        let query_jitter = 0.03_f32;
+        let num_queries = 50_usize;
+        let top_k = 10_usize;
+
+        let mut rng = SplitMix64::new(0x4741_505F_4D32_3100 ^ 0x2002);
+        let mut centroids = Vec::with_capacity(clusters);
+        for _ in 0..clusters {
+            let mut c: Vec<f32> = (0..dim).map(|_| rng.next_approx_normal()).collect();
+            normalize_l2(&mut c).expect("norm centroid");
+            centroids.push(c);
+        }
+
+        let mut vectors = Vec::with_capacity(count);
+        for i in 0..count {
+            let centroid = &centroids[i % clusters];
+            let mut v: Vec<f32> = centroid
+                .iter()
+                .map(|&cv| cv + rng.next_approx_normal() * cluster_sigma)
+                .collect();
+            normalize_l2(&mut v).expect("norm vec");
+            vectors.push(v);
+        }
+
+        let tenant = TenantId::default_tenant();
+        let entries: Vec<_> = vectors
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (i, tenant.clone(), format!("vec.{i:06}"), v.clone()))
+            .collect();
+        let flat = FlatVectorIndex::build(dim, entries).expect("flat build");
+        let bin = BinaryVectorIndex::from_f32_vectors(dim, &vectors).expect("binary build");
+
+        let ratio = bin.memory_bytes() as f64 / bin.f32_equivalent_bytes() as f64;
+        assert!(
+            ratio <= 0.05,
+            "expected BinaryVectorIndex memory_bytes <= 5% of f32, got {ratio:.4}"
+        );
+
+        let vis = VisibilityBitset::new_all_visible(count);
+        let mut recall_sum = 0.0_f64;
+        for _ in 0..num_queries {
+            let base = &vectors[rng.next_usize(count)];
+            let mut q: Vec<f32> = base
+                .iter()
+                .map(|&bv| bv + rng.next_approx_normal() * query_jitter)
+                .collect();
+            normalize_l2(&mut q).expect("norm query");
+
+            let exact = flat.search(&tenant, &q, &vis, top_k).expect("flat search");
+            let approx = bin.search(&tenant, &q, &vis, top_k).expect("bin search");
+            assert_eq!(approx.len(), top_k);
+
+            let exact_ids: HashSet<usize> = exact.into_iter().map(|(id, _)| id).collect();
+            let hits = approx
+                .into_iter()
+                .filter(|(id, _)| exact_ids.contains(id))
+                .count();
+            recall_sum += hits as f64 / exact_ids.len() as f64;
+        }
+        let recall = recall_sum / num_queries as f64;
+        assert!(
+            recall >= 0.95,
+            "expected 128-dim clustered Recall@10 >= 0.95, got {recall:.4}"
+        );
     }
 }
