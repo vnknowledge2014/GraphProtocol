@@ -6,7 +6,7 @@
 //! (`state_count * num_classes <= MAX_DENSE_CELLS`) additionally compile a byte-class-compressed
 //! dense DFA transition table for single-load-per-byte scanning in the common non-pending state.
 //! Larger automata stay in compact flat CSR arrays while preserving linear-time root skipping via
-//! a 256-bit first-byte bitmap (`[u64; 4]`).
+//! a 256-bit first-byte bitmap (`[u64; 4]`) and an 8 KiB 2-byte prefix bitmap (`Box<[u64; 1024]>`).
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -14,8 +14,8 @@ use std::fmt;
 
 use zeroize::Zeroize;
 
-/// Maximum dense DFA transition table size (`131,072 * 4B = 512 KiB`).
-const MAX_DENSE_CELLS: usize = 131_072;
+/// Maximum dense DFA transition table size (`2,097,152 * 4B = 8 MiB`).
+const MAX_DENSE_CELLS: usize = 2_097_152;
 
 /// Sentinel index for linked-list trie construction.
 const NONE_IDX: u32 = u32::MAX;
@@ -40,6 +40,7 @@ pub struct CompiledSecretAutomaton {
     pattern_count: usize,
     min_pattern_len: usize,
     first_byte_mask: [u64; 4],
+    prefix2_mask: Box<[u64; 1024]>,
     root_next: [u32; 256],
     edge_offsets: Box<[u32]>,
     edge_bytes: Box<[u8]>,
@@ -65,6 +66,7 @@ impl fmt::Debug for CompiledSecretAutomaton {
 impl Drop for CompiledSecretAutomaton {
     fn drop(&mut self) {
         self.first_byte_mask.zeroize();
+        self.prefix2_mask.as_mut_slice().zeroize();
         self.root_next.zeroize();
         self.edge_bytes.zeroize();
         self.edge_targets.zeroize();
@@ -87,6 +89,7 @@ impl CompiledSecretAutomaton {
             pattern_count: 0,
             min_pattern_len: 0,
             first_byte_mask: [0_u64; 4],
+            prefix2_mask: Box::new([0_u64; 1024]),
             root_next: [0_u32; 256],
             edge_offsets: Box::new([0, 0]),
             edge_bytes: Box::new([]),
@@ -118,6 +121,15 @@ impl CompiledSecretAutomaton {
 
         let pattern_count = sorted.len();
         let min_pattern_len = sorted.iter().map(|p| p.len()).min().unwrap_or(0);
+        let mut prefix2_mask = Box::new([0_u64; 1024]);
+        if min_pattern_len >= 2 {
+            for pattern in &sorted {
+                if let (Some(&b0), Some(&b1)) = (pattern.first(), pattern.get(1)) {
+                    let pair = (usize::from(b0) << 8) | usize::from(b1);
+                    prefix2_mask[pair >> 6] |= 1_u64 << (pair & 63);
+                }
+            }
+        }
 
         // First-child / last-child / next-sibling flat pools avoid per-node heap allocations.
         // Because `sorted` is in lexicographical order, every newly inserted outgoing edge byte
@@ -272,6 +284,7 @@ impl CompiledSecretAutomaton {
             pattern_count,
             min_pattern_len,
             first_byte_mask,
+            prefix2_mask,
             root_next,
             edge_offsets: edge_offsets.into_boxed_slice(),
             edge_bytes: edge_bytes.into_boxed_slice(),
@@ -361,11 +374,22 @@ impl CompiledSecretAutomaton {
                     }
                 } else {
                     if state == 0 {
-                        while cursor < bytes.len() && !self.starts_pattern(bytes[cursor]) {
-                            cursor += 1;
-                        }
-                        if cursor >= bytes.len() {
-                            break;
+                        if self.min_pattern_len >= 2 {
+                            while cursor + 1 < bytes.len()
+                                && !self.starts_pattern_pair(bytes[cursor], bytes[cursor + 1])
+                            {
+                                cursor += 1;
+                            }
+                            if cursor + 1 >= bytes.len() {
+                                break;
+                            }
+                        } else {
+                            while cursor < bytes.len() && !self.starts_pattern(bytes[cursor]) {
+                                cursor += 1;
+                            }
+                            if cursor >= bytes.len() {
+                                break;
+                            }
                         }
                     }
                     let next = self.next_state_fast(state, bytes[cursor]);
@@ -420,6 +444,13 @@ impl CompiledSecretAutomaton {
     fn starts_pattern(&self, b: u8) -> bool {
         let word = self.first_byte_mask[usize::from(b >> 6)];
         (word & (1_u64 << (b & 63))) != 0
+    }
+
+    #[inline]
+    fn starts_pattern_pair(&self, b0: u8, b1: u8) -> bool {
+        let pair = (usize::from(b0) << 8) | usize::from(b1);
+        let word = self.prefix2_mask[pair >> 6];
+        (word & (1_u64 << (pair & 63))) != 0
     }
 
     #[inline]

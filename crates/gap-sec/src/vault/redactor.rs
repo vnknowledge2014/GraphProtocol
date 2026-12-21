@@ -520,58 +520,56 @@ fn builtin_pattern_hints(input: &str) -> u8 {
     hints
 }
 
-fn scrub_builtin_patterns_cow(input: &str) -> Cow<'_, str> {
+#[inline]
+fn apply_cow<'a>(cur: Cow<'a, str>, f: impl FnOnce(&str) -> Cow<'_, str>) -> Cow<'a, str> {
+    match cur {
+        Cow::Borrowed(s) => match f(s) {
+            Cow::Borrowed(_) => Cow::Borrowed(s),
+            Cow::Owned(next) if next != s => Cow::Owned(next),
+            Cow::Owned(_) => Cow::Borrowed(s),
+        },
+        Cow::Owned(s) => match f(&s) {
+            Cow::Borrowed(_) => Cow::Owned(s),
+            Cow::Owned(next) if next != s => Cow::Owned(next),
+            Cow::Owned(_) => Cow::Owned(s),
+        },
+    }
+}
+
+pub(super) fn scrub_builtin_patterns_cow(input: &str) -> Cow<'_, str> {
     let hints = builtin_pattern_hints(input);
     if hints == 0 {
         return Cow::Borrowed(input);
     }
     let mut cur: Cow<'_, str> = Cow::Borrowed(input);
     if (hints & HINT_PEM) != 0 {
-        let next = scrub_pem_blocks(cur.as_ref());
-        if next != cur.as_ref() {
-            cur = Cow::Owned(next);
-        }
+        cur = apply_cow(cur, scrub_pem_blocks);
     }
     if (hints & HINT_KV) != 0 {
-        let next = scrub_kv_assignments(cur.as_ref());
-        if next != cur.as_ref() {
-            cur = Cow::Owned(next);
-        }
+        cur = apply_cow(cur, scrub_kv_assignments);
     }
     if (hints & HINT_BEARER) != 0 {
-        let next = scrub_bearer_tokens(cur.as_ref());
-        if next != cur.as_ref() {
-            cur = Cow::Owned(next);
-        }
+        cur = apply_cow(cur, scrub_bearer_tokens);
     }
     if (hints & HINT_URL_USERINFO) != 0 {
-        let next = scrub_url_userinfo(cur.as_ref());
-        if next != cur.as_ref() {
-            cur = Cow::Owned(next);
-        }
+        cur = apply_cow(cur, scrub_url_userinfo);
     }
     if (hints & HINT_JWT) != 0 {
-        let next = scrub_jwts(cur.as_ref());
-        if next != cur.as_ref() {
-            cur = Cow::Owned(next);
-        }
+        cur = apply_cow(cur, scrub_jwts);
     }
     if (hints & HINT_TOKEN_PREFIX) != 0 {
-        let next = scrub_known_token_prefixes(cur.as_ref());
-        if next != cur.as_ref() {
-            cur = Cow::Owned(next);
-        }
+        cur = apply_cow(cur, scrub_known_token_prefixes);
     }
     cur
 }
 
 fn scrub_builtin_patterns_unfiltered(input: &str) -> String {
     let s = scrub_pem_blocks(input);
-    let s = scrub_kv_assignments(&s);
+    let s = scrub_kv_assignments(s.as_ref()).into_owned();
     let s = scrub_bearer_tokens(&s);
-    let s = scrub_url_userinfo(&s);
+    let s = scrub_url_userinfo(s.as_ref()).into_owned();
     let s = scrub_jwts(&s);
-    scrub_known_token_prefixes(&s)
+    scrub_known_token_prefixes(s.as_ref()).into_owned()
 }
 
 /// Returns `true` iff `input` matches any built-in `ADR-034` / `SEC-041` secret pattern.
@@ -610,31 +608,49 @@ fn has_private_pem_marker(lower_text: &str) -> bool {
         || lower_text.contains("secret-key")
 }
 
-fn scrub_pem_blocks(input: &str) -> String {
+fn has_pem_begin_candidate(input: &str) -> bool {
     const DASHES: &str = "-----";
-    let lower = input.to_ascii_lowercase();
-    if !lower.contains(PEM_BEGIN_LOWER) {
-        return input.to_owned();
+    const BEGIN_BYTES: &[u8] = PEM_BEGIN_LOWER.as_bytes();
+    let bytes = input.as_bytes();
+    let mut scan = 0_usize;
+    while let Some(rel) = input[scan..].find(DASHES) {
+        let start = scan + rel;
+        if start + BEGIN_BYTES.len() <= bytes.len()
+            && bytes[start + DASHES.len()..start + BEGIN_BYTES.len()]
+                .eq_ignore_ascii_case(&BEGIN_BYTES[DASHES.len()..])
+        {
+            return true;
+        }
+        scan = start + 1;
     }
-    let mut out = String::with_capacity(input.len());
-    let mut pos = 0;
+    false
+}
+
+fn scrub_pem_blocks(input: &str) -> Cow<'_, str> {
+    const DASHES: &str = "-----";
+    if !has_pem_begin_candidate(input) {
+        return Cow::Borrowed(input);
+    }
+    let lower = input.to_ascii_lowercase();
+    let mut out: Option<String> = None;
+    let mut emit_from = 0_usize;
+    let mut pos = 0_usize;
     while let Some(rel_start) = lower[pos..].find(PEM_BEGIN_LOWER) {
         let start = pos + rel_start;
         let label_start = start + PEM_BEGIN_LOWER.len();
         let Some(rel_close) = input[label_start..].find(DASHES) else {
             if has_private_pem_marker(&lower[label_start..]) {
-                out.push_str(&input[pos..start]);
-                out.push_str(REDACTED_TOKEN);
-                pos = input.len();
+                let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+                buf.push_str(&input[emit_from..start]);
+                buf.push_str(REDACTED_TOKEN);
+                emit_from = input.len();
                 break;
             }
-            out.push_str(&input[pos..label_start]);
             pos = label_start;
             continue;
         };
         let lower_label = &lower[label_start..label_start + rel_close];
         if !is_pem_label(lower_label) || !has_private_pem_marker(lower_label) {
-            out.push_str(&input[pos..label_start]);
             pos = label_start;
             continue;
         }
@@ -648,12 +664,19 @@ fn scrub_pem_blocks(input: &str) -> String {
                     .then_some(end_label_start + end_close_rel + DASHES.len())
             })
             .unwrap_or(input.len());
-        out.push_str(&input[pos..start]);
-        out.push_str(REDACTED_TOKEN);
+        let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+        buf.push_str(&input[emit_from..start]);
+        buf.push_str(REDACTED_TOKEN);
+        emit_from = block_end;
         pos = block_end;
     }
-    out.push_str(&input[pos..]);
-    out
+    match out {
+        None => Cow::Borrowed(input),
+        Some(mut buf) => {
+            buf.push_str(&input[emit_from..]);
+            Cow::Owned(buf)
+        }
+    }
 }
 
 // Rules 2 & 7: Whole `Authorization`/`Proxy-Authorization`/`Cookie`/`Set-Cookie` headers
@@ -708,47 +731,71 @@ fn scan_unquoted_kv_end(input: &str, start: usize) -> usize {
     k
 }
 
-fn match_sensitive_key(
+/// Matches a sensitive key immediately preceding the `=` or `:` separator at `sep`, without
+/// allocating a lowercased buffer. Candidates are checked in `SENSITIVE_KEY_NAMES` order
+/// (longest-first among overlapping suffixes) and clamped to `min_start`.
+#[inline]
+fn match_sensitive_key_before_sep(
     bytes: &[u8],
-    lower: &[u8],
-    i: usize,
-) -> Option<(&'static str, usize, bool)> {
-    // Allow identifier, `_`, and `-` prefixes (e.g. `db_password=`, `x-custom-api-key:`).
-    for &key in SENSITIVE_KEY_NAMES {
-        let kb = key.as_bytes();
-        if !lower[i..].starts_with(kb) {
-            continue;
-        }
-        let after = i + kb.len();
-        let (key_quoted, mut sep) =
-            if bytes.get(after) == Some(&b'\\') && bytes.get(after + 1) == Some(&b'"') {
-                (true, after + 2)
-            } else if matches!(bytes.get(after), Some(b'"' | b'\'')) {
-                (true, after + 1)
-            } else {
-                (false, after)
-            };
-        while sep < bytes.len() && matches!(bytes[sep], b' ' | b'\t') {
-            sep += 1;
-        }
-        match bytes.get(sep) {
-            Some(b'=') => return Some((key, sep, key_quoted)),
-            Some(b':') if !bytes[sep..].starts_with(b"://") => return Some((key, sep, key_quoted)),
-            _ => {}
+    min_start: usize,
+    sep: usize,
+) -> Option<(&'static str, bool)> {
+    let mut end = sep;
+    while end > min_start && matches!(bytes[end - 1], b' ' | b'\t') {
+        end -= 1;
+    }
+    let (key_quoted, key_end) =
+        if end >= min_start + 2 && bytes[end - 2] == b'\\' && bytes[end - 1] == b'"' {
+            (true, end - 2)
+        } else if end > min_start && matches!(bytes[end - 1], b'"' | b'\'') {
+            (true, end - 1)
+        } else {
+            (false, end)
+        };
+    if key_end <= min_start {
+        return None;
+    }
+    let candidates: &[&str] = match bytes[key_end - 1].to_ascii_lowercase() {
+        b'n' => &[
+            "proxy-authorization",
+            "authorization",
+            "access_token",
+            "refresh_token",
+            "id_token",
+            "bearer_token",
+            "token",
+        ],
+        b'e' => &["set-cookie", "cookie"],
+        b'y' => &[
+            "x-goog-api-key",
+            "x-api-key",
+            "api_key",
+            "api-key",
+            "apikey",
+            "private_key",
+            "secret_key",
+        ],
+        b't' => &["client_secret", "secret"],
+        b'd' => &["password", "passwd"],
+        _ => return None,
+    };
+    let avail = key_end - min_start;
+    for &key in candidates {
+        let klen = key.len();
+        if avail >= klen && bytes[key_end - klen..key_end].eq_ignore_ascii_case(key.as_bytes()) {
+            return Some((key, key_quoted));
         }
     }
     None
 }
 
-fn emit_escaped_quoted_redacted(input: &str, esc_quote_pos: usize, out: &mut String) -> usize {
+fn scan_escaped_quoted_value_end(input: &str, esc_quote_pos: usize) -> (usize, bool) {
     let bytes = input.as_bytes();
-    out.push_str("\\\"");
     let val_start = esc_quote_pos + 2;
     let mut k = val_start;
-    let mut closed = false;
     while k < bytes.len() {
         match bytes[k] {
-            b'\r' | b'\n' | b'\0' => break,
+            b'\r' | b'\n' | b'\0' => return (k, false),
             b'\\' => {
                 let mut bs = 0_usize;
                 while k + bs < bytes.len() && bytes[k + bs] == b'\\' {
@@ -756,9 +803,7 @@ fn emit_escaped_quoted_redacted(input: &str, esc_quote_pos: usize, out: &mut Str
                 }
                 if bytes.get(k + bs) == Some(&b'"') {
                     if bs % 4 == 1 {
-                        k = k + bs - 1;
-                        closed = true;
-                        break;
+                        return (k + bs - 1, true);
                     }
                     k += bs + 1;
                 } else {
@@ -769,99 +814,118 @@ fn emit_escaped_quoted_redacted(input: &str, esc_quote_pos: usize, out: &mut Str
             _ => k += next_char_len(input, k),
         }
     }
-    if k > val_start {
-        out.push_str(REDACTED_TOKEN);
-    }
-    if closed {
-        out.push_str("\\\"");
-        k + 2
-    } else {
-        k
-    }
+    (k, false)
 }
 
-fn emit_quoted_redacted(input: &str, quote_pos: usize, out: &mut String) -> usize {
-    let quote = input.as_bytes()[quote_pos] as char;
-    out.push(quote);
-    let (val_end, closed) = scan_quoted_value_end(input, quote_pos);
-    if val_end > quote_pos + 1 {
-        out.push_str(REDACTED_TOKEN);
-    }
-    if closed {
-        out.push(quote);
-        val_end + 1
-    } else {
-        val_end
-    }
-}
+fn scrub_kv_assignments(input: &str) -> Cow<'_, str> {
+    let bytes = input.as_bytes();
+    let mut out: Option<String> = None;
+    let mut emit_from = 0_usize;
+    let mut scan = 0_usize;
 
-fn scrub_kv_assignments(input: &str) -> String {
-    let lower = input.to_ascii_lowercase();
-    let (bytes, lower_bytes) = (input.as_bytes(), lower.as_bytes());
-    let mut out = String::with_capacity(input.len());
-    let mut i = 0;
-
-    while i < bytes.len() {
-        if let Some((key, sep_idx, key_quoted)) = match_sensitive_key(bytes, lower_bytes, i) {
-            out.push_str(&input[i..=sep_idx]);
-            let mut j = sep_idx + 1;
-            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
-                out.push(bytes[j] as char);
-                j += 1;
-            }
-            if !key_quoted && bytes[sep_idx] == b':' && WHOLE_HEADER_KEYS.contains(&key) {
-                let mut k = j;
-                while k < bytes.len() && !matches!(bytes[k], b'\r' | b'\n' | b'\0') {
-                    k += next_char_len(input, k);
-                }
-                let mut val_end = k;
-                while val_end > j && matches!(bytes[val_end - 1], b' ' | b'\t') {
-                    val_end -= 1;
-                }
-                if val_end > j {
-                    out.push_str(REDACTED_TOKEN);
-                }
-                out.push_str(&input[val_end..k]);
-                i = k;
-                continue;
-            }
-            if bytes.get(j) == Some(&b'\\') && bytes.get(j + 1) == Some(&b'"') {
-                i = emit_escaped_quoted_redacted(input, j, &mut out);
-                continue;
-            }
-            if matches!(bytes.get(j), Some(b'"' | b'\'')) {
-                i = emit_quoted_redacted(input, j, &mut out);
-                continue;
-            }
-            let mut k = scan_unquoted_kv_end(input, j);
-            if k > j
-                && lower[j..k].eq_ignore_ascii_case("bearer")
-                && let Some(arg_start) = bearer_sep_end(input, k)
-            {
-                if matches!(bytes.get(arg_start), Some(b'"' | b'\'')) {
-                    let (q_end, closed) = scan_quoted_value_end(input, arg_start);
-                    let after_q = if closed { q_end + 1 } else { q_end };
-                    k = scan_unquoted_kv_end(input, after_q);
-                } else {
-                    let tok_end = scan_unquoted_kv_end(input, arg_start);
-                    if tok_end > arg_start {
-                        k = tok_end;
-                    }
-                }
-            }
-            if k > j {
-                out.push_str(REDACTED_TOKEN);
-                i = k;
-            } else {
-                i = j;
-            }
+    while scan < bytes.len() {
+        let b = bytes[scan];
+        if b != b'=' && b != b':' {
+            scan += 1;
             continue;
         }
-        let step = next_char_len(input, i);
-        out.push_str(&input[i..i + step]);
-        i += step;
+        let sep_idx = scan;
+        if b == b':' && bytes[sep_idx..].starts_with(b"://") {
+            scan = sep_idx + 3;
+            continue;
+        }
+        let Some((key, key_quoted)) = match_sensitive_key_before_sep(bytes, emit_from, sep_idx)
+        else {
+            scan = sep_idx + 1;
+            continue;
+        };
+        let mut j = sep_idx + 1;
+        while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+            j += 1;
+        }
+        if !key_quoted && b == b':' && WHOLE_HEADER_KEYS.contains(&key) {
+            let mut k = j;
+            while k < bytes.len() && !matches!(bytes[k], b'\r' | b'\n' | b'\0') {
+                k += next_char_len(input, k);
+            }
+            let mut val_end = k;
+            while val_end > j && matches!(bytes[val_end - 1], b' ' | b'\t') {
+                val_end -= 1;
+            }
+            if val_end > j && &input[j..val_end] != REDACTED_TOKEN {
+                let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+                buf.push_str(&input[emit_from..j]);
+                buf.push_str(REDACTED_TOKEN);
+                buf.push_str(&input[val_end..k]);
+                emit_from = k;
+            }
+            scan = k;
+            continue;
+        }
+        if bytes.get(j) == Some(&b'\\') && bytes.get(j + 1) == Some(&b'"') {
+            let val_start = j + 2;
+            let (val_end, closed) = scan_escaped_quoted_value_end(input, j);
+            let next_i = if closed { val_end + 2 } else { val_end };
+            if val_end > val_start && &input[val_start..val_end] != REDACTED_TOKEN {
+                let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+                buf.push_str(&input[emit_from..val_start]);
+                buf.push_str(REDACTED_TOKEN);
+                if closed {
+                    buf.push_str("\\\"");
+                }
+                emit_from = next_i;
+            }
+            scan = next_i;
+            continue;
+        }
+        if matches!(bytes.get(j), Some(b'"' | b'\'')) {
+            let val_start = j + 1;
+            let (val_end, closed) = scan_quoted_value_end(input, j);
+            let next_i = if closed { val_end + 1 } else { val_end };
+            if val_end > val_start && &input[val_start..val_end] != REDACTED_TOKEN {
+                let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+                buf.push_str(&input[emit_from..val_start]);
+                buf.push_str(REDACTED_TOKEN);
+                if closed {
+                    buf.push(bytes[j] as char);
+                }
+                emit_from = next_i;
+            }
+            scan = next_i;
+            continue;
+        }
+        let mut k = scan_unquoted_kv_end(input, j);
+        if k > j
+            && input[j..k].eq_ignore_ascii_case("bearer")
+            && let Some(arg_start) = bearer_sep_end(input, k)
+        {
+            if matches!(bytes.get(arg_start), Some(b'"' | b'\'')) {
+                let (q_end, closed) = scan_quoted_value_end(input, arg_start);
+                let after_q = if closed { q_end + 1 } else { q_end };
+                k = scan_unquoted_kv_end(input, after_q);
+            } else {
+                let tok_end = scan_unquoted_kv_end(input, arg_start);
+                if tok_end > arg_start {
+                    k = tok_end;
+                }
+            }
+        }
+        if k > j && &input[j..k] != REDACTED_TOKEN {
+            let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+            buf.push_str(&input[emit_from..j]);
+            buf.push_str(REDACTED_TOKEN);
+            emit_from = k;
+        }
+        scan = k;
     }
-    out
+
+    match out {
+        None => Cow::Borrowed(input),
+        Some(mut buf) => {
+            buf.push_str(&input[emit_from..]);
+            Cow::Owned(buf)
+        }
+    }
 }
 
 // Rule 3: Standalone `Bearer <token68>` (`ADR-034`)
@@ -892,50 +956,72 @@ fn scan_bearer_token_end(bytes: &[u8], start: usize) -> usize {
     k
 }
 
-fn scrub_bearer_tokens(input: &str) -> String {
-    let lower = input.to_ascii_lowercase();
-    let (bytes, lower_bytes) = (input.as_bytes(), lower.as_bytes());
-    let mut out = String::with_capacity(input.len());
-    let mut i = 0;
+fn scrub_bearer_tokens(input: &str) -> Cow<'_, str> {
+    let bytes = input.as_bytes();
+    let mut out: Option<String> = None;
+    let mut emit_from = 0_usize;
+    let mut i = 0_usize;
 
-    while i < bytes.len() {
-        if lower_bytes[i..].starts_with(b"bearer")
+    while i + 6 <= bytes.len() {
+        let b = bytes[i];
+        if b != b'b' && b != b'B' {
+            i += 1;
+            continue;
+        }
+        if bytes[i..i + 6].eq_ignore_ascii_case(b"bearer")
             && is_word_boundary_before(bytes, i)
             && let Some(sep_end) = bearer_sep_end(input, i + 6)
         {
-            out.push_str(&input[i..sep_end]);
             if matches!(bytes.get(sep_end), Some(b'"' | b'\'')) {
-                i = emit_quoted_redacted(input, sep_end, &mut out);
+                let val_start = sep_end + 1;
+                let (val_end, closed) = scan_quoted_value_end(input, sep_end);
+                let next_i = if closed { val_end + 1 } else { val_end };
+                if val_end > val_start && &input[val_start..val_end] != REDACTED_TOKEN {
+                    let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+                    buf.push_str(&input[emit_from..val_start]);
+                    buf.push_str(REDACTED_TOKEN);
+                    if closed {
+                        buf.push(bytes[sep_end] as char);
+                    }
+                    emit_from = next_i;
+                }
+                i = next_i;
                 continue;
             }
             let tok_end = scan_bearer_token_end(bytes, sep_end);
-            if tok_end > sep_end {
-                out.push_str(REDACTED_TOKEN);
-                i = tok_end;
-            } else {
-                i = sep_end;
+            if tok_end > sep_end && &input[sep_end..tok_end] != REDACTED_TOKEN {
+                let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+                buf.push_str(&input[emit_from..sep_end]);
+                buf.push_str(REDACTED_TOKEN);
+                emit_from = tok_end;
             }
+            i = tok_end;
             continue;
         }
-        let step = next_char_len(input, i);
-        out.push_str(&input[i..i + step]);
-        i += step;
+        i += 1;
     }
-    out
+
+    match out {
+        None => Cow::Borrowed(input),
+        Some(mut buf) => {
+            buf.push_str(&input[emit_from..]);
+            Cow::Owned(buf)
+        }
+    }
 }
 
 // Rule 6: URL userinfo `scheme://user:pass@host` (`ADR-034`)
 
-fn scrub_url_userinfo(input: &str) -> String {
+fn scrub_url_userinfo(input: &str) -> Cow<'_, str> {
     if !input.contains("://") {
-        return input.to_owned();
+        return Cow::Borrowed(input);
     }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(scheme_pos) = rest.find("://") {
-        let prefix_end = scheme_pos + 3;
-        out.push_str(&rest[..prefix_end]);
-        let after_scheme = &rest[prefix_end..];
+    let mut out: Option<String> = None;
+    let mut emit_from = 0_usize;
+    let mut scan = 0_usize;
+    while let Some(rel) = input[scan..].find("://") {
+        let prefix_end = scan + rel + 3;
+        let after_scheme = &input[prefix_end..];
         let auth_end = after_scheme
             .char_indices()
             .find(|&(_, ch)| matches!(ch, '/' | '?' | '#' | '"' | '\'') || ch.is_whitespace())
@@ -943,16 +1029,23 @@ fn scrub_url_userinfo(input: &str) -> String {
         let authority = &after_scheme[..auth_end];
         if let Some(at_pos) = authority.rfind('@')
             && at_pos > 0
+            && &authority[..at_pos] != REDACTED_TOKEN
         {
-            out.push_str(REDACTED_TOKEN);
-            out.push_str(&authority[at_pos..]);
-        } else {
-            out.push_str(authority);
+            let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+            buf.push_str(&input[emit_from..prefix_end]);
+            buf.push_str(REDACTED_TOKEN);
+            buf.push_str(&authority[at_pos..]);
+            emit_from = prefix_end + auth_end;
         }
-        rest = &after_scheme[auth_end..];
+        scan = prefix_end + auth_end;
     }
-    out.push_str(rest);
-    out
+    match out {
+        None => Cow::Borrowed(input),
+        Some(mut buf) => {
+            buf.push_str(&input[emit_from..]);
+            Cow::Owned(buf)
+        }
+    }
 }
 
 // Rule 4: Compact JWS / JWE tokens (`ADR-034`, `FED-008`, `INV-02`)
@@ -1180,75 +1273,105 @@ pub fn segment_starts_or_embeds_jose_header(seg: &str) -> bool {
 
 fn find_embedded_jwt_span(s: &str, start_from: usize) -> Option<(usize, usize)> {
     let bytes = s.as_bytes();
-    let mut i = start_from;
-    while i < bytes.len() {
-        let Some(seg_end) = scan_b64url_segment(bytes, i, true) else {
-            i += next_char_len(s, i);
-            continue;
-        };
-        if bytes.get(seg_end) == Some(&b'.') {
-            let s2_start = seg_end + 1;
-            let s2_end_opt = if bytes.get(s2_start) == Some(&b'.') {
-                Some(s2_start)
-            } else {
-                scan_b64url_segment(bytes, s2_start, false)
-            };
-            let mut matched_end = None;
-            if let Some(s2_end) = s2_end_opt
-                && bytes.get(s2_end) == Some(&b'.')
-            {
-                let s3_start = s2_end + 1;
-                let is_dir_jwe = s2_end == s2_start;
-                if let Some(s3_end) = scan_b64url_segment(bytes, s3_start, false)
-                    && bytes.get(s3_end) == Some(&b'.')
-                    && s3_end - s3_start >= 2
-                    && let Some(s4_end) = scan_b64url_segment(bytes, s3_end + 1, false)
-                    && bytes.get(s4_end) == Some(&b'.')
-                    && s4_end - (s3_end + 1) >= 2
-                    && (is_dir_jwe || s2_end - s2_start >= 2)
+    let mut dot_search = start_from;
+    while let Some(rel_dot) = bytes[dot_search..].iter().position(|&b| b == b'.') {
+        let seg_end = dot_search + rel_dot;
+        let mut body_end = seg_end;
+        let mut pad = 0_usize;
+        while body_end > start_from && pad < 3 && bytes[body_end - 1] == b'=' {
+            body_end -= 1;
+            pad += 1;
+        }
+        if pad < 3 {
+            let mut seg_start = body_end;
+            while seg_start > start_from && is_b64url_char(bytes[seg_start - 1]) {
+                seg_start -= 1;
+            }
+            if seg_start < body_end {
+                let s2_start = seg_end + 1;
+                let s2_end_opt = if bytes.get(s2_start) == Some(&b'.') {
+                    Some(s2_start)
+                } else {
+                    scan_b64url_segment(bytes, s2_start, false)
+                };
+                let mut matched_end = None;
+                if let Some(s2_end) = s2_end_opt
+                    && bytes.get(s2_end) == Some(&b'.')
                 {
-                    let s5_start = s4_end + 1;
-                    matched_end =
-                        Some(scan_b64url_segment(bytes, s5_start, false).unwrap_or(s5_start));
-                } else if !is_dir_jwe && s2_end - s2_start >= 2 {
-                    matched_end =
-                        Some(scan_b64url_segment(bytes, s3_start, false).unwrap_or(s3_start));
+                    let s3_start = s2_end + 1;
+                    let is_dir_jwe = s2_end == s2_start;
+                    if let Some(s3_end) = scan_b64url_segment(bytes, s3_start, false)
+                        && bytes.get(s3_end) == Some(&b'.')
+                        && s3_end - s3_start >= 2
+                        && let Some(s4_end) = scan_b64url_segment(bytes, s3_end + 1, false)
+                        && bytes.get(s4_end) == Some(&b'.')
+                        && s4_end - (s3_end + 1) >= 2
+                        && (is_dir_jwe || s2_end - s2_start >= 2)
+                    {
+                        let s5_start = s4_end + 1;
+                        matched_end =
+                            Some(scan_b64url_segment(bytes, s5_start, false).unwrap_or(s5_start));
+                    } else if !is_dir_jwe && s2_end - s2_start >= 2 {
+                        matched_end =
+                            Some(scan_b64url_segment(bytes, s3_start, false).unwrap_or(s3_start));
+                    }
+                }
+                if let Some(jwt_end) = matched_end
+                    && let Some(off) = find_jose_header_offset(bytes, seg_start, seg_end)
+                {
+                    return Some((off, jwt_end));
                 }
             }
-            if let Some(jwt_end) = matched_end
-                && let Some(off) = find_jose_header_offset(bytes, i, seg_end)
-            {
-                return Some((off, jwt_end));
-            }
         }
-        if seg_end < bytes.len() {
-            i = seg_end + next_char_len(s, seg_end);
-        } else {
-            break;
-        }
+        dot_search = seg_end + 1;
     }
     None
 }
 
-fn scrub_jwts(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut pos = 0;
+fn scrub_jwts(input: &str) -> Cow<'_, str> {
+    let mut out: Option<String> = None;
+    let mut pos = 0_usize;
     while let Some((start, end)) = find_embedded_jwt_span(input, pos) {
-        out.push_str(&input[pos..start]);
-        out.push_str(REDACTED_TOKEN);
+        let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+        buf.push_str(&input[pos..start]);
+        buf.push_str(REDACTED_TOKEN);
         pos = end;
     }
-    out.push_str(&input[pos..]);
-    out
+    match out {
+        None => Cow::Borrowed(input),
+        Some(mut buf) => {
+            buf.push_str(&input[pos..]);
+            Cow::Owned(buf)
+        }
+    }
 }
 
 // Rule 5: Known cloud / API token prefixes (`ADR-034`)
 
-fn scrub_known_token_prefixes(input: &str) -> String {
+const fn build_token_first_byte_mask() -> [u64; 4] {
+    let mut mask = [0_u64; 4];
+    let mut idx = 0_usize;
+    while idx < TOKEN_PREFIXES.len() {
+        let b = TOKEN_PREFIXES[idx].0.as_bytes()[0];
+        mask[(b >> 6) as usize] |= 1_u64 << (b & 63);
+        idx += 1;
+    }
+    mask
+}
+
+const TOKEN_FIRST_BYTE_MASK: [u64; 4] = build_token_first_byte_mask();
+
+fn scrub_known_token_prefixes(input: &str) -> Cow<'_, str> {
     let bytes = input.as_bytes();
-    let mut out = String::with_capacity(input.len());
-    let mut i = 0;
+    let mut out: Option<String> = None;
+    let mut emit_from = 0_usize;
+    let mut i = 0_usize;
     while i < bytes.len() {
+        let b = bytes[i];
+        if (TOKEN_FIRST_BYTE_MASK[usize::from(b >> 6)] & (1_u64 << (b & 63))) == 0 {
+            i += 1;
+            continue;
+        }
         let mut matched_len = None;
         if is_word_boundary_before(bytes, i) {
             for &(prefix, min_len) in TOKEN_PREFIXES {
@@ -1269,13 +1392,20 @@ fn scrub_known_token_prefixes(input: &str) -> String {
             }
         }
         if let Some(len) = matched_len {
-            out.push_str(REDACTED_TOKEN);
+            let buf = out.get_or_insert_with(|| String::with_capacity(input.len()));
+            buf.push_str(&input[emit_from..i]);
+            buf.push_str(REDACTED_TOKEN);
             i += len;
+            emit_from = i;
         } else {
-            let step = next_char_len(input, i);
-            out.push_str(&input[i..i + step]);
-            i += step;
+            i += 1;
         }
     }
-    out
+    match out {
+        None => Cow::Borrowed(input),
+        Some(mut buf) => {
+            buf.push_str(&input[emit_from..]);
+            Cow::Owned(buf)
+        }
+    }
 }

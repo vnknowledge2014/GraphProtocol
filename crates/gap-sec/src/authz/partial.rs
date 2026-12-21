@@ -106,6 +106,45 @@ impl<'a> BorrowedEquivalenceKey<'a> {
     }
 }
 
+const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV1A_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// Deterministic non-cryptographic FNV-1a hasher strictly for local per-call equivalence-class
+/// deduplication (`OPT-009`). Always paired with full key equality verification (0% false
+/// collisions) and never persisted or exposed externally.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Fnv1aBuildHasher;
+
+impl std::hash::BuildHasher for Fnv1aBuildHasher {
+    type Hasher = Fnv1aHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> Self::Hasher {
+        Fnv1aHasher(FNV1A_OFFSET_BASIS)
+    }
+}
+
+/// FNV-1a 64-bit streaming hasher used by [`Fnv1aBuildHasher`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Fnv1aHasher(u64);
+
+impl std::hash::Hasher for Fnv1aHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut hash = self.0;
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(FNV1A_PRIME);
+        }
+        self.0 = hash;
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Returns `true` if any policy in `policies` can inspect `resource.id` or `resource.requester`
 /// (either directly via attributes/`has`, via bare `resource`, or via `resource ==` /
 /// `resource in` head constraints).

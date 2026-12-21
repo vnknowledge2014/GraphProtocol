@@ -1579,3 +1579,127 @@ fn opt_009_per_resource_identity_predicates_disable_equivalence_shortcut_and_fal
         );
     }
 }
+
+// spec: OPT-009, INV-04
+#[test]
+fn opt_009_evaluate_decisions_by_class_matches_exact_evaluation_and_fallback() {
+    let compiled = CompiledPolicySet::compile(
+        DEFAULT_CEDAR_SCHEMA,
+        &[DEFAULT_CEDAR_POLICIES, AUTO_APPROVE_POLICY],
+    )
+    .expect("built-in policies should compile");
+    assert!(!compiled.has_per_resource_id_predicate());
+
+    let acme = tenant("acme");
+    let beta = tenant("beta");
+    let mut resources = Vec::with_capacity(256);
+    for i in 0..256_usize {
+        let cls = i % 32;
+        let ten = if cls & 1 == 0 {
+            acme.clone()
+        } else {
+            beta.clone()
+        };
+        let trust = if cls & 2 == 0 {
+            TrustTier::T0
+        } else {
+            TrustTier::T1
+        };
+        let side_effect = if cls & 4 == 0 {
+            SideEffectLevel::None
+        } else {
+            SideEffectLevel::Irreversible
+        };
+        let mut r = ResourceAttributes::operation(
+            format!("op.{i:04}"),
+            ten,
+            format!("branch_{}", cls % 4),
+            trust,
+            side_effect,
+        );
+        r.classification = if cls & 8 == 0 {
+            "normal".to_owned()
+        } else {
+            "restricted".to_owned()
+        };
+        r.status = if cls & 16 == 0 {
+            BranchStatus::Active
+        } else {
+            BranchStatus::Disabled
+        };
+        r.requester = format!("req_{i}");
+        resources.push(r);
+    }
+
+    let reader = principal_with_groups(
+        "agent-reader",
+        PrincipalKind::Agent,
+        acme.clone(),
+        &["agents-readonly"],
+    );
+    let mut delegated_op =
+        principal_with_groups("op-1", PrincipalKind::Human, acme.clone(), &["operators"]);
+    delegated_op.delegation.push(ActorRef {
+        id: "human-readonly".to_owned(),
+        kind: PrincipalKind::Human,
+    });
+    delegated_op.attrs.insert(
+        "delegator:human-readonly:groups".to_owned(),
+        AttrValue::List(vec!["agents-readonly".to_owned()]),
+    );
+    let ctx = AuthzContext::minimal(acme.clone());
+
+    assert!(
+        compiled
+            .evaluate_decisions_by_class(&reader, AuthzAction::Execute, &[], &ctx)
+            .is_empty()
+    );
+
+    for principal in [&reader, &delegated_op] {
+        for action in [
+            AuthzAction::Discover,
+            AuthzAction::Execute,
+            AuthzAction::Mutate,
+        ] {
+            let exact: Vec<DecisionKind> = resources
+                .iter()
+                .map(|r| {
+                    compiled
+                        .evaluate_principal(principal, action, r, &ctx)
+                        .decision
+                })
+                .collect();
+            let fast = compiled.evaluate_decisions_by_class(principal, action, &resources, &ctx);
+            assert_eq!(fast, exact);
+        }
+    }
+
+    // Per-resource identity predicate triggers exact fallback.
+    let id_policy = r#"
+permit (principal, action == Action::"Execute", resource) when {
+    resource.id == "allowed.op"
+};
+"#;
+    let compiled_id =
+        CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[id_policy]).expect("policy compiles");
+    assert!(compiled_id.has_per_resource_id_predicate());
+    let pair = [
+        ResourceAttributes::operation(
+            "allowed.op",
+            acme.clone(),
+            "commerce",
+            TrustTier::T0,
+            SideEffectLevel::None,
+        ),
+        ResourceAttributes::operation(
+            "denied.op",
+            acme,
+            "commerce",
+            TrustTier::T0,
+            SideEffectLevel::None,
+        ),
+    ];
+    let fallback =
+        compiled_id.evaluate_decisions_by_class(&reader, AuthzAction::Execute, &pair, &ctx);
+    assert_eq!(fallback, vec![DecisionKind::Allow, DecisionKind::Deny]);
+}

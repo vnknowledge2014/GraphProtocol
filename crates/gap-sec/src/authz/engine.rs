@@ -14,7 +14,8 @@ use super::parser::{
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
 };
 use super::partial::{
-    BorrowedEquivalenceKey, ResourceEquivalenceKey, policies_have_per_resource_id_predicate,
+    BorrowedEquivalenceKey, Fnv1aBuildHasher, ResourceEquivalenceKey,
+    policies_have_per_resource_id_predicate,
 };
 use super::schema::{
     AuthzAction, CedarSchema, DEFAULT_CEDAR_POLICIES, DEFAULT_CEDAR_SCHEMA, ResourceKind,
@@ -355,6 +356,50 @@ impl CompiledPolicySet {
                 .entry(key)
                 .or_insert_with(|| self.evaluate_principal(principal, action, res, context));
             out.push(decision.clone());
+        }
+        out
+    }
+
+    /// Evaluates a batch of resources with exact equivalence-class caching, returning only the
+    /// 1-byte [`DecisionKind`] per resource (`OPT-009`, `INV-04`).
+    ///
+    /// Avoids cloning [`EvalDecision`] metadata (`String` and `Vec<String>`) for each resource in
+    /// the batch. Uses a local FNV-1a-hashed cache keyed by borrowed [`ResourceEquivalenceKey`]
+    /// fields with full key equality checks (0% false collisions). When [`Self::has_per_resource_id_predicate`] is
+    /// `true`, safely falls back to exact per-resource [`Self::evaluate_principal`].
+    #[must_use]
+    pub fn evaluate_decisions_by_class(
+        &self,
+        principal: &Principal,
+        action: AuthzAction,
+        resources: &[ResourceAttributes],
+        context: &AuthzContext,
+    ) -> Vec<DecisionKind> {
+        if self.has_per_resource_id_predicate {
+            return resources
+                .iter()
+                .map(|res| {
+                    self.evaluate_principal(principal, action, res, context)
+                        .decision
+                })
+                .collect();
+        }
+        let mut cache: HashMap<BorrowedEquivalenceKey<'_>, DecisionKind, Fnv1aBuildHasher> =
+            HashMap::with_capacity_and_hasher(64.min(resources.len()), Fnv1aBuildHasher);
+        let mut out = Vec::with_capacity(resources.len());
+        for res in resources {
+            let key = BorrowedEquivalenceKey::from_resource(res);
+            let decision = match cache.get(&key) {
+                Some(&cached) => cached,
+                None => {
+                    let evaluated = self
+                        .evaluate_principal(principal, action, res, context)
+                        .decision;
+                    cache.insert(key, evaluated);
+                    evaluated
+                }
+            };
+            out.push(decision);
         }
         out
     }
