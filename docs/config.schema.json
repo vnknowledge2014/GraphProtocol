@@ -58,6 +58,21 @@
         "timeout_ms": 5000
       }
     },
+    "engine": {
+      "description": "Adaptive-engine, probabilistic-filter, and runtime-acceleration settings (`[engine]`, `OPT-007`).",
+      "$ref": "#/$defs/AdaptiveEngineConfig",
+      "default": {
+        "bloom_fpr": 0.01,
+        "bloom_semi_join": true,
+        "cedar_bitset_eval": true,
+        "idempotency_shield": true,
+        "max_bloom_bytes": 262144,
+        "quantized_vector_mode": "auto",
+        "redactor_automaton": true,
+        "semi_join_selectivity_threshold": 0.2,
+        "slot_pool_ring": true
+      }
+    },
     "exec": {
       "description": "Execution-plane micro-batch coalescing settings (`[exec.micro_batch]`, `OPS-059`, `RUN-105`).",
       "$ref": "#/$defs/ExecSectionConfig",
@@ -334,6 +349,62 @@
       "required": [
         "url"
       ]
+    },
+    "AdaptiveEngineConfig": {
+      "description": "`[engine]` adaptive-engine, probabilistic-filter, and runtime-acceleration settings\n(`spec/20-adaptive-engine.md`, `ADR-057`..`ADR-059`, `OPT-007`).",
+      "type": "object",
+      "properties": {
+        "bloom_fpr": {
+          "description": "Target Bloom filter false-positive probability (`1e-6..=0.5`, default `0.01`).",
+          "type": "number",
+          "format": "double",
+          "default": 0.01
+        },
+        "bloom_semi_join": {
+          "description": "Enable bounded tenant-scoped Bloom semi-join pushdown (`true` default, `OPT-012`).",
+          "type": "boolean",
+          "default": true
+        },
+        "cedar_bitset_eval": {
+          "description": "Enable snapshot-pinned Cedar equivalence-class bitset partial evaluation (`true` default, `OPT-009`).",
+          "type": "boolean",
+          "default": true
+        },
+        "idempotency_shield": {
+          "description": "Enable dual-window `RotatingNegativeShield` in front of SQLite `IdempotencyStore` (`true` default, `OPT-012`).",
+          "type": "boolean",
+          "default": true
+        },
+        "max_bloom_bytes": {
+          "description": "Hard cap on per-filter Bloom byte budget (`1_024..=4_194_304`, default `262_144`).",
+          "type": "integer",
+          "format": "uint",
+          "default": 262144,
+          "minimum": 0
+        },
+        "quantized_vector_mode": {
+          "description": "Vector quantization strategy mode (`auto` default, `OPT-006`, `OPT-010`).",
+          "$ref": "#/$defs/VectorQuantMode",
+          "default": "auto"
+        },
+        "redactor_automaton": {
+          "description": "Enable precompiled lock-free Aho-Corasick `Redactor` automaton (`true` default, `OPT-008`).",
+          "type": "boolean",
+          "default": true
+        },
+        "semi_join_selectivity_threshold": {
+          "description": "Maximum estimated LHS selectivity eligible for Bloom semi-join pushdown (`0.0..=1.0`, default `0.20`).",
+          "type": "number",
+          "format": "double",
+          "default": 0.2
+        },
+        "slot_pool_ring": {
+          "description": "Enable zero-alloc `SlotPoolRing` buffer recycling (`true` default, `OPT-007`).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
     },
     "ApiKeySpec": {
       "description": "One `[[api_keys]]` entry: the `blake3` digest of a key, never the key (`INV-15`).",
@@ -4531,6 +4602,31 @@
       "required": [
         "backend",
         "endpoint"
+      ]
+    },
+    "VectorQuantMode": {
+      "description": "Configured vector quantization mode (`[engine].quantized_vector_mode`, `OPT-007`, `OPT-010`).",
+      "oneOf": [
+        {
+          "description": "Select quantization strategy deterministically from corpus shape and [`HardwareProfile`].",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "Force full-precision `f32` vectors.",
+          "type": "string",
+          "const": "float32"
+        },
+        {
+          "description": "Force 8-bit scalar quantization (`SQ8`).",
+          "type": "string",
+          "const": "sq8"
+        },
+        {
+          "description": "Force 1-bit binary quantization with Hamming distance.",
+          "type": "string",
+          "const": "binary_1bit"
+        }
       ]
     },
     "WaitStrategy": {

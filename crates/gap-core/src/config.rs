@@ -14,6 +14,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 use toml::Table;
 
+use crate::filters::MAX_FILTER_BYTES;
+pub use crate::hw_profile::{
+    DEFAULT_SEMI_JOIN_SELECTIVITY_THRESHOLD, HardwareProfile, VectorQuantMode,
+};
 use crate::ids::{BranchId, TenantId};
 use crate::snapshot::TrustTier;
 
@@ -949,6 +953,84 @@ impl Default for FederationConfig {
     }
 }
 
+/// Default Bloom false-positive rate for `[engine]` filters (`OPT-007`).
+pub const DEFAULT_ENGINE_BLOOM_FPR: f64 = 0.01;
+
+/// Default maximum Bloom semi-join payload size (`256 KiB`, `OPT-007`).
+pub const DEFAULT_ENGINE_MAX_BLOOM_BYTES: usize = 262_144;
+
+/// `[engine]` adaptive-engine, probabilistic-filter, and runtime-acceleration settings
+/// (`spec/20-adaptive-engine.md`, `ADR-057`..`ADR-059`, `OPT-007`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AdaptiveEngineConfig {
+    /// Enable bounded tenant-scoped Bloom semi-join pushdown (`true` default, `OPT-012`).
+    pub bloom_semi_join: bool,
+    /// Enable dual-window `RotatingNegativeShield` in front of SQLite `IdempotencyStore` (`true` default, `OPT-012`).
+    pub idempotency_shield: bool,
+    /// Vector quantization strategy mode (`auto` default, `OPT-006`, `OPT-010`).
+    pub quantized_vector_mode: VectorQuantMode,
+    /// Enable precompiled lock-free Aho-Corasick `Redactor` automaton (`true` default, `OPT-008`).
+    pub redactor_automaton: bool,
+    /// Enable snapshot-pinned Cedar equivalence-class bitset partial evaluation (`true` default, `OPT-009`).
+    pub cedar_bitset_eval: bool,
+    /// Enable zero-alloc `SlotPoolRing` buffer recycling (`true` default, `OPT-007`).
+    pub slot_pool_ring: bool,
+    /// Maximum estimated LHS selectivity eligible for Bloom semi-join pushdown (`0.0..=1.0`, default `0.20`).
+    pub semi_join_selectivity_threshold: f64,
+    /// Target Bloom filter false-positive probability (`1e-6..=0.5`, default `0.01`).
+    pub bloom_fpr: f64,
+    /// Hard cap on per-filter Bloom byte budget (`1_024..=4_194_304`, default `262_144`).
+    pub max_bloom_bytes: usize,
+}
+
+impl Default for AdaptiveEngineConfig {
+    fn default() -> Self {
+        Self {
+            bloom_semi_join: true,
+            idempotency_shield: true,
+            quantized_vector_mode: VectorQuantMode::Auto,
+            redactor_automaton: true,
+            cedar_bitset_eval: true,
+            slot_pool_ring: true,
+            semi_join_selectivity_threshold: DEFAULT_SEMI_JOIN_SELECTIVITY_THRESHOLD,
+            bloom_fpr: DEFAULT_ENGINE_BLOOM_FPR,
+            max_bloom_bytes: DEFAULT_ENGINE_MAX_BLOOM_BYTES,
+        }
+    }
+}
+
+impl AdaptiveEngineConfig {
+    /// Validates `[engine]` thresholds and bounded filter memory budgets (`OPT-007`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Validation`] if any numeric parameter is non-finite or out of range.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if !self.semi_join_selectivity_threshold.is_finite()
+            || !(0.0..=1.0).contains(&self.semi_join_selectivity_threshold)
+        {
+            return Err(ConfigError::Validation {
+                field: "engine.semi_join_selectivity_threshold",
+                reason: "must be a finite float within 0.0..=1.0".to_owned(),
+            });
+        }
+        if !self.bloom_fpr.is_finite() || !(1e-6..=0.5).contains(&self.bloom_fpr) {
+            return Err(ConfigError::Validation {
+                field: "engine.bloom_fpr",
+                reason: "must be a finite float within 1e-6..=0.5".to_owned(),
+            });
+        }
+        check_range(
+            "engine.max_bloom_bytes",
+            self.max_bloom_bytes,
+            1_024,
+            MAX_FILTER_BYTES,
+        )?;
+        Ok(())
+    }
+}
+
 /// Root `gap.toml` configuration (`spec/00-conventions.md` §8).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -987,6 +1069,9 @@ pub struct GapConfig {
     /// Execution-plane micro-batch coalescing settings (`[exec.micro_batch]`, `OPS-059`, `RUN-105`).
     #[serde(default)]
     pub exec: ExecSectionConfig,
+    /// Adaptive-engine, probabilistic-filter, and runtime-acceleration settings (`[engine]`, `OPT-007`).
+    #[serde(default)]
+    pub engine: AdaptiveEngineConfig,
     /// Branch inventory the gateway is assembled from (`[[branches]]`).
     pub branches: Vec<BranchSpec>,
     /// API keys the gateway accepts, as `blake3` digests (`[[api_keys]]`, `SEC-001`).
@@ -1067,6 +1152,16 @@ fn is_bool_leaf(path: &[String]) -> bool {
                         | "sync_read_receipts"
                         | "pseudonymous_chain_id"
                         | "anchor_v2_enabled"
+                )
+            )
+            | (
+                Some("engine"),
+                Some(
+                    "bloom_semi_join"
+                        | "idempotency_shield"
+                        | "redactor_automaton"
+                        | "cedar_bitset_eval"
+                        | "slot_pool_ring"
                 )
             )
     ) && path.len() == 2
@@ -1160,6 +1255,7 @@ fn is_int_leaf(path: &[String]) -> bool {
             )
             | (Some("federation"), Some("max_hops"))
             | (Some("audit"), Some("anchor_interval_secs"))
+            | (Some("engine"), Some("max_bloom_bytes"))
     ) && path.len() == 2
 }
 
@@ -1167,7 +1263,9 @@ fn is_float_leaf(path: &[String]) -> bool {
     path.len() == 2
         && matches!(
             (path[0].as_str(), path[1].as_str()),
-            ("telemetry", "head_sample_ratio") | ("router", "min_confidence")
+            ("telemetry", "head_sample_ratio")
+                | ("router", "min_confidence")
+                | ("engine", "semi_join_selectivity_threshold" | "bloom_fpr")
         )
 }
 
@@ -1774,6 +1872,7 @@ impl GapConfig {
         self.gateway.fast_path.validate()?;
         self.limits.cluster_quota.validate()?;
         self.exec.micro_batch.validate()?;
+        self.engine.validate()?;
         Ok(())
     }
 
@@ -2395,6 +2494,23 @@ max_cost_units = 10000
             assert!(
                 committed.contains(m19_tok),
                 "docs/config.schema.json missing M19 schema token {m19_tok}"
+            );
+        }
+        for m21_tok in [
+            "\"engine\"",
+            "\"bloom_semi_join\"",
+            "\"idempotency_shield\"",
+            "\"quantized_vector_mode\"",
+            "\"redactor_automaton\"",
+            "\"cedar_bitset_eval\"",
+            "\"slot_pool_ring\"",
+            "\"semi_join_selectivity_threshold\"",
+            "\"bloom_fpr\"",
+            "\"max_bloom_bytes\"",
+        ] {
+            assert!(
+                committed.contains(m21_tok),
+                "docs/config.schema.json missing M21 schema token {m21_tok}"
             );
         }
     }

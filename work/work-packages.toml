@@ -3741,3 +3741,179 @@ acceptance = [
   "python3 tools/check_egress.py",
   "python3 tools/check_refs.py",
 ]
+
+[[wp]]
+id = "WP-M21-01"
+title = "Spec 20, ADR-057..059, M21 WPs, gap-core filters, HardwareProfile, SlotPoolRing & [engine] config"
+milestone = "M21"
+role = "coder"
+size = "M"
+depends_on = ["WP-M19-05"]
+owns = [
+  "spec/20-adaptive-engine.md",
+  "docs/01-DECISIONS.md",
+  "work/work-packages.toml",
+  "work/status.toml",
+  "crates/gap-core/src/filters.rs",
+  "crates/gap-core/src/hw_profile.rs",
+  "crates/gap-core/src/ring/pool.rs",
+  "crates/gap-core/src/ring/mod.rs",
+  "crates/gap-core/src/lib.rs",
+  "crates/gap-core/src/config.rs",
+  "crates/gap-core/tests/m21_core.rs",
+  "docs/config.schema.json",
+]
+spec_refs = ["ADR-057", "ADR-058", "ADR-059", "ADR-002", "ARC-002", "ARC-003", "INV-01", "INV-02", "INV-04", "INV-09", "INV-15", "RUN-100", "RUN-101"]
+deliverables = [
+  "Normative spec/20-adaptive-engine.md (OPT-001..OPT-016) plus ADR-057, ADR-058, and ADR-059",
+  "WP-M21-01..WP-M21-07 registered in work/work-packages.toml and work/status.toml",
+  "gap-core SplitBlockBloomFilter, BinaryFuse8Filter (safe fallback), CSPRNG-salted CountMinSketch, HyperLogLog, RotatingNegativeShield, HardwareProfile, AdaptiveSelector, SlotPoolRing, AdaptiveEngineConfig, regenerated docs/config.schema.json, and m21_core tests",
+]
+acceptance = [
+  "cargo test --offline -p gap-core",
+  "cargo clippy --offline -p gap-core --all-targets -- -D warnings",
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M21-02"
+title = "Lock-free Aho-Corasick Redactor automaton & Cedar equivalence-class bitset partial eval"
+milestone = "M21"
+role = "coder"
+size = "M"
+depends_on = ["WP-M21-01"]
+owns = [
+  "crates/gap-sec/src/**",
+  "crates/gap-sec/tests/**",
+]
+spec_refs = ["ADR-059", "ARC-003", "INV-01", "INV-02", "INV-04", "INV-15", "SEC-042"]
+deliverables = [
+  "Immutable precompiled lock-free Aho-Corasick Redactor automaton replacing backtracking literal scans",
+  "Snapshot-pinned Cedar equivalence-class bitset partial evaluation preserving full deterministic Allow checks",
+]
+acceptance = [
+  "cargo test --offline -p gap-sec",
+  "cargo clippy --offline -p gap-sec --all-targets -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M21-03"
+title = "SQ8/Binary1Bit vectors, CSR-HNSW, Block-Max WAND & Snapshot MPHF symbol table"
+milestone = "M21"
+role = "coder"
+size = "L"
+depends_on = ["WP-M21-01"]
+owns = [
+  "crates/gap-index/src/**",
+  "crates/gap-index/tests/**",
+  "crates/gap-snapshot/src/**",
+  "crates/gap-snapshot/tests/**",
+]
+spec_refs = ["ADR-058", "ADR-059", "ARC-002", "ARC-003", "INV-01", "INV-02", "VEC-001", "VEC-002"]
+deliverables = [
+  "Hardware-adaptive SQ8 and Binary1Bit vector quantization with CSR-layout HNSW and Block-Max WAND pruning",
+  "Wait-free immutable Snapshot MPHF symbol table built per generation",
+]
+acceptance = [
+  "cargo test --offline -p gap-index -p gap-snapshot",
+  "cargo clippy --offline -p gap-index -p gap-snapshot --all-targets -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M21-04"
+title = "IdempotencyStore RotatingNegativeShield, Bloom semi-join pushdown & SoA columnar codec"
+milestone = "M21"
+role = "coder"
+size = "M"
+depends_on = ["WP-M21-01"]
+owns = [
+  "crates/gap-store/src/**",
+  "crates/gap-store/tests/**",
+  "crates/gap-exec/src/**",
+  "crates/gap-exec/tests/**",
+]
+spec_refs = ["ADR-057", "ADR-058", "ARC-003", "INV-02", "INV-09", "INV-18", "OPS-003"]
+deliverables = [
+  "Dual-window RotatingNegativeShield fronting SQLite IdempotencyStore negative lookups",
+  "Bounded tenant-scoped Bloom semi-join pushdown and SoA typed columnar batch codec in gap-exec",
+]
+acceptance = [
+  "cargo test --offline -p gap-store -p gap-exec",
+  "cargo clippy --offline -p gap-store -p gap-exec --all-targets -- -D warnings",
+  "python3 tools/check_layers.py",
+]
+
+[[wp]]
+id = "WP-M21-05"
+title = "Server wiring, gap doctor [engine] diagnostics & gapbench --m21-out harness"
+milestone = "M21"
+role = "coder"
+size = "M"
+depends_on = ["WP-M21-02", "WP-M21-03", "WP-M21-04"]
+owns = [
+  "crates/gap-server/src/**",
+  "crates/gap-server/tests/**",
+  "crates/gap-cli/src/**",
+  "crates/gap-cli/tests/**",
+  "bench/gapbench/**",
+]
+spec_refs = ["ADR-057", "ADR-058", "ADR-059", "ADR-021", "INV-01", "INV-04", "INV-09", "OPS-044", "OPS-061"]
+deliverables = [
+  "End-to-end [engine] config wiring across gap-server and HardwareProfile/filter diagnostics in gap doctor",
+  "gapbench --m21-out release benchmark suite covering all M21 adaptive-engine components",
+]
+acceptance = [
+  "cargo test --offline -p gap-server -p gap-cli",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_refs.py",
+]
+
+[[wp]]
+id = "WP-M21-06"
+title = "M21 adversarial zero-FN, tenant-isolation & release benchmark verification"
+milestone = "M21"
+role = "tester"
+size = "M"
+depends_on = ["WP-M21-05"]
+owns = [
+  "bench/results/m21/**",
+  "docs/gates/M21.md",
+]
+spec_refs = ["ADR-057", "ADR-058", "ADR-059", "ADR-021", "ARC-002", "INV-04", "INV-09", "OPS-061"]
+deliverables = [
+  "Measured release-mode bench/results/m21/ artifacts and docs/gates/M21.md gate report",
+]
+acceptance = [
+  "python3 tools/check_refs.py",
+  "python3 tools/wp.py validate",
+]
+
+[[wp]]
+id = "WP-M21-07"
+title = "GAP v2.0.0 docs, traceability, handoff & M21 release gate"
+milestone = "M21"
+role = "reviewer"
+size = "M"
+depends_on = ["WP-M21-06"]
+owns = [
+  "docs/traceability.md",
+  "README.md",
+  "README.vi.md",
+  "CHANGELOG.md",
+  "work/status.toml",
+  "work/handoffs/**",
+]
+spec_refs = ["ADR-057", "ADR-058", "ADR-059", "ADR-021", "ARC-002", "INV-01", "INV-04", "INV-15"]
+deliverables = [
+  "Regenerated traceability, updated v2.0.0 docs/changelog, M21 handoff, and full offline CI verification",
+]
+acceptance = [
+  "python3 tools/wp.py validate",
+  "python3 tools/check_layers.py",
+  "python3 tools/check_egress.py",
+  "python3 tools/check_refs.py",
+]

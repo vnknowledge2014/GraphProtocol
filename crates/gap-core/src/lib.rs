@@ -16,6 +16,8 @@ pub mod csprng;
 pub mod cursor;
 pub mod decision;
 pub mod error;
+pub mod filters;
+pub mod hw_profile;
 pub mod ids;
 pub mod jcs;
 pub mod joingraph;
@@ -30,3 +32,4 @@ pub mod traits;
 pub mod transport_mode;
 
 pub use csprng::{csprng_bytes_32, fill_csprng_bytes};
+pub use ring::{Resettable, SlotLease, SlotPoolRing};
