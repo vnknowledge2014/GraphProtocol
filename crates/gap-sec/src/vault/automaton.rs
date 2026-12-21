@@ -20,6 +20,92 @@ const MAX_DENSE_CELLS: usize = 2_097_152;
 /// Sentinel index for linked-list trie construction.
 const NONE_IDX: u32 = u32::MAX;
 
+#[inline]
+const fn has_zero_byte(x: u64) -> bool {
+    (x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080) != 0
+}
+
+#[inline]
+const fn repeat_byte(b: u8) -> u64 {
+    u64::from_ne_bytes([b; 8])
+}
+
+#[inline]
+fn find_rare_first_byte_swar(
+    bytes: &[u8],
+    start: usize,
+    needles: [u8; 3],
+    len: u8,
+) -> Option<usize> {
+    let hay = bytes.get(start..)?;
+    let (chunks, tail) = hay.as_chunks::<8>();
+    match len {
+        1 => {
+            let n0 = needles[0];
+            let m0 = repeat_byte(n0);
+            for (ci, chunk) in chunks.iter().enumerate() {
+                if has_zero_byte(u64::from_ne_bytes(*chunk) ^ m0) {
+                    for (j, &b) in chunk.iter().enumerate() {
+                        if b == n0 {
+                            return Some(start + ci * 8 + j);
+                        }
+                    }
+                }
+            }
+            let base = start + chunks.len() * 8;
+            for (j, &b) in tail.iter().enumerate() {
+                if b == n0 {
+                    return Some(base + j);
+                }
+            }
+            None
+        }
+        2 => {
+            let (n0, n1) = (needles[0], needles[1]);
+            let (m0, m1) = (repeat_byte(n0), repeat_byte(n1));
+            for (ci, chunk) in chunks.iter().enumerate() {
+                let w = u64::from_ne_bytes(*chunk);
+                if has_zero_byte(w ^ m0) || has_zero_byte(w ^ m1) {
+                    for (j, &b) in chunk.iter().enumerate() {
+                        if b == n0 || b == n1 {
+                            return Some(start + ci * 8 + j);
+                        }
+                    }
+                }
+            }
+            let base = start + chunks.len() * 8;
+            for (j, &b) in tail.iter().enumerate() {
+                if b == n0 || b == n1 {
+                    return Some(base + j);
+                }
+            }
+            None
+        }
+        3 => {
+            let (n0, n1, n2) = (needles[0], needles[1], needles[2]);
+            let (m0, m1, m2) = (repeat_byte(n0), repeat_byte(n1), repeat_byte(n2));
+            for (ci, chunk) in chunks.iter().enumerate() {
+                let w = u64::from_ne_bytes(*chunk);
+                if has_zero_byte(w ^ m0) || has_zero_byte(w ^ m1) || has_zero_byte(w ^ m2) {
+                    for (j, &b) in chunk.iter().enumerate() {
+                        if b == n0 || b == n1 || b == n2 {
+                            return Some(start + ci * 8 + j);
+                        }
+                    }
+                }
+            }
+            let base = start + chunks.len() * 8;
+            for (j, &b) in tail.iter().enumerate() {
+                if b == n0 || b == n1 || b == n2 {
+                    return Some(base + j);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 /// Optional compressed-alphabet dense DFA for the common `best.is_none()` scan path.
 struct DenseDfa {
     num_classes: usize,
@@ -39,6 +125,8 @@ impl Drop for DenseDfa {
 pub struct CompiledSecretAutomaton {
     pattern_count: usize,
     min_pattern_len: usize,
+    rare_first_bytes: [u8; 3],
+    rare_first_len: u8,
     first_byte_mask: [u64; 4],
     prefix2_mask: Box<[u64; 1024]>,
     root_next: [u32; 256],
@@ -65,6 +153,7 @@ impl fmt::Debug for CompiledSecretAutomaton {
 
 impl Drop for CompiledSecretAutomaton {
     fn drop(&mut self) {
+        self.rare_first_bytes.zeroize();
         self.first_byte_mask.zeroize();
         self.prefix2_mask.as_mut_slice().zeroize();
         self.root_next.zeroize();
@@ -88,6 +177,8 @@ impl CompiledSecretAutomaton {
         Self {
             pattern_count: 0,
             min_pattern_len: 0,
+            rare_first_bytes: [0_u8; 3],
+            rare_first_len: 0,
             first_byte_mask: [0_u64; 4],
             prefix2_mask: Box::new([0_u64; 1024]),
             root_next: [0_u32; 256],
@@ -215,6 +306,8 @@ impl CompiledSecretAutomaton {
         let mut bfs_order = Vec::with_capacity(edge_count);
         let mut queue = VecDeque::new();
 
+        let mut rare_first_bytes = [0_u8; 3];
+        let mut rare_first_len = 0_u8;
         let root_start = *edge_offsets.first()? as usize;
         let root_end = *edge_offsets.get(1)? as usize;
         for (&b, &target) in edge_bytes
@@ -222,6 +315,12 @@ impl CompiledSecretAutomaton {
             .iter()
             .zip(edge_targets.get(root_start..root_end)?)
         {
+            if rare_first_len < 3 {
+                rare_first_bytes[usize::from(rare_first_len)] = b;
+                rare_first_len += 1;
+            } else {
+                rare_first_len = 4;
+            }
             let word_idx = usize::from(b >> 6);
             first_byte_mask[word_idx] |= 1_u64 << (b & 63);
             root_next[usize::from(b)] = target;
@@ -283,6 +382,8 @@ impl CompiledSecretAutomaton {
         Some(Self {
             pattern_count,
             min_pattern_len,
+            rare_first_bytes,
+            rare_first_len,
             first_byte_mask,
             prefix2_mask,
             root_next,
@@ -374,9 +475,41 @@ impl CompiledSecretAutomaton {
                     }
                 } else {
                     if state == 0 {
-                        if self.min_pattern_len >= 2 {
+                        if self.rare_first_len >= 1 && self.rare_first_len <= 3 {
+                            let mut no_hit = false;
+                            loop {
+                                let Some(hit) = find_rare_first_byte_swar(
+                                    bytes,
+                                    cursor,
+                                    self.rare_first_bytes,
+                                    self.rare_first_len,
+                                ) else {
+                                    cursor = bytes.len();
+                                    no_hit = true;
+                                    break;
+                                };
+                                cursor = hit;
+                                if self.min_pattern_len >= 2 {
+                                    if cursor + 1 >= bytes.len() {
+                                        cursor = bytes.len();
+                                        no_hit = true;
+                                        break;
+                                    }
+                                    if self.starts_pattern_pair(bytes[cursor], bytes[cursor + 1]) {
+                                        break;
+                                    }
+                                    cursor += 1;
+                                } else {
+                                    break;
+                                }
+                            }
+                            if no_hit {
+                                break;
+                            }
+                        } else if self.min_pattern_len >= 2 {
                             while cursor + 1 < bytes.len()
-                                && !self.starts_pattern_pair(bytes[cursor], bytes[cursor + 1])
+                                && (!self.starts_pattern(bytes[cursor])
+                                    || !self.starts_pattern_pair(bytes[cursor], bytes[cursor + 1]))
                             {
                                 cursor += 1;
                             }

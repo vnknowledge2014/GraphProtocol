@@ -468,56 +468,155 @@ const HINT_URL_USERINFO: u8 = 1 << 3;
 const HINT_JWT: u8 = 1 << 4;
 const HINT_TOKEN_PREFIX: u8 = 1 << 5;
 
-/// Single-pass conservative byte-class precheck for the 6 `ADR-034` built-in rules (`OPT-008`).
+const CLS_EQ: u8 = 1 << 0;
+const CLS_COLON: u8 = 1 << 1;
+const CLS_AT: u8 = 1 << 2;
+const CLS_SLASH: u8 = 1 << 3;
+const CLS_DOT: u8 = 1 << 4;
+const CLS_DASH: u8 = 1 << 5;
+const CLS_PREFIX_LEAD: u8 = 1 << 6;
+const CLS_CHECK: u8 = CLS_DOT | CLS_DASH | CLS_PREFIX_LEAD;
+
+const fn build_hint_char_lut() -> [u8; 256] {
+    let mut lut = [0_u8; 256];
+    lut[b'=' as usize] = CLS_EQ;
+    lut[b':' as usize] = CLS_COLON;
+    lut[b'@' as usize] = CLS_AT;
+    lut[b'/' as usize] = CLS_SLASH;
+    lut[b'.' as usize] = CLS_DOT;
+    lut[b'-' as usize] = CLS_DASH;
+    lut[b'b' as usize] = CLS_PREFIX_LEAD;
+    lut[b'B' as usize] = CLS_PREFIX_LEAD;
+    lut[b'A' as usize] = CLS_PREFIX_LEAD;
+    lut[b'g' as usize] = CLS_PREFIX_LEAD;
+    lut[b'k' as usize] = CLS_PREFIX_LEAD;
+    lut[b'x' as usize] = CLS_PREFIX_LEAD;
+    lut
+}
+
+const HINT_CHAR_LUT: [u8; 256] = build_hint_char_lut();
+
+#[inline]
+fn update_hint_byte(bytes: &[u8], idx: usize, dot_count: &mut u8, hints: &mut u8) {
+    match bytes[idx] {
+        b'.' => {
+            *dot_count = dot_count.saturating_add(1);
+            if *dot_count >= 2 {
+                *hints |= HINT_JWT;
+            }
+        }
+        b'-' => {
+            if bytes.get(idx + 1) == Some(&b'-') {
+                *hints |= HINT_PEM;
+            }
+        }
+        b'b' | b'B' => {
+            if matches!(bytes.get(idx + 1), Some(b'e' | b'E')) {
+                *hints |= HINT_BEARER;
+            }
+        }
+        b'A' => {
+            if matches!(bytes.get(idx + 1), Some(b'K' | b'S' | b'I')) {
+                *hints |= HINT_TOKEN_PREFIX;
+            }
+        }
+        b'g' => {
+            if matches!(bytes.get(idx + 1), Some(b'h' | b'i')) {
+                *hints |= HINT_TOKEN_PREFIX;
+            }
+        }
+        b'k' => {
+            if idx > 0 && bytes[idx - 1] == b's' && matches!(bytes.get(idx + 1), Some(b'-' | b'_'))
+            {
+                *hints |= HINT_TOKEN_PREFIX;
+            }
+        }
+        b'x' if bytes.get(idx + 1) == Some(&b'o') => {
+            *hints |= HINT_TOKEN_PREFIX;
+        }
+        _ => {}
+    }
+}
+
+/// Single-pass conservative LUT-accelerated byte-class precheck for the 6 `ADR-034` built-in
+/// rules (`OPT-008`).
 ///
 /// Guarantees 0% false negatives: if a bit is clear, the corresponding structural pass cannot
 /// possibly alter `input`.
 #[inline]
 fn builtin_pattern_hints(input: &str) -> u8 {
     let bytes = input.as_bytes();
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    let mut seen = 0_u8;
     let mut hints = 0_u8;
-    let mut has_dash = false;
-    let mut has_b = false;
-    let mut has_colon = false;
-    let mut has_at = false;
-    let mut has_slash = false;
     let mut dot_count = 0_u8;
-    let mut prev = 0_u8;
 
-    for &b in bytes {
-        match b {
-            b'-' => has_dash = true,
-            b'b' | b'B' => has_b = true,
-            b'e' | b'E' if prev == b'b' || prev == b'B' => hints |= HINT_BEARER,
-            b'=' => hints |= HINT_KV,
-            b':' => {
-                has_colon = true;
-                hints |= HINT_KV;
-            }
-            b'@' => has_at = true,
-            b'/' => has_slash = true,
-            b'.' => {
-                dot_count = dot_count.saturating_add(1);
-                if dot_count >= 2 {
-                    hints |= HINT_JWT;
+    for (ci, c) in chunks.iter().enumerate() {
+        let mask = HINT_CHAR_LUT[usize::from(c[0])]
+            | HINT_CHAR_LUT[usize::from(c[1])]
+            | HINT_CHAR_LUT[usize::from(c[2])]
+            | HINT_CHAR_LUT[usize::from(c[3])]
+            | HINT_CHAR_LUT[usize::from(c[4])]
+            | HINT_CHAR_LUT[usize::from(c[5])]
+            | HINT_CHAR_LUT[usize::from(c[6])]
+            | HINT_CHAR_LUT[usize::from(c[7])];
+        seen |= mask;
+        if (mask & CLS_CHECK) != 0 {
+            let base = ci * 8;
+            for (j, &b) in c.iter().enumerate() {
+                if (HINT_CHAR_LUT[usize::from(b)] & CLS_CHECK) != 0 {
+                    update_hint_byte(bytes, base + j, &mut dot_count, &mut hints);
                 }
             }
-            b'K' | b'S' | b'I' if prev == b'A' => hints |= HINT_TOKEN_PREFIX,
-            b'h' | b'i' if prev == b'g' => hints |= HINT_TOKEN_PREFIX,
-            b'k' if prev == b's' => hints |= HINT_TOKEN_PREFIX,
-            b'o' if prev == b'x' => hints |= HINT_TOKEN_PREFIX,
-            _ => {}
         }
-        prev = b;
     }
 
-    if has_dash && has_b {
-        hints |= HINT_PEM;
+    let tail_base = chunks.len() * 8;
+    for (j, &b) in tail.iter().enumerate() {
+        let cls = HINT_CHAR_LUT[usize::from(b)];
+        seen |= cls;
+        if (cls & CLS_CHECK) != 0 {
+            update_hint_byte(bytes, tail_base + j, &mut dot_count, &mut hints);
+        }
     }
-    if has_colon && has_at && has_slash {
+
+    if (seen & (CLS_EQ | CLS_COLON)) != 0 {
+        hints |= HINT_KV;
+    }
+    if (seen & (CLS_COLON | CLS_AT | CLS_SLASH)) == (CLS_COLON | CLS_AT | CLS_SLASH) {
         hints |= HINT_URL_USERINFO;
     }
     hints
+}
+
+#[inline]
+const fn has_zero_byte_kv(x: u64) -> bool {
+    (x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080) != 0
+}
+
+#[inline]
+fn find_kv_sep_swar(bytes: &[u8], start: usize) -> Option<usize> {
+    const EQ_MASK: u64 = u64::from_ne_bytes([b'='; 8]);
+    const COLON_MASK: u64 = u64::from_ne_bytes([b':'; 8]);
+    let hay = bytes.get(start..)?;
+    let (chunks, tail) = hay.as_chunks::<8>();
+    for (ci, chunk) in chunks.iter().enumerate() {
+        let w = u64::from_ne_bytes(*chunk);
+        if has_zero_byte_kv(w ^ EQ_MASK) || has_zero_byte_kv(w ^ COLON_MASK) {
+            for (j, &b) in chunk.iter().enumerate() {
+                if b == b'=' || b == b':' {
+                    return Some(start + ci * 8 + j);
+                }
+            }
+        }
+    }
+    let base = start + chunks.len() * 8;
+    for (j, &b) in tail.iter().enumerate() {
+        if b == b'=' || b == b':' {
+            return Some(base + j);
+        }
+    }
+    None
 }
 
 #[inline]
@@ -752,21 +851,23 @@ fn match_sensitive_key_before_sep(
         } else {
             (false, end)
         };
-    if key_end <= min_start {
+    if key_end < min_start + 5 {
         return None;
     }
-    let candidates: &[&str] = match bytes[key_end - 1].to_ascii_lowercase() {
-        b'n' => &[
-            "proxy-authorization",
-            "authorization",
+    let candidates: &[&str] = match (
+        bytes[key_end - 2].to_ascii_lowercase(),
+        bytes[key_end - 1].to_ascii_lowercase(),
+    ) {
+        (b'o', b'n') => &["proxy-authorization", "authorization"],
+        (b'e', b'n') => &[
             "access_token",
             "refresh_token",
             "id_token",
             "bearer_token",
             "token",
         ],
-        b'e' => &["set-cookie", "cookie"],
-        b'y' => &[
+        (b'i', b'e') => &["set-cookie", "cookie"],
+        (b'e', b'y') => &[
             "x-goog-api-key",
             "x-api-key",
             "api_key",
@@ -775,8 +876,8 @@ fn match_sensitive_key_before_sep(
             "private_key",
             "secret_key",
         ],
-        b't' => &["client_secret", "secret"],
-        b'd' => &["password", "passwd"],
+        (b'e', b't') => &["client_secret", "secret"],
+        (b'r' | b'w', b'd') => &["password", "passwd"],
         _ => return None,
     };
     let avail = key_end - min_start;
@@ -823,13 +924,8 @@ fn scrub_kv_assignments(input: &str) -> Cow<'_, str> {
     let mut emit_from = 0_usize;
     let mut scan = 0_usize;
 
-    while scan < bytes.len() {
-        let b = bytes[scan];
-        if b != b'=' && b != b':' {
-            scan += 1;
-            continue;
-        }
-        let sep_idx = scan;
+    while let Some(sep_idx) = find_kv_sep_swar(bytes, scan) {
+        let b = bytes[sep_idx];
         if b == b':' && bytes[sep_idx..].starts_with(b"://") {
             scan = sep_idx + 3;
             continue;

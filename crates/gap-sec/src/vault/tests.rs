@@ -1054,3 +1054,133 @@ fn opt_008_prefix2_dense_1000_and_zero_alloc_builtin_fast_paths() {
         );
     }
 }
+
+// spec: OPT-008
+// spec: INV-15
+#[test]
+fn opt_008_swar_automaton_1_2_3_and_many_first_bytes_and_hints_zero_fn() {
+    use super::CompiledSecretAutomaton;
+    use std::borrow::Cow;
+
+    // 1. SWAR rare-first-byte path for 1, 2, 3 distinct first bytes + >3 fallback.
+    let ac1 = CompiledSecretAutomaton::try_build(["m21secret_one"]).expect("builds");
+    assert_eq!(
+        ac1.replace_all_cow("clean 0123456789abcdef m21secret_one tail!", REDACTED_TOKEN)
+            .as_ref(),
+        "clean 0123456789abcdef *** tail!"
+    );
+    assert!(matches!(
+        ac1.replace_all_cow("no match here m21x tail1", REDACTED_TOKEN),
+        Cow::Borrowed(_)
+    ));
+
+    // Single-byte pattern across chunk boundary + tail < 8 bytes.
+    let ac1_len1 = CompiledSecretAutomaton::try_build(["Q"]).expect("builds");
+    assert_eq!(
+        ac1_len1
+            .replace_all_cow("01234567Q9abQ", REDACTED_TOKEN)
+            .as_ref(),
+        "01234567***9ab***"
+    );
+
+    let ac2 = CompiledSecretAutomaton::try_build(["alpha_tok", "beta_tok", "a"]).expect("builds");
+    assert_eq!(
+        ac2.replace_all_cow("zzzzzzzz beta_tok xxx", REDACTED_TOKEN)
+            .as_ref(),
+        "zzzzzzzz *** xxx"
+    );
+    let ac2_len2 = CompiledSecretAutomaton::try_build(["aa", "bb"]).expect("builds");
+    assert!(matches!(
+        ac2_len2.replace_all_cow("xxxxxxxa", REDACTED_TOKEN),
+        Cow::Borrowed(_)
+    ));
+
+    let ac3 = CompiledSecretAutomaton::try_build(["alpha", "beta", "bí_mật_🔒"]).expect("builds");
+    assert_eq!(
+        ac3.replace_all_cow("prefix_0123456789 beta bí_mật_🔒 end", REDACTED_TOKEN)
+            .as_ref(),
+        "prefix_0123456789 *** *** end"
+    );
+
+    let ac5 = CompiledSecretAutomaton::try_build(["aa", "bb", "cc", "dd", "ee"]).expect("builds");
+    assert_eq!(
+        ac5.replace_all_cow("0123456789 ee zz aa", REDACTED_TOKEN)
+            .as_ref(),
+        "0123456789 *** zz ***"
+    );
+
+    // 2. Zero false negatives across all 14 TOKEN_PREFIXES, all 20 SENSITIVE_KEY_NAMES, PEM,
+    // hyphenated non-PEM text, Bearer, URL userinfo, and compact JWS/JWE.
+    let redactor = Redactor::new();
+    let token_samples = [
+        "AKIAIOSFODNN7EXAMPLE123",
+        "ASIAIOSFODNN7EXAMPLE123",
+        "ghp_1234567890abcdef1234",
+        "github_pat_1234567890abcdef1234",
+        "gho_1234567890abcdef1234",
+        "ghu_1234567890abcdef1234",
+        "sk-1234567890abcdef1234",
+        "sk_1234567890abcdef1234",
+        "xoxb-1234567890abcdef12",
+        "xoxa-1234567890abcdef12",
+        "xoxp-1234567890abcdef12",
+        "xoxr-1234567890abcdef12",
+        "xoxs-1234567890abcdef12",
+        "AIzaSyD1234567890abcdef123456",
+    ];
+    for tok in token_samples {
+        let input = format!("prefix_padding_01234567 {tok} tail");
+        let fast = redactor.redact_text(&input);
+        let base = redactor.redact_text_scalar_baseline(&input);
+        assert_eq!(fast, base, "token prefix parity mismatch for {tok}");
+        assert!(!fast.contains(tok), "token prefix leaked: {tok}");
+    }
+
+    let key_names = [
+        "proxy-authorization",
+        "authorization",
+        "set-cookie",
+        "cookie",
+        "x-goog-api-key",
+        "x-api-key",
+        "api_key",
+        "api-key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "bearer_token",
+        "client_secret",
+        "private_key",
+        "secret_key",
+        "password",
+        "passwd",
+        "secret",
+        "token",
+    ];
+    for key in key_names {
+        let eq_in = format!("region=us-east-1 {key}=supersecret_val ok");
+        let col_in = format!("service=api {key}: supersecret_val\n");
+        for input in [eq_in, col_in] {
+            let fast = redactor.redact_text(&input);
+            let base = redactor.redact_text_scalar_baseline(&input);
+            assert_eq!(fast, base, "key parity mismatch for {input:?}");
+            assert!(!fast.contains("supersecret_val"), "key leaked: {input:?}");
+        }
+    }
+
+    let structural_samples = [
+        "service=gateway region=us-east-1 bucket=alpha-beta op=orders_list",
+        "-----BEGIN PRIVATE KEY-----\nMIIBVQ\n-----END PRIVATE KEY-----",
+        "note Bearer tok_xyz_987654 end",
+        "https://alice:hunter2@db.internal:5432/app?ok=1",
+        "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJhbGljZSJ9.sigpart987",
+    ];
+    for input in structural_samples {
+        assert_eq!(
+            redactor.redact_text(input),
+            redactor.redact_text_scalar_baseline(input),
+            "structural parity mismatch for {input:?}"
+        );
+    }
+}
