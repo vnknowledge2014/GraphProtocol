@@ -15,8 +15,10 @@ use axum::extract::State;
 use axum::http::{HeaderValue, Method, Request, Response, StatusCode};
 use axum::routing::any;
 use gap_core::clock::{Clock, SystemClock};
+use gap_core::config::AdaptiveEngineConfig;
 use gap_core::context::{Principal, TraceCtx};
 use gap_core::error::{ErrorCode, GapError};
+use gap_core::hw_profile::HardwareProfile;
 use gap_core::ids::TenantId;
 use gap_core::snapshot::Snapshot;
 use gap_core::traits::{BoxFuture, HttpModule};
@@ -307,6 +309,10 @@ pub struct AppState {
     pub operation_cache: Arc<OperationCache>,
     /// Extra allowed `Host` header hostnames for localhost dev DNS-rebinding defense (lowercase).
     pub allowed_hosts: BTreeSet<String>,
+    /// Detected host hardware capability profile captured once at startup (`OPT-006`, `ADR-058`).
+    pub hardware_profile: Arc<HardwareProfile>,
+    /// Validated `[engine]` adaptive-engine flags and filter budgets (`OPT-007`).
+    pub engine_config: AdaptiveEngineConfig,
 }
 
 impl fmt::Debug for AppState {
@@ -327,6 +333,8 @@ impl fmt::Debug for AppState {
             .field("has_policy_store", &self.policy_store.is_some())
             .field("receipt_config", &self.receipt_config)
             .field("has_peer_inbound", &self.peer_inbound.is_some())
+            .field("hardware_profile", &self.hardware_profile)
+            .field("engine_config", &self.engine_config)
             .field(
                 "modules",
                 &self
@@ -382,7 +390,23 @@ impl AppState {
             response_cache: Arc::new(ResponseCache::default()),
             operation_cache,
             allowed_hosts: BTreeSet::new(),
+            hardware_profile: Arc::new(HardwareProfile::detect()),
+            engine_config: AdaptiveEngineConfig::default(),
         }
+    }
+
+    /// Attaches a startup-detected or test-supplied [`HardwareProfile`] (`OPT-006`, `ADR-058`).
+    #[must_use]
+    pub fn with_hardware_profile(mut self, profile: Arc<HardwareProfile>) -> Self {
+        self.hardware_profile = profile;
+        self
+    }
+
+    /// Attaches validated `[engine]` adaptive-engine configuration (`OPT-007`).
+    #[must_use]
+    pub fn with_engine_config(mut self, engine_config: AdaptiveEngineConfig) -> Self {
+        self.engine_config = engine_config;
+        self
     }
 
     /// Configures additional allowed `Host` header hostnames for DNS-rebinding defense on dev servers.

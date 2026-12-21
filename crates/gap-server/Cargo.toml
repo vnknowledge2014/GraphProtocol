@@ -157,6 +157,10 @@ name = "m20_security_hardening"
 required-features = ["full"]
 
 [[test]]
+name = "m21_adaptive_engine"
+required-features = ["full"]
+
+[[test]]
 name = "sandbox_smoke"
 required-features = ["full"]
 

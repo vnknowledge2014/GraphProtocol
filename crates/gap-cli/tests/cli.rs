@@ -1544,3 +1544,67 @@ allowed_apps = ["Notes"]
         "doctor failure should mention local_desktop: {out_bad}"
     );
 }
+
+// spec: OPT-006, OPT-007, OPT-016
+#[tokio::test]
+async fn doctor_check_adaptive_engine_reports_json_and_rejects_invalid_bounds() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ok_cfg = dir.path().join("gap-engine-ok.toml");
+    std::fs::write(
+        &ok_cfg,
+        r#"
+profile = "dev"
+
+[engine]
+bloom_semi_join = true
+idempotency_shield = true
+quantized_vector_mode = "sq8"
+redactor_automaton = true
+cedar_bitset_eval = true
+slot_pool_ring = true
+"#,
+    )
+    .expect("write ok engine config");
+    let (code_ok, out_ok, err_ok) = run_gap_full(&[
+        "--json",
+        "doctor",
+        "--config",
+        ok_cfg.to_str().expect("utf8 path"),
+    ])
+    .await;
+    assert_eq!(code_ok, 0, "doctor ok failed: out={out_ok} err={err_ok}");
+    let parsed: serde_json::Value = serde_json::from_str(&out_ok).expect("valid doctor json");
+    let checks = parsed["checks"].as_array().expect("checks array");
+    let entry = checks
+        .iter()
+        .find(|c| c["id"] == "engine.adaptive")
+        .expect("engine.adaptive check present");
+    assert_eq!(entry["status"], "ok");
+    let msg = entry["message"].as_str().expect("message string");
+    for token in [
+        "simd_tier=",
+        "cache_line_bytes=",
+        "logical_cores=",
+        "recommended_hot_shards=",
+        "recommended_bg_threads=",
+        "quantized_vector_mode=sq8",
+        "unsafe_policy=forbid",
+    ] {
+        assert!(msg.contains(token), "missing `{token}` in `{msg}`");
+    }
+
+    let bad_cfg = dir.path().join("gap-engine-bad.toml");
+    std::fs::write(
+        &bad_cfg,
+        r#"
+profile = "dev"
+
+[engine]
+bloom_fpr = 0.99
+"#,
+    )
+    .expect("write bad engine config");
+    let (code_bad, _out_bad, _err_bad) =
+        run_gap_full(&["doctor", "--config", bad_cfg.to_str().expect("utf8 path")]).await;
+    assert_ne!(code_bad, 0, "invalid [engine].bloom_fpr must fail doctor");
+}

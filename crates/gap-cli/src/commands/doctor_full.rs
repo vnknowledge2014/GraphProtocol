@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use gap_core::config::{
     EnricherProviderKind, GapConfig, McpTransportKind, Profile, RouterProviderConfig, SecretRef,
 };
+use gap_core::filters::SplitBlockBloomFilter;
+use gap_core::hw_profile::{HardwareProfile, SimdTier, VectorQuantMode};
 use gap_core::ring::wait::WaitStrategy;
 use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::secret::SecretString;
@@ -263,6 +265,7 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
         check_transport_tls_and_db_posture(&mut report, &opts.config_path, cfg);
         check_policy_dir(&mut report, &opts.config_path, cfg);
         check_runtime_and_fast_path(&mut report, cfg);
+        check_adaptive_engine(&mut report, cfg);
     }
 
     // 5. SEC-102: Model manifest & local cache artifact hash verification.
@@ -1263,6 +1266,91 @@ fn check_runtime_and_fast_path(report: &mut DoctorReport, cfg: &GapConfig) {
     });
 }
 
+fn simd_tier_label(tier: SimdTier) -> &'static str {
+    match tier {
+        SimdTier::Scalar => "scalar",
+        SimdTier::Neon => "neon",
+        SimdTier::NeonDotProd => "neon_dot_prod",
+        SimdTier::Avx2 => "avx2",
+        SimdTier::Avx512Vnni => "avx512_vnni",
+    }
+}
+
+fn vector_quant_mode_label(mode: VectorQuantMode) -> &'static str {
+    match mode {
+        VectorQuantMode::Auto => "auto",
+        VectorQuantMode::Float32 => "float32",
+        VectorQuantMode::Sq8 => "sq8",
+        VectorQuantMode::Binary1Bit => "binary_1bit",
+    }
+}
+
+fn negative_only_filter_self_test() -> bool {
+    const SENTINELS: &[&[u8]] = &[
+        b"tenant-a:op:1",
+        b"tenant-a:op:2",
+        b"tenant-b:op:1",
+        b"tenant-b:key:alpha",
+    ];
+    let mut filter = SplitBlockBloomFilter::new(SENTINELS.len(), 0.01);
+    for key in SENTINELS {
+        filter.insert_bytes(key);
+    }
+    SENTINELS.iter().all(|key| filter.contains_bytes(key))
+}
+
+fn check_adaptive_engine(report: &mut DoctorReport, cfg: &GapConfig) {
+    let hw = HardwareProfile::detect();
+    let engine = &cfg.engine;
+    let hw_summary = format!(
+        "simd_tier={} cache_line_bytes={} logical_cores={} recommended_hot_shards={} recommended_bg_threads={} bloom_semi_join={} idempotency_shield={} quantized_vector_mode={} redactor_automaton={} cedar_bitset_eval={} slot_pool_ring={} unsafe_policy=forbid",
+        simd_tier_label(hw.simd_tier),
+        hw.cache_line_bytes,
+        hw.logical_cores,
+        hw.recommended_hot_shards,
+        hw.recommended_bg_threads,
+        engine.bloom_semi_join,
+        engine.idempotency_shield,
+        vector_quant_mode_label(engine.quantized_vector_mode),
+        engine.redactor_automaton,
+        engine.cedar_bitset_eval,
+        engine.slot_pool_ring,
+    );
+
+    if let Err(err) = engine.validate() {
+        report.push(DoctorCheckEntry {
+            id: "engine.adaptive".to_owned(),
+            status: DoctorStatus::Fail,
+            message: format!("invalid [engine] configuration: {err}; {hw_summary}"),
+            fix: Some(
+                "set engine.semi_join_selectivity_threshold in 0.0..=1.0, engine.bloom_fpr in 1e-6..=0.5, and engine.max_bloom_bytes in 1024..=4194304"
+                    .to_owned(),
+            ),
+        });
+        return;
+    }
+
+    if !negative_only_filter_self_test() {
+        report.push(DoctorCheckEntry {
+            id: "engine.adaptive".to_owned(),
+            status: DoctorStatus::Fail,
+            message: format!("negative-only SplitBlockBloomFilter self-test reported false negative; {hw_summary}"),
+            fix: Some("inspect gap-core SplitBlockBloomFilter hashing and block indexing (OPT-001, OPT-002)".to_owned()),
+        });
+        return;
+    }
+
+    report.push(DoctorCheckEntry {
+        id: "engine.adaptive".to_owned(),
+        status: DoctorStatus::Ok,
+        message: format!(
+            "{hw_summary} semi_join_selectivity_threshold={} bloom_fpr={} max_bloom_bytes={} filter_self_test=ok",
+            engine.semi_join_selectivity_threshold, engine.bloom_fpr, engine.max_bloom_bytes
+        ),
+        fix: None,
+    });
+}
+
 /// Exhaustively enumerates every configured [`SecretRef`] in `cfg` (`SEC-040`, `INV-15`).
 pub(crate) fn collect_all_secret_refs<'a>(cfg: &'a GapConfig) -> Vec<(String, &'a SecretRef)> {
     let mut refs: Vec<(String, &'a SecretRef)> = Vec::new();
@@ -1860,5 +1948,70 @@ mod tests {
         assert_eq!(rep_bad_pqc.fail_count, 1);
         assert_eq!(rep_bad_pqc.checks[0].status, DoctorStatus::Fail);
         assert!(rep_bad_pqc.checks[0].message.contains("pqc_tls_mode"));
+    }
+
+    // spec: OPT-006, OPT-007, OPT-016
+    #[test]
+    fn check_adaptive_engine_reports_hw_profile_flags_and_rejects_invalid_bounds() {
+        let mut cfg = GapConfig::default();
+        let cfg_path = PathBuf::from("gap.toml");
+
+        let mut ok_report = DoctorReport::new(&cfg_path);
+        check_adaptive_engine(&mut ok_report, &cfg);
+        assert_eq!(ok_report.fail_count, 0);
+        assert_eq!(ok_report.checks.len(), 1);
+        let entry = &ok_report.checks[0];
+        assert_eq!(entry.id, "engine.adaptive");
+        assert_eq!(entry.status, DoctorStatus::Ok);
+        for token in [
+            "simd_tier=",
+            "cache_line_bytes=",
+            "logical_cores=",
+            "recommended_hot_shards=",
+            "recommended_bg_threads=",
+            "bloom_semi_join=true",
+            "idempotency_shield=true",
+            "quantized_vector_mode=auto",
+            "redactor_automaton=true",
+            "cedar_bitset_eval=true",
+            "slot_pool_ring=true",
+            "unsafe_policy=forbid",
+            "filter_self_test=ok",
+        ] {
+            assert!(
+                entry.message.contains(token),
+                "missing `{token}` in `{}`",
+                entry.message
+            );
+        }
+
+        cfg.engine.bloom_fpr = 0.99;
+        let mut bad_fpr = DoctorReport::new(&cfg_path);
+        check_adaptive_engine(&mut bad_fpr, &cfg);
+        assert_eq!(bad_fpr.fail_count, 1);
+        assert_eq!(bad_fpr.checks[0].status, DoctorStatus::Fail);
+        assert!(bad_fpr.checks[0].message.contains("engine.bloom_fpr"));
+
+        cfg.engine.bloom_fpr = 0.01;
+        cfg.engine.max_bloom_bytes = 512;
+        let mut bad_bytes = DoctorReport::new(&cfg_path);
+        check_adaptive_engine(&mut bad_bytes, &cfg);
+        assert_eq!(bad_bytes.fail_count, 1);
+        assert!(
+            bad_bytes.checks[0]
+                .message
+                .contains("engine.max_bloom_bytes")
+        );
+
+        cfg.engine.max_bloom_bytes = 262_144;
+        cfg.engine.semi_join_selectivity_threshold = f64::NAN;
+        let mut bad_sel = DoctorReport::new(&cfg_path);
+        check_adaptive_engine(&mut bad_sel, &cfg);
+        assert_eq!(bad_sel.fail_count, 1);
+        assert!(
+            bad_sel.checks[0]
+                .message
+                .contains("engine.semi_join_selectivity_threshold")
+        );
     }
 }
