@@ -8,12 +8,17 @@
     clippy::unimplemented
 )]
 
+pub mod quantize;
+
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap};
 
 use gap_core::error::{ErrorCode, GapError, GapResult};
+pub use gap_core::hw_profile::VectorQuantMode;
+use gap_core::hw_profile::{AdaptiveSelector, HardwareProfile, VectorStrategy};
 use gap_core::ids::{BranchUid, OperationId, TenantId, TenantScope};
 use gap_core::traits::{ElementKind, ElementSearch, ElementVisibilityPredicate, SearchHit};
+pub use quantize::{BinaryVectorIndex, Sq8VectorIndex, dot_i8_16x};
 
 /// Default threshold above which dense search switches from flat SIMD scan to HNSW (`RTE-001`, `RTE-006`).
 pub const DEFAULT_HNSW_THRESHOLD: usize = 20_000;
@@ -96,6 +101,8 @@ pub struct HybridIndexConfig {
     pub rrf_candidate_multiplier: usize,
     /// Minimum per-channel candidate pool before RRF fusion.
     pub rrf_min_candidates: usize,
+    /// Vector quantization strategy selection mode (`OPT-010`).
+    pub quantization: VectorQuantMode,
 }
 
 impl Default for HybridIndexConfig {
@@ -107,6 +114,7 @@ impl Default for HybridIndexConfig {
             hnsw: HnswConfig::default(),
             rrf_candidate_multiplier: 4,
             rrf_min_candidates: 64,
+            quantization: VectorQuantMode::Auto,
         }
     }
 }
@@ -252,6 +260,27 @@ impl VisibilityBitset {
             }
         }
         set
+    }
+
+    /// Builds a [`VisibilityBitset`] directly from packed `u64` words (`OPT-009`).
+    ///
+    /// Trailing bits past `len` are masked off and `visible_count` is recomputed via `count_ones`.
+    #[must_use]
+    pub fn from_words(mut words: Vec<u64>, len: usize) -> Self {
+        let word_count = len.div_ceil(64);
+        words.resize(word_count, 0_u64);
+        let rem = len % 64;
+        if rem != 0
+            && let Some(last) = words.last_mut()
+        {
+            *last &= (1_u64 << rem) - 1;
+        }
+        let visible_count: usize = words.iter().map(|w| w.count_ones() as usize).sum();
+        Self {
+            words,
+            len,
+            visible_count,
+        }
     }
 
     /// Sets visibility for `index`; out-of-bounds indices are safely ignored.
@@ -450,10 +479,29 @@ fn cmp_f32_asc_nan_first(a: f32, b: f32) -> Ordering {
     }
 }
 
+/// Number of postings grouped into each Block-Max WAND upper-bound block (`OPT-010`).
+pub const BMW_BLOCK_SIZE: usize = 128;
+
 #[derive(Debug, Clone, PartialEq)]
 struct Posting {
     doc_id: usize,
     weighted_tf: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PostingBlock {
+    start: usize,
+    end: usize,
+    max_doc_id: usize,
+    max_score: f32,
+}
+
+#[derive(Debug, Clone)]
+struct PostingList {
+    postings: Vec<Posting>,
+    blocks: Vec<PostingBlock>,
+    idf: f32,
+    max_score: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -473,6 +521,150 @@ impl RankedDoc {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct WorstRankedDoc<'a> {
+    doc_id: usize,
+    score: f32,
+    tie_key: &'a str,
+}
+
+impl WorstRankedDoc<'_> {
+    #[inline]
+    fn better_than(&self, other: &Self) -> bool {
+        match cmp_f32_desc_nan_last(self.score, other.score) {
+            Ordering::Less => true,
+            Ordering::Greater => false,
+            Ordering::Equal => self.tie_key < other.tie_key,
+        }
+    }
+}
+
+impl PartialEq for WorstRankedDoc<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.doc_id == other.doc_id && self.score.to_bits() == other.score.to_bits()
+    }
+}
+impl Eq for WorstRankedDoc<'_> {}
+
+impl Ord for WorstRankedDoc<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        if self.better_than(other) {
+            Ordering::Less
+        } else if other.better_than(self) {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    }
+}
+impl PartialOrd for WorstRankedDoc<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[inline]
+fn offer_top_k_doc<'a>(
+    heap: &mut BinaryHeap<WorstRankedDoc<'a>>,
+    limit: usize,
+    cand: WorstRankedDoc<'a>,
+) {
+    if limit == 0 {
+        return;
+    }
+    if heap.len() < limit {
+        heap.push(cand);
+    } else if let Some(worst) = heap.peek()
+        && cand.better_than(worst)
+    {
+        let _ = heap.pop();
+        heap.push(cand);
+    }
+}
+
+#[inline]
+fn ub_with_eps(upper_bound: f32) -> f32 {
+    if !upper_bound.is_finite() {
+        return f32::INFINITY;
+    }
+    upper_bound * (1.0 + 1e-5) + 1e-5
+}
+
+struct BmwCursor<'a> {
+    term_idx: usize,
+    list: &'a PostingList,
+    q_mult: f32,
+    term_ub: f32,
+    pos: usize,
+    block_idx: usize,
+}
+
+impl<'a> BmwCursor<'a> {
+    fn new(term_idx: usize, list: &'a PostingList, q_mult: f32) -> Self {
+        Self {
+            term_idx,
+            list,
+            q_mult,
+            term_ub: list.max_score * q_mult,
+            pos: 0,
+            block_idx: 0,
+        }
+    }
+
+    #[inline]
+    fn cur_doc(&self) -> Option<usize> {
+        self.list.postings.get(self.pos).map(|p| p.doc_id)
+    }
+
+    #[inline]
+    fn cur_posting(&self) -> Option<&'a Posting> {
+        self.list.postings.get(self.pos)
+    }
+
+    #[inline]
+    fn cur_block_ub(&self) -> f32 {
+        self.list
+            .blocks
+            .get(self.block_idx)
+            .map_or(0.0, |b| b.max_score * self.q_mult)
+    }
+
+    fn covering_block_info(&self, target_doc: usize) -> Option<(usize, f32)> {
+        let mut bi = self.block_idx;
+        while let Some(block) = self.list.blocks.get(bi) {
+            if block.max_doc_id >= target_doc {
+                return Some((block.max_doc_id, block.max_score * self.q_mult));
+            }
+            bi += 1;
+        }
+        None
+    }
+
+    fn advance_to(&mut self, target_doc: usize) {
+        if self.pos >= self.list.postings.len() {
+            return;
+        }
+        if self.list.postings[self.pos].doc_id >= target_doc {
+            return;
+        }
+        while self.block_idx < self.list.blocks.len()
+            && self.list.blocks[self.block_idx].max_doc_id < target_doc
+        {
+            self.block_idx += 1;
+        }
+        let Some(block) = self.list.blocks.get(self.block_idx) else {
+            self.pos = self.list.postings.len();
+            return;
+        };
+        if self.pos < block.start {
+            self.pos = block.start;
+        }
+        let slice = &self.list.postings[self.pos..block.end];
+        let rel = slice.partition_point(|p| p.doc_id < target_doc);
+        self.pos += rel;
+    }
+}
+
 /// Borrowed input tuple `(tenant, element_id, name, path, text, examples)` for [`Bm25Index::build`].
 pub type Bm25InputRow<'a> = (
     &'a TenantId,
@@ -487,11 +679,11 @@ pub type Bm25InputRow<'a> = (
 struct TenantBm25Stats {
     doc_count: usize,
     avg_dl: f32,
-    postings: HashMap<String, Vec<Posting>>,
+    postings: HashMap<String, PostingList>,
 }
 
-/// Tenant-partitioned inverted BM25 index over identifier-tokenized weighted element fields
-/// (`RTE-004`, `INV-09`).
+/// Tenant-partitioned inverted BM25 index over identifier-tokenized weighted element fields with
+/// Block-Max WAND (`128`-doc blocks) upper-bound pruning (`RTE-004`, `OPT-010`, `INV-09`).
 #[derive(Debug, Clone)]
 pub struct Bm25Index {
     config: Bm25Config,
@@ -591,12 +783,56 @@ impl Bm25Index {
                 } else {
                     (acc.total_dl / acc.doc_count as f32).max(1e-6)
                 };
+                let n = acc.doc_count as f32;
+                let postings = acc
+                    .postings
+                    .into_iter()
+                    .map(|(term, list)| {
+                        let df = list.len() as f32;
+                        let idf = (((n - df + 0.5) / (df + 0.5)) + 1.0).ln();
+                        let mut blocks = Vec::with_capacity(list.len().div_ceil(BMW_BLOCK_SIZE));
+                        let mut term_max = 0.0_f32;
+                        let mut start = 0_usize;
+                        while start < list.len() {
+                            let end = (start + BMW_BLOCK_SIZE).min(list.len());
+                            let mut block_max = 0.0_f32;
+                            for p in &list[start..end] {
+                                let dl = doc_lengths.get(p.doc_id).copied().unwrap_or(avg_dl);
+                                let norm = 1.0 - safe_cfg.b + safe_cfg.b * (dl / avg_dl);
+                                let denom = p.weighted_tf + safe_cfg.k1 * norm.max(1e-6);
+                                let score = idf * ((p.weighted_tf * (safe_cfg.k1 + 1.0)) / denom);
+                                if score > block_max {
+                                    block_max = score;
+                                }
+                            }
+                            if block_max > term_max {
+                                term_max = block_max;
+                            }
+                            blocks.push(PostingBlock {
+                                start,
+                                end,
+                                max_doc_id: list[end - 1].doc_id,
+                                max_score: block_max,
+                            });
+                            start = end;
+                        }
+                        (
+                            term,
+                            PostingList {
+                                postings: list,
+                                blocks,
+                                idf,
+                                max_score: term_max,
+                            },
+                        )
+                    })
+                    .collect();
                 (
                     tenant,
                     TenantBm25Stats {
                         doc_count: acc.doc_count,
                         avg_dl,
-                        postings: acc.postings,
+                        postings,
                     },
                 )
             })
@@ -619,10 +855,63 @@ impl Bm25Index {
         }
     }
 
-    /// Searches BM25 postings using strictly tenant-scoped statistics (`INV-09`) and `visibility`
-    /// masking *during* posting iteration (`RTE-005`, `INV-05`).
+    /// Returns the total number of Block-Max WAND posting blocks across all tenants (`OPT-010`).
+    #[must_use]
+    pub fn total_blocks(&self) -> usize {
+        self.by_tenant
+            .values()
+            .flat_map(|t| t.postings.values())
+            .map(|pl| pl.blocks.len())
+            .sum()
+    }
+
+    fn prepare_query_terms(query: &str) -> Vec<(String, usize)> {
+        let query_tokens = tokenize_identifier_aware(query);
+        if query_tokens.is_empty() {
+            return Vec::new();
+        }
+        let mut q_tf: HashMap<String, usize> = HashMap::new();
+        for tok in query_tokens {
+            *q_tf.entry(tok).or_insert(0) += 1;
+        }
+        let mut unique_q: Vec<(String, usize)> = q_tf.into_iter().collect();
+        unique_q.sort_by(|a, b| a.0.cmp(&b.0));
+        unique_q
+    }
+
+    #[inline]
+    fn term_score(
+        &self,
+        list: &PostingList,
+        avg_dl: f32,
+        doc_id: usize,
+        tf: f32,
+        q_mult: f32,
+    ) -> f32 {
+        let dl = self.doc_lengths.get(doc_id).copied().unwrap_or(avg_dl);
+        let norm = 1.0 - self.config.b + self.config.b * (dl / avg_dl);
+        let denom = tf + self.config.k1 * norm.max(1e-6);
+        list.idf * ((tf * (self.config.k1 + 1.0)) / denom) * q_mult
+    }
+
+    /// Searches BM25 postings using Block-Max WAND threshold-pruned Top-`k` traversal (`OPT-010`),
+    /// strictly tenant-scoped (`INV-09`) with `visibility` masking *during* traversal (`RTE-005`,
+    /// `INV-05`).
     #[must_use]
     pub fn search(
+        &self,
+        tenant: &TenantId,
+        query: &str,
+        visibility: &VisibilityBitset,
+        limit: usize,
+    ) -> Vec<(usize, f32)> {
+        self.search_bmw(tenant, query, visibility, limit)
+    }
+
+    /// Block-Max WAND BM25 search returning exact same top-`k` scores and deterministic tie order
+    /// as [`Self::search_exhaustive`] (`OPT-010`).
+    #[must_use]
+    pub fn search_bmw(
         &self,
         tenant: &TenantId,
         query: &str,
@@ -638,20 +927,179 @@ impl Bm25Index {
         if t_stats.doc_count == 0 {
             return Vec::new();
         }
-        let query_tokens = tokenize_identifier_aware(query);
-        if query_tokens.is_empty() {
+        let unique_q = Self::prepare_query_terms(query);
+        if unique_q.is_empty() {
             return Vec::new();
         }
 
-        // Deduplicate/weight query terms deterministically by sorted term.
-        let mut q_tf: HashMap<String, usize> = HashMap::new();
-        for tok in query_tokens {
-            *q_tf.entry(tok).or_insert(0) += 1;
+        let avg_dl = t_stats.avg_dl;
+        let mut cursors: Vec<BmwCursor<'_>> = Vec::with_capacity(unique_q.len());
+        for (term_idx, (term, q_count)) in unique_q.iter().enumerate() {
+            if let Some(list) = t_stats.postings.get(term)
+                && !list.postings.is_empty()
+            {
+                cursors.push(BmwCursor::new(term_idx, list, *q_count as f32));
+            }
         }
-        let mut unique_q: Vec<(String, usize)> = q_tf.into_iter().collect();
-        unique_q.sort_by(|a, b| a.0.cmp(&b.0));
+        if cursors.is_empty() {
+            return Vec::new();
+        }
 
-        let n = t_stats.doc_count as f32;
+        let mut top_k: BinaryHeap<WorstRankedDoc<'_>> = BinaryHeap::with_capacity(limit.min(256));
+        let mut matched_indices: Vec<usize> = Vec::with_capacity(cursors.len());
+
+        loop {
+            cursors.retain(|c| c.cur_doc().is_some());
+            if cursors.is_empty() {
+                break;
+            }
+            cursors.sort_by_key(|c| c.cur_doc().unwrap_or(usize::MAX));
+
+            let has_full_heap = top_k.len() >= limit;
+            let threshold = top_k.peek().map_or(f32::NEG_INFINITY, |w| w.score);
+
+            let pivot = if !has_full_heap {
+                0_usize
+            } else {
+                let mut acc_ub = 0.0_f32;
+                let mut found = None;
+                for (i, c) in cursors.iter().enumerate() {
+                    acc_ub += c.term_ub;
+                    if ub_with_eps(acc_ub) >= threshold {
+                        found = Some(i);
+                        break;
+                    }
+                }
+                let Some(p) = found else {
+                    break;
+                };
+                p
+            };
+
+            let Some(pivot_doc) = cursors[pivot].cur_doc() else {
+                break;
+            };
+            // Extend pivot across all cursors currently positioned at `pivot_doc` so `cursors[pivot+1..]`
+            // strictly exceed `pivot_doc`.
+            let mut end_pivot = pivot;
+            while end_pivot + 1 < cursors.len()
+                && cursors[end_pivot + 1].cur_doc() == Some(pivot_doc)
+            {
+                end_pivot += 1;
+            }
+
+            if cursors[0].cur_doc() == Some(pivot_doc) {
+                let block_ub: f32 = cursors[..=end_pivot]
+                    .iter()
+                    .map(BmwCursor::cur_block_ub)
+                    .sum();
+                if visibility.is_visible(pivot_doc)
+                    && (!has_full_heap || ub_with_eps(block_ub) >= threshold)
+                    && let Some(tie_key) = self.doc_ids_canonical.get(pivot_doc)
+                {
+                    // Sum matching term scores in ascending `term_idx` order for bit-exact parity
+                    // with `search_exhaustive`.
+                    matched_indices.clear();
+                    for idx in 0..=end_pivot {
+                        matched_indices.push(idx);
+                    }
+                    matched_indices.sort_by_key(|&idx| cursors[idx].term_idx);
+                    let mut score = 0.0_f32;
+                    for &idx in &matched_indices {
+                        let c = &cursors[idx];
+                        if let Some(p) = c.cur_posting() {
+                            score +=
+                                self.term_score(c.list, avg_dl, pivot_doc, p.weighted_tf, c.q_mult);
+                        }
+                    }
+                    offer_top_k_doc(
+                        &mut top_k,
+                        limit,
+                        WorstRankedDoc {
+                            doc_id: pivot_doc,
+                            score,
+                            tie_key: tie_key.as_str(),
+                        },
+                    );
+                }
+                let next_doc = pivot_doc.saturating_add(1);
+                for c in &mut cursors[..=end_pivot] {
+                    c.advance_to(next_doc);
+                }
+            } else {
+                // Evaluate Block-Max upper bound at `pivot_doc` across cursors `0..=end_pivot`.
+                let mut bm_sum = 0.0_f32;
+                let mut block_limit = usize::MAX;
+                for c in &cursors[..=end_pivot] {
+                    if let Some((b_max_doc, b_ub)) = c.covering_block_info(pivot_doc) {
+                        bm_sum += b_ub;
+                        if b_max_doc < block_limit {
+                            block_limit = b_max_doc;
+                        }
+                    }
+                }
+                if has_full_heap && ub_with_eps(bm_sum) < threshold {
+                    let next_list_doc = cursors
+                        .get(end_pivot + 1)
+                        .and_then(BmwCursor::cur_doc)
+                        .unwrap_or(usize::MAX);
+                    let skip_target = block_limit.saturating_add(1).min(next_list_doc);
+                    for c in &mut cursors[..=end_pivot] {
+                        c.advance_to(skip_target);
+                    }
+                } else {
+                    // Advance the longest posting list strictly before `pivot_doc` to `pivot_doc`.
+                    let mut advance_idx = 0_usize;
+                    let mut longest_len = 0_usize;
+                    for (i, c) in cursors[..pivot].iter().enumerate() {
+                        if c.cur_doc().is_some_and(|d| d < pivot_doc)
+                            && c.list.postings.len() >= longest_len
+                        {
+                            longest_len = c.list.postings.len();
+                            advance_idx = i;
+                        }
+                    }
+                    cursors[advance_idx].advance_to(pivot_doc);
+                }
+            }
+        }
+
+        let mut ranked = top_k.into_vec();
+        ranked.sort_by(|a, b| {
+            if a.better_than(b) {
+                Ordering::Less
+            } else if b.better_than(a) {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        });
+        ranked.into_iter().map(|r| (r.doc_id, r.score)).collect()
+    }
+
+    /// Exhaustive BM25 posting scan retained for exact parity tests and benchmarking (`OPT-010`).
+    #[must_use]
+    pub fn search_exhaustive(
+        &self,
+        tenant: &TenantId,
+        query: &str,
+        visibility: &VisibilityBitset,
+        limit: usize,
+    ) -> Vec<(usize, f32)> {
+        if limit == 0 || visibility.visible_count() == 0 {
+            return Vec::new();
+        }
+        let Some(t_stats) = self.by_tenant.get(tenant) else {
+            return Vec::new();
+        };
+        if t_stats.doc_count == 0 {
+            return Vec::new();
+        }
+        let unique_q = Self::prepare_query_terms(query);
+        if unique_q.is_empty() {
+            return Vec::new();
+        }
+
         let avg_dl = t_stats.avg_dl;
         let mut scores: HashMap<usize, f32> = HashMap::new();
 
@@ -659,20 +1107,14 @@ impl Bm25Index {
             let Some(list) = t_stats.postings.get(&term) else {
                 continue;
             };
-            let df = list.len() as f32;
-            let idf = (((n - df + 0.5) / (df + 0.5)) + 1.0).ln();
             let q_mult = q_count as f32;
 
-            for posting in list {
+            for posting in &list.postings {
                 let doc_id = posting.doc_id;
                 if !visibility.is_visible(doc_id) {
                     continue;
                 }
-                let dl = self.doc_lengths.get(doc_id).copied().unwrap_or(avg_dl);
-                let norm = 1.0 - self.config.b + self.config.b * (dl / avg_dl);
-                let tf = posting.weighted_tf;
-                let denom = tf + self.config.k1 * norm.max(1e-6);
-                let term_score = idf * ((tf * (self.config.k1 + 1.0)) / denom) * q_mult;
+                let term_score = self.term_score(list, avg_dl, doc_id, posting.weighted_tf, q_mult);
                 *scores.entry(doc_id).or_insert(0.0) += term_score;
             }
         }
@@ -881,7 +1323,52 @@ impl PartialOrd for MinSimCandidate {
     }
 }
 
-/// Per-tenant HNSW graph partition preventing cross-tenant linear fallback scans (`INV-09`).
+/// Dense bit-packed visited tracker replacing `HashSet<usize>` inside HNSW traversal (`OPT-010`).
+struct DenseVisitedBitset {
+    words: Vec<u64>,
+    visited_count: usize,
+}
+
+impl DenseVisitedBitset {
+    fn new(node_count: usize) -> Self {
+        Self {
+            words: vec![0_u64; node_count.div_ceil(64)],
+            visited_count: 0,
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, slot: usize) -> bool {
+        let word_idx = slot / 64;
+        let mask = 1_u64 << (slot % 64);
+        let Some(word) = self.words.get_mut(word_idx) else {
+            return false;
+        };
+        if (*word & mask) != 0 {
+            return false;
+        }
+        *word |= mask;
+        self.visited_count += 1;
+        true
+    }
+
+    #[inline]
+    fn contains(&self, slot: usize) -> bool {
+        let word_idx = slot / 64;
+        let mask = 1_u64 << (slot % 64);
+        self.words
+            .get(word_idx)
+            .is_some_and(|word| (*word & mask) != 0)
+    }
+
+    #[inline]
+    const fn len(&self) -> usize {
+        self.visited_count
+    }
+}
+
+/// Per-tenant HNSW graph partition stored in flat cache-friendly CSR arrays preventing
+/// cross-tenant linear fallback scans (`INV-09`, `OPT-010`).
 #[derive(Debug, Clone)]
 struct TenantHnswGraph {
     dim: usize,
@@ -889,14 +1376,34 @@ struct TenantHnswGraph {
     vectors: Vec<f32>,
     doc_ids: Vec<usize>,
     tie_keys: Vec<String>,
-    /// `layers[slot][layer]` stores neighbor `slot` indices within this tenant graph.
-    layers: Vec<Vec<Vec<usize>>>,
+    /// Flat CSR offsets for base layer `0` (`len == n + 1`).
+    layer0_offsets: Vec<u32>,
+    /// Flat CSR neighbor slot IDs for base layer `0`.
+    layer0_neighbors: Vec<u32>,
+    /// Per-node offset into `upper_edge_offsets` for layers `1..=node_max_level` (`len == n + 1`).
+    upper_node_layer_offsets: Vec<u32>,
+    /// Per-(node, upper_layer) offset into `upper_neighbors` (`len == total_upper_layers + 1`).
+    upper_edge_offsets: Vec<u32>,
+    /// Flat CSR neighbor slot IDs across layers `>= 1`.
+    upper_neighbors: Vec<u32>,
+    entry_slot: Option<usize>,
+    max_level: usize,
+}
+
+/// Temporary mutable adjacency builder converted once into flat CSR arrays inside
+/// [`TenantHnswGraph`].
+struct HnswBuilder<'a> {
+    dim: usize,
+    config: HnswConfig,
+    vectors: &'a [f32],
+    tie_keys: &'a [String],
+    layers: Vec<Vec<Vec<u32>>>,
     entry_slot: Option<usize>,
     max_level: usize,
 }
 
 /// Pure-Rust deterministic tenant-partitioned HNSW approximate nearest neighbor index
-/// (`> 20_000` vectors, `RTE-001`, `RTE-006`, `INV-09`).
+/// (`> 20_000` vectors, `RTE-001`, `RTE-006`, `OPT-010`, `INV-09`).
 #[derive(Debug, Clone)]
 pub struct HnswIndex {
     dim: usize,
@@ -906,7 +1413,7 @@ pub struct HnswIndex {
 
 impl HnswIndex {
     /// Builds a deterministic tenant-partitioned [`HnswIndex`] with heuristic neighbor pruning
-    /// (`M = 16`, `ef_construction = 200`).
+    /// (`M = 16`, `ef_construction = 200`) frozen into flat CSR storage.
     pub fn build(
         dim: usize,
         config: HnswConfig,
@@ -1012,44 +1519,8 @@ impl HnswIndex {
     }
 }
 
-impl TenantHnswGraph {
-    fn build(
-        dim: usize,
-        config: HnswConfig,
-        entries: Vec<(usize, String, Vec<f32>)>,
-    ) -> GapResult<Self> {
-        let n = entries.len();
-        let total_floats = n.checked_mul(dim).ok_or_else(|| {
-            GapError::new(
-                ErrorCode::ValidationError,
-                "HNSW tenant vector buffer overflow",
-            )
-        })?;
-        let mut vectors = Vec::with_capacity(total_floats);
-        let mut doc_ids = Vec::with_capacity(n);
-        let mut tie_keys = Vec::with_capacity(n);
-        for (doc_id, tie_key, vec) in entries {
-            vectors.extend_from_slice(&vec);
-            doc_ids.push(doc_id);
-            tie_keys.push(tie_key);
-        }
-
-        let mut graph = Self {
-            dim,
-            config,
-            vectors,
-            doc_ids,
-            tie_keys,
-            layers: vec![Vec::new(); n],
-            entry_slot: None,
-            max_level: 0,
-        };
-        for slot in 0..n {
-            graph.insert_slot(slot);
-        }
-        Ok(graph)
-    }
-
+impl HnswBuilder<'_> {
+    #[inline]
     fn slice(&self, slot: usize) -> &[f32] {
         let start = slot * self.dim;
         &self.vectors[start..start + self.dim]
@@ -1075,14 +1546,20 @@ impl TenantHnswGraph {
         (lvl as usize).min(16)
     }
 
-    fn insert_slot(&mut self, slot: usize) {
+    fn insert_slot(&mut self, slot: usize) -> GapResult<()> {
+        let slot_u32 = u32::try_from(slot).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW partition exceeds u32 slot capacity",
+            )
+        })?;
         let level = self.deterministic_level(slot);
         self.layers[slot] = vec![Vec::new(); level + 1];
 
         let Some(mut curr_entry) = self.entry_slot else {
             self.entry_slot = Some(slot);
             self.max_level = level;
-            return;
+            return Ok(());
         };
 
         let query_vec = self.slice(slot).to_vec();
@@ -1109,24 +1586,27 @@ impl TenantHnswGraph {
             } else {
                 self.config.m
             };
-            let selected = self.select_neighbors_heuristic(&query_vec, &candidates, max_links);
+            let selected = self.select_neighbors_heuristic(&candidates, max_links);
             self.layers[slot][lc] = selected.clone();
 
-            for &nb in &selected {
-                self.layers[nb][lc].push(slot);
+            for &nb_u32 in &selected {
+                let nb = nb_u32 as usize;
+                self.layers[nb][lc].push(slot_u32);
                 if self.layers[nb][lc].len() > max_links {
                     let nb_vec = self.slice(nb).to_vec();
                     let mut nb_cands: Vec<HeapCandidate> = self.layers[nb][lc]
                         .iter()
-                        .map(|&other| HeapCandidate {
-                            slot: other,
-                            sim: dot_product_8x(&nb_vec, self.slice(other)),
+                        .map(|&other_u32| {
+                            let other = other_u32 as usize;
+                            HeapCandidate {
+                                slot: other,
+                                sim: dot_product_8x(&nb_vec, self.slice(other)),
+                            }
                         })
                         .collect();
-                    Self::sort_desc(&mut nb_cands);
+                    TenantHnswGraph::sort_desc(&mut nb_cands);
                     nb_cands.dedup_by_key(|c| c.slot);
-                    self.layers[nb][lc] =
-                        self.select_neighbors_heuristic(&nb_vec, &nb_cands, max_links);
+                    self.layers[nb][lc] = self.select_neighbors_heuristic(&nb_cands, max_links);
                 }
             }
         }
@@ -1135,6 +1615,7 @@ impl TenantHnswGraph {
             self.entry_slot = Some(slot);
             self.max_level = level;
         }
+        Ok(())
     }
 
     fn greedy_step_layer(
@@ -1146,7 +1627,8 @@ impl TenantHnswGraph {
     ) -> (usize, f32) {
         loop {
             let mut improved = false;
-            for &nb in &self.layers[curr][layer] {
+            for &nb_u32 in &self.layers[curr][layer] {
+                let nb = nb_u32 as usize;
                 let nb_sim = self.sim(query, nb);
                 if nb_sim > curr_sim || (nb_sim.to_bits() == curr_sim.to_bits() && nb < curr) {
                     curr = nb;
@@ -1161,21 +1643,13 @@ impl TenantHnswGraph {
         (curr, curr_sim)
     }
 
-    fn sort_desc(cands: &mut [HeapCandidate]) {
-        cands.sort_by(|a, b| match cmp_f32_desc_nan_last(a.sim, b.sim) {
-            Ordering::Equal => a.slot.cmp(&b.slot),
-            ord => ord,
-        });
-    }
-
     fn select_neighbors_heuristic(
         &self,
-        _target: &[f32],
         candidates_desc: &[HeapCandidate],
         max_links: usize,
-    ) -> Vec<usize> {
-        let mut selected: Vec<usize> = Vec::with_capacity(max_links);
-        let mut discarded: Vec<usize> = Vec::new();
+    ) -> Vec<u32> {
+        let mut selected: Vec<u32> = Vec::with_capacity(max_links);
+        let mut discarded: Vec<u32> = Vec::new();
 
         for &cand in candidates_desc {
             if selected.len() >= max_links {
@@ -1184,11 +1658,14 @@ impl TenantHnswGraph {
             let cand_vec = self.slice(cand.slot);
             let closer_to_existing = selected
                 .iter()
-                .any(|&sel| dot_product_8x(cand_vec, self.slice(sel)) > cand.sim);
+                .any(|&sel| dot_product_8x(cand_vec, self.slice(sel as usize)) > cand.sim);
+            let Ok(cand_u32) = u32::try_from(cand.slot) else {
+                continue;
+            };
             if !closer_to_existing {
-                selected.push(cand.slot);
+                selected.push(cand_u32);
             } else {
-                discarded.push(cand.slot);
+                discarded.push(cand_u32);
             }
         }
 
@@ -1209,16 +1686,16 @@ impl TenantHnswGraph {
         ef: usize,
         layer: usize,
     ) -> Vec<HeapCandidate> {
-        let ef = ef.min(self.doc_ids.len()).max(1);
+        let n = self.tie_keys.len();
+        let ef = ef.min(n).max(1);
         let entry_sim = self.sim(query, entry);
         let entry_cand = HeapCandidate {
             slot: entry,
             sim: entry_sim,
         };
 
-        let cap = ef.saturating_mul(2).min(self.doc_ids.len());
-        let mut visited: HashSet<usize> = HashSet::with_capacity(cap);
-        visited.insert(entry);
+        let mut visited = DenseVisitedBitset::new(n);
+        let _ = visited.insert(entry);
 
         let mut candidates = BinaryHeap::new();
         candidates.push(MaxSimCandidate(entry_cand));
@@ -1233,7 +1710,8 @@ impl TenantHnswGraph {
             }
 
             if let Some(neighbors) = self.layers[curr.slot].get(layer) {
-                for &nb in neighbors {
+                for &nb_u32 in neighbors {
+                    let nb = nb_u32 as usize;
                     if !visited.insert(nb) {
                         continue;
                     }
@@ -1255,8 +1733,205 @@ impl TenantHnswGraph {
         }
 
         let mut out: Vec<HeapCandidate> = results.into_iter().map(|m| m.0).collect();
-        Self::sort_desc(&mut out);
+        TenantHnswGraph::sort_desc(&mut out);
         out
+    }
+}
+
+impl TenantHnswGraph {
+    fn build(
+        dim: usize,
+        config: HnswConfig,
+        entries: Vec<(usize, String, Vec<f32>)>,
+    ) -> GapResult<Self> {
+        let n = entries.len();
+        let total_floats = n.checked_mul(dim).ok_or_else(|| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW tenant vector buffer overflow",
+            )
+        })?;
+        let mut vectors = Vec::with_capacity(total_floats);
+        let mut doc_ids = Vec::with_capacity(n);
+        let mut tie_keys = Vec::with_capacity(n);
+        for (doc_id, tie_key, vec) in entries {
+            vectors.extend_from_slice(&vec);
+            doc_ids.push(doc_id);
+            tie_keys.push(tie_key);
+        }
+
+        let mut builder = HnswBuilder {
+            dim,
+            config,
+            vectors: &vectors,
+            tie_keys: &tie_keys,
+            layers: vec![Vec::new(); n],
+            entry_slot: None,
+            max_level: 0,
+        };
+        for slot in 0..n {
+            builder.insert_slot(slot)?;
+        }
+
+        let entry_slot = builder.entry_slot;
+        let max_level = builder.max_level;
+        // Freeze mutable adjacency lists into flat CSR arrays (`OPT-010`).
+        let mut layer0_offsets = Vec::with_capacity(n + 1);
+        let mut layer0_neighbors = Vec::new();
+        let mut upper_node_layer_offsets = Vec::with_capacity(n + 1);
+        let mut upper_edge_offsets = Vec::new();
+        let mut upper_neighbors = Vec::new();
+
+        for node_layers in builder.layers {
+            let l0_off = u32::try_from(layer0_neighbors.len()).map_err(|_| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "HNSW layer-0 CSR edge table overflow",
+                )
+            })?;
+            layer0_offsets.push(l0_off);
+            if let Some(l0) = node_layers.first() {
+                layer0_neighbors.extend_from_slice(l0);
+            }
+
+            let ul_off = u32::try_from(upper_edge_offsets.len()).map_err(|_| {
+                GapError::new(
+                    ErrorCode::ValidationError,
+                    "HNSW upper-layer CSR table overflow",
+                )
+            })?;
+            upper_node_layer_offsets.push(ul_off);
+            for upper in node_layers.iter().skip(1) {
+                let edge_off = u32::try_from(upper_neighbors.len()).map_err(|_| {
+                    GapError::new(
+                        ErrorCode::ValidationError,
+                        "HNSW upper-layer CSR edge table overflow",
+                    )
+                })?;
+                upper_edge_offsets.push(edge_off);
+                upper_neighbors.extend_from_slice(upper);
+            }
+        }
+
+        layer0_offsets.push(u32::try_from(layer0_neighbors.len()).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW layer-0 CSR edge table overflow",
+            )
+        })?);
+        upper_node_layer_offsets.push(u32::try_from(upper_edge_offsets.len()).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW upper-layer CSR table overflow",
+            )
+        })?);
+        upper_edge_offsets.push(u32::try_from(upper_neighbors.len()).map_err(|_| {
+            GapError::new(
+                ErrorCode::ValidationError,
+                "HNSW upper-layer CSR edge table overflow",
+            )
+        })?);
+
+        layer0_offsets.shrink_to_fit();
+        layer0_neighbors.shrink_to_fit();
+        upper_node_layer_offsets.shrink_to_fit();
+        upper_edge_offsets.shrink_to_fit();
+        upper_neighbors.shrink_to_fit();
+
+        Ok(Self {
+            dim,
+            config,
+            vectors,
+            doc_ids,
+            tie_keys,
+            layer0_offsets,
+            layer0_neighbors,
+            upper_node_layer_offsets,
+            upper_edge_offsets,
+            upper_neighbors,
+            entry_slot,
+            max_level,
+        })
+    }
+
+    #[inline]
+    fn slice(&self, slot: usize) -> &[f32] {
+        let start = slot * self.dim;
+        &self.vectors[start..start + self.dim]
+    }
+
+    #[inline]
+    fn sim(&self, query: &[f32], slot: usize) -> f32 {
+        dot_product_8x(query, self.slice(slot))
+    }
+
+    #[inline]
+    fn neighbors_at(&self, slot: usize, layer: usize) -> &[u32] {
+        if layer == 0 {
+            let (Some(&start), Some(&end)) = (
+                self.layer0_offsets.get(slot),
+                self.layer0_offsets.get(slot + 1),
+            ) else {
+                return &[];
+            };
+            self.layer0_neighbors
+                .get(start as usize..end as usize)
+                .unwrap_or(&[])
+        } else {
+            let (Some(&base), Some(&next_base)) = (
+                self.upper_node_layer_offsets.get(slot),
+                self.upper_node_layer_offsets.get(slot + 1),
+            ) else {
+                return &[];
+            };
+            let upper_idx = layer - 1;
+            let num_upper = (next_base - base) as usize;
+            if upper_idx >= num_upper {
+                return &[];
+            }
+            let edge_pos = base as usize + upper_idx;
+            let (Some(&start), Some(&end)) = (
+                self.upper_edge_offsets.get(edge_pos),
+                self.upper_edge_offsets.get(edge_pos + 1),
+            ) else {
+                return &[];
+            };
+            self.upper_neighbors
+                .get(start as usize..end as usize)
+                .unwrap_or(&[])
+        }
+    }
+
+    fn greedy_step_layer(
+        &self,
+        query: &[f32],
+        mut curr: usize,
+        mut curr_sim: f32,
+        layer: usize,
+    ) -> (usize, f32) {
+        loop {
+            let mut improved = false;
+            for &nb_u32 in self.neighbors_at(curr, layer) {
+                let nb = nb_u32 as usize;
+                let nb_sim = self.sim(query, nb);
+                if nb_sim > curr_sim || (nb_sim.to_bits() == curr_sim.to_bits() && nb < curr) {
+                    curr = nb;
+                    curr_sim = nb_sim;
+                    improved = true;
+                }
+            }
+            if !improved {
+                break;
+            }
+        }
+        (curr, curr_sim)
+    }
+
+    fn sort_desc(cands: &mut [HeapCandidate]) {
+        cands.sort_by(|a, b| match cmp_f32_desc_nan_last(a.sim, b.sim) {
+            Ordering::Equal => a.slot.cmp(&b.slot),
+            ord => ord,
+        });
     }
 
     fn search(
@@ -1277,15 +1952,15 @@ impl TenantHnswGraph {
             curr_sim = next_sim;
         }
 
+        let n = self.doc_ids.len();
         let ef = self
             .config
             .ef_search
             .max(limit.saturating_mul(2))
-            .min(self.doc_ids.len())
+            .min(n)
             .max(1);
-        let cap = ef.saturating_mul(2).min(self.doc_ids.len());
-        let mut visited: HashSet<usize> = HashSet::with_capacity(cap);
-        visited.insert(curr_entry);
+        let mut visited = DenseVisitedBitset::new(n);
+        let _ = visited.insert(curr_entry);
 
         let entry_cand = HeapCandidate {
             slot: curr_entry,
@@ -1297,14 +1972,20 @@ impl TenantHnswGraph {
         let mut explore_beam = BinaryHeap::new();
         explore_beam.push(MinSimCandidate(entry_cand));
 
-        // Visible-only result set updated strictly when visibility passes during traversal.
-        let mut visible_results: Vec<RankedDoc> = Vec::new();
+        // Bounded top-k min-heap updated strictly when visibility passes during traversal.
+        let heap_limit = limit.min(n);
+        let mut top_k: BinaryHeap<WorstRankedDoc<'_>> =
+            BinaryHeap::with_capacity(heap_limit.min(256));
         if visibility.is_visible(self.doc_ids[curr_entry]) {
-            visible_results.push(RankedDoc {
-                doc_id: self.doc_ids[curr_entry],
-                score: curr_sim,
-                tie_key: self.tie_keys[curr_entry].clone(),
-            });
+            offer_top_k_doc(
+                &mut top_k,
+                heap_limit,
+                WorstRankedDoc {
+                    doc_id: self.doc_ids[curr_entry],
+                    score: curr_sim,
+                    tie_key: self.tie_keys[curr_entry].as_str(),
+                },
+            );
         }
 
         while let Some(MaxSimCandidate(curr)) = explore_cands.pop() {
@@ -1313,30 +1994,33 @@ impl TenantHnswGraph {
                 break;
             }
 
-            if let Some(neighbors) = self.layers[curr.slot].first() {
-                for &nb in neighbors {
-                    if !visited.insert(nb) {
-                        continue;
-                    }
-                    let nb_sim = self.sim(norm_query, nb);
-                    let nb_cand = HeapCandidate {
-                        slot: nb,
-                        sim: nb_sim,
-                    };
-                    if visibility.is_visible(self.doc_ids[nb]) {
-                        visible_results.push(RankedDoc {
+            for &nb_u32 in self.neighbors_at(curr.slot, 0) {
+                let nb = nb_u32 as usize;
+                if !visited.insert(nb) {
+                    continue;
+                }
+                let nb_sim = self.sim(norm_query, nb);
+                let nb_cand = HeapCandidate {
+                    slot: nb,
+                    sim: nb_sim,
+                };
+                if visibility.is_visible(self.doc_ids[nb]) {
+                    offer_top_k_doc(
+                        &mut top_k,
+                        heap_limit,
+                        WorstRankedDoc {
                             doc_id: self.doc_ids[nb],
                             score: nb_sim,
-                            tie_key: self.tie_keys[nb].clone(),
-                        });
-                    }
-                    let beam_floor_now = explore_beam.peek().map_or(f32::NEG_INFINITY, |m| m.0.sim);
-                    if explore_beam.len() < ef || nb_sim > beam_floor_now {
-                        explore_cands.push(MaxSimCandidate(nb_cand));
-                        explore_beam.push(MinSimCandidate(nb_cand));
-                        if explore_beam.len() > ef {
-                            let _ = explore_beam.pop();
-                        }
+                            tie_key: self.tie_keys[nb].as_str(),
+                        },
+                    );
+                }
+                let beam_floor_now = explore_beam.peek().map_or(f32::NEG_INFINITY, |m| m.0.sim);
+                if explore_beam.len() < ef || nb_sim > beam_floor_now {
+                    explore_cands.push(MaxSimCandidate(nb_cand));
+                    explore_beam.push(MinSimCandidate(nb_cand));
+                    if explore_beam.len() > ef {
+                        let _ = explore_beam.pop();
                     }
                 }
             }
@@ -1344,19 +2028,24 @@ impl TenantHnswGraph {
 
         // Only scan unvisited slots inside THIS tenant's graph partition if visibility masking
         // starved `limit`.
-        if visible_results.len() < limit && self.doc_ids.len() > visited.len() {
-            for slot in 0..self.doc_ids.len() {
-                if !visited.contains(&slot) && visibility.is_visible(self.doc_ids[slot]) {
-                    visible_results.push(RankedDoc {
-                        doc_id: self.doc_ids[slot],
-                        score: self.sim(norm_query, slot),
-                        tie_key: self.tie_keys[slot].clone(),
-                    });
+        if top_k.len() < heap_limit && n > visited.len() {
+            for slot in 0..n {
+                if !visited.contains(slot) && visibility.is_visible(self.doc_ids[slot]) {
+                    offer_top_k_doc(
+                        &mut top_k,
+                        heap_limit,
+                        WorstRankedDoc {
+                            doc_id: self.doc_ids[slot],
+                            score: self.sim(norm_query, slot),
+                            tie_key: self.tie_keys[slot].as_str(),
+                        },
+                    );
                 }
             }
         }
 
-        visible_results.sort_by(|a, b| {
+        let mut ranked = top_k.into_vec();
+        ranked.sort_by(|a, b| {
             if a.better_than(b) {
                 Ordering::Less
             } else if b.better_than(a) {
@@ -1365,11 +2054,7 @@ impl TenantHnswGraph {
                 Ordering::Equal
             }
         });
-        visible_results.truncate(limit);
-        visible_results
-            .into_iter()
-            .map(|r| (r.doc_id, r.score))
-            .collect()
+        ranked.into_iter().map(|r| (r.doc_id, r.score)).collect()
     }
 }
 
@@ -1377,6 +2062,8 @@ impl TenantHnswGraph {
 enum DenseBackend {
     None,
     Flat(FlatVectorIndex),
+    Sq8(Sq8VectorIndex),
+    Binary(BinaryVectorIndex),
     Hnsw(HnswIndex),
 }
 
@@ -1472,10 +2159,34 @@ impl HybridElementIndex {
 
         let dense = match inferred_dim {
             None => DenseBackend::None,
-            Some(dim) if dense_entries.len() <= config.hnsw_threshold => {
-                DenseBackend::Flat(FlatVectorIndex::build(dim, dense_entries)?)
+            Some(dim)
+                if dense_entries.len() > config.hnsw_threshold
+                    && matches!(
+                        config.quantization,
+                        VectorQuantMode::Auto | VectorQuantMode::Float32
+                    ) =>
+            {
+                DenseBackend::Hnsw(HnswIndex::build(dim, config.hnsw, dense_entries)?)
             }
-            Some(dim) => DenseBackend::Hnsw(HnswIndex::build(dim, config.hnsw, dense_entries)?),
+            Some(dim) => {
+                let profile = HardwareProfile::detect();
+                match AdaptiveSelector::select_vector_strategy(
+                    dense_entries.len(),
+                    dim,
+                    config.quantization,
+                    &profile,
+                ) {
+                    VectorStrategy::ExactFloat32 => {
+                        DenseBackend::Flat(FlatVectorIndex::build(dim, dense_entries)?)
+                    }
+                    VectorStrategy::Sq8Simd => {
+                        DenseBackend::Sq8(Sq8VectorIndex::build(dim, dense_entries)?)
+                    }
+                    VectorStrategy::BinaryHamming => {
+                        DenseBackend::Binary(BinaryVectorIndex::build(dim, dense_entries)?)
+                    }
+                }
+            }
         };
 
         let default_visibility = VisibilityBitset::new_all_visible(docs.len());
@@ -1553,6 +2264,12 @@ impl HybridElementIndex {
         let dense_hits = match (query_embedding, &self.dense) {
             (Some(q_vec), DenseBackend::Flat(flat)) => {
                 flat.search(tenant.tenant(), q_vec, visibility, candidate_k)?
+            }
+            (Some(q_vec), DenseBackend::Sq8(sq8)) => {
+                sq8.search(tenant.tenant(), q_vec, visibility, candidate_k)?
+            }
+            (Some(q_vec), DenseBackend::Binary(bin)) => {
+                bin.search(tenant.tenant(), q_vec, visibility, candidate_k)?
             }
             (Some(q_vec), DenseBackend::Hnsw(hnsw)) => {
                 hnsw.search(tenant.tenant(), q_vec, visibility, candidate_k)?
@@ -1805,6 +2522,13 @@ fn compute_index_hash(docs: &[ElementDoc], config: &HybridIndexConfig) -> [u8; 3
         hasher.update(&[0]);
     }
     hasher.update(&(config.hnsw_threshold as u64).to_le_bytes());
+    let quant_tag: u8 = match config.quantization {
+        VectorQuantMode::Auto => 0,
+        VectorQuantMode::Float32 => 1,
+        VectorQuantMode::Sq8 => 2,
+        VectorQuantMode::Binary1Bit => 3,
+    };
+    hasher.update(&[quant_tag]);
     hasher.update(&config.bm25.k1.to_bits().to_le_bytes());
     hasher.update(&config.bm25.b.to_bits().to_le_bytes());
     hasher.update(&config.bm25.weight_name.to_bits().to_le_bytes());
@@ -2076,6 +2800,8 @@ impl Sha256 {
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     fn unit_vec(dim: usize, seed: u64) -> Vec<f32> {
@@ -2469,5 +3195,337 @@ mod tests {
             .expect("huge limit safe");
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].0, 0);
+    }
+
+    // spec: OPT-010
+    #[test]
+    fn opt_010_sq8_and_binary_memory_ratios_and_recall_at_10() {
+        let dim = 384_usize;
+        let clusters = 50_usize;
+        let per_cluster = 20_usize;
+        let count = clusters * per_cluster;
+        let tenant = TenantId::default_tenant();
+        let mut raw_vecs = Vec::with_capacity(count);
+        let mut entries = Vec::with_capacity(count);
+        for c in 0..clusters {
+            let centroid = unit_vec(dim, (c as u64 + 1) * 101);
+            for m in 0..per_cluster {
+                let i = c * per_cluster + m;
+                let jitter = unit_vec(dim, (i as u64 + 1) * 31);
+                let mut v: Vec<f32> = centroid
+                    .iter()
+                    .zip(jitter.iter())
+                    .map(|(&a, &b)| a + 0.35 * b)
+                    .collect();
+                normalize_l2(&mut v).expect("norm clustered vec");
+                entries.push((i, tenant.clone(), format!("e.{i:04}"), v.clone()));
+                raw_vecs.push(v);
+            }
+        }
+
+        let flat = FlatVectorIndex::build(dim, entries.clone()).expect("flat");
+        let sq8 = Sq8VectorIndex::from_f32_vectors(dim, &raw_vecs).expect("sq8");
+        let bin = BinaryVectorIndex::build(dim, entries).expect("bin");
+
+        let f32_bytes = sq8.f32_equivalent_bytes();
+        assert_eq!(f32_bytes, count * dim * 4);
+        assert_eq!(bin.f32_equivalent_bytes(), f32_bytes);
+        let sq8_ratio = sq8.memory_bytes() as f64 / f32_bytes as f64;
+        let bin_ratio = bin.memory_bytes() as f64 / f32_bytes as f64;
+        assert!(
+            sq8_ratio < 0.28,
+            "expected SQ8 quantized bytes < 28% of f32, got {sq8_ratio:.4}"
+        );
+        assert!(
+            bin_ratio < 0.04,
+            "expected Binary1Bit quantized bytes < 4% of f32, got {bin_ratio:.4}"
+        );
+
+        let vis = VisibilityBitset::new_all_visible(count);
+        let k = 10_usize;
+        let num_queries = 30_usize;
+        let mut sq8_overlap = 0_usize;
+        let mut bin_overlap = 0_usize;
+        for q_idx in 0..num_queries {
+            // Realistic query near a semantic cluster centroid with perturbation.
+            let c = (q_idx * 3) % clusters;
+            let centroid = unit_vec(dim, (c as u64 + 1) * 101);
+            let noise = unit_vec(dim, (q_idx as u64 + 9001) * 19);
+            let mut q: Vec<f32> = centroid
+                .iter()
+                .zip(noise.iter())
+                .map(|(&a, &b)| a + 0.25 * b)
+                .collect();
+            normalize_l2(&mut q).expect("norm q");
+
+            let exact = flat.search(&tenant, &q, &vis, k).expect("exact");
+            let approx_sq8 = sq8.search(&tenant, &q, &vis, k).expect("sq8 search");
+            let approx_sq8_raw = sq8
+                .search_no_rescore(&tenant, &q, &vis, k)
+                .expect("sq8 raw search");
+            let approx_bin = bin.search(&tenant, &q, &vis, k).expect("bin search");
+            assert_eq!(approx_sq8.len(), k);
+            assert_eq!(approx_sq8_raw.len(), k);
+            assert_eq!(approx_bin.len(), k);
+
+            let exact_set: HashSet<usize> = exact.iter().map(|(id, _)| *id).collect();
+            sq8_overlap += approx_sq8
+                .iter()
+                .filter(|(id, _)| exact_set.contains(id))
+                .count();
+            bin_overlap += approx_bin
+                .iter()
+                .filter(|(id, _)| exact_set.contains(id))
+                .count();
+        }
+        let sq8_recall = sq8_overlap as f64 / (num_queries * k) as f64;
+        let bin_recall = bin_overlap as f64 / (num_queries * k) as f64;
+        assert!(
+            sq8_recall >= 0.98,
+            "expected SQ8 recall@10 >= 0.98, got {sq8_recall:.4}"
+        );
+        assert!(
+            bin_recall >= 0.98,
+            "expected Binary1Bit recall@10 >= 0.98, got {bin_recall:.4}"
+        );
+
+        // Visibility masking & tenant isolation enforced pre-scoring.
+        let mut masked = vis;
+        for i in 0..50 {
+            masked.set(i, false);
+        }
+        let q = raw_vecs[0].clone();
+        let other = TenantId::new("other").expect("other");
+        assert!(
+            sq8.search(&other, &q, &masked, 5)
+                .expect("other sq8")
+                .is_empty()
+        );
+        assert!(
+            bin.search(&other, &q, &masked, 5)
+                .expect("other bin")
+                .is_empty()
+        );
+        assert!(
+            sq8.search(&tenant, &q, &masked, 5)
+                .expect("masked sq8")
+                .iter()
+                .all(|(id, _)| *id >= 50)
+        );
+        assert!(
+            bin.search(&tenant, &q, &masked, 5)
+                .expect("masked bin")
+                .iter()
+                .all(|(id, _)| *id >= 50)
+        );
+
+        // Explicit `dot_i8_16x` check against scalar reference including non-multiple-of-16 tail.
+        let a: Vec<i8> = (0..37).map(|i| ((i * 7) % 255) as i8).collect();
+        let b: Vec<i8> = (0..37).map(|i| ((i * 11) % 255) as i8).collect();
+        let expected_dot: i64 = a
+            .iter()
+            .zip(b.iter())
+            .map(|(&x, &y)| i64::from(x) * i64::from(y))
+            .sum();
+        assert_eq!(dot_i8_16x(&a, &b), expected_dot);
+
+        // Explicit quantization modes wire cleanly into HybridElementIndex.
+        let docs: Vec<ElementDoc> = (0..8)
+            .map(|i| {
+                ElementDoc::new(format!("q.{i:02}"), ElementKind::Operation, "searchOp")
+                    .with_embedding(unit_vec(16, (i + 1) as u64))
+            })
+            .collect();
+        for mode in [
+            VectorQuantMode::Float32,
+            VectorQuantMode::Sq8,
+            VectorQuantMode::Binary1Bit,
+        ] {
+            let cfg = HybridIndexConfig {
+                quantization: mode,
+                ..HybridIndexConfig::default()
+            };
+            let hyb = HybridElementIndex::build(docs.clone(), cfg).expect("hybrid quant build");
+            let qv = unit_vec(16, 1);
+            let hits = hyb
+                .search(&default_scope(), "", Some(&qv), 3)
+                .expect("hybrid quant search");
+            assert_eq!(hits[0].element_id, "q.00");
+        }
+    }
+
+    // spec: OPT-010
+    #[test]
+    fn opt_010_bm25_block_max_wand_matches_exhaustive_exact() {
+        let tenant = TenantId::default_tenant();
+        let vocab = [
+            "invoice",
+            "ledger",
+            "customer",
+            "order",
+            "refund",
+            "payment",
+            "shipment",
+            "warehouse",
+            "inventory",
+            "tax",
+            "discount",
+            "account",
+        ];
+        // Build 600 docs so common terms span >= 4 BMW 128-doc blocks.
+        let mut docs = Vec::with_capacity(600);
+        for i in 0..600 {
+            let name = format!("{}Action_{i:04}", vocab[i % vocab.len()]);
+            let mut text_parts = vec![vocab[0]]; // skewed common term across every doc
+            if i % 3 == 0 {
+                text_parts.push(vocab[(i / 3) % vocab.len()]);
+            }
+            if i % 7 == 0 {
+                text_parts.push("refund");
+            }
+            if i % 29 == 0 {
+                text_parts.push("warehouse");
+            }
+            if i % 53 == 0 {
+                text_parts.push("tax");
+            }
+            // Deliberate ties: repeat identical text for pairs.
+            let text = text_parts.join(" ");
+            docs.push(
+                ElementDoc::new(format!("op.{i:04}"), ElementKind::Operation, name)
+                    .with_path(format!("svc.{}", vocab[(i * 5) % vocab.len()]))
+                    .with_text(text),
+            );
+        }
+
+        let rows: Vec<Bm25InputRow<'_>> = docs
+            .iter()
+            .map(|d| {
+                (
+                    &d.tenant,
+                    d.element_id.as_str(),
+                    d.name.as_str(),
+                    d.path.as_str(),
+                    d.text.as_str(),
+                    d.examples.as_slice(),
+                )
+            })
+            .collect();
+        let bm25 = Bm25Index::build(&rows, Bm25Config::default());
+        assert!(
+            bm25.total_blocks() > 10,
+            "expected multi-block posting lists"
+        );
+
+        let all_vis = VisibilityBitset::new_all_visible(docs.len());
+        let mut partial_vis = VisibilityBitset::new_all_visible(docs.len());
+        for i in (0..docs.len()).step_by(2) {
+            partial_vis.set(i, false);
+        }
+
+        let queries = [
+            "invoice",
+            "invoice refund",
+            "invoice refund warehouse tax",
+            "customer order payment discount",
+            "invoice invoice ledger",
+            "nonexistent token",
+            "tax warehouse",
+        ];
+        for vis in [&all_vis, &partial_vis] {
+            for limit in [1_usize, 5, 10, 25, 100] {
+                for q in queries {
+                    let bmw = bm25.search_bmw(&tenant, q, vis, limit);
+                    let exh = bm25.search_exhaustive(&tenant, q, vis, limit);
+                    assert_eq!(
+                        bmw.len(),
+                        exh.len(),
+                        "length mismatch for q={q:?} limit={limit}"
+                    );
+                    for (pos, ((bid, bs), (eid, es))) in bmw.iter().zip(exh.iter()).enumerate() {
+                        assert_eq!(
+                            bid, eid,
+                            "doc_id mismatch at rank {pos} for q={q:?} limit={limit}"
+                        );
+                        assert_eq!(
+                            bs.to_bits(),
+                            es.to_bits(),
+                            "score mismatch at rank {pos} for q={q:?} limit={limit}: bmw={bs} exh={es}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // spec: OPT-010
+    #[test]
+    fn opt_010_csr_hnsw_parity_isolation_starvation_and_determinism() {
+        let ta = TenantId::new("tenant-alpha").expect("ta");
+        let tb = TenantId::new("tenant-beta").expect("tb");
+        let dim = 16_usize;
+        let per_tenant = 200_usize;
+
+        let mut entries = Vec::with_capacity(per_tenant * 2);
+        for i in 0..per_tenant {
+            entries.push((
+                i,
+                ta.clone(),
+                format!("a.{i:04}"),
+                unit_vec(dim, (i as u64 + 10) * 13),
+            ));
+            entries.push((
+                per_tenant + i,
+                tb.clone(),
+                format!("b.{i:04}"),
+                unit_vec(dim, (i as u64 + 10) * 13),
+            ));
+        }
+
+        let flat = FlatVectorIndex::build(dim, entries.clone()).expect("flat");
+        let hnsw1 = HnswIndex::build(dim, HnswConfig::default(), entries.clone()).expect("hnsw1");
+        let hnsw2 = HnswIndex::build(dim, HnswConfig::default(), entries).expect("hnsw2");
+
+        // Verify flat CSR structure directly (no `Vec<Vec<Vec<usize>>>` layers).
+        let graph_a = hnsw1.by_tenant.get(&ta).expect("graph_a");
+        assert_eq!(graph_a.layer0_offsets.len(), per_tenant + 1);
+        assert_eq!(graph_a.upper_node_layer_offsets.len(), per_tenant + 1);
+        assert_eq!(
+            *graph_a.layer0_offsets.last().expect("sentinel") as usize,
+            graph_a.layer0_neighbors.len()
+        );
+        assert_eq!(
+            *graph_a.upper_edge_offsets.last().expect("sentinel") as usize,
+            graph_a.upper_neighbors.len()
+        );
+
+        let all_vis = VisibilityBitset::new_all_visible(per_tenant * 2);
+        let q = unit_vec(dim, 15 * 13);
+        let exact_a = flat.search(&ta, &q, &all_vis, 10).expect("exact_a");
+        let r1 = hnsw1.search(&ta, &q, &all_vis, 10).expect("r1");
+        let r2 = hnsw2.search(&ta, &q, &all_vis, 10).expect("r2");
+        assert_eq!(r1, r2, "CSR-HNSW must be deterministic");
+        assert_eq!(r1.len(), 10);
+        assert!(
+            r1.iter().all(|(id, _)| *id < per_tenant),
+            "tenant isolation"
+        );
+        let exact_set: HashSet<usize> = exact_a.iter().map(|(id, _)| *id).collect();
+        let overlap = r1.iter().filter(|(id, _)| exact_set.contains(id)).count();
+        assert!(
+            overlap >= 9,
+            "expected >= 9/10 overlap with exact flat, got {overlap}"
+        );
+
+        // Visibility starvation fallback inside tenant partition only.
+        let mut sparse_vis = VisibilityBitset::new_all_hidden(per_tenant * 2);
+        for id in [3, 47, 111, 189, per_tenant + 5, per_tenant + 9] {
+            sparse_vis.set(id, true);
+        }
+        let starved_a = hnsw1.search(&ta, &q, &sparse_vis, 4).expect("starved_a");
+        let exact_starved_a = flat
+            .search(&ta, &q, &sparse_vis, 4)
+            .expect("exact_starved_a");
+        assert_eq!(starved_a, exact_starved_a);
     }
 }

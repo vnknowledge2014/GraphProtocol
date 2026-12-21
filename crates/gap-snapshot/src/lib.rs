@@ -18,6 +18,7 @@ pub mod incremental;
 pub mod index;
 pub mod publisher;
 pub mod rollback;
+pub mod symbol_table;
 
 pub use cache::{
     CachedBranchDescriptor, CachedIndexCatalog, CachedIndexElementSummary,
@@ -36,6 +37,8 @@ pub use compose::{
 };
 pub use handle::{PublishError, SnapshotBuilder, SnapshotHandle};
 pub use index::{
-    BoundedElementIndex, DEFAULT_MAX_INDEX_ELEMENTS, ElementIndexBuildConfig, IndexedElementMeta,
-    MAX_META_SUMMARY_BYTES, MAX_META_SUMMARY_TOKENS, PeerOriginMetadata, truncate_meta_summary,
+    BoundedElementIndex, DEFAULT_MAX_INDEX_ELEMENTS, ElementIndexBuildConfig,
+    ElementVisibilityClass, IndexedElementMeta, MAX_META_SUMMARY_BYTES, MAX_META_SUMMARY_TOKENS,
+    PeerOriginMetadata, truncate_meta_summary,
 };
+pub use symbol_table::{SnapshotSymbolTable, SymbolId};

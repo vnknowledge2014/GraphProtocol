@@ -6,10 +6,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gap_core::error::GapResult;
+use gap_core::filters::BinaryFuse8Filter;
 use gap_core::ids::{BranchUid, OperationId, TenantId, TenantScope};
 use gap_core::snapshot::{BranchDescriptor, BranchStatus, OpKind, Snapshot, TrustTier};
 use gap_core::traits::{ElementKind, ElementSearch, ElementVisibilityPredicate, SearchHit};
-use gap_index::{ElementDoc, HybridElementIndex, HybridIndexConfig, VisibilityBitset};
+use gap_index::{
+    ElementDoc, HybridElementIndex, HybridIndexConfig, VisibilityBitset, tokenize_identifier_aware,
+};
 use gap_ql::visibility::Visibility;
 
 /// Maximum whitespace-delimited tokens permitted in a progressive-disclosure `MetaSummary` (`FED-004`, `GQL-022`).
@@ -128,13 +131,36 @@ const fn root_name_for_kind(kind: OpKind) -> &'static str {
     }
 }
 
+/// Equivalence class key grouping indexed elements with identical `(branch_uid, root_type, trust)`
+/// for fast bitwise `u64` visibility bitset construction (`OPT-009`, `INV-01`, `INV-04`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ElementVisibilityClass {
+    /// Owning branch UID.
+    pub branch_uid: BranchUid,
+    /// Root GraphQL type (`Query`, `Mutation`, `Subscription`, `Task`).
+    pub root_type: &'static str,
+    /// Trust tier captured for the branch at index build time.
+    pub trust: TrustTier,
+}
+
+#[derive(Debug, Clone)]
+struct ClassBitmask {
+    class: ElementVisibilityClass,
+    first_word: usize,
+    words: Vec<u64>,
+}
+
 /// Bounded ML-free discovery index wrapping [`HybridElementIndex`] with Cedar pre-rank
-/// [`VisibilityBitset`] masking (`FED-004`, `INV-05`, `ARC-002`).
+/// [`VisibilityBitset`] masking, per-class `u64` bitmasks (`OPT-009`), and per-branch
+/// [`BinaryFuse8Filter`] negative-only term filters (`OPT-003`, `OPT-012`, `FED-004`, `INV-05`,
+/// `ARC-002`).
 #[derive(Debug, Clone)]
 pub struct BoundedElementIndex {
     inner: HybridElementIndex,
     meta: Vec<IndexedElementMeta>,
     doc_positions: Vec<Option<usize>>,
+    class_masks: Vec<ClassBitmask>,
+    branch_term_filters: BTreeMap<BranchUid, BinaryFuse8Filter>,
     dense_vector_count: usize,
     config: ElementIndexBuildConfig,
 }
@@ -243,10 +269,18 @@ impl BoundedElementIndex {
 
         let mut docs = Vec::with_capacity(entries.len());
         let mut meta = Vec::with_capacity(entries.len());
+        let mut branch_tokens: BTreeMap<BranchUid, Vec<String>> = BTreeMap::new();
         let mut dense_vector_count = 0usize;
         for (doc, m) in entries {
             if doc.embedding.is_some() {
                 dense_vector_count = dense_vector_count.saturating_add(1);
+            }
+            let tok_buf = branch_tokens.entry(m.branch_uid).or_default();
+            tok_buf.extend(tokenize_identifier_aware(&doc.name));
+            tok_buf.extend(tokenize_identifier_aware(&doc.path));
+            tok_buf.extend(tokenize_identifier_aware(&doc.text));
+            for ex in &doc.examples {
+                tok_buf.extend(tokenize_identifier_aware(ex));
             }
             docs.push(doc);
             meta.push(m);
@@ -263,10 +297,57 @@ impl BoundedElementIndex {
             .collect();
         debug_assert_eq!(meta.len(), doc_positions.len());
 
+        // Precompute compact per-`(branch_uid, root_type, trust)` bitmask slices (`OPT-009`).
+        let mut class_positions: BTreeMap<ElementVisibilityClass, Vec<usize>> = BTreeMap::new();
+        for (m, &doc_pos_opt) in meta.iter().zip(doc_positions.iter()) {
+            if let Some(doc_pos) = doc_pos_opt {
+                let class = ElementVisibilityClass {
+                    branch_uid: m.branch_uid,
+                    root_type: m.root_type,
+                    trust: m.trust,
+                };
+                class_positions.entry(class).or_default().push(doc_pos);
+            }
+        }
+        let class_masks: Vec<ClassBitmask> = class_positions
+            .into_iter()
+            .filter_map(|(class, positions)| {
+                let first_pos = *positions.iter().min()?;
+                let last_pos = *positions.iter().max()?;
+                let first_word = first_pos / 64;
+                let last_word = last_pos / 64;
+                let mut words = vec![0_u64; last_word - first_word + 1];
+                for pos in positions {
+                    let word_idx = (pos / 64) - first_word;
+                    if let Some(slot) = words.get_mut(word_idx) {
+                        *slot |= 1_u64 << (pos % 64);
+                    }
+                }
+                Some(ClassBitmask {
+                    class,
+                    first_word,
+                    words,
+                })
+            })
+            .collect();
+
+        // Precompute per-branch immutable `BinaryFuse8Filter` term filters (`OPT-003`, `OPT-012`).
+        let branch_term_filters: BTreeMap<BranchUid, BinaryFuse8Filter> = branch_tokens
+            .into_iter()
+            .map(|(uid, mut toks)| {
+                toks.sort();
+                toks.dedup();
+                let slices: Vec<&[u8]> = toks.iter().map(|s| s.as_bytes()).collect();
+                (uid, BinaryFuse8Filter::from_bytes_slice(&slices))
+            })
+            .collect();
+
         Ok(Self {
             inner,
             meta,
             doc_positions,
+            class_masks,
+            branch_term_filters,
             dense_vector_count,
             config,
         })
@@ -320,6 +401,85 @@ impl BoundedElementIndex {
             }
         }
         bitset
+    }
+
+    /// Computes a [`VisibilityBitset`] from the active branches in `snapshot` using precomputed
+    /// per-`(branch_uid, root_type, trust)` `u64` bitmask words (`OPT-009`, `INV-01`, `INV-04`).
+    ///
+    /// Callers with arbitrary per-field Cedar predicates MUST continue using
+    /// [`Self::build_visibility_bitset`].
+    #[must_use]
+    pub fn build_visibility_bitset_by_class<F>(
+        &self,
+        snapshot: &Snapshot,
+        mut is_class_visible: F,
+    ) -> VisibilityBitset
+    where
+        F: FnMut(BranchUid, &'static str, TrustTier) -> bool,
+    {
+        let total = self.inner.element_count();
+        let mut words = vec![0_u64; total.div_ceil(64)];
+        for mask in &self.class_masks {
+            let Some(branch) = snapshot.branches.get(&mask.class.branch_uid) else {
+                continue;
+            };
+            if branch.status != BranchStatus::Active {
+                continue;
+            }
+            if !is_class_visible(
+                mask.class.branch_uid,
+                mask.class.root_type,
+                mask.class.trust,
+            ) {
+                continue;
+            }
+            for (offset, &w) in mask.words.iter().enumerate() {
+                if let Some(dst) = words.get_mut(mask.first_word + offset) {
+                    *dst |= w;
+                }
+            }
+        }
+        VisibilityBitset::from_words(words, total)
+    }
+
+    /// Negative-only check reporting whether `branch_uid` might match **any** token in
+    /// `query_tokens` (`OPT-001`, `OPT-003`, `OPT-012`).
+    ///
+    /// Guarantees 0% false negatives:
+    /// - Returns `true` when `branch_uid` is unknown (no filter built for it).
+    /// - Returns `true` when `query_tokens` yields no searchable sub-tokens.
+    /// - Returns `true` if ANY tokenized query term hits the branch's [`BinaryFuse8Filter`],
+    ///   matching partial-match BM25 semantics.
+    /// - Returns `false` only when every query token is definitely absent from the branch.
+    #[must_use]
+    pub fn might_branch_match_terms(&self, branch_uid: BranchUid, query_tokens: &[&str]) -> bool {
+        let Some(filter) = self.branch_term_filters.get(&branch_uid) else {
+            return true;
+        };
+        if query_tokens.is_empty() {
+            return true;
+        }
+        let mut saw_token = false;
+        for &raw in query_tokens {
+            if !raw.is_empty()
+                && raw
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            {
+                saw_token = true;
+                if filter.contains_bytes(raw.as_bytes()) {
+                    return true;
+                }
+            } else {
+                for tok in tokenize_identifier_aware(raw) {
+                    saw_token = true;
+                    if filter.contains_bytes(tok.as_bytes()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        !saw_token
     }
 
     /// Searches the index applying `visibility` bitmask **before** BM25/RRF ranking (`INV-05`).
@@ -383,5 +543,242 @@ impl ElementSearch for BoundedElementIndex {
         }
         self.inner
             .search_with_visibility(tenant, query, query_embedding, &bitset, limit)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use gap_core::ids::{BranchId, GroupId};
+    use gap_core::snapshot::{
+        BranchLimits, Capabilities, CostHint, Endpoint, Example, OperationDescriptor, Protocol,
+        SideEffect, SideEffectLevel,
+    };
+
+    fn make_branch(
+        slug: &str,
+        status: BranchStatus,
+        trust: TrustTier,
+        synopsis: &str,
+        ops: Vec<(&str, OpKind, Vec<&str>)>,
+    ) -> Arc<BranchDescriptor> {
+        let uid = BranchUid::new_v7();
+        let branch_id = BranchId::new(slug).expect("branch id");
+        let operations = ops
+            .into_iter()
+            .map(|(name, kind, intents)| {
+                Arc::new(OperationDescriptor {
+                    id: OperationId::from_parts(&branch_id, name).expect("op id"),
+                    group: GroupId::from_bytes([0_u8; 16]),
+                    kind,
+                    side_effect: SideEffect {
+                        level: SideEffectLevel::None,
+                        verified: true,
+                        requires_approval: false,
+                    },
+                    idempotent: true,
+                    cost: CostHint::default(),
+                    desc_hash: [0xBB_u8; 32],
+                    sdl: Arc::from(format!("{name}: String")),
+                    examples: intents
+                        .into_iter()
+                        .map(|i| Example {
+                            intent: i.to_owned(),
+                            positive: true,
+                            query_snippet: None,
+                        })
+                        .collect(),
+                })
+            })
+            .collect();
+        Arc::new(BranchDescriptor {
+            id: branch_id,
+            uid,
+            protocol: Protocol::Custom,
+            status,
+            trust,
+            endpoint: Endpoint {
+                uri: format!("http://127.0.0.1:9200/{slug}"),
+                transport: "http".to_owned(),
+            },
+            spec_hash: [0xAA_u8; 32],
+            pinned_desc_hash: [0xBB_u8; 32],
+            capabilities: Capabilities::default(),
+            limits: BranchLimits::default(),
+            synopsis: synopsis.to_owned(),
+            operations,
+            node_categories: Vec::new(),
+            edge_predicates: Vec::new(),
+            subgraph_query: false,
+        })
+    }
+
+    fn make_snapshot(branches: &[Arc<BranchDescriptor>]) -> Snapshot {
+        let mut snap = Snapshot::empty(1);
+        for b in branches {
+            snap.branches.insert(b.uid, Arc::clone(b));
+        }
+        snap
+    }
+
+    struct RootOnlyVisibility {
+        allow_query: bool,
+        allow_mutation: bool,
+    }
+
+    impl Visibility for RootOnlyVisibility {
+        fn can_see_type(&self, _type_name: &str) -> bool {
+            true
+        }
+
+        fn can_see_field(&self, parent_type: &str, _field_name: &str) -> bool {
+            match parent_type {
+                "Query" => self.allow_query,
+                "Mutation" => self.allow_mutation,
+                _ => false,
+            }
+        }
+    }
+
+    // spec: OPT-009
+    #[test]
+    fn opt_009_class_bitmask_visibility_matches_per_field_bit_for_bit() {
+        let b1 = make_branch(
+            "billing",
+            BranchStatus::Active,
+            TrustTier::T0,
+            "Billing ledger operations",
+            vec![
+                ("getInvoice", OpKind::Query, vec!["fetch invoice"]),
+                ("listInvoices", OpKind::Query, vec!["list invoices"]),
+                ("refundInvoice", OpKind::Mutation, vec!["issue refund"]),
+            ],
+        );
+        let b2 = make_branch(
+            "warehouse",
+            BranchStatus::Quarantined,
+            TrustTier::T2,
+            "Warehouse stock",
+            vec![("getStock", OpKind::Query, vec!["fetch stock"])],
+        );
+        let b3 = make_branch(
+            "shipping",
+            BranchStatus::Active,
+            TrustTier::T1,
+            "Shipping labels",
+            vec![
+                ("createLabel", OpKind::Mutation, vec!["create label"]),
+                ("trackParcel", OpKind::Query, vec!["track parcel"]),
+            ],
+        );
+        let branches = vec![b1, b2, b3];
+        let snap = make_snapshot(&branches);
+        let index = BoundedElementIndex::build_from_branches(
+            &branches,
+            ElementIndexBuildConfig::default(),
+            &BTreeMap::new(),
+        )
+        .expect("build index");
+
+        for (allow_query, allow_mutation) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let vis = RootOnlyVisibility {
+                allow_query,
+                allow_mutation,
+            };
+            let exact = index.build_visibility_bitset(&snap, &vis);
+            let by_class =
+                index.build_visibility_bitset_by_class(&snap, |_uid, root, _trust| match root {
+                    "Query" => allow_query,
+                    "Mutation" => allow_mutation,
+                    _ => false,
+                });
+            assert_eq!(by_class, exact);
+        }
+
+        // Verify trust-tier filtering uses precomputed per-`(branch, root, trust)` masks.
+        let t0_only = index
+            .build_visibility_bitset_by_class(&snap, |_uid, _root, trust| trust == TrustTier::T0);
+        assert_eq!(t0_only.visible_count(), 3);
+    }
+
+    // spec: OPT-003, OPT-012
+    #[test]
+    fn opt_003_opt_012_branch_binary_fuse_term_filter_zero_false_negatives() {
+        let billing = make_branch(
+            "billing",
+            BranchStatus::Active,
+            TrustTier::T1,
+            "Customer billing ledger",
+            vec![
+                (
+                    "getInvoice",
+                    OpKind::Query,
+                    vec!["lookup overdue statement"],
+                ),
+                ("refundCharge", OpKind::Mutation, vec!["reverse payment"]),
+            ],
+        );
+        let inventory = make_branch(
+            "inventory",
+            BranchStatus::Active,
+            TrustTier::T1,
+            "Warehouse fulfillment",
+            vec![("countPallets", OpKind::Query, vec!["scan barcode location"])],
+        );
+        let branches = vec![Arc::clone(&billing), Arc::clone(&inventory)];
+        let index = BoundedElementIndex::build_from_branches(
+            &branches,
+            ElementIndexBuildConfig::default(),
+            &BTreeMap::new(),
+        )
+        .expect("build index");
+
+        // Every indexed token from name, path, summary, and positive examples must hit (0% FN).
+        for token in [
+            "get",
+            "invoice",
+            "query",
+            "customer",
+            "billing",
+            "ledger",
+            "lookup",
+            "overdue",
+            "statement",
+            "refund",
+            "charge",
+            "mutation",
+            "reverse",
+            "payment",
+        ] {
+            assert!(
+                index.might_branch_match_terms(billing.uid, &[token]),
+                "false negative for billing token `{token}`"
+            );
+        }
+
+        // Conservative OR: if ANY token matches, return true for partial-match BM25 safety.
+        assert!(index.might_branch_match_terms(billing.uid, &["nonexistent_xyz", "invoice"]));
+        // Mixed-case identifier token is normalized identically to the index.
+        assert!(index.might_branch_match_terms(billing.uid, &["getInvoice"]));
+        // Unknown branch always returns true (fail-safe 0% FN).
+        assert!(index.might_branch_match_terms(BranchUid::new_v7(), &["anything"]));
+        // Empty query returns true (conservative).
+        assert!(index.might_branch_match_terms(billing.uid, &[]));
+
+        // Absent disjoint terms should be rejected with overwhelming probability across samples.
+        let mut rejected = 0_usize;
+        for i in 0..100 {
+            let probe = format!("absentprobe{i}");
+            if !index.might_branch_match_terms(inventory.uid, &[probe.as_str()]) {
+                rejected += 1;
+            }
+        }
+        assert!(
+            rejected >= 95,
+            "expected BinaryFuse8Filter to reject >= 95/100 absent tokens, got {rejected}"
+        );
     }
 }
