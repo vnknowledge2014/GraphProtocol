@@ -11,6 +11,7 @@
 pub mod agent;
 pub mod m16;
 pub mod m17;
+pub mod m21;
 pub mod m8;
 pub mod m9;
 pub mod metrics;
@@ -39,6 +40,8 @@ struct CliArgs {
     verify_m16: Option<PathBuf>,
     m17_out: Option<PathBuf>,
     verify_m17: Option<PathBuf>,
+    m21_out: Option<PathBuf>,
+    verify_m21: Option<PathBuf>,
     help: bool,
 }
 
@@ -58,6 +61,8 @@ impl Default for CliArgs {
             verify_m16: None,
             m17_out: None,
             verify_m17: None,
+            m21_out: None,
+            verify_m21: None,
             help: false,
         }
     }
@@ -163,6 +168,18 @@ fn parse_cli(args: impl Iterator<Item = String>) -> Result<CliArgs, BenchError> 
                 })?;
                 cfg.verify_m17 = Some(PathBuf::from(val));
             }
+            "--m21-out" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--m21-out`".to_owned())
+                })?;
+                cfg.m21_out = Some(PathBuf::from(val));
+            }
+            "--verify-m21" => {
+                let val = it.next().ok_or_else(|| {
+                    BenchError::Cli("missing directory after `--verify-m21`".to_owned())
+                })?;
+                cfg.verify_m21 = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(BenchError::Cli(format!(
                     "unrecognized argument `{other}` (pass `--help` for usage)"
@@ -217,6 +234,8 @@ fn print_usage() {
          \t--verify-m16 <dir>                                       Validate existing M16 bundle\n\
          \t--m17-out <dir>                                          Run M17 LMAX suites and write m17_suites.json + README.md\n\
          \t--verify-m17 <dir>                                       Validate existing M17 bundle\n\
+         \t--m21-out <dir>                                          Run M21 adaptive-engine suites and write m21-results.json + README.md\n\
+         \t--verify-m21 <dir>                                       Validate existing M21 bundle\n\
          \t-h, --help                                               Print help\n"
     );
 }
@@ -541,6 +560,51 @@ async fn async_main(cfg: CliArgs) -> Result<(), BenchError> {
         if !bundle.m17_gates.all_m17_gates_pass {
             return Err(BenchError::Cli(
                 "one or more M17 capability gates failed".to_owned(),
+            ));
+        }
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.verify_m21 {
+        let bundle = m21::verify_m21_bundle(dir)?;
+        println!(
+            "GAP-Bench M21 verified: dir={}, redactor={:.2}x, vec={}, bmw={:.2}x, cedar={:.2}x, bloom_red={:.2}%, soa_red={:.2}%, idem_bypass={:.2}%, pool_stab={:.2}%, all_m21_gates={}",
+            dir.display(),
+            bundle.redactor_aho_corasick.speedup_x,
+            bundle.vector_quantized_and_csr_hnsw.rows.len(),
+            bundle.bm25_block_max_wand.speedup_x,
+            bundle.cedar_equivalence_bitset.speedup_x,
+            bundle.bloom_semi_join_and_soa.bloom_wire_reduction_pct,
+            bundle.bloom_semi_join_and_soa.soa_ram_reduction_pct,
+            bundle.idempotency_shield_and_slot_pool.shield_bypass_pct,
+            bundle
+                .idempotency_shield_and_slot_pool
+                .slot_pool_pointer_stability_pct,
+            bundle.m21_gates.all_m21_gates_pass,
+        );
+        return Ok(());
+    }
+
+    if let Some(dir) = &cfg.m21_out {
+        let bundle = m21::run_m21_suites()?;
+        m21::write_m21_bundle(dir, &bundle)?;
+        println!(
+            "GAP-Bench M21 complete: out={}, redactor={:.2}x, bmw={:.2}x, cedar={:.2}x, bloom_red={:.2}%, soa_red={:.2}%, idem_bypass={:.2}%, pool_stab={:.2}%, all_m21_gates={}",
+            dir.display(),
+            bundle.redactor_aho_corasick.speedup_x,
+            bundle.bm25_block_max_wand.speedup_x,
+            bundle.cedar_equivalence_bitset.speedup_x,
+            bundle.bloom_semi_join_and_soa.bloom_wire_reduction_pct,
+            bundle.bloom_semi_join_and_soa.soa_ram_reduction_pct,
+            bundle.idempotency_shield_and_slot_pool.shield_bypass_pct,
+            bundle
+                .idempotency_shield_and_slot_pool
+                .slot_pool_pointer_stability_pct,
+            bundle.m21_gates.all_m21_gates_pass,
+        );
+        if !bundle.m21_gates.all_m21_gates_pass {
+            return Err(BenchError::Cli(
+                "one or more M21 adaptive-engine gates failed".to_owned(),
             ));
         }
         return Ok(());
