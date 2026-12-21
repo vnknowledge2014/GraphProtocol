@@ -2,6 +2,7 @@
 //! (`SEC-012`, `SEC-020`, `SEC-022`, `INV-02`, `INV-04`).
 
 use std::collections::{BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use gap_core::context::{ActorRef, AttrValue, Principal, RequestContext};
@@ -14,7 +15,7 @@ use super::parser::{
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
 };
 use super::partial::{
-    BorrowedEquivalenceKey, Fnv1aBuildHasher, ResourceEquivalenceKey,
+    BorrowedEquivalenceKey, FxBuildHasher, FxHasher, ResourceEquivalenceKey,
     policies_have_per_resource_id_predicate,
 };
 use super::schema::{
@@ -364,8 +365,9 @@ impl CompiledPolicySet {
     /// 1-byte [`DecisionKind`] per resource (`OPT-009`, `INV-04`).
     ///
     /// Avoids cloning [`EvalDecision`] metadata (`String` and `Vec<String>`) for each resource in
-    /// the batch. Uses a local FNV-1a-hashed cache keyed by borrowed [`ResourceEquivalenceKey`]
-    /// fields with full key equality checks (0% false collisions). When [`Self::has_per_resource_id_predicate`] is
+    /// the batch. Uses a 256-slot direct-mapped FxHash cache in front of a local FxHash-hashed
+    /// `HashMap` fallback keyed by borrowed [`ResourceEquivalenceKey`] fields with exact key
+    /// equality checks (0% false collisions). When [`Self::has_per_resource_id_predicate`] is
     /// `true`, safely falls back to exact per-resource [`Self::evaluate_principal`].
     #[must_use]
     pub fn evaluate_decisions_by_class(
@@ -384,18 +386,39 @@ impl CompiledPolicySet {
                 })
                 .collect();
         }
-        let mut cache: HashMap<BorrowedEquivalenceKey<'_>, DecisionKind, Fnv1aBuildHasher> =
-            HashMap::with_capacity_and_hasher(64.min(resources.len()), Fnv1aBuildHasher);
+        if resources.is_empty() {
+            return Vec::new();
+        }
+        const DIRECT_CACHE_LEN: usize = 256;
+        let mut direct: [Option<(u64, BorrowedEquivalenceKey<'_>, DecisionKind)>;
+            DIRECT_CACHE_LEN] = [None; DIRECT_CACHE_LEN];
+        let mut cache: HashMap<BorrowedEquivalenceKey<'_>, DecisionKind, FxBuildHasher> =
+            HashMap::with_capacity_and_hasher(64.min(resources.len()), FxBuildHasher);
         let mut out = Vec::with_capacity(resources.len());
         for res in resources {
             let key = BorrowedEquivalenceKey::from_resource(res);
-            let decision = match cache.get(&key) {
-                Some(&cached) => cached,
-                None => {
-                    let evaluated = self
-                        .evaluate_principal(principal, action, res, context)
-                        .decision;
-                    cache.insert(key, evaluated);
+            let mut hasher = FxHasher::default();
+            key.hash(&mut hasher);
+            let hash = hasher.finish();
+            let slot = &mut direct[(hash & 255) as usize];
+            let decision = match *slot {
+                Some((cached_hash, cached_key, cached_decision))
+                    if cached_hash == hash && cached_key.eq_fast(&key) =>
+                {
+                    cached_decision
+                }
+                _ => {
+                    let evaluated = match cache.get(&key) {
+                        Some(&cached) => cached,
+                        None => {
+                            let d = self
+                                .evaluate_principal(principal, action, res, context)
+                                .decision;
+                            cache.insert(key, d);
+                            d
+                        }
+                    };
+                    *slot = Some((hash, key, evaluated));
                     evaluated
                 }
             };
