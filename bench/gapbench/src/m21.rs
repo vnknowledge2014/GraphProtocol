@@ -10,9 +10,10 @@
 //! 3. `bm25_block_max_wand` (`OPT-010`):
 //!    50,000 synthetic docs with skewed Zipf-like multi-term top-10 queries (`search_exhaustive` vs
 //!    `search_bmw`), verifying 100% exact top-k parity.
-//! 4. `cedar_equivalence_bitset` (`OPT-009`, `INV-04`):
+//! 4. `cedar_equivalence_bitset` (`OPT-009`, `INV-01`, `INV-02`, `INV-04`):
 //!    50,000 resource evaluations across 32 equivalence classes (`evaluate_single(...).decision` vs
-//!    zero-clone `evaluate_decisions_by_class`), verifying 100% bit-for-bit parity.
+//!    snapshot-pinned `ResourceEquivalenceIndex` + `evaluate_indexed_bitset`), verifying 100%
+//!    bit-for-bit parity.
 //! 5. `bloom_semi_join_and_soa` (`OPT-012`, `OPT-013`, `INV-09`, `INV-18`):
 //!    20,000 LHS keys x 5% selectivity RHS stream (`BloomSemiJoinFilter` wire bytes vs raw JSON key
 //!    list, 0% FN + `to_bytes`/`from_bytes_for_tenant` roundtrip) and `ColumnarSoaTable` memory
@@ -45,7 +46,7 @@ use gap_index::{
 };
 use gap_sec::authz::{
     AuthzAction, AuthzContext, CompiledPolicySet, DEFAULT_CEDAR_SCHEMA, DecisionKind,
-    ResourceAttributes, ResourceEquivalenceKey,
+    ResourceAttributes, ResourceEquivalenceIndex, ResourceEquivalenceKey,
 };
 use gap_sec::vault::{Redactor, SecretString};
 use gap_store::idempotency::{
@@ -288,8 +289,8 @@ pub struct M21Bm25Suite {
     pub passed: bool,
 }
 
-/// Suite 4 results comparing per-resource Cedar `evaluate_single(...).decision` vs zero-clone
-/// `evaluate_decisions_by_class` (`OPT-009`).
+/// Suite 4 results comparing per-resource Cedar `evaluate_single(...).decision` vs snapshot-pinned
+/// `ResourceEquivalenceIndex` + `evaluate_indexed_bitset` (`OPT-009`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct M21CedarSuite {
     /// Number of Cedar policies in the compiled bundle.
@@ -1217,6 +1218,9 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
         .evaluate_equivalence_class(&principal, AuthzAction::Execute, &sample_key, &ctx)
         .is_some();
 
+    // Snapshot-pinned equivalence-class bitset index built once per snapshot generation (`OPT-009`).
+    let eq_index = ResourceEquivalenceIndex::build(&resources);
+
     // Warmup.
     let warmup_slice = &resources[..S4_WARMUP_RESOURCES.min(resources.len())];
     for r in warmup_slice {
@@ -1226,10 +1230,11 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
                 .decision,
         );
     }
-    black_box(policies.evaluate_decisions_by_class(
+    black_box(policies.evaluate_indexed_bitset(
+        &eq_index,
+        &resources,
         &principal,
         AuthzAction::Execute,
-        warmup_slice,
         &ctx,
     ));
 
@@ -1254,22 +1259,24 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
     }
 
     let mut batch_rounds_us = Vec::with_capacity(S4_ROUNDS);
-    let mut last_batch = Vec::new();
+    let mut last_bitset = None;
     for round in 0..S4_ROUNDS {
         let t0 = Instant::now();
-        let decisions = policies.evaluate_decisions_by_class(
+        let bitset = policies.evaluate_indexed_bitset(
+            &eq_index,
+            &resources,
             &principal,
             AuthzAction::Execute,
-            &resources,
             &ctx,
         );
         batch_rounds_us.push(elapsed_us(t0.elapsed()));
         if round + 1 == S4_ROUNDS {
-            last_batch = decisions;
+            last_bitset = Some(bitset);
         } else {
-            black_box(decisions);
+            black_box(bitset);
         }
     }
+    let last_batch = last_bitset.map(|b| b.to_decisions()).unwrap_or_default();
 
     let mut parity_mismatches = 0usize;
     if last_baseline.len() != last_batch.len() {
@@ -1286,7 +1293,10 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
         .iter()
         .filter(|d| **d == DecisionKind::Allow)
         .count();
-    let exact_parity = parity_mismatches == 0 && allows > 0 && allows < last_batch.len();
+    let exact_parity = parity_mismatches == 0
+        && eq_index.class_count() == S4_EQ_CLASSES
+        && allows > 0
+        && allows < last_batch.len();
 
     let per_res_median_us = percentile(&per_res_rounds_us, 0.50);
     let batch_median_us = percentile(&batch_rounds_us, 0.50);

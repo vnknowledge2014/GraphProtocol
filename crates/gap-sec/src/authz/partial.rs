@@ -6,6 +6,8 @@
 //! guaranteed to produce bit-for-bit identical [`super::engine::EvalDecision`] outcomes. Policies referencing
 //! per-resource identity fail closed back to exact per-resource evaluation (`OPT-001`, `INV-04`).
 
+use std::collections::HashMap;
+
 use gap_core::ids::TenantId;
 use gap_core::snapshot::{BranchStatus, SideEffectLevel, TrustTier};
 
@@ -358,5 +360,188 @@ fn expr_uses_per_resource_identity(expr: &Expr) -> bool {
             expr_uses_per_resource_identity(target) || expr_uses_per_resource_identity(prefix)
         }
         Expr::Like { lhs, .. } => expr_uses_per_resource_identity(lhs),
+    }
+}
+
+/// Compact `u64` word-aligned membership bitmask for one Cedar equivalence class (`OPT-009`).
+#[derive(Debug, Clone)]
+pub(crate) struct EquivalenceClassMask {
+    representative: ResourceAttributes,
+    first_word: usize,
+    words: Vec<u64>,
+}
+
+impl EquivalenceClassMask {
+    #[inline]
+    pub(crate) const fn representative(&self) -> &ResourceAttributes {
+        &self.representative
+    }
+
+    #[inline]
+    pub(crate) const fn first_word(&self) -> usize {
+        self.first_word
+    }
+
+    #[inline]
+    pub(crate) fn words(&self) -> &[u64] {
+        &self.words
+    }
+}
+
+/// Snapshot-pinned equivalence-class bitset index enabling O(1)-word Cedar partial evaluation
+/// across immutable resource slices (`OPT-009`, `INV-01`, `INV-02`, `INV-04`).
+#[derive(Debug, Clone)]
+pub struct ResourceEquivalenceIndex {
+    len: usize,
+    word_len: usize,
+    classes: Vec<EquivalenceClassMask>,
+}
+
+impl ResourceEquivalenceIndex {
+    /// Partitions `resources` by [`ResourceEquivalenceKey`] in deterministic first-seen order
+    /// and precomputes compact `u64` bitmask slices for each equivalence class (`OPT-009`).
+    #[must_use]
+    pub fn build(resources: &[ResourceAttributes]) -> Self {
+        let mut by_key: HashMap<BorrowedEquivalenceKey<'_>, usize, FxBuildHasher> =
+            HashMap::with_hasher(FxBuildHasher);
+        let mut groups: Vec<(ResourceEquivalenceKey, Vec<usize>)> = Vec::new();
+        for (idx, res) in resources.iter().enumerate() {
+            let borrowed = BorrowedEquivalenceKey::from_resource(res);
+            if let Some(&group_idx) = by_key.get(&borrowed) {
+                if let Some((_, positions)) = groups.get_mut(group_idx) {
+                    positions.push(idx);
+                }
+            } else {
+                let group_idx = groups.len();
+                let owned_key = ResourceEquivalenceKey::from_resource(res);
+                groups.push((owned_key, vec![idx]));
+                by_key.insert(borrowed, group_idx);
+            }
+        }
+        let classes = groups
+            .into_iter()
+            .filter_map(|(key, positions)| {
+                let first_pos = *positions.first()?;
+                let last_pos = *positions.last()?;
+                let first_word = first_pos / 64;
+                let last_word = last_pos / 64;
+                let mut words = vec![0_u64; last_word - first_word + 1];
+                for pos in positions {
+                    if let Some(slot) = words.get_mut((pos / 64) - first_word) {
+                        *slot |= 1_u64 << (pos % 64);
+                    }
+                }
+                Some(EquivalenceClassMask {
+                    representative: key.to_resource_attributes(),
+                    first_word,
+                    words,
+                })
+            })
+            .collect();
+        Self {
+            len: resources.len(),
+            word_len: resources.len().div_ceil(64),
+            classes,
+        }
+    }
+
+    /// Returns the total number of indexed resources.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns `true` when zero resources are indexed.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Returns the number of `u64` words required to cover all indexed resources.
+    #[must_use]
+    pub const fn word_len(&self) -> usize {
+        self.word_len
+    }
+
+    /// Returns the number of distinct equivalence classes stored in this index.
+    #[must_use]
+    pub fn class_count(&self) -> usize {
+        self.classes.len()
+    }
+
+    #[inline]
+    pub(crate) fn classes(&self) -> &[EquivalenceClassMask] {
+        &self.classes
+    }
+}
+
+/// Compact bitset of per-resource authorization outcomes (`1` = `Allow`, `0` = `Deny`; `OPT-009`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EquivalenceDecisionBitset {
+    len: usize,
+    words: Vec<u64>,
+}
+
+impl EquivalenceDecisionBitset {
+    pub(crate) fn from_words(len: usize, words: Vec<u64>) -> Self {
+        Self { len, words }
+    }
+
+    /// Returns the number of resource positions represented by this bitset.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns `true` when this bitset covers zero resources.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Returns `true` iff `idx < self.len()` and resource `idx` is permitted (`Allow`).
+    #[must_use]
+    pub fn is_allowed(&self, idx: usize) -> bool {
+        if idx >= self.len {
+            return false;
+        }
+        self.words
+            .get(idx / 64)
+            .is_some_and(|w| (*w & (1_u64 << (idx % 64))) != 0)
+    }
+
+    /// Returns the [`super::engine::DecisionKind`] for resource position `idx`.
+    #[must_use]
+    pub fn decision_at(&self, idx: usize) -> super::engine::DecisionKind {
+        if self.is_allowed(idx) {
+            super::engine::DecisionKind::Allow
+        } else {
+            super::engine::DecisionKind::Deny
+        }
+    }
+
+    /// Counts the total number of permitted (`Allow`) resources in this bitset.
+    #[must_use]
+    pub fn allowed_count(&self) -> usize {
+        self.words
+            .iter()
+            .map(|w| usize::try_from(w.count_ones()).unwrap_or(0))
+            .sum()
+    }
+
+    /// Borrows the raw `u64` backing words of this bitset.
+    #[must_use]
+    pub fn as_words(&self) -> &[u64] {
+        &self.words
+    }
+
+    /// Expands the bitset into one [`super::engine::DecisionKind`] per indexed resource position.
+    #[must_use]
+    pub fn to_decisions(&self) -> Vec<super::engine::DecisionKind> {
+        let mut out = Vec::with_capacity(self.len);
+        for idx in 0..self.len {
+            out.push(self.decision_at(idx));
+        }
+        out
     }
 }

@@ -23,7 +23,7 @@ pub use parser::{
     ActionConstraint, AttrRoot, ClauseKind, CmpOp, Effect, EntityUid, Expr, Literal, Policy,
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
 };
-pub use partial::ResourceEquivalenceKey;
+pub use partial::{EquivalenceDecisionBitset, ResourceEquivalenceIndex, ResourceEquivalenceKey};
 pub use schema::{
     AuthzAction, CedarSchema, DEFAULT_CEDAR_POLICIES, DEFAULT_CEDAR_SCHEMA, ResourceKind,
     SchemaAttrType,

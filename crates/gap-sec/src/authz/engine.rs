@@ -14,8 +14,8 @@ use super::parser::{
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
 };
 use super::partial::{
-    BorrowedEquivalenceKey, FxBuildHasher, ResourceEquivalenceKey,
-    policies_have_per_resource_id_predicate,
+    BorrowedEquivalenceKey, EquivalenceDecisionBitset, FxBuildHasher, ResourceEquivalenceIndex,
+    ResourceEquivalenceKey, policies_have_per_resource_id_predicate,
 };
 use super::schema::{
     AuthzAction, CedarSchema, DEFAULT_CEDAR_POLICIES, DEFAULT_CEDAR_SCHEMA, ResourceKind,
@@ -454,6 +454,55 @@ impl CompiledPolicySet {
             out.push(decision);
         }
         out
+    }
+
+    /// Evaluates a snapshot-pinned [`ResourceEquivalenceIndex`] via equivalence-class bitset
+    /// partial evaluation (`OPT-009`, `INV-01`, `INV-02`, `INV-04`).
+    ///
+    /// When `!self.has_per_resource_id_predicate` and `resources.len() == index.len()`, executes
+    /// full deterministic Cedar evaluation ([`Self::evaluate_principal`]) once per equivalence
+    /// class and merges allowed classes via `u64` bitwise OR (`64` resources per word). When any
+    /// policy inspects per-resource identity (`resource.id` / `resource.requester`) or
+    /// `resources.len()` does not match `index.len()`, fails closed to exact per-resource
+    /// [`Self::evaluate_principal`].
+    #[must_use]
+    pub fn evaluate_indexed_bitset(
+        &self,
+        index: &ResourceEquivalenceIndex,
+        resources: &[ResourceAttributes],
+        principal: &Principal,
+        action: AuthzAction,
+        context: &AuthzContext,
+    ) -> EquivalenceDecisionBitset {
+        if self.has_per_resource_id_predicate || resources.len() != index.len() {
+            let mut words = vec![0_u64; resources.len().div_ceil(64)];
+            for (idx, res) in resources.iter().enumerate() {
+                if self
+                    .evaluate_principal(principal, action, res, context)
+                    .decision
+                    == DecisionKind::Allow
+                    && let Some(slot) = words.get_mut(idx / 64)
+                {
+                    *slot |= 1_u64 << (idx % 64);
+                }
+            }
+            return EquivalenceDecisionBitset::from_words(resources.len(), words);
+        }
+
+        let mut words = vec![0_u64; index.word_len()];
+        for cls in index.classes() {
+            if self
+                .evaluate_principal(principal, action, cls.representative(), context)
+                .decision
+                == DecisionKind::Allow
+                && let Some(dst_slice) = words.get_mut(cls.first_word()..)
+            {
+                for (dst, &src) in dst_slice.iter_mut().zip(cls.words().iter()) {
+                    *dst |= src;
+                }
+            }
+        }
+        EquivalenceDecisionBitset::from_words(index.len(), words)
     }
 
     /// Evaluates a single principal (`actor`) without delegators (`INV-04`).
@@ -1173,5 +1222,178 @@ mod tests {
         assert_eq!(actual_overflow, expected_overflow);
         assert!(actual_overflow.contains(&DecisionKind::Allow));
         assert!(actual_overflow.contains(&DecisionKind::Deny));
+    }
+
+    // spec: OPT-009
+    // spec: INV-04
+    #[test]
+    fn opt_009_evaluate_indexed_bitset_matches_exact_and_fails_closed_on_id_predicate() {
+        let policy_src = r#"
+            permit(
+                principal,
+                action == Action::"Execute",
+                resource is Operation
+            ) when {
+                principal.tenant == resource.tenant &&
+                resource.status == "ACTIVE" &&
+                resource.classification != "restricted"
+            };
+            forbid(
+                principal,
+                action == Action::"Execute",
+                resource is Operation
+            ) when {
+                resource.branch == "branch_3" ||
+                resource.sideEffect == "IRREVERSIBLE"
+            };
+        "#;
+        let policies = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_src]).unwrap();
+        let tenant_a = TenantId::default_tenant();
+        let tenant_b = TenantId::new("tenant-b").unwrap();
+        let principal = Principal {
+            id: "agent:opt009-bitset".to_owned(),
+            kind: PrincipalKind::Agent,
+            tenant: tenant_a.clone(),
+            scopes: BTreeSet::new(),
+            attrs: Default::default(),
+            delegation: Vec::new(),
+        };
+        let ctx = AuthzContext::minimal(tenant_a.clone());
+
+        // 1. Empty index and batch.
+        let empty_index = ResourceEquivalenceIndex::build(&[]);
+        assert!(empty_index.is_empty());
+        assert_eq!(empty_index.class_count(), 0);
+        let empty_bs = policies.evaluate_indexed_bitset(
+            &empty_index,
+            &[],
+            &principal,
+            AuthzAction::Execute,
+            &ctx,
+        );
+        assert!(empty_bs.is_empty());
+        assert_eq!(empty_bs.allowed_count(), 0);
+        assert!(!empty_bs.is_allowed(0));
+
+        // 2. Multi-tenant, multi-class snapshot-pinned index exact bit-for-bit parity.
+        let resources: Vec<ResourceAttributes> = (0..260)
+            .map(|i| {
+                let cls = i % 32;
+                let tenant = if cls & 1 == 0 {
+                    tenant_a.clone()
+                } else {
+                    tenant_b.clone()
+                };
+                let trust = if cls & 2 == 0 {
+                    TrustTier::T0
+                } else {
+                    TrustTier::T1
+                };
+                let side_effect = if cls & 4 == 0 {
+                    SideEffectLevel::None
+                } else {
+                    SideEffectLevel::Irreversible
+                };
+                let mut r = ResourceAttributes::operation(
+                    format!("op.inline.{i}"),
+                    tenant,
+                    format!("branch_{}", cls % 4),
+                    trust,
+                    side_effect,
+                );
+                r.classification = if cls & 8 == 0 {
+                    "normal".to_owned()
+                } else {
+                    "restricted".to_owned()
+                };
+                r.status = if cls & 16 == 0 {
+                    BranchStatus::Active
+                } else {
+                    BranchStatus::Disabled
+                };
+                r
+            })
+            .collect();
+        let eq_index = ResourceEquivalenceIndex::build(&resources);
+        assert_eq!(eq_index.len(), resources.len());
+        assert_eq!(eq_index.class_count(), 32);
+
+        let expected: Vec<DecisionKind> = resources
+            .iter()
+            .map(|r| {
+                policies
+                    .evaluate_principal(&principal, AuthzAction::Execute, r, &ctx)
+                    .decision
+            })
+            .collect();
+        let expected_allows = expected
+            .iter()
+            .filter(|d| **d == DecisionKind::Allow)
+            .count();
+        let bitset = policies.evaluate_indexed_bitset(
+            &eq_index,
+            &resources,
+            &principal,
+            AuthzAction::Execute,
+            &ctx,
+        );
+        assert_eq!(bitset.to_decisions(), expected);
+        assert_eq!(bitset.allowed_count(), expected_allows);
+        assert!(expected_allows > 0 && expected_allows < resources.len());
+        assert!(!bitset.is_allowed(resources.len()));
+        assert!(!bitset.as_words().is_empty());
+
+        // 3. Fail-closed exact parity when policy inspects `resource.id`.
+        let id_policy_src = format!(
+            r#"{policy_src}
+            forbid(
+                principal,
+                action == Action::"Execute",
+                resource is Operation
+            ) when {{
+                resource.id == "op.inline.0"
+            }};
+            "#
+        );
+        let id_policies =
+            CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[&id_policy_src]).unwrap();
+        assert!(id_policies.has_per_resource_id_predicate);
+        let id_expected: Vec<DecisionKind> = resources
+            .iter()
+            .map(|r| {
+                id_policies
+                    .evaluate_principal(&principal, AuthzAction::Execute, r, &ctx)
+                    .decision
+            })
+            .collect();
+        let id_bitset = id_policies.evaluate_indexed_bitset(
+            &eq_index,
+            &resources,
+            &principal,
+            AuthzAction::Execute,
+            &ctx,
+        );
+        assert_eq!(id_bitset.to_decisions(), id_expected);
+        assert!(!id_bitset.is_allowed(0));
+
+        // 4. Fail-closed exact parity when `resources.len() != index.len()`.
+        let short_slice = &resources[..17];
+        let short_expected: Vec<DecisionKind> = short_slice
+            .iter()
+            .map(|r| {
+                policies
+                    .evaluate_principal(&principal, AuthzAction::Execute, r, &ctx)
+                    .decision
+            })
+            .collect();
+        let short_bitset = policies.evaluate_indexed_bitset(
+            &eq_index,
+            short_slice,
+            &principal,
+            AuthzAction::Execute,
+            &ctx,
+        );
+        assert_eq!(short_bitset.len(), short_slice.len());
+        assert_eq!(short_bitset.to_decisions(), short_expected);
     }
 }
