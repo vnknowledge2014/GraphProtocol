@@ -2178,6 +2178,22 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         })?,
     );
 
+    let hardware_profile = Arc::new(gap_core::hw_profile::HardwareProfile::detect());
+    let engine_config = cfg.engine.clone();
+    tracing::info!(
+        simd_tier = ?hardware_profile.simd_tier,
+        cache_line_bytes = hardware_profile.cache_line_bytes,
+        recommended_hot_shards = hardware_profile.recommended_hot_shards,
+        recommended_bg_threads = hardware_profile.recommended_bg_threads,
+        bloom_semi_join = engine_config.bloom_semi_join,
+        idempotency_shield = engine_config.idempotency_shield,
+        quantized_vector_mode = ?engine_config.quantized_vector_mode,
+        redactor_automaton = engine_config.redactor_automaton,
+        cedar_bitset_eval = engine_config.cedar_bitset_eval,
+        slot_pool_ring = engine_config.slot_pool_ring,
+        "adaptive engine profile initialized (OPT-006, OPT-007)"
+    );
+
     let secret_redactor = Arc::clone(server_file.secret_redactor());
     let attach_m8 = |mut state: AppState| -> AppState {
         if let Some(ref ps) = m8_bundle.policy_store {
@@ -2187,6 +2203,8 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
             state = state.with_decision_logger(Arc::clone(dl));
         }
         state
+            .with_hardware_profile(Arc::clone(&hardware_profile))
+            .with_engine_config(engine_config.clone())
             .with_persisted_store(Arc::clone(&persisted_store))
             .with_admission_policy(Arc::clone(&admission))
             .with_secret_redactor(Arc::clone(&secret_redactor))
