@@ -2,7 +2,7 @@
 
 ## 1. Post-Quantum Cryptography & Key Deprecations (`SEC-112`, `SEC-113`, `REC-011`)
 
-GAP `v1.5.1` ships **zero `unsafe` across 100% of production crates** (`gap-s1` retired `UNS-001`..`UNS-005` in `M20`), `gap-approval-v2` tenant/branch/TTL-bound destructive approvals, and pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
+GAP `v2.0.0` ships **`40/40` workspace crates enforcing `#![forbid(unsafe_code)]`** (`0` new external crates in `M21`, `gap-s1` retired `UNS-001`..`UNS-005` in `M20`), negative-only zero-trust probabilistic filters (`OPT-001`, `ADR-057`), lock-free Aho-Corasick `Redactor` (`OPT-008`, `8.19x`), Cedar equivalence-class bitsets (`OPT-009`, `61.51x` on 20-policy / `13.25x` on 3-policy, authoritative Cedar verification before any `Allow`), `gap-approval-v2` tenant/branch/TTL-bound destructive approvals, and pure-Rust (`#![forbid(unsafe_code)]`, zero `aws-lc-rs`, zero `webpki-roots`) NIST post-quantum primitives via `fips203` (`ML-KEM-768`/`1024`) and `fips204` (`ML-DSA-65`/`87`):
 
 - **RSA-2048 Banned:** `MIN_RSA_MODULUS_BITS = 4096`. `RS256` JWT validation is **disabled by default** in `JwtValidationConfig::new()`; opt-in legacy `RS256` requires `>= 4096`-bit RSA modulus via `JwtValidationConfig::with_legacy_rsa4096_rs256(...)`.
 - **PQ & Hybrid JWT/JWKS (`gap-sec::authn`):** Supports `ML-DSA-65`, `ML-DSA-87`, and hybrid `Ed25519+ML-DSA-65` tokens with IETF `kty: "AKP"` and `kty: "GAP-HYBRID"` JWKs, or `JwtValidationConfig::strict_pqc(...)`.

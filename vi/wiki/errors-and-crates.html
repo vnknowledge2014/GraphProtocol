@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Tài liệu</span></span>
-          <span class="badge-ver">v1.5.1</span>
+          <span class="badge-ver">v2.0.0 (M21)</span>
         </a>
       </div>
 
@@ -127,13 +127,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="drawer-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="drawer-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 56 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 40 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 59 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 40 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="drawer-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="drawer-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M20) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M21) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, OPT-001..016 &amp; Bài báo</a></li>
   </ul>
 </div>
     </nav>
@@ -194,13 +194,13 @@
 <div class="nav-group" data-section-id="wiki">
   <p class="nav-group-title" id="side-wiki">Bách khoa Wiki</p>
   <ul aria-labelledby="side-wiki">
-    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 56 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 40 Crates</a></li>
+    <li><a class="nav-link" href="index.html">GAP Wiki — Khái niệm &amp; 59 ADR</a></li><li><a class="nav-link is-active" href="errors-and-crates.html" aria-current="page">Wiki — 49 Mã lỗi &amp; 40 Crates</a></li>
   </ul>
 </div>
 <div class="nav-group" data-section-id="reference">
   <p class="nav-group-title" id="side-reference">Vận hành &amp; Tra cứu</p>
   <ul aria-labelledby="side-reference">
-    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M20) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, STE-100 &amp; Bài báo</a></li>
+    <li><a class="nav-link" href="../reference/cli-and-ops.html">Tra cứu CLI, Runbooks &amp; 40 Crates</a></li><li><a class="nav-link" href="../reference/releases-and-benchmarks.html">Lịch sử Phiên bản (M8–M21) &amp; Đo đạc</a></li><li><a class="nav-link" href="../reference/invariants-and-glossary.html">20 Bất biến, OPT-001..016 &amp; Bài báo</a></li>
   </ul>
 </div>
       </nav>
@@ -286,7 +286,7 @@
 </div>
 </section><section id="crate-matrix" tabindex="-1" class="doc-section">
   <h2>3. Ma Trận Phân Tầng 40 Crate Rust (<code>ARC-001</code> &amp; <code>ARC-002</code>)</h2>
-  <p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="index.html">GAP Wiki Khái niệm &amp; 56 ADR</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="Ma trận Phân tầng 40 Crate Rust Trong Workspace (tools/layers.toml)">
+  <p>Được CI kiểm tra tự động qua <code>python3 tools/check_layers.py</code> trên <code>tools/layers.toml</code>: mọi crate chỉ được phụ thuộc tầng thấp hơn, và các crate đường nóng <code>no_ml</code> tuyệt đối không kéo thư viện ML hay trọng số khám phá. Quay lại <a href="index.html">GAP Wiki Khái niệm &amp; 59 ADR</a>.</p><div id="wiki-layer-chips" class="wiki-chip-row" role="group" aria-label="Ma trận Phân tầng 40 Crate Rust Trong Workspace (tools/layers.toml)">
   <button type="button" class="chip wiki-layer-chip is-active" data-crate-filter="all" aria-pressed="true">Cả 40 Crates</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L0" aria-pressed="false">L0</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L1" aria-pressed="false">L1</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L2" aria-pressed="false">L2</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L3" aria-pressed="false">L3</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L4" aria-pressed="false">L4</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="L5" aria-pressed="false">L5/L6</button><button type="button" class="chip wiki-layer-chip" data-crate-filter="no_ml" aria-pressed="false">0-ML Hot-Path</button>
 </div>
 <div tabindex="0" role="region" aria-labelledby="cap-crates-38" class="table-wrapper">
@@ -298,11 +298,11 @@
 </div>
 </section>
 
-        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">GAP Wiki — Khái niệm &amp; 56 ADR</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 40 Crates</span></a></nav>
+        <nav class="doc-pager" aria-label="Chuyển bài trước / tiếp"><a class="pager-card pager-prev" href="index.html"><span class="pager-dir">&larr; Bài trước</span><span class="pager-title">GAP Wiki — Khái niệm &amp; 59 ADR</span></a><a class="pager-card pager-next" href="../reference/cli-and-ops.html"><span class="pager-dir">Tiếp theo &rarr;</span><span class="pager-title">Tra cứu CLI, Runbooks &amp; 40 Crates</span></a></nav>
       </article>
 
       <footer class="doc-footer">
-        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-19, ADR-021..056 và số liệu thực nghiệm M8/M9/M16/M17 cùng cổng kiểm chứng M8-M20.</p>
+        <p class="footer-note">Tài liệu, Kiến thức Nền &amp; Học viện dựa 100% trên mã nguồn Rust, đặc tả 00-20, ADR-021..059, OPT-001..016 và số liệu thực nghiệm M8/M9/M16/M17/M21 cùng cổng kiểm chứng M8-M21.</p>
         <div class="footer-links">
           <a href="../../paper/gap-paper.html">Bài báo (HTML)</a>
           <a href="../../paper/gap-paper.pdf">PDF</a>

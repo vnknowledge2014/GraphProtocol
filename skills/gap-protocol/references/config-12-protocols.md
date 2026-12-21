@@ -1,4 +1,4 @@
-# All 13 Branch Protocols, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v1.4.1`)
+# All 15 Branch Protocols, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.0.0`)
 
 GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[router]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
@@ -339,3 +339,35 @@ max_actions_per_session = 100
 - **Secret & Destructive Safety (`CUA-005`, `CUA-006`, `CUA-010`, `CUA-014`):** Password/OTP fields are masked and populated strictly via `typeSecret(SecretRef)`; destructive UI/WebMCP/hotkey actions require `ApprovalProof` + `IdempotencyKey` (plus Rule-of-Two escalation); every session enforces `KillSwitch`, `max_actions_per_session`, and RAII cancel-on-drop deadlines; live UI/screenshot queries bypass `ResponseCache`.
 - **`gap doctor` (`CUA-016`):** `check_cua_branches` validates isolation mode, non-empty `allowed_apps`, unconditional secret-manager/shell denylist, forbidden URL schemes (`file:`, `javascript:`, `data:`, `chrome:`, `about:`), screenshot bounds, and `prod` fail-closed `local_desktop` rules.
 - **`v1.5.1` (`M20`) Hardening & Contract Parity:** Destructive approvals bind tenant, branch, and TTL via `gap-approval-v2`; `gap-ngc-computer` returns multi-row SDL/wire results for `computerListWindows` and `computerFindNodes` with camelCase `AxNode` keys, screenshot `data`, and Ed25519 `ApprovalProof`; `gap-ngc-browser` exposes full typed SDL, terminal `Chunk::Complete`, HTTP `Permissions-Policy` gating for WebMCP, and blocks `file://` secrets.
+
+## 11. Adaptive Hardware-Symbiotic Engine (`[engine]`, `OPT-001`..`OPT-016`, `ADR-057`..`ADR-059`, `v2.0.0`)
+
+Optional `[engine]` settings (`AdaptiveEngineConfig`, env prefix `GAP_ENGINE__*`) tune M21 zero-trust negative-only filters and hardware-symbiotic hot paths (`40/40` `#![forbid(unsafe_code)]`, `0` new external crates):
+
+| Field | Default | Valid Values / Constraints |
+|---|---|---|
+| `bloom_semi_join` | `true` | Bounded tenant-scoped Bloom semi-join pushdown (`OPT-012`, `-94.24%` wire bytes measured) |
+| `idempotency_shield` | `true` | Dual-window `RotatingNegativeShield` fronting SQLite `IdempotencyStore` (`OPT-012`, `100.00%` fresh DB bypass measured) |
+| `quantized_vector_mode` | `"auto"` | `"auto"` (via `AdaptiveSelector`) or explicit `Float32` / `Sq8` / `Binary1Bit` mode (`OPT-006`, `OPT-010`) |
+| `redactor_automaton` | `true` | Precompiled lock-free Aho-Corasick `Redactor` automaton (`OPT-008`, `8.19x` / `108.65 MiB/s` measured) |
+| `cedar_bitset_eval` | `true` | Snapshot-pinned Cedar equivalence-class bitset partial evaluation (`OPT-009`, `61.51x` on 20-policy / `13.25x` on 3-policy measured) |
+| `slot_pool_ring` | `true` | Zero-alloc `SlotPoolRing` buffer recycling (`OPT-007`, `4.8 M ops/s`, `100.00%` pointer stability measured) |
+| `semi_join_selectivity_threshold` | `0.20` | Finite float in `0.0..=1.0` |
+| `bloom_fpr` | `0.01` | Finite float in `1e-6..=0.5` |
+| `max_bloom_bytes` | `262144` | `1_024..=4_194_304` (`4 MiB` `MAX_FILTER_BYTES` hard cap) |
+
+```toml
+[engine]
+bloom_semi_join = true
+idempotency_shield = true
+quantized_vector_mode = "auto"
+redactor_automaton = true
+cedar_bitset_eval = true
+slot_pool_ring = true
+semi_join_selectivity_threshold = 0.20
+bloom_fpr = 0.01
+max_bloom_bytes = 262144
+```
+
+- **`gap doctor` (`engine.adaptive`, `check_adaptive_engine`, `OPT-016`):** Reports detected `HardwareProfile` (`simd_tier`, `cache_line_bytes`, `logical_cores`, `recommended_hot_shards`, `recommended_bg_threads`, `unsafe_policy=forbid`), validates `[engine]` bounds, and executes a negative-only `SplitBlockBloomFilter` self-test (`filter_self_test=ok`).
+- **Negative-Only Zero-Trust Rule (`OPT-001`):** Probabilistic filters prove definite absence (`0%` FN) only; positive answers MUST always be verified authoritatively and filters never produce `Allow` decisions or bypass Cedar (`INV-04`, `INV-09`).

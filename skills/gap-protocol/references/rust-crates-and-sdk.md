@@ -1,4 +1,4 @@
-# GAP Rust Crates & SDK Integration Guide (`v1.4.1`)
+# GAP Rust Crates & SDK Integration Guide (`v2.0.0`)
 
 ## 1. Crate Layer Map (`ARC-001`..`ARC-003`, `FED-014`, `OPS-055`)
 
@@ -6,7 +6,7 @@ GAP separates responsibilities across strict dependency layers (`tools/layers.to
 
 | Layer | Crates | Role in External Projects |
 |---|---|---|
-| **L0** | `gap-core` | Core IDs (`TenantId`, `BranchUid`, `TaskId`), `ServerConfig`, `RouterSectionConfig` / `RouterProviderConfig::{GeminiDecisions, JevLts, LayaServe}`, `RuntimeProfileConfig`/`FastPathConfig`/`MicroBatchConfig`, 100%-safe-Rust LMAX `ring` (`SpscRing`/`MpscRing`/`SpmcBroadcastRing`), `TransportModesConfig`, `EndpointUri`, `TransportOrigin`, `ResponseCacheConfig`, `ClusterQuotaConfig`, `Snapshot`, error codes (`49 ErrorCode`), `OrdMap`, `OutboundHttpTransport` |
+| **L0** | `gap-core` | Core IDs, `AdaptiveEngineConfig` (`[engine]`), `filters` (`SplitBlockBloomFilter`, `BinaryFuse8Filter`, `CountMinSketch`, `HyperLogLog`, `RotatingNegativeShield`), `hw_profile` (`HardwareProfile`, `AdaptiveSelector`), `SlotPoolRing`, LMAX `ring`, `TransportModesConfig`, `EndpointUri`, `TransportOrigin`, `ResponseCacheConfig`, `ClusterQuotaConfig`, `Snapshot`, `49 ErrorCode`, `OrdMap`, `OutboundHttpTransport` |
 | **L1** | `gap-sec`, `gap-proto`, `gap-ql`, `gap-index`, `gap-store`, `gap-balance`, `gap-models` | Pure-Rust FIPS 203/204 PQC + Ed25519 crypto, RFC 10073 hybrid TOFU + SAS/QR `LanTrustStore`, Cedar authz, W3C VC v2.0 receipts, `EgressGuard`, `NonBlockingAuditSequencer` Diamond SQLite WAL batching, `DistributedStore<T>` 4-trait CAS + `store-surreal`, `"GAPB"` v1 binary wire frames (`gap-proto::wire`), BM25+HNSW index |
 | **L2** | `gap-net`, `gap-ngc-sdk`, `gap-route`, `gap-plan`, `gap-ingest` | `EgressGuard`-pinned HTTP/TLS/gRPC client (`X25519MLKEM768` + SPIFFE + scoped LAN) + `gap-net::listener` (`SO_REUSEPORT`), `Connector`/`ForeachCollector`, `StdioRpcClient`/`serve_stdio_with_shutdown` (`GAPB` v1 binary + NDJSON), schema extraction (`OpenAPI`/`Prisma`/Fed v2) |
 | **L3** | `gap-exec`, `gap-snapshot`, `gap-s1` | `ArcSwap` snapshot hot-swap (`INV-01`), BLAKE3-verified atomic `SnapshotCache` (`OPS-054`), batched DataLoader + static DAG pipeline executor (`INV-18`), tenant-isolated `MicroBatchCoalescer`, `DisruptorSubscriptionHub` SPMC stream, optional non-generative System-1 routers (`gemini-decision-2`, `jev-1.16.0` LTSafe, Laya `0.6.0` / `Vega-U` `LayaServeBackend`, legacy compat, `NoulWithCriteria`, native `gap-net` HTTPS TLS, `INV-17`) |
