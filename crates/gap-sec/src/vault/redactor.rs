@@ -17,9 +17,11 @@
 //! Every pass is `O(n)`, idempotent (`redact_text(&redact_text(x)) == redact_text(x)`),
 //! and fails toward over-redaction (`ADR-034`).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use super::automaton::CompiledSecretAutomaton;
 use super::secret::SecretString;
 
 /// Canonical replacement token emitted whenever secret material is scrubbed (`SEC-041`).
@@ -78,15 +80,35 @@ const TOKEN_PREFIXES: &[(&str, usize)] = &[
 ];
 
 /// Stateful + pattern-based secret redactor protecting logs, traces, errors, metrics,
-/// receipts, and model inputs (`SEC-041`, `SEC-042`, `INV-15`, `ADR-034`).
-#[derive(Default)]
+/// receipts, and model inputs (`SEC-041`, `SEC-042`, `INV-15`, `ADR-034`, `OPT-008`).
+///
+/// Exact registered secrets are compiled into an immutable [`CompiledSecretAutomaton`] inside
+/// [`Self::register_secret`]. Read paths (`redact_text`, `redact_registered_secrets`) take a
+/// short `RwLock::read` guard solely to clone the `Arc<CompiledSecretAutomaton>` and release the
+/// lock immediately before running the lock-free scan (zero lock held during scanning or across
+/// `.await`, zero per-call `Vec<&str>` allocation or sorting, and zero `Cargo.lock` churn because
+/// `gap-sec` avoids adding an `arc-swap` dependency entry).
 pub struct Redactor {
-    registered_secrets: RwLock<VecDeque<SecretString>>,
+    registered_secrets: Mutex<VecDeque<SecretString>>,
+    automaton: RwLock<Option<Arc<CompiledSecretAutomaton>>>,
+}
+
+impl Default for Redactor {
+    fn default() -> Self {
+        Self {
+            registered_secrets: Mutex::new(VecDeque::new()),
+            automaton: RwLock::new(Some(Arc::new(CompiledSecretAutomaton::empty()))),
+        }
+    }
 }
 
 impl std::fmt::Debug for Redactor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let count = self.registered_secrets.read().map_or(0, |g| g.len());
+        let count = self
+            .registered_secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
         f.debug_struct("Redactor")
             .field("registered_secret_count", &count)
             .finish()
@@ -103,74 +125,162 @@ impl Redactor {
     /// Registers an exact secret string (plus URL-encoded and JSON-escaped variants) so every
     /// occurrence is masked even if it does not match a built-in pattern (`SEC-041`, `INV-15`).
     ///
-    /// Bounded to `MAX_REGISTERED_SECRETS` entries (FIFO eviction of oldest entries).
+    /// Bounded to `MAX_REGISTERED_SECRETS` entries (FIFO eviction of oldest entries). Rebuilds the
+    /// immutable [`CompiledSecretAutomaton`] at most once per call, only when the set changes.
     pub fn register_secret(&self, secret: &SecretString) {
         let raw = secret.expose_secret();
         if raw.is_empty() || REDACTED_TOKEN.contains(raw) {
             return;
         }
-        let Ok(mut guard) = self.registered_secrets.write() else {
-            return;
-        };
-        push_bounded_secret(&mut guard, raw);
+        let mut guard = self
+            .registered_secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut changed = push_bounded_secret(&mut guard, raw);
         let pct_upper = percent_encode_secret(raw, true);
         if pct_upper != raw {
-            push_bounded_secret(&mut guard, &pct_upper);
+            changed |= push_bounded_secret(&mut guard, &pct_upper);
         }
         let pct_lower = percent_encode_secret(raw, false);
         if pct_lower != raw && pct_lower != pct_upper {
-            push_bounded_secret(&mut guard, &pct_lower);
+            changed |= push_bounded_secret(&mut guard, &pct_lower);
         }
         let json_esc = json_escape_secret(raw);
         if json_esc != raw {
-            push_bounded_secret(&mut guard, &json_esc);
+            changed |= push_bounded_secret(&mut guard, &json_esc);
         }
+        if !changed {
+            return;
+        }
+        let next =
+            CompiledSecretAutomaton::try_build(guard.iter().map(SecretString::expose_secret))
+                .map(Arc::new);
+        let mut ac_guard = self
+            .automaton
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        *ac_guard = next;
     }
 
-    /// Scrubs registered secrets and `ADR-034` pattern-matched credentials from free text (`SEC-041`).
+    /// Scrubs registered secrets and `ADR-034` pattern-matched credentials from free text
+    /// (`SEC-041`, `OPT-008`).
     ///
     /// Built-in structural secret detectors run BEFORE exact registered-secret replacement so a
     /// short registered secret that appears as a substring inside a structured token (e.g.
     /// `sk-123456abcdef9876543210` with `"123456"` registered) cannot break token prefix scanning
-    /// and leave a suffix unredacted.
+    /// and leave a suffix unredacted. Exact replacement runs lock-free against a cloned immutable
+    /// [`CompiledSecretAutomaton`] snapshot.
     #[must_use]
     pub fn redact_text(&self, input: &str) -> String {
-        let mut s = scrub_builtin_patterns(input);
+        if input.is_empty() {
+            return String::new();
+        }
+        let s = scrub_builtin_patterns_cow(input);
+        let automaton = self.pin_automaton();
+        let after_exact = match &automaton {
+            Some(ac) => ac.replace_all_cow(s.as_ref(), REDACTED_TOKEN),
+            None => Cow::Owned(self.redact_exact_scalar(s.as_ref())),
+        };
+        let replaced_exact = matches!(after_exact, Cow::Owned(_))
+            && (automaton.is_some() || after_exact.as_ref() != s.as_ref());
+        let mut current = match after_exact {
+            Cow::Borrowed(_) => s.into_owned(),
+            Cow::Owned(owned) => owned,
+        };
+        if replaced_exact {
+            let after_patterns = scrub_builtin_patterns_cow(&current);
+            if matches!(after_patterns, Cow::Owned(_)) && after_patterns.as_ref() != current {
+                current = match &automaton {
+                    Some(ac) => ac
+                        .replace_all_cow(after_patterns.as_ref(), REDACTED_TOKEN)
+                        .into_owned(),
+                    None => self.redact_exact_scalar(after_patterns.as_ref()),
+                };
+            }
+        }
+        current
+    }
+
+    /// Executes the pre-M21 scalar redaction baseline (no byte-class precheck, per-call sort and
+    /// `str::replace` loop) for parity testing and `gapbench` comparisons (`OPT-008`).
+    #[must_use]
+    pub fn redact_text_scalar_baseline(&self, input: &str) -> String {
+        let mut s = scrub_builtin_patterns_unfiltered(input);
         let mut replaced_exact = false;
-        if let Ok(guard) = self.registered_secrets.read() {
-            let mut needles: Vec<&str> = guard
-                .iter()
-                .map(SecretString::expose_secret)
-                .filter(|n| !n.is_empty())
-                .collect();
-            needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
-            for needle in needles {
-                if s.contains(needle) {
-                    s = s.replace(needle, REDACTED_TOKEN);
-                    replaced_exact = true;
-                }
+        let guard = self
+            .registered_secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut needles: Vec<&str> = guard
+            .iter()
+            .map(SecretString::expose_secret)
+            .filter(|n| !n.is_empty())
+            .collect();
+        needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
+        for needle in &needles {
+            if s.contains(*needle) {
+                s = s.replace(*needle, REDACTED_TOKEN);
+                replaced_exact = true;
             }
         }
         if replaced_exact {
-            let after_patterns = scrub_builtin_patterns(&s);
+            let after_patterns = scrub_builtin_patterns_unfiltered(&s);
             if after_patterns != s {
                 s = after_patterns;
-                if let Ok(guard) = self.registered_secrets.read() {
-                    let mut needles: Vec<&str> = guard
-                        .iter()
-                        .map(SecretString::expose_secret)
-                        .filter(|n| !n.is_empty())
-                        .collect();
-                    needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
-                    for needle in needles {
-                        if s.contains(needle) {
-                            s = s.replace(needle, REDACTED_TOKEN);
-                        }
+                for needle in &needles {
+                    if s.contains(*needle) {
+                        s = s.replace(*needle, REDACTED_TOKEN);
                     }
                 }
             }
         }
         s
+    }
+
+    /// Redacts `input` using either the lock-free [`CompiledSecretAutomaton`] (`true`) or the
+    /// scalar baseline (`false`) (`OPT-008`).
+    #[must_use]
+    pub fn redact_with_automaton_enabled(&self, input: &str, use_automaton: bool) -> String {
+        if use_automaton {
+            self.redact_text(input)
+        } else {
+            self.redact_text_scalar_baseline(input)
+        }
+    }
+
+    #[inline]
+    fn pin_automaton(&self) -> Option<Arc<CompiledSecretAutomaton>> {
+        self.automaton
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(Arc::clone)
+    }
+
+    fn redact_exact_scalar(&self, input: &str) -> String {
+        let guard = self
+            .registered_secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if guard.is_empty() || input.is_empty() {
+            return input.to_owned();
+        }
+        let mut needles: Vec<&str> = guard
+            .iter()
+            .map(SecretString::expose_secret)
+            .filter(|n| !n.is_empty())
+            .collect();
+        if needles.is_empty() {
+            return input.to_owned();
+        }
+        needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
+        let mut out = input.to_owned();
+        for needle in needles {
+            if out.contains(needle) {
+                out = out.replace(needle, REDACTED_TOKEN);
+            }
+        }
+        out
     }
 
     /// Returns `true` iff `input` is not a fixed point of [`Self::redact_text`] (`SEC-041`, `ADR-034`).
@@ -225,51 +335,52 @@ impl Redactor {
     }
 
     /// Scrubs ONLY exact registered secret values while preserving benign data strings
-    /// (`SEC-041`, `INV-15`, `KI-M8-08`).
+    /// (`SEC-041`, `INV-15`, `KI-M8-08`, `OPT-008`).
     #[must_use]
     pub fn redact_registered_secrets(&self, input: &str) -> String {
-        let Ok(guard) = self.registered_secrets.read() else {
-            return input.to_owned();
-        };
-        if guard.is_empty() || input.is_empty() {
-            return input.to_owned();
+        if input.is_empty() {
+            return String::new();
         }
-        let mut needles: Vec<&str> = guard
-            .iter()
-            .map(SecretString::expose_secret)
-            .filter(|n| !n.is_empty())
-            .collect();
-        if needles.is_empty() {
-            return input.to_owned();
+        match self.pin_automaton() {
+            Some(ac) => ac.replace_all_cow(input, REDACTED_TOKEN).into_owned(),
+            None => self.redact_exact_scalar(input),
         }
-        needles.sort_unstable_by_key(|n| std::cmp::Reverse(n.len()));
-        let mut out = input.to_owned();
-        for needle in needles {
-            if out.contains(needle) {
-                out = out.replace(needle, REDACTED_TOKEN);
-            }
-        }
-        out
     }
 
     /// Recursively scrubs exact registered secret values inside JSON string leaves without
-    /// altering non-secret user payloads (`SEC-041`, `INV-15`, `KI-M8-08`).
+    /// altering non-secret user payloads (`SEC-041`, `INV-15`, `KI-M8-08`, `OPT-008`).
     pub fn redact_json_registered_secrets(&self, value: &mut serde_json::Value) {
+        let automaton = self.pin_automaton();
+        self.redact_json_with_snapshot(value, automaton.as_deref());
+    }
+
+    fn redact_json_with_snapshot(
+        &self,
+        value: &mut serde_json::Value,
+        automaton: Option<&CompiledSecretAutomaton>,
+    ) {
         match value {
-            serde_json::Value::String(s) => {
-                let scrubbed = self.redact_registered_secrets(s);
-                if scrubbed != *s {
-                    *s = scrubbed;
+            serde_json::Value::String(s) => match automaton {
+                Some(ac) => {
+                    if let Cow::Owned(scrubbed) = ac.replace_all_cow(s, REDACTED_TOKEN) {
+                        *s = scrubbed;
+                    }
                 }
-            }
+                None => {
+                    let scrubbed = self.redact_exact_scalar(s);
+                    if scrubbed != *s {
+                        *s = scrubbed;
+                    }
+                }
+            },
             serde_json::Value::Array(items) => {
                 for item in items {
-                    self.redact_json_registered_secrets(item);
+                    self.redact_json_with_snapshot(item, automaton);
                 }
             }
             serde_json::Value::Object(map) => {
                 for val in map.values_mut() {
-                    self.redact_json_registered_secrets(val);
+                    self.redact_json_with_snapshot(val, automaton);
                 }
             }
             serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
@@ -298,17 +409,18 @@ impl gap_core::telemetry::TextRedactor for Redactor {
     }
 }
 
-fn push_bounded_secret(guard: &mut VecDeque<SecretString>, value: &str) {
+fn push_bounded_secret(guard: &mut VecDeque<SecretString>, value: &str) -> bool {
     if value.is_empty() || REDACTED_TOKEN.contains(value) {
-        return;
+        return false;
     }
     if guard.iter().any(|existing| existing.ct_equals(value)) {
-        return;
+        return false;
     }
     while guard.len() >= MAX_REGISTERED_SECRETS {
         guard.pop_front();
     }
     guard.push_back(SecretString::from_slice(value));
+    true
 }
 
 fn percent_encode_secret(raw: &str, uppercase: bool) -> String {
@@ -349,7 +461,111 @@ fn json_escape_secret(raw: &str) -> String {
     out
 }
 
-fn scrub_builtin_patterns(input: &str) -> String {
+const HINT_PEM: u8 = 1 << 0;
+const HINT_KV: u8 = 1 << 1;
+const HINT_BEARER: u8 = 1 << 2;
+const HINT_URL_USERINFO: u8 = 1 << 3;
+const HINT_JWT: u8 = 1 << 4;
+const HINT_TOKEN_PREFIX: u8 = 1 << 5;
+
+/// Single-pass conservative byte-class precheck for the 6 `ADR-034` built-in rules (`OPT-008`).
+///
+/// Guarantees 0% false negatives: if a bit is clear, the corresponding structural pass cannot
+/// possibly alter `input`.
+#[inline]
+fn builtin_pattern_hints(input: &str) -> u8 {
+    let bytes = input.as_bytes();
+    let mut hints = 0_u8;
+    let mut has_dash = false;
+    let mut has_b = false;
+    let mut has_colon = false;
+    let mut has_at = false;
+    let mut has_slash = false;
+    let mut dot_count = 0_u8;
+    let mut prev = 0_u8;
+
+    for &b in bytes {
+        match b {
+            b'-' => has_dash = true,
+            b'b' | b'B' => has_b = true,
+            b'e' | b'E' if prev == b'b' || prev == b'B' => hints |= HINT_BEARER,
+            b'=' => hints |= HINT_KV,
+            b':' => {
+                has_colon = true;
+                hints |= HINT_KV;
+            }
+            b'@' => has_at = true,
+            b'/' => has_slash = true,
+            b'.' => {
+                dot_count = dot_count.saturating_add(1);
+                if dot_count >= 2 {
+                    hints |= HINT_JWT;
+                }
+            }
+            b'K' | b'S' | b'I' if prev == b'A' => hints |= HINT_TOKEN_PREFIX,
+            b'h' | b'i' if prev == b'g' => hints |= HINT_TOKEN_PREFIX,
+            b'k' if prev == b's' => hints |= HINT_TOKEN_PREFIX,
+            b'o' if prev == b'x' => hints |= HINT_TOKEN_PREFIX,
+            _ => {}
+        }
+        prev = b;
+    }
+
+    if has_dash && has_b {
+        hints |= HINT_PEM;
+    }
+    if has_colon && has_at && has_slash {
+        hints |= HINT_URL_USERINFO;
+    }
+    hints
+}
+
+fn scrub_builtin_patterns_cow(input: &str) -> Cow<'_, str> {
+    let hints = builtin_pattern_hints(input);
+    if hints == 0 {
+        return Cow::Borrowed(input);
+    }
+    let mut cur: Cow<'_, str> = Cow::Borrowed(input);
+    if (hints & HINT_PEM) != 0 {
+        let next = scrub_pem_blocks(cur.as_ref());
+        if next != cur.as_ref() {
+            cur = Cow::Owned(next);
+        }
+    }
+    if (hints & HINT_KV) != 0 {
+        let next = scrub_kv_assignments(cur.as_ref());
+        if next != cur.as_ref() {
+            cur = Cow::Owned(next);
+        }
+    }
+    if (hints & HINT_BEARER) != 0 {
+        let next = scrub_bearer_tokens(cur.as_ref());
+        if next != cur.as_ref() {
+            cur = Cow::Owned(next);
+        }
+    }
+    if (hints & HINT_URL_USERINFO) != 0 {
+        let next = scrub_url_userinfo(cur.as_ref());
+        if next != cur.as_ref() {
+            cur = Cow::Owned(next);
+        }
+    }
+    if (hints & HINT_JWT) != 0 {
+        let next = scrub_jwts(cur.as_ref());
+        if next != cur.as_ref() {
+            cur = Cow::Owned(next);
+        }
+    }
+    if (hints & HINT_TOKEN_PREFIX) != 0 {
+        let next = scrub_known_token_prefixes(cur.as_ref());
+        if next != cur.as_ref() {
+            cur = Cow::Owned(next);
+        }
+    }
+    cur
+}
+
+fn scrub_builtin_patterns_unfiltered(input: &str) -> String {
     let s = scrub_pem_blocks(input);
     let s = scrub_kv_assignments(&s);
     let s = scrub_bearer_tokens(&s);
@@ -361,7 +577,7 @@ fn scrub_builtin_patterns(input: &str) -> String {
 /// Returns `true` iff `input` matches any built-in `ADR-034` / `SEC-041` secret pattern.
 #[must_use]
 pub fn contains_builtin_secret_pattern(input: &str) -> bool {
-    scrub_builtin_patterns(input) != input
+    matches!(scrub_builtin_patterns_cow(input), Cow::Owned(_))
 }
 
 fn is_sensitive_key(key: &str) -> bool {

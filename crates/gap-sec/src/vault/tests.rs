@@ -718,3 +718,214 @@ fn sec_041_redact_json_registered_secrets_scrubs_secrets_without_distorting_beni
         Some("Bearer not-a-secret display token=friendly")
     );
 }
+
+fn naive_leftmost_longest_replace(input: &str, patterns: &[&str], replacement: &str) -> String {
+    let non_empty: Vec<&str> = patterns.iter().copied().filter(|p| !p.is_empty()).collect();
+    let mut out = String::with_capacity(input.len());
+    let mut pos = 0;
+    while pos < input.len() {
+        let mut best_len = 0_usize;
+        for &pat in &non_empty {
+            if input[pos..].starts_with(pat) && pat.len() > best_len {
+                best_len = pat.len();
+            }
+        }
+        if best_len > 0 {
+            out.push_str(replacement);
+            pos += best_len;
+        } else {
+            let ch = input[pos..].chars().next().expect("valid utf-8 char");
+            out.push(ch);
+            pos += ch.len_utf8();
+        }
+    }
+    out
+}
+
+// spec: OPT-008, SEC-041, SEC-042, INV-02, INV-15
+#[test]
+fn opt_008_automaton_leftmost_longest_utf8_csr_fallback_and_debug_safety() {
+    use super::CompiledSecretAutomaton;
+    use std::borrow::Cow;
+
+    // Empty automaton borrows input with zero allocation.
+    let empty = CompiledSecretAutomaton::empty();
+    assert!(empty.is_empty());
+    assert!(matches!(
+        empty.replace_all_cow("clean log line", REDACTED_TOKEN),
+        Cow::Borrowed("clean log line")
+    ));
+
+    // Overlapping, shifted-start, prefix, EOF-continuation, and UTF-8 multibyte cases.
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["ab", "bc"], "abc", "***c"),
+        (&["abc", "bcdef"], "abcdef", "***def"),
+        (&["a", "abcd", "bc"], "abcx", "******x"),
+        (&["a", "abcd", "c"], "abc", "***b***"),
+        (&["xab", "a", "abcd"], "xabcy", "***cy"),
+        (&["xaz", "a", "abcd"], "xabcd", "x***"),
+        (&["aa", "a"], "aaa", "******"),
+        (&["a", "ab", "b"], "ab", "***"),
+        (
+            &["café_secret", "café_secret_订单", "bí_mật_🔒"],
+            "msg café_secret_订单 and café_secret and bí_mật_🔒!",
+            "msg *** and *** and ***!",
+        ),
+    ];
+    for &(patterns, input, expected) in cases {
+        let ac = CompiledSecretAutomaton::try_build(patterns.iter().copied())
+            .expect("automaton compiles");
+        assert!(ac.is_dense_dfa(), "small automaton should use dense DFA");
+        let got = ac.replace_all_cow(input, REDACTED_TOKEN);
+        let ref_out = naive_leftmost_longest_replace(input, patterns, REDACTED_TOKEN);
+        assert_eq!(
+            got.as_ref(),
+            expected,
+            "patterns={patterns:?} input={input:?}"
+        );
+        assert_eq!(got.as_ref(), ref_out.as_str());
+        if patterns[0].len() >= 4 {
+            assert!(
+                !format!("{ac:?}").contains(patterns[0]),
+                "Debug must never expose secret pattern text"
+            );
+        }
+    }
+
+    // Zero-allocation borrow on miss even when patterns are loaded.
+    let ac = CompiledSecretAutomaton::try_build(["alpha_secret", "beta_secret"])
+        .expect("automaton compiles");
+    assert!(matches!(
+        ac.replace_all_cow("ordinary non-matching payload 12345", REDACTED_TOKEN),
+        Cow::Borrowed(_)
+    ));
+
+    // Seeded xorshift64 differential fuzz against naive leftmost-longest reference (500 cases).
+    let alphabet = ["a", "b", "c", "x", "é"];
+    let patterns = ["a", "ab", "abc", "bc", "bcd", "xab", "abcd", "aé", "éa"];
+    let ac_fuzz = CompiledSecretAutomaton::try_build(patterns).expect("fuzz automaton builds");
+    let mut state: u64 = 0x0008_F055_1234_5678;
+    let mut next_u64 = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for case in 0..500 {
+        let len = (next_u64() as usize % 24) + 1;
+        let mut s = String::new();
+        for _ in 0..len {
+            s.push_str(alphabet[next_u64() as usize % alphabet.len()]);
+        }
+        let got = ac_fuzz.replace_all_cow(&s, REDACTED_TOKEN);
+        let expected = naive_leftmost_longest_replace(&s, &patterns, REDACTED_TOKEN);
+        assert_eq!(got.as_ref(), expected.as_str(), "case {case}: input={s:?}");
+    }
+
+    // Force CSR NFA fallback path (`state_count * num_classes > 131_072`).
+    let mut many_owned = Vec::with_capacity(260);
+    for i in 0..260 {
+        let mut s = format!("csr_{i:03}_");
+        for k in 0..28_u8 {
+            s.push((b'!' + ((i as u8).wrapping_mul(7).wrapping_add(k)) % 90) as char);
+        }
+        many_owned.push(s);
+    }
+    let ac_csr = CompiledSecretAutomaton::try_build(many_owned.iter().map(String::as_str))
+        .expect("CSR automaton builds");
+    assert!(
+        !ac_csr.is_dense_dfa(),
+        "large automaton should stay on compact flat CSR arrays"
+    );
+    let probe = format!(
+        "prefix {} middle {} suffix",
+        many_owned[17], many_owned[255]
+    );
+    assert_eq!(
+        ac_csr.replace_all_cow(&probe, REDACTED_TOKEN).as_ref(),
+        "prefix *** middle *** suffix"
+    );
+    assert!(matches!(
+        ac_csr.replace_all_cow("clean text without secrets", REDACTED_TOKEN),
+        Cow::Borrowed(_)
+    ));
+}
+
+// spec: OPT-008, SEC-041, INV-15
+#[test]
+fn opt_008_redactor_automaton_scalar_parity_retrigger_eviction_and_concurrency() {
+    let redactor = Redactor::new();
+    redactor.register_secret(&SecretString::from_slice(""));
+    redactor.register_secret(&SecretString::from_slice("**"));
+    redactor.register_secret(&SecretString::from_slice("123456"));
+    redactor.register_secret(&SecretString::from_slice("XX"));
+    redactor.register_secret(&SecretString::from_slice("vault_secret_alpha"));
+    redactor.register_secret(&SecretString::from_slice("vault_secret_alpha_extended"));
+    redactor.register_secret(&SecretString::from_slice("p@ss\nw\"rd"));
+    redactor.register_secret(&SecretString::from_slice("bí_mật_🔒"));
+
+    let samples = [
+        "",
+        "completely clean text with no tokens or secrets",
+        "sk-123456abcdef9876543210",
+        "my_XXBearer supersecret",
+        "a=vault_secret_alpha_extended b=vault_secret_alpha c=bí_mật_🔒",
+        "raw=p@ss\nw\"rd enc=p%40ss%0Aw%22rd lower=p%40ss%0aw%22rd json=p@ss\\nw\\\"rd",
+        "Authorization: Bearer tok123\nX-Note: vault_secret_alpha",
+        "https://alice:hunter2@db.internal/x?api_key=abc&note=bí_mật_🔒",
+        "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJhbGljZSJ9.sigpart987",
+        "-----BEGIN PRIVATE KEY-----\nMIIBVQ\n-----END PRIVATE KEY-----",
+    ];
+    for sample in samples {
+        let fast = redactor.redact_text(sample);
+        let base = redactor.redact_text_scalar_baseline(sample);
+        assert_eq!(fast, base, "parity mismatch for {sample:?}");
+        assert_eq!(redactor.redact_with_automaton_enabled(sample, true), fast);
+        assert_eq!(redactor.redact_with_automaton_enabled(sample, false), base);
+        assert_eq!(
+            redactor.redact_text(&fast),
+            fast,
+            "idempotency failed on {sample:?}"
+        );
+    }
+    assert_eq!(
+        redactor.redact_text("my_XXBearer supersecret"),
+        "my_***Bearer ***"
+    );
+
+    // Concurrent register + scan smoke test (lock-free scan against cloned Arc).
+    let shared = Arc::new(Redactor::new());
+    shared.register_secret(&SecretString::from_slice("initial_canary_99"));
+    let mut handles = Vec::new();
+    for t in 0..4 {
+        let r = Arc::clone(&shared);
+        handles.push(std::thread::spawn(move || {
+            for i in 0..32 {
+                let s = format!("thread_{t}_secret_{i}");
+                r.register_secret(&SecretString::from_slice(&s));
+                let out = r.redact_text(&format!("leak initial_canary_99 and {s}"));
+                assert!(!out.contains("initial_canary_99"));
+                assert!(!out.contains(&s));
+            }
+        }));
+    }
+    for h in handles {
+        h.join().expect("worker thread panicked");
+    }
+
+    // 4096 FIFO eviction: registering 4100 simple secrets evicts the oldest 4 entries while
+    // retaining the latest 4096 entries in both automaton and scalar baseline.
+    let bounded = Redactor::new();
+    for i in 0..4100 {
+        let s = format!("evict_{i:04}");
+        bounded.register_secret(&SecretString::from_slice(&s));
+    }
+    assert_eq!(bounded.redact_text("evict_0000"), "evict_0000");
+    assert_eq!(bounded.redact_text("evict_0003"), "evict_0003");
+    assert_eq!(bounded.redact_text("evict_0004"), REDACTED_TOKEN);
+    assert_eq!(bounded.redact_text("evict_4099"), REDACTED_TOKEN);
+    assert_eq!(
+        bounded.redact_text("evict_0000 evict_0004 evict_4099"),
+        bounded.redact_text_scalar_baseline("evict_0000 evict_0004 evict_4099")
+    );
+}

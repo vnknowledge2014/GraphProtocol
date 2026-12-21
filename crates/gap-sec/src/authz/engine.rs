@@ -1,7 +1,7 @@
 //! Deterministic Cedar policy evaluation engine, delegation intersection, and atomic hot reload
 //! (`SEC-012`, `SEC-020`, `SEC-022`, `INV-02`, `INV-04`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use gap_core::context::{ActorRef, AttrValue, Principal, RequestContext};
@@ -12,6 +12,9 @@ use gap_core::snapshot::{BranchStatus, SideEffectLevel, TrustTier};
 use super::parser::{
     ActionConstraint, AttrRoot, ClauseKind, CmpOp, Effect, EntityUid, Expr, Literal, Policy,
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
+};
+use super::partial::{
+    BorrowedEquivalenceKey, ResourceEquivalenceKey, policies_have_per_resource_id_predicate,
 };
 use super::schema::{
     AuthzAction, CedarSchema, DEFAULT_CEDAR_POLICIES, DEFAULT_CEDAR_SCHEMA, ResourceKind,
@@ -217,6 +220,7 @@ pub struct EvalDecision {
 pub struct CompiledPolicySet {
     schema: CedarSchema,
     policies: Vec<Policy>,
+    has_per_resource_id_predicate: bool,
     policy_version_hex: String,
     policy_version_u64: u64,
 }
@@ -261,9 +265,12 @@ impl CompiledPolicySet {
             digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
         ]);
 
+        let has_per_resource_id_predicate = policies_have_per_resource_id_predicate(&policies);
+
         Ok(Self {
             schema,
             policies,
+            has_per_resource_id_predicate,
             policy_version_hex,
             policy_version_u64,
         })
@@ -291,6 +298,65 @@ impl CompiledPolicySet {
     #[must_use]
     pub const fn policy_version_u64(&self) -> u64 {
         self.policy_version_u64
+    }
+
+    /// Returns `true` when any policy references `resource.id`, `resource.requester`, bare
+    /// `resource`, or `resource ==` / `resource in` head constraints (`OPT-009`, `INV-04`).
+    #[must_use]
+    pub const fn has_per_resource_id_predicate(&self) -> bool {
+        self.has_per_resource_id_predicate
+    }
+
+    /// Evaluates a single [`ResourceEquivalenceKey`] when this policy set contains no per-resource
+    /// identity predicates (`OPT-009`, `INV-04`).
+    ///
+    /// Returns `None` when [`Self::has_per_resource_id_predicate`] is `true` so callers fail
+    /// closed and fall back to exact per-resource evaluation.
+    #[must_use]
+    pub fn evaluate_equivalence_class(
+        &self,
+        principal: &Principal,
+        action: AuthzAction,
+        key: &ResourceEquivalenceKey,
+        context: &AuthzContext,
+    ) -> Option<EvalDecision> {
+        if self.has_per_resource_id_predicate {
+            return None;
+        }
+        let representative = key.to_resource_attributes();
+        Some(self.evaluate_principal(principal, action, &representative, context))
+    }
+
+    /// Evaluates a batch of resources with exact equivalence-class caching (`OPT-009`, `INV-04`).
+    ///
+    /// When [`Self::has_per_resource_id_predicate`] is `false`, each distinct
+    /// [`ResourceEquivalenceKey`] is evaluated exactly once and its [`EvalDecision`] is broadcast
+    /// to every resource in the same equivalence class (zero-allocation borrowed cache keys).
+    /// Otherwise safely falls back to exact per-resource [`Self::evaluate_principal`].
+    #[must_use]
+    pub fn evaluate_batch_by_class(
+        &self,
+        principal: &Principal,
+        action: AuthzAction,
+        resources: &[ResourceAttributes],
+        context: &AuthzContext,
+    ) -> Vec<EvalDecision> {
+        if self.has_per_resource_id_predicate {
+            return resources
+                .iter()
+                .map(|res| self.evaluate_principal(principal, action, res, context))
+                .collect();
+        }
+        let mut cache: HashMap<BorrowedEquivalenceKey<'_>, EvalDecision> = HashMap::new();
+        let mut out = Vec::with_capacity(resources.len());
+        for res in resources {
+            let key = BorrowedEquivalenceKey::from_resource(res);
+            let decision = cache
+                .entry(key)
+                .or_insert_with(|| self.evaluate_principal(principal, action, res, context));
+            out.push(decision.clone());
+        }
+        out
     }
 
     /// Evaluates a single principal (`actor`) without delegators (`INV-04`).

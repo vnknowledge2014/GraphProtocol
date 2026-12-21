@@ -1255,3 +1255,327 @@ forbid (principal, action == Action::"Execute", resource) when { resource.space 
         assert_eq!(err.code(), ErrorCode::ValidationError, "bad policy: {bad}");
     }
 }
+
+// spec: OPT-009, INV-01, INV-04
+#[test]
+fn opt_009_equivalence_class_batch_matches_exact_evaluation_bit_for_bit() {
+    use super::ResourceEquivalenceKey;
+
+    let compiled = CompiledPolicySet::compile(
+        DEFAULT_CEDAR_SCHEMA,
+        &[DEFAULT_CEDAR_POLICIES, AUTO_APPROVE_POLICY],
+    )
+    .expect("built-in policies should compile");
+    assert!(
+        !compiled.has_per_resource_id_predicate(),
+        "default built-in policies must be eligible for equivalence-class partial evaluation"
+    );
+
+    let acme = tenant("acme");
+    let beta = tenant("beta");
+    let mut resources = Vec::new();
+    let mut idx = 0_usize;
+    for kind in [
+        ResourceKind::Operation,
+        ResourceKind::Element,
+        ResourceKind::EmbeddingSpace,
+        ResourceKind::Branch,
+    ] {
+        for ten in [acme.clone(), beta.clone()] {
+            for trust in [TrustTier::T0, TrustTier::T1, TrustTier::T2] {
+                for se in [
+                    SideEffectLevel::None,
+                    SideEffectLevel::Reversible,
+                    SideEffectLevel::Irreversible,
+                ] {
+                    for status in [
+                        BranchStatus::Active,
+                        BranchStatus::Quarantined,
+                        BranchStatus::Disabled,
+                    ] {
+                        for space in [None, Some("docs_public".to_owned())] {
+                            idx += 1;
+                            resources.push(ResourceAttributes {
+                                kind,
+                                id: format!("res.{idx}"),
+                                tenant: ten.clone(),
+                                trust,
+                                side_effect: se,
+                                group: if idx.is_multiple_of(2) {
+                                    "grp-a".to_owned()
+                                } else {
+                                    "grp-b".to_owned()
+                                },
+                                branch: if idx.is_multiple_of(3) {
+                                    "commerce".to_owned()
+                                } else {
+                                    "crm".to_owned()
+                                },
+                                classification: if idx.is_multiple_of(5) {
+                                    "pii".to_owned()
+                                } else {
+                                    "normal".to_owned()
+                                },
+                                status,
+                                requester: format!("requester-{idx}"),
+                                space,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Duplicate equivalence classes with distinct `id` and `requester` values exercise caching.
+    let mut dup = resources[0].clone();
+    dup.id = "res.dup.id".to_owned();
+    dup.requester = "other-requester".to_owned();
+    resources.push(dup);
+
+    let anon = Principal::new("anon-1", PrincipalKind::Agent, acme.clone());
+    let reader = principal_with_groups(
+        "agent-reader",
+        PrincipalKind::Agent,
+        acme.clone(),
+        &["agents-readonly"],
+    );
+    let operator =
+        principal_with_groups("op-1", PrincipalKind::Human, acme.clone(), &["operators"]);
+    let mut delegated_op = operator.clone();
+    delegated_op.delegation.push(ActorRef {
+        id: "human-readonly".to_owned(),
+        kind: PrincipalKind::Human,
+    });
+    delegated_op.attrs.insert(
+        "delegator:human-readonly:groups".to_owned(),
+        AttrValue::List(vec!["agents-readonly".to_owned()]),
+    );
+    let mut super_admin =
+        principal_with_groups("admin-1", PrincipalKind::Human, acme.clone(), &["admins"]);
+    super_admin.scopes.insert("admin:impersonate".to_owned());
+
+    let clean_ctx = AuthzContext::minimal(acme.clone());
+    let mut approved_ctx = AuthzContext::minimal(acme);
+    approved_ctx.approved = true;
+    approved_ctx.approver_is_different = true;
+    approved_ctx.risk_score = 100;
+
+    for principal in [&anon, &reader, &operator, &delegated_op, &super_admin] {
+        for action in [
+            AuthzAction::Discover,
+            AuthzAction::Execute,
+            AuthzAction::Mutate,
+        ] {
+            for ctx in [&clean_ctx, &approved_ctx] {
+                let exact: Vec<_> = resources
+                    .iter()
+                    .map(|r| compiled.evaluate_principal(principal, action, r, ctx))
+                    .collect();
+                let batched = compiled.evaluate_batch_by_class(principal, action, &resources, ctx);
+                assert_eq!(batched, exact);
+            }
+        }
+    }
+
+    // Direct `evaluate_equivalence_class` matches exact evaluation bit-for-bit.
+    let key = ResourceEquivalenceKey::from_resource(&resources[0]);
+    let eq_res = compiled
+        .evaluate_equivalence_class(&reader, AuthzAction::Execute, &key, &clean_ctx)
+        .expect("equivalence class evaluation must be enabled");
+    let exact_res =
+        compiled.evaluate_principal(&reader, AuthzAction::Execute, &resources[0], &clean_ctx);
+    assert_eq!(eq_res, exact_res);
+}
+
+// spec: OPT-009, OPT-001, INV-04
+#[test]
+fn opt_009_per_resource_identity_predicates_disable_equivalence_shortcut_and_fall_back() {
+    let acme = tenant("acme");
+    let reader = principal_with_groups(
+        "agent-reader",
+        PrincipalKind::Agent,
+        acme.clone(),
+        &["agents-readonly"],
+    );
+    let ctx = AuthzContext::minimal(acme.clone());
+
+    let cases: &[(&str, &str, ResourceAttributes, ResourceAttributes)] = &[
+        (
+            "resource.id eq",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource.id == "allowed.op" };"#,
+            ResourceAttributes::operation(
+                "allowed.op",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+            ResourceAttributes::operation(
+                "denied.op",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+        ),
+        (
+            "resource.id like",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource.id like "*allowed*" };"#,
+            ResourceAttributes::operation(
+                "svc.allowed",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+            ResourceAttributes::operation(
+                "svc.denied",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+        ),
+        (
+            "resource.requester",
+            r#"permit (principal, action == Action::"Execute", resource is Approval) when { resource.requester == principal.id };"#,
+            ResourceAttributes {
+                kind: ResourceKind::Approval,
+                requester: "agent-reader".to_owned(),
+                ..ResourceAttributes::operation(
+                    "appr.1",
+                    acme.clone(),
+                    "gov",
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                )
+            },
+            ResourceAttributes {
+                kind: ResourceKind::Approval,
+                requester: "other-user".to_owned(),
+                ..ResourceAttributes::operation(
+                    "appr.1",
+                    acme.clone(),
+                    "gov",
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                )
+            },
+        ),
+        (
+            "resource has id",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource has id && resource.id == "ok" };"#,
+            ResourceAttributes::operation(
+                "ok",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+            ResourceAttributes::operation(
+                "no",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+        ),
+        (
+            "head resource == entity",
+            r#"permit (principal, action == Action::"Execute", resource == Operation::"allowed.op");"#,
+            ResourceAttributes::operation(
+                "allowed.op",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+            ResourceAttributes::operation(
+                "denied.op",
+                acme.clone(),
+                "commerce",
+                TrustTier::T0,
+                SideEffectLevel::None,
+            ),
+        ),
+        (
+            "head resource in Branch",
+            r#"permit (principal, action == Action::"Execute", resource in Branch::"commerce");"#,
+            ResourceAttributes {
+                kind: ResourceKind::Branch,
+                ..ResourceAttributes::operation(
+                    "commerce",
+                    acme.clone(),
+                    "",
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                )
+            },
+            ResourceAttributes {
+                kind: ResourceKind::Branch,
+                ..ResourceAttributes::operation(
+                    "other",
+                    acme.clone(),
+                    "",
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                )
+            },
+        ),
+        (
+            "when bare resource in Branch",
+            r#"permit (principal, action == Action::"Execute", resource) when { resource in Branch::"commerce" };"#,
+            ResourceAttributes {
+                kind: ResourceKind::Branch,
+                ..ResourceAttributes::operation(
+                    "commerce",
+                    acme.clone(),
+                    "",
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                )
+            },
+            ResourceAttributes {
+                kind: ResourceKind::Branch,
+                ..ResourceAttributes::operation(
+                    "other",
+                    acme,
+                    "",
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                )
+            },
+        ),
+    ];
+
+    for (label, policy_src, allowed_res, denied_res) in cases {
+        let compiled = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_src])
+            .expect("identity policy must compile");
+        assert!(
+            compiled.has_per_resource_id_predicate(),
+            "{label}: must detect per-resource identity predicate"
+        );
+        let key = super::ResourceEquivalenceKey::from_resource(allowed_res);
+        assert_eq!(
+            compiled.evaluate_equivalence_class(&reader, AuthzAction::Execute, &key, &ctx),
+            None,
+            "{label}: evaluate_equivalence_class must fail closed (None)"
+        );
+        let batch = compiled.evaluate_batch_by_class(
+            &reader,
+            AuthzAction::Execute,
+            &[allowed_res.clone(), denied_res.clone()],
+            &ctx,
+        );
+        assert_eq!(
+            batch[0].decision,
+            DecisionKind::Allow,
+            "{label}: allowed resource"
+        );
+        assert_eq!(
+            batch[1].decision,
+            DecisionKind::Deny,
+            "{label}: denied resource"
+        );
+    }
+}

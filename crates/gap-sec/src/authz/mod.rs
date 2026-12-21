@@ -3,6 +3,7 @@
 pub mod engine;
 pub mod layer;
 pub mod parser;
+pub mod partial;
 pub mod schema;
 
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub use parser::{
     ActionConstraint, AttrRoot, ClauseKind, CmpOp, Effect, EntityUid, Expr, Literal, Policy,
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
 };
+pub use partial::ResourceEquivalenceKey;
 pub use schema::{
     AuthzAction, CedarSchema, DEFAULT_CEDAR_POLICIES, DEFAULT_CEDAR_SCHEMA, ResourceKind,
     SchemaAttrType,
