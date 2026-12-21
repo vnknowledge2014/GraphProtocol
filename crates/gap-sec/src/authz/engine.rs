@@ -2,7 +2,6 @@
 //! (`SEC-012`, `SEC-020`, `SEC-022`, `INV-02`, `INV-04`).
 
 use std::collections::{BTreeSet, HashMap};
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use gap_core::context::{ActorRef, AttrValue, Principal, RequestContext};
@@ -15,7 +14,7 @@ use super::parser::{
     PrincipalConstraint, ResourceConstraint, parse_and_validate_policies,
 };
 use super::partial::{
-    BorrowedEquivalenceKey, FxBuildHasher, FxHasher, ResourceEquivalenceKey,
+    BorrowedEquivalenceKey, FxBuildHasher, ResourceEquivalenceKey,
     policies_have_per_resource_id_predicate,
 };
 use super::schema::{
@@ -365,9 +364,10 @@ impl CompiledPolicySet {
     /// 1-byte [`DecisionKind`] per resource (`OPT-009`, `INV-04`).
     ///
     /// Avoids cloning [`EvalDecision`] metadata (`String` and `Vec<String>`) for each resource in
-    /// the batch. Uses a 256-slot direct-mapped FxHash cache in front of a local FxHash-hashed
-    /// `HashMap` fallback keyed by borrowed [`ResourceEquivalenceKey`] fields with exact key
-    /// equality checks (0% false collisions). When [`Self::has_per_resource_id_predicate`] is
+    /// the batch. Uses a stack-allocated 256-slot (2 KiB) open-addressing inline table for up to
+    /// 128 equivalence classes (load factor <= 50%, zero `HashMap` heap allocation) with a lazy
+    /// overflow `HashMap` fallback keyed by borrowed [`ResourceEquivalenceKey`] fields and exact
+    /// key equality checks (0% false collisions). When [`Self::has_per_resource_id_predicate`] is
     /// `true`, safely falls back to exact per-resource [`Self::evaluate_principal`].
     #[must_use]
     pub fn evaluate_decisions_by_class(
@@ -389,37 +389,66 @@ impl CompiledPolicySet {
         if resources.is_empty() {
             return Vec::new();
         }
-        const DIRECT_CACHE_LEN: usize = 256;
-        let mut direct: [Option<(u64, BorrowedEquivalenceKey<'_>, DecisionKind)>;
-            DIRECT_CACHE_LEN] = [None; DIRECT_CACHE_LEN];
-        let mut cache: HashMap<BorrowedEquivalenceKey<'_>, DecisionKind, FxBuildHasher> =
-            HashMap::with_capacity_and_hasher(64.min(resources.len()), FxBuildHasher);
+        const INLINE_SLOTS: usize = 256;
+        const INLINE_MASK: usize = INLINE_SLOTS - 1;
+        const INLINE_MASK_U64: u64 = 255;
+        const MAX_INLINE_CLASSES: usize = 128;
+        let mut slots = [0u64; INLINE_SLOTS];
+        let mut entries: Vec<(BorrowedEquivalenceKey<'_>, DecisionKind)> =
+            Vec::with_capacity(32.min(resources.len()));
+        let mut overflow: Option<HashMap<BorrowedEquivalenceKey<'_>, DecisionKind, FxBuildHasher>> =
+            None;
         let mut out = Vec::with_capacity(resources.len());
         for res in resources {
             let key = BorrowedEquivalenceKey::from_resource(res);
-            let mut hasher = FxHasher::default();
-            key.hash(&mut hasher);
-            let hash = hasher.finish();
-            let slot = &mut direct[(hash & 255) as usize];
-            let decision = match *slot {
-                Some((cached_hash, cached_key, cached_decision))
-                    if cached_hash == hash && cached_key.eq_fast(&key) =>
-                {
-                    cached_decision
+            let hash = key.hash_fast();
+            let tag = hash & !0xffu64;
+            let mut pos = usize::try_from(hash & INLINE_MASK_U64).unwrap_or(0);
+            let mut hit = None;
+            loop {
+                let slot_val = slots[pos];
+                if slot_val == 0 {
+                    break;
                 }
-                _ => {
-                    let evaluated = match cache.get(&key) {
-                        Some(&cached) => cached,
-                        None => {
+                if (slot_val & !0xffu64) == tag {
+                    let idx_plus_1 = usize::try_from(slot_val & 0xffu64).unwrap_or(0);
+                    if let Some(idx) = idx_plus_1.checked_sub(1)
+                        && let Some((cached_key, cached_decision)) = entries.get(idx)
+                        && cached_key.eq_fast(&key)
+                    {
+                        hit = Some(*cached_decision);
+                        break;
+                    }
+                }
+                pos = (pos + 1) & INLINE_MASK;
+            }
+            let decision = match hit {
+                Some(d) => d,
+                None => {
+                    if entries.len() < MAX_INLINE_CLASSES && slots[pos] == 0 {
+                        let d = self
+                            .evaluate_principal(principal, action, res, context)
+                            .decision;
+                        entries.push((key, d));
+                        let idx_plus_1 = u64::try_from(entries.len()).unwrap_or(0);
+                        if idx_plus_1 != 0 {
+                            slots[pos] = tag | idx_plus_1;
+                        }
+                        d
+                    } else {
+                        let map = overflow.get_or_insert_with(|| {
+                            HashMap::with_capacity_and_hasher(64, FxBuildHasher)
+                        });
+                        if let Some(&cached) = map.get(&key) {
+                            cached
+                        } else {
                             let d = self
                                 .evaluate_principal(principal, action, res, context)
                                 .decision;
-                            cache.insert(key, d);
+                            map.insert(key, d);
                             d
                         }
-                    };
-                    *slot = Some((hash, key, evaluated));
-                    evaluated
+                    }
                 }
             };
             out.push(decision);
@@ -992,4 +1021,157 @@ fn eval_cmp(op: CmpOp, lhs: &EvalValue, rhs: &EvalValue) -> Option<bool> {
 #[must_use]
 pub fn config_policy_error(msg: impl Into<String>) -> GapError {
     GapError::new(ErrorCode::ValidationError, msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use gap_core::context::PrincipalKind;
+
+    use super::*;
+
+    // spec: OPT-009
+    // spec: INV-04
+    #[test]
+    fn opt_009_evaluate_decisions_by_class_inline_and_overflow_exact_parity() {
+        let policy_src = r#"
+            permit(
+                principal,
+                action == Action::"Execute",
+                resource is Operation
+            ) when {
+                principal.tenant == resource.tenant &&
+                resource.status == "ACTIVE" &&
+                resource.classification != "restricted"
+            };
+            forbid(
+                principal,
+                action == Action::"Execute",
+                resource is Operation
+            ) when {
+                resource.branch == "branch_13" ||
+                resource.sideEffect == "IRREVERSIBLE"
+            };
+        "#;
+        let policies = CompiledPolicySet::compile(DEFAULT_CEDAR_SCHEMA, &[policy_src]).unwrap();
+        let tenant_a = TenantId::default_tenant();
+        let tenant_b = TenantId::new("tenant-b").unwrap();
+        let principal = Principal {
+            id: "agent:opt009".to_owned(),
+            kind: PrincipalKind::Agent,
+            tenant: tenant_a.clone(),
+            scopes: BTreeSet::new(),
+            attrs: Default::default(),
+            delegation: Vec::new(),
+        };
+        let ctx = AuthzContext::minimal(tenant_a.clone());
+
+        // 1. Empty batch.
+        assert!(
+            policies
+                .evaluate_decisions_by_class(&principal, AuthzAction::Execute, &[], &ctx)
+                .is_empty()
+        );
+
+        // 2. 32 classes (inline open-addressing table path, repeated 4x).
+        let inline_batch: Vec<ResourceAttributes> = (0..128)
+            .map(|i| {
+                let cls = i % 32;
+                let tenant = if cls & 1 == 0 {
+                    tenant_a.clone()
+                } else {
+                    tenant_b.clone()
+                };
+                let trust = if cls & 2 == 0 {
+                    TrustTier::T0
+                } else {
+                    TrustTier::T1
+                };
+                let side_effect = if cls & 4 == 0 {
+                    SideEffectLevel::None
+                } else {
+                    SideEffectLevel::Irreversible
+                };
+                let mut r = ResourceAttributes::operation(
+                    format!("op.inline.{i}"),
+                    tenant,
+                    format!("branch_{}", cls % 4),
+                    trust,
+                    side_effect,
+                );
+                r.classification = if cls & 8 == 0 {
+                    "normal".to_owned()
+                } else {
+                    "restricted".to_owned()
+                };
+                r.status = if cls & 16 == 0 {
+                    BranchStatus::Active
+                } else {
+                    BranchStatus::Disabled
+                };
+                r
+            })
+            .collect();
+        let expected_inline: Vec<DecisionKind> = inline_batch
+            .iter()
+            .map(|r| {
+                policies
+                    .evaluate_principal(&principal, AuthzAction::Execute, r, &ctx)
+                    .decision
+            })
+            .collect();
+        let actual_inline = policies.evaluate_decisions_by_class(
+            &principal,
+            AuthzAction::Execute,
+            &inline_batch,
+            &ctx,
+        );
+        assert_eq!(actual_inline, expected_inline);
+
+        // 3. 200 distinct classes across 2 tenants (> MAX_INLINE_CLASSES=128), repeated 2x.
+        let overflow_batch: Vec<ResourceAttributes> = (0..400)
+            .map(|i| {
+                let cls = i % 200;
+                let tenant = if cls % 2 == 0 {
+                    tenant_a.clone()
+                } else {
+                    tenant_b.clone()
+                };
+                let mut r = ResourceAttributes::operation(
+                    format!("op.overflow.{i}"),
+                    tenant,
+                    format!("branch_{}", cls / 2),
+                    TrustTier::T0,
+                    SideEffectLevel::None,
+                );
+                r.group = if cls % 5 == 0 {
+                    "grp_a".to_owned()
+                } else {
+                    String::new()
+                };
+                r.space = if cls % 7 == 0 {
+                    Some(format!("sp_{}", cls % 3))
+                } else {
+                    None
+                };
+                r
+            })
+            .collect();
+        let expected_overflow: Vec<DecisionKind> = overflow_batch
+            .iter()
+            .map(|r| {
+                policies
+                    .evaluate_principal(&principal, AuthzAction::Execute, r, &ctx)
+                    .decision
+            })
+            .collect();
+        let actual_overflow = policies.evaluate_decisions_by_class(
+            &principal,
+            AuthzAction::Execute,
+            &overflow_batch,
+            &ctx,
+        );
+        assert_eq!(actual_overflow, expected_overflow);
+        assert!(actual_overflow.contains(&DecisionKind::Allow));
+        assert!(actual_overflow.contains(&DecisionKind::Deny));
+    }
 }

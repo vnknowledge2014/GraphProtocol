@@ -75,53 +75,108 @@ impl ResourceEquivalenceKey {
     }
 }
 
+#[inline]
+const fn kind_tag(kind: ResourceKind) -> u8 {
+    match kind {
+        ResourceKind::Element => 0,
+        ResourceKind::Operation => 1,
+        ResourceKind::Branch => 2,
+        ResourceKind::EmbeddingSpace => 3,
+        ResourceKind::Tenant => 4,
+        ResourceKind::Task => 5,
+        ResourceKind::Approval => 6,
+        ResourceKind::Proposal => 7,
+    }
+}
+
+#[inline]
+const fn trust_tag(trust: TrustTier) -> u8 {
+    match trust {
+        TrustTier::T0 => 0,
+        TrustTier::T1 => 1,
+        TrustTier::T2 => 2,
+    }
+}
+
+#[inline]
+const fn side_effect_tag(side_effect: SideEffectLevel) -> u8 {
+    match side_effect {
+        SideEffectLevel::None => 0,
+        SideEffectLevel::Reversible => 1,
+        SideEffectLevel::Irreversible => 2,
+        SideEffectLevel::Unknown => 3,
+    }
+}
+
+#[inline]
+const fn status_tag(status: BranchStatus) -> u8 {
+    match status {
+        BranchStatus::Active => 0,
+        BranchStatus::Drift => 1,
+        BranchStatus::Quarantined => 2,
+        BranchStatus::Disabled => 3,
+    }
+}
+
 /// Zero-allocation borrowed projection matching [`ResourceEquivalenceKey`] field-for-field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct BorrowedEquivalenceKey<'a> {
-    kind: ResourceKind,
+    flags: u32,
     tenant: &'a str,
-    trust: TrustTier,
-    side_effect: SideEffectLevel,
     group: &'a str,
     branch: &'a str,
     classification: &'a str,
-    status: BranchStatus,
     space: Option<&'a str>,
 }
 
 impl<'a> BorrowedEquivalenceKey<'a> {
     #[inline]
     pub(crate) fn from_resource(resource: &'a ResourceAttributes) -> Self {
+        let flags = u32::from(kind_tag(resource.kind))
+            | (u32::from(trust_tag(resource.trust)) << 8)
+            | (u32::from(side_effect_tag(resource.side_effect)) << 16)
+            | (u32::from(status_tag(resource.status)) << 24);
         Self {
-            kind: resource.kind,
+            flags,
             tenant: resource.tenant.as_str(),
-            trust: resource.trust,
-            side_effect: resource.side_effect,
             group: resource.group.as_str(),
             branch: resource.branch.as_str(),
             classification: resource.classification.as_str(),
-            status: resource.status,
             space: resource.space.as_deref(),
         }
     }
 
-    /// Fast exact equality comparison ordered from cheapest discriminant and length checks to
-    /// pointer-short-circuited byte equality.
-    ///
-    /// Pointer equality is only used after verifying both lengths match, which guarantees
-    /// byte-for-byte identity within the immutable `&[ResourceAttributes]` borrow while never
-    /// producing false positives for distinct string allocations.
+    /// Computes a fast avalanched 64-bit FxHash over packed enum tags, lengths, and string bytes
+    /// for local per-call equivalence-class lookup (`OPT-009`). Always paired with [`Self::eq_fast`].
+    #[inline]
+    pub(crate) fn hash_fast(&self) -> u64 {
+        let mut h = fx_mix(FX_SEED, u64::from(self.flags));
+        let lens = u64::from(u16::try_from(self.tenant.len()).unwrap_or(u16::MAX))
+            | (u64::from(u16::try_from(self.branch.len()).unwrap_or(u16::MAX)) << 16)
+            | (u64::from(u16::try_from(self.classification.len()).unwrap_or(u16::MAX)) << 32)
+            | (u64::from(u16::try_from(self.group.len()).unwrap_or(u16::MAX)) << 48);
+        h = fx_mix(h, lens);
+        h = fx_hash_bytes(h, self.tenant.as_bytes());
+        h = fx_hash_bytes(h, self.branch.as_bytes());
+        h = fx_hash_bytes(h, self.classification.as_bytes());
+        if !self.group.is_empty() {
+            h = fx_hash_bytes(h, self.group.as_bytes());
+        }
+        if let Some(space) = self.space {
+            h = fx_mix(h, u64::try_from(space.len()).unwrap_or(u64::MAX));
+            h = fx_hash_bytes(h, space.as_bytes());
+        }
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        h ^= h >> 33;
+        h
+    }
+
+    /// Fast exact equality comparison ordered from packed enum flags and string lengths to
+    /// byte equality (0% false collisions).
     #[inline]
     pub(crate) fn eq_fast(&self, other: &Self) -> bool {
-        #[inline]
-        fn str_eq_same_len(a: &str, b: &str) -> bool {
-            a.as_ptr() == b.as_ptr() || a.as_bytes() == b.as_bytes()
-        }
-
-        if self.kind != other.kind
-            || self.trust != other.trust
-            || self.side_effect != other.side_effect
-            || self.status != other.status
+        if self.flags != other.flags
             || self.tenant.len() != other.tenant.len()
             || self.group.len() != other.group.len()
             || self.branch.len() != other.branch.len()
@@ -131,14 +186,14 @@ impl<'a> BorrowedEquivalenceKey<'a> {
         }
         let space_eq = match (self.space, other.space) {
             (None, None) => true,
-            (Some(a), Some(b)) => a.len() == b.len() && str_eq_same_len(a, b),
+            (Some(a), Some(b)) => a.len() == b.len() && a.as_bytes() == b.as_bytes(),
             _ => false,
         };
         space_eq
-            && str_eq_same_len(self.tenant, other.tenant)
-            && str_eq_same_len(self.group, other.group)
-            && str_eq_same_len(self.branch, other.branch)
-            && str_eq_same_len(self.classification, other.classification)
+            && self.tenant.as_bytes() == other.tenant.as_bytes()
+            && self.branch.as_bytes() == other.branch.as_bytes()
+            && self.classification.as_bytes() == other.classification.as_bytes()
+            && self.group.as_bytes() == other.group.as_bytes()
     }
 }
 
@@ -147,6 +202,35 @@ const FX_SEED: u64 = 0x517c_c1b7_2722_0a95;
 #[inline]
 const fn fx_mix(hash: u64, word: u64) -> u64 {
     (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED)
+}
+
+#[inline]
+fn fx_hash_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
+    let len = bytes.len();
+    if len == 0 {
+        return hash;
+    }
+    if len <= 8 {
+        let mut buf = [0u8; 8];
+        buf[..len].copy_from_slice(bytes);
+        return fx_mix(hash, u64::from_le_bytes(buf));
+    }
+    let (chunks, mut rest) = bytes.as_chunks::<8>();
+    for chunk in chunks {
+        hash = fx_mix(hash, u64::from_le_bytes(*chunk));
+    }
+    if let Some((head, tail)) = rest.split_first_chunk::<4>() {
+        hash = fx_mix(hash, u64::from(u32::from_le_bytes(*head)));
+        rest = tail;
+    }
+    if let Some((head, tail)) = rest.split_first_chunk::<2>() {
+        hash = fx_mix(hash, u64::from(u16::from_le_bytes(*head)));
+        rest = tail;
+    }
+    if let Some(&b) = rest.first() {
+        hash = fx_mix(hash, u64::from(b));
+    }
+    hash
 }
 
 /// Deterministic non-cryptographic FxHash builder strictly for local per-call equivalence-class

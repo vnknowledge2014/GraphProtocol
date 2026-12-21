@@ -93,7 +93,7 @@ const S4_RESOURCE_COUNT: usize = 50_000;
 const S4_EQ_CLASSES: usize = 32;
 const S4_POLICY_COUNT: usize = 20;
 const S4_WARMUP_RESOURCES: usize = 512;
-const S4_ROUNDS: usize = 3;
+const S4_ROUNDS: usize = 7;
 
 // Suite 5 parameters (`bloom_semi_join_and_soa`).
 const S5_LHS_KEYS: usize = 20_000;
@@ -1233,7 +1233,7 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
         &ctx,
     ));
 
-    let mut per_res_total = Duration::ZERO;
+    let mut per_res_rounds_us = Vec::with_capacity(S4_ROUNDS);
     let mut last_baseline = Vec::new();
     for round in 0..S4_ROUNDS {
         let t0 = Instant::now();
@@ -1245,7 +1245,7 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
                     .decision
             })
             .collect();
-        per_res_total += t0.elapsed();
+        per_res_rounds_us.push(elapsed_us(t0.elapsed()));
         if round + 1 == S4_ROUNDS {
             last_baseline = decisions;
         } else {
@@ -1253,7 +1253,7 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
         }
     }
 
-    let mut batch_total = Duration::ZERO;
+    let mut batch_rounds_us = Vec::with_capacity(S4_ROUNDS);
     let mut last_batch = Vec::new();
     for round in 0..S4_ROUNDS {
         let t0 = Instant::now();
@@ -1263,7 +1263,7 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
             &resources,
             &ctx,
         );
-        batch_total += t0.elapsed();
+        batch_rounds_us.push(elapsed_us(t0.elapsed()));
         if round + 1 == S4_ROUNDS {
             last_batch = decisions;
         } else {
@@ -1288,8 +1288,9 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
         .count();
     let exact_parity = parity_mismatches == 0 && allows > 0 && allows < last_batch.len();
 
-    let total_evals = S4_RESOURCE_COUNT * S4_ROUNDS;
-    let speedup_x = safe_ratio(elapsed_ns(per_res_total), elapsed_ns(batch_total));
+    let per_res_median_us = percentile(&per_res_rounds_us, 0.50);
+    let batch_median_us = percentile(&batch_rounds_us, 0.50);
+    let speedup_x = safe_ratio(per_res_median_us, batch_median_us);
     let passed = eq_class_fast_path_active && exact_parity && speedup_x >= GATE_CEDAR_MIN_SPEEDUP;
 
     Ok(M21CedarSuite {
@@ -1297,10 +1298,16 @@ fn run_cedar_suite() -> Result<M21CedarSuite, BenchError> {
         resource_count: S4_RESOURCE_COUNT,
         equivalence_classes: S4_EQ_CLASSES,
         rounds: S4_ROUNDS,
-        per_resource_round_us: elapsed_us(per_res_total) / S4_ROUNDS as f64,
-        per_resource_evals_per_sec: throughput(total_evals, per_res_total),
-        batch_by_class_round_us: elapsed_us(batch_total) / S4_ROUNDS as f64,
-        batch_by_class_evals_per_sec: throughput(total_evals, batch_total),
+        per_resource_round_us: per_res_median_us,
+        per_resource_evals_per_sec: safe_ratio(
+            S4_RESOURCE_COUNT as f64 * 1_000_000.0,
+            per_res_median_us,
+        ),
+        batch_by_class_round_us: batch_median_us,
+        batch_by_class_evals_per_sec: safe_ratio(
+            S4_RESOURCE_COUNT as f64 * 1_000_000.0,
+            batch_median_us,
+        ),
         speedup_x,
         parity_mismatches,
         eq_class_fast_path_active,
@@ -2079,17 +2086,46 @@ mod tests {
     #[test]
     fn m21_suites_meet_all_v20_adaptive_gates_and_bundle_roundtrip_verifies() {
         let bundle = run_m21_suites().unwrap();
-        assert!(bundle.redactor_aho_corasick.exact_parity);
-        assert!(bundle.redactor_aho_corasick.speedup_x >= GATE_REDACTOR_MIN_SPEEDUP);
+        assert!(
+            bundle.redactor_aho_corasick.exact_parity,
+            "redactor parity failed: {:?}",
+            bundle.redactor_aho_corasick
+        );
+        assert!(
+            bundle.redactor_aho_corasick.speedup_x >= GATE_REDACTOR_MIN_SPEEDUP,
+            "redactor speedup {:.2}x < {:.2}x (base p50={:.1}us, ac p50={:.1}us)",
+            bundle.redactor_aho_corasick.speedup_x,
+            GATE_REDACTOR_MIN_SPEEDUP,
+            bundle.redactor_aho_corasick.baseline_p50_us,
+            bundle.redactor_aho_corasick.automaton_p50_us,
+        );
         assert!(bundle.m21_gates.redactor_aho_corasick_pass);
 
-        assert!(bundle.m21_gates.vector_quantized_and_csr_hnsw_pass);
+        assert!(
+            bundle.m21_gates.vector_quantized_and_csr_hnsw_pass,
+            "vector suite failed: {:?}",
+            bundle.vector_quantized_and_csr_hnsw.rows
+        );
         assert!(bundle.bm25_block_max_wand.exact_parity);
-        assert!(bundle.bm25_block_max_wand.speedup_x >= GATE_BMW_MIN_SPEEDUP);
+        assert!(
+            bundle.bm25_block_max_wand.speedup_x >= GATE_BMW_MIN_SPEEDUP,
+            "bmw speedup {:.2}x < {:.2}x",
+            bundle.bm25_block_max_wand.speedup_x,
+            GATE_BMW_MIN_SPEEDUP,
+        );
         assert!(bundle.m21_gates.bm25_block_max_wand_pass);
 
         assert!(bundle.cedar_equivalence_bitset.exact_parity);
-        assert!(bundle.cedar_equivalence_bitset.speedup_x >= GATE_CEDAR_MIN_SPEEDUP);
+        assert!(
+            bundle.cedar_equivalence_bitset.speedup_x >= GATE_CEDAR_MIN_SPEEDUP,
+            "cedar speedup {:.2}x < {:.2}x (per_res={:.1}us, batch={:.1}us, classes={}, policies={})",
+            bundle.cedar_equivalence_bitset.speedup_x,
+            GATE_CEDAR_MIN_SPEEDUP,
+            bundle.cedar_equivalence_bitset.per_resource_round_us,
+            bundle.cedar_equivalence_bitset.batch_by_class_round_us,
+            bundle.cedar_equivalence_bitset.equivalence_classes,
+            bundle.cedar_equivalence_bitset.policy_count,
+        );
         assert!(bundle.m21_gates.cedar_equivalence_bitset_pass);
 
         assert_eq!(bundle.bloom_semi_join_and_soa.bloom_false_negatives, 0);
