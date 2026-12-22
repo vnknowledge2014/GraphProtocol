@@ -800,6 +800,7 @@ pub(super) struct FastVisibilityCtx<'a> {
     pub(super) visiting: BTreeSet<String>,
     pub(super) verified_visible: BTreeSet<String>,
     pub(super) visited_frags: BTreeSet<String>,
+    pub(super) verified_frags: BTreeSet<String>,
 }
 
 impl<'a> FastVisibilityCtx<'a> {
@@ -982,6 +983,9 @@ impl<'a> FastVisibilityCtx<'a> {
                     if !self.is_type_visible(frag_ty, &mut hit_cycle) {
                         return false;
                     }
+                    if self.verified_frags.contains(name) {
+                        continue;
+                    }
                     if self.visited_frags.insert(name.to_owned()) {
                         let ok = self.selections_use_only_visible_elements(
                             frag_ty,
@@ -991,6 +995,7 @@ impl<'a> FastVisibilityCtx<'a> {
                         if !ok {
                             return false;
                         }
+                        self.verified_frags.insert(name.to_owned());
                     }
                 }
             }
@@ -1025,6 +1030,7 @@ pub(crate) fn validated_uses_only_visible_elements(
         visiting: BTreeSet::new(),
         verified_visible: BTreeSet::new(),
         visited_frags: BTreeSet::new(),
+        verified_frags: BTreeSet::new(),
     };
     let mut hit_cycle = false;
 
@@ -1055,6 +1061,9 @@ pub(crate) fn validated_uses_only_visible_elements(
             return false;
         }
         let name = frag_name.as_str();
+        if ctx.verified_frags.contains(name) {
+            continue;
+        }
         if ctx.visited_frags.insert(name.to_owned()) {
             let ok =
                 ctx.selections_use_only_visible_elements(frag_ty, &frag.selection_set.selections);
@@ -1062,6 +1071,7 @@ pub(crate) fn validated_uses_only_visible_elements(
             if !ok {
                 return false;
             }
+            ctx.verified_frags.insert(name.to_owned());
         }
     }
 

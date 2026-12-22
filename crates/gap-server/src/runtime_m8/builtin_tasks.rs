@@ -1866,9 +1866,40 @@ impl TaskBackend for ServerBuiltinDispatcher {
     ) -> BoxFuture<'a, GapResult<Value>> {
         Box::pin(async move {
             let mut parsed = parse_submit_task_input(&Value::Object(input.clone()))?;
+            for step in &parsed.steps {
+                match &step.kind {
+                    gap_exec::tasks::TaskStepKind::Gapql {
+                        document,
+                        variables,
+                    } => {
+                        gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                            document,
+                            variables.as_object(),
+                            &self.cfg.limits,
+                            1,
+                        )?;
+                    }
+                    gap_exec::tasks::TaskStepKind::PersistedOperationId {
+                        persisted_operation_id,
+                        variables,
+                    } => {
+                        if let Ok(pid) = gap_ql::PersistedOperationId::parse(persisted_operation_id)
+                            && let Some(doc) = self.persisted_store().get_document(&pid)
+                        {
+                            gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                                &doc,
+                                variables.as_object(),
+                                &self.cfg.limits,
+                                1,
+                            )?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
             if let Some(ref policy) = self.active_policy() {
                 let step0_authz_ctx = self.caller_authz_context(ctx, &ctx.principal);
-                gap_transport::m8_runtime::authorize_submit_task_steps_step_zero(
+                gap_transport::m8_runtime::authorize_submit_task_steps_step_zero_with_limits(
                     &ctx.snapshot,
                     policy.as_ref(),
                     &ctx.principal,
@@ -1876,6 +1907,7 @@ impl TaskBackend for ServerBuiltinDispatcher {
                     &step0_authz_ctx,
                     self.persisted_store(),
                     &parsed.steps,
+                    &self.cfg.limits,
                 )?;
             }
             validate_submit_task_steps_runtime(
@@ -1913,9 +1945,40 @@ impl TaskBackend for ServerBuiltinDispatcher {
     ) -> BoxFuture<'a, GapResult<TaskBackendResponse>> {
         Box::pin(async move {
             let mut parsed = parse_submit_task_input(&Value::Object(input.clone()))?;
+            for step in &parsed.steps {
+                match &step.kind {
+                    gap_exec::tasks::TaskStepKind::Gapql {
+                        document,
+                        variables,
+                    } => {
+                        gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                            document,
+                            variables.as_object(),
+                            &self.cfg.limits,
+                            1,
+                        )?;
+                    }
+                    gap_exec::tasks::TaskStepKind::PersistedOperationId {
+                        persisted_operation_id,
+                        variables,
+                    } => {
+                        if let Ok(pid) = gap_ql::PersistedOperationId::parse(persisted_operation_id)
+                            && let Some(doc) = self.persisted_store().get_document(&pid)
+                        {
+                            gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                                &doc,
+                                variables.as_object(),
+                                &self.cfg.limits,
+                                1,
+                            )?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
             if let Some(ref policy) = self.active_policy() {
                 let step0_authz_ctx = self.caller_authz_context(ctx, &ctx.principal);
-                gap_transport::m8_runtime::authorize_submit_task_steps_step_zero(
+                gap_transport::m8_runtime::authorize_submit_task_steps_step_zero_with_limits(
                     &ctx.snapshot,
                     policy.as_ref(),
                     &ctx.principal,
@@ -1923,6 +1986,7 @@ impl TaskBackend for ServerBuiltinDispatcher {
                     &step0_authz_ctx,
                     self.persisted_store(),
                     &parsed.steps,
+                    &self.cfg.limits,
                 )?;
             }
             validate_submit_task_steps_runtime(

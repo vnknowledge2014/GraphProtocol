@@ -118,23 +118,21 @@ pub(super) fn collect_gapql_task_step_bindings_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = fragments.get(name)
-                        && ast_directives_included(&frag.directives, vars)
-                    {
-                        collect_gapql_task_step_bindings_rec(
-                            snapshot,
-                            &frag.selection_set,
-                            frag.type_condition.as_str(),
-                            vars,
-                            fragments,
-                            visited_frags,
-                            policy_authz,
-                            map,
-                            taint,
-                        );
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = fragments.get(name)
+                    && ast_directives_included(&frag.directives, vars)
+                {
+                    collect_gapql_task_step_bindings_rec(
+                        snapshot,
+                        &frag.selection_set,
+                        frag.type_condition.as_str(),
+                        vars,
+                        fragments,
+                        visited_frags,
+                        policy_authz,
+                        map,
+                        taint,
+                    );
                 }
             }
             AstSelection::Field(field) => {
@@ -939,21 +937,19 @@ pub(super) fn collect_gapql_root_mutation_fields_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = fragments.get(name)
-                        && ast_directives_included(&frag.directives, vars)
-                        && frag.type_condition.as_str() == mut_root_ty
-                    {
-                        collect_gapql_root_mutation_fields_rec(
-                            &frag.selection_set,
-                            mut_root_ty,
-                            vars,
-                            fragments,
-                            visited_frags,
-                            fields,
-                        );
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = fragments.get(name)
+                    && ast_directives_included(&frag.directives, vars)
+                    && frag.type_condition.as_str() == mut_root_ty
+                {
+                    collect_gapql_root_mutation_fields_rec(
+                        &frag.selection_set,
+                        mut_root_ty,
+                        vars,
+                        fragments,
+                        visited_frags,
+                        fields,
+                    );
                 }
             }
         }

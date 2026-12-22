@@ -292,7 +292,6 @@ impl GatewayGapqlStepRunner {
             }
             let limits = &state.config.limits;
             gap_ql::check_request_body_size(resolved_doc.as_bytes(), limits)?;
-            gap_ql::check_variable_map_size(sample_vars.len(), limits)?;
             let parsed_ast =
                 gap_ql::parse_executable_ast(&resolved_doc, "task_step_foreach.graphql").map_err(
                     |mut errs| {
@@ -303,7 +302,31 @@ impl GatewayGapqlStepRunner {
                         }
                     },
                 )?;
-            gap_ql::check_ast_pre_validation_limits(&parsed_ast, sample_vars.len(), limits)?;
+            if items.is_empty() {
+                gap_ql::check_variable_map_size(base_map.len(), limits)?;
+                gap_ql::check_ast_with_vars_pre_validation_limits_at_depth_opts(
+                    &parsed_ast,
+                    Some(&base_map),
+                    limits,
+                    1,
+                    false,
+                )?;
+            } else {
+                for item in &items {
+                    let mut item_vars = base_map.clone();
+                    for (k, v) in item {
+                        item_vars.insert(k.clone(), v.clone());
+                    }
+                    gap_ql::check_variable_map_size(item_vars.len(), limits)?;
+                    gap_ql::check_ast_with_vars_pre_validation_limits_at_depth_opts(
+                        &parsed_ast,
+                        Some(&item_vars),
+                        limits,
+                        1,
+                        false,
+                    )?;
+                }
+            }
             let promote_vars: BTreeSet<String> = bound_vars_owned
                 .iter()
                 .filter(|v| {
@@ -358,11 +381,12 @@ impl GatewayGapqlStepRunner {
                     errs.swap_remove(0)
                 }
             })?;
-            gap_ql::enforce_operation_limits(
+            gap_ql::enforce_operation_limits_with_store(
                 &validated,
                 resolved_doc.len(),
                 sample_vars.len(),
                 limits,
+                Some(state.persisted_store.as_ref()),
             )?;
 
             let mut foreach_var_types = BTreeMap::new();
@@ -1168,11 +1192,14 @@ impl GatewayGapqlStepRunner {
                 }
                 r = fut => r,
             };
-            let all_null_data = match &resp.data {
-                None | Some(Value::Null) => true,
-                Some(Value::Object(map)) => map.values().all(Value::is_null),
-                _ => false,
-            };
+            fn json_is_all_null(val: &Value) -> bool {
+                match val {
+                    Value::Null => true,
+                    Value::Object(map) => map.values().all(json_is_all_null),
+                    _ => false,
+                }
+            }
+            let all_null_data = resp.data.as_ref().is_none_or(json_is_all_null);
             if !resp.errors.is_empty() && all_null_data {
                 let first = resp
                     .errors
@@ -1290,6 +1317,19 @@ impl GapqlStepRunner for GatewayGapqlStepRunner {
         );
         let vars = variables.as_object().cloned().unwrap_or_default();
         let doc = document.to_owned();
+        if engine_opt.is_none()
+            && !doc.starts_with("persisted:")
+            && !doc.starts_with("op:")
+            && let Err(err) = gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth_opts(
+                &doc,
+                Some(&vars),
+                &gap_core::config::LimitsConfig::default(),
+                1,
+                false,
+            )
+        {
+            return Box::pin(async move { Err(err) });
+        }
         let step_id_owned = step_id.to_owned();
         let explicit_ctx_id = context_id.map(str::to_owned);
         let ctx_owned = ctx.clone();
@@ -1331,6 +1371,13 @@ impl GapqlStepRunner for GatewayGapqlStepRunner {
                 };
 
                 if let Some(ref resolved_doc) = resolved_doc_opt {
+                    gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth_opts(
+                        resolved_doc,
+                        Some(&vars),
+                        &state.config.limits,
+                        1,
+                        false,
+                    )?;
                     let valid_schema =
                         apollo_compiler::validation::Valid::assume_valid_ref(snap.schema.as_ref());
                     let validation_ast_opt = if let Ok(ast_doc) =

@@ -161,19 +161,17 @@ pub(super) fn collect_selection_fields<'a>(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && exec_directives_included(&frag.directives, vars)
-                    {
-                        collect_selection_fields(
-                            validated,
-                            &frag.selection_set.selections,
-                            vars,
-                            visited,
-                            out,
-                        );
-                    }
-                    visited.remove(name);
+                if visited.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && exec_directives_included(&frag.directives, vars)
+                {
+                    collect_selection_fields(
+                        validated,
+                        &frag.selection_set.selections,
+                        vars,
+                        visited,
+                        out,
+                    );
                 }
             }
         }
@@ -679,21 +677,19 @@ pub(super) fn collect_gapql_risk_metadata_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = fragments.get(name)
-                        && ast_directives_included(&frag.directives, vars)
-                    {
-                        collect_gapql_risk_metadata_rec(
-                            snapshot,
-                            &frag.selection_set,
-                            frag.type_condition.as_str(),
-                            vars,
-                            fragments,
-                            visited_frags,
-                            out,
-                        );
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = fragments.get(name)
+                    && ast_directives_included(&frag.directives, vars)
+                {
+                    collect_gapql_risk_metadata_rec(
+                        snapshot,
+                        &frag.selection_set,
+                        frag.type_condition.as_str(),
+                        vars,
+                        fragments,
+                        visited_frags,
+                        out,
+                    );
                 }
             }
             AstSelection::Field(field) => {
@@ -1131,21 +1127,20 @@ pub(super) fn collect_denied_task_step_ops_rec(
             }
             AstSelection::FragmentSpread(spread) => {
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = fragments.get(name) {
-                        collect_denied_task_step_ops_rec(
-                            snapshot,
-                            policy,
-                            principal,
-                            authz_ctx,
-                            &frag.selection_set,
-                            frag.type_condition.as_str(),
-                            fragments,
-                            visited_frags,
-                            denied_ops,
-                        );
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = fragments.get(name)
+                {
+                    collect_denied_task_step_ops_rec(
+                        snapshot,
+                        policy,
+                        principal,
+                        authz_ctx,
+                        &frag.selection_set,
+                        frag.type_condition.as_str(),
+                        fragments,
+                        visited_frags,
+                        denied_ops,
+                    );
                 }
             }
             AstSelection::Field(field) => {

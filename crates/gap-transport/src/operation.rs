@@ -21,11 +21,12 @@ use gap_plan::CachedPlan;
 use gap_ql::{
     AllowAllVisibility, DocumentMetrics, ExecutableDirectives, PersistedOperationId,
     PersistedOperationStore, Valid, ValidatedOperation, Visibility,
-    check_ast_pre_validation_limits, check_executable_incremental_directives,
-    check_variable_map_size, enforce_operation_limits, enforce_operation_mode,
-    extract_executable_directives, parse_executable_ast, resolve_and_validate_pipelines,
-    resolve_persisted_operation, scrub_gap_error_suggestions, sha256_bytes,
-    validate_executable_reserved_names,
+    check_ast_with_vars_pre_validation_limits_at_depth, check_executable_incremental_directives,
+    check_raw_gapql_with_vars_pre_validation_limits_at_depth, check_variable_map_size,
+    enforce_operation_limits_with_store, enforce_operation_mode,
+    executable_document_has_embedded_gapql, extract_executable_directives, parse_executable_ast,
+    resolve_and_validate_pipelines, resolve_persisted_operation, scan_json_vars_for_embedded_gapql,
+    scrub_gap_error_suggestions, sha256_bytes, validate_executable_reserved_names,
 };
 use gap_sec::authz::{
     AuthzContext, CompiledPolicySet, FieldDecisionOutcome, GENERIC_FORBIDDEN_MESSAGE,
@@ -562,6 +563,10 @@ pub fn parse_get_query_params(
     let mut operation_name = None;
     let mut variables = None;
     let mut extensions = None;
+    let mut seen_query = false;
+    let mut seen_operation_name = false;
+    let mut seen_variables = false;
+    let mut seen_extensions = false;
 
     for pair in qs.split('&') {
         if pair.is_empty() {
@@ -574,15 +579,63 @@ pub fn parse_get_query_params(
             .map_err(|e| graphql_req_err(StatusCode::BAD_REQUEST, e))?;
 
         match key.as_str() {
-            "query" => query = Some(val),
-            "operationName" if !val.is_empty() && val != "null" => {
-                operation_name = Some(val);
+            "query" => {
+                if seen_query {
+                    return Err(graphql_req_err(
+                        StatusCode::BAD_REQUEST,
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            "duplicate `query` query parameter is not permitted",
+                        ),
+                    ));
+                }
+                seen_query = true;
+                query = Some(val);
             }
-            "variables" if !val.is_empty() => {
-                variables = parse_query_json_object("variables", &val, max_json_depth)?;
+            "operationName" => {
+                if seen_operation_name {
+                    return Err(graphql_req_err(
+                        StatusCode::BAD_REQUEST,
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            "duplicate `operationName` query parameter is not permitted",
+                        ),
+                    ));
+                }
+                seen_operation_name = true;
+                if !val.is_empty() && val != "null" {
+                    operation_name = Some(val);
+                }
             }
-            "extensions" if !val.is_empty() => {
-                extensions = parse_query_json_object("extensions", &val, max_json_depth)?;
+            "variables" => {
+                if seen_variables {
+                    return Err(graphql_req_err(
+                        StatusCode::BAD_REQUEST,
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            "duplicate `variables` query parameter is not permitted",
+                        ),
+                    ));
+                }
+                seen_variables = true;
+                if !val.is_empty() {
+                    variables = parse_query_json_object("variables", &val, max_json_depth)?;
+                }
+            }
+            "extensions" => {
+                if seen_extensions {
+                    return Err(graphql_req_err(
+                        StatusCode::BAD_REQUEST,
+                        GapError::new(
+                            ErrorCode::ValidationError,
+                            "duplicate `extensions` query parameter is not permitted",
+                        ),
+                    ));
+                }
+                seen_extensions = true;
+                if !val.is_empty() {
+                    extensions = parse_query_json_object("extensions", &val, max_json_depth)?;
+                }
             }
             _ => {}
         }
@@ -913,6 +966,9 @@ pub struct CachedPreparedOp {
     pub directives: ExecutableDirectives,
     /// Whether the selected AST operation is a mutation (rejected on HTTP GET).
     pub is_get_mutation: bool,
+    /// Whether the document contains `explain`, `submitTask`, `pipeline`, or `runPipeline`
+    /// selections requiring embedded `gapql` pre-validation on cache hits (`M-02`).
+    pub has_embedded_gapql: bool,
 }
 
 /// Thread-safe, Cedar-isolated validated GraphQL operation cache (`RUN-107`).
@@ -1323,6 +1379,19 @@ pub fn prepare_http_operation_cached_with_pre_resolved(
             });
         }
 
+        if cached.has_embedded_gapql {
+            check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                &resolved.query,
+                Some(vars),
+                &config.limits,
+                0,
+            )
+            .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        } else if !vars.is_empty() {
+            scan_json_vars_for_embedded_gapql(&Value::Object(vars.clone()), &config.limits, 0, 0)
+                .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        }
+
         let valid_schema = Valid::assume_valid_ref(snapshot.schema.as_ref());
         let val_schema = cached.projected_schema.as_deref().unwrap_or(valid_schema);
         let op = cached
@@ -1387,9 +1456,14 @@ pub fn prepare_http_operation_cached_with_pre_resolved(
             });
         }
 
-        let metrics =
-            enforce_operation_limits(&validated, effective_bytes, vars.len(), &config.limits)
-                .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        let metrics = enforce_operation_limits_with_store(
+            &validated,
+            effective_bytes,
+            vars.len(),
+            &config.limits,
+            Some(persisted_store),
+        )
+        .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
         cached
             .directives
@@ -1441,6 +1515,7 @@ pub fn prepare_http_operation_cached_with_pre_resolved(
             .validated
             .operation()
             .is_some_and(|op| op.operation_type.is_mutation());
+        let has_embedded_gapql = executable_document_has_embedded_gapql(&op_res.validated.document);
         cache.insert(
             key,
             CachedPreparedOp {
@@ -1453,6 +1528,7 @@ pub fn prepare_http_operation_cached_with_pre_resolved(
                 projected_schema: projected_schema_opt.map(Arc::new),
                 directives: op_res.directives.clone(),
                 is_get_mutation,
+                has_embedded_gapql,
             },
         );
     }
@@ -1630,7 +1706,7 @@ fn prepare_http_operation_miss_with_schema(
 
     check_executable_incremental_directives(&ast_doc, false)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
-    check_ast_pre_validation_limits(&ast_doc, vars.len(), &config.limits)
+    check_ast_with_vars_pre_validation_limits_at_depth(&ast_doc, Some(vars), &config.limits, 0)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     validate_executable_reserved_names(&ast_doc).map_err(|errs| PipelineError::GraphqlRequest {
         status: StatusCode::UNPROCESSABLE_ENTITY,
@@ -1814,8 +1890,14 @@ fn prepare_http_operation_miss_with_schema(
         }
     }
 
-    let metrics = enforce_operation_limits(&validated, effective_bytes, vars.len(), &config.limits)
-        .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    let metrics = enforce_operation_limits_with_store(
+        &validated,
+        effective_bytes,
+        vars.len(),
+        &config.limits,
+        Some(persisted_store),
+    )
+    .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
 
     let directives = extract_executable_directives(&validated)
         .map_err(|e| graphql_req_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
@@ -1848,6 +1930,7 @@ fn prepare_http_operation_miss_with_schema(
             authz_ctx,
             persisted_store,
             &validated,
+            &config.limits,
         )?;
     }
 

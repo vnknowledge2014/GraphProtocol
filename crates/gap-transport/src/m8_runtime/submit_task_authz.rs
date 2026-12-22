@@ -43,6 +43,7 @@ pub(super) fn authorize_submit_task_selections_rec(
     validated: &ValidatedOperation,
     selections: &[Selection],
     vars: &Map<String, Value>,
+    limits: &gap_core::config::LimitsConfig,
     visited_frags: &mut BTreeSet<String>,
 ) -> Result<(), PipelineError> {
     for sel in selections {
@@ -62,6 +63,7 @@ pub(super) fn authorize_submit_task_selections_rec(
                     validated,
                     &inline.selection_set.selections,
                     vars,
+                    limits,
                     visited_frags,
                 )?;
             }
@@ -70,25 +72,24 @@ pub(super) fn authorize_submit_task_selections_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        authorize_submit_task_selections_rec(
-                            snapshot,
-                            policy,
-                            principal,
-                            request_id,
-                            authz_context,
-                            persisted_store,
-                            decision_logger,
-                            validated,
-                            &frag.selection_set.selections,
-                            vars,
-                            visited_frags,
-                        )?;
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
+                {
+                    authorize_submit_task_selections_rec(
+                        snapshot,
+                        policy,
+                        principal,
+                        request_id,
+                        authz_context,
+                        persisted_store,
+                        decision_logger,
+                        validated,
+                        &frag.selection_set.selections,
+                        vars,
+                        limits,
+                        visited_frags,
+                    )?;
                 }
             }
             Selection::Field(f) => {
@@ -109,7 +110,8 @@ pub(super) fn authorize_submit_task_selections_rec(
                     validated,
                     &f.selection_set.selections,
                     vars,
-                    visited_frags,
+                    limits,
+                    &mut BTreeSet::new(),
                 )?;
             }
         }
@@ -129,6 +131,7 @@ pub(super) fn authorize_submit_task_gap_children_rec(
     validated: &ValidatedOperation,
     selections: &[Selection],
     vars: &Map<String, Value>,
+    limits: &gap_core::config::LimitsConfig,
     visited_frags: &mut BTreeSet<String>,
 ) -> Result<(), PipelineError> {
     for sub_sel in selections {
@@ -148,6 +151,7 @@ pub(super) fn authorize_submit_task_gap_children_rec(
                     validated,
                     &inline.selection_set.selections,
                     vars,
+                    limits,
                     visited_frags,
                 )?;
             }
@@ -156,25 +160,24 @@ pub(super) fn authorize_submit_task_gap_children_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        authorize_submit_task_gap_children_rec(
-                            snapshot,
-                            policy,
-                            principal,
-                            request_id,
-                            authz_context,
-                            persisted_store,
-                            decision_logger,
-                            validated,
-                            &frag.selection_set.selections,
-                            vars,
-                            visited_frags,
-                        )?;
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
+                {
+                    authorize_submit_task_gap_children_rec(
+                        snapshot,
+                        policy,
+                        principal,
+                        request_id,
+                        authz_context,
+                        persisted_store,
+                        decision_logger,
+                        validated,
+                        &frag.selection_set.selections,
+                        vars,
+                        limits,
+                        visited_frags,
+                    )?;
                 }
             }
             Selection::Field(sf) => {
@@ -202,7 +205,7 @@ pub(super) fn authorize_submit_task_gap_children_rec(
                         parsed_steps.push(step);
                     }
                 }
-                authorize_submit_task_parsed_steps(
+                authorize_submit_task_parsed_steps_with_limits(
                     snapshot,
                     policy,
                     principal,
@@ -211,6 +214,7 @@ pub(super) fn authorize_submit_task_gap_children_rec(
                     persisted_store,
                     decision_logger,
                     &parsed_steps,
+                    limits,
                 )?;
             }
         }
@@ -229,6 +233,7 @@ pub(crate) fn authorize_submit_task_precheck(
     authz_context: &AuthzContext,
     persisted_store: &dyn gap_ql::PersistedOperationStore,
     validated: &ValidatedOperation,
+    limits: &gap_core::config::LimitsConfig,
 ) -> Result<(), PipelineError> {
     let Some(op) = validated.operation() else {
         return Ok(());
@@ -266,20 +271,19 @@ pub(crate) fn authorize_submit_task_precheck(
                         continue;
                     }
                     let name = spread.fragment_name.as_str();
-                    if visited_frags.insert(name.to_owned()) {
-                        if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                            && selection_directives_included(&frag.directives, vars)
-                        {
-                            scan_submit_task(
-                                validated,
-                                &frag.selection_set.selections,
-                                vars,
-                                in_gap,
-                                visited_frags,
-                                found,
-                            );
-                        }
-                        visited_frags.remove(name);
+                    let visit_key = format!("{in_gap}\0{name}");
+                    if visited_frags.insert(visit_key)
+                        && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                        && selection_directives_included(&frag.directives, vars)
+                    {
+                        scan_submit_task(
+                            validated,
+                            &frag.selection_set.selections,
+                            vars,
+                            in_gap,
+                            visited_frags,
+                            found,
+                        );
                     }
                 }
                 Selection::Field(f) => {
@@ -344,6 +348,7 @@ pub(crate) fn authorize_submit_task_precheck(
         validated,
         &op.selection_set.selections,
         &coerced_vars,
+        limits,
         &mut BTreeSet::new(),
     )
 }
@@ -593,23 +598,23 @@ pub(super) fn authorize_ast_fallback_cedar(
                 }
                 AstSelection::FragmentSpread(spread) => {
                     let name = spread.fragment_name.as_str();
-                    if visited_frags.insert(name.to_owned()) {
-                        if let Some(frag) = fragments.get(name) {
-                            walk_sels(
-                                snapshot,
-                                policy,
-                                principal,
-                                delegators,
-                                authz_context,
-                                action,
-                                &frag.selection_set,
-                                frag.type_condition.as_str(),
-                                vars,
-                                fragments,
-                                visited_frags,
-                            )?;
-                        }
-                        visited_frags.remove(name);
+                    let visit_key = format!("{parent_ty}\0{name}");
+                    if visited_frags.insert(visit_key)
+                        && let Some(frag) = fragments.get(name)
+                    {
+                        walk_sels(
+                            snapshot,
+                            policy,
+                            principal,
+                            delegators,
+                            authz_context,
+                            action,
+                            &frag.selection_set,
+                            frag.type_condition.as_str(),
+                            vars,
+                            fragments,
+                            visited_frags,
+                        )?;
                     }
                 }
                 AstSelection::Field(field) => {
@@ -1106,6 +1111,7 @@ pub(super) fn resolve_submit_task_operation_field<'a>(
     None
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn authorize_submit_task_parsed_steps(
     snapshot: &Snapshot,
@@ -1116,6 +1122,31 @@ pub(super) fn authorize_submit_task_parsed_steps(
     persisted_store: &dyn gap_ql::PersistedOperationStore,
     decision_logger: Option<&dyn gap_sec::authz::DecisionLogger>,
     steps: &[ParsedSubmitStep],
+) -> Result<(), PipelineError> {
+    authorize_submit_task_parsed_steps_with_limits(
+        snapshot,
+        policy,
+        principal,
+        request_id,
+        authz_context,
+        persisted_store,
+        decision_logger,
+        steps,
+        &gap_core::config::LimitsConfig::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn authorize_submit_task_parsed_steps_with_limits(
+    snapshot: &Snapshot,
+    policy: &CompiledPolicySet,
+    principal: &Principal,
+    request_id: &str,
+    authz_context: &AuthzContext,
+    persisted_store: &dyn gap_ql::PersistedOperationStore,
+    decision_logger: Option<&dyn gap_sec::authz::DecisionLogger>,
+    steps: &[ParsedSubmitStep],
+    limits: &gap_core::config::LimitsConfig,
 ) -> Result<(), PipelineError> {
     let delegators = delegation_principals(principal);
     let valid_schema =
@@ -1664,6 +1695,16 @@ pub(super) fn authorize_submit_task_parsed_steps(
                     errors: errs,
                 }
             })?;
+        gap_ql::check_ast_with_vars_pre_validation_limits_at_depth(
+            &ast_doc,
+            Some(&raw_vars),
+            limits,
+            1,
+        )
+        .map_err(|err| PipelineError::GraphqlRequest {
+            status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            errors: vec![err],
+        })?;
         let bound_set: BTreeSet<&str> = step.bound_vars.iter().map(String::as_str).collect();
         let mut declared_vars: BTreeSet<&str> = BTreeSet::new();
         let mut validation_vars = raw_vars.clone();
@@ -1933,6 +1974,34 @@ pub fn authorize_submit_task_steps_step_zero(
     persisted_store: &dyn gap_ql::PersistedOperationStore,
     steps: &[gap_exec::tasks::TaskStepSpec],
 ) -> GapResult<()> {
+    authorize_submit_task_steps_step_zero_with_limits(
+        snapshot,
+        policy,
+        principal,
+        request_id,
+        authz_context,
+        persisted_store,
+        steps,
+        &gap_core::config::LimitsConfig::default(),
+    )
+}
+
+/// Step-0 Cedar authorization precheck for `submitTask` steps using the caller's `limits`.
+///
+/// # Errors
+///
+/// Returns [`GapError`] (`ErrorCode::Forbidden` or limit error) if any step violates Step-0 checks.
+#[allow(clippy::too_many_arguments)]
+pub fn authorize_submit_task_steps_step_zero_with_limits(
+    snapshot: &Arc<Snapshot>,
+    policy: &CompiledPolicySet,
+    principal: &Principal,
+    request_id: &str,
+    authz_context: &AuthzContext,
+    persisted_store: &dyn gap_ql::PersistedOperationStore,
+    steps: &[gap_exec::tasks::TaskStepSpec],
+    limits: &gap_core::config::LimitsConfig,
+) -> GapResult<()> {
     let mut parsed_steps = Vec::with_capacity(steps.len());
     for step in steps {
         let bound_vars: BTreeSet<String> = step
@@ -1992,7 +2061,7 @@ pub fn authorize_submit_task_steps_step_zero(
             variables_non_object,
         });
     }
-    authorize_submit_task_parsed_steps(
+    authorize_submit_task_parsed_steps_with_limits(
         snapshot,
         policy,
         principal,
@@ -2001,6 +2070,7 @@ pub fn authorize_submit_task_steps_step_zero(
         persisted_store,
         None,
         &parsed_steps,
+        limits,
     )
     .map_err(|err| match err {
         PipelineError::GraphqlRequest { errors, .. } => errors

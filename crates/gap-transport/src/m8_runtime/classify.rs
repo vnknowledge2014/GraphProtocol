@@ -79,19 +79,17 @@ pub(super) fn collect_active_field_names_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        collect_active_field_names_rec(
-                            validated,
-                            &frag.selection_set.selections,
-                            vars,
-                            visited,
-                            out,
-                        );
-                    }
-                    visited.remove(name);
+                if visited.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
+                {
+                    collect_active_field_names_rec(
+                        validated,
+                        &frag.selection_set.selections,
+                        vars,
+                        visited,
+                        out,
+                    );
                 }
             }
         }
@@ -367,21 +365,19 @@ pub(super) fn selections_have_skip_or_include(
             }
             Selection::FragmentSpread(s) => {
                 let name = s.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&s.fragment_name)
-                        && (frag
-                            .directives
-                            .iter()
-                            .any(|d| matches!(d.name.as_str(), "skip" | "include"))
-                            || selections_have_skip_or_include(
-                                validated,
-                                &frag.selection_set.selections,
-                                visited_frags,
-                            ))
-                    {
-                        return true;
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&s.fragment_name)
+                    && (frag
+                        .directives
+                        .iter()
+                        .any(|d| matches!(d.name.as_str(), "skip" | "include"))
+                        || selections_have_skip_or_include(
+                            validated,
+                            &frag.selection_set.selections,
+                            visited_frags,
+                        ))
+                {
+                    return true;
                 }
             }
         }
@@ -500,25 +496,33 @@ pub(super) fn collect_operation_branch_uids(
                 if !selection_directives_included(&spread.directives, vars) {
                     continue;
                 }
+                let Some(frag) = validated.document.fragments.get(&spread.fragment_name) else {
+                    continue;
+                };
+                if !selection_directives_included(&frag.directives, vars) {
+                    continue;
+                }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        let raw_next_ty = frag.type_condition().as_str();
-                        let next_ty = join_stub_remap
-                            .get(raw_next_ty)
-                            .map_or(raw_next_ty, String::as_str);
-                        collect_operation_branch_uids(
-                            ctx,
-                            &frag.selection_set.selections,
-                            next_ty,
-                            join_stub_remap,
-                            visited_frags,
-                            out,
-                        );
-                    }
-                    visited_frags.remove(name);
+                let raw_next_ty = frag.type_condition().as_str();
+                let next_ty = join_stub_remap
+                    .get(raw_next_ty)
+                    .map_or(raw_next_ty, String::as_str);
+                let mut visit_key = format!("{name}\0{next_ty}");
+                for (k, v) in join_stub_remap {
+                    visit_key.push('\0');
+                    visit_key.push_str(k);
+                    visit_key.push('=');
+                    visit_key.push_str(v);
+                }
+                if visited_frags.insert(visit_key) {
+                    collect_operation_branch_uids(
+                        ctx,
+                        &frag.selection_set.selections,
+                        next_ty,
+                        join_stub_remap,
+                        visited_frags,
+                        out,
+                    );
                 }
             }
             Selection::Field(field) => {

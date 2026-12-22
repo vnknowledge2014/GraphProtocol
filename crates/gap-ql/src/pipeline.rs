@@ -17,7 +17,6 @@ use gap_core::error::{ErrorCode, GapError, GapResult};
 use serde::{Deserialize, Serialize};
 
 use crate::directives::check_executable_incremental_directives;
-use crate::limits::enforce_operation_limits;
 use crate::persisted::{PersistedOperationId, PersistedOperationStore};
 use crate::schema::span_to_source_location;
 use crate::suggest::attach_validation_suggestion;
@@ -1505,7 +1504,7 @@ pub fn validate_inline_submit_task_steps(
     steps_val: &apollo_compiler::Node<Value>,
     max_steps: Option<u32>,
 ) -> GapResult<()> {
-    validate_inline_submit_task_steps_with_store(steps_val, max_steps, None, None, None, true)
+    validate_inline_submit_task_steps_with_store(steps_val, max_steps, None, None, None, true, None)
 }
 
 /// Promotes variable definitions in `ast_doc` whose names appear in `bound_set` from nullable
@@ -1691,6 +1690,7 @@ fn build_submit_task_gapql_validated_step(
     )))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_inline_submit_task_steps_with_store(
     steps_val: &apollo_compiler::Node<Value>,
     max_steps: Option<u32>,
@@ -1698,6 +1698,7 @@ fn validate_inline_submit_task_steps_with_store(
     projected_schema: Option<&Valid<Schema>>,
     outer_coerced_vars: Option<&JsonMap>,
     validate_step_semantics: bool,
+    limits: Option<&LimitsConfig>,
 ) -> GapResult<()> {
     let items = as_ast_list_elements(steps_val)?;
     if items.is_empty() {
@@ -1863,12 +1864,28 @@ fn validate_inline_submit_task_steps_with_store(
         let mut validated_step_opt: Option<ValidatedPipelineStep> = None;
         match &raw.target {
             StepTargetAst::Gapql(q_doc) => {
+                if let Some(lim) = limits {
+                    crate::limits::check_request_body_size(q_doc.as_bytes(), lim)?;
+                }
                 let ast =
                     parse_executable_ast(q_doc, "task_step.graphql").map_err(|mut errs| {
                         errs.pop().unwrap_or_else(|| {
                             GapError::new(ErrorCode::ParseError, "invalid task step gapql")
                         })
                     })?;
+                if let Some(lim) = limits {
+                    let empty = JsonMap::new();
+                    let resolved_v = raw
+                        .variables
+                        .resolve(outer_coerced_vars.unwrap_or(&empty))?;
+                    crate::limits::check_ast_with_vars_pre_validation_limits_at_depth_opts(
+                        &ast,
+                        resolved_v.as_object(),
+                        lim,
+                        1,
+                        false,
+                    )?;
+                }
                 check_ast_for_nested_pipeline_or_task(&ast)?;
                 if validate_step_semantics {
                     let bound_set: BTreeSet<&str> =
@@ -1903,61 +1920,86 @@ fn validate_inline_submit_task_steps_with_store(
                 }
             }
             StepTargetAst::PersistedOperationId(pid) => {
-                if validate_step_semantics
-                    && let Some(store) = persisted_store
+                if let Some(store) = persisted_store
                     && let Some(doc_text) = store.get_document(pid)
                 {
-                    let ast = parse_executable_ast(&doc_text, "task_step_persisted.graphql")
-                        .map_err(|mut errs| {
-                            errs.pop().unwrap_or_else(|| {
-                                GapError::new(
-                                    ErrorCode::ParseError,
-                                    "invalid persisted task step document",
-                                )
-                            })
-                        })?;
-                    let bound_set: BTreeSet<&str> =
-                        raw.bindings.iter().map(|b| b.to_var.as_str()).collect();
-                    if let Some(schema) = projected_schema {
-                        if let Some((vstep, decls)) = build_submit_task_gapql_validated_step(
-                            schema,
-                            raw,
+                    if let Some(lim) = limits {
+                        crate::limits::check_request_body_size(doc_text.as_bytes(), lim)?;
+                        let ast = parse_executable_ast(&doc_text, "task_step_persisted.graphql")
+                            .map_err(|mut errs| {
+                                errs.pop().unwrap_or_else(|| {
+                                    GapError::new(
+                                        ErrorCode::ParseError,
+                                        "invalid persisted task step document",
+                                    )
+                                })
+                            })?;
+                        check_executable_incremental_directives(&ast, false)?;
+                        let empty = JsonMap::new();
+                        let resolved_v = raw
+                            .variables
+                            .resolve(outer_coerced_vars.unwrap_or(&empty))?;
+                        crate::limits::check_ast_with_vars_pre_validation_limits_at_depth_opts(
                             &ast,
-                            &doc_text,
-                            Some(pid),
-                            &bound_set,
-                        )? {
+                            resolved_v.as_object(),
+                            lim,
+                            1,
+                            false,
+                        )?;
+                    }
+                    if validate_step_semantics {
+                        let ast = parse_executable_ast(&doc_text, "task_step_persisted.graphql")
+                            .map_err(|mut errs| {
+                                errs.pop().unwrap_or_else(|| {
+                                    GapError::new(
+                                        ErrorCode::ParseError,
+                                        "invalid persisted task step document",
+                                    )
+                                })
+                            })?;
+                        let bound_set: BTreeSet<&str> =
+                            raw.bindings.iter().map(|b| b.to_var.as_str()).collect();
+                        if let Some(schema) = projected_schema {
+                            if let Some((vstep, decls)) = build_submit_task_gapql_validated_step(
+                                schema,
+                                raw,
+                                &ast,
+                                &doc_text,
+                                Some(pid),
+                                &bound_set,
+                            )? {
+                                check_ast_for_nested_pipeline_or_task(&ast)?;
+                                check_dynamic_space_binding_ast(&ast, &bound_set)?;
+                                check_ast_declared_bindings(&raw.id, &ast, &raw.bindings)?;
+                                if let Some(outer_vars) = outer_coerced_vars
+                                    && let ValidatedStepTarget::Persisted { ref validated, .. } =
+                                        vstep.target
+                                {
+                                    let resolved_vars = raw.variables.resolve(outer_vars)?;
+                                    validate_executable_step_variables_json(
+                                        schema,
+                                        &raw.id,
+                                        &validated.document,
+                                        &bound_set,
+                                        &resolved_vars,
+                                    )
+                                    .map_err(|mut errs| {
+                                        errs.drain(..).next().unwrap_or_else(|| {
+                                            GapError::new(
+                                                ErrorCode::TypeMismatch,
+                                                "invalid step variables",
+                                            )
+                                        })
+                                    })?;
+                                }
+                                declared_vars = decls;
+                                validated_step_opt = Some(vstep);
+                            }
+                        } else {
                             check_ast_for_nested_pipeline_or_task(&ast)?;
                             check_dynamic_space_binding_ast(&ast, &bound_set)?;
                             check_ast_declared_bindings(&raw.id, &ast, &raw.bindings)?;
-                            if let Some(outer_vars) = outer_coerced_vars
-                                && let ValidatedStepTarget::Persisted { ref validated, .. } =
-                                    vstep.target
-                            {
-                                let resolved_vars = raw.variables.resolve(outer_vars)?;
-                                validate_executable_step_variables_json(
-                                    schema,
-                                    &raw.id,
-                                    &validated.document,
-                                    &bound_set,
-                                    &resolved_vars,
-                                )
-                                .map_err(|mut errs| {
-                                    errs.drain(..).next().unwrap_or_else(|| {
-                                        GapError::new(
-                                            ErrorCode::TypeMismatch,
-                                            "invalid step variables",
-                                        )
-                                    })
-                                })?;
-                            }
-                            declared_vars = decls;
-                            validated_step_opt = Some(vstep);
                         }
-                    } else {
-                        check_ast_for_nested_pipeline_or_task(&ast)?;
-                        check_dynamic_space_binding_ast(&ast, &bound_set)?;
-                        check_ast_declared_bindings(&raw.id, &ast, &raw.bindings)?;
                     }
                 }
             }
@@ -2301,11 +2343,14 @@ fn collect_step_gapqls(
     }
 }
 
-/// Checks `limits.max_pipeline_steps` and inner `gapql` pre-validation limits for
-/// `GapQuery.pipeline` / `GapMutation.runPipeline` inside `op` (`FLOW-002`, `GQL-040`).
-pub(crate) fn check_pipeline_ast_limits_in_op(
+/// Checks `limits.max_pipeline_steps` and inner `gapql` / `persistedOperationId` pre-validation
+/// limits for `GapQuery.pipeline`, `GapMutation.runPipeline`, and `GapMutation.submitTask` inside
+/// `op` using `coerced_vars` and optional `persisted_store` (`FLOW-002`, `GQL-040`).
+pub(crate) fn check_pipeline_ast_limits_in_op_with_vars(
     doc: &ExecutableDocument,
     op: &executable::Operation,
+    coerced_vars: Option<&JsonMap>,
+    persisted_store: Option<&dyn PersistedOperationStore>,
     limits: &LimitsConfig,
 ) -> GapResult<()> {
     let mut visited_tasks = BTreeSet::new();
@@ -2315,12 +2360,14 @@ pub(crate) fn check_pipeline_ast_limits_in_op(
         &op.selection_set.selections,
         &mut visited_tasks,
         Some(limits.max_pipeline_steps),
+        persisted_store,
         None,
-        None,
-        None,
+        coerced_vars,
         false,
+        Some(limits),
     )?;
-    let raw_pipelines = extract_raw_pipelines_from_exec(doc, op, None)?;
+    let raw_pipelines = extract_raw_pipelines_from_exec(doc, op, coerced_vars)?;
+    let empty_vars = JsonMap::new();
     for raw in raw_pipelines {
         if raw.steps.len() > limits.max_pipeline_steps as usize {
             return Err(GapError::new(
@@ -2333,7 +2380,14 @@ pub(crate) fn check_pipeline_ast_limits_in_op(
             ));
         }
         for step in &raw.steps {
-            if let StepTargetAst::Gapql(ref query) = step.target {
+            let doc_text_owned = match &step.target {
+                StepTargetAst::Gapql(query) => Some(query.clone()),
+                StepTargetAst::PersistedOperationId(pid) => {
+                    persisted_store.and_then(|store| store.get_document(pid))
+                }
+                StepTargetAst::Operation(_) => None,
+            };
+            if let Some(ref query) = doc_text_owned {
                 crate::limits::check_request_body_size(query.as_bytes(), limits)?;
                 let ast =
                     parse_executable_ast(query, "pipeline_step.graphql").map_err(|mut e| {
@@ -2342,7 +2396,16 @@ pub(crate) fn check_pipeline_ast_limits_in_op(
                         })
                     })?;
                 check_executable_incremental_directives(&ast, false)?;
-                crate::limits::check_ast_pre_validation_limits(&ast, 0, limits)?;
+                let step_vars_val = step
+                    .variables
+                    .resolve(coerced_vars.unwrap_or(&empty_vars))?;
+                crate::limits::check_ast_with_vars_pre_validation_limits_at_depth_opts(
+                    &ast,
+                    step_vars_val.as_object(),
+                    limits,
+                    1,
+                    false,
+                )?;
             }
         }
     }
@@ -2523,6 +2586,7 @@ fn validate_inline_submit_tasks_in_exec(
     projected_schema: Option<&Valid<Schema>>,
     outer_coerced_vars: Option<&JsonMap>,
     validate_step_semantics: bool,
+    limits: Option<&LimitsConfig>,
 ) -> GapResult<()> {
     for sel in selections {
         match sel {
@@ -2553,6 +2617,7 @@ fn validate_inline_submit_tasks_in_exec(
                                 projected_schema,
                                 outer_coerced_vars,
                                 validate_step_semantics,
+                                limits,
                             )?;
                         }
                     }
@@ -2569,6 +2634,7 @@ fn validate_inline_submit_tasks_in_exec(
                             projected_schema,
                             outer_coerced_vars,
                             validate_step_semantics,
+                            limits,
                         )?;
                     }
                 }
@@ -2593,6 +2659,7 @@ fn validate_inline_submit_tasks_in_exec(
                     projected_schema,
                     outer_coerced_vars,
                     validate_step_semantics,
+                    limits,
                 )?;
             }
             executable::Selection::FragmentSpread(spread) => {
@@ -2618,6 +2685,7 @@ fn validate_inline_submit_tasks_in_exec(
                         projected_schema,
                         outer_coerced_vars,
                         validate_step_semantics,
+                        limits,
                     )?;
                 }
             }
@@ -4080,6 +4148,7 @@ pub(crate) fn validate_pipelines_in_operation(
         Some(projected_schema),
         Some(coerced_variables),
         validate_submit_task_semantics,
+        None,
     )
     .map_err(|e| vec![e])?;
 
@@ -4130,6 +4199,7 @@ pub fn resolve_and_validate_pipelines(
         Some(projected_schema),
         Some(&validated.coerced_variables),
         true,
+        Some(limits),
     )
     .map_err(|e| vec![e])?;
 
@@ -4162,8 +4232,14 @@ pub fn resolve_and_validate_pipelines(
                     validated: step_val,
                     ..
                 } => {
-                    enforce_operation_limits(step_val, query.len(), 0, limits)
-                        .map_err(|e| vec![e])?;
+                    crate::limits::enforce_operation_limits_with_store(
+                        step_val,
+                        query.len(),
+                        0,
+                        limits,
+                        Some(persisted_store),
+                    )
+                    .map_err(|e| vec![e])?;
                 }
                 ValidatedStepTarget::Operation { .. } => {}
             }

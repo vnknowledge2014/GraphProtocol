@@ -510,6 +510,7 @@ pub(crate) struct FacadeInner {
     pub(crate) visibility: Arc<dyn Visibility>,
     pub(crate) redactor: Arc<gap_sec::vault::Redactor>,
     pub(crate) config: FacadeConfig,
+    pub(crate) limits: gap_core::config::LimitsConfig,
     pub(crate) sessions: SessionStore,
 }
 
@@ -535,6 +536,7 @@ pub struct McpFacadeBuilder {
     visibility: Option<Arc<dyn Visibility>>,
     redactor: Option<Arc<gap_sec::vault::Redactor>>,
     config: FacadeConfig,
+    limits: gap_core::config::LimitsConfig,
 }
 
 impl McpFacadeBuilder {
@@ -573,6 +575,13 @@ impl McpFacadeBuilder {
         self
     }
 
+    /// Overrides the [`gap_core::config::LimitsConfig`] enforced by pre-validation guards.
+    #[must_use]
+    pub fn limits(mut self, limits: gap_core::config::LimitsConfig) -> Self {
+        self.limits = limits;
+        self
+    }
+
     /// Validates [`FacadeConfig`] and constructs the [`McpFacade`].
     ///
     /// # Errors
@@ -595,6 +604,7 @@ impl McpFacadeBuilder {
                     .redactor
                     .unwrap_or_else(|| Arc::new(gap_sec::vault::Redactor::new())),
                 config: self.config,
+                limits: self.limits,
                 sessions,
             }),
         })
@@ -618,6 +628,7 @@ impl McpFacade {
             visibility: None,
             redactor: None,
             config: FacadeConfig::default(),
+            limits: gap_core::config::LimitsConfig::default(),
         }
     }
 

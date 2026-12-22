@@ -1384,9 +1384,11 @@ fn method_not_allowed(allowed: &[&str]) -> HttpExchangeResponse {
 /// Maps [`GapError`] into `google.rpc.Status` + `google.rpc.ErrorInfo` HTTP+JSON error (`Q-15`).
 fn a2a_http_error_response(err: &GapError) -> HttpExchangeResponse {
     let (http_status, rpc_code, rpc_status) = match err.code() {
-        ErrorCode::ValidationError | ErrorCode::ParseError | ErrorCode::TypeMismatch => {
-            (400, 3_i64, "INVALID_ARGUMENT")
-        }
+        ErrorCode::ValidationError
+        | ErrorCode::ParseError
+        | ErrorCode::TypeMismatch
+        | ErrorCode::ComplexityExceeded
+        | ErrorCode::DepthExceeded => (400, 3_i64, "INVALID_ARGUMENT"),
         ErrorCode::UnsupportedFeature => (400, 12_i64, "UNIMPLEMENTED"),
         ErrorCode::LoopDetected | ErrorCode::HopLimit => (508, 9_i64, "FAILED_PRECONDITION"),
         ErrorCode::TaskNotFound => (404, 5_i64, "NOT_FOUND"),

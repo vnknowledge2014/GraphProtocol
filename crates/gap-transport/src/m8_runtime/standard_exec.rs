@@ -701,19 +701,16 @@ pub(super) fn collect_unaliased_selected_names_rec(
                 let fname = spread.fragment_name.as_str();
                 if selection_directives_included(&spread.directives, vars)
                     && visited_frags.insert(fname.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
                 {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        collect_unaliased_selected_names_rec(
-                            validated,
-                            &frag.selection_set.selections,
-                            vars,
-                            visited_frags,
-                            out,
-                        );
-                    }
-                    visited_frags.remove(fname);
+                    collect_unaliased_selected_names_rec(
+                        validated,
+                        &frag.selection_set.selections,
+                        vars,
+                        visited_frags,
+                        out,
+                    );
                 }
             }
         }
@@ -763,20 +760,17 @@ pub(super) fn find_path_selection_unaliased_fields_rec(
                 let fname = spread.fragment_name.as_str();
                 if selection_directives_included(&spread.directives, vars)
                     && visited_frags.insert(fname.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
                 {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        find_path_selection_unaliased_fields_rec(
-                            validated,
-                            &frag.selection_set.selections,
-                            path,
-                            vars,
-                            visited_frags,
-                            out,
-                        );
-                    }
-                    visited_frags.remove(fname);
+                    find_path_selection_unaliased_fields_rec(
+                        validated,
+                        &frag.selection_set.selections,
+                        path,
+                        vars,
+                        visited_frags,
+                        out,
+                    );
                 }
             }
         }

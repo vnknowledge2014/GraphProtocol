@@ -56,6 +56,7 @@ pub struct AgUiFacade {
     engine: Arc<dyn GraphqlEngine>,
     discovery: Option<Arc<dyn DiscoveryService>>,
     config: AgUiConfig,
+    limits: gap_core::config::LimitsConfig,
     secret_redactor: Arc<gap_sec::vault::Redactor>,
     branch_visibility: Option<Arc<BranchVisibilityPredicate>>,
 }
@@ -78,9 +79,17 @@ impl AgUiFacade {
             engine,
             discovery: None,
             config: AgUiConfig::default(),
+            limits: gap_core::config::LimitsConfig::default(),
             secret_redactor: Arc::new(gap_sec::vault::Redactor::new()),
             branch_visibility: None,
         }
+    }
+
+    /// Overrides the [`gap_core::config::LimitsConfig`] enforced by pre-validation guards.
+    #[must_use]
+    pub fn with_limits(mut self, limits: gap_core::config::LimitsConfig) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// Attaches an optional branch visibility predicate filtering overview responses (`INV-05`).
@@ -396,8 +405,34 @@ impl AgUiFacade {
         mut events: Vec<AgUiEvent>,
     ) -> HttpExchangeResponse {
         events.push(AgUiEvent::step_started("gap.execute", now_ms));
+        let pre_res = if let Some(q) = gql_req.query.as_deref() {
+            gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                q,
+                Some(&gql_req.variables),
+                &self.limits,
+                1,
+            )
+        } else {
+            gap_ql::check_variable_map_size(gql_req.variables.len(), &self.limits).and_then(|()| {
+                gap_ql::scan_json_vars_for_embedded_gapql(
+                    &Value::Object(gql_req.variables.clone()),
+                    &self.limits,
+                    0,
+                    1,
+                )
+            })
+        };
+        if let Err(err) = pre_res {
+            events.push(AgUiEvent::step_finished("gap.execute", now_ms));
+            events.push(AgUiEvent::run_error(
+                err.message(),
+                format!("{:?}", err.code()),
+                now_ms,
+            ));
+            return sse_ok_response(&events);
+        }
         let tool_call_id = format!("tc_{run_id}");
-        let (root_ty, _) = extract_root_type_and_aliases(Some(gql_req));
+        let (root_ty, _) = extract_root_type_and_aliases(Some(gql_req), &self.limits);
         let tool_name = if root_ty == "Mutation" {
             "gap_mutate"
         } else {
@@ -463,6 +498,7 @@ impl AgUiFacade {
             &resp,
             self.config.spotlight,
             self.config.spotlight_t1,
+            &self.limits,
         );
         let mut tcr = AgUiEvent::tool_call_result(
             format!("tmsg_{run_id}"),
@@ -588,6 +624,7 @@ impl AgUiFacade {
                     first_err,
                     self.config.spotlight,
                     self.config.spotlight_t1,
+                    &self.limits,
                 );
                 events.push(AgUiEvent::run_error(
                     run_err_msg,
@@ -720,6 +757,7 @@ impl AgUiFacade {
                 first_err,
                 self.config.spotlight,
                 self.config.spotlight_t1,
+                &self.limits,
             );
             events.push(AgUiEvent::run_error(
                 run_err_msg,
@@ -734,6 +772,7 @@ impl AgUiFacade {
             &resp,
             self.config.spotlight,
             self.config.spotlight_t1,
+            &self.limits,
         );
         let mut tcr = AgUiEvent::tool_call_result(
             format!("tmsg_{run_id}"),
@@ -1048,7 +1087,8 @@ fn collect_agui_aliases<'a>(
     prefix: &str,
     active_type_conds: &[String],
     fragments: &HashMap<&'a str, &'a ast::FragmentDefinition>,
-    visited: &mut HashSet<&'a str>,
+    visiting: &mut HashSet<&'a str>,
+    visited: &mut HashSet<(String, Vec<String>, &'a str)>,
     out: &mut AliasMap,
 ) {
     for sel in selections {
@@ -1072,7 +1112,15 @@ fn collect_agui_aliases<'a>(
                     entry.push(cand);
                 }
                 if !field.selection_set.is_empty() {
-                    collect_agui_aliases(&field.selection_set, &path, &[], fragments, visited, out);
+                    collect_agui_aliases(
+                        &field.selection_set,
+                        &path,
+                        &[],
+                        fragments,
+                        visiting,
+                        visited,
+                        out,
+                    );
                 }
             }
             Selection::InlineFragment(inline) => {
@@ -1088,14 +1136,17 @@ fn collect_agui_aliases<'a>(
                     prefix,
                     &next_conds,
                     fragments,
+                    visiting,
                     visited,
                     out,
                 );
             }
             Selection::FragmentSpread(spread) => {
                 let fname = spread.fragment_name.as_str();
-                if visited.insert(fname) {
-                    if let Some(frag) = fragments.get(fname) {
+                if visiting.insert(fname) {
+                    if visited.insert((prefix.to_owned(), active_type_conds.to_vec(), fname))
+                        && let Some(frag) = fragments.get(fname)
+                    {
                         let mut next_conds = active_type_conds.to_vec();
                         let cond_str = frag.type_condition.as_str().to_owned();
                         if !next_conds.contains(&cond_str) {
@@ -1106,18 +1157,22 @@ fn collect_agui_aliases<'a>(
                             prefix,
                             &next_conds,
                             fragments,
+                            visiting,
                             visited,
                             out,
                         );
                     }
-                    visited.remove(fname);
+                    visiting.remove(fname);
                 }
             }
         }
     }
 }
 
-fn extract_root_type_and_aliases(gql_req: Option<&GraphqlRequest>) -> (&'static str, AliasMap) {
+fn extract_root_type_and_aliases(
+    gql_req: Option<&GraphqlRequest>,
+    limits: &gap_core::config::LimitsConfig,
+) -> (&'static str, AliasMap) {
     let Some(req) = gql_req else {
         return ("Query", HashMap::new());
     };
@@ -1127,6 +1182,16 @@ fn extract_root_type_and_aliases(gql_req: Option<&GraphqlRequest>) -> (&'static 
     let Ok(doc) = gap_ql::parse_executable_ast(query_str, "agui") else {
         return ("Query", HashMap::new());
     };
+    if gap_ql::check_ast_with_vars_pre_validation_limits_at_depth(
+        &doc,
+        Some(&req.variables),
+        limits,
+        1,
+    )
+    .is_err()
+    {
+        return ("Query", HashMap::new());
+    }
     let mut fragments: HashMap<&str, &ast::FragmentDefinition> = HashMap::new();
     let mut ops: Vec<&ast::OperationDefinition> = Vec::new();
     for def in &doc.definitions {
@@ -1157,12 +1222,14 @@ fn extract_root_type_and_aliases(gql_req: Option<&GraphqlRequest>) -> (&'static 
         OperationType::Subscription => "Subscription",
     };
     let mut aliases = HashMap::new();
+    let mut visiting = HashSet::new();
     let mut visited = HashSet::new();
     collect_agui_aliases(
         &op.selection_set,
         "",
         &[],
         &fragments,
+        &mut visiting,
         &mut visited,
         &mut aliases,
     );
@@ -3357,11 +3424,12 @@ fn render_run_error_message(
     err: &GapError,
     spotlight: bool,
     spotlight_t1: bool,
+    limits: &gap_core::config::LimitsConfig,
 ) -> String {
     if !spotlight {
         return err.message().to_owned();
     }
-    let (root_ty, alias_to_field) = extract_root_type_and_aliases(gql_req);
+    let (root_ty, alias_to_field) = extract_root_type_and_aliases(gql_req, limits);
     let step_prov = extract_step_provenance(&resp.extensions);
     let err_val = serde_json::to_value(err)
         .unwrap_or_else(|_| json!({ "extensions": { "code": err.code().as_str() } }));
@@ -3429,8 +3497,9 @@ fn render_response_text(
     resp: &GraphqlResponse,
     spotlight: bool,
     spotlight_t1: bool,
+    limits: &gap_core::config::LimitsConfig,
 ) -> String {
-    let (root_ty, alias_to_field) = extract_root_type_and_aliases(gql_req);
+    let (root_ty, alias_to_field) = extract_root_type_and_aliases(gql_req, limits);
     let mut resp_for_text = resp.clone();
     if let Some(Value::Object(gap_map)) = resp_for_text.extensions.get_mut("gap") {
         gap_map.remove("receipt");
@@ -3712,7 +3781,7 @@ fn plain_json_error(status: u16, code: &str, message: &str) -> HttpExchangeRespo
 
 #[cfg(test)]
 mod hardening_tests {
-    use super::escape_spotlight_source_attr;
+    use super::{GraphqlRequest, escape_spotlight_source_attr, extract_root_type_and_aliases};
 
     // spec: CMP-028
     #[test]
@@ -3721,5 +3790,70 @@ mod hardening_tests {
             escape_spotlight_source_attr("a\"<b>&c"),
             "a&quot;&lt;b&gt;&amp;c"
         );
+    }
+
+    #[test]
+    fn r8_polymorphic_fragment_preserves_t0_and_t2_alias_candidates() {
+        let req = GraphqlRequest {
+            query: Some(
+                r#"
+                    query {
+                        node {
+                            ... on T0Node { ...Frag }
+                            ... on T2Node { ...Frag }
+                        }
+                    }
+                    fragment Frag on Node { sharedSecret }
+                "#
+                .to_owned(),
+            ),
+            ..GraphqlRequest::default()
+        };
+        let (_root, aliases) =
+            extract_root_type_and_aliases(Some(&req), &gap_core::config::LimitsConfig::default());
+        let cands = aliases
+            .get("node.sharedSecret")
+            .expect("node.sharedSecret candidates");
+        assert!(
+            cands
+                .iter()
+                .any(|c| c.type_conditions.iter().any(|t| t == "T0Node")),
+            "expected T0Node candidate, got {cands:?}"
+        );
+        assert!(
+            cands
+                .iter()
+                .any(|c| c.type_conditions.iter().any(|t| t == "T2Node")),
+            "expected T2Node candidate, got {cands:?}"
+        );
+    }
+
+    #[test]
+    fn r9_cyclic_fragment_with_field_does_not_stack_overflow() {
+        for (name, query, expected_root, expected_field) in [
+            (
+                "cyclic_query",
+                "query { ...F } fragment F on Query { ping { ...F } }",
+                "Query",
+                "ping",
+            ),
+            (
+                "cyclic_mutation",
+                "mutation { ...F } fragment F on Mutation { safeMut { ...F } }",
+                "Mutation",
+                "safeMut",
+            ),
+        ] {
+            let req = GraphqlRequest {
+                query: Some(query.to_owned()),
+                ..GraphqlRequest::default()
+            };
+            let (root, aliases) = extract_root_type_and_aliases(
+                Some(&req),
+                &gap_core::config::LimitsConfig::default(),
+            );
+            assert_eq!(root, expected_root, "{name}");
+            assert!(aliases.contains_key(expected_field), "{name}: {aliases:?}");
+        }
     }
 }

@@ -12,9 +12,9 @@ use gap_core::error::{ErrorCode, GapError, GapResult};
 use gap_core::ids::{BranchId, STANDARD_INTROSPECTION_NAMES, is_reserved_root_field};
 use gap_core::snapshot::{FieldCoordinate, OpKind, Snapshot};
 use gap_ql::{
-    CostEstimate, CostModelConfig, ValidatedOperation, check_ast_pre_validation_limits,
-    check_executable_incremental_directives, check_request_body_size, check_variable_map_size,
-    enforce_operation_cost, enforce_operation_limits, parse_executable_ast, validate_document,
+    CostEstimate, CostModelConfig, ValidatedOperation, check_executable_incremental_directives,
+    check_request_body_size, check_variable_map_size, enforce_operation_cost,
+    enforce_operation_limits, parse_executable_ast, validate_document,
     validate_executable_reserved_names,
 };
 
@@ -219,6 +219,13 @@ fn collect_root_fields_rec<'a>(
                 )?;
             }
             Selection::FragmentSpread(spread) => {
+                *expanded = expanded.saturating_add(1);
+                if *expanded > max_expanded {
+                    return Err(GapError::new(
+                        ErrorCode::ComplexityExceeded,
+                        format!("expanded root selection count exceeds maximum {max_expanded}"),
+                    ));
+                }
                 if visiting_fragments.insert(spread.fragment_name.clone()) {
                     if let Some(frag) = doc.fragments.get(&spread.fragment_name) {
                         let mut combined = inherited_directives.to_vec();
@@ -359,6 +366,16 @@ fn flatten_subselection_rec(
                 )?;
             }
             Selection::FragmentSpread(spread) => {
+                *expanded = expanded.saturating_add(1);
+                if *expanded > gap_ql::limits::MAX_EXPANDED_FIELDS {
+                    return Err(GapError::new(
+                        ErrorCode::ComplexityExceeded,
+                        format!(
+                            "expanded subselection count exceeds maximum {}",
+                            gap_ql::limits::MAX_EXPANDED_FIELDS
+                        ),
+                    ));
+                }
                 if visiting_fragments.insert(spread.fragment_name.clone()) {
                     if let Some(frag) = doc.fragments.get(&spread.fragment_name) {
                         let mut combined = inherited_directives.to_vec();
@@ -679,7 +696,12 @@ pub fn plan_query(
 
     let ast_doc = parse_executable_ast(query, "request.graphql").map_err(first_error)?;
     check_executable_incremental_directives(&ast_doc, false)?;
-    check_ast_pre_validation_limits(&ast_doc, variables.len(), &config.limits)?;
+    gap_ql::check_ast_with_vars_pre_validation_limits_at_depth(
+        &ast_doc,
+        Some(variables),
+        &config.limits,
+        0,
+    )?;
     validate_executable_reserved_names(&ast_doc).map_err(first_error)?;
 
     let valid_schema = Valid::assume_valid_ref(&*snapshot.schema);
@@ -688,4 +710,56 @@ pub fn plan_query(
     enforce_operation_limits(&validated, query.len(), variables.len(), &config.limits)?;
 
     plan(snapshot, &validated, config)
+}
+
+#[cfg(test)]
+mod r8_planner_tests {
+    use super::*;
+
+    #[test]
+    fn r8_direct_root_and_subselection_walks_bound_empty_fragment_dag_bomb() {
+        let sdl = "type Query { item: Item }\ntype Item { id: ID! }";
+        let schema = gap_ql::with_gap_builtins(sdl).expect("schema");
+        let mut bomb = String::from("query { ...F0 }\nfragment F0 on Query { ...F1 ...F1 }\n");
+        for i in 1..30 {
+            bomb.push_str(&format!(
+                "fragment F{i} on Query {{ ...F{} ...F{} }}\n",
+                i + 1,
+                i + 1
+            ));
+        }
+        bomb.push_str("fragment F30 on Query { ...MissingLeaf }\n");
+        let doc = gap_ql::parse_executable_ast(&bomb, "bomb.graphql").expect("parse bomb");
+        let exec_doc = doc.to_executable(&schema).unwrap_or_else(|e| e.partial);
+        let op = exec_doc.operations.anonymous.as_ref().expect("op");
+
+        let mut visiting = HashSet::new();
+        let mut expanded = 0_u64;
+        let mut out = Vec::new();
+        let err_root = collect_root_fields_rec(
+            &exec_doc,
+            &op.selection_set.selections,
+            &[],
+            &mut visiting,
+            gap_ql::limits::MAX_EXPANDED_FIELDS,
+            &mut expanded,
+            &mut out,
+        )
+        .expect_err("30-level empty fragment DAG bomb must fail ComplexityExceeded");
+        assert_eq!(err_root.code(), ErrorCode::ComplexityExceeded);
+
+        let mut visiting_sub = HashSet::new();
+        let mut sub_out = Vec::new();
+        let err_sub = flatten_subselection(
+            &schema,
+            &exec_doc,
+            &op.selection_set.selections,
+            "Query",
+            &[],
+            &mut visiting_sub,
+            &mut sub_out,
+        )
+        .expect_err("flatten_subselection must bound 30-level empty fragment DAG bomb");
+        assert_eq!(err_sub.code(), ErrorCode::ComplexityExceeded);
+    }
 }

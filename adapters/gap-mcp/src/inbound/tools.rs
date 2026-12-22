@@ -337,12 +337,65 @@ fn selection_contains_submit_task<'a>(
     false
 }
 
+fn scan_json_gapql_map_limits(
+    map: &Map<String, Value>,
+    limits: &gap_core::config::LimitsConfig,
+    depth: usize,
+) -> gap_core::error::GapResult<()> {
+    if depth > 32 {
+        return Err(GapError::new(
+            ErrorCode::DepthExceeded,
+            "JSON structural nesting depth exceeds limit",
+        ));
+    }
+    let sibling_vars = map.get("variables").and_then(Value::as_object);
+    for (k, v) in map {
+        if k == "gapql"
+            && let Some(s) = v.as_str()
+        {
+            gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                s,
+                sibling_vars,
+                limits,
+                1,
+            )?;
+        } else {
+            scan_json_gapql_limits(v, limits, depth + 1)?;
+        }
+    }
+    Ok(())
+}
+
+fn scan_json_gapql_limits(
+    val: &Value,
+    limits: &gap_core::config::LimitsConfig,
+    depth: usize,
+) -> gap_core::error::GapResult<()> {
+    if depth > 32 {
+        return Err(GapError::new(
+            ErrorCode::DepthExceeded,
+            "JSON structural nesting depth exceeds limit",
+        ));
+    }
+    match val {
+        Value::Object(map) => scan_json_gapql_map_limits(map, limits, depth),
+        Value::Array(items) => {
+            for item in items {
+                scan_json_gapql_limits(item, limits, depth + 1)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 fn collect_aliases<'a>(
     selections: &'a [Selection],
     prefix: &str,
     active_type_conds: &[String],
     fragments: &HashMap<&'a str, &'a ast::FragmentDefinition>,
-    visited: &mut HashSet<&'a str>,
+    visiting: &mut HashSet<&'a str>,
+    visited: &mut HashSet<(String, Vec<String>, &'a str)>,
     out: &mut AliasMap,
 ) {
     for sel in selections {
@@ -366,7 +419,15 @@ fn collect_aliases<'a>(
                     entry.push(cand);
                 }
                 if !field.selection_set.is_empty() {
-                    collect_aliases(&field.selection_set, &path, &[], fragments, visited, out);
+                    collect_aliases(
+                        &field.selection_set,
+                        &path,
+                        &[],
+                        fragments,
+                        visiting,
+                        visited,
+                        out,
+                    );
                 }
             }
             Selection::InlineFragment(inline) => {
@@ -382,14 +443,17 @@ fn collect_aliases<'a>(
                     prefix,
                     &next_conds,
                     fragments,
+                    visiting,
                     visited,
                     out,
                 );
             }
             Selection::FragmentSpread(spread) => {
                 let fname = spread.fragment_name.as_str();
-                if visited.insert(fname) {
-                    if let Some(frag) = fragments.get(fname) {
+                if visiting.insert(fname) {
+                    if visited.insert((prefix.to_owned(), active_type_conds.to_vec(), fname))
+                        && let Some(frag) = fragments.get(fname)
+                    {
                         let mut next_conds = active_type_conds.to_vec();
                         let cond_str = frag.type_condition.as_str().to_owned();
                         if !next_conds.contains(&cond_str) {
@@ -400,11 +464,12 @@ fn collect_aliases<'a>(
                             prefix,
                             &next_conds,
                             fragments,
+                            visiting,
                             visited,
                             out,
                         );
                     }
-                    visited.remove(fname);
+                    visiting.remove(fname);
                 }
             }
         }
@@ -437,12 +502,14 @@ fn extract_selected_aliases(doc: &ast::Document, operation_name: Option<&str>) -
 
     let mut out = HashMap::new();
     if let Some(op) = selected {
+        let mut visiting = HashSet::new();
         let mut visited = HashSet::new();
         collect_aliases(
             &op.selection_set,
             "",
             &[],
             &fragments,
+            &mut visiting,
             &mut visited,
             &mut out,
         );
@@ -485,6 +552,20 @@ async fn execute_gap_query(
             ));
         }
     };
+    if let Err(err) = gap_ql::check_ast_with_vars_pre_validation_limits_at_depth(
+        &ast_doc,
+        Some(&variables),
+        &inner.limits,
+        0,
+    ) {
+        return Ok(build_gap_error_tool_result(
+            &inner.config,
+            era,
+            &ctx.snapshot,
+            err,
+            budget.tokens,
+        ));
+    }
 
     let mut fragments: HashMap<&str, &ast::FragmentDefinition> = HashMap::new();
     let mut op_defs: Vec<&ast::OperationDefinition> = Vec::new();
@@ -636,6 +717,20 @@ async fn execute_gap_mutate(
             ));
         }
     };
+    if let Err(err) = gap_ql::check_ast_with_vars_pre_validation_limits_at_depth(
+        &ast_doc,
+        Some(&variables),
+        &inner.limits,
+        0,
+    ) {
+        return Ok(build_gap_error_tool_result(
+            &inner.config,
+            era,
+            &ctx.snapshot,
+            err,
+            budget.tokens,
+        ));
+    }
 
     let op_defs: Vec<&ast::OperationDefinition> = ast_doc
         .definitions
@@ -927,6 +1022,15 @@ async fn execute_gap_task(
                         "missing required property at arguments.input",
                     ));
                 };
+                if let Err(err) = scan_json_gapql_map_limits(submit_input, &inner.limits, 0) {
+                    return Ok(build_gap_error_tool_result(
+                        &inner.config,
+                        era,
+                        &ctx.snapshot,
+                        err,
+                        None,
+                    ));
+                }
                 inner
                     .tasks
                     .submit_with_options(ctx, submit_input, request_receipt)
@@ -1089,5 +1193,77 @@ pub(crate) async fn call_tool(
         _ => Err(RpcError::invalid_params(format!(
             "unknown tool at params.name: `{tool_name}`"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod r8_tests {
+    use super::*;
+
+    #[test]
+    fn r8_polymorphic_fragment_preserves_t0_and_t2_alias_candidates() {
+        let query = r#"
+            query {
+                node {
+                    ... on T0Node { ...Frag }
+                    ... on T2Node { ...Frag }
+                }
+            }
+            fragment Frag on Node { sharedSecret }
+        "#;
+        let doc = gap_ql::parse_executable_ast(query, "r8").expect("parse");
+        let aliases = extract_selected_aliases(&doc, None);
+        let cands = aliases
+            .get("node.sharedSecret")
+            .expect("node.sharedSecret candidates");
+        assert!(
+            cands
+                .iter()
+                .any(|c| c.type_conditions.iter().any(|t| t == "T0Node")),
+            "expected T0Node candidate, got {cands:?}"
+        );
+        assert!(
+            cands
+                .iter()
+                .any(|c| c.type_conditions.iter().any(|t| t == "T2Node")),
+            "expected T2Node candidate, got {cands:?}"
+        );
+    }
+
+    #[test]
+    fn r8_scan_json_gapql_map_limits_rejects_total_depth_five() {
+        let mut inner = String::from("{ ping }");
+        for _ in 0..4 {
+            let escaped = serde_json::to_string(&inner).expect("escape");
+            inner = format!(
+                "mutation {{ gap {{ submitTask(input: {{ steps: [{{ id: \"s1\", gapql: {escaped} }}] }}) {{ id }} }} }}"
+            );
+        }
+        let mut map = Map::new();
+        map.insert("gapql".to_owned(), Value::String(inner));
+        let err = scan_json_gapql_map_limits(&map, &gap_core::config::LimitsConfig::default(), 0)
+            .expect_err("total gapql depth 5 must fail DepthExceeded");
+        assert_eq!(err.code(), ErrorCode::DepthExceeded);
+    }
+
+    #[test]
+    fn r9_cyclic_fragment_with_field_does_not_stack_overflow() {
+        for (name, query) in [
+            (
+                "cyclic_query",
+                "query { ...F } fragment F on Query { ping { ...F } }",
+            ),
+            (
+                "cyclic_mutation",
+                "mutation { ...F } fragment F on Mutation { safeMut { ...F } }",
+            ),
+        ] {
+            let doc = gap_ql::parse_executable_ast(query, name).expect("parse");
+            let aliases = extract_selected_aliases(&doc, None);
+            assert!(
+                aliases.contains_key("ping") || aliases.contains_key("safeMut"),
+                "{name}: expected root alias captured, got {aliases:?}"
+            );
+        }
     }
 }

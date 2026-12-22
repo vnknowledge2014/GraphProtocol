@@ -787,30 +787,24 @@ pub(super) fn flatten_direct_mutation_selections<'a>(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                        && effective_types.iter().any(|et| {
-                            mutation_type_condition_matches(
-                                schema,
-                                et,
-                                frag.type_condition().as_str(),
-                            )
-                        })
-                    {
-                        let child_refs: Vec<&Selection> =
-                            frag.selection_set.selections.iter().collect();
-                        flatten_direct_mutation_selections(
-                            schema,
-                            validated,
-                            vars,
-                            effective_types,
-                            &child_refs,
-                            visited_frags,
-                            merged,
-                        );
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
+                    && effective_types.iter().any(|et| {
+                        mutation_type_condition_matches(schema, et, frag.type_condition().as_str())
+                    })
+                {
+                    let child_refs: Vec<&Selection> =
+                        frag.selection_set.selections.iter().collect();
+                    flatten_direct_mutation_selections(
+                        schema,
+                        validated,
+                        vars,
+                        effective_types,
+                        &child_refs,
+                        visited_frags,
+                        merged,
+                    );
                 }
             }
             Selection::Field(sub) => {

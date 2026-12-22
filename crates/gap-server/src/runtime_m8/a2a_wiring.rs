@@ -890,6 +890,7 @@ pub struct ServerA2aTaskBackend {
     clock: Arc<dyn Clock>,
     recorded: Mutex<BTreeMap<(TenantId, String), A2aTask>>,
     text_agent: Option<Arc<dyn A2aTextAgentHandler>>,
+    limits: gap_core::config::LimitsConfig,
 }
 
 impl fmt::Debug for ServerA2aTaskBackend {
@@ -910,7 +911,15 @@ impl ServerA2aTaskBackend {
             clock,
             recorded: Mutex::new(BTreeMap::new()),
             text_agent: None,
+            limits: gap_core::config::LimitsConfig::default(),
         }
+    }
+
+    /// Overrides the [`gap_core::config::LimitsConfig`] enforced by `submit_gapql` pre-validation.
+    #[must_use]
+    pub fn with_limits(mut self, limits: gap_core::config::LimitsConfig) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// Attaches an optional [`A2aTextAgentHandler`] for natural-language `{ text }` A2A requests
@@ -1019,6 +1028,12 @@ impl A2aTaskBackend for ServerA2aTaskBackend {
                 Some(ref v) => sec_json_to_serde(v)?,
                 None => serde_json::Value::Null,
             };
+            gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                &gapql,
+                vars_serde.as_object(),
+                &self.limits,
+                1,
+            )?;
             let input = SubmitTaskInput {
                 context_id: req.message.context_id.clone(),
                 goal: None,

@@ -2599,3 +2599,188 @@ async fn end_to_end_router_response_cache_isolates_authz_skips_t2_and_invalidate
     assert!(m_text.contains(r#"gap_response_cache_total{result="hit"}"#));
     assert!(m_text.contains(r#"gap_response_cache_total{result="miss"}"#));
 }
+
+#[test]
+fn r8_collect_operation_branch_uids_tracks_join_remapped_fragment() {
+    use gap_core::ids::BranchId;
+    use gap_core::snapshot::{Endpoint, Protocol};
+    use gap_proto::ngc::v1::{
+        Capabilities as ProtoCapabilities, ConnectorDescription, Limits as ProtoLimits,
+        OpKind as ProtoOpKind, OperationDescriptor as ProtoOp, SideEffectHint,
+    };
+    use gap_snapshot::{BranchInput, SnapshotBuilder, compose};
+
+    let uid_a = BranchUid::parse("018bcfe5-6c01-7010-8101-010101010201").expect("uid_a");
+    let uid_b = BranchUid::parse("018bcfe5-6c01-7010-8101-010101010202").expect("uid_b");
+    let mk_op = |name: &str| ProtoOp {
+        name: name.to_owned(),
+        kind: ProtoOpKind::Query as i32,
+        description: name.to_owned(),
+        input_schema: None,
+        output_schema: None,
+        side_effect_hint: SideEffectHint::SeNone as i32,
+        idempotent_hint: true,
+        supports_dry_run: false,
+        compensation_operation: String::new(),
+        examples: Vec::new(),
+        cost_weight: 1,
+        pagination: 0,
+        key_fields: Vec::new(),
+        annotations: std::collections::HashMap::new(),
+    };
+    let mk_branch = |id: &str, uid: BranchUid, sdl: &str, op: &str| BranchInput {
+        id: BranchId::new(id).expect("id"),
+        uid,
+        protocol: Protocol::Grpc,
+        trust: TrustTier::T0,
+        endpoint: Endpoint {
+            uri: format!("https://{id}.internal:8443"),
+            transport: "grpc".to_owned(),
+        },
+        description: ConnectorDescription {
+            connector_id: id.to_owned(),
+            connector_version: "1.0.0".to_owned(),
+            ngc_version: "gap/0.1".to_owned(),
+            protocol: gap_proto::ngc::v1::Protocol::Grpc as i32,
+            spec_hash: "33".repeat(32),
+            capabilities: Some(ProtoCapabilities::default()),
+            limits: Some(ProtoLimits {
+                max_batch_size: 16,
+                max_in_flight: 16,
+                max_page_size: 50,
+                default_timeout_ms: 10_000,
+                max_response_bytes: 1_048_576,
+            }),
+            schema_sdl: sdl.to_owned(),
+            operations: vec![mk_op(op)],
+            meta: None,
+            auth: None,
+        },
+        status: BranchStatus::Active,
+    };
+    let branch_a = mk_branch(
+        "branch_a",
+        uid_a,
+        "type TypeA { id: ID! val: String! }\ntype Query { getA: TypeA! }",
+        "getA",
+    );
+    let branch_b = mk_branch(
+        "branch_b",
+        uid_b,
+        "type TypeB { id: ID! val: String! }\ntype Query { getB: TypeB! }",
+        "getB",
+    );
+    let comp = compose(&[branch_a, branch_b]).expect("compose");
+    let tenant = TenantId::default_tenant();
+    let base = Snapshot::empty_for_tenant(0, tenant);
+    let built_at = Timestamp::from_unix_millis(1_700_000_000_000).expect("ts");
+    let mut snap = SnapshotBuilder::new(&base, comp)
+        .built_at(built_at)
+        .builder("test")
+        .build();
+    snap.schema = Arc::new(
+        gap_ql::with_gap_builtins(
+            "type TypeA { id: ID! val: String! }\ntype TypeB { id: ID! val: String! }\ntype Query { getA: TypeA! getB: TypeB! }",
+        )
+        .expect("schema")
+        .into_inner(),
+    );
+    let mut owners = BTreeMap::new();
+    owners.insert(FieldCoordinate::new("TypeA", "val"), uid_a);
+    owners.insert(FieldCoordinate::new("TypeB", "val"), uid_b);
+    snap.ownership = Arc::new(gap_core::snapshot::FieldOwnership::new(owners));
+
+    let valid_schema = apollo_compiler::validation::Valid::assume_valid_ref(snap.schema.as_ref());
+    let doc = "query { getA { ...F } } fragment F on TypeA { val }";
+    let validated =
+        gap_ql::validate_document(valid_schema, doc, None, &Map::new()).expect("validate");
+    let op = validated.operation().expect("op");
+    let vars = Map::new();
+    let scan_ctx = BranchUidScanCtx {
+        snapshot: &snap,
+        validated: &validated,
+        vars: &vars,
+    };
+    let mut visited = BTreeSet::new();
+    let mut out = BTreeSet::new();
+    let empty_remap = BTreeMap::new();
+    let mut join_remap = BTreeMap::new();
+    join_remap.insert("TypeA".to_owned(), "TypeB".to_owned());
+
+    // First visit un-remapped (`TypeA` -> `uid_a`), then `@join`-remapped (`TypeB` -> `uid_b`).
+    let a_sels = match &op.selection_set.selections[0] {
+        Selection::Field(f) => &f.selection_set.selections,
+        _ => panic!("expected getA field"),
+    };
+    collect_operation_branch_uids(
+        &scan_ctx,
+        a_sels,
+        "TypeA",
+        &empty_remap,
+        &mut visited,
+        &mut out,
+    );
+    collect_operation_branch_uids(
+        &scan_ctx,
+        a_sels,
+        "TypeB",
+        &join_remap,
+        &mut visited,
+        &mut out,
+    );
+    assert!(out.contains(&uid_a), "expected uid_a in {out:?}");
+    assert!(out.contains(&uid_b), "expected uid_b in {out:?}");
+}
+
+#[test]
+fn r8_selections_executed_touch_sensitive_rec_ignores_unmatched_sibling() {
+    let sdl = r#"
+        interface Box { id: ID! }
+        type SafeBox implements Box { id: ID! }
+        type SecretBox implements Box { id: ID! ssn: String! @pii(kind: "ssn") }
+        type Query {
+            first: Box
+            second: Box
+        }
+    "#;
+    let schema = gap_ql::with_gap_builtins(sdl).expect("schema").into_inner();
+    let valid_schema = apollo_compiler::validation::Valid::assume_valid_ref(&schema);
+    let doc = r#"
+        query {
+            first { ...Frag }
+            second { ...Frag }
+        }
+        fragment Frag on SecretBox { ssn }
+    "#;
+    let validated =
+        gap_ql::validate_document(valid_schema, doc, None, &Map::new()).expect("validate");
+    let op = validated.operation().expect("op");
+    let resp_data = serde_json::json!({
+        "first": { "__typename": "SafeBox", "id": "1" },
+        "second": { "__typename": "SecretBox", "id": "2", "ssn": "123-45-6789" }
+    });
+    let tenant = TenantId::default_tenant();
+    let authz_outcome = AuthzOutcome {
+        report: None,
+        surface_fields: Vec::new(),
+        authz_context: AuthzContext::minimal(tenant),
+        policy: None,
+        dispatch_kind: OperationDispatchKind::DirectMutation,
+    };
+    let mut visited = BTreeSet::new();
+    let touched = selections_executed_touch_sensitive_rec(
+        &schema,
+        &validated,
+        "Query",
+        &op.selection_set.selections,
+        &Map::new(),
+        &authz_outcome,
+        &[],
+        Some(&resp_data),
+        &mut visited,
+    );
+    assert!(
+        touched,
+        "sensitive fragment skipped on SafeBox sibling must still match SecretBox sibling"
+    );
+}

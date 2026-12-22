@@ -35,7 +35,13 @@ pub use crate::directives::{
 pub use crate::limits::{
     DocumentMetrics, HARD_MAX_TRAVERSE_DEPTH, HARD_MAX_TRAVERSE_FIRST,
     HTTP_PAYLOAD_TOO_LARGE_STATUS, TraverseBounds, check_ast_pre_validation_limits,
-    check_request_body_size, check_variable_map_size, enforce_operation_limits,
+    check_ast_pre_validation_limits_at_depth, check_ast_with_vars_pre_validation_limits_at_depth,
+    check_ast_with_vars_pre_validation_limits_at_depth_opts, check_raw_gapql_pre_validation_limits,
+    check_raw_gapql_pre_validation_limits_at_depth,
+    check_raw_gapql_with_vars_pre_validation_limits_at_depth,
+    check_raw_gapql_with_vars_pre_validation_limits_at_depth_opts, check_request_body_size,
+    check_variable_map_size, enforce_operation_limits, enforce_operation_limits_with_store,
+    executable_document_has_embedded_gapql, scan_json_vars_for_embedded_gapql,
 };
 pub use crate::persisted::{
     EmptyPersistedStore, InMemoryPersistedStore, PersistedOperationId, PersistedOperationStore,
@@ -300,7 +306,8 @@ pub fn prepare_request(
     let ast_doc = parse_executable_ast(&resolved.query, "request.graphql")?;
     check_executable_incremental_directives(&ast_doc, config.allow_incremental)
         .map_err(|e| vec![e])?;
-    check_ast_pre_validation_limits(&ast_doc, vars.len(), &config.limits).map_err(|e| vec![e])?;
+    check_ast_with_vars_pre_validation_limits_at_depth(&ast_doc, Some(vars), &config.limits, 0)
+        .map_err(|e| vec![e])?;
     validate_executable_reserved_names(&ast_doc)?;
     enforce_operation_mode(config.operation_mode, resolved.is_registered, &ast_doc)
         .map_err(|e| vec![e])?;
@@ -314,9 +321,14 @@ pub fn prepare_request(
         visibility,
     )?;
 
-    let metrics =
-        enforce_operation_limits(&validated, effective_body_bytes, vars.len(), &config.limits)
-            .map_err(|e| vec![e])?;
+    let metrics = enforce_operation_limits_with_store(
+        &validated,
+        effective_body_bytes,
+        vars.len(),
+        &config.limits,
+        Some(persisted_store),
+    )
+    .map_err(|e| vec![e])?;
 
     let _ = crate::pipeline::resolve_and_validate_pipelines(
         &projected,

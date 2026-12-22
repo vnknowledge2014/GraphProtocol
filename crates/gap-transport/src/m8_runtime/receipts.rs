@@ -1266,36 +1266,33 @@ pub(super) fn selections_executed_touch_sensitive_rec(
                 if !selection_directives_included(&spread.directives, vars) {
                     continue;
                 }
+                let Some(frag) = validated.document.fragments.get(&spread.fragment_name) else {
+                    continue;
+                };
+                if !selection_directives_included(&frag.directives, vars) {
+                    continue;
+                }
+                let frag_tc = frag.type_condition().as_str();
+                if !cur_values.is_empty() && !values_match_schema_type(schema, &cur_values, frag_tc)
+                {
+                    continue;
+                }
                 let fname = spread.fragment_name.as_str();
-                if visited_frags.insert(fname.to_owned()) {
-                    let hit = validated
-                        .document
-                        .fragments
-                        .get(&spread.fragment_name)
-                        .is_some_and(|frag| {
-                            selection_directives_included(&frag.directives, vars)
-                                && (cur_values.is_empty()
-                                    || values_match_schema_type(
-                                        schema,
-                                        &cur_values,
-                                        frag.type_condition().as_str(),
-                                    ))
-                                && selections_executed_touch_sensitive_rec(
-                                    schema,
-                                    validated,
-                                    frag.type_condition().as_str(),
-                                    &frag.selection_set.selections,
-                                    vars,
-                                    authz_outcome,
-                                    path_keys,
-                                    resp_data,
-                                    visited_frags,
-                                )
-                        });
-                    visited_frags.remove(fname);
-                    if hit {
-                        return true;
-                    }
+                let visit_key = format!("{}\0{cur_ty}\0{frag_tc}\0{fname}", path_keys.join("."));
+                if visited_frags.insert(visit_key)
+                    && selections_executed_touch_sensitive_rec(
+                        schema,
+                        validated,
+                        frag_tc,
+                        &frag.selection_set.selections,
+                        vars,
+                        authz_outcome,
+                        path_keys,
+                        resp_data,
+                        visited_frags,
+                    )
+                {
+                    return true;
                 }
             }
         }

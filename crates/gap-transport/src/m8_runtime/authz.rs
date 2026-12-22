@@ -758,21 +758,18 @@ pub(super) fn collect_direct_mutation_fields_rec<'a>(
                 let name = spread.fragment_name.as_str();
                 if selection_directives_included(&spread.directives, vars)
                     && visiting_frags.insert(name.to_owned())
+                    && let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
+                    && frag.type_condition().as_str() == root_mut_type
                 {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                        && frag.type_condition().as_str() == root_mut_type
-                    {
-                        collect_direct_mutation_fields_rec(
-                            validated,
-                            &frag.selection_set.selections,
-                            root_mut_type,
-                            vars,
-                            visiting_frags,
-                            out,
-                        );
-                    }
-                    visiting_frags.remove(name);
+                    collect_direct_mutation_fields_rec(
+                        validated,
+                        &frag.selection_set.selections,
+                        root_mut_type,
+                        vars,
+                        visiting_frags,
+                        out,
+                    );
                 }
             }
         }
@@ -932,20 +929,18 @@ pub(super) fn collect_builtin_actions_rec(
                     continue;
                 }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = req.validated.document.fragments.get(&spread.fragment_name)
-                        && selection_directives_included(&frag.directives, vars)
-                    {
-                        collect_builtin_actions_rec(
-                            req,
-                            &frag.selection_set.selections,
-                            vars,
-                            skip_pipeline_subfields,
-                            visited_frags,
-                            actions_to_check,
-                        );
-                    }
-                    visited_frags.remove(name);
+                if visited_frags.insert(name.to_owned())
+                    && let Some(frag) = req.validated.document.fragments.get(&spread.fragment_name)
+                    && selection_directives_included(&frag.directives, vars)
+                {
+                    collect_builtin_actions_rec(
+                        req,
+                        &frag.selection_set.selections,
+                        vars,
+                        skip_pipeline_subfields,
+                        visited_frags,
+                        actions_to_check,
+                    );
                 }
             }
             Selection::Field(f) => {
@@ -1118,6 +1113,7 @@ pub(super) fn authorize_builtin_operation_inner(
         &req.validated,
         &op.selection_set.selections,
         &coerced_vars,
+        &state.config.limits,
         &mut BTreeSet::new(),
     )?;
 

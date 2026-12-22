@@ -1023,9 +1023,41 @@ impl ServerBuiltinDispatcher {
                 if parsed.context_id.is_none() {
                     parsed.context_id = req.context_id.map(str::to_owned);
                 }
+                for step in &parsed.steps {
+                    match &step.kind {
+                        gap_exec::tasks::TaskStepKind::Gapql {
+                            document,
+                            variables,
+                        } => {
+                            gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                                document,
+                                variables.as_object(),
+                                &self.cfg.limits,
+                                1,
+                            )?;
+                        }
+                        gap_exec::tasks::TaskStepKind::PersistedOperationId {
+                            persisted_operation_id,
+                            variables,
+                        } => {
+                            if let Ok(pid) =
+                                gap_ql::PersistedOperationId::parse(persisted_operation_id)
+                                && let Some(doc) = req.persisted_store.get_document(&pid)
+                            {
+                                gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+                                    &doc,
+                                    variables.as_object(),
+                                    &self.cfg.limits,
+                                    1,
+                                )?;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 if let Some(ref policy) = self.active_policy() {
                     let step0_authz_ctx = self.caller_authz_context(ctx, req.principal);
-                    gap_transport::m8_runtime::authorize_submit_task_steps_step_zero(
+                    gap_transport::m8_runtime::authorize_submit_task_steps_step_zero_with_limits(
                         &ctx.snapshot,
                         policy.as_ref(),
                         req.principal,
@@ -1033,6 +1065,7 @@ impl ServerBuiltinDispatcher {
                         &step0_authz_ctx,
                         req.persisted_store,
                         &parsed.steps,
+                        &self.cfg.limits,
                     )?;
                 }
                 validate_submit_task_steps_runtime(
@@ -1556,6 +1589,12 @@ impl ServerBuiltinDispatcher {
                 ));
             }
         };
+        gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth(
+            document,
+            Some(&vars),
+            &self.cfg.limits,
+            1,
+        )?;
         let active_policy = self.active_policy();
         let authz_ctx = self.caller_authz_context(ctx, req.principal);
         let valid_schema =
@@ -1589,7 +1628,13 @@ impl ServerBuiltinDispatcher {
             cost_model: gap_ql::CostModelConfig::default(),
             request_budget_cost_units: None,
         };
-        gap_ql::enforce_operation_limits(&validated, document.len(), vars.len(), &self.cfg.limits)?;
+        gap_ql::enforce_operation_limits_with_store(
+            &validated,
+            document.len(),
+            vars.len(),
+            &self.cfg.limits,
+            Some(self.persisted_store()),
+        )?;
         let plan = gap_plan::planner::plan(&ctx.snapshot, &validated, &plan_cfg)?;
         if let Some(ref policy) = active_policy {
             let delegators = builtin_delegators(req.principal);

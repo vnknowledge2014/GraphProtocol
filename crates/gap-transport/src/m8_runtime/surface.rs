@@ -490,36 +490,54 @@ pub(super) fn collect_surface_fields(
                 );
             }
             Selection::FragmentSpread(spread) => {
+                if !selection_directives_included(&spread.directives, coerced_vars) {
+                    continue;
+                }
+                let Some(frag) = validated.document.fragments.get(&spread.fragment_name) else {
+                    continue;
+                };
+                if !selection_directives_included(&frag.directives, coerced_vars) {
+                    continue;
+                }
                 let name = spread.fragment_name.as_str();
-                if visited_frags.insert(name.to_owned()) {
-                    if let Some(frag) = validated.document.fragments.get(&spread.fragment_name) {
-                        let raw_next_ty = frag.type_condition().as_str();
-                        let next_ty = join_stub_remap
-                            .get(raw_next_ty)
-                            .map_or(raw_next_ty, String::as_str);
-                        let next_included = parent_included
-                            && selection_directives_included(&spread.directives, coerced_vars)
-                            && selection_directives_included(&frag.directives, coerced_vars);
-                        if next_included {
-                            collect_surface_fields(
-                                req,
-                                validated,
-                                &frag.selection_set.selections,
-                                next_ty,
-                                response_path_prefix,
-                                schema_path_prefix,
-                                segments_prefix,
-                                next_included,
-                                inherited_space,
-                                join_stub_remap,
-                                coerced_vars,
-                                visited_frags,
-                                out,
-                                meta_out,
-                            );
-                        }
-                    }
-                    visited_frags.remove(name);
+                let raw_next_ty = frag.type_condition().as_str();
+                let next_ty = join_stub_remap
+                    .get(raw_next_ty)
+                    .map_or(raw_next_ty, String::as_str);
+                let mut visit_key = format!(
+                    "{parent_type}\0{next_ty}\0{response_path_prefix}\0{schema_path_prefix}\0{}\0{name}",
+                    inherited_space.unwrap_or("")
+                );
+                for seg in segments_prefix {
+                    visit_key.push('\0');
+                    visit_key.push_str(&seg.parent_type);
+                    visit_key.push('=');
+                    visit_key.push_str(&seg.response_key);
+                }
+                visit_key.push('\x1f');
+                for (k, v) in join_stub_remap {
+                    visit_key.push('\0');
+                    visit_key.push_str(k);
+                    visit_key.push('=');
+                    visit_key.push_str(v);
+                }
+                if visited_frags.insert(visit_key) {
+                    collect_surface_fields(
+                        req,
+                        validated,
+                        &frag.selection_set.selections,
+                        next_ty,
+                        response_path_prefix,
+                        schema_path_prefix,
+                        segments_prefix,
+                        parent_included,
+                        inherited_space,
+                        join_stub_remap,
+                        coerced_vars,
+                        visited_frags,
+                        out,
+                        meta_out,
+                    );
                 }
             }
             Selection::Field(field) => {
@@ -1012,28 +1030,27 @@ pub(super) fn collect_active_graphql_fields_rec<'a>(
                     continue;
                 }
                 let fname = spread.fragment_name.as_str();
-                if visited_frags.insert(fname.to_owned()) {
-                    if let Some(frag) = doc.fragments.get(&spread.fragment_name)
-                        && eval_ast_directives_included(&frag.directives, vars)?
+                let visit_key = format!("{parent_type}\0{fname}");
+                if visited_frags.insert(visit_key)
+                    && let Some(frag) = doc.fragments.get(&spread.fragment_name)
+                    && eval_ast_directives_included(&frag.directives, vars)?
+                {
+                    let tc_str = frag.type_condition().as_str();
+                    if schema_type_matches(schema, tc_str, parent_type)
+                        || schema_type_matches(schema, parent_type, tc_str)
                     {
-                        let tc_str = frag.type_condition().as_str();
-                        if schema_type_matches(schema, tc_str, parent_type)
-                            || schema_type_matches(schema, parent_type, tc_str)
-                        {
-                            let refs: Vec<&'a Selection> =
-                                frag.selection_set.selections.iter().collect();
-                            collect_active_graphql_fields_rec(
-                                schema,
-                                doc,
-                                parent_type,
-                                &refs,
-                                vars,
-                                visited_frags,
-                                out,
-                            )?;
-                        }
+                        let refs: Vec<&'a Selection> =
+                            frag.selection_set.selections.iter().collect();
+                        collect_active_graphql_fields_rec(
+                            schema,
+                            doc,
+                            parent_type,
+                            &refs,
+                            vars,
+                            visited_frags,
+                            out,
+                        )?;
                     }
-                    visited_frags.remove(fname);
                 }
             }
         }

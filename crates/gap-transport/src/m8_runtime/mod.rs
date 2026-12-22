@@ -105,7 +105,9 @@ pub use receipts::{
     map_peer_receipts_to_sub_receipts,
 };
 pub use standard_exec::execute_standard_plan;
-pub use submit_task_authz::authorize_submit_task_steps_step_zero;
+pub use submit_task_authz::{
+    authorize_submit_task_steps_step_zero, authorize_submit_task_steps_step_zero_with_limits,
+};
 pub use surface::{
     CollectedGraphqlField, coerced_vars_map, collect_active_graphql_fields,
     eval_ast_directives_included, project_graphql_json_value, schema_field_inner_type,

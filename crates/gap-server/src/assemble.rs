@@ -2247,6 +2247,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     let facade = McpFacade::builder(Arc::new(engine.clone()))
         .visibility(visibility)
         .config(facade_cfg)
+        .limits(cfg.limits.clone())
         .redactor(Arc::clone(&secret_redactor))
         .tasks(Arc::clone(&m8_bundle.builtin_dispatcher) as Arc<dyn gap_mcp::inbound::TaskBackend>)
         .build()?;
@@ -2312,6 +2313,7 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
     };
     let agui_facade = AgUiFacade::new(Arc::new(engine.clone()))
         .with_config(agui_cfg)
+        .with_limits(cfg.limits.clone())
         .with_discovery(discovery.as_discovery_service())
         .with_secret_redactor(Arc::clone(&secret_redactor))
         .with_branch_visibility(Arc::clone(&branch_visibility));
@@ -2320,7 +2322,8 @@ pub(crate) async fn assemble_with_embedders_persisted_store_and_extras(
         let mut backend = crate::runtime_m8::ServerA2aTaskBackend::new(
             Arc::clone(&m8_bundle.task_engine),
             Arc::new(gap_core::clock::SystemClock),
-        );
+        )
+        .with_limits(cfg.limits.clone());
         if let Some(text_agent) = extras.a2a_text_agent {
             backend = backend.with_text_agent(text_agent);
         }
