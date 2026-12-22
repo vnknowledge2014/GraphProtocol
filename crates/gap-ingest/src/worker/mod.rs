@@ -297,14 +297,15 @@ impl WorkerPool {
         let spawned = std::thread::Builder::new()
             .name("gap-ingest-worker".to_owned())
             .spawn(move || {
-                // Keep `_slot` alive for the full lifetime of the worker thread so a timed-out
-                // caller cannot free the concurrency slot while the thread is still running.
-                let _slot = slot;
+                // Keep `slot` alive across `job` execution so a timed-out caller cannot free the
+                // concurrency slot while the worker thread is still running, then release it
+                // right before notifying the caller so normal return observes `active_total == 0`.
                 let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
                 let payload = match res {
                     Ok(inner) => Ok(inner),
                     Err(panic_any) => Err(extract_panic_message(panic_any)),
                 };
+                drop(slot);
                 let _ = tx.send(payload);
             });
 

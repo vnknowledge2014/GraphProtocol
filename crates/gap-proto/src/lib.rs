@@ -69,10 +69,21 @@ mod tests {
         let minor = parts
             .next()
             .ok_or_else(|| format!("missing minor in CARGO_PKG_VERSION '{pkg_version}'"))?;
-
-        let expected = format!("gap/{major}.{minor}");
-        assert_eq!(expected, "gap/0.1");
-        assert_eq!(NGC_WIRE_VERSION, expected);
+        let patch = parts
+            .next()
+            .ok_or_else(|| format!("missing patch in CARGO_PKG_VERSION '{pkg_version}'"))?;
+        assert!(
+            parts.next().is_none()
+                && !major.is_empty()
+                && !minor.is_empty()
+                && !patch.is_empty()
+                && [major, minor, patch]
+                    .iter()
+                    .all(|seg| seg.bytes().all(|b| b.is_ascii_digit())),
+            "CARGO_PKG_VERSION '{pkg_version}' must be numeric major.minor.patch semver"
+        );
+        // The NGC wire-protocol contract version (`gap/0.1`) is decoupled from the crate release version.
+        assert_eq!(NGC_WIRE_VERSION, "gap/0.1");
 
         let mut pool = DescriptorPool::global();
         pool.decode_file_descriptor_set(DESCRIPTOR_SET)
