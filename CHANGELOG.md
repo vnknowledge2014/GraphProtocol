@@ -10,6 +10,16 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-22
+
+### Security & Fixed — GAP `v2.0.1` (`M20 r7–r12` Follow-up Hardening on Top of `v2.0.0`)
+
+- **GraphQL, MCP, AG-UI, A2A & `submitTask` Hardening (`r7`–`r12`, `m20_security_hardening.rs` `14/14`):**
+  - Landed the six follow-up M20 security-hardening rounds on top of immutable `v2.0.0` (`9dde231`) across `gap-ql`, `gap-plan`, `gap-transport`, `gap-mcp`, `gap-agui`, `gap-a2a`, and `gap-server` (`0` new external crates in `Cargo.lock`, `40/40` `#![forbid(unsafe_code)]`).
+  - Rejected undefined & cyclic fragment bombs across GraphQL, AG-UI, and MCP facades and bounded embedded `submitTask` GAP-QL documents and variables (`r7`, `r9`, `r10`).
+  - Closed `@skip`/`@include` polymorphic authorization bypasses, hardened `submitTask` operation and variable-default handling, bounded depth-4 explain-variable payloads, and enforced `foreach` persisted-operation limits (`r8`, `r10`).
+  - Fixed query amplification, variable/field shadowing, and false-positive regressions (`r11`, `r12`), propagated configured `LimitsConfig` to MCP, AG-UI, and A2A facades (`assemble.rs`), and resolved `16` `clippy::collapsible_if` lints in `gap-transport` and `gap-server`.
+
 ## [2.0.0] - 2026-12-22
 
 ### Added & Changed — GAP `v2.0.0` (`Milestone M21`, Adaptive Hardware-Symbiotic Engine, `OPT-001`..`OPT-016`, `ADR-057`..`ADR-059`)
