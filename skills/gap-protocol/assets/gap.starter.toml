@@ -1,4 +1,4 @@
-# GAP v2.0.0 Starter Configuration (M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v2.0.1 Starter Configuration (M20 r7–r12 Hardening + M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 

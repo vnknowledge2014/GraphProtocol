@@ -14,10 +14,10 @@
     } catch (_e) {}
   </script>
   <title>Releases (M8–M21) &amp; Benchmarks — GAP Docs</title>
-  <meta name="description" content="Complete release history from GAP v1.1 (M8) through v2.0.0 (M21), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts." />
+  <meta name="description" content="Complete release history from GAP v1.1 (M8) through v2.0.1 (M21 + M20 r7–r12), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Releases (M8–M21) &amp; Benchmarks — GAP Docs" />
-  <meta property="og:description" content="Complete release history from GAP v1.1 (M8) through v2.0.0 (M21), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts." />
+  <meta property="og:description" content="Complete release history from GAP v1.1 (M8) through v2.0.1 (M21 + M20 r7–r12), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts." />
   <meta property="og:url" content="https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html" />
   <link rel="canonical" href="https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html" />
   <link rel="alternate" hreflang="en" href="https://vnknowledge2014.github.io/GraphProtocol/reference/releases-and-benchmarks.html" />
@@ -39,7 +39,7 @@
         <a class="brand-link" href="../index.html">
           <span class="brand-mark" aria-hidden="true">G</span>
           <span class="brand-text"><strong>GAP</strong> <span class="brand-sub">Docs</span></span>
-          <span class="badge-ver">v2.0.0 (M21)</span>
+          <span class="badge-ver">v2.0.1 (M21)</span>
         </a>
       </div>
 
@@ -249,15 +249,15 @@
           </span>
         </div>
         <h1 id="article-title" tabindex="-1">Releases (M8–M21) &amp; Benchmarks</h1>
-        <p class="article-lead">Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.0) and verified local release benchmark tables from bench/results/.</p>
+        <p class="article-lead">Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.1) and verified local release benchmark tables from bench/results/.</p>
         <section class="learn-card" aria-labelledby="learn-heading">
   <h2 id="learn-heading">What you&#x27;ll learn</h2>
-  <ul><li>Trace every capability shipped from M8 (v1.1) to M21 (v2.0.0) with exact ADR, OPT, and invariant IDs.</li><li>Inspect measured throughput, memory reductions, and p50/p99 latencies across all M21 Adaptive Engine, M17 LMAX, M16, M9, and M8 suites.</li><li>Review egress, redaction, zero-FN, 40/40 forbid(unsafe_code), and 0-new-crate gates enforced before release.</li></ul>
+  <ul><li>Trace every capability shipped from M8 (v1.1) to v2.0.1 (M21 + M20 r7–r12) with exact ADR, OPT, and invariant IDs.</li><li>Inspect measured throughput, memory reductions, and p50/p99 latencies across all M21 Adaptive Engine, M17 LMAX, M16, M9, and M8 suites.</li><li>Review egress, redaction, zero-FN, 40/40 forbid(unsafe_code), and 0-new-crate gates enforced before release.</li></ul>
 </section>
-        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#m8-m15-history">1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21)</a><a class="toc-inline-link" href="#m21-benchmarks">2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (<code>bench/results/m21/</code>)</a><a class="toc-inline-link" href="#m17-benchmarks">3. GAP v1.4.0 (M17) LMAX &amp; Binary IPC Benchmarks (<code>bench/results/m17/</code>)</a><a class="toc-inline-link" href="#m16-benchmarks">4. GAP v1.3.0 (M16) Release Benchmarks (<code>bench/results/m16/</code>)</a><a class="toc-inline-link" href="#m8-m9-benchmarks">5. M8 &amp; M9 Release Benchmarks (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</a><a class="toc-inline-link" href="#measured-benchmarks">6. Token Crossover, Transport &amp; Recovery Telemetry (<code>ADR-021</code>)</a></nav></details>
+        <details class="toc-inline"><summary>On this page</summary><nav class="toc-inline-links" aria-label="On this page"><a class="toc-inline-link" href="#m8-m15-history">1. Release Changelog: GAP v1.1 (M8) to v2.0.1 (M21 + M20 r7–r12)</a><a class="toc-inline-link" href="#m21-benchmarks">2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (<code>bench/results/m21/</code>)</a><a class="toc-inline-link" href="#m17-benchmarks">3. GAP v1.4.0 (M17) LMAX &amp; Binary IPC Benchmarks (<code>bench/results/m17/</code>)</a><a class="toc-inline-link" href="#m16-benchmarks">4. GAP v1.3.0 (M16) Release Benchmarks (<code>bench/results/m16/</code>)</a><a class="toc-inline-link" href="#m8-m9-benchmarks">5. M8 &amp; M9 Release Benchmarks (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</a><a class="toc-inline-link" href="#measured-benchmarks">6. Token Crossover, Transport &amp; Recovery Telemetry (<code>ADR-021</code>)</a></nav></details>
 
         <section id="m8-m15-history" tabindex="-1" class="doc-section">
-  <h2>1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21)</h2>
+  <h2>1. Release Changelog: GAP v1.1 (M8) to v2.0.1 (M21 + M20 r7–r12)</h2>
   <ul>
   <li><strong>GAP v2.0.1 (Security Patch · <code>M20 r7–r12</code> · <code>2026-12-22</code> · <code>40/40</code> zero-<code>unsafe</code> · <code>0</code> new crates):</strong> Landed six follow-up M20 security-hardening rounds on top of immutable <code>v2.0.0</code> (<code>9dde231</code>) across <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-mcp</code>, <code>gap-agui</code>, <code>gap-a2a</code>, and <code>gap-server</code> (<code>m20_security_hardening</code> <strong>14/14</strong>): rejected undefined/cyclic fragment bombs and embedded <code>submitTask</code> GAP-QL bombs, closed <code>@skip</code>/<code>@include</code> polymorphic authz bypasses, hardened <code>submitTask</code> op/variable defaults and depth-4 explain/<code>foreach</code> persisted bounds, propagated <code>LimitsConfig</code> to MCP/AG-UI/A2A facades, and fixed amplification/shadowing/false-positive regressions.</li>
   <li><strong>GAP v2.0.0 (Milestone M21 · <code>2026-12-22</code> · <code>40/40</code> zero-<code>unsafe</code> · <code>0</code> new crates · <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Shipped the <strong>Adaptive Hardware-Symbiotic Engine</strong> (<code>spec/20-adaptive-engine.md</code>, <code>180/180</code> WPs done, <code>59</code> ADRs): negative-only zero-trust <code>SplitBlockBloomFilter</code>, <code>BinaryFuse8Filter</code> (auto-fallback), CSPRNG <code>CountMinSketch</code>, <code>HyperLogLog</code>, and dual-window <code>RotatingNegativeShield</code>; startup <code>HardwareProfile</code> &amp; deterministic zero-ML <code>AdaptiveSelector</code>; zero-alloc <code>SlotPoolRing</code> (<strong>4.8 M ops/s</strong>, <strong>100.00%</strong> pointer stability); lock-free Aho-Corasick <code>Redactor</code> (<strong>8.19x</strong>, <strong>108.65 MiB/s</strong>); Cedar eq-class bitsets (<strong>61.51x</strong> / <strong>54.9 ns/res</strong> on 20-policy bundle; <code>13.25x</code> / <code>53.3 ns/res</code> on 3-policy fixture); SQ8 (<strong>28.13%</strong> f32), mean-centered Binary (<strong>3.13%</strong> f32), CSR-HNSW (<strong>90.4 us</strong>, <strong>10,912.5 QPS</strong>, <code>R@10 1.0000</code>), Block-Max WAND BM25 (<strong>58.11x</strong>, <code>0</code> mismatches), and <code>SnapshotSymbolTable</code> MPHF; Bloom semi-join (<strong>-94.24%</strong> wire) &amp; <code>ColumnarSoaTable</code> (<strong>-70.49%</strong> RAM); SQLite <code>IdempotencyStore</code> shield (<strong>100.00%</strong> fresh DB bypass, <strong>163.0 ns</strong> p50, <code>0</code> FN); plus <code>[engine]</code> config and <code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>).</li>
@@ -364,7 +364,7 @@
       <div class="toc-sticky scroller">
         <p class="toc-title">On this page</p>
         <nav id="on-this-page-nav" class="toc-links" aria-label="On this page">
-          <a class="toc-link" href="#m8-m15-history">1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21)</a><a class="toc-link" href="#m21-benchmarks">2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (<code>bench/results/m21/</code>)</a><a class="toc-link" href="#m17-benchmarks">3. GAP v1.4.0 (M17) LMAX &amp; Binary IPC Benchmarks (<code>bench/results/m17/</code>)</a><a class="toc-link" href="#m16-benchmarks">4. GAP v1.3.0 (M16) Release Benchmarks (<code>bench/results/m16/</code>)</a><a class="toc-link" href="#m8-m9-benchmarks">5. M8 &amp; M9 Release Benchmarks (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</a><a class="toc-link" href="#measured-benchmarks">6. Token Crossover, Transport &amp; Recovery Telemetry (<code>ADR-021</code>)</a>
+          <a class="toc-link" href="#m8-m15-history">1. Release Changelog: GAP v1.1 (M8) to v2.0.1 (M21 + M20 r7–r12)</a><a class="toc-link" href="#m21-benchmarks">2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (<code>bench/results/m21/</code>)</a><a class="toc-link" href="#m17-benchmarks">3. GAP v1.4.0 (M17) LMAX &amp; Binary IPC Benchmarks (<code>bench/results/m17/</code>)</a><a class="toc-link" href="#m16-benchmarks">4. GAP v1.3.0 (M16) Release Benchmarks (<code>bench/results/m16/</code>)</a><a class="toc-link" href="#m8-m9-benchmarks">5. M8 &amp; M9 Release Benchmarks (<code>bench/results/m8/</code> &amp; <code>m9/</code>)</a><a class="toc-link" href="#measured-benchmarks">6. Token Crossover, Transport &amp; Recovery Telemetry (<code>ADR-021</code>)</a>
         </nav>
       </div>
     </aside>

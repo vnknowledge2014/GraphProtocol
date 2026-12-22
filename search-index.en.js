@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Why Teams Adopt GAP GAP Documentation Hub 01 Fixed 651 Tokens 651 tokens flat vs 203,421 at 1,000 tools. 02 No N+1 Loops Join keys coalesce into batched backend calls. 03 Rug-Pull Defense Pinned hashes freeze drift; DNS checks block SSRF. 04 Code-Only Auth Deterministic Cedar rules replace prompt guessing. Three-Plane Engine Discovery, 0-ML execution, and signed snapshots. 15 Protocols REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipts, E"
   },
   {
-    "title": "Latest Release: GAP v2.0.0 (M21 — Adaptive Hardware-Symbiotic Engine) — GAP Documentation Hub",
+    "title": "Latest Release: GAP v2.0.1 (M21 Adaptive Engine + M20 r7–r12 Security Patch) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#gap-v11-m8",
-    "snippet": "Adaptive Hardware-Symbiotic Engine ( M21 , spec/20-adaptive-engine.md , ADR-057 .. 059 , OPT-001 .. 016 ): Ships negative-only zero-trust probabilistic filters ( SplitBlockBloomFilter , Bina",
-    "keywords": "Latest Release: GAP v2.0.0 (M21 — Adaptive Hardware-Symbiotic Engine) GAP Documentation Hub Adaptive Hardware-Symbiotic Engine ( M21 , spec/20-adaptive-engine.md , ADR-057 .. 059 , OPT-001 .. 016 ): Ships negative-only zero-trust probabilistic filters ( SplitBlockBloomFilter , BinaryFuse8Filter , CountMinSketch , HyperLogLog , RotatingNegativeShield ), startup HardwareProfile &amp; deterministic zero-ML AdaptiveSelector , zero-alloc SlotPoolRing ( 4.8 M ops/s , 100.00% pointer stability), validated [engine] config + gap doctor engine.ad"
+    "snippet": "Security Patch v2.0.1 ( M20 r7–r12 , 2026-12-22 , m20_security_hardening 14/14 ): Built directly on top of immutable v2.0.0 ( 9dde231 ) with 0 new external crates and 40/40 #![forbid(unsafe_",
+    "keywords": "Latest Release: GAP v2.0.1 (M21 Adaptive Engine + M20 r7–r12 Security Patch) GAP Documentation Hub Security Patch v2.0.1 ( M20 r7–r12 , 2026-12-22 , m20_security_hardening 14/14 ): Built directly on top of immutable v2.0.0 ( 9dde231 ) with 0 new external crates and 40/40 #![forbid(unsafe_code)] crates. Rejects undefined/cyclic fragment bombs across GraphQL, AG-UI, and MCP facades; closes @skip / @include polymorphic authz bypasses; bounds submitTask , depth-4 explain variables, and foreach persisted-op limits; fixes amplification/shadowing/FP "
   },
   {
     "title": "GAP v2.0 Product Launch Overview (1080p) — GAP Documentation Hub",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Two Brains, Zero Hot-Path ML (INV-17 Degradation) Interactive Visual Primers Optional neural helpers ( System-1 System-1 Decision Routing Fast, non-generative classifiers ( Query.gap.decide ) returning yes/no choices and confidence scores with zero generated prose tokens. outputTokens == 0 with automatic BM25 fallback ( INV-17 ). / embeddings) help discover capabilities, but are structurally separated from the zero-ML execution path Zero-ML Execution Path No neural network or LLM runs when fetching data or checking access"
   },
   {
-    "title": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.0.0) — Interactive Visual Primers",
+    "title": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.0.1) — Interactive Visual Primers",
     "section": "Start Here",
     "href": "getting-started/visual-primers.html#primer-mesh",
     "snippet": "Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or ad",
-    "keywords": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.0.0) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or adding local unix:// / npipe:// / stdio:// IPC ( embed-ipc ) without compiling HTTP/3 or WAN adapters. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; D"
+    "keywords": "5. Embedded Mesh, Local IPC (embed-ipc) & Dual-Mode A2A (v2.0.1) Interactive Visual Primers Your Rust application can embed GAP inside the same process ( zero subprocess spawn In-Process &amp; IPC Embedded Mesh Embedding the GAP engine inside a host Rust app ( embed-minimal ) or adding local unix:// / npipe:// / stdio:// IPC ( embed-ipc ) without compiling HTTP/3 or WAN adapters. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), delegate natural prompts to A2A agents Agent2Agent (A2A v1.0) &amp; D"
   },
   {
     "title": "Tour of GAP (Interactive)",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "AI Agent Hosts & Routers",
     "href": "agents/agent-skill.html",
     "snippet": "Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi.",
-    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.0.0—including the M21 Adaptive Hardware-Symbiotic Engine ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016, zero-trust probabilistic filters, Aho-Corasick Redactor, Cedar eq-class bitsets, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, SQLite idempotency shield, SlotPoolRing), 40/40 forbid(unsafe_code) & 0 new crates, Computer Use & Browser UI Graph, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, 0-3 hot-toggle transports, 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
+    "keywords": "AI Agent Skill (Download) Download the validated agentskills.io gap-protocol bundle (.zip) and copy SKILL.md, references, and starter configs for Antigravity, Claude Code, Cursor, OpenCode, Codex, and Pi. Give any AI coding assistant instant mastery of GAP v2.0.1—including the M20 r7–r12 security hardening patch and M21 Adaptive Hardware-Symbiotic Engine ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016, zero-trust probabilistic filters, Aho-Corasick Redactor, Cedar eq-class bitsets, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, SQLite idempotency shield, SlotPoolRing), 40/40 forbid(unsafe_code) & 0 new crates, Computer Use & Browser UI Graph, System-1 Decision v2, LMAX Disruptor rings, GAPB v1 binary IPC/LAN, 0-3 hot-toggle transports, 15 protocols, Cedar rules, and Query.gap.decide—in one validated agentskills.io bundle."
   },
   {
     "title": "1. Download the Validated AI Agent Skill (.zip & Raw Files) — AI Agent Skill (Download)",
@@ -802,15 +802,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "Releases (M8–M21) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html",
-    "snippet": "Complete release history from GAP v1.1 (M8) through v2.0.0 (M21), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts.",
-    "keywords": "Releases (M8–M21) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.0.0 (M21), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.0) and verified local release benchmark tables from bench/results/."
+    "snippet": "Complete release history from GAP v1.1 (M8) through v2.0.1 (M21 + M20 r7–r12), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts.",
+    "keywords": "Releases (M8–M21) & Benchmarks Complete release history from GAP v1.1 (M8) through v2.0.1 (M21 + M20 r7–r12), full ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Adaptive Engine benchmark tables, and verification gate artifacts. Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.1) and verified local release benchmark tables from bench/results/."
   },
   {
-    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21) — Releases (M8–M21) & Benchmarks",
+    "title": "1. Release Changelog: GAP v1.1 (M8) to v2.0.1 (M21 + M20 r7–r12) — Releases (M8–M21) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
     "snippet": "GAP v2.0.1 (Security Patch · M20 r7–r12 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates): Landed six follow-up M20 security-hardening rounds on top of immutable v2.0.0 ( 9dde231 ) across ga",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21) Releases (M8–M21) & Benchmarks GAP v2.0.1 (Security Patch · M20 r7–r12 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates): Landed six follow-up M20 security-hardening rounds on top of immutable v2.0.0 ( 9dde231 ) across gap-ql , gap-plan , gap-transport , gap-mcp , gap-agui , gap-a2a , and gap-server ( m20_security_hardening 14/14 ): rejected undefined/cyclic fragment bombs and embedded submitTask GAP-QL bombs, closed @skip / @include polymorphic authz bypasses, hardened submit"
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.0.1 (M21 + M20 r7–r12) Releases (M8–M21) & Benchmarks GAP v2.0.1 (Security Patch · M20 r7–r12 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates): Landed six follow-up M20 security-hardening rounds on top of immutable v2.0.0 ( 9dde231 ) across gap-ql , gap-plan , gap-transport , gap-mcp , gap-agui , gap-a2a , and gap-server ( m20_security_hardening 14/14 ): rejected undefined/cyclic fragment bombs and embedded submitTask GAP-QL bombs, closed @skip / @include polymorphic authz bypasses, hardened submit"
   },
   {
     "title": "2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) — Releases (M8–M21) & Benchmarks",
