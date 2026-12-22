@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -49,6 +50,8 @@ def build_html(
     m3: dict,
     m8: dict,
     m9: dict,
+    m17: dict,
+    m21: dict,
 ) -> Path:
     fig1 = (PAPER_DIR / "figures" / "fig1_architecture.svg").read_text(encoding="utf-8")
     fig2 = (PAPER_DIR / "figures" / "fig2_schema_scaling.svg").read_text(encoding="utf-8")
@@ -88,6 +91,182 @@ def build_html(
             f"<td><strong>{r['upstream_calls_batched']}</strong> / {r['upstream_calls_unbatched']}</td>"
             f"<td>{savings}</td></tr>"
         )
+
+    # Table 5 rows directly from bench/results/m17/m17_suites.json (release profile)
+    t5_rows = []
+    for r in m17["ring_throughput_rows"]:
+        sp = r["speedup_vs_mutex"]
+        sp_html = f"<strong>{sp:.2f}x</strong> vs mutex" if sp >= 1.5 else f"{sp:.2f}x vs mutex"
+        ops_html = f"<strong>{r['throughput_ops_per_sec']:,.1f}</strong>" if sp >= 1.5 else f"{r['throughput_ops_per_sec']:,.1f}"
+        t5_rows.append(
+            f"<tr><td class=\"mono\">ring_throughput</td>"
+            f"<td class=\"mono\">{html.escape(r['variant'])} ({html.escape(r['topology'])})</td>"
+            f"<td>{r['p50_ns']:,.1f} / {r['p95_ns']:,.1f}&nbsp;ns</td>"
+            f"<td>{ops_html}</td>"
+            f"<td>{sp_html}</td>"
+            f"<td>{'PASS' if r['passed'] else 'FAIL'}</td></tr>"
+        )
+    for r in m17["audit_diamond_rows"]:
+        is_async = r["workload"] == "async_standard_wal_batch"
+        ops_str = (
+            f"<strong>{r['enqueue_ops_per_sec']:,.1f}</strong> enq / <strong>{r['sustained_wal_commit_ops_per_sec']:,.1f}</strong> WAL"
+            if is_async
+            else f"{r['sustained_wal_commit_ops_per_sec']:,.1f} WAL"
+        )
+        batch_str = (
+            f"<strong>{r['avg_records_per_batch']:.1f}x</strong> ({r['committed_batches']} batches)"
+            if is_async
+            else f"{r['avg_records_per_batch']:.1f}x sync"
+        )
+        t5_rows.append(
+            f"<tr><td class=\"mono\">audit_diamond</td>"
+            f"<td class=\"mono\">{html.escape(r['workload'])} ({r['ops_count']:,})</td>"
+            f"<td>{r['enqueue_p50_us']:.2f} / {r['enqueue_p95_us']:.2f}&nbsp;&micro;s</td>"
+            f"<td>{ops_str}</td>"
+            f"<td>{batch_str}</td>"
+            f"<td>{'Chain OK' if r['chain_verified'] else 'FAIL'}</td></tr>"
+        )
+    for r in m17["fast_path_rows"]:
+        sp = r["speedup_vs_baseline"]
+        hi = sp >= 10.0
+        lat = f"<strong>{r['p50_us']:.2f} / {r['p95_us']:.2f}&nbsp;&micro;s</strong>" if hi else f"{r['p50_us']:.1f} / {r['p95_us']:.1f}&nbsp;&micro;s"
+        ops = f"<strong>{r['throughput_ops_per_sec']:,.1f}</strong>" if hi else f"{r['throughput_ops_per_sec']:,.1f}"
+        sp_html = f"<strong>{sp:.2f}x</strong>" if hi else f"{sp:.2f}x"
+        t5_rows.append(
+            f"<tr><td class=\"mono\">fast_path_pipeline</td>"
+            f"<td class=\"mono\">{html.escape(r['mode'])} ({r['ops_count']})</td>"
+            f"<td>{lat}</td>"
+            f"<td>{ops}</td>"
+            f"<td>{sp_html}</td>"
+            f"<td>{'Cedar OK' if r['cedar_isolation_verified'] else 'FAIL'}</td></tr>"
+        )
+    for r in m17["ipc_gapb_rows"]:
+        sp = r["speedup_vs_ndjson"]
+        hi = sp >= 1.5
+        lat = f"<strong>{r['p50_us']:.2f} / {r['p95_us']:.2f}&nbsp;&micro;s</strong>" if hi else f"{r['p50_us']:.2f} / {r['p95_us']:.2f}&nbsp;&micro;s"
+        ops = f"<strong>{r['throughput_ops_per_sec']:,.1f}</strong>" if hi else f"{r['throughput_ops_per_sec']:,.1f}"
+        sp_html = f"<strong>{sp:.2f}x</strong> (w={r['concurrency_width']})" if hi else f"{sp:.2f}x (w={r['concurrency_width']})"
+        t5_rows.append(
+            f"<tr><td class=\"mono\">ipc_gapb_vs_ndjson</td>"
+            f"<td class=\"mono\">{html.escape(r['mode'])}</td>"
+            f"<td>{lat}</td>"
+            f"<td>{ops}</td>"
+            f"<td>{sp_html}</td>"
+            f"<td>{'PASS' if r['passed'] else 'FAIL'}</td></tr>"
+        )
+    for r in m17["micro_batch_spmc_rows"]:
+        if r["workload"] == "micro_batch_coalescer_2_tenants":
+            red = (r["coalesced_or_delivered"] / r["ops_count"]) * 100.0
+            delta = f"<strong>{r['upstream_dispatches']}/{r['ops_count']} (&minus;{red:.2f}%)</strong>"
+        elif r["workload"] == "spmc_fast_slow_isolation":
+            delta = f"{r['coalesced_or_delivered']}/{r['ops_count']} delivered"
+        else:
+            delta = f"{r['upstream_dispatches']} dispatches"
+        t5_rows.append(
+            f"<tr><td class=\"mono\">micro_batch_spmc</td>"
+            f"<td class=\"mono\">{html.escape(r['workload'])}</td>"
+            f"<td>{r['p50_us']:,.2f} / {r['p95_us']:,.2f}&nbsp;&micro;s</td>"
+            f"<td>{r['throughput_ops_per_sec']:,.1f}</td>"
+            f"<td>{delta}</td>"
+            f"<td>{'Isolated' if r['isolation_verified'] else 'FAIL'}</td></tr>"
+        )
+    for r in m17["thread_per_core_rows"]:
+        t5_rows.append(
+            f"<tr><td class=\"mono\">thread_per_core</td>"
+            f"<td class=\"mono\">{html.escape(r['topology'])} ({r['shards']}s)</td>"
+            f"<td>{r['p50_us']:.1f} / {r['p95_us']:.1f}&nbsp;&micro;s</td>"
+            f"<td>{r['throughput_ops_per_sec']:,.1f}</td>"
+            f"<td>{r['speedup_vs_single_listener']:.2f}x · {r['drain_ms']:.2f}&nbsp;ms drain</td>"
+            f"<td>{r['failed_requests']}/{r['total_requests']} err</td></tr>"
+        )
+
+    # Table 6 rows directly from bench/results/m21/m21-results.json (release profile)
+    t6_rows = []
+    red = m21["redactor_aho_corasick"]
+    t6_rows.append(
+        f"<tr><td class=\"mono\">redactor_aho_corasick</td><td class=\"mono\">OPT-008</td>"
+        f"<td>{red['secret_count']:,} secrets, {red['payload_bytes']:,}&nbsp;B</td>"
+        f"<td><strong>{red['automaton_p50_us']:.1f} / {red['automaton_p99_us']:.1f}&nbsp;&micro;s</strong> (vs {red['baseline_p50_us']:,.1f})</td>"
+        f"<td><strong>{red['automaton_mib_per_sec']:.2f}&nbsp;MiB/s</strong> (vs {red['baseline_mib_per_sec']:.2f})</td>"
+        f"<td><strong>{red['speedup_x']:.2f}x</strong> (exact parity)</td></tr>"
+    )
+    vec = m21["vector_quantized_and_csr_hnsw"]
+    flat_qps = next(r["qps"] for r in vec["rows"] if r["index"] == "flat_f32")
+    for r in vec["rows"]:
+        idx = r["index"]
+        if r["memory_bytes"] is not None:
+            mem_mb = r["memory_bytes"] / 1_000_000.0
+            ratio_pct = (Decimal(str(r["memory_ratio_vs_f32"])) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            size_qps = f"<strong>{r['qps']:,.1f}&nbsp;QPS</strong> &middot; {mem_mb:.2f}&nbsp;MB" if idx != "flat_f32" else f"{r['qps']:,.1f}&nbsp;QPS &middot; {mem_mb:.2f}&nbsp;MB"
+            delta = f"<strong>{ratio_pct}%</strong> f32 &middot; R@10 {r['recall_at_10']:.2f}" if idx != "flat_f32" else f"{ratio_pct}% f32 &middot; R@10 {r['recall_at_10']:.2f}"
+        else:
+            size_qps = f"<strong>{r['qps']:,.1f}&nbsp;QPS</strong> ({r['build_ms']/1000.0:.2f}&nbsp;s bld)"
+            delta = f"<strong>{r['qps']/flat_qps:.1f}x</strong> QPS &middot; R@10 {r['recall_at_10']:.2f}"
+        lat = f"<strong>{r['p50_us']:.1f} / {r['p99_us']:.1f}&nbsp;&micro;s</strong>" if idx == "hnsw_csr" else f"{r['p50_us']:,.1f} / {r['p99_us']:,.1f}&nbsp;&micro;s"
+        t6_rows.append(
+            f"<tr><td class=\"mono\">vector: {html.escape(idx)}</td><td class=\"mono\">OPT-010</td>"
+            f"<td>{vec['vector_count']:,}&times;{vec['dim']}d, top-{vec['top_k']}</td>"
+            f"<td>{lat}</td><td>{size_qps}</td><td>{delta}</td></tr>"
+        )
+    bmw = m21["bm25_block_max_wand"]
+    t6_rows.append(
+        f"<tr><td class=\"mono\">bm25_block_max_wand</td><td class=\"mono\">OPT-010</td>"
+        f"<td>{bmw['doc_count']:,} docs, {bmw['total_blocks']:,} blks</td>"
+        f"<td><strong>{bmw['bmw_p50_us']:.1f} / {bmw['bmw_p99_us']:.1f}&nbsp;&micro;s</strong> (vs {bmw['exhaustive_p50_us']:,.1f})</td>"
+        f"<td>{bmw['parity_mismatches']} mismatches</td>"
+        f"<td><strong>{bmw['speedup_x']:.2f}x</strong> (exact top-k)</td></tr>"
+    )
+    ced = m21["cedar_equivalence_bitset"]
+    ns_per_res = (ced["batch_by_class_round_us"] * 1000.0) / ced["resource_count"]
+    t6_rows.append(
+        f"<tr><td class=\"mono\">cedar_eq_bitset</td><td class=\"mono\">OPT-009</td>"
+        f"<td>{ced['policy_count']} pol, {ced['resource_count']:,} res, {ced['equivalence_classes']} cls</td>"
+        f"<td><strong>{ced['batch_by_class_round_us']:,.1f}&nbsp;&micro;s</strong>/rnd (vs {ced['per_resource_round_us']:,.1f})</td>"
+        f"<td><strong>{ced['batch_by_class_evals_per_sec']/1e6:.2f}M evals/s</strong> ({ns_per_res:.1f}&nbsp;ns/r)</td>"
+        f"<td><strong>{ced['speedup_x']:.2f}x</strong> ({ced['parity_mismatches']} err)</td></tr>"
+    )
+    blm = m21["bloom_semi_join_and_soa"]
+    t6_rows.append(
+        f"<tr><td class=\"mono\">bloom_semi_join</td><td class=\"mono\">OPT-012</td>"
+        f"<td>{blm['lhs_key_count']:,}&times;{blm['rhs_row_count']:,} rows</td>"
+        f"<td>{blm['bloom_false_negatives']} FN &middot; FPR {blm['bloom_empirical_fpr']:.4f}</td>"
+        f"<td><strong>{blm['bloom_wire_bytes']:,}&nbsp;B</strong> SBBF ({blm['fuse8_wire_bytes']:,}&nbsp;B Fuse8)</td>"
+        f"<td><strong>&minus;{blm['bloom_wire_reduction_pct']:.2f}%</strong> wire ({blm['bloom_filter_rows_per_sec']/1e6:.2f}M r/s)</td></tr>"
+    )
+    t6_rows.append(
+        f"<tr><td class=\"mono\">columnar_soa</td><td class=\"mono\">OPT-013</td>"
+        f"<td>{blm['soa_row_count']:,} rows</td>"
+        f"<td>{'Lossless round-trip' if blm['soa_lossless_roundtrip'] else 'FAIL'}</td>"
+        f"<td><strong>{blm['soa_memory_bytes']:,}&nbsp;B</strong> (vs {blm['row_json_bytes']:,}&nbsp;B)</td>"
+        f"<td><strong>&minus;{blm['soa_ram_reduction_pct']:.2f}%</strong> RAM</td></tr>"
+    )
+    shd = m21["idempotency_shield_and_slot_pool"]
+    t6_rows.append(
+        f"<tr><td class=\"mono\">idempotency_shield</td><td class=\"mono\">OPT-012</td>"
+        f"<td>{shd['seeded_active_keys']} active / {shd['fresh_lookup_count']:,} fresh</td>"
+        f"<td><strong>{shd['fresh_lookup_p50_ns']:.1f} / {shd['fresh_lookup_p99_ns']:.1f}&nbsp;ns</strong> (vs {shd['sqlite_hit_p50_ns']:,.0f}&nbsp;ns)</td>"
+        f"<td>{shd['sqlite_reads_on_fresh']} SQLite reads &middot; {shd['shield_memory_bytes']/1000.0:.1f}&nbsp;KB</td>"
+        f"<td><strong>{shd['shield_bypass_pct']:.2f}%</strong> bypass ({shd['active_key_false_negatives']} FN)</td></tr>"
+    )
+    t6_rows.append(
+        f"<tr><td class=\"mono\">slot_pool_ring</td><td class=\"mono\">OPT-007</td>"
+        f"<td>{shd['slot_pool_capacity']} slots, {shd['slot_pool_ops']:,} ops</td>"
+        f"<td><strong>{shd['slot_pool_p50_ns']:.1f} / {shd['slot_pool_p99_ns']:.1f}&nbsp;ns</strong></td>"
+        f"<td><strong>{shd['slot_pool_ops_per_sec']:,.1f}&nbsp;ops/s</strong></td>"
+        f"<td><strong>{shd['slot_pool_pointer_stability_pct']:.2f}%</strong> ptr stability</td></tr>"
+    )
+
+    # Extract M17 & M21 headline metrics directly from JSON for the Abstract
+    m17_spmc = next(r for r in m17["ring_throughput_rows"] if r["variant"] == "spmc_broadcast_ring")
+    m17_aud = next(r for r in m17["audit_diamond_rows"] if r["workload"] == "async_standard_wal_batch")
+    m17_pre = next(r for r in m17["fast_path_rows"] if r["mode"] == "fast_path_pre_parse_response_cache")
+    m17_gapb = next(r for r in m17["ipc_gapb_rows"] if r["mode"] == "uds_gapb_pipelined_16")
+    m21_sq8 = next(r for r in vec["rows"] if r["index"] == "sq8_int8")
+    m21_bin = next(r for r in vec["rows"] if r["index"] == "binary_1bit")
+    m21_csr = next(r for r in vec["rows"] if r["index"] == "hnsw_csr")
+
+    m21_sq8_pct = (Decimal(str(m21_sq8["memory_ratio_vs_f32"])) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    m21_bin_pct = (Decimal(str(m21_bin["memory_ratio_vs_f32"])) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     # Table 1 rows directly from baseline.json
     t1_rows = []
@@ -133,11 +312,11 @@ def build_html(
 <meta name="citation_author" content="{author_esc}"/>
 <meta name="citation_author_email" content="{email_esc}"/>
 <meta name="citation_author_orcid" content="{orcid_id}"/>
-<meta name="citation_publication_date" content="2026/12/03"/>
+<meta name="citation_publication_date" content="2026/12/22"/>
 <meta name="citation_technical_report_institution" content="{affil_esc}"/>
 <meta name="citation_pdf_url" content="{CANONICAL_PAGES}/paper/gap-paper.pdf"/>
 <meta name="citation_abstract_html_url" content="{CANONICAL_PAGES}/paper/"/>
-<meta name="description" content="Graph Agent Protocol (GAP) academic preprint, three-plane zero-trust architecture, dual-stack HTTP/2 + HTTP/3 QUIC transport, and reproducible GAP-Bench/RouteBench evaluation."/>
+<meta name="description" content="Graph Agent Protocol (GAP v2.0.1) academic preprint: three-plane zero-trust architecture, LMAX Disruptor & GAPB v1, Adaptive Hardware-Symbiotic Engine, dual-stack HTTP/2 + HTTP/3 QUIC, and reproducible GAP-Bench/RouteBench/M8/M9/M17/M21 evaluation."/>
 <style>
   @page {{
     size: letter;
@@ -335,13 +514,13 @@ def build_html(
   <h1>Graph Agent Protocol (GAP): Unifying Typed Discovery, Batched Federation, and Zero-Trust Governance for AI Agents</h1>
   <div class="author"><strong>{author_esc}</strong> &middot; {affil_esc} &middot; <code>{email_esc}</code> &middot; ORCID: <a href="{orcid_esc}">{orcid_id}</a></div>
   <div class="meta-line">
-    Reference Release <code>v1.2.1</code> (Milestone M10: PQC &amp; SurrealDB v4) &middot; December 6, 2026 &middot; Apache-2.0 &middot;
+    Reference Release <code>v2.0.1</code> (Milestones M0&ndash;M21 + M20 <code>r7&ndash;r12</code>) &middot; December 22, 2026 &middot; Apache-2.0 &middot;
     Code &amp; Artifacts: <a href="{repo_esc}">{repo_esc}</a>
   </div>
 </header>
 
 <div class="abstract">
-  <strong>Abstract.</strong> AI agents increasingly invoke REST/OpenAPI APIs, SQL stores, GraphQL subgraphs (Apollo Federation v2, Relay, Hasura-style SQL dialects, Prisma PSL), gRPC endpoints, CLI utilities, codebases, external vector stores, federated peer supergraphs, Hasura NDC v0.2 connectors, analytical OLAP engines, SurrealDB 3.x &amp; 4.x stores, Model Context Protocol (MCP) tool servers, peer Agent2Agent (A2A) workers, and interactive AG-UI interfaces. Current deployments fragment this plane across flat JSON-RPC catalogs (MCP), opaque peer task endpoints (A2A), and ad-hoc frontend streams, causing <em>O</em>(<em>N</em>) prompt schema inflation (<strong>203,421 tokens</strong> at <em>N</em>=1,000), client-orchestrated <em>N</em>+1 join round-trips, unpinned descriptions vulnerable to rug pulls, and hot-path latency from neural routing. We introduce <strong>Graph Agent Protocol (GAP)</strong>, a strongly typed GraphQL-profile gateway built across three separated planes: (1) a <em>Zero-ML deterministic execution plane</em> with Cedar policy checks, tenant-keyed planning, static GraphQL dataflow pipelines, batched DataLoader joins, unified L2 outbound networking (<code>gap-net</code> with pure-Rust hybrid <code>X25519MLKEM768</code> TLS 1.3 + HTTP/3 QUIC and in-handshake SPIFFE pinning), and wait-free immutable snapshots backed by a pure-Rust persistent AVL <code>OrdMap</code>; (2) a <em>three-level progressive discovery plane</em> unifying MCP <code>2026-07-28</code> (<strong>651 tokens</strong> constant), A2A v1.0, and AG-UI v1.0 (<code>/ag-ui</code> SSE + interrupts) alongside optional 0-output-token System-1 routers (<code>@receptron/laya</code>, <code>Jev</code>, <code>gemini-decision-1</code>) and automatic deterministic fallback (<code>INV-17</code>, non-generative by design); and (3) a <em>zero-trust control plane</em> enforcing propose-not-activate ingestion, SHA-256 description-hash drift freezes, DNS-pinned SSRF egress guards, gateway-wide <code>SEC-041</code> redaction across all 12 protocols and response/SSE sinks, unconditional elimination of RSA-2048 (<code>MIN_RSA_MODULUS_BITS = 4096</code>), OS sandboxing, and BLAKE3 hash chains with opt-in W3C VC v2.0 (<code>eddsa-jcs-2022</code> + FIPS 204 <code>mldsa65-jcs-2026</code>) execution receipts over dual-stack <code>HTTP/2</code> + <code>HTTP/3</code> (<code>QUIC RFC 9114</code>, 0-RTT disabled). Implemented across <strong>38 layered Rust crates</strong> (<code>#![forbid(unsafe_code)]</code> outside optional <code>gap-s1</code>, zero <code>aws-lc-rs</code> / <code>webpki-roots</code>, 11 Native Graph Connectors covering all 12 <code>gap.toml</code> protocols, 445 traced requirements / 152 <code>MUST</code> across 4,817 markers, 20 fuzz targets, and zero <code>RUSTSEC</code> advisories), GAP cuts cross-branch token usage at <em>N</em>=1,000 by <strong>99.0%</strong> uncached (<strong>93.5%</strong> cached) and code-graph context by <strong>119.3x–208.7x</strong>. On M8/M9 release suites at <em>N</em>=200, batched execution compresses upstream calls (200 &rarr; 1–8 in 1 round-trip) across vector pre-filtering (<strong>11,044&nbsp;ops/s</strong>), static pipelines (<strong>73,745&nbsp;ops/s</strong>), peer federation (<strong>19,575&nbsp;ops/s</strong>), Hasura <code>_in</code> (<strong>261,194&nbsp;ops/s</strong>), NDC <code>variables[]</code> (<strong>183,033&nbsp;ops/s</strong>), OLAP <code>IN</code> (<strong>2,133&nbsp;ops/s</strong>), and Surreal <code>INSIDE $ids</code> (<strong>161,033&nbsp;ops/s</strong>), while opt-in <code>@format(as: COLUMNAR)</code> saves <strong>51.5%–52.2%</strong> analytical JSON bytes (<strong>417.2k–450.0k&nbsp;ops/s</strong>), <code>BATCHED_ASYNC</code> receipts sustain <strong>26,675&nbsp;ops/s</strong>, and live SSE subscriptions sustain <strong>72,374&nbsp;ops/s</strong> (<strong>2.626&nbsp;ms</strong> p50). Its {bin_mb:.1f}&nbsp;MB bit-identical binary boots in <strong>{rt['cold_start_ms']:.1f}&nbsp;ms</strong> at <strong>{rt['idle_rss_mib']:.2f}&nbsp;MiB</strong> idle RSS, sustains <strong>{rt['measured_rps']:,.1f}&nbsp;req/s</strong> over TCP (<strong>{rt['p95_ms']:.2f}&nbsp;ms</strong> p95) and <strong>{h3['measured_rps']:,.1f}&nbsp;req/s</strong> over persistent multiplexed QUIC (<strong>{h3['p95_ms']:.2f}&nbsp;ms</strong> p95) with zero errors, and recovers from OS <code>SIGKILL</code> in <strong>{rt['sigkill_recovery_ready_ms']:.2f}&nbsp;ms</strong>.
+  <strong>Abstract.</strong> AI agents increasingly invoke REST/OpenAPI APIs, SQL stores, GraphQL subgraphs (Apollo Federation v2, Relay, Hasura-style SQL dialects, Prisma PSL), gRPC endpoints, CLI utilities, codebases, external vector stores, federated peer supergraphs, Hasura NDC v0.2 connectors, analytical OLAP engines, SurrealDB 3.x &amp; 4.x stores, Model Context Protocol (MCP) tool servers, peer Agent2Agent (A2A v1.0) agent branches, semantic-first browser UI graphs/W3C WebMCP, sandboxed desktop accessibility endpoints, and interactive AG-UI interfaces. Current deployments fragment this plane across flat JSON-RPC catalogs (MCP), opaque peer task endpoints (A2A), and ad-hoc frontend streams, causing <em>O</em>(<em>N</em>) prompt schema inflation (<strong>203,421 tokens</strong> at <em>N</em>=1,000), client-orchestrated <em>N</em>+1 join round-trips, unpinned descriptions vulnerable to rug pulls, and hot-path latency from neural routing. We introduce <strong>Graph Agent Protocol (GAP)</strong>, a strongly typed GraphQL-profile gateway built across three separated planes: (1) a <em>Zero-ML deterministic execution plane</em> combining Cedar policy enforcement accelerated by snapshot-pinned equivalence-class bitsets, tenant-keyed planning, static GraphQL dataflow pipelines with Bend-inspired confluent binary tree-fold, batched DataLoader joins with Bloom semi-join pushdown and lossless <code>ColumnarSoaTable</code>, safe-Rust LMAX Disruptor rings, pre-parse <code>ResponseCache</code>/<code>OperationCache</code>, auto-negotiated <code>GAPB</code> v1 binary IPC/LAN framing, Adaptive Hardware-Symbiotic Engine optimizations (<code>OPT-001</code>..<code>016</code>: zero-trust negative-only probabilistic filters, <code>HardwareProfile</code>, <code>SlotPoolRing</code>, SQLite <code>RotatingNegativeShield</code>), unified L2 outbound networking (<code>gap-net</code> with pure-Rust hybrid <code>X25519MLKEM768</code> TLS 1.3 + HTTP/3 QUIC and in-handshake SPIFFE pinning), and wait-free immutable snapshots backed by a persistent AVL <code>OrdMap</code> and BLAKE3 <code>SnapshotCache</code>; (2) a <em>three-level progressive discovery plane</em> (universal <code>[embeddings]</code>, SQ8/Binary/CSR-HNSW, Block-Max WAND BM25, <code>SnapshotSymbolTable</code> MPHF) unifying MCP <code>2026-07-28</code> (<strong>651 tokens</strong> constant), full A2A v1.0, AG-UI v1.0 (<code>/ag-ui</code> SSE + interrupts), and non-generative <code>Query.gap.decide</code> over System-1 v2 providers (<code>gemini-decision-2</code>, <code>jev-1.16.0</code> LTSafe, Laya <code>0.6.0</code>/<code>Vega-U</code> over <code>gap-net</code> PQC HTTPS) with deterministic fallback (<code>INV-17</code>); and (3) a <em>zero-trust control plane</em> enforcing propose-not-activate ingestion with <code>[ingest.enricher]</code>, GraphQL anti-harvesting (<code>GQL-063</code>/<code>064</code>), SHA-256 description-hash drift freezes, <code>0&ndash;3</code> hot-toggle transports and offline PQC LAN RFC 10073 SAS/QR TOFU pairing, DNS-pinned SSRF egress guards, lock-free Aho-Corasick <code>SEC-041</code> redaction across all 15 protocols, <code>gap-approval-v2</code> domain-bound approvals, elimination of RSA-2048 (<code>MIN_RSA_MODULUS_BITS = 4096</code>), OS sandboxing, and Diamond non-blocking BLAKE3 hash chains with opt-in W3C VC v2.0 (<code>eddsa-jcs-2022</code> + FIPS 204 <code>mldsa65-jcs-2026</code>) receipts over dual-stack <code>HTTP/2</code> + <code>HTTP/3</code> (<code>QUIC RFC 9114</code>, 0-RTT disabled). Implemented across <strong>40 layered Rust crates</strong> with <strong>40/40 <code>#![forbid(unsafe_code)]</code></strong> after M20 retired <code>UNS-001..005</code> (zero <code>aws-lc-rs</code> / <code>webpki-roots</code>, <strong>0</strong> new external crates in M21 and <code>v2.0.1</code>, <strong>15</strong> <code>gap.toml</code> protocols across 13 NGC crates + MCP + A2A, <strong>59</strong> ADRs, <strong>180/180</strong> WPs, <strong>534</strong> traced requirements / <strong>235</strong> <code>MUST</code> across <strong>5,663</strong> markers, <strong>22</strong> CLI subcommands, 20 fuzz targets, and 0 <code>RUSTSEC</code> advisories), GAP cuts cross-branch token usage at <em>N</em>=1,000 by <strong>99.0%</strong> uncached (<strong>93.5%</strong> cached) and code-graph context by <strong>119.3x&ndash;208.7x</strong>. On M17 release suites, <code>SpmcBroadcastRing</code> hits <strong>{m17_spmc['throughput_ops_per_sec']/1e6:.2f}M&nbsp;ops/s</strong>, Diamond audit hits <strong>{m17_aud['enqueue_ops_per_sec']/1e3:.1f}k&nbsp;ops/s</strong> enqueue / <strong>{m17_aud['sustained_wal_commit_ops_per_sec']/1e3:.1f}k&nbsp;ops/s</strong> WAL commit (<strong>{m17_aud['avg_records_per_batch']:.1f}x</strong> <code>fsync</code> batching), pre-parse <code>ResponseCache</code> hits <strong>{m17_pre['p50_us']:.2f}&nbsp;&micro;s</strong> p50 / <strong>{m17_pre['throughput_ops_per_sec']:,.0f}&nbsp;ops/s</strong> (<strong>{m17_pre['speedup_vs_baseline']:.2f}x</strong>), and pipelined <code>GAPB</code> v1 hits <strong>{m17_gapb['throughput_ops_per_sec']:,.0f}&nbsp;ops/s</strong> (<strong>{m17_gapb['speedup_vs_ndjson']:.2f}x</strong>). On M21 release suites (<code>{html.escape(m21['environment']['simd_tier'])}</code>), Aho-Corasick <code>Redactor</code> speeds up <strong>{red['speedup_x']:.2f}x</strong> (<strong>{red['automaton_mib_per_sec']:.2f}&nbsp;MiB/s</strong>), Cedar eq-class bitsets speed up <strong>{ced['speedup_x']:.2f}x</strong> (<strong>{ns_per_res:.1f}&nbsp;ns/res</strong>), Block-Max WAND BM25 speeds up <strong>{bmw['speedup_x']:.2f}x</strong>, <code>sq8_int8</code>/<code>binary_1bit</code> shrink vectors to <strong>{m21_sq8_pct}%</strong>/<strong>{m21_bin_pct}%</strong> while CSR-HNSW hits <strong>{m21_csr['p50_us']:.1f}&nbsp;&micro;s</strong> / <strong>{m21_csr['qps']:,.1f}&nbsp;QPS</strong> (<code>R@10={m21_csr['recall_at_10']:.4f}</code>), Bloom semi-join cuts wire bytes <strong>{blm['bloom_wire_reduction_pct']:.2f}%</strong>, <code>ColumnarSoaTable</code> cuts RAM <strong>{blm['soa_ram_reduction_pct']:.2f}%</strong>, SQLite <code>RotatingNegativeShield</code> bypasses <strong>{shd['shield_bypass_pct']:.2f}%</strong> of fresh reads at <strong>{shd['fresh_lookup_p50_ns']:.1f}&nbsp;ns</strong>, and <code>SlotPoolRing</code> hits <strong>{shd['slot_pool_ops_per_sec']/1e6:.2f}M&nbsp;ops/s</strong> (<strong>{shd['slot_pool_pointer_stability_pct']:.2f}%</strong> pointer stability). Its {bin_mb:.1f}&nbsp;MB bit-identical binary boots in <strong>{rt['cold_start_ms']:.1f}&nbsp;ms</strong> at <strong>{rt['idle_rss_mib']:.2f}&nbsp;MiB</strong> idle RSS, sustains <strong>{rt['measured_rps']:,.1f}&nbsp;req/s</strong> over TCP (<strong>{rt['p95_ms']:.2f}&nbsp;ms</strong> p95) and <strong>{h3['measured_rps']:,.1f}&nbsp;req/s</strong> over QUIC (<strong>{h3['p95_ms']:.2f}&nbsp;ms</strong> p95), and recovers from <code>SIGKILL</code> in <strong>{rt['sigkill_recovery_ready_ms']:.2f}&nbsp;ms</strong>.
 </div>
 
 <figure>
@@ -383,7 +562,22 @@ def build_html(
   <p>All changes enter via sandboxed <code>gap-ingest</code> extraction, CISG injection linting, and admin-approved <code>Proposal</code> records rather than auto-mutating live routing. <code>DriftMonitor</code> hashes sanitized upstream descriptions and immediately freezes tampered branches to <code>BranchStatus::Drift</code> while planners continue serving pinned baselines (<code>SEC-082</code>).</p>
   <p>Post-M8 hardening (<code>ADR-033</code>..<code>ADR-036</code>, <code>WP-M8-14</code>..<code>WP-M8-23</code>) unified every outbound HTTP and gRPC client onto Layer L2 <code>crates/gap-net</code> (<code>hyper</code> + <code>tokio-rustls</code> <code>ring</code> + <code>x509-parser</code> in-handshake SPIFFE pin + <code>http_body_util::Limited</code>) backed by a single declarative IANA + embedded-IPv4 <code>gap_sec::egress</code> guard verified by CI gate <code>tools/check_egress.py</code> (<strong>0 violations across 387 production Rust files</strong>). Bounded <code>SEC-041</code> redaction (<code>RedactingMakeWriter</code>, <code>RedactingSpanProcessor</code>, <code>RedactingVault</code>, <code>LlmEnricher</code>, error envelopes, and fixed-point <code>REC-005</code> receipt checks) plus strict <code>0600</code> symlink-rejecting secret reads (<code>SEC-040</code>), single-contract <code>ForeachCollector</code> / <code>ResponseAccumulator</code> (<code>GQL-051</code>), and bounded two-round independent security review (<code>docs/gates/M8-hardening.md</code>: <strong>0 open CRITICAL/HIGH</strong>) harden the entire gateway surface.</p>
   <h3>4.1 GAP <code>v1.2.1</code> (M10): Pure-Rust PQC, SurrealDB v4 &amp; DX</h3>
-  <p>Milestone M10 (<code>ADR-040</code>, <code>ADR-041</code>, <code>SEC-112</code>, <code>SEC-113</code>, <code>REC-011</code>, <code>DATA-015</code>) eliminates <code>RSA-2048</code> (enforcing <code>MIN_RSA_MODULUS_BITS = 4096</code> and disabling default <code>RS256</code>), adds pure-Rust <code>#![forbid(unsafe_code)]</code> NIST FIPS 203 [18] (<code>fips203</code>: <code>ML-KEM-768/1024</code>) and FIPS 204 [19] (<code>fips204</code>: <code>ML-DSA-65/87</code>) plus hybrid <code>Ed25519+ML-DSA-65</code> signatures across JWK/JWT, W3C VC v2.0 receipts (<code>mldsa65-jcs-2026</code>), audit anchors, and A2A cards, and implements hybrid <code>X25519MLKEM768</code> (<code>0x11EC</code>) + 256-bit AEAD suites across <code>gap-net</code> TLS 1.3 and <code>gap-transport</code> HTTP/3 QUIC (supplying RFC 9001 Initial keys separately via <code>with_initial</code>). It further adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> <code>/ns/{{ns}}/db/{{db}}/sql</code>, <code>read_only_strict</code>, <code>read_only_max_staleness_ms &lt;= 60_000</code> with zero BSL crates in <code>Cargo.lock</code>), an <code>agentskills.io</code> skill (<code>skills/gap-protocol/</code>), and Git CLI/Cargo installation guides.</p>
+  <p>Milestone M10 (<code>ADR-040</code>, <code>ADR-041</code>, <code>SEC-112</code>, <code>SEC-113</code>, <code>REC-011</code>, <code>DATA-015</code>) eliminates <code>RSA-2048</code> (enforcing <code>MIN_RSA_MODULUS_BITS = 4096</code> and disabling default <code>RS256</code>), adds pure-Rust <code>#![forbid(unsafe_code)]</code> NIST FIPS 203 [18] (<code>fips203</code>: <code>ML-KEM-768/1024</code>) and FIPS 204 [19] (<code>fips204</code>: <code>ML-DSA-65/87</code>) plus hybrid <code>Ed25519+ML-DSA-65</code> signatures across JWK/JWT, W3C VC v2.0 receipts (<code>mldsa65-jcs-2026</code>), audit anchors, and A2A cards, and implements hybrid <code>X25519MLKEM768</code> (<code>0x11EC</code>) + 256-bit AEAD suites across <code>gap-net</code> TLS 1.3 and <code>gap-transport</code> HTTP/3 QUIC. It further adds SurrealDB <code>v4.0+</code> support (<code>path_scoped_v4</code> <code>/ns/{{ns}}/db/{{db}}/sql</code>, <code>read_only_strict</code>, <code>read_only_max_staleness_ms &lt;= 60_000</code>, zero BSL crates) and an <code>agentskills.io</code> skill.</p>
+
+  <h3>4.2 M11&ndash;M16: Enrichment, Anti-Harvesting, Universal Embeddings, Embedded Mesh &amp; Local/LAN</h3>
+  <p>Milestones M11&ndash;M16 (<code>ADR-042</code>..<code>ADR-050</code>) add pure L2 <code>[ingest.enricher]</code> OpenAI-compatible/Anthropic codecs over DNS-pinned <code>GapNetEnricherTransport</code> (<code>allow_cloud_enrichment = false</code> default, PQC TLS 1.3); GraphQL anti-harvesting (<code>GQL-063</code>/<code>064</code>: suggestion stripping in <code>prod</code>, <code>422</code> batch-array rejection, <code>403</code> <code>admin:schema</code> introspection guard); Bend-inspired lock-free confluent binary tree-fold (<code>bend_tree_map_reduce</code>, <code>FLOW-013</code>); universal 5-dialect <code>[embeddings]</code> (SafeTensors <code>in_process</code>, <code>openai_compatible</code>, <code>ollama</code>, <code>gemini</code>, <code>cohere</code>; 26+ presets, Matryoshka truncation, <code>INV-17</code> BM25 fallback); full A2A v1.0 branches, non-generative <code>Query.gap.decide</code> (<code>outputTokens == 0</code>), and <code>embed-minimal</code>/<code>embed-ipc</code> + zero-spawn <code>EmbeddedGateway</code> v2; and <code>0&ndash;3</code> hot-toggle transports (<code>local_ipc</code>, <code>offline_lan</code>, <code>http_server</code>), offline PQC LAN (<code>lan+pqc://</code>, RFC 10073 SAS/QR TOFU defaulting to <code>T2</code> quarantine), BLAKE3-verified <code>SnapshotCache</code>, Cedar-scoped Moka <code>ResponseCache</code>, and 4-trait CAS <code>DistributedStore</code>.</p>
+
+  <h3>4.3 M17: Safe-Rust LMAX Disruptor, <code>GAPB</code> v1 Binary IPC &amp; <code>ThreadPerCore</code></h3>
+  <p>Milestone M17 (<code>ADR-051</code>..<code>ADR-053</code>, <code>spec/18</code>, <code>RUN-100</code>..<code>108</code>) implements 100% safe-Rust LMAX Disruptor [20] rings (<code>SpscRing</code>, Smart-Batching <code>MpscRing</code>, <code>SpmcBroadcastRing</code>, configurable <code>WaitStrategy</code>), Diamond <code>NonBlockingAuditSequencer</code> coalescing SQLite WAL <code>fsync</code> commits over BLAKE3 chains, pre-parse <code>ResponseCache</code> + Cedar-isolated <code>OperationCache</code>, auto-negotiated 10-byte <code>"GAPB"</code> v1 <code>prost</code> binary IPC/LAN framing with <code>stream_id</code> pipelining and <code>GapWireBatchRequest</code>, tenant-isolated <code>MicroBatchCoalescer</code>, <code>DisruptorSubscriptionHub</code>, and <code>SO_REUSEPORT</code> <code>ThreadPerCore</code> listeners.</p>
+
+  <h3>4.4 M18&ndash;M19: System-1 Decision v2 Over PQC HTTPS &amp; Semantic-First Computer Use</h3>
+  <p>Milestone M18 (<code>ADR-054</code>, <code>RTE-047</code>..<code>051</code>) wires native <code>gap-net</code> PQC HTTPS TLS across <code>gemini-decision-2</code> (<code>gemini_decisions</code>), TypeSafe <code>jev-1.16.0</code> LTSafe (<code>jev_lts</code>), and Laya <code>0.6.0</code>/<code>Vega-U</code> (<code>laya_serve</code>, 73,728-token context, conformal/abstain metadata), 2-key <code>{{"true","false"}}</code> <code>NOUL</code> criteria, and <code>model_id()</code> calibration invalidation. Milestone M19 (<code>ADR-055</code>..<code>056</code>, <code>CUA-001</code>..<code>016</code>) adds <code>gap-ngc-browser</code> (pure-Rust RFC 6455 CDP WebSocket, semantic <code>AXTree</code>, W3C WebMCP + <code>Permissions-Policy: tools=()</code>) and <code>gap-ngc-computer</code> (fixed-argv OS accessibility drivers, secret-manager/shell denylist, <code>prod</code> fail-closed <code>local_desktop</code>), both <code>T2</code> with <code>typeSecret(SecretRef)</code>, destructive <code>ApprovalProof</code> + Rule-of-Two escalation, <code>ResponseCache</code> exclusion, <code>KillSwitch</code>/<code>SessionBudget</code> RAII guards, and <code>CUA-015</code> routing priority.</p>
+
+  <h3>4.5 M20 &amp; <code>v2.0.1</code> (<code>r7&ndash;r12</code>): Zero-<code>unsafe</code> Workspace &amp; Facade Hardening</h3>
+  <p>Milestone M20 retired the final <code>unsafe</code> exemption (<code>UNS-001..005</code> in <code>gap-s1/src/candle/mmap.rs</code>), achieving <strong>40/40 <code>#![forbid(unsafe_code)]</code></strong> production crates, upgraded <code>ApprovalProof</code> to tenant/branch/TTL-bound <code>gap-approval-v2</code>, and hardened IMDS, mTLS, Seatbelt, JWT/PQC, SQLite <code>0o700</code>/<code>0o600</code>, and <code>GatewayAdmission</code>. Patch <code>v2.0.1</code> (<code>r7&ndash;r12</code>, <code>m20_security_hardening</code> <code>14/14</code>, 0 new crates) rejected undefined/cyclic fragment bombs across GraphQL/AG-UI/MCP, closed <code>@skip</code>/<code>@include</code> polymorphic authz bypasses, bounded <code>submitTask</code> GAP-QL docs, depth-4 explain-var payloads, and <code>foreach</code> persisted-op limits, fixed amplification/shadowing regressions, and propagated <code>LimitsConfig</code> across MCP, AG-UI, and A2A facades in <code>assemble.rs</code>.</p>
+
+  <h3>4.6 M21 (<code>v2.0.0</code>): Adaptive Hardware-Symbiotic Engine (<code>OPT-001</code>..<code>016</code>)</h3>
+  <p>Milestone M21 (<code>spec/20</code>, <code>ADR-057</code>..<code>059</code>, <strong>0</strong> new external crates) introduces zero-trust negative-only filters (<code>SplitBlockBloomFilter</code>, 3-wise <code>BinaryFuse8Filter</code> [23], <code>CountMinSketch</code>, <code>HyperLogLog</code>, <code>RotatingNegativeShield</code> &mdash; 0% FN, never emitting <code>Allow</code>), startup <code>HardwareProfile</code> + zero-ML <code>AdaptiveSelector</code>, zero-alloc <code>SlotPoolRing</code>, lock-free Aho-Corasick [21] <code>Redactor</code>, snapshot-pinned Cedar equivalence-class bitsets, SQ8/1-bit Binary quantization + CSR-HNSW [24], Block-Max WAND [22] exact BM25, <code>SnapshotSymbolTable</code> MPHF, tenant-scoped <code>BloomSemiJoinFilter</code>, lossless <code>ColumnarSoaTable</code>, and SQLite <code>IdempotencyStore</code> <code>RotatingNegativeShield</code>.</p>
 </div>
 
 <figure>
@@ -412,8 +606,8 @@ def build_html(
 
 <div class="twocol">
   <h2>5. Rust Implementation &amp; Formal Traceability</h2>
-  <p>GAP is built in Rust Edition 2024 (<code>rustc 1.100.1</code>) across <strong>38 crates</strong> (<code>L0</code>–<code>L6</code>, adding L2 <code>gap-net</code>, L4 <code>gap-ngc-vector</code>, L4 <code>gap-ngc-peer</code>, L4 <code>gap-ngc-ndc</code>, read-mostly L4 <code>gap-ngc-olap</code>, and BSL-free SurrealDB 3.x/4.x L4 <code>gap-ngc-surreal</code> with pure-Rust <code>fips203</code>/<code>fips204</code> PQC, 11 Native Graph Connectors across 12 protocols, and 16 <code>gap</code> CLI subcommands including <code>gap receipt verify --require-pqc</code>), forbidding <code>unsafe</code> everywhere outside optional <code>gap-s1</code> and denying <code>unwrap</code>, <code>expect</code>, and <code>panic</code> in non-test paths. BSL dependencies remain strictly behind optional <code>store-surreal</code>. Snapshot maps use an owned zero-unsafe AVL <code>OrdMap</code> and TLS uses <code>tokio-rustls</code> (<code>ring</code>) + <code>X25519MLKEM768</code> with <code>aws-lc-rs</code> and <code>webpki-roots</code> banned, achieving <strong>0 errors</strong> across <code>cargo deny check advisories bans licenses sources</code>.</p>
-  <p>Verification passes end-to-end across <strong>445 specification requirements</strong> (<strong>152 <code>MUST</code></strong>, 0 uncovered across <strong>4,817+ markers</strong>), <strong>54/54</strong> Core conformance + <strong>144/144</strong> M8/M9 <code>gap-conformance</code> suites, <strong>12/12</strong> M8 adversarial security tests, <strong>365+</strong> proptests, <strong>20 parser/state-machine fuzz targets</strong> with <strong>60 checked-in seed files</strong> (adding 4 M9 targets: <code>fuzz_prisma_psl</code>, <code>fuzz_ndc_json</code>, <code>fuzz_olap_guard</code>, <code>fuzz_surreal_query</code>), <code>tools/check_egress.py</code>, bounded two-round hardening (<code>docs/gates/M9-hardening.md</code>: 0 open <code>CRITICAL</code>/<code>HIGH</code>/<code>MEDIUM</code>), chaos, soak, and upgrade/backup drills.</p>
+  <p>GAP is built in Rust Edition 2024 (<code>rustc 1.100.1</code>) across <strong>40 layered crates</strong> (<code>L0</code>&ndash;<code>L6</code>, with <strong>40/40 <code>#![forbid(unsafe_code)]</code></strong> after M20 retired <code>UNS-001..005</code>, <strong>0</strong> new external crates in M21 and <code>v2.0.1</code>, 13 NGC crates + external MCP + <code>[branches.a2a]</code> covering all <strong>15 <code>gap.toml</code> protocols</strong>, and <strong>22 <code>gap</code> CLI subcommands</strong> including <code>exec</code>, <code>ls</code>, <code>search</code>, <code>schema</code>, <code>decide</code>, <code>hub</code>, and <code>receipt verify --require-pqc</code>), denying <code>unwrap</code>, <code>expect</code>, and <code>panic</code> in non-test paths. BSL dependencies stay strictly behind optional <code>store-surreal</code>. Snapshot maps use an owned zero-unsafe AVL <code>OrdMap</code> and TLS uses <code>tokio-rustls</code> (<code>ring</code>) + pure-Rust <code>X25519MLKEM768</code>/<code>ML-DSA-65</code> with <code>aws-lc-rs</code> and <code>webpki-roots</code> banned, achieving <strong>0 errors</strong> across <code>cargo deny check advisories bans licenses sources</code>.</p>
+  <p>Verification passes end-to-end across <strong>59 ADRs</strong>, <strong>180/180 completed work packages</strong>, <strong>534 traced specification requirements</strong> (<strong>235 <code>MUST</code></strong>, 0 uncovered across <strong>5,663 markers</strong>), <strong>54/54</strong> Core conformance + <strong>144/144</strong> M8/M9 <code>gap-conformance</code> suites + <strong>14/14</strong> <code>m20_security_hardening</code> (<code>r7&ndash;r12</code>) + M16&ndash;M21 suites, <strong>365+</strong> proptests, <strong>20 fuzz targets</strong> (60 checked-in seeds), <strong>0/487</strong> egress violations (<code>tools/check_egress.py</code>), chaos, soak, and upgrade/backup drills.</p>
 
   <h2>6. Experimental Evaluation &amp; Crossover Analysis</h2>
   <p>Across Table 1 and Figure 3, <code>GAP-Bench</code> demonstrates both massive wins and honest boundaries (<code>ADR-017</code>, <code>ADR-021</code>): at <em>N</em>=1,000, GAP cuts cross-branch join tokens by <strong>99.0%</strong> uncached (<strong>93.5%</strong> cached) and halves turns (4.0 &rarr; 2.0); on <code>code_graph</code> (24 symbols), typed graph walks reduce turns from 11.0 to 1.0 for <strong>119.32x</strong> uncached and <strong>208.68x</strong> cached savings. Conversely, on tiny flat catalogs (<em>N</em>=10 cached: 547.2 vs. 4,691.9 tokens), single-turn Direct-MCP stays smaller, and conditional <code>X-1</code> wire columnarization yielded &lt;20% suite reduction and remains deferred.</p>
@@ -478,17 +672,45 @@ def build_html(
   </table>
 </div>
 
+<div class="table-wrap">
+  <div class="table-caption"><strong>Table 5:</strong> GAP <code>v1.4.0</code> (Milestone M17) LMAX Disruptor &amp; <code>GAPB</code> v1 deterministic release benchmarks loaded verbatim from <code>bench/results/m17/m17_suites.json</code> (release profile, <code>{html.escape(m17['environment']['os'])}/{html.escape(m17['environment']['arch'])}</code>, commit <code>{html.escape(m17['environment']['git_commit'])}</code>, <code>all_m17_gates_pass = {str(m17['m17_gates']['all_m17_gates_pass']).lower()}</code>). All 21 measured cells are included verbatim (<code>ADR-021</code>).</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Suite</th><th>Workload / Variant</th><th>Latency p50 / p95</th><th>Throughput (ops/s)</th><th>Speedup / Batch</th><th>Gate</th>
+      </tr>
+    </thead>
+    <tbody>
+      {''.join(t5_rows)}
+    </tbody>
+  </table>
+</div>
+
+<div class="table-wrap">
+  <div class="table-caption"><strong>Table 6:</strong> GAP <code>v2.0.0</code> (Milestone M21) Adaptive Hardware-Symbiotic Engine release benchmarks loaded verbatim from <code>bench/results/m21/m21-results.json</code> (release profile, <code>{html.escape(m21['environment']['os'])}/{html.escape(m21['environment']['arch'])}</code>, <code>{html.escape(m21['environment']['simd_tier'])}</code>, {m21['environment']['logical_cores']} cores, commit <code>{html.escape(m21['environment']['git_commit'])}</code>, <code>all_m21_gates_pass = {str(m21['m21_gates']['all_m21_gates_pass']).lower()}</code>).</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Suite / Component</th><th>Spec</th><th>Workload Scale</th><th>Latency p50 / p99</th><th>Throughput / Size</th><th>Speedup / Savings</th>
+      </tr>
+    </thead>
+    <tbody>
+      {''.join(t6_rows)}
+    </tbody>
+  </table>
+</div>
+
 <div class="twocol">
   <h2>7. Related Work &amp; Limitations</h2>
-  <p>Retriever-assisted tool routers such as Gorilla [7] and ToolLLM [8] expand API coverage yet omit deterministic Cedar authorization [10], conformal abstention [11], and cross-backend DataLoader joins. Recent MCP security audits [3,4,5] and A2A security analyses [6] catalog poisoning and rug pulls; GAP neutralizes these via propose-not-activate ingestion, <code>desc_hash</code> pinning, <code>EgressGuard</code>, and sandboxing. GraphQL MCP servers [12] pioneered progressive GraphQL discovery, which GAP extends across arbitrary non-GraphQL backends over HTTP/2 and QUIC.</p>
-  <p>Multi-day cloud soak runs (72&nbsp;h), 24&nbsp;h libFuzzer sweeps, live frontier LLM sweeps, and Linux OIDC signing remain CI/cloud release gates rather than local macOS drills; locally all HTTP/2 (short-lived Python <code>urllib</code> clients to subprocesses) and HTTP/3 (persistent QUIC streams to in-process fixtures) benchmarks measure distinct transport topologies reported transparently above.</p>
+  <p>Retriever-assisted tool routers such as Gorilla [7] and ToolLLM [8] expand API coverage yet omit deterministic Cedar authorization [10], conformal abstention [11], and cross-backend DataLoader joins. Recent MCP security audits [3,4,5] and A2A security analyses [6] catalog poisoning and rug pulls; GAP neutralizes these via propose-not-activate ingestion, <code>desc_hash</code> pinning, <code>EgressGuard</code>, and sandboxing. GraphQL MCP servers [12] pioneered progressive GraphQL discovery, which GAP extends across 15 protocols&mdash;including WebMCP and sandboxed desktop accessibility&mdash;while fusing mechanical sympathy from LMAX Disruptor [20], Aho-Corasick automata [21], Block-Max WAND [22], Binary Fuse filters [23], and CSR-HNSW [24] inside 40 zero-<code>unsafe</code> Rust crates.</p>
+  <p>Multi-day cloud soak runs (72&nbsp;h), 24&nbsp;h libFuzzer sweeps, live frontier LLM sweeps, and Linux OIDC signing remain CI/cloud release gates rather than local macOS drills; locally all HTTP/2, HTTP/3, M17, and M21 benchmarks measure distinct topologies reported transparently above (including M17 4-shard loopback skew and M21 20-policy 61.51x vs. earlier 3-policy 13.25x Cedar fixtures).</p>
 
   <h2>8. Conclusion</h2>
-  <p>GAP reconciles MCP usability, A2A horizontal tasks, dual-stack HTTP/2 and HTTP/3 QUIC performance, and enterprise zero-trust security in one verified Rust gateway. All specifications, conformance tests, reproducible benchmarks, and Apache-2.0 source artifacts are openly published for verification and reuse.</p>
+  <p>GAP <code>v2.0.1</code> (Milestones M0&ndash;M21 + M20 <code>r7&ndash;r12</code>) reconciles MCP usability, A2A horizontal tasks, AG-UI streaming, semantic-first browser/desktop computer use, LMAX Disruptor &amp; <code>GAPB</code> v1 throughput, Adaptive Hardware-Symbiotic Engine efficiency, and zero-trust enterprise security in 40 zero-<code>unsafe</code> Rust crates. All specifications, conformance tests, reproducible benchmarks, and Apache-2.0 source artifacts are openly published for verification and reuse.</p>
 
   <h2>References</h2>
   <ol class="refs">
-    <li>Anthropic. <em>Model Context Protocol (MCP) Specification</em> (incl. 2026-07-28 revision). <code>https://modelcontextprotocol.io</code>, 2024–2026.</li>
+    <li>Anthropic. <em>Model Context Protocol (MCP) Specification</em> (incl. 2026-07-28 revision). <code>https://modelcontextprotocol.io</code>, 2024&ndash;2026.</li>
     <li>Google LLC and A2A Contributors. <em>Agent2Agent (A2A) Protocol Specification</em>. <code>https://a2a-protocol.org</code>, 2025.</li>
     <li>H. Song et al. Beyond the Protocol: Unveiling Attack Vectors in the Model Context Protocol Ecosystem. <em>arXiv:2506.02040</em>, 2025.</li>
     <li>Z. Wang et al. MCPTox: A Benchmark for Tool Poisoning Attack on Real-World MCP Servers. <em>arXiv:2508.14925</em>, 2025.</li>
@@ -507,6 +729,11 @@ def build_html(
     <li>SPIFFE Contributors and CNCF. <em>Secure Production Identity Framework for Everyone (SPIFFE) Specification</em>, 2022.</li>
     <li>National Institute of Standards and Technology. <em>Module-Lattice-Based Key-Encapsulation Mechanism Standard (FIPS 203)</em>. U.S. Department of Commerce, 2024.</li>
     <li>National Institute of Standards and Technology. <em>Module-Lattice-Based Digital Signature Standard (FIPS 204)</em>. U.S. Department of Commerce, 2024.</li>
+    <li>M. Thompson, D. Farley, M. Barker, P. Gee, and A. Stewart. <em>Disruptor: High Performance Alternative to Bounded Queues for Exchanging Data Between Concurrent Threads</em>. LMAX Exchange Technical Paper, 2011.</li>
+    <li>A. V. Aho and M. J. Corasick. Efficient String Matching: An Aid to Bibliographic Search. <em>Communications of the ACM</em>, 18(6):333&ndash;340, 1975.</li>
+    <li>S. Ding and T. Suel. Faster Top-k Document Retrieval Using Block-Max Indexes. In <em>Proc. SIGIR '11</em>, pp. 993&ndash;1002, 2011.</li>
+    <li>T. M. Graf and D. Lemire. Binary Fuse Filters: Fast and Smaller Than Xor Filters. <em>ACM J. Exp. Algorithmics</em>, 27:1.5:1&ndash;15, 2022.</li>
+    <li>Y. A. Malkov and D. A. Yashunin. Efficient and Robust Approximate Nearest Neighbor Search Using Hierarchical Navigable Small World Graphs. <em>IEEE TPAMI</em>, 42(4):824&ndash;836, 2020.</li>
   </ol>
 </div>
 </body>
@@ -590,9 +817,11 @@ def main() -> int:
     m3 = json.loads((ROOT / "bench/results/perf/m3-baseline.json").read_text(encoding="utf-8"))
     m8 = json.loads((ROOT / "bench/results/m8/m8_suites.json").read_text(encoding="utf-8"))
     m9 = json.loads((ROOT / "bench/results/m9/m9_suites.json").read_text(encoding="utf-8"))
+    m17 = json.loads((ROOT / "bench/results/m17/m17_suites.json").read_text(encoding="utf-8"))
+    m21 = json.loads((ROOT / "bench/results/m21/m21-results.json").read_text(encoding="utf-8"))
 
     author = read_author_meta()
-    html_path = build_html(author, ga_local, gapbench, s1, m3, m8, m9)
+    html_path = build_html(author, ga_local, gapbench, s1, m3, m8, m9, m17, m21)
     pdf_out = PAPER_DIR / "gap-paper.pdf"
 
     chrome_bin = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
