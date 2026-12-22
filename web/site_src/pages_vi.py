@@ -371,12 +371,12 @@ def build_vi_part1() -> dict[str, dict]:
             },
             {
                 "id": "launch-videos",
-                "h2": "GAP v2.0 Product Launch Overview (1080p)",
+                "h2": "GAP v2.0.1 Product Launch Overview (1080p)",
                 "subheadings": [],
                 "html": f"""<p>Xem video ra mắt chuẩn 1080p giới thiệu <strong>Động cơ Thích ứng Phần cứng M21</strong>, <strong>15 giao thức hợp nhất</strong> và <strong>40/40 crate Rust không <code>unsafe</code></strong> (0 crate ngoài mới).</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.0.1 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-vi.mp4'))}">tải video Tiếng Việt</a>).
@@ -384,7 +384,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p class="diagram-caption">Động cơ Thích ứng Phần cứng (<code>M21</code>) · 15 Giao thức · 40/40 crate Rust không <code>unsafe</code>.</p>
   </div>
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.0.1 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Trình duyệt không hỗ trợ phát MP4 (<a href="{esc(a('media/gap-promo-en.mp4'))}">tải video Tiếng Anh</a>).

@@ -382,12 +382,12 @@ def build_en_part1() -> dict[str, dict]:
             },
             {
                 "id": "launch-videos",
-                "h2": "GAP v2.0 Product Launch Overview (1080p)",
+                "h2": "GAP v2.0.1 Product Launch Overview (1080p)",
                 "subheadings": [],
                 "html": f"""<p>Watch the 1080p launch overview showcasing the <strong>M21 Adaptive Hardware-Symbiotic Engine</strong>, <strong>15 unified protocols</strong>, and <strong>40/40 zero-unsafe Rust crates</strong> (zero new external dependencies).</p>
 <div class="lab-grid videos-grid heavy-section-deferred">
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0 Product Launch Overview (English · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.0.1 Product Launch Overview (English · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-en.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-en.mp4'))}">download English MP4</a>).
@@ -395,7 +395,7 @@ def build_en_part1() -> dict[str, dict]:
     <p class="diagram-caption">Adaptive Hardware-Symbiotic Engine (<code>M21</code>) · 15 Protocols · 40/40 zero-unsafe Rust.</p>
   </div>
   <div class="subcard">
-    <h3 class="video-heading">GAP v2.0 Product Launch Overview (Vietnamese · 1080p)</h3>
+    <h3 class="video-heading">GAP v2.0.1 Product Launch Overview (Vietnamese · 1080p)</h3>
     <video class="promo-video" controls preload="none" playsinline width="1920" height="1080">
       <source src="{esc(a('media/gap-promo-vi.mp4'))}" type="video/mp4" />
       Your browser does not support MP4 playback (<a href="{esc(a('media/gap-promo-vi.mp4'))}">download Vietnamese MP4</a>).

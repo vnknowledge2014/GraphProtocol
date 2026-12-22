@@ -50,11 +50,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Latest Release: GAP v2.0.1 (M21 Adaptive Engine + M20 r7–r12 Security Patch) GAP Documentation Hub Security Patch v2.0.1 ( M20 r7–r12 , 2026-12-22 , m20_security_hardening 14/14 ): Built directly on top of immutable v2.0.0 ( 9dde231 ) with 0 new external crates and 40/40 #![forbid(unsafe_code)] crates. Rejects undefined/cyclic fragment bombs across GraphQL, AG-UI, and MCP facades; closes @skip / @include polymorphic authz bypasses; bounds submitTask , depth-4 explain variables, and foreach persisted-op limits; fixes amplification/shadowing/FP "
   },
   {
-    "title": "GAP v2.0 Product Launch Overview (1080p) — GAP Documentation Hub",
+    "title": "GAP v2.0.1 Product Launch Overview (1080p) — GAP Documentation Hub",
     "section": "Start Here",
     "href": "index.html#launch-videos",
-    "snippet": "Watch the 1080p launch overview showcasing the M21 Adaptive Hardware-Symbiotic Engine , 15 unified protocols , and 40/40 zero-unsafe Rust crates (zero new external dependencies). GAP v2.0 Pr",
-    "keywords": "GAP v2.0 Product Launch Overview (1080p) GAP Documentation Hub Watch the 1080p launch overview showcasing the M21 Adaptive Hardware-Symbiotic Engine , 15 unified protocols , and 40/40 zero-unsafe Rust crates (zero new external dependencies). GAP v2.0 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). Adaptive Hardware-Symbiotic Engine ( M21 ) · 15 Protocols · 40/40 zero-unsafe Rust. GAP v2.0 Product Launch Overview (Vietnamese · 1080p) Your browser "
+    "snippet": "Watch the 1080p launch overview showcasing the M21 Adaptive Hardware-Symbiotic Engine , 15 unified protocols , and 40/40 zero-unsafe Rust crates (zero new external dependencies). GAP v2.0.1 ",
+    "keywords": "GAP v2.0.1 Product Launch Overview (1080p) GAP Documentation Hub Watch the 1080p launch overview showcasing the M21 Adaptive Hardware-Symbiotic Engine , 15 unified protocols , and 40/40 zero-unsafe Rust crates (zero new external dependencies). GAP v2.0.1 Product Launch Overview (English · 1080p) Your browser does not support MP4 playback ( download English MP4 ). Adaptive Hardware-Symbiotic Engine ( M21 ) · 15 Protocols · 40/40 zero-unsafe Rust. GAP v2.0.1 Product Launch Overview (Vietnamese · 1080p) Your brow"
   },
   {
     "title": "What is GAP?",

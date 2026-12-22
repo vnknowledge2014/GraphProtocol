@@ -85,6 +85,7 @@ pub const EXIT_NOT_FOUND: i32 = 4;
 #[derive(Debug, Parser)]
 #[command(
     name = "gap",
+    version,
     about = "Graph Agent Protocol gateway and administrative CLI (OPS-044)",
     after_help = "Exit codes: 0=ok, 1=runtime error, 2=config/usage error, 3=policy/integrity error, 4=not found"
 )]
@@ -2945,3 +2946,22 @@ pub fn render_completions(cmd: &Command, shell: ShellKind) -> String {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests_ops053;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests_version {
+    use super::*;
+
+    /// spec: OPS-044
+    #[test]
+    fn ops_044_full_cli_exposes_package_version() {
+        let err = FullCli::try_parse_from(["gap", "--version"]).unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
+        let rendered = err.to_string();
+        assert!(
+            rendered.contains(env!("CARGO_PKG_VERSION")),
+            "expected version {} in {rendered:?}",
+            env!("CARGO_PKG_VERSION")
+        );
+    }
+}

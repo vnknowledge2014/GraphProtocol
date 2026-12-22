@@ -13,7 +13,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.0.1"
 edition = "2024"
 rust-version = "1.98.1"
 license = "Apache-2.0"
@@ -24,42 +24,42 @@ license = "Apache-2.0"
 # ---------------------------------------------------------------------------
 # Each entry carries `version` (same as [workspace.package]) so cargo-deny does not
 # treat the path dependency as a wildcard and the crates stay publishable.
-gap-a2a = { path = "adapters/gap-a2a", version = "0.1.0" }
-gap-agui = { path = "adapters/gap-agui", version = "0.1.0" }
-gap-balance = { path = "crates/gap-balance", version = "0.1.0" }
-gap-conformance = { path = "crates/gap-conformance", version = "0.1.0" }
-gap-core = { path = "crates/gap-core", version = "0.1.0" }
-gap-exec = { path = "crates/gap-exec", version = "0.1.0" }
-gap-index = { path = "crates/gap-index", version = "0.1.0" }
-gap-ingest = { path = "crates/gap-ingest", version = "0.1.0" }
-gap-mcp = { path = "adapters/gap-mcp", version = "0.1.0" }
-gap-models = { path = "crates/gap-models", version = "0.1.0" }
-gap-net = { path = "crates/gap-net", version = "0.1.0" }
-gap-ngc-browser = { path = "adapters/gap-ngc-browser", version = "0.1.0" }
-gap-ngc-cli = { path = "adapters/gap-ngc-cli", version = "0.1.0" }
-gap-ngc-code = { path = "adapters/gap-ngc-code", version = "0.1.0" }
-gap-ngc-computer = { path = "adapters/gap-ngc-computer", version = "0.1.0" }
-gap-ngc-graphql = { path = "adapters/gap-ngc-graphql", version = "0.1.0" }
-gap-ngc-grpc = { path = "adapters/gap-ngc-grpc", version = "0.1.0" }
-gap-ngc-ndc = { path = "adapters/gap-ngc-ndc", version = "0.1.0" }
-gap-ngc-olap = { path = "adapters/gap-ngc-olap", version = "0.1.0" }
-gap-ngc-openapi = { path = "adapters/gap-ngc-openapi", version = "0.1.0" }
-gap-ngc-peer = { path = "adapters/gap-ngc-peer", version = "0.1.0" }
-gap-ngc-sdk = { path = "crates/gap-ngc-sdk", version = "0.1.0" }
-gap-ngc-sql = { path = "adapters/gap-ngc-sql", version = "0.1.0" }
-gap-ngc-surreal = { path = "adapters/gap-ngc-surreal", version = "0.1.0" }
-gap-ngc-vector = { path = "adapters/gap-ngc-vector", version = "0.1.0" }
-gap-plan = { path = "crates/gap-plan", version = "0.1.0" }
-gap-proto = { path = "crates/gap-proto", version = "0.1.0" }
-gap-ql = { path = "crates/gap-ql", version = "0.1.0" }
-gap-route = { path = "crates/gap-route", version = "0.1.0" }
-gap-s1 = { path = "crates/gap-s1", version = "0.1.0" }
-gap-sec = { path = "crates/gap-sec", version = "0.1.0" }
-gap-snapshot = { path = "crates/gap-snapshot", version = "0.1.0" }
-gap-server = { path = "crates/gap-server", version = "0.1.0" }
-gap-store = { path = "crates/gap-store", version = "0.1.0" }
-gap-testkit = { path = "crates/gap-testkit", version = "0.1.0" }
-gap-transport = { path = "crates/gap-transport", version = "0.1.0", default-features = false }
+gap-a2a = { path = "adapters/gap-a2a", version = "2.0.1" }
+gap-agui = { path = "adapters/gap-agui", version = "2.0.1" }
+gap-balance = { path = "crates/gap-balance", version = "2.0.1" }
+gap-conformance = { path = "crates/gap-conformance", version = "2.0.1" }
+gap-core = { path = "crates/gap-core", version = "2.0.1" }
+gap-exec = { path = "crates/gap-exec", version = "2.0.1" }
+gap-index = { path = "crates/gap-index", version = "2.0.1" }
+gap-ingest = { path = "crates/gap-ingest", version = "2.0.1" }
+gap-mcp = { path = "adapters/gap-mcp", version = "2.0.1" }
+gap-models = { path = "crates/gap-models", version = "2.0.1" }
+gap-net = { path = "crates/gap-net", version = "2.0.1" }
+gap-ngc-browser = { path = "adapters/gap-ngc-browser", version = "2.0.1" }
+gap-ngc-cli = { path = "adapters/gap-ngc-cli", version = "2.0.1" }
+gap-ngc-code = { path = "adapters/gap-ngc-code", version = "2.0.1" }
+gap-ngc-computer = { path = "adapters/gap-ngc-computer", version = "2.0.1" }
+gap-ngc-graphql = { path = "adapters/gap-ngc-graphql", version = "2.0.1" }
+gap-ngc-grpc = { path = "adapters/gap-ngc-grpc", version = "2.0.1" }
+gap-ngc-ndc = { path = "adapters/gap-ngc-ndc", version = "2.0.1" }
+gap-ngc-olap = { path = "adapters/gap-ngc-olap", version = "2.0.1" }
+gap-ngc-openapi = { path = "adapters/gap-ngc-openapi", version = "2.0.1" }
+gap-ngc-peer = { path = "adapters/gap-ngc-peer", version = "2.0.1" }
+gap-ngc-sdk = { path = "crates/gap-ngc-sdk", version = "2.0.1" }
+gap-ngc-sql = { path = "adapters/gap-ngc-sql", version = "2.0.1" }
+gap-ngc-surreal = { path = "adapters/gap-ngc-surreal", version = "2.0.1" }
+gap-ngc-vector = { path = "adapters/gap-ngc-vector", version = "2.0.1" }
+gap-plan = { path = "crates/gap-plan", version = "2.0.1" }
+gap-proto = { path = "crates/gap-proto", version = "2.0.1" }
+gap-ql = { path = "crates/gap-ql", version = "2.0.1" }
+gap-route = { path = "crates/gap-route", version = "2.0.1" }
+gap-s1 = { path = "crates/gap-s1", version = "2.0.1" }
+gap-sec = { path = "crates/gap-sec", version = "2.0.1" }
+gap-snapshot = { path = "crates/gap-snapshot", version = "2.0.1" }
+gap-server = { path = "crates/gap-server", version = "2.0.1" }
+gap-store = { path = "crates/gap-store", version = "2.0.1" }
+gap-testkit = { path = "crates/gap-testkit", version = "2.0.1" }
+gap-transport = { path = "crates/gap-transport", version = "2.0.1", default-features = false }
 
 # ---------------------------------------------------------------------------
 # Third-party crate catalogue (ADR-002; docs/evidence/crate-versions.md).

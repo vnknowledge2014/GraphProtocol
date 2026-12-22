@@ -758,7 +758,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "enrichment-bench"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "gap-ingest",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "gap-a2a"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "gap-ngc-sdk",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "gap-agui"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "bytes",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "gap-balance"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "arc-swap",
  "criterion",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "gap-cli"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "clap",
  "gap-core",
@@ -1036,7 +1036,7 @@ dependencies = [
 
 [[package]]
 name = "gap-conformance"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "apollo-compiler",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "gap-core"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "gap-exec"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1139,14 +1139,14 @@ dependencies = [
 
 [[package]]
 name = "gap-index"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
 ]
 
 [[package]]
 name = "gap-ingest"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "gap-index",
@@ -1159,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "gap-mcp"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "axum",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "gap-models"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "serde",
@@ -1200,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "gap-net"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "bytes",
@@ -1228,7 +1228,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-browser"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "futures-util",
  "gap-core",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-cli"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "gap-ngc-sdk",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-code"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "blake3",
  "futures-util",
@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-computer"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "futures-util",
  "gap-core",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-graphql"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "apollo-parser",
@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-grpc"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "blake3",
  "bytes",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-ndc"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "blake3",
  "bytes",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-olap"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "blake3",
@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-openapi"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "blake3",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-peer"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "criterion",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-sdk"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "bytes",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-sql"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "blake3",
  "futures-util",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-surreal"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "axum",
  "blake3",
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ngc-vector"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "criterion",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "gap-plan"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "blake3",
@@ -1566,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "gap-proto"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "gap-core",
@@ -1583,7 +1583,7 @@ dependencies = [
 
 [[package]]
 name = "gap-ql"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "gap-core",
@@ -1596,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "gap-route"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "gap-index",
@@ -1605,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "gap-s1"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "gap-core",
  "gap-net",
@@ -1616,7 +1616,7 @@ dependencies = [
 
 [[package]]
 name = "gap-sec"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "criterion",
  "fips203",
@@ -1629,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "gap-server"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1692,7 +1692,7 @@ dependencies = [
 
 [[package]]
 name = "gap-snapshot"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1712,7 +1712,7 @@ dependencies = [
 
 [[package]]
 name = "gap-store"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "blake3",
  "gap-core",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "gap-testkit"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "futures-util",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "gap-transport"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "arc-swap",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "gapbench"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "apollo-compiler",
  "axum",
@@ -3335,7 +3335,7 @@ dependencies = [
 
 [[package]]
 name = "routebench"
-version = "0.1.0"
+version = "2.0.1"
 dependencies = [
  "blake3",
  "gap-core",

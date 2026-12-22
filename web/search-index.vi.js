@@ -50,11 +50,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Bản Mới: GAP v2.0.1 (Động cơ M21 + Bản vá Bảo mật M20 r7–r12) Trang chủ Tài liệu GAP Bản vá Bảo mật v2.0.1 ( M20 r7–r12 , 2026-12-22 , m20_security_hardening 14/14 ): Phát hành trên đỉnh bất biến v2.0.0 ( 9dde231 ) với 0 crate ngoài mới và 40/40 crate #![forbid(unsafe_code)] . Chặn bom fragment chưa định nghĩa/đệ quy trên GraphQL, AG-UI, MCP; vá vượt phân quyền đa hình @skip / @include ; giới hạn submitTask , biến giải thích độ sâu 4 và foreach persisted-op; sửa lỗi amplification/shadowing/false-positive; truyền đồng bộ LimitsCon"
   },
   {
-    "title": "GAP v2.0 Product Launch Overview (1080p) — Trang chủ Tài liệu GAP",
+    "title": "GAP v2.0.1 Product Launch Overview (1080p) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#launch-videos",
-    "snippet": "Xem video ra mắt chuẩn 1080p giới thiệu Động cơ Thích ứng Phần cứng M21 , 15 giao thức hợp nhất và 40/40 crate Rust không unsafe (0 crate ngoài mới). GAP v2.0 Product Launch Overview (Thuyết",
-    "keywords": "GAP v2.0 Product Launch Overview (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p giới thiệu Động cơ Thích ứng Phần cứng M21 , 15 giao thức hợp nhất và 40/40 crate Rust không unsafe (0 crate ngoài mới). GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). Động cơ Thích ứng Phần cứng ( M21 ) · 15 Giao thức · 40/40 crate Rust không unsafe . GAP v2.0 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p) Trình duyệt không hỗ trợ"
+    "snippet": "Xem video ra mắt chuẩn 1080p giới thiệu Động cơ Thích ứng Phần cứng M21 , 15 giao thức hợp nhất và 40/40 crate Rust không unsafe (0 crate ngoài mới). GAP v2.0.1 Product Launch Overview (Thuy",
+    "keywords": "GAP v2.0.1 Product Launch Overview (1080p) Trang chủ Tài liệu GAP Xem video ra mắt chuẩn 1080p giới thiệu Động cơ Thích ứng Phần cứng M21 , 15 giao thức hợp nhất và 40/40 crate Rust không unsafe (0 crate ngoài mới). GAP v2.0.1 Product Launch Overview (Thuyết minh Tiếng Việt · 1080p) Trình duyệt không hỗ trợ phát MP4 ( tải video Tiếng Việt ). Động cơ Thích ứng Phần cứng ( M21 ) · 15 Giao thức · 40/40 crate Rust không unsafe . GAP v2.0.1 Product Launch Overview (Thuyết minh Tiếng Anh · 1080p) Trình duyệt không hỗ"
   },
   {
     "title": "GAP là gì?",

@@ -1,4 +1,4 @@
-# GAP Rust Crates & SDK Integration Guide (`v2.0.0`)
+# GAP Rust Crates & SDK Integration Guide (`v2.0.1`)
 
 ## 1. Crate Layer Map (`ARC-001`..`ARC-003`, `FED-014`, `OPS-055`)
 
@@ -15,7 +15,7 @@ GAP separates responsibilities across strict dependency layers (`tools/layers.to
 
 ## 2. Adding GAP Crates to `Cargo.toml` (`embed-minimal`, `embed-ipc`, or `full`)
 
-GAP crates are installed from the Git repository (not yet published to `crates.io`). Require Rust `1.98.1` (`edition = "2024"`). External embedders select only the transport surface they need:
+GAP crates are installed from the Git repository (not yet published to `crates.io`). Workspace crates, `fuzz`, the Python SDK (`sdks/python`), and the TypeScript SDK (`sdks/typescript`) are versioned at **`2.0.1`** and require Rust `1.98.1` (`edition = "2024"`). External embedders select only the transport surface they need:
 
 - **`embed-minimal`:** Direct in-process `EmbeddedGateway` (`0` active listener modes valid per `OPS-050`), `execute()`/`decide()`, hot `register_branch()`/`unregister_branch()`, `routes_explicit()`, and `with_a2a_text_agent()` without compiling HTTP/3, S1, or external adapters.
 - **`embed-ipc` (`OPS-055`):** Extends `embed-minimal` to compile local IPC listeners and connectors (`unix://`, `npipe://`, `stdio://`) while still omitting TCP `http_server`, `http3` QUIC, and external WAN adapters.

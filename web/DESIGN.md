@@ -57,7 +57,7 @@ All neutrals use cool architectural Zinc/Carbon steps interpolated in `oklab` (`
   `'Geist', 'Plus Jakarta Sans', 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif`
 - **Monospace / Telemetry Stack:**
   `'Geist Mono', 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace`
-- **Numeric Discipline:** `font-variant-numeric: tabular-nums` MUST be applied to all KPI metrics, token counts, latency benchmarks, tables, step counters, and version badges (`v2.0.0`, `1,830+`, `90.4 µs`, `59/59`).
+- **Numeric Discipline:** `font-variant-numeric: tabular-nums` MUST be applied to all KPI metrics, token counts, latency benchmarks, tables, step counters, and version badges (`v2.0.1`, `1,830+`, `90.4 µs`, `59/59`).
 - **Fluid Scale & Ratio Guardrail (WCAG 1.4.4):**
   - Display Hero `h1`: `clamp(2.05rem, 1.4rem + 2.4vw, 3.1rem)` (`line-height: 1.12`, `letter-spacing: -0.03em`, max <= 1.52x min so 500% zoom always reaches >= 200%).
   - Section `h2`: `clamp(1.38rem, 1.18rem + 0.65vw, 1.78rem)` (`line-height: 1.24`, `letter-spacing: -0.02em`).

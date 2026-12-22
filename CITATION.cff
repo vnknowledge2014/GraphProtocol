@@ -4,16 +4,20 @@ message: If you use Graph Agent Protocol (GAP) software, specifications, or benc
 title: 'Graph Agent Protocol (GAP): Unified Typed GraphQL-Profile Gateway, Progressive
   Disclosure, and Zero-Trust Governance for AI Agents'
 type: software
-version: 0.1.0-rc.1
-date-released: '2026-11-16'
+version: 2.0.1
+date-released: '2026-12-22'
 license: Apache-2.0
 repository-code: https://github.com/vnknowledge2014/GraphProtocol
 url: https://github.com/vnknowledge2014/GraphProtocol
-abstract: GAP is a typed GraphQL-profile protocol and Rust reference gateway unifying
-  heterogeneous APIs, relational/graph stores, code indices, MCP servers, and durable
-  A2A tasks behind three-level progressive disclosure, batched DataLoader federation,
-  wait-free immutable snapshots, deterministic Cedar authorization, and fail-closed
-  schema-drift/rug-pull protection.
+abstract: >-
+  GAP v2.0.1 (Milestones M0–M21 + M20 r7–r12 security patch) is a typed
+  GraphQL-profile protocol and Rust reference gateway unifying 15 backend protocols
+  (REST/OpenAPI, GraphQL, gRPC, SQL, CLI, Code, MCP, Vector, Peer, NDC, OLAP,
+  SurrealDB v3/v4, A2A v1.0, Browser/WebMCP, and Desktop Computer Use) behind
+  three-level progressive disclosure, batched DataLoader federation, wait-free
+  immutable snapshots, deterministic Cedar authorization, post-quantum TLS/receipts,
+  and the M21 Adaptive Hardware-Symbiotic Engine across 40/40 #![forbid(unsafe_code)]
+  crates with 0 new external crates in M21/v2.0.1.
 keywords:
 - agent protocol
 - GraphQL
@@ -40,5 +44,8 @@ preferred-citation:
     affiliation: Infinite Agent Labs
     email: office@infiniteagentlabs.com
     orcid: https://orcid.org/0009-0009-4741-5637
-  notes: Preprint manuscript and GAP-Bench/RouteBench reproducible artifacts in paper/
-    and bench/results/.
+  notes: >-
+    Reference Release v2.0.1 (M0–M21 + M20 r7–r12 security patch; 15 unified
+    protocols; 40/40 #![forbid(unsafe_code)] crates; Adaptive Hardware-Symbiotic
+    Engine; 0 new external crates in M21/v2.0.1); preprint manuscript and
+    GAP-Bench/RouteBench reproducible artifacts in paper/ and bench/results/.

@@ -1,4 +1,4 @@
-# All 15 Branch Protocols, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.0.0`)
+# All 15 Branch Protocols, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.0.1`)
 
 GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[router]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
@@ -371,3 +371,11 @@ max_bloom_bytes = 262144
 
 - **`gap doctor` (`engine.adaptive`, `check_adaptive_engine`, `OPT-016`):** Reports detected `HardwareProfile` (`simd_tier`, `cache_line_bytes`, `logical_cores`, `recommended_hot_shards`, `recommended_bg_threads`, `unsafe_policy=forbid`), validates `[engine]` bounds, and executes a negative-only `SplitBlockBloomFilter` self-test (`filter_self_test=ok`).
 - **Negative-Only Zero-Trust Rule (`OPT-001`):** Probabilistic filters prove definite absence (`0%` FN) only; positive answers MUST always be verified authoritatively and filters never produce `Allow` decisions or bypass Cedar (`INV-04`, `INV-09`).
+
+## 12. Security Patch `v2.0.1`: `LimitsConfig` Propagation (`M20 r7–r12`)
+
+In `v2.0.1`, `gap-server/src/assemble.rs` propagates the gateway's configured `[limits]` (`LimitsConfig`) directly to every non-GraphQL protocol facade so pre-validation bounds apply uniformly across all ingress doors (no hardcoded defaults):
+
+- **MCP (`adapters/gap-mcp/src/inbound/mod.rs`):** `McpFacade::builder(...).limits(cfg.limits.clone())` enforces configured request, variable, fragment, and embedded GAP-QL pre-validation bounds on MCP tool calls.
+- **AG-UI (`adapters/gap-agui/src/facade.rs`):** `AgUiFacade::new(...).with_limits(cfg.limits.clone())` runs `gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth` (and embedded-GAP-QL variable scanning) before emitting execution tool calls, returning `run_error` on limit violations.
+- **A2A (`crates/gap-server/src/runtime_m8/a2a_wiring.rs`):** `ServerA2aTaskBackend::new(...).with_limits(cfg.limits.clone())` pre-validates `submit_gapql` documents and variables with `check_raw_gapql_with_vars_pre_validation_limits_at_depth`; `adapters/gap-a2a/src/inbound.rs` maps `ErrorCode::ComplexityExceeded` and `ErrorCode::DepthExceeded` to HTTP `400` (`INVALID_ARGUMENT`).
