@@ -191,7 +191,7 @@ x509-parser = "0.18.1"
 
 # Added for ADR-041 / WP-M10-01 (2026-12-06): pure-Rust FIPS 203 (ML-KEM) & FIPS 204 (ML-DSA) Post-Quantum Cryptography.
 fips203 = { version = "0.5.0", default-features = false, features = ["default-rng", "ml-kem-768", "ml-kem-1024"] }
-fips204 = { version = "0.5.1", default-features = false, features = ["default-rng", "ml-dsa-65", "ml-dsa-87"] }
+fips204 = { version = "0.5.2", default-features = false, features = ["default-rng", "ml-dsa-65", "ml-dsa-87"] }
 
 # Added for ADR-053 / WP-M17-01 (2026-12-16): SO_REUSEPORT listener options (already vendored via tokio/hyper).
 socket2 = { version = "0.6.5", features = ["all"] }

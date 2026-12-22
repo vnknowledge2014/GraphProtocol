@@ -228,6 +228,14 @@ fn strip_markers_linear(input: &str) -> String {
             idx += tok_len;
             continue;
         }
+        if rest.starts_with("<|>") {
+            if let Some(start) = open_stack.pop() {
+                out.truncate(start);
+            }
+            out.push(' ');
+            idx += 3;
+            continue;
+        }
         if rest.starts_with("<|") {
             open_stack.push(out.len());
             out.push_str("<|");
