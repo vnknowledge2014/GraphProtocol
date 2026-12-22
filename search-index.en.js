@@ -809,8 +809,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21) — Releases (M8–M21) & Benchmarks",
     "section": "Operations & Reference",
     "href": "reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.0.0 (Milestone M21 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates · ADR-057 .. 059 , OPT-001 .. 016 ): Shipped the Adaptive Hardware-Symbiotic Engine ( spec/20-adaptive-engine.md , ",
-    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21) Releases (M8–M21) & Benchmarks GAP v2.0.0 (Milestone M21 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates · ADR-057 .. 059 , OPT-001 .. 016 ): Shipped the Adaptive Hardware-Symbiotic Engine ( spec/20-adaptive-engine.md , 180/180 WPs done, 59 ADRs): negative-only zero-trust SplitBlockBloomFilter , BinaryFuse8Filter (auto-fallback), CSPRNG CountMinSketch , HyperLogLog , and dual-window RotatingNegativeShield ; startup HardwareProfile &amp; deterministic zero-ML AdaptiveSelector "
+    "snippet": "GAP v2.0.1 (Security Patch · M20 r7–r12 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates): Landed six follow-up M20 security-hardening rounds on top of immutable v2.0.0 ( 9dde231 ) across ga",
+    "keywords": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21) Releases (M8–M21) & Benchmarks GAP v2.0.1 (Security Patch · M20 r7–r12 · 2026-12-22 · 40/40 zero- unsafe · 0 new crates): Landed six follow-up M20 security-hardening rounds on top of immutable v2.0.0 ( 9dde231 ) across gap-ql , gap-plan , gap-transport , gap-mcp , gap-agui , gap-a2a , and gap-server ( m20_security_hardening 14/14 ): rejected undefined/cyclic fragment bombs and embedded submitTask GAP-QL bombs, closed @skip / @include polymorphic authz bypasses, hardened submit"
   },
   {
     "title": "2. GAP v2.0.0 (M21) Adaptive Engine Release Benchmarks (bench/results/m21/) — Releases (M8–M21) & Benchmarks",

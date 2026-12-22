@@ -809,8 +809,8 @@ window.GAP_SEARCH_INDEX = [
     "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
-    "snippet": "GAP v2.0.0 (Cột mốc M21 · 2026-12-22 · 40/40 không unsafe · 0 crate mới · ADR-057 .. 059 , OPT-001 .. 016 ): Phát hành Động cơ Thích ứng Cộng sinh Phần cứng ( spec/20-adaptive-engine.md , 18",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) Lịch sử Phiên bản (M8–M21) & Đo đạc GAP v2.0.0 (Cột mốc M21 · 2026-12-22 · 40/40 không unsafe · 0 crate mới · ADR-057 .. 059 , OPT-001 .. 016 ): Phát hành Động cơ Thích ứng Cộng sinh Phần cứng ( spec/20-adaptive-engine.md , 180/180 WP, 59 ADR): bộ lọc chỉ phủ định zero-trust SplitBlockBloomFilter , BinaryFuse8Filter (tự quay về SBBF), CountMinSketch CSPRNG, HyperLogLog và RotatingNegativeShield ; HardwareProfile &amp; AdaptiveSelector tất định 0-ML; SlotPoolRing không cấp phát ( 4,"
+    "snippet": "GAP v2.0.1 (Bản vá Bảo mật · M20 r7–r12 · 2026-12-22 · 40/40 không unsafe · 0 crate mới): Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến v2.0.0 ( 9dde231 ) trên gap-ql , gap-",
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) Lịch sử Phiên bản (M8–M21) & Đo đạc GAP v2.0.1 (Bản vá Bảo mật · M20 r7–r12 · 2026-12-22 · 40/40 không unsafe · 0 crate mới): Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến v2.0.0 ( 9dde231 ) trên gap-ql , gap-plan , gap-transport , gap-mcp , gap-agui , gap-a2a và gap-server ( m20_security_hardening 14/14 ): chặn bom fragment chưa định nghĩa/vòng lặp và bom GAP-QL nhúng trong submitTask , vá vượt quyền đa hình @skip / @include , cứng hóa giá trị mặc định biến submit"
   },
   {
     "title": "2. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
