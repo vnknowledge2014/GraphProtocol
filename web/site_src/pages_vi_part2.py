@@ -840,7 +840,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
                 ),
             },
         ],
-        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v2.0.0)
+        "markdown": """# Đa Chế độ, Cache, Embeddings, `[router]` & PQC (GAP v2.0.1)
 
 - **`[router]` System-1 v2 & HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Hỗ trợ `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), tiêu chí `NOUL` 2 khóa `{"true","false"}`, `score.legend` object/string, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, hạ cấp fail-closed `INV-17`, xóa hiệu chuẩn `RTE-067` và kiểm tra `gap doctor`.
 
@@ -855,17 +855,17 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+            "Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.1) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
         ),
         "learn_bullets": [
-            "Theo dõi từng nâng cấp từ M8 (v1.1) đến M21 (v2.0.0) kèm mã ADR, OPT và bất biến tương ứng.",
+            "Theo dõi từng nâng cấp từ M8 (v1.1) đến v2.0.1 (M21 + M20 r7–r12) kèm mã ADR, OPT và bất biến tương ứng.",
             "Tra cứu thông lượng, mức tiết kiệm RAM/wire và độ trễ p50/p99 trên toàn bộ M21 Động cơ Thích ứng, M17 LMAX, M16, M9 và M8.",
             "Xem các cổng kiểm định egress, che bí mật, 0 FN, 40/40 forbid(unsafe_code) và 0 crate ngoài mới.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21)",
+                "h2": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.1 (M21 + M20 r7–r12)",
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>GAP v2.0.1 (Bản vá Bảo mật · <code>M20 r7–r12</code> · <code>2026-12-22</code> · <code>40/40</code> không <code>unsafe</code> · <code>0</code> crate mới):</strong> Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến <code>v2.0.0</code> (<code>9dde231</code>) trên <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-mcp</code>, <code>gap-agui</code>, <code>gap-a2a</code> và <code>gap-server</code> (<code>m20_security_hardening</code> <strong>14/14</strong>): chặn bom fragment chưa định nghĩa/vòng lặp và bom GAP-QL nhúng trong <code>submitTask</code>, vá vượt quyền đa hình <code>@skip</code>/<code>@include</code>, cứng hóa giá trị mặc định biến <code>submitTask</code>, giới hạn biến explain độ sâu 4 và <code>foreach</code> persisted operation, truyền <code>LimitsConfig</code> xuống MCP/AG-UI/A2A, và sửa các lỗi amplification/shadowing/false-positive.</li>

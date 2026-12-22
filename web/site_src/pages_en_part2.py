@@ -841,7 +841,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
                 ),
             },
         ],
-        "markdown": """# Multi-Mode Transports, Cache, Embeddings, `[router]` & PQC (GAP v2.0.0)
+        "markdown": """# Multi-Mode Transports, Cache, Embeddings, `[router]` & PQC (GAP v2.0.1)
 
 - **`[router]` System-1 v2 & Native HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Supports `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), optional 2-key `{"true","false"}` `NOUL` criteria, object/string `score.legend`, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, fail-closed `INV-17` fallback, `RTE-067` recalibration, and `gap doctor` checks.
 
@@ -856,17 +856,17 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
     u, _ = _ctx("releases-and-benchmarks")
     pages["releases-and-benchmarks"] = {
         "lead": (
-            "Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.0) and verified local release benchmark tables from bench/results/."
+            "Chronological release notes across milestones M8 through M21 (v1.1 through v2.0.1) and verified local release benchmark tables from bench/results/."
         ),
         "learn_bullets": [
-            "Trace every capability shipped from M8 (v1.1) to M21 (v2.0.0) with exact ADR, OPT, and invariant IDs.",
+            "Trace every capability shipped from M8 (v1.1) to v2.0.1 (M21 + M20 r7–r12) with exact ADR, OPT, and invariant IDs.",
             "Inspect measured throughput, memory reductions, and p50/p99 latencies across all M21 Adaptive Engine, M17 LMAX, M16, M9, and M8 suites.",
             "Review egress, redaction, zero-FN, 40/40 forbid(unsafe_code), and 0-new-crate gates enforced before release.",
         ],
         "sections": [
             {
                 "id": "m8-m15-history",
-                "h2": "1. Release Changelog: GAP v1.1 (M8) to v2.0.0 (M21)",
+                "h2": "1. Release Changelog: GAP v1.1 (M8) to v2.0.1 (M21 + M20 r7–r12)",
                 "subheadings": [],
                 "html": f"""<ul>
   <li><strong>GAP v2.0.1 (Security Patch · <code>M20 r7–r12</code> · <code>2026-12-22</code> · <code>40/40</code> zero-<code>unsafe</code> · <code>0</code> new crates):</strong> Landed six follow-up M20 security-hardening rounds on top of immutable <code>v2.0.0</code> (<code>9dde231</code>) across <code>gap-ql</code>, <code>gap-plan</code>, <code>gap-transport</code>, <code>gap-mcp</code>, <code>gap-agui</code>, <code>gap-a2a</code>, and <code>gap-server</code> (<code>m20_security_hardening</code> <strong>14/14</strong>): rejected undefined/cyclic fragment bombs and embedded <code>submitTask</code> GAP-QL bombs, closed <code>@skip</code>/<code>@include</code> polymorphic authz bypasses, hardened <code>submitTask</code> op/variable defaults and depth-4 explain/<code>foreach</code> persisted bounds, propagated <code>LimitsConfig</code> to MCP/AG-UI/A2A facades, and fixed amplification/shadowing/false-positive regressions.</li>

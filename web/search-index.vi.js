@@ -12,7 +12,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/index.html#get-started-paths",
     "snippet": "Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp",
-    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v2.0.0 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
+    "keywords": "Lộ trình Bắt đầu Trang chủ Tài liệu GAP Trực quan · 5 Phút 5 Hình động Khám phá Xem mô phỏng 651 token, gom lô N+1, 4 chốt an toàn, 0-ML và mesh nhúng. Thực hành · 15 Phút Tour of GAP Sandbox Chạy và sửa truy vấn ShopOps trực tiếp trên trình duyệt kèm JSON &amp; Packet Trace. Nền tảng &amp; Học viện Nhập môn &amp; 16 Bài Học viện Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust. v2.0.1 · Dev &amp; Ops CLI Hub, Embed SDK &amp; Đa Chế độ Triển khai embed"
   },
   {
     "title": "Bộ tính Token Tương tác (N = 10..1.000) — Trang chủ Tài liệu GAP",
@@ -43,11 +43,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "Vì sao Chọn GAP Trang chủ Tài liệu GAP 01 Cố định 651 Tokens 651 tokens so với 203.421 ở N=1.000. 02 Hết Vòng lặp N+1 Tự gom truy vấn liên nhánh thành 1 lượt. 03 Chặn Rug-Pull &amp; SSRF Ghim hash khóa tool; lọc IP nội bộ. 04 Phân quyền Bằng Mã Luật Cedar tất định thay thế đoán quyền AI. 3 Mặt phẳng Khám phá, đường chạy 0-ML và snapshot. 15 Giao thức REST, SQL, GraphQL, gRPC, CLI, Vector, SurrealDB, MCP, A2A. Zero-Trust &amp; PQC Cedar, W3C receipt, EgressGuard, PQC TLS 1.3. Phát hành"
   },
   {
-    "title": "Bản Mới: GAP v2.0.0 (M21 — Động cơ Thích ứng Cộng sinh Phần cứng) — Trang chủ Tài liệu GAP",
+    "title": "Bản Mới: GAP v2.0.1 (Động cơ M21 + Bản vá Bảo mật M20 r7–r12) — Trang chủ Tài liệu GAP",
     "section": "Bắt đầu",
     "href": "vi/index.html#gap-v11-m8",
-    "snippet": "Động cơ Thích ứng Phần cứng ( M21 , spec/20-adaptive-engine.md , ADR-057 .. 059 , OPT-001 .. 016 ): Bổ sung bộ lọc xác suất chỉ phủ định zero-trust ( SplitBlockBloomFilter , BinaryFuse8Filte",
-    "keywords": "Bản Mới: GAP v2.0.0 (M21 — Động cơ Thích ứng Cộng sinh Phần cứng) Trang chủ Tài liệu GAP Động cơ Thích ứng Phần cứng ( M21 , spec/20-adaptive-engine.md , ADR-057 .. 059 , OPT-001 .. 016 ): Bổ sung bộ lọc xác suất chỉ phủ định zero-trust ( SplitBlockBloomFilter , BinaryFuse8Filter , CountMinSketch , HyperLogLog , RotatingNegativeShield ), HardwareProfile &amp; AdaptiveSelector tất định 0-ML, SlotPoolRing không cấp phát ( 4,8 M ops/s , ổn định con trỏ 100,00% ), cấu hình [engine] + gap doctor engine.adaptive ( check_adaptive_engine ), "
+    "snippet": "Bản vá Bảo mật v2.0.1 ( M20 r7–r12 , 2026-12-22 , m20_security_hardening 14/14 ): Phát hành trên đỉnh bất biến v2.0.0 ( 9dde231 ) với 0 crate ngoài mới và 40/40 crate #![forbid(unsafe_code)]",
+    "keywords": "Bản Mới: GAP v2.0.1 (Động cơ M21 + Bản vá Bảo mật M20 r7–r12) Trang chủ Tài liệu GAP Bản vá Bảo mật v2.0.1 ( M20 r7–r12 , 2026-12-22 , m20_security_hardening 14/14 ): Phát hành trên đỉnh bất biến v2.0.0 ( 9dde231 ) với 0 crate ngoài mới và 40/40 crate #![forbid(unsafe_code)] . Chặn bom fragment chưa định nghĩa/đệ quy trên GraphQL, AG-UI, MCP; vá vượt phân quyền đa hình @skip / @include ; giới hạn submitTask , biến giải thích độ sâu 4 và foreach persisted-op; sửa lỗi amplification/shadowing/false-positive; truyền đồng bộ LimitsCon"
   },
   {
     "title": "GAP v2.0 Product Launch Overview (1080p) — Trang chủ Tài liệu GAP",
@@ -120,11 +120,11 @@ window.GAP_SEARCH_INDEX = [
     "keywords": "4. Hai Bộ não, Đường chạy Nóng 0-ML (Hạ cấp INV-17) Trực quan Tương tác (5 Primers) Các bộ trợ giúp neural ( System-1 Định tuyến Quyết định System-1 Mô hình phân loại cực nhanh ( Query.gap.decide ) chỉ trả về quyết định đúng/sai và điểm tin cậy mà không sinh một token văn bản nào. outputTokens == 0 , tự hạ cấp an toàn về BM25 nếu tắt ( INV-17 ). / embedding) hỗ trợ tìm kiếm ở tầng ngoài, nhưng tách ly hoàn toàn khỏi đường thực thi không ML Đường Thực thi Không ML Không dùng mô hình AI hay LLM ở khâu kiểm tra quyền và lấy dữ liệu"
   },
   {
-    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.0.0) — Trực quan Tương tác (5 Primers)",
+    "title": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.0.1) — Trực quan Tương tác (5 Primers)",
     "section": "Bắt đầu",
     "href": "vi/getting-started/visual-primers.html#primer-mesh",
     "snippet": "Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ",
-    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.0.0) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
+    "keywords": "5. Mesh Nhúng, IPC Cục bộ (embed-ipc) & A2A Hai Chế độ (v2.0.1) Trực quan Tương tác (5 Primers) Ứng dụng Rust của bạn có thể nhúng thẳng GAP ngay trong cùng tiến trình ( không spawn process con Mesh Nhúng &amp; IPC Trong Tiến trình Nhúng thẳng lõi GAP vào ứng dụng Rust ( embed-minimal ) hoặc thêm IPC cục bộ unix:// / npipe:// / stdio:// ( embed-ipc ) mà không kéo HTTP/3 hay adapter WAN. EmbeddedGatewayBuilder + routes_explicit() + enable_local_ipc() ( ADR-047 , ADR-048 ). ), chuyển lời nhắc cho agent A2A Agent2Agent (A2A v1.0) Hai Chế độ Gi"
   },
   {
     "title": "Tour GAP Thực hành (15 phút)",
@@ -621,7 +621,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Tích hợp AI Agent",
     "href": "vi/agents/agent-skill.html",
     "snippet": "Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi.",
-    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.0.0 — từ Động cơ Thích ứng Cộng sinh Phần cứng M21 ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016, bộ lọc xác suất chỉ phủ định, Redactor Aho-Corasick, bitset Cedar, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, lá chắn SQLite, SlotPoolRing), 40/40 crate không unsafe & 0 crate mới, Computer Use & Browser UI Graph, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân GAPB v1, 0-3 chế độ truyền tải động, 15 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
+    "keywords": "Tải Skill cho AI Agent Tải gói skill chuẩn agentskills.io (gap-protocol.zip) kèm SKILL.md, tài liệu tham chiếu và cấu hình mẫu cho Antigravity, Claude Code, Cursor, OpenCode, Codex và Pi. Cung cấp ngay cho AI Coding Assistant toàn bộ tri thức chuẩn mực về GAP v2.0.1 — gồm bản vá bảo mật M20 r7–r12 và Động cơ Thích ứng Cộng sinh Phần cứng M21 ([engine] AdaptiveEngineConfig, check_adaptive_engine, OPT-001..016, bộ lọc xác suất chỉ phủ định, Redactor Aho-Corasick, bitset Cedar, SQ8/Binary/CSR-HNSW, Block-Max WAND, Bloom semi-join, SoA, lá chắn SQLite, SlotPoolRing), 40/40 crate không unsafe & 0 crate mới, Computer Use & Browser UI Graph, System-1 Decision v2, vòng đệm LMAX Disruptor, khung nhị phân GAPB v1, 0-3 chế độ truyền tải động, 15 giao thức trong gap.toml tới Query.gap.decide — chỉ trong một gói agentskills.io duy nhất."
   },
   {
     "title": "1. Tải Gói AI Agent Skill Đã Kiểm Chứng (.zip & Tệp Rời) — Tải Skill cho AI Agent",
@@ -802,15 +802,15 @@ window.GAP_SEARCH_INDEX = [
     "title": "Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html",
-    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.0 (M21), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng.",
-    "keywords": "Lịch sử Phiên bản (M8–M21) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.0 (M21), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.0) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
+    "snippet": "Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.1 (M21 + M20 r7–r12), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng.",
+    "keywords": "Lịch sử Phiên bản (M8–M21) & Đo đạc Toàn bộ lịch sử phát hành từ GAP v1.1 (M8) tới v2.0.1 (M21 + M20 r7–r12), bảng số liệu đo thực nghiệm ADR-021 / M8 / M9 / M16 / M17 LMAX / M21 Động cơ Thích ứng và liên kết cổng kiểm chứng. Lịch sử phát hành qua các cột mốc M8 đến M21 (GAP v1.1 đến v2.0.1) và bảng số liệu benchmark đo thực tế trên binary release tại bench/results/."
   },
   {
-    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
+    "title": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.1 (M21 + M20 r7–r12) — Lịch sử Phiên bản (M8–M21) & Đo đạc",
     "section": "Vận hành & Tra cứu",
     "href": "vi/reference/releases-and-benchmarks.html#m8-m15-history",
     "snippet": "GAP v2.0.1 (Bản vá Bảo mật · M20 r7–r12 · 2026-12-22 · 40/40 không unsafe · 0 crate mới): Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến v2.0.0 ( 9dde231 ) trên gap-ql , gap-",
-    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.0 (M21) Lịch sử Phiên bản (M8–M21) & Đo đạc GAP v2.0.1 (Bản vá Bảo mật · M20 r7–r12 · 2026-12-22 · 40/40 không unsafe · 0 crate mới): Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến v2.0.0 ( 9dde231 ) trên gap-ql , gap-plan , gap-transport , gap-mcp , gap-agui , gap-a2a và gap-server ( m20_security_hardening 14/14 ): chặn bom fragment chưa định nghĩa/vòng lặp và bom GAP-QL nhúng trong submitTask , vá vượt quyền đa hình @skip / @include , cứng hóa giá trị mặc định biến submit"
+    "keywords": "1. Nhật ký Phát hành: GAP v1.1 (M8) đến v2.0.1 (M21 + M20 r7–r12) Lịch sử Phiên bản (M8–M21) & Đo đạc GAP v2.0.1 (Bản vá Bảo mật · M20 r7–r12 · 2026-12-22 · 40/40 không unsafe · 0 crate mới): Hoàn thiện 6 vòng cứng hóa M20 bổ sung ngay trên đỉnh bất biến v2.0.0 ( 9dde231 ) trên gap-ql , gap-plan , gap-transport , gap-mcp , gap-agui , gap-a2a và gap-server ( m20_security_hardening 14/14 ): chặn bom fragment chưa định nghĩa/vòng lặp và bom GAP-QL nhúng trong submitTask , vá vượt quyền đa hình @skip / @include , cứng hóa giá trị mặc định biến submit"
   },
   {
     "title": "2. Số liệu Benchmark Động cơ Thích ứng GAP v2.0.0 (M21) (bench/results/m21/) — Lịch sử Phiên bản (M8–M21) & Đo đạc",

@@ -39,7 +39,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "home_hero_html": f"""<header class="home-hero">
   <div class="home-hero-top">
-    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.0.0 · Động cơ Thích ứng Phần cứng &amp; Zero-Unsafe</span>
+    <span class="hero-eyebrow"><span class="hero-status-dot" aria-hidden="true"></span>GAP v2.0.1 · Động cơ Thích ứng Phần cứng &amp; Zero-Unsafe</span>
     __COPY_MD_SLOT__
   </div>
   <h1 id="article-title" tabindex="-1">Một siêu đồ thị cho mọi công cụ AI.</h1>
@@ -59,7 +59,7 @@ def build_vi_part1() -> dict[str, dict]:
     <div class="hero-console-bar">
       <div class="hero-console-left">
         <span class="console-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>gap-cli v2.0.0</span>
+        <span>gap-cli v2.0.1</span>
       </div>
       <span>M21 Adaptive · LMAX · GAPB v1</span>
     </div>
@@ -101,7 +101,7 @@ def build_vi_part1() -> dict[str, dict]:
     <p>Bộ dựng Query 1:1 trực quan cùng 4 khóa thực hành ShopOps từ cơ bản tới zero-trust.</p>
   </a>
   <a class="track-card bento-card track-card--expert" href="{esc(u('install-and-rust-sdk'))}">
-    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.0.0 · Dev &amp; Ops</span>{chevron_svg}</div>
+    <div class="bento-card-head"><span class="track-badge track-badge--expert">v2.0.1 · Dev &amp; Ops</span>{chevron_svg}</div>
     <h3>CLI Hub, Embed SDK &amp; Đa Chế độ</h3>
     <p>Triển khai <code>embed-ipc</code>, hub UDS cục bộ, LAN PQC, cache ấm &amp; luật Cedar.</p>
   </a>
@@ -338,15 +338,16 @@ def build_vi_part1() -> dict[str, dict]:
   </a>
   <a class="pillar-card" href="{esc(u('releases-and-benchmarks'))}">
     <h3>Phát hành &amp; Benchmark</h3>
-    <p>Lịch sử v1.1–v2.0.0, Động cơ Thích ứng M21 &amp; 40/40 crate không unsafe.</p>
+    <p>Lịch sử v1.1–v2.0.1, Động cơ Thích ứng M21 &amp; bản vá bảo mật M20 r7–r12.</p>
   </a>
 </div>""",
             },
             {
                 "id": "gap-v11-m8",
-                "h2": "Bản Mới: GAP v2.0.0 (M21 — Động cơ Thích ứng Cộng sinh Phần cứng)",
+                "h2": "Bản Mới: GAP v2.0.1 (Động cơ M21 + Bản vá Bảo mật M20 r7–r12)",
                 "subheadings": [],
                 "html": f"""<ul>
+  <li><strong>Bản vá Bảo mật <code>v2.0.1</code> (<code>M20 r7–r12</code>, <code>2026-12-22</code>, <code>m20_security_hardening</code> <code>14/14</code>):</strong> Phát hành trên đỉnh bất biến <code>v2.0.0</code> (<code>9dde231</code>) với <strong>0 crate ngoài mới</strong> và <strong>40/40</strong> crate <code>#![forbid(unsafe_code)]</code>. Chặn bom fragment chưa định nghĩa/đệ quy trên GraphQL, AG-UI, MCP; vá vượt phân quyền đa hình <code>@skip</code>/<code>@include</code>; giới hạn <code>submitTask</code>, biến giải thích độ sâu 4 và <code>foreach</code> persisted-op; sửa lỗi amplification/shadowing/false-positive; truyền đồng bộ <code>LimitsConfig</code> xuống MCP, AG-UI và A2A.</li>
   <li><strong>Động cơ Thích ứng Phần cứng (<code>M21</code>, <code>spec/20-adaptive-engine.md</code>, <code>ADR-057</code>..<code>059</code>, <code>OPT-001</code>..<code>016</code>):</strong> Bổ sung bộ lọc xác suất chỉ phủ định zero-trust (<code>SplitBlockBloomFilter</code>, <code>BinaryFuse8Filter</code>, <code>CountMinSketch</code>, <code>HyperLogLog</code>, <code>RotatingNegativeShield</code>), <code>HardwareProfile</code> &amp; <code>AdaptiveSelector</code> tất định 0-ML, <code>SlotPoolRing</code> không cấp phát (<strong>4,8 M ops/s</strong>, ổn định con trỏ <strong>100,00%</strong>), cấu hình <code>[engine]</code> + <code>gap doctor</code> <code>engine.adaptive</code> (<code>check_adaptive_engine</code>), <strong>40/40</strong> crate <code>#![forbid(unsafe_code)]</code> và <strong>0 crate ngoài mới</strong>.</li>
   <li><strong>Kết quả Đo thực tế M21 (<code>bench/results/m21/m21-results.json</code>, <code>6/6 PASS</code>):</strong> <code>Redactor</code> Aho-Corasick <strong>8,19x</strong> (<strong>108,65 MiB/s</strong>); <code>sq8_int8</code> <strong>28,13%</strong> &amp; <code>binary_1bit</code> <strong>3,13%</strong> f32 + CSR-HNSW <strong>90,4 us</strong> (<strong>10.912,5 QPS</strong>, <code>R@10 1.0000</code>); Block-Max WAND BM25 <strong>58,11x</strong> (<code>0</code> sai lệch); bitset Cedar <strong>61,51x</strong> (<strong>54,9 ns/res</strong> trên 20 policy; <code>13,25x</code> / <code>53,3 ns/res</code> trên fixture 3 policy); Bloom semi-join <strong>-94,24%</strong> wire &amp; <code>ColumnarSoaTable</code> <strong>-70,49%</strong> RAM; lá chắn SQLite <code>IdempotencyStore</code> bỏ qua <strong>100,00%</strong> DB ở khóa mới (<strong>163,0 ns</strong> p50, <code>0</code> FN).</li>
   <li><strong>Cứng hóa, Computer Use &amp; System-1 v2 (<code>M20</code> <code>v1.5.1</code> / <code>M19</code> <code>v1.5.0</code> / <code>M18</code> <code>v1.4.1</code>, <code>ADR-054</code>..<code>056</code>):</strong> 0 <code>unsafe</code> trên 100% crate sản xuất, <code>gap-approval-v2</code>, <code>gap-ngc-browser</code> &amp; <code>gap-ngc-computer</code> (<code>15</code> giao thức, W3C WebMCP, <code>typeSecret</code>, <code>KillSwitch</code>), cùng <code>gemini_decisions</code> (<code>gemini-decision-2</code>), TypeSafe <code>Jev 1.16.0 LTSafe</code> và <code>laya_serve</code> (Laya <code>0.6.0</code> / <code>Vega-U</code>) qua TLS <code>https://</code> bản địa <code>gap-net</code>.</li>
@@ -395,7 +396,7 @@ def build_vi_part1() -> dict[str, dict]:
         ],
         "markdown": """# Trang chủ Tài liệu GAP
 
-GAP v2.0.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP, A2A v1.0 và Computer Use qua một siêu đồ thị định kiểu chặt tích hợp Động cơ Thích ứng Phần cứng M21 (`OPT-001..016`, `6/6` bộ đo release PASS, `0` crate ngoài mới), `40/40` crate Rust không `unsafe`, System-1 Decision v2 qua HTTPS PQC, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
+GAP v2.0.1 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, gRPC, MCP, A2A v1.0 và Computer Use qua một siêu đồ thị định kiểu chặt tích hợp Động cơ Thích ứng Phần cứng M21 (`OPT-001..016`, `6/6` bộ đo release PASS, `0` crate ngoài mới), `40/40` crate Rust không `unsafe`, System-1 Decision v2 qua HTTPS PQC, vòng đệm LMAX Disruptor, khung nhị phân `GAPB` v1, tiền phân tích `ResponseCache`, `ThreadPerCore` `SO_REUSEPORT` và 0-3 chế độ truyền tải động — giữ chi phí khám phá cố định ở **651 tokens** cùng phân quyền tất định Cedar.
 
 ## Số liệu Thực nghiệm Chính
 - Động cơ Thích ứng Phần cứng (`M21`): `Redactor` Aho-Corasick **8,19x** (**108,65 MiB/s**), Block-Max WAND BM25 **58,11x**, bitset Cedar **61,51x** (**54,9 ns/res**, 20 policy; `13,25x` / `53,3 ns/res` trên 3 policy), CSR-HNSW **90,4 us** (**10.912,5 QPS**, `R@10 1.0000`), `sq8_int8` **28,13%** / `binary_1bit` **3,13%** f32, Bloom semi-join **-94,24%** wire, `ColumnarSoaTable` **-70,49%** RAM, lá chắn SQLite **100,00%** bỏ qua DB (**163,0 ns** p50)
@@ -515,7 +516,7 @@ GAP v2.0.0 giúp AI Agent gọi hàng trăm REST API, cơ sở dữ liệu SQL, 
                 ),
             },
         ],
-        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v2.0.0)
+        "markdown": f"""# Cài đặt CLI & Rust SDK (GAP v2.0.1)
 
 1. **Cài CLI (`22` lệnh con):** `cargo install --git https://github.com/vnknowledge2014/GraphProtocol gap-cli --locked` (gồm `exec`, `ls`, `search`, `schema`, `decide`, `hub`).
 2. **Crate Rust & Mesh Nhúng (`embed-minimal` / `embed-ipc`):** Nhúng `EmbeddedGatewayBuilder` với `routes_explicit()`, gọi trực tiếp `execute()` / `decide()`, bật/tắt nóng `0`–`3` chế độ (`enable_local_ipc()` / `set_transport_modes()`), và tăng tốc khởi động bằng `SnapshotCache`.
