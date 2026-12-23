@@ -1023,7 +1023,25 @@ pub(super) fn build_peer_connector_parts(
     Ok((pcfg, redactor, token_exchanger, tls_cfg))
 }
 
-/// Builds an outbound federated peer GAP node branch via [`PeerConnector`] (`FED-001`..`FED-010`).
+#[cfg(feature = "adapter-peer")]
+fn bounded_stdio_client_config(cfg: &GapConfig) -> gap_ngc_sdk::stdio::StdioClientConfig {
+    let default = gap_ngc_sdk::stdio::StdioClientConfig::default();
+    let max_request_bytes = usize::try_from(cfg.limits.max_request_body_bytes)
+        .ok()
+        .filter(|&n| n > 0)
+        .unwrap_or(default.max_request_bytes);
+    let max_response_bytes = usize::try_from(cfg.limits.max_response_body_bytes)
+        .ok()
+        .filter(|&n| n > 0)
+        .unwrap_or(default.max_response_bytes);
+    gap_ngc_sdk::stdio::StdioClientConfig {
+        max_request_bytes,
+        max_response_bytes,
+        ..default
+    }
+}
+
+/// Builds an outbound federated peer GAP node branch via [`PeerConnector`] (`FED-001`..`FED-010`, `FED-020`..`FED-022`).
 ///
 /// # Errors
 ///
@@ -1039,6 +1057,7 @@ pub async fn build_default_peer_branch(
 ) -> Result<BranchRuntime, BranchBuildError> {
     let (pcfg, redactor, token_exchanger, tls_cfg) =
         build_peer_connector_parts(server_file, branch_index, branch_id, trust_tier, spec)?;
+    let cfg = server_file.config();
 
     match spec.transport {
         PeerTransportKind::Http => {
@@ -1089,6 +1108,152 @@ pub async fn build_default_peer_branch(
             .map_err(|err| BranchBuildError::ConnectorInit {
                 branch_id: branch_id.clone(),
                 reason: err.to_string(),
+            })?;
+            wrap_connector_with_redactor(branch_id, connector, &redactor).await
+        }
+        PeerTransportKind::Unix => {
+            let client_cfg = bounded_stdio_client_config(cfg);
+            let mut uds_cfg =
+                gap_ngc_peer::UdsPeerConfig::from_endpoint(&pcfg.endpoint).map_err(|err| {
+                    BranchBuildError::ConnectorInit {
+                        branch_id: branch_id.clone(),
+                        reason: redactor.redact_error_message(&err.to_string()),
+                    }
+                })?;
+            uds_cfg.client_config = client_cfg;
+            uds_cfg.redactor = Arc::clone(&redactor);
+            uds_cfg.endpoint_hint = Some(pcfg.endpoint.clone());
+            let transport = gap_ngc_peer::UdsPeerTransport::new(uds_cfg);
+            let connector = PeerConnector::with_security(
+                pcfg,
+                transport,
+                Arc::clone(&redactor),
+                token_exchanger,
+            )
+            .map_err(|err| BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: redactor.redact_error_message(&err.to_string()),
+            })?;
+            wrap_connector_with_redactor(branch_id, connector, &redactor).await
+        }
+        PeerTransportKind::Stdio => {
+            let client_cfg = bounded_stdio_client_config(cfg);
+            let parsed =
+                gap_core::transport_mode::EndpointUri::parse(&pcfg.endpoint).map_err(|err| {
+                    BranchBuildError::ConnectorInit {
+                        branch_id: branch_id.clone(),
+                        reason: redactor.redact_error_message(&err.to_string()),
+                    }
+                })?;
+            let binary_path = parsed
+                .path()
+                .filter(|p| parsed.host().is_none() && p.starts_with('/'))
+                .map(PathBuf::from)
+                .ok_or_else(|| BranchBuildError::ConnectorInit {
+                    branch_id: branch_id.clone(),
+                    reason: format!(
+                        "branches[{branch_index}].peer stdio endpoint requires an absolute path (FED-021)"
+                    ),
+                })?;
+            let sha256 = spec.sha256.as_deref().ok_or_else(|| {
+                BranchBuildError::ConnectorInit {
+                    branch_id: branch_id.clone(),
+                    reason: format!(
+                        "branches[{branch_index}].peer requires `sha256` for stdio transport (SEC-062)"
+                    ),
+                }
+            })?;
+            let mut allow_list = gap_sec::manifest::ExecAllowList::new();
+            allow_list
+                .register(&binary_path, Some(sha256))
+                .map_err(|err| BranchBuildError::ConnectorInit {
+                    branch_id: branch_id.clone(),
+                    reason: redactor.redact_error_message(&err.to_string()),
+                })?;
+            let launcher = gap_sec::sandbox::SandboxLauncher::new(allow_list);
+            let work_dir = server_file.base_dir().to_path_buf();
+            let idle_ttl = Duration::from_millis(
+                spec.idle_ttl_ms
+                    .unwrap_or(cfg.transport_modes.local_ipc.stdio_idle_ttl_ms),
+            );
+            let mut stdio_cfg =
+                gap_ngc_peer::StdioPeerConfig::new(binary_path, trust_tier, work_dir, launcher)
+                    .with_args(spec.args.clone())
+                    .with_idle_ttl(idle_ttl)
+                    .with_client_config(client_cfg);
+            stdio_cfg.redactor = Arc::clone(&redactor);
+            stdio_cfg.endpoint_hint = Some(pcfg.endpoint.clone());
+            let transport = gap_ngc_peer::StdioPeerTransport::new(stdio_cfg).map_err(|err| {
+                BranchBuildError::ConnectorInit {
+                    branch_id: branch_id.clone(),
+                    reason: redactor.redact_error_message(&err.to_string()),
+                }
+            })?;
+            let connector = PeerConnector::with_security(
+                pcfg,
+                transport,
+                Arc::clone(&redactor),
+                token_exchanger,
+            )
+            .map_err(|err| BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: redactor.redact_error_message(&err.to_string()),
+            })?;
+            wrap_connector_with_redactor(branch_id, connector, &redactor).await
+        }
+        PeerTransportKind::Ssh => {
+            let client_cfg = bounded_stdio_client_config(cfg);
+            let parsed =
+                gap_core::transport_mode::EndpointUri::parse(&pcfg.endpoint).map_err(|err| {
+                    BranchBuildError::ConnectorInit {
+                        branch_id: branch_id.clone(),
+                        reason: redactor.redact_error_message(&err.to_string()),
+                    }
+                })?;
+            let remote_command = match parsed.path() {
+                Some(p) if !spec.args.is_empty() => {
+                    let mut cmd = Vec::with_capacity(spec.args.len() + 1);
+                    cmd.push(p.to_owned());
+                    cmd.extend(spec.args.iter().cloned());
+                    cmd
+                }
+                _ => spec.args.clone(),
+            };
+            let idle_ttl = Duration::from_millis(
+                spec.idle_ttl_ms
+                    .unwrap_or(cfg.transport_modes.local_ipc.stdio_idle_ttl_ms),
+            );
+            let mut ssh_cfg =
+                gap_ngc_peer::SshPeerConfig::from_endpoint(&pcfg.endpoint, remote_command)
+                    .map_err(|err| BranchBuildError::ConnectorInit {
+                        branch_id: branch_id.clone(),
+                        reason: redactor.redact_error_message(&err.to_string()),
+                    })?;
+            if let Some(ref id_file) = spec.ssh_identity_file {
+                ssh_cfg = ssh_cfg.with_identity_file(PathBuf::from(id_file));
+            }
+            if let Some(ref kh_file) = spec.ssh_known_hosts_file {
+                ssh_cfg = ssh_cfg.with_known_hosts_file(PathBuf::from(kh_file));
+            }
+            ssh_cfg = ssh_cfg.with_idle_ttl(idle_ttl);
+            ssh_cfg.client_config = client_cfg;
+            ssh_cfg.redactor = Arc::clone(&redactor);
+            ssh_cfg.endpoint_hint = Some(pcfg.endpoint.clone());
+            let transport = gap_ngc_peer::SshPeerTransport::new(ssh_cfg).map_err(|err| {
+                BranchBuildError::ConnectorInit {
+                    branch_id: branch_id.clone(),
+                    reason: redactor.redact_error_message(&err.to_string()),
+                }
+            })?;
+            let connector = PeerConnector::with_security(
+                pcfg,
+                transport,
+                Arc::clone(&redactor),
+                token_exchanger,
+            )
+            .map_err(|err| BranchBuildError::ConnectorInit {
+                branch_id: branch_id.clone(),
+                reason: redactor.redact_error_message(&err.to_string()),
             })?;
             wrap_connector_with_redactor(branch_id, connector, &redactor).await
         }

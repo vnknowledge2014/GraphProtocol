@@ -119,6 +119,11 @@ async fn peer_config_defaults_to_t2_and_validates_bounds() -> Result<(), TestErr
         tls_cert_secret: None,
         tls_key_secret: None,
         pinned_spiffe_id: Some("spiffe://cluster.local/ns/gap/sa/peer-eu".to_owned()),
+        args: Vec::new(),
+        sha256: None,
+        idle_ttl_ms: None,
+        ssh_identity_file: None,
+        ssh_known_hosts_file: None,
     };
     let branch = BranchSpec {
         id: branch_id.clone(),

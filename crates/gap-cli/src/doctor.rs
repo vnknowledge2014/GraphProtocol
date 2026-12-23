@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 
 use gap_core::config::{
     BranchProtocol, CuaIsolationMode, DEFAULT_CUA_DENIED_APPS, EmbeddingProviderKind, GapConfig,
-    MAX_CUA_MAX_SCREENSHOT_BYTES, McpTransportKind, Profile, SecretRef, has_forbidden_cua_scheme,
+    MAX_CUA_MAX_SCREENSHOT_BYTES, McpTransportKind, PeerTransportKind, Profile, SecretRef,
+    has_forbidden_cua_scheme,
 };
 use gap_core::secret::SecretString;
 use gap_core::snapshot::TrustTier;
+use gap_core::transport_mode::{EndpointScheme, EndpointUri};
 use gap_mcp::outbound::launch::{AllowedBinary, verify_binary};
 use gap_models::{BGE_SMALL_EN_V15_DIM, BGE_SMALL_EN_V15_ID, resolve_profile_from_config};
 use gap_sec::egress::{BlockedIpReason, Scheme, classify_blocked_ip, parse_target_url};
@@ -305,41 +307,117 @@ fn check_t2_branches(cfg: &GapConfig, stdout: &mut dyn Write, fail_count: &mut u
     }
 }
 
+fn verify_stdio_peer_binary(
+    label: &str,
+    endpoint: &str,
+    sha256: Option<&str>,
+    args: &[String],
+    failures: &mut Vec<String>,
+) {
+    let parsed = match EndpointUri::parse(endpoint) {
+        Ok(uri)
+            if matches!(uri.scheme(), EndpointScheme::Stdio | EndpointScheme::Exec)
+                && uri.host().is_none() =>
+        {
+            uri
+        }
+        Ok(_) => {
+            failures.push(format!(
+                "{label}: stdio peer endpoint must use stdio:///abs/path or exec:///abs/path (FED-021)"
+            ));
+            return;
+        }
+        Err(err) => {
+            failures.push(format!(
+                "{label}: invalid stdio peer endpoint: {err} (FED-021)"
+            ));
+            return;
+        }
+    };
+    let Some(abs_path) = parsed.path().filter(|p| p.starts_with('/')) else {
+        failures.push(format!(
+            "{label}: stdio peer endpoint missing absolute executable path (FED-021)"
+        ));
+        return;
+    };
+    let entry = AllowedBinary {
+        path: PathBuf::from(abs_path),
+        sha256: sha256.unwrap_or_default().to_owned(),
+        args: args.to_vec(),
+        env: Vec::new(),
+    };
+    if let Err(err) = verify_binary(&entry) {
+        failures.push(format!("{label}: {err}"));
+    }
+}
+
 fn check_stdio_mcp_branches(cfg: &GapConfig, stdout: &mut dyn Write, fail_count: &mut usize) {
     let mut stdio_count = 0_usize;
     let mut failures = Vec::new();
 
     for branch in &cfg.branches {
-        if branch.protocol != BranchProtocol::Mcp {
-            continue;
+        match branch.protocol {
+            BranchProtocol::Mcp => {
+                let Some(mcp) = branch.mcp.as_ref() else {
+                    continue;
+                };
+                if mcp.transport != McpTransportKind::Stdio {
+                    continue;
+                }
+                stdio_count = stdio_count.saturating_add(1);
+
+                if cfg.profile == Profile::Prod {
+                    failures.push(format!(
+                        "branch `{}` uses transport = \"stdio\" in prod (refused until WP-M6-09 sandbox)",
+                        branch.id
+                    ));
+                    continue;
+                }
+
+                let cmd = mcp.command.clone().unwrap_or_default();
+                let sha256 = mcp.sha256.clone().unwrap_or_default();
+                let entry = AllowedBinary {
+                    path: PathBuf::from(&cmd),
+                    sha256,
+                    args: mcp.args.clone(),
+                    env: Vec::new(),
+                };
+                if let Err(err) = verify_binary(&entry) {
+                    failures.push(format!("branch `{}`: {err}", branch.id));
+                }
+            }
+            BranchProtocol::Peer => {
+                let Some(peer) = branch.peer.as_ref() else {
+                    continue;
+                };
+                if peer.transport != PeerTransportKind::Stdio {
+                    continue;
+                }
+                stdio_count = stdio_count.saturating_add(1);
+                verify_stdio_peer_binary(
+                    &format!("branch `{}`", branch.id),
+                    &peer.endpoint,
+                    peer.sha256.as_deref(),
+                    &peer.args,
+                    &mut failures,
+                );
+            }
+            _ => {}
         }
-        let Some(mcp) = branch.mcp.as_ref() else {
-            continue;
-        };
-        if mcp.transport != McpTransportKind::Stdio {
+    }
+
+    for peer in &cfg.federation.peers {
+        if peer.transport != PeerTransportKind::Stdio {
             continue;
         }
         stdio_count = stdio_count.saturating_add(1);
-
-        if cfg.profile == Profile::Prod {
-            failures.push(format!(
-                "branch `{}` uses transport = \"stdio\" in prod (refused until WP-M6-09 sandbox)",
-                branch.id
-            ));
-            continue;
-        }
-
-        let cmd = mcp.command.clone().unwrap_or_default();
-        let sha256 = mcp.sha256.clone().unwrap_or_default();
-        let entry = AllowedBinary {
-            path: PathBuf::from(&cmd),
-            sha256,
-            args: mcp.args.clone(),
-            env: Vec::new(),
-        };
-        if let Err(err) = verify_binary(&entry) {
-            failures.push(format!("branch `{}`: {err}", branch.id));
-        }
+        verify_stdio_peer_binary(
+            &format!("federation peer `{}`", peer.id),
+            &peer.endpoint,
+            peer.sha256.as_deref(),
+            &peer.args,
+            &mut failures,
+        );
     }
 
     if !failures.is_empty() {

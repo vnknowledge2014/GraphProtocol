@@ -1483,3 +1483,260 @@ base_url = "http://127.0.0.1:9101"
     .await;
     assert_eq!(bc_code, EXIT_CONFIG_ERROR, "stderr={bc_err}");
 }
+
+// spec: SEC-062, FED-020, FED-021
+#[tokio::test]
+async fn doctor_validates_stdio_peer_sha256_allowlist_and_unix_peer_sockets() {
+    let tmp = TempDir::new().unwrap();
+    let bin = tmp.path().join("peer-stdio-bin");
+    let bin_bytes = b"#!/bin/sh\necho ok\n";
+    fs::write(&bin, bin_bytes).unwrap();
+    let valid_sha = sha256_hex(bin_bytes);
+    let wrong_sha = "0".repeat(64);
+
+    // 1. stdio peer branch and federation peer pass with matching sha256 and fail when tampered.
+    let stdio_ok = tmp.path().join("stdio-ok.toml");
+    fs::write(
+        &stdio_ok,
+        format!(
+            r#"
+profile = "dev"
+
+[[branches]]
+id = "peer_stdio"
+protocol = "peer"
+[branches.peer]
+transport = "stdio"
+endpoint = "stdio://{}"
+sha256 = "{valid_sha}"
+
+[[federation.peers]]
+id = "fed_stdio"
+transport = "stdio"
+endpoint = "exec://{}"
+sha256 = "{valid_sha}"
+"#,
+            bin.display(),
+            bin.display()
+        ),
+    )
+    .unwrap();
+    let (ok_code, ok_out, ok_err) =
+        run_cmd(&["--json", "doctor", "--config", stdio_ok.to_str().unwrap()]).await;
+    assert_eq!(ok_code, EXIT_OK, "out={ok_out}\nerr={ok_err}");
+    let ok_val: Value = serde_json::from_str(&ok_out).unwrap();
+    assert_eq!(ok_val["fail_count"], 0);
+    let ok_checks = ok_val["checks"].as_array().unwrap();
+    assert!(
+        ok_checks
+            .iter()
+            .any(|c| c["id"] == "branches.peer_stdio.exec_allowlist" && c["status"] == "ok"),
+        "checks={ok_checks:?}"
+    );
+    assert!(
+        ok_checks
+            .iter()
+            .any(|c| c["id"] == "federation.peers.fed_stdio.exec_allowlist" && c["status"] == "ok"),
+        "checks={ok_checks:?}"
+    );
+
+    let stdio_bad = tmp.path().join("stdio-bad.toml");
+    fs::write(
+        &stdio_bad,
+        format!(
+            r#"
+profile = "dev"
+
+[[branches]]
+id = "peer_stdio"
+protocol = "peer"
+[branches.peer]
+transport = "stdio"
+endpoint = "stdio://{}"
+sha256 = "{wrong_sha}"
+
+[[federation.peers]]
+id = "fed_stdio"
+transport = "stdio"
+endpoint = "exec://{}"
+sha256 = "{wrong_sha}"
+"#,
+            bin.display(),
+            bin.display()
+        ),
+    )
+    .unwrap();
+    let (bad_code, bad_out, _) =
+        run_cmd(&["--json", "doctor", "--config", stdio_bad.to_str().unwrap()]).await;
+    assert_eq!(bad_code, EXIT_CONFIG_ERROR, "out={bad_out}");
+    let bad_val: Value = serde_json::from_str(&bad_out).unwrap();
+    let bad_checks = bad_val["checks"].as_array().unwrap();
+    assert!(
+        bad_checks
+            .iter()
+            .any(|c| c["id"] == "branches.peer_stdio.exec_allowlist" && c["status"] == "fail"),
+        "checks={bad_checks:?}"
+    );
+    assert!(
+        bad_checks.iter().any(
+            |c| c["id"] == "federation.peers.fed_stdio.exec_allowlist" && c["status"] == "fail"
+        ),
+        "checks={bad_checks:?}"
+    );
+
+    // Also verify baseline `crate::doctor::run_doctor` catches tampered stdio peer sha256.
+    let mut leg_out = Vec::new();
+    let mut leg_err = Vec::new();
+    let leg_bad = crate::doctor::run_doctor(&stdio_bad, &mut leg_out, &mut leg_err);
+    assert_ne!(leg_bad, 0);
+    let leg_bad_text = String::from_utf8(leg_out).unwrap();
+    assert!(
+        leg_bad_text.contains("[fail]")
+            && leg_bad_text.contains("branches.mcp_stdio")
+            && leg_bad_text.contains("peer_stdio")
+            && leg_bad_text.contains("fed_stdio"),
+        "leg_bad_text={leg_bad_text}"
+    );
+
+    // 2. unix peer branch warns cleanly when socket does not exist yet.
+    let missing_sock = tmp.path().join("not-listening.sock");
+    let unix_missing = tmp.path().join("unix-missing.toml");
+    fs::write(
+        &unix_missing,
+        format!(
+            r#"
+profile = "dev"
+
+[[branches]]
+id = "peer_unix"
+protocol = "peer"
+[branches.peer]
+transport = "unix"
+endpoint = "unix://{}"
+"#,
+            missing_sock.display()
+        ),
+    )
+    .unwrap();
+    let (miss_code, miss_out, miss_err) = run_cmd(&[
+        "--json",
+        "doctor",
+        "--config",
+        unix_missing.to_str().unwrap(),
+    ])
+    .await;
+    assert_eq!(miss_code, EXIT_OK, "out={miss_out}\nerr={miss_err}");
+    let miss_val: Value = serde_json::from_str(&miss_out).unwrap();
+    assert_eq!(miss_val["fail_count"], 0);
+    assert!(
+        miss_val["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "branches.peer_unix.unix_socket" && c["status"] == "warn"),
+        "out={miss_out}"
+    );
+
+    // 3. On Unix, unix peer refuses symlinked socket paths and non-socket files, and accepts real sockets.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        use std::os::unix::net::UnixListener;
+
+        let short_dir = tempfile::Builder::new()
+            .prefix("gap-u")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let real_sock = short_dir.path().join("p.sock");
+        let _listener = UnixListener::bind(&real_sock).unwrap();
+
+        let sym_sock = short_dir.path().join("s.sock");
+        symlink(&real_sock, &sym_sock).unwrap();
+
+        let regular_file = short_dir.path().join("reg.sock");
+        fs::write(&regular_file, b"not a socket").unwrap();
+
+        let unix_real = tmp.path().join("unix-real.toml");
+        fs::write(
+            &unix_real,
+            format!(
+                r#"
+profile = "dev"
+
+[[branches]]
+id = "peer_unix"
+protocol = "peer"
+[branches.peer]
+transport = "unix"
+endpoint = "unix://{}"
+"#,
+                real_sock.display()
+            ),
+        )
+        .unwrap();
+        let (real_code, real_out, real_err) =
+            run_cmd(&["--json", "doctor", "--config", unix_real.to_str().unwrap()]).await;
+        assert_eq!(real_code, EXIT_OK, "out={real_out}\nerr={real_err}");
+        let real_val: Value = serde_json::from_str(&real_out).unwrap();
+        assert!(
+            real_val["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == "branches.peer_unix.unix_socket" && c["status"] == "ok"),
+            "out={real_out}"
+        );
+
+        let unix_sym = tmp.path().join("unix-sym.toml");
+        fs::write(
+            &unix_sym,
+            format!(
+                r#"
+profile = "dev"
+
+[[branches]]
+id = "peer_unix"
+protocol = "peer"
+[branches.peer]
+transport = "unix"
+endpoint = "unix://{}"
+
+[[federation.peers]]
+id = "fed_unix"
+transport = "unix"
+endpoint = "unix://{}"
+"#,
+                sym_sock.display(),
+                regular_file.display()
+            ),
+        )
+        .unwrap();
+        let (sym_code, sym_out, _) =
+            run_cmd(&["--json", "doctor", "--config", unix_sym.to_str().unwrap()]).await;
+        assert_eq!(sym_code, EXIT_CONFIG_ERROR, "out={sym_out}");
+        let sym_val: Value = serde_json::from_str(&sym_out).unwrap();
+        let sym_checks = sym_val["checks"].as_array().unwrap();
+        assert!(
+            sym_checks.iter().any(|c| {
+                c["id"] == "branches.peer_unix.unix_socket"
+                    && c["status"] == "fail"
+                    && c["message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains("FED-020")
+            }),
+            "checks={sym_checks:?}"
+        );
+        assert!(
+            sym_checks.iter().any(|c| {
+                c["id"] == "federation.peers.fed_unix.unix_socket"
+                    && c["status"] == "fail"
+                    && c["message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains("FED-020")
+            }),
+            "checks={sym_checks:?}"
+        );
+    }
+}

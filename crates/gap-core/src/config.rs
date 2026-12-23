@@ -46,8 +46,8 @@ pub use branches::{
     VectorBackendKind, VectorBranchSpec, has_forbidden_cua_scheme, validate_branches_and_keys,
 };
 use branches::{
-    has_embedded_userinfo, is_cleartext_http_url, is_http_url, is_loopback_url,
-    is_remote_cleartext_cua_url,
+    PeerTransportFields, has_embedded_userinfo, is_cleartext_http_url, is_http_url,
+    is_loopback_url, is_remote_cleartext_cua_url, validate_peer_transport_fields,
 };
 pub use embeddings::{
     DEFAULT_EMBEDDING_MODEL, EmbeddingAuthHeaderKind, EmbeddingPoolingKind, EmbeddingProviderKind,
@@ -896,7 +896,7 @@ pub struct TokenExchangeConfig {
     pub default_scopes: Vec<String>,
 }
 
-/// `[[federation.peers]]` declarative peer node entry (`FED-002`, `FED-005`).
+/// `[[federation.peers]]` declarative peer node entry (`FED-002`, `FED-005`, `FED-020`..`FED-022`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PeerConfig {
@@ -905,9 +905,9 @@ pub struct PeerConfig {
     /// Trust tier (`T2` default per `FED-005`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trust: Option<TrustTier>,
-    /// Peer endpoint (`http://` or `https://`).
+    /// Peer endpoint (`http://`, `https://`, `unix://`, `stdio://`, `exec://`, or `ssh://`).
     pub endpoint: String,
-    /// Transport protocol (`grpc` or `http`).
+    /// Transport protocol (`grpc`, `http`, `unix`, `stdio`, or `ssh`).
     #[serde(default)]
     pub transport: PeerTransportKind,
     /// RFC 8707 audience/resource indicator for token exchange (`FED-008`).
@@ -919,6 +919,21 @@ pub struct PeerConfig {
     /// Permit cleartext `http://` to a non-loopback host.
     #[serde(default)]
     pub allow_insecure: bool,
+    /// Fixed command-line arguments for `stdio` (`FED-021`) or `ssh` (`FED-022`) transports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// Pinned `sha256` digest (64 hex characters) of the executable; required for `stdio` (`FED-021`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Idle worker reap TTL in milliseconds (`1_000..=86_400_000`) for `stdio` and `ssh` (`FED-021`, `FED-022`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_ttl_ms: Option<u64>,
+    /// Optional absolute SSH identity key file path for `ssh` (`FED-022`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_identity_file: Option<String>,
+    /// Optional absolute SSH `UserKnownHostsFile` path for `ssh` (`FED-022`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_known_hosts_file: Option<String>,
 }
 
 /// `[federation]` multi-node `NGC-042` supergraph federation settings (`FED-001`..`FED-012`).
@@ -1719,51 +1734,56 @@ impl GapConfig {
         }
         let mut peer_ids = BTreeSet::new();
         for (i, peer) in self.federation.peers.iter().enumerate() {
+            let peer_path = format!("federation.peers[{i}]");
             if !peer_ids.insert(peer.id.as_str()) {
                 return Err(ConfigError::InvalidEntry {
-                    path: format!("federation.peers[{i}].id"),
+                    path: format!("{peer_path}.id"),
                     reason: "duplicate peer id".to_owned(),
                 });
             }
-            if !is_http_url(&peer.endpoint) || has_embedded_userinfo(&peer.endpoint) {
-                return Err(ConfigError::InvalidEntry {
-                    path: format!("federation.peers[{i}].endpoint"),
-                    reason:
-                        "must be an http:// or https:// URL without embedded credentials (INV-15)"
-                            .to_owned(),
-                });
-            }
-            if is_cleartext_http_url(&peer.endpoint) && !peer.allow_insecure {
-                return Err(ConfigError::InvalidEntry {
-                    path: format!("federation.peers[{i}].endpoint"),
-                    reason:
-                        "cleartext http:// peer endpoint requires allow_insecure = true (FED-008)"
-                            .to_owned(),
-                });
-            }
-            if self.profile == Profile::Prod
-                && peer.allow_insecure
-                && !is_loopback_url(&peer.endpoint)
-            {
-                return Err(ConfigError::InvalidEntry {
-                    path: format!("federation.peers[{i}].allow_insecure"),
-                    reason:
-                        "allow_insecure = true on non-loopback peer is forbidden when profile = \"prod\" (FED-008)"
-                            .to_owned(),
-                });
-            }
-            if peer.needs_end_user_delegation
-                && peer
-                    .resource_indicator
-                    .as_deref()
-                    .is_none_or(|r| r.trim().is_empty())
-            {
-                return Err(ConfigError::InvalidEntry {
-                    path: format!("federation.peers[{i}].resource_indicator"),
-                    reason:
-                        "needs_end_user_delegation = true requires a non-empty resource_indicator"
-                            .to_owned(),
-                });
+            validate_peer_transport_fields(
+                &peer_path,
+                &PeerTransportFields {
+                    transport: peer.transport,
+                    endpoint: &peer.endpoint,
+                    args: &peer.args,
+                    sha256: peer.sha256.as_deref(),
+                    idle_ttl_ms: peer.idle_ttl_ms,
+                    ssh_identity_file: peer.ssh_identity_file.as_deref(),
+                    ssh_known_hosts_file: peer.ssh_known_hosts_file.as_deref(),
+                    needs_end_user_delegation: peer.needs_end_user_delegation,
+                    resource_indicator: peer.resource_indicator.as_deref(),
+                    max_in_flight: None,
+                    max_batch_size: None,
+                    has_tls_ca_secret: false,
+                    has_tls_cert_secret: false,
+                    has_tls_key_secret: false,
+                    pinned_spiffe_id: None,
+                },
+            )?;
+            if matches!(
+                peer.transport,
+                PeerTransportKind::Grpc | PeerTransportKind::Http
+            ) {
+                if is_cleartext_http_url(&peer.endpoint) && !peer.allow_insecure {
+                    return Err(ConfigError::InvalidEntry {
+                        path: format!("{peer_path}.endpoint"),
+                        reason:
+                            "cleartext http:// peer endpoint requires allow_insecure = true (FED-008)"
+                                .to_owned(),
+                    });
+                }
+                if self.profile == Profile::Prod
+                    && peer.allow_insecure
+                    && !is_loopback_url(&peer.endpoint)
+                {
+                    return Err(ConfigError::InvalidEntry {
+                        path: format!("{peer_path}.allow_insecure"),
+                        reason:
+                            "allow_insecure = true on non-loopback peer is forbidden when profile = \"prod\" (FED-008)"
+                                .to_owned(),
+                    });
+                }
             }
         }
         check_range("auth.clock_skew_secs", self.auth.clock_skew_secs, 0, 60)?;
@@ -2511,6 +2531,17 @@ max_cost_units = 10000
             assert!(
                 committed.contains(m21_tok),
                 "docs/config.schema.json missing M21 schema token {m21_tok}"
+            );
+        }
+        for peer_tok in [
+            "\"unix\"",
+            "\"stdio\"",
+            "\"ssh\"",
+            "\"ssh_known_hosts_file\"",
+        ] {
+            assert!(
+                committed.contains(peer_tok),
+                "docs/config.schema.json missing local/SSH peer schema token {peer_tok}"
             );
         }
     }
@@ -3423,5 +3454,95 @@ api_key_secret = "env://GAP_API_KEY"
             "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\nendpoint = \"http://127.0.0.1:8443\"\nallow_insecure = true\n",
         )
         .expect("loopback peer with allow_insecure = true allowed");
+    }
+
+    // spec: FED-020, FED-021, FED-022, OPS-052, SEC-062, TM-08, INV-15
+    #[test]
+    fn federation_peers_support_unix_stdio_exec_and_ssh_without_http_checks() {
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let valid_prod = format!(
+            r#"
+profile = "prod"
+
+[[federation.peers]]
+id = "p-unix"
+transport = "unix"
+endpoint = "unix:///run/gap/peer.sock"
+
+[[federation.peers]]
+id = "p-stdio"
+transport = "stdio"
+endpoint = "stdio:///usr/local/bin/gap-peer"
+args = ["--stdio"]
+sha256 = "{hash}"
+idle_ttl_ms = 60000
+
+[[federation.peers]]
+id = "p-exec"
+transport = "stdio"
+endpoint = "exec:///usr/local/bin/gap-peer"
+sha256 = "{hash}"
+
+[[federation.peers]]
+id = "p-ssh"
+transport = "ssh"
+endpoint = "ssh://ops@peer.internal:2222/usr/local/bin/gap-peer"
+args = ["--mode", "stdio"]
+idle_ttl_ms = 30000
+ssh_identity_file = "/home/ops/.ssh/id_ed25519"
+ssh_known_hosts_file = "/home/ops/.ssh/known_hosts"
+
+[[federation.peers]]
+id = "p-grpc"
+endpoint = "https://peer.internal:8443"
+"#
+        );
+        let cfg = GapConfig::from_toml_str(&valid_prod)
+            .expect("prod local/ssh/grpc federation peers must validate without http:// error");
+        assert_eq!(cfg.federation.peers.len(), 5);
+        assert_eq!(cfg.federation.peers[0].transport, PeerTransportKind::Unix);
+        assert_eq!(cfg.federation.peers[4].transport, PeerTransportKind::Grpc);
+
+        for (label, toml, expected_path) in [
+            (
+                "stdio missing sha256",
+                "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/local/bin/gap-peer\"\n",
+                "federation.peers[0].sha256",
+            ),
+            (
+                "ssh leading dash option injection",
+                "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"-oProxyCommand=id\"]\n",
+                "federation.peers[0].args[0]",
+            ),
+            (
+                "ssh known_hosts comma forbidden",
+                "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nssh_known_hosts_file = \"/etc/kh,alt\"\n",
+                "federation.peers[0].ssh_known_hosts_file",
+            ),
+            (
+                "unix rejects args",
+                "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\ntransport = \"unix\"\nendpoint = \"unix:///run/gap.sock\"\nargs = [\"--x\"]\n",
+                "federation.peers[0].args",
+            ),
+            (
+                "grpc rejects local fields",
+                "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\nendpoint = \"https://peer.internal:8443\"\nidle_ttl_ms = 5000\n",
+                "federation.peers[0].idle_ttl_ms",
+            ),
+        ] {
+            let err = GapConfig::from_toml_str(toml).expect_err(label);
+            assert!(
+                matches!(err, ConfigError::InvalidEntry { ref path, .. } if path == expected_path),
+                "{label}: expected {expected_path}, got {err:?}"
+            );
+        }
+
+        let canary = "FED_PEER_CANARY_445566";
+        let err = GapConfig::from_toml_str(&format!(
+            "profile = \"prod\"\n[[federation.peers]]\nid = \"p1\"\ntransport = \"ssh\"\nendpoint = \"ssh://ops:{canary}@peer.internal/usr/bin/gap\"\n"
+        ))
+        .expect_err("embedded ssh password must fail")
+        .to_string();
+        assert!(!err.contains(canary), "error leaked canary: {err}");
     }
 }

@@ -6,17 +6,19 @@
 //! Cedar policy compilation checks.
 
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use gap_core::config::{
-    EnricherProviderKind, GapConfig, McpTransportKind, Profile, RouterProviderConfig, SecretRef,
+    EnricherProviderKind, GapConfig, McpTransportKind, PeerTransportKind, Profile,
+    RouterProviderConfig, SecretRef,
 };
 use gap_core::filters::SplitBlockBloomFilter;
 use gap_core::hw_profile::{HardwareProfile, SimdTier, VectorQuantMode};
 use gap_core::ring::wait::WaitStrategy;
 use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::secret::SecretString;
+use gap_core::transport_mode::{EndpointScheme, EndpointUri};
 use gap_ingest::enrich::endpoint_is_statically_cloud;
 use gap_models::{ModelManager, ModelManifest};
 use gap_sec::authz::CompiledPolicySet;
@@ -255,9 +257,11 @@ pub fn evaluate_doctor_full(opts: &DoctorOptions) -> DoctorReport {
     // 3. SEC-072: Built-in EgressGuard SSRF matrix self-test.
     check_egress_guard(&mut report);
 
-    // 4. SEC-062: ExecAllowList live canonical + SHA-256 verification for stdio MCP branches.
+    // 4. SEC-062 / FED-020 / FED-021: ExecAllowList verification for stdio MCP & peer entries
+    // and symlink/file-type inspection for local Unix peer sockets.
     if let Some(cfg) = loaded_cfg.as_ref() {
         check_exec_allowlist(&mut report, cfg);
+        check_local_peer_sockets(&mut report, cfg);
         check_s1_router(&mut report, &opts.config_path, cfg);
         check_ingest_enricher(&mut report, &opts.config_path, cfg);
         check_embeddings_provider(&mut report, &opts.config_path, cfg);
@@ -411,50 +415,153 @@ fn check_egress_guard(report: &mut DoctorReport) {
     }
 }
 
+fn verify_stdio_allowlist_entry(
+    report: &mut DoctorReport,
+    allowlist: &mut ExecAllowList,
+    check_id: String,
+    kind_label: &str,
+    cmd: &str,
+    expected_sha: Option<&str>,
+    fix_missing: &str,
+) {
+    let Some(expected_sha) = expected_sha else {
+        report.push(DoctorCheckEntry {
+            id: check_id,
+            status: DoctorStatus::Fail,
+            message: format!("{kind_label} `{cmd}` missing pinned `sha256` (SEC-062)"),
+            fix: Some(fix_missing.to_owned()),
+        });
+        return;
+    };
+    let bin_path = Path::new(cmd);
+    match allowlist
+        .register(bin_path, Some(expected_sha))
+        .and_then(|_| allowlist.verify_before_launch(bin_path))
+    {
+        Ok(verified) => report.push(DoctorCheckEntry {
+            id: check_id,
+            status: DoctorStatus::Ok,
+            message: format!(
+                "verified `{}` sha256={}...",
+                verified.canonical_path.display(),
+                &verified.sha256_hex[..12.min(verified.sha256_hex.len())]
+            ),
+            fix: None,
+        }),
+        Err(err) => report.push(DoctorCheckEntry {
+            id: check_id,
+            status: DoctorStatus::Fail,
+            message: format!("allow-list verification failed for `{cmd}`: {err}"),
+            fix: Some("set absolute executable path and matching 64-char sha256".to_owned()),
+        }),
+    }
+}
+
+fn verify_stdio_peer_allowlist(
+    report: &mut DoctorReport,
+    allowlist: &mut ExecAllowList,
+    check_id: String,
+    endpoint: &str,
+    sha256: Option<&str>,
+    fix_missing: &str,
+) {
+    let parsed = match EndpointUri::parse(endpoint) {
+        Ok(uri)
+            if matches!(uri.scheme(), EndpointScheme::Stdio | EndpointScheme::Exec)
+                && uri.host().is_none() =>
+        {
+            uri
+        }
+        Ok(_) => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Fail,
+                message:
+                    "stdio peer endpoint must use absolute stdio:///abs/path or exec:///abs/path (FED-021)"
+                        .to_owned(),
+                fix: Some("set endpoint to stdio:///abs/path or exec:///abs/path".to_owned()),
+            });
+            return;
+        }
+        Err(err) => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Fail,
+                message: format!("invalid stdio peer endpoint: {err} (FED-021)"),
+                fix: Some("set endpoint to stdio:///abs/path or exec:///abs/path".to_owned()),
+            });
+            return;
+        }
+    };
+    let Some(abs_path) = parsed.path().filter(|p| p.starts_with('/')) else {
+        report.push(DoctorCheckEntry {
+            id: check_id,
+            status: DoctorStatus::Fail,
+            message: "stdio peer endpoint missing absolute executable path (FED-021)".to_owned(),
+            fix: Some("set endpoint to stdio:///abs/path or exec:///abs/path".to_owned()),
+        });
+        return;
+    };
+    verify_stdio_allowlist_entry(
+        report,
+        allowlist,
+        check_id,
+        "stdio peer binary",
+        abs_path,
+        sha256,
+        fix_missing,
+    );
+}
+
 fn check_exec_allowlist(report: &mut DoctorReport, cfg: &GapConfig) {
     let mut allowlist = ExecAllowList::new();
     let mut stdio_count = 0usize;
 
     for branch in &cfg.branches {
-        let Some(mcp) = &branch.mcp else {
-            continue;
-        };
-        if mcp.transport != McpTransportKind::Stdio {
+        if let Some(mcp) = &branch.mcp
+            && mcp.transport == McpTransportKind::Stdio
+        {
+            stdio_count += 1;
+            let cmd = mcp.command.as_deref().unwrap_or_default();
+            verify_stdio_allowlist_entry(
+                report,
+                &mut allowlist,
+                format!("branches.{}.exec_allowlist", branch.id),
+                "stdio binary",
+                cmd,
+                mcp.sha256.as_deref(),
+                "pin lowercase 64-char sha256 digest in [[branches]] config",
+            );
+        }
+
+        if let Some(peer) = &branch.peer
+            && peer.transport == PeerTransportKind::Stdio
+        {
+            stdio_count += 1;
+            verify_stdio_peer_allowlist(
+                report,
+                &mut allowlist,
+                format!("branches.{}.exec_allowlist", branch.id),
+                &peer.endpoint,
+                peer.sha256.as_deref(),
+                "pin lowercase 64-char sha256 digest in [branches.peer] config",
+            );
+        }
+    }
+
+    for peer in &cfg.federation.peers {
+        if peer.transport != PeerTransportKind::Stdio {
             continue;
         }
         stdio_count += 1;
-        let cmd = mcp.command.as_deref().unwrap_or_default();
-        let Some(expected_sha) = mcp.sha256.as_deref() else {
-            report.push(DoctorCheckEntry {
-                id: format!("branches.{}.exec_allowlist", branch.id),
-                status: DoctorStatus::Fail,
-                message: format!("stdio binary `{cmd}` missing pinned `sha256` (SEC-062)"),
-                fix: Some("pin lowercase 64-char sha256 digest in [[branches]] config".to_owned()),
-            });
-            continue;
-        };
-        let bin_path = Path::new(cmd);
-        match allowlist
-            .register(bin_path, Some(expected_sha))
-            .and_then(|_| allowlist.verify_before_launch(bin_path))
-        {
-            Ok(verified) => report.push(DoctorCheckEntry {
-                id: format!("branches.{}.exec_allowlist", branch.id),
-                status: DoctorStatus::Ok,
-                message: format!(
-                    "verified `{}` sha256={}...",
-                    verified.canonical_path.display(),
-                    &verified.sha256_hex[..12.min(verified.sha256_hex.len())]
-                ),
-                fix: None,
-            }),
-            Err(err) => report.push(DoctorCheckEntry {
-                id: format!("branches.{}.exec_allowlist", branch.id),
-                status: DoctorStatus::Fail,
-                message: format!("allow-list verification failed for `{cmd}`: {err}"),
-                fix: Some("set absolute executable path and matching 64-char sha256".to_owned()),
-            }),
-        }
+        verify_stdio_peer_allowlist(
+            report,
+            &mut allowlist,
+            format!("federation.peers.{}.exec_allowlist", peer.id),
+            &peer.endpoint,
+            peer.sha256.as_deref(),
+            "pin lowercase 64-char sha256 digest in [[federation.peers]] config",
+        );
     }
 
     if stdio_count == 0 {
@@ -464,6 +571,139 @@ fn check_exec_allowlist(report: &mut DoctorReport, cfg: &GapConfig) {
             message: "no stdio MCP binaries configured".to_owned(),
             fix: None,
         });
+    }
+}
+
+fn check_local_peer_socket_entry(report: &mut DoctorReport, check_id: String, endpoint: &str) {
+    let parsed = match EndpointUri::parse(endpoint) {
+        Ok(uri) if uri.scheme() == EndpointScheme::Unix => uri,
+        Ok(_) => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Fail,
+                message: "unix peer endpoint must use unix:///path/to.sock (FED-020)".to_owned(),
+                fix: Some("set endpoint to unix:///path/to.sock".to_owned()),
+            });
+            return;
+        }
+        Err(err) => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Fail,
+                message: format!("invalid unix peer endpoint: {err} (FED-020)"),
+                fix: Some("set endpoint to unix:///path/to.sock".to_owned()),
+            });
+            return;
+        }
+    };
+    let Some(sock_str) = parsed.path() else {
+        report.push(DoctorCheckEntry {
+            id: check_id,
+            status: DoctorStatus::Fail,
+            message: "unix peer endpoint missing socket path (FED-020)".to_owned(),
+            fix: Some("set endpoint to unix:///path/to.sock".to_owned()),
+        });
+        return;
+    };
+    let sock_path = Path::new(sock_str);
+    match fs::symlink_metadata(sock_path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Fail,
+                message: format!("refusing symlinked UDS socket path `{sock_str}` (FED-020)"),
+                fix: Some(
+                    "point endpoint directly to a non-symlink Unix domain socket created by the peer"
+                        .to_owned(),
+                ),
+            });
+        }
+        Ok(meta) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::FileTypeExt as _;
+                if meta.file_type().is_socket() {
+                    report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status: DoctorStatus::Ok,
+                        message: format!("unix peer socket `{sock_str}` present (non-symlink)"),
+                        fix: None,
+                    });
+                } else {
+                    report.push(DoctorCheckEntry {
+                        id: check_id,
+                        status: DoctorStatus::Fail,
+                        message: format!(
+                            "unix peer path `{sock_str}` is not a Unix domain socket (FED-020)"
+                        ),
+                        fix: Some(
+                            "replace the file or directory with a peer Unix domain socket"
+                                .to_owned(),
+                        ),
+                    });
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = meta;
+                report.push(DoctorCheckEntry {
+                    id: check_id,
+                    status: DoctorStatus::Skip,
+                    message: format!(
+                        "unix peer socket type check skipped on non-Unix host for `{sock_str}`"
+                    ),
+                    fix: None,
+                });
+            }
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Warn,
+                message: format!(
+                    "unix peer socket `{sock_str}` not currently listening (app may not be running yet)"
+                ),
+                fix: Some("start the local peer service before sending traffic".to_owned()),
+            });
+        }
+        Err(err) => {
+            report.push(DoctorCheckEntry {
+                id: check_id,
+                status: DoctorStatus::Fail,
+                message: format!(
+                    "unable to inspect unix peer socket `{sock_str}` ({:?}) (FED-020)",
+                    err.kind()
+                ),
+                fix: Some("verify parent directory permissions and socket path".to_owned()),
+            });
+        }
+    }
+}
+
+fn check_local_peer_sockets(report: &mut DoctorReport, cfg: &GapConfig) {
+    for branch in &cfg.branches {
+        let Some(peer) = &branch.peer else {
+            continue;
+        };
+        if peer.transport != PeerTransportKind::Unix {
+            continue;
+        }
+        check_local_peer_socket_entry(
+            report,
+            format!("branches.{}.unix_socket", branch.id),
+            &peer.endpoint,
+        );
+    }
+
+    for peer in &cfg.federation.peers {
+        if peer.transport != PeerTransportKind::Unix {
+            continue;
+        }
+        check_local_peer_socket_entry(
+            report,
+            format!("federation.peers.{}.unix_socket", peer.id),
+            &peer.endpoint,
+        );
     }
 }
 

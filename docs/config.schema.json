@@ -3269,7 +3269,7 @@
       ]
     },
     "PeerBranchSpec": {
-      "description": "`[branches.peer]`: an outbound federated peer GAP node (`FED-001`..`FED-012`).",
+      "description": "`[branches.peer]`: an outbound federated peer GAP node (`FED-001`..`FED-012`, `FED-020`..`FED-022`).",
       "type": "object",
       "properties": {
         "allow_insecure": {
@@ -3277,9 +3277,25 @@
           "type": "boolean",
           "default": false
         },
+        "args": {
+          "description": "Fixed command-line arguments for `stdio` (`FED-021`) or `ssh` (`FED-022`) transports.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "endpoint": {
-          "description": "Peer endpoint (`http://` or `https://`, without inline credentials).",
+          "description": "Peer endpoint (`http://`, `https://`, `unix://`, `stdio://`, `exec://`, or `ssh://`, without inline credentials).",
           "type": "string"
+        },
+        "idle_ttl_ms": {
+          "description": "Idle worker reap TTL in milliseconds (`1_000..=86_400_000`) for `stdio` and `ssh` (`FED-021`, `FED-022`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         },
         "max_batch_size": {
           "description": "Maximum `foreach` batch size (`>= 1`, `FED-007`).",
@@ -3313,6 +3329,27 @@
         },
         "resource_indicator": {
           "description": "RFC 8707 audience/resource indicator for token exchange (`FED-008`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "description": "Pinned `sha256` digest (64 hex characters) of the executable; required for `stdio` (`FED-021`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh_identity_file": {
+          "description": "Optional absolute SSH identity key file path for `ssh` (`FED-022`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh_known_hosts_file": {
+          "description": "Optional absolute SSH `UserKnownHostsFile` path for `ssh` (`FED-022`).",
           "type": [
             "string",
             "null"
@@ -3352,7 +3389,7 @@
           ]
         },
         "transport": {
-          "description": "Transport protocol (`grpc` or `http`).",
+          "description": "Transport protocol (`grpc`, `http`, `unix`, `stdio`, or `ssh`).",
           "$ref": "#/$defs/PeerTransportKind",
           "default": "grpc"
         }
@@ -3363,7 +3400,7 @@
       ]
     },
     "PeerConfig": {
-      "description": "`[[federation.peers]]` declarative peer node entry (`FED-002`, `FED-005`).",
+      "description": "`[[federation.peers]]` declarative peer node entry (`FED-002`, `FED-005`, `FED-020`..`FED-022`).",
       "type": "object",
       "properties": {
         "allow_insecure": {
@@ -3371,13 +3408,29 @@
           "type": "boolean",
           "default": false
         },
+        "args": {
+          "description": "Fixed command-line arguments for `stdio` (`FED-021`) or `ssh` (`FED-022`) transports.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "endpoint": {
-          "description": "Peer endpoint (`http://` or `https://`).",
+          "description": "Peer endpoint (`http://`, `https://`, `unix://`, `stdio://`, `exec://`, or `ssh://`).",
           "type": "string"
         },
         "id": {
           "description": "Unique peer node identifier (`[a-z][a-z0-9_-]{1,62}`).",
           "$ref": "#/$defs/BranchId"
+        },
+        "idle_ttl_ms": {
+          "description": "Idle worker reap TTL in milliseconds (`1_000..=86_400_000`) for `stdio` and `ssh` (`FED-021`, `FED-022`).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         },
         "needs_end_user_delegation": {
           "description": "Obtain scoped RFC 8693 exchanged token for end-user delegation (`FED-008`).",
@@ -3391,8 +3444,29 @@
             "null"
           ]
         },
+        "sha256": {
+          "description": "Pinned `sha256` digest (64 hex characters) of the executable; required for `stdio` (`FED-021`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh_identity_file": {
+          "description": "Optional absolute SSH identity key file path for `ssh` (`FED-022`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh_known_hosts_file": {
+          "description": "Optional absolute SSH `UserKnownHostsFile` path for `ssh` (`FED-022`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "transport": {
-          "description": "Transport protocol (`grpc` or `http`).",
+          "description": "Transport protocol (`grpc`, `http`, `unix`, `stdio`, or `ssh`).",
           "$ref": "#/$defs/PeerTransportKind",
           "default": "grpc"
         },
@@ -3460,7 +3534,7 @@
       "additionalProperties": false
     },
     "PeerTransportKind": {
-      "description": "Wire transport for an outbound federated GAP peer node (`FED-002`).",
+      "description": "Wire transport for an outbound federated GAP peer node (`FED-002`, `FED-020`..`FED-022`).",
       "oneOf": [
         {
           "description": "Native `gap.ngc.v1.Connector` over mTLS gRPC (`NGC-001`).",
@@ -3471,6 +3545,21 @@
           "description": "HTTP/2 `POST /gap/ngc/v1/{rpc}` transport (`FED-002`).",
           "type": "string",
           "const": "http"
+        },
+        {
+          "description": "Local Unix Domain Socket transport (`unix:///path/to.sock`, `FED-020`).",
+          "type": "string",
+          "const": "unix"
+        },
+        {
+          "description": "Sandboxed local child process speaking NDJSON-RPC 2.0 over stdio (`stdio://` or `exec://`, `FED-021`).",
+          "type": "string",
+          "const": "stdio"
+        },
+        {
+          "description": "Fixed-argv SSH tunnel speaking NDJSON-RPC 2.0 over stdio (`ssh://`, `FED-022`).",
+          "type": "string",
+          "const": "ssh"
         }
       ]
     },

@@ -832,6 +832,14 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
                     "en",
                     title="gap.toml — Multi-Mode Transports, ResponseCache & Cluster Quota",
                 )
+                + """<p>Mount local child subgraphs declaratively inside a single Supergraph <code>gap-server</code> using <code>[branches.peer]</code> or <code>[[federation.peers]]</code> with <code>transport = "unix" | "stdio" | "ssh"</code> (alongside <code>"grpc"</code> and <code>"http"</code>) without child apps running their own HTTP/TCP servers. Newly mounted <code>stdio://</code> and <code>ssh://</code> peers default to <code>T2</code> quarantine (<code>FED-025</code>), enforce zero bearer passthrough (<code>FED-027</code>), require a 64-hex <code>sha256</code> pin for <code>stdio</code> (<code>SEC-062</code>), and accept optional <code>idle_ttl_ms</code> (<code>1_000..=86_400_000</code>) and <code>ssh_identity_file</code> / <code>ssh_known_hosts_file</code>:</p>"""
+                + code_block(
+                    '[[branches]]\nid = "notes_app"\nprotocol = "peer"\ntrust = "T2"\n\n[branches.peer]\ntransport = "unix"\nendpoint = "unix:///run/user/1000/notes-app/gap.sock"\n\n[[branches]]\nid = "inventory_cli"\nprotocol = "peer"\ntrust = "T2"\n\n[branches.peer]\ntransport = "stdio"\nendpoint = "stdio:///opt/gap-subgraphs/inventory-peer"\nargs = ["--serve-stdio"]\nsha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"\nidle_ttl_ms = 300000\n\n[[federation.peers]]\nid = "edge_host"\ntransport = "ssh"\nendpoint = "ssh://gap@192.168.10.20:22/usr/local/bin/edge-gap-peer"\nssh_identity_file = "/etc/gap/keys/id_ed25519"\nssh_known_hosts_file = "/etc/gap/keys/known_hosts"\nidle_ttl_ms = 300000',
+                    "toml",
+                    "prod-local-peers-toml",
+                    "en",
+                    title="gap.toml — Declarative unix://, stdio:// & ssh:// Peer Subgraphs (FED-020..022)",
+                )
                 + code_block(
                     '# Start auto-hibernating hub with local IPC + offline PQC LAN\ngap hub start --config gap.toml --idle-timeout 300 --lan\n\n# Pair peer via RFC 10073 BLAKE3 SAS or QR URI (starts in T2 quarantine)\ngap hub pair --peer-id edge-1 --endpoint lan+pqc://192.168.10.12:9444 \\\n  --peer-public-key <b64url_1984B> --confirm 482-913 --nonce <64_hex>\ngap hub peers --json\ngap hub unpair edge-1',
                     "terminal",
@@ -845,7 +853,7 @@ Inspect all 22 `gap` subcommands (`serve`, `init`, `doctor`, `config`, `models`,
 
 - **`[router]` System-1 v2 & Native HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Supports `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), optional 2-key `{"true","false"}` `NOUL` criteria, object/string `score.legend`, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, fail-closed `INV-17` fallback, `RTE-067` recalibration, and `gap doctor` checks.
 
-- **Multi-Mode & Scale (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 canonical `EndpointUri` schemes, `SnapshotCache` warm starts, `[gateway.response_cache]` (Moka, Cedar-scoped, auto-invalidated on branch mutation), `[limits.cluster_quota]` (`cluster_replicas`), and 4-trait distributed `gap-store` / `store-surreal` parity.
+- **Multi-Mode & Scale (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), declarative `[branches.peer]` / `[[federation.peers]]` (`transport = "grpc" | "http" | "unix" | "stdio" | "ssh"`, 64-hex `sha256` pin for `stdio`, `FED-020`..`022`, `FED-025`, `FED-027`), 9 canonical `EndpointUri` schemes, `SnapshotCache` warm starts, `[gateway.response_cache]` (Moka, Cedar-scoped, auto-invalidated on branch mutation), `[limits.cluster_quota]` (`cluster_replicas`), and 4-trait distributed `gap-store` / `store-surreal` parity.
 - **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc`, and SurrealDB v4 `path_scoped_v4` (`DATA-015`).
 - **`[ingest.enricher]` (`ADR-042`):** Control-plane-only schema enrichment supporting local Ollama/vLLM and cloud OpenAI/Anthropic/Azure/Bedrock over `gap-net` PQC TLS 1.3.
 - **`[embeddings]` (`ADR-045`):** 5 dialects (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), privacy lock (`allow_cloud_embeddings = false`), Matryoshka truncation, and deterministic `INV-17` BM25 fallback.

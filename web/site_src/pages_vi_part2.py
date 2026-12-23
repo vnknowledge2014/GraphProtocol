@@ -831,6 +831,14 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
                     "vi",
                     title="gap.toml — Đa Chế độ Truyền tải, ResponseCache & Hạn mức Cụm",
                 )
+                + """<p>Một Supergraph <code>gap-server</code> có thể gắn khai báo các subgraph cục bộ qua <code>[branches.peer]</code> hoặc <code>[[federation.peers]]</code> với <code>transport = "unix" | "stdio" | "ssh"</code> (bên cạnh <code>"grpc"</code> và <code>"http"</code>) mà ứng dụng con không cần mở cổng HTTP/TCP. Các peer <code>stdio://</code> và <code>ssh://</code> mới mặc định cách ly <code>T2</code> (<code>FED-025</code>), không forward bearer token (<code>FED-027</code>), bắt buộc ghim <code>sha256</code> 64-hex cho <code>stdio</code> (<code>SEC-062</code>), hỗ trợ <code>idle_ttl_ms</code> (<code>1_000..=86_400_000</code>) và <code>ssh_identity_file</code> / <code>ssh_known_hosts_file</code>:</p>"""
+                + code_block(
+                    '[[branches]]\nid = "notes_app"\nprotocol = "peer"\ntrust = "T2"\n\n[branches.peer]\ntransport = "unix"\nendpoint = "unix:///run/user/1000/notes-app/gap.sock"\n\n[[branches]]\nid = "inventory_cli"\nprotocol = "peer"\ntrust = "T2"\n\n[branches.peer]\ntransport = "stdio"\nendpoint = "stdio:///opt/gap-subgraphs/inventory-peer"\nargs = ["--serve-stdio"]\nsha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"\nidle_ttl_ms = 300000\n\n[[federation.peers]]\nid = "edge_host"\ntransport = "ssh"\nendpoint = "ssh://gap@192.168.10.20:22/usr/local/bin/edge-gap-peer"\nssh_identity_file = "/etc/gap/keys/id_ed25519"\nssh_known_hosts_file = "/etc/gap/keys/known_hosts"\nidle_ttl_ms = 300000',
+                    "toml",
+                    "prod-local-peers-toml",
+                    "vi",
+                    title="gap.toml — Khai báo Subgraph Peer unix://, stdio:// & ssh:// (FED-020..022)",
+                )
                 + code_block(
                     '# Khởi chạy hub tự ngủ đông kèm IPC cục bộ + LAN PQC ngoại tuyến\ngap hub start --config gap.toml --idle-timeout 300 --lan\n\n# Ghép cặp peer qua RFC 10073 BLAKE3 SAS hoặc mã QR (mặc định mức T2)\ngap hub pair --peer-id edge-1 --endpoint lan+pqc://192.168.10.12:9444 \\\n  --peer-public-key <b64url_1984B> --confirm 482-913 --nonce <64_hex>\ngap hub peers --json\ngap hub unpair edge-1',
                     "terminal",
@@ -844,7 +852,7 @@ Xem danh sách tương tác toàn bộ 22 lệnh con CLI (`serve`, `init`, `doct
 
 - **`[router]` System-1 v2 & HTTPS TLS (`ADR-054`, `RTE-047`..`051`):** Hỗ trợ `provider = "gemini_decisions"` (`gemini-decision-2`), `jev` (`jev-1.16.0` LTSafe), tiêu chí `NOUL` 2 khóa `{"true","false"}`, `score.legend` object/string, `[router]` `tls_ca_secret` / `use_system_ca_bundle` / `pqc_tls_mode`, hạ cấp fail-closed `INV-17`, xóa hiệu chuẩn `RTE-067` và kiểm tra `gap doctor`.
 
-- **Đa Chế độ & Scale Cụm (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), 9 scheme `EndpointUri`, `SnapshotCache` khởi động ấm, `[gateway.response_cache]` (Moka theo quyền Cedar, tự xóa khi mutate nhánh), `[limits.cluster_quota]` (`cluster_replicas`), và `DistributedStore` 4 trait CAS / `store-surreal`.
+- **Đa Chế độ & Scale Cụm (`ADR-048`..`050`):** `[transport_modes]` (`local_ipc`, `offline_lan`, `http_server`), khai báo `[branches.peer]` / `[[federation.peers]]` (`transport = "grpc" | "http" | "unix" | "stdio" | "ssh"`, bắt buộc ghim `sha256` 64-hex cho `stdio`, `FED-020`..`022`, `FED-025`, `FED-027`), 9 scheme `EndpointUri`, `SnapshotCache` khởi động ấm, `[gateway.response_cache]` (Moka theo quyền Cedar, tự xóa khi mutate nhánh), `[limits.cluster_quota]` (`cluster_replicas`), và `DistributedStore` 4 trait CAS / `store-surreal`.
 - **PQC & SurrealDB v4:** `pqc_tls_mode = "hybrid_preferred" | "strict_pqc_only"`, `gap receipt verify --require-pqc` và SurrealDB v4 `path_scoped_v4` (`DATA-015`).
 - **`[ingest.enricher]` (`ADR-042`):** Bộ làm giàu schema chỉ chạy ở mặt phẳng điều khiển cho Ollama/vLLM cục bộ và OpenAI/Anthropic/Azure/Bedrock cloud qua PQC TLS 1.3.
 - **`[embeddings]` (`ADR-045`):** 5 dialect (`in_process`, `openai_compatible`, `ollama`, `gemini`, `cohere`), khóa `allow_cloud_embeddings = false`, cắt chiều Matryoshka và dự phòng BM25 `INV-17`.

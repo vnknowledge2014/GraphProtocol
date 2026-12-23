@@ -43,14 +43,17 @@ Normative IDs `OPS-050`..`OPS-056`, `FED-020`..`FED-027`, `RUN-092`..`RUN-099`. 
   - Unix domain socket (`unix://`) listeners MUST create parent runtime directories with mode `0700`, bind the socket file with mode `0600`, refuse symlinked paths, and authenticate connecting peers via kernel `SO_PEERCRED` (Linux) or `LOCAL_PEERCRED` / `getpeereid` (macOS/BSD).
   - Windows named pipe (`npipe://`) listeners MUST apply an owner-only DACL restricting access to the owning OS user SID.
   - Peer connections whose OS UID is neither the server process UID nor explicitly present in `transport_modes.local_ipc.allowed_peer_uids` MUST fail closed with `GAP_UNAUTHENTICATED` (`SEC-003`).
+  - Declarative `[branches.peer]` and `[[federation.peers]]` entries in `gap.toml` accept `transport = "unix"` (alongside `"grpc"` and `"http"`) with an `EndpointUri`-validated `unix://` endpoint (`OPS-052`), rejecting mTLS/SPIFFE and stdio/SSH-only fields (`args`, `sha256`, `idle_ttl_ms`, `ssh_identity_file`, `ssh_known_hosts_file`).
 
 - **FED-021 (Sandboxed `StdioPeerTransport` with Bounded Framing & Idle-TTL Reaping).**
   - `StdioPeerTransport` (`stdio://` / `exec://`) MUST launch only binaries listed in `trust.exec_allowlist` with verified absolute path + `sha256` (`SEC-062`), scrubbed environment, and OS sandbox isolation (`SEC-070`, `SEC-071`), enforcing `limits.max_request_body_bytes` and `limits.max_response_body_bytes` on line/length-prefixed frames.
   - Idle child transports MUST be reaped after `stdio_idle_ttl_ms` (closing pipes and waiting without zombies) and drained cleanly within `shutdown_grace_ms` (`RUN-090`).
+  - Declarative `[branches.peer]` and `[[federation.peers]]` entries accept `transport = "stdio"` with an absolute-path `stdio://` or `exec://` `EndpointUri` (`OPS-052`), mandatory 64-hex `sha256` binary pinning (`SEC-062`), optional `args` (rejecting `\0`, `\r`, `\n`), and optional `idle_ttl_ms` (`1_000..=86_400_000`), rejecting mTLS/SPIFFE and SSH-only fields.
 
 - **FED-022 (Fixed-Argv `SshPeerTransport` Without Shell Interpolation).**
   - `SshPeerTransport` (`ssh://`) MUST spawn `ssh` strictly via fixed `Command` argv arrays and MUST NEVER invoke a shell (`sh -c`, `cmd /c`, `TM-08`).
   - `SshPeerTransport` MUST pass `-o BatchMode=yes`, `-o StrictHostKeyChecking=yes`, explicit `-p <port>`, and `--` before remote target arguments, using validated `EndpointUri` fields (`OPS-052`) that forbid leading `-` option injection and `user:pass@` credentials (`INV-15`).
+  - Declarative `[branches.peer]` and `[[federation.peers]]` entries accept `transport = "ssh"` with an `ssh://` `EndpointUri` (`OPS-052`), a remote path or non-empty validated `args` (rejecting whitespace, control chars, shell metacharacters, `..`, and leading `-` option injection per `TM-08`), optional `idle_ttl_ms` (`1_000..=86_400_000`), and optional absolute `ssh_identity_file` / `ssh_known_hosts_file` (no `,` in `ssh_known_hosts_file`), rejecting mTLS/SPIFFE and `sha256` fields.
 
 - **FED-023 (Offline LAN PQC Mutual Identity & Key Exchange — `SEC-112`, `SEC-113`, `ADR-041`).**
   - `offline_lan` (`lan+pqc://`) MUST operate with zero public internet, external DNS, or external PKI dependencies, authenticating nodes with hybrid `ML-DSA-65 + Ed25519` identity keys (`SEC-113`) over TLS 1.3 / QUIC negotiating `X25519MLKEM768` (`0x11EC`) and 256-bit AEAD cipher suites (`SEC-112`).

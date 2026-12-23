@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::{ConfigError, SecretRef};
 use crate::ids::{BranchId, BranchUid, TenantId};
 use crate::snapshot::{Protocol, TrustTier};
+use crate::transport_mode::{EndpointScheme, EndpointUri};
 
 #[path = "branches_cua.rs"]
 mod branches_cua;
@@ -258,7 +259,7 @@ pub struct VectorBranchSpec {
     pub tls_key_secret: Option<SecretRef>,
 }
 
-/// Wire transport for an outbound federated GAP peer node (`FED-002`).
+/// Wire transport for an outbound federated GAP peer node (`FED-002`, `FED-020`..`FED-022`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PeerTransportKind {
@@ -267,16 +268,22 @@ pub enum PeerTransportKind {
     Grpc,
     /// HTTP/2 `POST /gap/ngc/v1/{rpc}` transport (`FED-002`).
     Http,
+    /// Local Unix Domain Socket transport (`unix:///path/to.sock`, `FED-020`).
+    Unix,
+    /// Sandboxed local child process speaking NDJSON-RPC 2.0 over stdio (`stdio://` or `exec://`, `FED-021`).
+    Stdio,
+    /// Fixed-argv SSH tunnel speaking NDJSON-RPC 2.0 over stdio (`ssh://`, `FED-022`).
+    Ssh,
 }
 
-/// `[branches.peer]`: an outbound federated peer GAP node (`FED-001`..`FED-012`).
+/// `[branches.peer]`: an outbound federated peer GAP node (`FED-001`..`FED-012`, `FED-020`..`FED-022`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PeerBranchSpec {
-    /// Transport protocol (`grpc` or `http`).
+    /// Transport protocol (`grpc`, `http`, `unix`, `stdio`, or `ssh`).
     #[serde(default)]
     pub transport: PeerTransportKind,
-    /// Peer endpoint (`http://` or `https://`, without inline credentials).
+    /// Peer endpoint (`http://`, `https://`, `unix://`, `stdio://`, `exec://`, or `ssh://`, without inline credentials).
     pub endpoint: String,
     /// Permit cleartext `http://` to a non-loopback host.
     #[serde(default)]
@@ -305,6 +312,21 @@ pub struct PeerBranchSpec {
     /// Pinned SPIFFE workload identity expected on the peer's mTLS certificate (`FED-008`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_spiffe_id: Option<String>,
+    /// Fixed command-line arguments for `stdio` (`FED-021`) or `ssh` (`FED-022`) transports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// Pinned `sha256` digest (64 hex characters) of the executable; required for `stdio` (`FED-021`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Idle worker reap TTL in milliseconds (`1_000..=86_400_000`) for `stdio` and `ssh` (`FED-021`, `FED-022`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_ttl_ms: Option<u64>,
+    /// Optional absolute SSH identity key file path for `ssh` (`FED-022`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_identity_file: Option<String>,
+    /// Optional absolute SSH `UserKnownHostsFile` path for `ssh` (`FED-022`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_known_hosts_file: Option<String>,
 }
 
 const fn default_a2a_timeout_ms() -> u64 {
@@ -842,25 +864,98 @@ fn check_a2a(path: &str, spec: &A2aBranchSpec) -> Result<(), ConfigError> {
     check_auth(path, &spec.auth)
 }
 
-fn check_peer(path: &str, spec: &PeerBranchSpec) -> Result<(), ConfigError> {
-    if !is_http_url(&spec.endpoint) || has_embedded_userinfo(&spec.endpoint) {
+const MIN_PEER_IDLE_TTL_MS: u64 = 1_000;
+const MAX_PEER_IDLE_TTL_MS: u64 = 86_400_000;
+const SSH_SHELL_METACHARS: &[char] = &[
+    ';', '|', '&', '$', '`', '<', '>', '(', ')', '\\', '\'', '"', '*', '?', '[', ']', '{', '}',
+    '~', '!',
+];
+
+/// Borrowed view over peer transport fields shared between `[branches.peer]` and
+/// `[[federation.peers]]` validation (`FED-002`, `FED-020`..`FED-022`, `OPS-052`, `TM-08`, `INV-15`).
+pub(crate) struct PeerTransportFields<'a> {
+    pub(crate) transport: PeerTransportKind,
+    pub(crate) endpoint: &'a str,
+    pub(crate) args: &'a [String],
+    pub(crate) sha256: Option<&'a str>,
+    pub(crate) idle_ttl_ms: Option<u64>,
+    pub(crate) ssh_identity_file: Option<&'a str>,
+    pub(crate) ssh_known_hosts_file: Option<&'a str>,
+    pub(crate) needs_end_user_delegation: bool,
+    pub(crate) resource_indicator: Option<&'a str>,
+    pub(crate) max_in_flight: Option<u32>,
+    pub(crate) max_batch_size: Option<u32>,
+    pub(crate) has_tls_ca_secret: bool,
+    pub(crate) has_tls_cert_secret: bool,
+    pub(crate) has_tls_key_secret: bool,
+    pub(crate) pinned_spiffe_id: Option<&'a str>,
+}
+
+fn reject_unsupported_peer_fields(
+    path: &str,
+    transport_label: &str,
+    fields: &[(&str, bool)],
+) -> Result<(), ConfigError> {
+    for &(field, present) in fields {
+        if present {
+            return Err(invalid(
+                format!("{path}.{field}"),
+                format!("{field} is not supported for transport = \"{transport_label}\""),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_peer_idle_ttl_ms(path: &str, idle_ttl_ms: Option<u64>) -> Result<(), ConfigError> {
+    if let Some(ms) = idle_ttl_ms
+        && !(MIN_PEER_IDLE_TTL_MS..=MAX_PEER_IDLE_TTL_MS).contains(&ms)
+    {
         return Err(invalid(
-            format!("{path}.endpoint"),
-            "must be an http:// or https:// URL without embedded credentials (INV-15)",
+            format!("{path}.idle_ttl_ms"),
+            format!("must be within {MIN_PEER_IDLE_TTL_MS}..={MAX_PEER_IDLE_TTL_MS}"),
         ));
     }
+    Ok(())
+}
+
+fn check_ssh_file_path(
+    path: &str,
+    field: &str,
+    value: &str,
+    forbid_comma: bool,
+) -> Result<(), ConfigError> {
+    if !value.starts_with('/')
+        || value.starts_with('-')
+        || value.split('/').any(|seg| seg == "..")
+        || value.chars().any(|c| c.is_whitespace() || c.is_control())
+        || (forbid_comma && value.contains(','))
+    {
+        let reason = if forbid_comma {
+            "must be an absolute path without leading `-`, `..` segments, whitespace, control characters, or `,` (FED-022, TM-08)"
+        } else {
+            "must be an absolute path without leading `-`, `..` segments, whitespace, or control characters (FED-022, TM-08)"
+        };
+        return Err(invalid(format!("{path}.{field}"), reason));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_peer_transport_fields(
+    path: &str,
+    fields: &PeerTransportFields<'_>,
+) -> Result<(), ConfigError> {
     for (field, value) in [
-        ("max_in_flight", spec.max_in_flight),
-        ("max_batch_size", spec.max_batch_size),
+        ("max_in_flight", fields.max_in_flight),
+        ("max_batch_size", fields.max_batch_size),
     ] {
         if value == Some(0) {
             return Err(invalid(format!("{path}.{field}"), "must be at least 1"));
         }
     }
-    if spec.needs_end_user_delegation
-        && spec
+    if fields.needs_end_user_delegation
+        && fields
             .resource_indicator
-            .as_deref()
             .is_none_or(|r| r.trim().is_empty())
     {
         return Err(invalid(
@@ -868,13 +963,13 @@ fn check_peer(path: &str, spec: &PeerBranchSpec) -> Result<(), ConfigError> {
             "needs_end_user_delegation = true requires a non-empty RFC 8707 resource_indicator",
         ));
     }
-    if spec.tls_cert_secret.is_some() != spec.tls_key_secret.is_some() {
+    if fields.has_tls_cert_secret != fields.has_tls_key_secret {
         return Err(invalid(
             format!("{path}.tls_cert_secret"),
             "tls_cert_secret and tls_key_secret must either both be set or both omitted (INV-15)",
         ));
     }
-    if let Some(spiffe) = &spec.pinned_spiffe_id
+    if let Some(spiffe) = fields.pinned_spiffe_id
         && (spiffe.trim().is_empty() || spiffe.chars().any(char::is_whitespace))
     {
         return Err(invalid(
@@ -882,7 +977,185 @@ fn check_peer(path: &str, spec: &PeerBranchSpec) -> Result<(), ConfigError> {
             "pinned_spiffe_id must be a non-empty URI without whitespace",
         ));
     }
-    Ok(())
+
+    match fields.transport {
+        PeerTransportKind::Grpc | PeerTransportKind::Http => {
+            if !is_http_url(fields.endpoint) || has_embedded_userinfo(fields.endpoint) {
+                return Err(invalid(
+                    format!("{path}.endpoint"),
+                    "must be an http:// or https:// URL without embedded credentials (INV-15)",
+                ));
+            }
+            let label = if fields.transport == PeerTransportKind::Grpc {
+                "grpc"
+            } else {
+                "http"
+            };
+            reject_unsupported_peer_fields(
+                path,
+                label,
+                &[
+                    ("args", !fields.args.is_empty()),
+                    ("sha256", fields.sha256.is_some()),
+                    ("idle_ttl_ms", fields.idle_ttl_ms.is_some()),
+                    ("ssh_identity_file", fields.ssh_identity_file.is_some()),
+                    (
+                        "ssh_known_hosts_file",
+                        fields.ssh_known_hosts_file.is_some(),
+                    ),
+                ],
+            )
+        }
+        PeerTransportKind::Unix => {
+            let parsed = EndpointUri::parse(fields.endpoint)
+                .map_err(|err| invalid(format!("{path}.endpoint"), err.reason))?;
+            if parsed.scheme() != EndpointScheme::Unix {
+                return Err(invalid(
+                    format!("{path}.endpoint"),
+                    "transport = \"unix\" requires a unix:///path/to.sock endpoint (FED-020)",
+                ));
+            }
+            reject_unsupported_peer_fields(
+                path,
+                "unix",
+                &[
+                    ("tls_ca_secret", fields.has_tls_ca_secret),
+                    ("tls_cert_secret", fields.has_tls_cert_secret),
+                    ("tls_key_secret", fields.has_tls_key_secret),
+                    ("pinned_spiffe_id", fields.pinned_spiffe_id.is_some()),
+                    ("sha256", fields.sha256.is_some()),
+                    ("ssh_identity_file", fields.ssh_identity_file.is_some()),
+                    (
+                        "ssh_known_hosts_file",
+                        fields.ssh_known_hosts_file.is_some(),
+                    ),
+                    ("idle_ttl_ms", fields.idle_ttl_ms.is_some()),
+                    ("args", !fields.args.is_empty()),
+                ],
+            )
+        }
+        PeerTransportKind::Stdio => {
+            let parsed = EndpointUri::parse(fields.endpoint)
+                .map_err(|err| invalid(format!("{path}.endpoint"), err.reason))?;
+            if !matches!(
+                parsed.scheme(),
+                EndpointScheme::Stdio | EndpointScheme::Exec
+            ) || parsed.host().is_some()
+                || !parsed.path().is_some_and(|p| p.starts_with('/'))
+            {
+                return Err(invalid(
+                    format!("{path}.endpoint"),
+                    "transport = \"stdio\" requires a stdio:///abs/path or exec:///abs/path endpoint (FED-021)",
+                ));
+            }
+            if !fields.sha256.is_some_and(is_hex64) {
+                return Err(invalid(
+                    format!("{path}.sha256"),
+                    "transport = \"stdio\" requires the pinned sha256 of the executable (64 hex characters) (FED-021)",
+                ));
+            }
+            for (idx, arg) in fields.args.iter().enumerate() {
+                if arg.bytes().any(|b| matches!(b, b'\0' | b'\r' | b'\n')) {
+                    return Err(invalid(
+                        format!("{path}.args[{idx}]"),
+                        "stdio argument must not contain NUL, CR, or LF bytes (FED-021)",
+                    ));
+                }
+            }
+            check_peer_idle_ttl_ms(path, fields.idle_ttl_ms)?;
+            reject_unsupported_peer_fields(
+                path,
+                "stdio",
+                &[
+                    ("tls_ca_secret", fields.has_tls_ca_secret),
+                    ("tls_cert_secret", fields.has_tls_cert_secret),
+                    ("tls_key_secret", fields.has_tls_key_secret),
+                    ("pinned_spiffe_id", fields.pinned_spiffe_id.is_some()),
+                    ("ssh_identity_file", fields.ssh_identity_file.is_some()),
+                    (
+                        "ssh_known_hosts_file",
+                        fields.ssh_known_hosts_file.is_some(),
+                    ),
+                ],
+            )
+        }
+        PeerTransportKind::Ssh => {
+            let parsed = EndpointUri::parse(fields.endpoint)
+                .map_err(|err| invalid(format!("{path}.endpoint"), err.reason))?;
+            if parsed.scheme() != EndpointScheme::Ssh {
+                return Err(invalid(
+                    format!("{path}.endpoint"),
+                    "transport = \"ssh\" requires an ssh://[user@]host[:port][/path] endpoint (FED-022)",
+                ));
+            }
+            if parsed.path().is_none() && fields.args.is_empty() {
+                return Err(invalid(
+                    format!("{path}.args"),
+                    "transport = \"ssh\" requires either an endpoint path executable or non-empty args (FED-022)",
+                ));
+            }
+            for (idx, arg) in fields.args.iter().enumerate() {
+                if arg.is_empty()
+                    || arg.contains("..")
+                    || arg.chars().any(|c| {
+                        c.is_whitespace() || c.is_control() || SSH_SHELL_METACHARS.contains(&c)
+                    })
+                {
+                    return Err(invalid(
+                        format!("{path}.args[{idx}]"),
+                        "ssh argument must be non-empty without whitespace, control characters, shell metacharacters, or `..` (FED-022, TM-08)",
+                    ));
+                }
+                if parsed.path().is_none() && idx == 0 && arg.starts_with('-') {
+                    return Err(invalid(
+                        format!("{path}.args[0]"),
+                        "leading '-' option injection is forbidden when endpoint omits a path (FED-022, TM-08)",
+                    ));
+                }
+            }
+            check_peer_idle_ttl_ms(path, fields.idle_ttl_ms)?;
+            if let Some(id_file) = fields.ssh_identity_file {
+                check_ssh_file_path(path, "ssh_identity_file", id_file, false)?;
+            }
+            if let Some(kh_file) = fields.ssh_known_hosts_file {
+                check_ssh_file_path(path, "ssh_known_hosts_file", kh_file, true)?;
+            }
+            reject_unsupported_peer_fields(
+                path,
+                "ssh",
+                &[
+                    ("tls_ca_secret", fields.has_tls_ca_secret),
+                    ("tls_cert_secret", fields.has_tls_cert_secret),
+                    ("tls_key_secret", fields.has_tls_key_secret),
+                    ("pinned_spiffe_id", fields.pinned_spiffe_id.is_some()),
+                    ("sha256", fields.sha256.is_some()),
+                ],
+            )
+        }
+    }
+}
+
+fn check_peer(path: &str, spec: &PeerBranchSpec) -> Result<(), ConfigError> {
+    validate_peer_transport_fields(
+        path,
+        &PeerTransportFields {
+            transport: spec.transport,
+            endpoint: &spec.endpoint,
+            args: &spec.args,
+            sha256: spec.sha256.as_deref(),
+            idle_ttl_ms: spec.idle_ttl_ms,
+            ssh_identity_file: spec.ssh_identity_file.as_deref(),
+            ssh_known_hosts_file: spec.ssh_known_hosts_file.as_deref(),
+            needs_end_user_delegation: spec.needs_end_user_delegation,
+            resource_indicator: spec.resource_indicator.as_deref(),
+            max_in_flight: spec.max_in_flight,
+            max_batch_size: spec.max_batch_size,
+            has_tls_ca_secret: spec.tls_ca_secret.is_some(),
+            has_tls_cert_secret: spec.tls_cert_secret.is_some(),
+            has_tls_key_secret: spec.tls_key_secret.is_some(),
+            pinned_spiffe_id: spec.pinned_spiffe_id.as_deref(),
+        },
+    )
 }
 
 /// Validates the branch inventory and the API keys (cross-entry and per-entry rules).
@@ -1773,5 +2046,319 @@ allowed_apps = ["Notes", "Calculator"]
             )),
             "branches[0].openapi.spec"
         );
+    }
+
+    // spec: FED-020, FED-021, FED-022, OPS-052, SEC-062, TM-08, INV-15
+    #[test]
+    fn peer_local_ipc_stdio_and_ssh_transports_validate_strictly() {
+        let valid_toml = format!(
+            r#"
+profile = "prod"
+
+[[branches]]
+id = "peer-grpc"
+protocol = "peer"
+[branches.peer]
+endpoint = "https://peer-grpc.internal:8443"
+
+[[branches]]
+id = "peer-http"
+protocol = "peer"
+[branches.peer]
+transport = "http"
+endpoint = "https://peer-http.internal:8443"
+
+[[branches]]
+id = "peer-unix"
+protocol = "peer"
+[branches.peer]
+transport = "unix"
+endpoint = "unix:///run/gap/peer.sock"
+
+[[branches]]
+id = "peer-stdio"
+protocol = "peer"
+[branches.peer]
+transport = "stdio"
+endpoint = "stdio:///usr/local/bin/gap-peer"
+args = ["--stdio", "--read-only"]
+sha256 = "{HASH}"
+idle_ttl_ms = 60000
+
+[[branches]]
+id = "peer-exec"
+protocol = "peer"
+[branches.peer]
+transport = "stdio"
+endpoint = "exec:///usr/local/bin/gap-peer"
+sha256 = "{HASH}"
+idle_ttl_ms = 1000
+
+[[branches]]
+id = "peer-ssh-path"
+protocol = "peer"
+[branches.peer]
+transport = "ssh"
+endpoint = "ssh://ops@peer.internal:2222/usr/local/bin/gap-ngc"
+args = ["--mode", "stdio"]
+idle_ttl_ms = 86400000
+ssh_identity_file = "/home/ops/.ssh/id_ed25519"
+ssh_known_hosts_file = "/home/ops/.ssh/known_hosts"
+
+[[branches]]
+id = "peer-ssh-args"
+protocol = "peer"
+[branches.peer]
+transport = "ssh"
+endpoint = "ssh://ops@peer.internal"
+args = ["gap-ngc", "--stdio"]
+ssh_identity_file = "/home/ops/.ssh/key,v1"
+
+[[branches]]
+id = "peer-ssh-path-only"
+protocol = "peer"
+[branches.peer]
+transport = "ssh"
+endpoint = "ssh://ops@peer.internal/usr/local/bin/gap-ngc"
+"#
+        );
+        let cfg = parse(&valid_toml).expect("valid peer transports must parse");
+        assert_eq!(cfg.branches.len(), 8);
+        assert_eq!(
+            cfg.branches[0].peer.as_ref().expect("grpc").transport,
+            PeerTransportKind::Grpc
+        );
+        assert_eq!(cfg.branches[2].trust_tier(), TrustTier::T2);
+        let serialized = toml::to_string(&cfg).expect("serializes");
+        assert_eq!(parse(&serialized).expect("re-parses"), cfg);
+        assert!(
+            !serialized.contains("ssh_known_hosts_file = \"\""),
+            "empty optional peer fields must stay omitted"
+        );
+
+        let invalid_cases: &[(&str, &str)] = &[
+            // Backward-compat grpc/http reject local-only fields.
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\nargs = [\"x\"]\n",
+                "branches[0].peer.args",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"http\"\nendpoint = \"https://peer.internal\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+                "branches[0].peer.sha256",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\nidle_ttl_ms = 5000\n",
+                "branches[0].peer.idle_ttl_ms",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\nssh_identity_file = \"/etc/key\"\n",
+                "branches[0].peer.ssh_identity_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\nssh_known_hosts_file = \"/etc/kh\"\n",
+                "branches[0].peer.ssh_known_hosts_file",
+            ),
+            // Shared checks.
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/gap.sock\"\nmax_in_flight = 0\n",
+                "branches[0].peer.max_in_flight",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/gap.sock\"\nmax_batch_size = 0\n",
+                "branches[0].peer.max_batch_size",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/gap.sock\"\nneeds_end_user_delegation = true\n",
+                "branches[0].peer.resource_indicator",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\ntls_cert_secret = \"file:///etc/c.pem\"\n",
+                "branches[0].peer.tls_cert_secret",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\nendpoint = \"https://peer.internal\"\npinned_spiffe_id = \"spiffe://bad id\"\n",
+                "branches[0].peer.pinned_spiffe_id",
+            ),
+            // Unix invalid cases.
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"https://peer.internal\"\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"stdio:///usr/bin/gap\"\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/../peer.sock\"\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\ntls_ca_secret = \"file:///etc/ca.pem\"\n",
+                "branches[0].peer.tls_ca_secret",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\ntls_cert_secret = \"file:///etc/c.pem\"\ntls_key_secret = \"file:///etc/k.pem\"\n",
+                "branches[0].peer.tls_cert_secret",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\npinned_spiffe_id = \"spiffe://prod/gap\"\n",
+                "branches[0].peer.pinned_spiffe_id",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+                "branches[0].peer.sha256",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\nssh_identity_file = \"/etc/id\"\n",
+                "branches[0].peer.ssh_identity_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\nssh_known_hosts_file = \"/etc/kh\"\n",
+                "branches[0].peer.ssh_known_hosts_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\nidle_ttl_ms = 5000\n",
+                "branches[0].peer.idle_ttl_ms",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"unix\"\nendpoint = \"unix:///run/peer.sock\"\nargs = [\"--foo\"]\n",
+                "branches[0].peer.args",
+            ),
+            // Stdio invalid cases.
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"unix:///run/peer.sock\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio://gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio://gap-peer/sub\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\n",
+                "branches[0].peer.sha256",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nargs = [\"ok\", \"bad\\narg\"]\n",
+                "branches[0].peer.args[1]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nargs = [\"bad\\u0000arg\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nargs = [\"bad\\rarg\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nidle_ttl_ms = 999\n",
+                "branches[0].peer.idle_ttl_ms",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nidle_ttl_ms = 86400001\n",
+                "branches[0].peer.idle_ttl_ms",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\ntls_ca_secret = \"file:///etc/ca.pem\"\n",
+                "branches[0].peer.tls_ca_secret",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap-peer\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\nssh_identity_file = \"/etc/id\"\n",
+                "branches[0].peer.ssh_identity_file",
+            ),
+            // SSH invalid cases.
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"unix:///run/peer.sock\"\nargs = [\"gap-ngc\"]\n",
+                "branches[0].peer.endpoint",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\n",
+                "branches[0].peer.args",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"-oProxyCommand=id\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"gap;id\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"gap|cat\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"gap arg\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"../gap\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal\"\nargs = [\"\"]\n",
+                "branches[0].peer.args[0]",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nidle_ttl_ms = 500\n",
+                "branches[0].peer.idle_ttl_ms",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nssh_identity_file = \"relative/id\"\n",
+                "branches[0].peer.ssh_identity_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nssh_identity_file = \"/home/ops/../id\"\n",
+                "branches[0].peer.ssh_identity_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nssh_identity_file = \"/home/ops/my key\"\n",
+                "branches[0].peer.ssh_identity_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nssh_known_hosts_file = \"/home/ops/known_hosts,extra\"\n",
+                "branches[0].peer.ssh_known_hosts_file",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nsha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+                "branches[0].peer.sha256",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\ntls_ca_secret = \"file:///etc/ca.pem\"\n",
+                "branches[0].peer.tls_ca_secret",
+            ),
+            (
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\npinned_spiffe_id = \"spiffe://prod/gap\"\n",
+                "branches[0].peer.pinned_spiffe_id",
+            ),
+        ];
+        for &(toml_text, expected_path) in invalid_cases {
+            assert_eq!(path_of(parse(toml_text)), expected_path, "{toml_text}");
+        }
+
+        // INV-15: secret canaries in rejected peer fields must never be echoed.
+        let canary = "CANARY_SECRET_PEER_998877";
+        for leaky_input in [
+            format!(
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops:{canary}@peer.internal/usr/bin/gap\"\n"
+            ),
+            format!(
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"stdio\"\nendpoint = \"stdio:///usr/bin/gap\"\nsha256 = \"{canary}\"\n"
+            ),
+            format!(
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nssh_identity_file = \"relative/{canary}\"\n"
+            ),
+            format!(
+                "[[branches]]\nid = \"pp\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"ssh\"\nendpoint = \"ssh://ops@peer.internal/usr/bin/gap\"\nargs = [\"{canary};id\"]\n"
+            ),
+        ] {
+            let err = parse(&leaky_input)
+                .expect_err("canary input must be rejected")
+                .to_string();
+            assert!(!err.contains(canary), "error leaked canary: {err}");
+        }
     }
 }

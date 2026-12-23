@@ -70,9 +70,9 @@ pub struct PeerConnectorConfig {
     pub remote_node_id: Option<String>,
     /// Optional peer branch slug used for `<peer_id>_<peer_branch>_*` namespace helpers (`FED-003`).
     pub peer_branch_prefix: Option<String>,
-    /// Target peer endpoint (`http://` or `https://`, without inline credentials).
+    /// Target peer endpoint (`http://`, `https://`, `unix://`, `stdio://`, `exec://`, or `ssh://`, without inline credentials).
     pub endpoint: String,
-    /// Wire transport protocol (`grpc` or `http`).
+    /// Wire transport protocol (`grpc`, `http`, `unix`, `stdio`, or `ssh`).
     pub transport: PeerTransportKind,
     /// Trust tier (`TrustTier::T2` default per `FED-005`).
     pub trust_tier: TrustTier,
@@ -258,6 +258,7 @@ impl PeerConnectorConfig {
         }
 
         validate_peer_endpoint("endpoint", &self.endpoint)?;
+        validate_explicit_transport_scheme(self.transport, &self.endpoint)?;
 
         if !(1..=MAX_ALLOWED_HOPS).contains(&self.max_hops) {
             return Err(invalid(
@@ -394,6 +395,54 @@ fn validate_http_endpoint(field: &'static str, endpoint: &str) -> Result<(), Pee
     Ok(())
 }
 
+fn validate_explicit_transport_scheme(
+    transport: PeerTransportKind,
+    endpoint: &str,
+) -> Result<(), PeerConfigError> {
+    use gap_core::transport_mode::{EndpointScheme, EndpointUri};
+    match transport {
+        PeerTransportKind::Unix => {
+            let parsed =
+                EndpointUri::parse(endpoint).map_err(|err| invalid("endpoint", err.reason))?;
+            if parsed.scheme() != EndpointScheme::Unix {
+                return Err(invalid(
+                    "endpoint",
+                    "transport = \"unix\" requires a unix:///path/to.sock endpoint (FED-020)",
+                ));
+            }
+        }
+        PeerTransportKind::Stdio => {
+            let parsed =
+                EndpointUri::parse(endpoint).map_err(|err| invalid("endpoint", err.reason))?;
+            if !matches!(
+                parsed.scheme(),
+                EndpointScheme::Stdio | EndpointScheme::Exec
+            ) || parsed.host().is_some()
+                || !parsed.path().is_some_and(|p| p.starts_with('/'))
+            {
+                return Err(invalid(
+                    "endpoint",
+                    "transport = \"stdio\" requires a stdio:///abs/path or exec:///abs/path endpoint (FED-021)",
+                ));
+            }
+        }
+        PeerTransportKind::Ssh => {
+            let parsed =
+                EndpointUri::parse(endpoint).map_err(|err| invalid("endpoint", err.reason))?;
+            if parsed.scheme() != EndpointScheme::Ssh {
+                return Err(invalid(
+                    "endpoint",
+                    "transport = \"ssh\" requires an ssh://[user@]host[:port][/path] endpoint (FED-022)",
+                ));
+            }
+        }
+        // Keep Http/Grpc permissive here so callers like `stdio_transport.rs` using the default
+        // `PeerTransportKind::Http` with a `unix://` URI continue to pass validation.
+        PeerTransportKind::Grpc | PeerTransportKind::Http => {}
+    }
+    Ok(())
+}
+
 /// Validates that `uri` has the syntactic form `spiffe://<trust_domain>/<path>` without whitespace.
 #[must_use]
 pub fn is_valid_spiffe_uri(uri: &str) -> bool {
@@ -407,4 +456,58 @@ pub fn is_valid_spiffe_uri(uri: &str) -> bool {
         return false;
     };
     !domain.is_empty() && !path.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: FED-020, FED-021, FED-022, OPS-052
+    #[test]
+    fn explicit_local_and_ssh_transports_enforce_endpoint_scheme() {
+        let mut unix_ok = PeerConnectorConfig::new("peer-u", "node-a", "unix:///tmp/gap-peer.sock");
+        unix_ok.transport = PeerTransportKind::Unix;
+        assert!(unix_ok.validate().is_ok());
+
+        let mut unix_bad = PeerConnectorConfig::new("peer-u", "node-a", "https://peer.example.com");
+        unix_bad.transport = PeerTransportKind::Unix;
+        assert!(unix_bad.validate().is_err());
+
+        for ok_ep in [
+            "stdio:///usr/local/bin/gap-peer",
+            "exec:///usr/local/bin/gap-peer",
+        ] {
+            let mut stdio_ok = PeerConnectorConfig::new("peer-s", "node-a", ok_ep);
+            stdio_ok.transport = PeerTransportKind::Stdio;
+            assert!(stdio_ok.validate().is_ok(), "{ok_ep}");
+        }
+        for bad_ep in [
+            "stdio://relbin",
+            "stdio://relbin/sub",
+            "unix:///tmp/gap.sock",
+            "http://127.0.0.1:8080",
+        ] {
+            let mut stdio_bad = PeerConnectorConfig::new("peer-s", "node-a", bad_ep);
+            stdio_bad.transport = PeerTransportKind::Stdio;
+            assert!(stdio_bad.validate().is_err(), "{bad_ep}");
+        }
+
+        let mut ssh_ok = PeerConnectorConfig::new(
+            "peer-h",
+            "node-a",
+            "ssh://ops@peer.internal:2222/usr/bin/gap",
+        );
+        ssh_ok.transport = PeerTransportKind::Ssh;
+        assert!(ssh_ok.validate().is_ok());
+
+        let mut ssh_bad = PeerConnectorConfig::new("peer-h", "node-a", "unix:///tmp/gap.sock");
+        ssh_bad.transport = PeerTransportKind::Ssh;
+        assert!(ssh_bad.validate().is_err());
+
+        // Default PeerTransportKind::Http remains permissive for existing UDS callers.
+        let default_uds =
+            PeerConnectorConfig::new("peer-a", "local-node", "unix:///tmp/gap-peer.sock");
+        assert_eq!(default_uds.transport, PeerTransportKind::Http);
+        assert!(default_uds.validate().is_ok());
+    }
 }

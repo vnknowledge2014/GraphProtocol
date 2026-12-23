@@ -71,6 +71,31 @@ Phát hành ngay trên đỉnh bất biến **`v2.0.0`** (`9dde231`, giữ nguy�
 2. **Lưới LAN PQC Ngoại tuyến & Ghép Cặp RFC 10073 SAS/QR TOFU (`WP-M16-03`, `ADR-049`, `FED-023`..`027`):** Xác thực nút `lan+pqc://` bằng khóa lai `ML-DSA-65 + Ed25519` trên TLS 1.3 / QUIC `X25519MLKEM768` (không phụ thuộc internet/CA ngoài); kiểm tra mã BLAKE3 SAS hoặc token QR `gap-pair://v1/...` trước khi ghim TOFU; mặc định đưa peer mới (`lan+pqc://`/`ssh://`/`stdio://`) vào vùng cách ly `T2` (`<gap:untrusted>`); giới hạn `EgressGuard` theo `lan_allow_cidrs` + peer đã ghép cặp (vẫn chặn IMDS); và thu hồi tức thì qua `gap hub unpair`.
 3. **Store Phân tán 4 Trait CAS, Hạn mức Cụm & `ResponseCache` Theo Quyền Cedar (`WP-M16-02`, `ADR-050`, `RUN-092`..`099`):** Hoàn thiện đủ 4 trait lưu trữ (`ContextStore`, `TaskStore` CAS lease, `IdempotencyStore` 3 trạng thái CAS + lấy lại lease treo, và `AuditLog` chuỗi băm BLAKE3) trên `DistributedStore<T>` và `--features store-surreal`; thêm chia hạn mức `limits.cluster_quota.cluster_replicas`; và bổ sung `ResponseCache` Moka tùy chọn khóa theo `(tenant, snapshot_gen, policy_version, principal_visibility_hash, operation_hash, canonical_variables_hash, transport_origin)` loại bỏ lỗi/partial/`T2` và tự xóa nhánh qua `invalidate_branch` khi mutate.
 4. **Bộ Lệnh CLI Hub Cục bộ (`WP-M16-06`, `OPS-053`):** Bổ sung `gap {exec, ls, search, schema, decide, hub}` (tổng cộng `22` lệnh con) hỗ trợ đầu ra `--json` tất định, tự ngủ đông `~/.gap/run/hub.sock` (`--idle-timeout`), chạy đơn `--no-daemon` qua `SnapshotCache` và lọc bí mật (`INV-15`).
+5. **Khai báo Subgraph Peer Cục bộ/IPC/SSH (`[branches.peer]` / `[[federation.peers]]`, `FED-020`..`FED-022`):** Một Supergraph `gap-server` có thể gắn trực tiếp các subgraph cục bộ qua `transport = "unix" | "stdio" | "ssh"` (bên cạnh `"grpc"` và `"http"`) mà ứng dụng con không cần mở cổng HTTP/TCP — mặc định `T2` (`FED-025`), không forward bearer (`FED-027`), bắt buộc ghim `sha256` 64-hex cho `stdio` (`SEC-062`), tùy chọn `idle_ttl_ms` (`1_000..=86_400_000`), cùng `ssh_identity_file` / `ssh_known_hosts_file`:
+
+```toml
+[[branches]]
+id = "notes_app"
+protocol = "peer"
+trust = "T2"
+[branches.peer]
+transport = "unix"
+endpoint = "unix:///run/user/1000/notes-app/gap.sock"
+
+[[branches]]
+id = "inventory_cli"
+protocol = "peer"
+trust = "T2"
+[branches.peer]
+transport = "stdio"
+endpoint = "stdio:///opt/gap-subgraphs/inventory-peer"
+args = ["--serve-stdio"]
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+idle_ttl_ms = 300000
+
+# Peer SSH từ xa (fixed argv, không qua shell): transport = "ssh", endpoint = "ssh://gap@host:22/path/bin",
+# tùy chọn ssh_identity_file = "/etc/gap/keys/id_ed25519" & ssh_known_hosts_file = "/etc/gap/keys/known_hosts"
+```
 
 ## Điểm Mới trong GAP `v1.2.6` (`M15`, `ADR-047`, `FED-014`, `CMP-029`)
 

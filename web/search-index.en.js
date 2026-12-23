@@ -243,7 +243,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Start Here",
     "href": "getting-started/production-config.html#multimode-and-scale",
     "snippet": "Run 0 , 1 , 2 , or 3 transport doors concurrently over one AppState and uniform GAP-QL/Cedar semantics ( OPS-050 , OPS-051 ), accelerate startups via BLAKE3-verified atomic SnapshotCache ( O",
-    "keywords": "4. Multi-Mode Transports, Offline PQC LAN & Cluster Scale (ADR-048..ADR-050) Multi-Mode, Cache, Embeddings & PQC Run 0 , 1 , 2 , or 3 transport doors concurrently over one AppState and uniform GAP-QL/Cedar semantics ( OPS-050 , OPS-051 ), accelerate startups via BLAKE3-verified atomic SnapshotCache ( OPS-054 ), and scale multi-replica reads with Cedar-scoped Moka ResponseCache and cluster_replicas quotas ( RUN-096 .. 099 ): toml gap.toml — Multi-Mode Transports, ResponseCache &amp; Cluster Quota terminal Terminal — Local Hub Lifecycle &amp; Offline PQC LAN "
+    "keywords": "4. Multi-Mode Transports, Offline PQC LAN & Cluster Scale (ADR-048..ADR-050) Multi-Mode, Cache, Embeddings & PQC Run 0 , 1 , 2 , or 3 transport doors concurrently over one AppState and uniform GAP-QL/Cedar semantics ( OPS-050 , OPS-051 ), accelerate startups via BLAKE3-verified atomic SnapshotCache ( OPS-054 ), and scale multi-replica reads with Cedar-scoped Moka ResponseCache and cluster_replicas quotas ( RUN-096 .. 099 ): toml gap.toml — Multi-Mode Transports, ResponseCache &amp; Cluster Quota Mount local child subgraphs declaratively inside a single Supe"
   },
   {
     "title": "GraphQL & GAP Basics",
