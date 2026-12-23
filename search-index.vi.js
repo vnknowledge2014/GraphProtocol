@@ -243,7 +243,7 @@ window.GAP_SEARCH_INDEX = [
     "section": "Bắt đầu",
     "href": "vi/getting-started/production-config.html#multimode-and-scale",
     "snippet": "Bật đồng thời 0 , 1 , 2 hoặc 3 cổng truyền tải trên cùng AppState và quy tắc GAP-QL/Cedar thống nhất ( OPS-050 , OPS-051 ), tăng tốc khởi động bằng SnapshotCache xác minh BLAKE3 ( OPS-054 ),",
-    "keywords": "4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến & Scale Cụm (ADR-048..ADR-050) Đa Chế độ, Cache, Embeddings & PQC Bật đồng thời 0 , 1 , 2 hoặc 3 cổng truyền tải trên cùng AppState và quy tắc GAP-QL/Cedar thống nhất ( OPS-050 , OPS-051 ), tăng tốc khởi động bằng SnapshotCache xác minh BLAKE3 ( OPS-054 ), và mở rộng cụm không khóa với ResponseCache Moka + hạn mức cluster_replicas ( RUN-096 .. 099 ): toml gap.toml — Đa Chế độ Truyền tải, ResponseCache &amp; Hạn mức Cụm terminal Terminal — Vòng đời Hub Cục bộ &amp; Ghép cặp LAN PQC (FED-024)"
+    "keywords": "4. Truyền tải Đa Chế độ, LAN PQC Ngoại tuyến & Scale Cụm (ADR-048..ADR-050) Đa Chế độ, Cache, Embeddings & PQC Bật đồng thời 0 , 1 , 2 hoặc 3 cổng truyền tải trên cùng AppState và quy tắc GAP-QL/Cedar thống nhất ( OPS-050 , OPS-051 ), tăng tốc khởi động bằng SnapshotCache xác minh BLAKE3 ( OPS-054 ), và mở rộng cụm không khóa với ResponseCache Moka + hạn mức cluster_replicas ( RUN-096 .. 099 ): toml gap.toml — Đa Chế độ Truyền tải, ResponseCache &amp; Hạn mức Cụm Một Supergraph gap-server có thể gắn khai báo các subgraph cục bộ qua [branches.peer] hoặc [["
   },
   {
     "title": "Nhập môn GraphQL & GAP",

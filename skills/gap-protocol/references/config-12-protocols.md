@@ -42,7 +42,7 @@ tls_ca_secret = "file:///etc/gap/secrets/surreal-ca.pem"
 | `"code"` | `[branches.code]` | Tree-sitter code intelligence (`symbols`, `callers`, `callees`) |
 | `"mcp"` | `[branches.mcp]` | Upstream MCP servers (`http` via `gap-net` or allow-listed `stdio`) |
 | `"vector"` | `[branches.vector]` | Qdrant, `pgvector`, Chroma with Cedar `EmbeddingSpace` pre-filters |
-| `"peer"` | `[branches.peer]` | Remote GAP gateways (`mTLS SPIFFE` + RFC 8693 + `INV-20` loop guard) |
+| `"peer"` | `[branches.peer]` | Federated GAP gateways (`transport = "grpc" | "http" | "unix" | "stdio" | "ssh"`; mTLS SPIFFE + RFC 8693, local IPC/stdio/SSH mounts, `INV-20` loop guard) |
 | `"ndc"` | `[branches.ndc]` | Hasura NDC v0.2 connectors (`/capabilities`, `/schema`, `/query`, `/mutation`) |
 | `"olap"` | `[branches.olap]` | ClickHouse HTTP JSON (`read_only = true` default, mandatory `partition_keys`) |
 | `"surreal"` | `[branches.surreal]` | BSL-free SurrealDB 3.x & 4.x document/relation graph queries |
@@ -222,6 +222,43 @@ require_sas_pairing = true
 
 [transport_modes.http_server]
 enabled = false
+```
+
+### Declarative Local/IPC/SSH Peer Subgraphs (`[branches.peer]` & `[[federation.peers]]`, `FED-020`..`FED-022`)
+
+One Supergraph `gap-server` can mount local child subgraphs purely via `gap.toml` without child apps opening HTTP/TCP ports (`unix` for running desktop/daemon sockets, SHA-256-pinned `stdio` for serverless binaries, and fixed-argv `ssh` for remote hosts via optional `ssh_identity_file` / `ssh_known_hosts_file`). Local `stdio://`, `ssh://`, and newly paired peers default to **`T2` quarantine** (`FED-025`, `<gap:untrusted>`, read-only until promoted), enforce **zero caller bearer token passthrough** (`SEC-011`), and uphold `INV-20` hop-loop checks and immediate revocation (`FED-027`).
+
+```toml
+# 1 Supergraph mounting a running desktop app socket + a SHA-256-pinned stdio subgraph
+[[branches]]
+id = "notes_app"
+protocol = "peer"
+trust = "T2" # default per FED-025; promote to T1 explicitly when trusted
+
+[branches.peer]
+transport = "unix"
+endpoint = "unix:///run/user/1000/notes-app/gap.sock"
+
+[[branches]]
+id = "inventory_cli"
+protocol = "peer"
+trust = "T2"
+
+[branches.peer]
+transport = "stdio"
+endpoint = "stdio:///opt/gap-subgraphs/inventory-peer"
+args = ["--serve-stdio"]
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" # required 64-hex pin (SEC-062)
+idle_ttl_ms = 300000 # optional 1_000..=86_400_000 ms
+
+# Optional remote SSH peer (fixed argv, no shell; equivalent fields work in [[federation.peers]])
+# [[federation.peers]]
+# id = "edge_host"
+# transport = "ssh"
+# endpoint = "ssh://gap@192.168.10.20:22/usr/local/bin/edge-gap-peer"
+# ssh_identity_file = "/etc/gap/keys/id_ed25519"
+# ssh_known_hosts_file = "/etc/gap/keys/known_hosts"
+# idle_ttl_ms = 300000
 ```
 
 ## 8. Warm `SnapshotCache`, Cedar-Scoped `ResponseCache` & Cluster Quotas (`ADR-048`, `ADR-050`)

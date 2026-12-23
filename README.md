@@ -71,6 +71,31 @@ Built directly on top of immutable **`v2.0.0`** (`9dde231`, untouched) with **`0
 2. **Offline PQC LAN Mesh & RFC 10073 Hybrid SAS/QR TOFU Pairing (`WP-M16-03`, `ADR-049`, `FED-023`..`027`):** Authenticates `lan+pqc://` nodes with hybrid `ML-DSA-65 + Ed25519` identity keys over TLS 1.3 / QUIC `X25519MLKEM768` (`0` external internet/PKI deps); verifies canonical BLAKE3 SAS or signed `gap-pair://v1/...` QR tokens prior to TOFU pinning; defaults newly paired `lan+pqc://`/`ssh://`/`stdio://` peers to `T2` quarantine (`<gap:untrusted>`); enforces scoped LAN `EgressGuard` (`lan_allow_cidrs` + paired peer IP, keeping cloud IMDS blocked); and supports immediate revocation via `gap hub unpair`.
 3. **Distributed 4-Trait Store Parity, Cluster Quotas & Cedar-Scoped `ResponseCache` (`WP-M16-02`, `ADR-050`, `RUN-092`..`099`):** Implements all 4 storage traits (`ContextStore`, CAS `TaskStore`, 3-state CAS `IdempotencyStore` with BLAKE3 request fingerprint + stuck-lease takeover, and monotonic BLAKE3 hash-chained `AuditLog`) in both socket-free `DistributedStore<T>` and `--features store-surreal`; adds `limits.cluster_quota.cluster_replicas` quota division; and adds opt-in Moka `ResponseCache` keyed by `(tenant, snapshot_gen, policy_version, principal_visibility_hash, operation_hash, canonical_variables_hash, transport_origin)` excluding errors, partial, and `T2`/tainted results with immediate `invalidate_branch` on mutations.
 4. **Ergonomic Local Hub CLI (`WP-M16-06`, `OPS-053`):** Adds `gap {exec, ls, search, schema, decide, hub}` (`22` total subcommands) with deterministic `--json` output, auto-hibernating `~/.gap/run/hub.sock` lifecycle (`--idle-timeout`), single-shot `--no-daemon` over `SnapshotCache`, and secret redaction (`INV-15`).
+5. **Declarative Local/IPC/SSH Peer Subgraphs (`[branches.peer]` / `[[federation.peers]]`, `FED-020`..`FED-022`):** One Supergraph `gap-server` can mount local subgraphs declaratively via `transport = "unix" | "stdio" | "ssh"` (alongside `"grpc"` and `"http"`) without child apps opening HTTP/TCP servers — defaulting to `T2` (`FED-025`) with zero bearer passthrough (`FED-027`), mandatory 64-hex `sha256` pinning for `stdio` (`SEC-062`), optional `idle_ttl_ms` (`1_000..=86_400_000`), and optional `ssh_identity_file` / `ssh_known_hosts_file`:
+
+```toml
+[[branches]]
+id = "notes_app"
+protocol = "peer"
+trust = "T2"
+[branches.peer]
+transport = "unix"
+endpoint = "unix:///run/user/1000/notes-app/gap.sock"
+
+[[branches]]
+id = "inventory_cli"
+protocol = "peer"
+trust = "T2"
+[branches.peer]
+transport = "stdio"
+endpoint = "stdio:///opt/gap-subgraphs/inventory-peer"
+args = ["--serve-stdio"]
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+idle_ttl_ms = 300000
+
+# Remote SSH peer (fixed argv, no shell): transport = "ssh", endpoint = "ssh://gap@host:22/path/bin",
+# optional ssh_identity_file = "/etc/gap/keys/id_ed25519" & ssh_known_hosts_file = "/etc/gap/keys/known_hosts"
+```
 
 ## What Is New in GAP `v1.2.6` (`M15`, `ADR-047`, `FED-014`, `CMP-029`)
 
