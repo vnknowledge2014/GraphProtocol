@@ -152,3 +152,33 @@ scopes = ["read"]
 # semi_join_selectivity_threshold = 0.20
 # bloom_fpr = 0.01
 # max_bloom_bytes = 262144
+#
+# Optional Declarative Local/IPC/SSH Peer Subgraphs (`FED-020`..`022`, `FED-025`, `FED-027`, `SEC-062`)
+# Mount local child subgraphs into one Supergraph `gap-server` without child HTTP/TCP servers.
+# Default trust is `T2` read-only with `<gap:untrusted>` spotlighting and zero bearer passthrough.
+#
+# [[branches]]
+# id = "local_app"
+# protocol = "peer"
+# [branches.peer]
+# transport = "unix"
+# endpoint = "unix:///Users/you/.gap/run/local-app.sock"
+#
+# [[branches]]
+# id = "cli_subgraph"
+# protocol = "peer"
+# [branches.peer]
+# transport = "stdio"
+# endpoint = "stdio:///opt/gap-subgraphs/cli-subgraph"
+# args = ["--stdio"]
+# sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+# idle_ttl_ms = 60000
+#
+# [[federation.peers]]
+# id = "remote_box"
+# transport = "ssh"
+# endpoint = "ssh://gap@lab.internal:22/usr/local/bin/gap-subgraph"
+# args = ["--stdio"]
+# ssh_identity_file = "/Users/you/.ssh/id_ed25519"
+# ssh_known_hosts_file = "/Users/you/.ssh/known_hosts"
+# idle_ttl_ms = 300000

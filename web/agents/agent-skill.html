@@ -252,7 +252,7 @@ Download the validated `agentskills.io` bundle for AI coding assistants:
     <div>
       <span class="path-tag">agentskills.io · Verified Bundle</span>
       <h3>Download gap-protocol Skill Bundle</h3>
-      <p>Package everything an AI coding assistant needs to configure, embed, secure, and query GAP v2.0.1 in one self-contained archive (9 files, 32.5 KB).</p>
+      <p>Package everything an AI coding assistant needs to configure, embed, secure, and query GAP v2.0.1 in one self-contained archive (9 files, 33.1 KB).</p>
     </div>
     <div class="skill-hub-stats">
       <div class="skill-stat"><strong>9</strong><span>Files</span></div>
@@ -261,7 +261,7 @@ Download the validated `agentskills.io` bundle for AI coding assistants:
     </div>
   </div>
   <div class="hero-actions">
-    <a class="btn btn-primary" href="../skills/gap-protocol.zip" download="gap-protocol.zip">Download gap-protocol.zip (32.5 KB)</a>
+    <a class="btn btn-primary" href="../skills/gap-protocol.zip" download="gap-protocol.zip">Download gap-protocol.zip (33.1 KB)</a>
     <a class="btn" href="../skills/gap-protocol/SKILL.md" download="SKILL.md">Download raw SKILL.md (99 lines)</a>
   </div>
 </div>
@@ -269,9 +269,9 @@ Download the validated `agentskills.io` bundle for AI coding assistants:
   <table class="data-table" style="--col-2: &quot;Size&quot;; --col-3: &quot;Role for AI Agents&quot;;">
     <caption id="cap-e2816ad1">Included files inside skills/gap-protocol/</caption>
     <thead><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">Role for AI Agents</th></tr></thead>
-    <tbody><tr><th scope="row"><a href="../skills/gap-protocol/SKILL.md" download="SKILL.md"><code>SKILL.md</code></a></th><td><code>12.3 KB</code></td><td>Core <code>agentskills.io</code> entrypoint: 3-step setup, golden path defaults, and progressive discovery rules.</td></tr>
+    <tbody><tr><th scope="row"><a href="../skills/gap-protocol/SKILL.md" download="SKILL.md"><code>SKILL.md</code></a></th><td><code>12.7 KB</code></td><td>Core <code>agentskills.io</code> entrypoint: 3-step setup, golden path defaults, and progressive discovery rules.</td></tr>
 <tr><th scope="row"><a href="../skills/gap-protocol/assets/Cargo.snippet.toml" download="Cargo.snippet.toml"><code>assets/Cargo.snippet.toml</code></a></th><td><code>2.1 KB</code></td><td>Ready-to-paste Cargo dependencies for <code>gap-core</code>, <code>gap-server</code> (<code>embed-minimal</code>, <code>embed-ipc</code>, or <code>full</code>), and SDK clients.</td></tr>
-<tr><th scope="row"><a href="../skills/gap-protocol/assets/gap.starter.toml" download="gap.starter.toml"><code>assets/gap.starter.toml</code></a></th><td><code>5.0 KB</code></td><td>Baseline production/dev <code>gap.toml</code> wiring gateway ports, <code>[transport_modes]</code>, caches, REST/SQL/MCP/A2A branches, and telemetry.</td></tr>
+<tr><th scope="row"><a href="../skills/gap-protocol/assets/gap.starter.toml" download="gap.starter.toml"><code>assets/gap.starter.toml</code></a></th><td><code>6.0 KB</code></td><td>Baseline production/dev <code>gap.toml</code> wiring gateway ports, <code>[transport_modes]</code>, caches, REST/SQL/MCP/A2A branches, and telemetry.</td></tr>
 <tr><th scope="row"><a href="../skills/gap-protocol/assets/policy.starter.cedar" download="policy.starter.cedar"><code>assets/policy.starter.cedar</code></a></th><td><code>1.2 KB</code></td><td>Default-deny Cedar policy template granting <code>read</code>/<code>search</code> queries and blocking mutating or P0 scopes by default.</td></tr>
 <tr><th scope="row"><a href="../skills/gap-protocol/references/config-12-protocols.md" download="config-12-protocols.md"><code>references/config-12-protocols.md</code></a></th><td><code>28.9 KB</code></td><td>Complete field guide for all 15 unified protocols, <code>[router]</code> System-1 v2/TLS, <code>[transport_modes]</code>, <code>[gateway.response_cache]</code>, and <code>[limits.cluster_quota]</code>.</td></tr>
 <tr><th scope="row"><a href="../skills/gap-protocol/references/mcp-a2a-agui-integration.md" download="mcp-a2a-agui-integration.md"><code>references/mcp-a2a-agui-integration.md</code></a></th><td><code>4.4 KB</code></td><td>How hosts wire MCP 2026-07-28, A2A v1.0, AG-UI SSE, <code>Query.gap.decide</code> (Gemini Decision 2 / Jev 1.16.0 LTSafe), uniform GAP-QL across 0-3 modes, and <code>gap hub</code> CLI.</td></tr>
@@ -401,7 +401,7 @@ Use this skill when building, deploying, or connecting applications and AI agent
 |---|---|---|
 | Stand up a local IPC hub, offline PQC LAN mesh, or HTTP/3 gateway | Install `gap` CLI (`22` subcommands incl. `exec`, `ls`, `search`, `schema`, `decide`, `hub`) | [assets/gap.starter.toml](assets/gap.starter.toml), [assets/policy.starter.cedar](assets/policy.starter.cedar) |
 | Embed GAP in-process (`embed-minimal`) or with local IPC (`embed-ipc`) in Rust | Add Git crate dependencies in `Cargo.toml` | [assets/Cargo.snippet.toml](assets/Cargo.snippet.toml), [references/rust-crates-and-sdk.md](references/rust-crates-and-sdk.md) |
-| Configure `[transport_modes]`, `[gateway.response_cache]`, `[limits.cluster_quota]`, 13 backends, `[embeddings]`, `[ingest.enricher]`, `[router]` | Write `gap.toml` sections validated by `EndpointUri` &amp; `GapConfig::validate` | [references/config-12-protocols.md](references/config-12-protocols.md) |
+| Configure `[transport_modes]`, `[branches.peer]` (`grpc`/`http`/`unix`/`stdio`/`ssh`), `[gateway.response_cache]`, `[limits.cluster_quota]`, 15 backends, `[embeddings]`, `[ingest.enricher]`, `[router]` | Write `gap.toml` sections validated by `EndpointUri` &amp; `GapConfig::validate` | [references/config-12-protocols.md](references/config-12-protocols.md) |
 | Connect Claude, Cursor, Antigravity, A2A peers, or AG-UI SSE frontends | Enable `/mcp`, `gap hub start`, `--stdio`, `/ag-ui`, and A2A `AgentCard` | [references/mcp-a2a-agui-integration.md](references/mcp-a2a-agui-integration.md) |
 | Enforce PQC (`X25519MLKEM768`, `ML-DSA-65`), peercred, TOFU SAS/QR, scoped LAN `EgressGuard`, Cedar | Configure `pqc_tls_mode`, `lan_allow_cidrs`, `TransportOrigin` Cedar rules | [references/security-pqc-and-cedar.md](references/security-pqc-and-cedar.md) |
 
@@ -432,7 +432,7 @@ Start from [assets/gap.starter.toml](assets/gap.starter.toml) and [assets/policy
 3. **Caches, LMAX Runtime &amp; Scale (`ADR-048`, `ADR-050`..`ADR-053`):**
    - `SnapshotCache` (`OPS-054`) + `[gateway.fast_path]` (`operation_cache_enabled = true`, `pre_parse_response_cache = true`) + opt-in `[gateway.response_cache]` (`RUN-097`..`099`, `8.8 us` p50 pre-parse hits).
    - `[server.runtime]` (`topology = &quot;work_stealing&quot; | &quot;thread_per_core&quot;`, `wait_strategy = &quot;adaptive&quot;`, `tcp_nodelay = true`, `listen_backlog = 1024`), opt-in `[exec.micro_batch]`, and `[limits.cluster_quota]` (`cluster_replicas &gt;= 1`).
-4. **13 Backend Protocols, `[embeddings]` &amp; `[router]` System-1 v2 (`ADR-054`):** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`), optional `[embeddings]`, optional `[router]` (`gemini_decisions` / `gemini-decision-2`, `jev_lts` / `jev-1.16.0` LTSafe, or `laya_serve` / Laya `0.6.0` `Vega-U` + legacy `gemini_decision_1` / `jev` / `receptron_laya` compat; optional 2-key `NOUL` criteria, `min_confidence` / `max_len`, `tls_ca_secret`, `use_system_ca_bundle = true`, `pqc_tls_mode`, fail-closed `INV-17` fallback &amp; `gap doctor` checks), and `SecretRef` (`env://...`, `file://...`). Validate with:
+4. **15 Backend Protocols, Declarative Local Peer Subgraphs, `[embeddings]` &amp; `[router]` System-1 v2 (`ADR-054`):** Add `[[branches]]` (`openapi`, `mcp`, `a2a`, `vector`, `peer`, `graphql`, `sql`, `grpc`, `cli`, `code`, `ndc`, `olap`, `surreal`, `browser`, `computer`). For a single-server Supergraph mounting local subgraphs purely via `gap.toml`, `[branches.peer]` / `[[federation.peers]]` accept `transport = &quot;grpc&quot; | &quot;http&quot; | &quot;unix&quot; | &quot;stdio&quot; | &quot;ssh&quot;` (`FED-020`..`022`, `FED-025`, `FED-027`; mandatory 64-hex `sha256` pin for `stdio`, optional `args`, `idle_ttl_ms`, `ssh_identity_file`, `ssh_known_hosts_file`). Add optional `[embeddings]`, optional `[router]` (`gemini_decisions` / `gemini-decision-2`, `jev_lts` / `jev-1.16.0` LTSafe, or `laya_serve` / Laya `0.6.0` `Vega-U` + legacy `gemini_decision_1` / `jev` / `receptron_laya` compat; optional 2-key `NOUL` criteria, `min_confidence` / `max_len`, `tls_ca_secret`, `use_system_ca_bundle = true`, `pqc_tls_mode`, fail-closed `INV-17` fallback &amp; `gap doctor` checks), and `SecretRef` (`env://...`, `file://...`). Validate with:
 
 ```bash
 gap config check gap.toml

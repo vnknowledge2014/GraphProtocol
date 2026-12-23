@@ -10,6 +10,14 @@ must include a migration note here alongside the corresponding conformance diff.
 
 ## [Unreleased]
 
+### Added
+
+- **Declarative Local/IPC/SSH Peer Transports in `gap.toml` (`912826c`, `FED-020`..`FED-022`, `FED-025`, `FED-027`, `SEC-062`, `TM-08`):**
+  - Extended `PeerTransportKind` (`Grpc` default, `Http`, `Unix`, `Stdio`, `Ssh`), `[branches.peer]`, and `[[federation.peers]]` (`docs/config.schema.json`) with optional `args`, `sha256` (mandatory 64-hex pin for `stdio`/`exec`), `idle_ttl_ms` (`1_000..=86_400_000`), `ssh_identity_file`, and `ssh_known_hosts_file`, keeping full backward compatibility with `grpc` and `http` (`0` new external crates).
+  - Wired `UdsPeerTransport`, `StdioPeerTransport`, and `SshPeerTransport` in `gap-server` (`build_default_peer_branch`) so one Supergraph server can mount local subgraphs purely via `gap.toml`, with E2E coverage in `crates/gap-server/tests/declarative_local_peer.rs` (`T2` default, `<gap:untrusted>` spotlighting, mutation denial, zero bearer passthrough, sandboxed SHA-256 `stdio://`, and SSH injection rejection).
+  - Extended `gap doctor` (`doctor_full.rs`, `doctor.rs`) to verify `stdio` peer SHA-256 allowlist pins (`SEC-062`), reject symlinked or non-socket `unix://` paths (`FED-020`), and warn when an app socket is not yet listening.
+  - Updated `spec/13-federation.md`, `spec/17-local-lan-and-scale.md`, `book/src/introduction.md`, `skills/gap-protocol/`, `README(.vi).md`, and the bilingual web portal.
+
 ## [2.0.1] - 2026-12-22
 
 ### Security & Fixed — GAP `v2.0.1` (`M20 r7–r12` Follow-up Hardening on Top of `v2.0.0`)
