@@ -2021,21 +2021,10 @@ fn verify_m22_bundle_inner(
         .map_err(|e| bench_err(format!("parse `{M22_G4_FILE}`: {e}")))?;
     let summary: M22Summary = serde_json::from_str(&read_parse(M22_SUMMARY_FILE)?)
         .map_err(|e| bench_err(format!("parse `{M22_SUMMARY_FILE}`: {e}")))?;
-    if !summary.all_m22_gates_pass
-        || !g_m22_1.passed
-        || !g_m22_2.passed
-        || !g_m22_3.passed
-        || !g_m22_4.passed
-    {
-        return Err(bench_err(format!(
-            "one or more M22 gates failed in `{}`",
-            dir.display()
-        )));
-    }
     if g_m22_1.token_reduction_pct < G_M22_1_MIN_TOKEN_REDUCTION_PCT {
         return Err(bench_err(format!(
-            "G-M22-1 token_reduction_pct {:.2}% is below required {G_M22_1_MIN_TOKEN_REDUCTION_PCT:.1}%",
-            g_m22_1.token_reduction_pct
+            "G-M22-1 token_reduction_pct {:.2}% is below required {G_M22_1_MIN_TOKEN_REDUCTION_PCT:.1}% (full={} tok, vectorless={} tok)",
+            g_m22_1.token_reduction_pct, g_m22_1.full_scan_tokens, g_m22_1.vectorless_total_tokens
         )));
     }
     if g_m22_1.max_dirty_dependents_recomputed != 0 {
@@ -2052,8 +2041,38 @@ fn verify_m22_bundle_inner(
     if enforce_delta_latency && g_m22_1.incremental_delta_latency.p99_ms >= G_M22_1_MAX_DELTA_P99_MS
     {
         return Err(bench_err(format!(
-            "G-M22-1 incremental_delta_latency.p99_ms {:.3} ms must be < {G_M22_1_MAX_DELTA_P99_MS:.1} ms",
-            g_m22_1.incremental_delta_latency.p99_ms
+            "G-M22-1 incremental_delta_latency.p99_ms {:.3} ms (p50={:.3} ms, p95={:.3} ms, max={:.3} ms) must be < {G_M22_1_MAX_DELTA_P99_MS:.1} ms",
+            g_m22_1.incremental_delta_latency.p99_ms,
+            g_m22_1.incremental_delta_latency.p50_ms,
+            g_m22_1.incremental_delta_latency.p95_ms,
+            g_m22_1.incremental_delta_latency.max_ms
+        )));
+    }
+    if !summary.all_m22_gates_pass
+        || !g_m22_1.passed
+        || !g_m22_2.passed
+        || !g_m22_3.passed
+        || !g_m22_4.passed
+    {
+        return Err(bench_err(format!(
+            "one or more M22 gates failed in `{}` (summary_all={}, g1={} [red={:.2}%, dirty={}, p99={:.3}ms], g2={} [adv={}/{}, deny={}/{}], g3={} [leaks={}], g4={} [red={:.2}%, matrix={}/{}])",
+            dir.display(),
+            summary.all_m22_gates_pass,
+            g_m22_1.passed,
+            g_m22_1.token_reduction_pct,
+            g_m22_1.max_dirty_dependents_recomputed,
+            g_m22_1.incremental_delta_latency.p99_ms,
+            g_m22_2.passed,
+            g_m22_2.adversarial_cases_rejected,
+            g_m22_2.adversarial_cases_tested,
+            g_m22_2.denial_scenarios_denied,
+            g_m22_2.denial_scenarios_total,
+            g_m22_3.passed,
+            g_m22_3.total_leaks,
+            g_m22_4.passed,
+            g_m22_4.byte_reduction_pct,
+            g_m22_4.matrix_passed_cases,
+            g_m22_4.matrix_total_cases
         )));
     }
     Ok(M22ResultsBundle {

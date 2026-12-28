@@ -12,10 +12,10 @@
   "max_dirty_dependents_recomputed": 0,
   "incremental_delta_latency": {
     "samples": 21,
-    "p50_ms": 9.786051,
-    "p95_ms": 10.518547,
-    "p99_ms": 10.753381,
-    "max_ms": 10.753381
+    "p50_ms": 4.932198,
+    "p95_ms": 5.476904,
+    "p99_ms": 5.781652,
+    "max_ms": 5.781652
   },
   "passed": true
 }

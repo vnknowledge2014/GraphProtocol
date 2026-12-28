@@ -13,10 +13,10 @@
   "secret_leaked_count": 0,
   "access_control_latency": {
     "samples": 100,
-    "p50_ms": 0.015131,
-    "p95_ms": 0.037037,
-    "p99_ms": 0.05438,
-    "max_ms": 0.05438
+    "p50_ms": 0.014610999999999999,
+    "p95_ms": 0.031317,
+    "p99_ms": 0.036683,
+    "max_ms": 0.036683
   },
   "passed": true
 }

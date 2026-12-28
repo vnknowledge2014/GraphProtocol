@@ -256,7 +256,7 @@ pub struct CodeIndexer<S: ContextStore> {
     scip: ScipIndex,
     indexed_files: BTreeMap<String, FileIndexEntry>,
     tree_index: Arc<HierarchicalTreeIndex>,
-    citations: Arc<BTreeMap<String, SymbolCitation>>,
+    citations: Arc<BTreeMap<String, Arc<SymbolCitation>>>,
 }
 
 impl<S: ContextStore> CodeIndexer<S> {
@@ -312,7 +312,7 @@ impl<S: ContextStore> CodeIndexer<S> {
 
     /// Returns the latest citation metadata map keyed by `node_id` (`KGR-011`).
     #[must_use]
-    pub fn citations(&self) -> Arc<BTreeMap<String, SymbolCitation>> {
+    pub fn citations(&self) -> Arc<BTreeMap<String, Arc<SymbolCitation>>> {
         Arc::clone(&self.citations)
     }
 
@@ -370,8 +370,8 @@ impl<S: ContextStore> CodeIndexer<S> {
                 path: self.config.root_dir.display().to_string(),
                 source,
             })?;
-        let disk_files = collect_repo_files(
-            &self.config.root_dir,
+        let disk_files = collect_repo_files_in_canonical(
+            &canonical_root,
             &self.config.enabled_languages,
             &self.config.external_grammar_plugins,
         )?;
@@ -424,19 +424,21 @@ impl<S: ContextStore> CodeIndexer<S> {
         };
 
         for (rel_path, (lang, abs_path)) in &disk_files {
-            if let Err(err) = ensure_confined_regular_file(&canonical_root, abs_path) {
-                report.parse_failures.push(FileParseFailure {
-                    path: rel_path.clone(),
-                    language: Some(lang.language_slug().to_owned()),
-                    reason: err.to_string(),
-                });
-                continue;
-            }
             let meta = fs::symlink_metadata(abs_path).map_err(|source| CodeNgcError::Io {
                 path: abs_path.display().to_string(),
                 source,
             })?;
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                continue;
+            }
+            if !abs_path.starts_with(&canonical_root)
+                && let Err(err) = ensure_confined_regular_file(&canonical_root, abs_path)
+            {
+                report.parse_failures.push(FileParseFailure {
+                    path: rel_path.clone(),
+                    language: Some(lang.language_slug().to_owned()),
+                    reason: err.to_string(),
+                });
                 continue;
             }
             if meta.len() > self.config.max_file_bytes {
@@ -461,6 +463,16 @@ impl<S: ContextStore> CodeIndexer<S> {
                 && prev.content_hash == hash
             {
                 report.files_unchanged += 1;
+                continue;
+            }
+
+            // Re-verify canonical confinement before parsing any added/modified file.
+            if let Err(err) = ensure_confined_regular_file(&canonical_root, abs_path) {
+                report.parse_failures.push(FileParseFailure {
+                    path: rel_path.clone(),
+                    language: Some(lang.language_slug().to_owned()),
+                    reason: err.to_string(),
+                });
                 continue;
             }
 
@@ -889,7 +901,7 @@ impl<S: ContextStore> CodeIndexer<S> {
         };
         let mut next_citations = (*self.citations).clone();
         for (nid, cit) in citation_updates {
-            next_citations.insert(nid, cit);
+            next_citations.insert(nid, Arc::new(cit));
         }
         self.tree_index = Arc::new(patched_tree);
         self.citations = Arc::new(next_citations);
@@ -899,7 +911,7 @@ impl<S: ContextStore> CodeIndexer<S> {
     fn rebuild_tree_and_citations(&mut self) -> Result<(), CodeNgcError> {
         let mut tree_nodes: Vec<TreeNode> = Vec::new();
         let mut tree_edges: Vec<TreeEdge> = Vec::new();
-        let mut citations: BTreeMap<String, SymbolCitation> = BTreeMap::new();
+        let mut citations: BTreeMap<String, Arc<SymbolCitation>> = BTreeMap::new();
         let mut created_dirs: BTreeSet<String> = BTreeSet::new();
 
         let repo_node_key = format!("repo::{}", self.config.repo_id);
@@ -966,7 +978,7 @@ impl<S: ContextStore> CodeIndexer<S> {
             );
             citations.insert(
                 file_id_str.clone(),
-                SymbolCitation {
+                Arc::new(SymbolCitation {
                     repo_id: self.config.repo_id.clone(),
                     path: rel_path.clone(),
                     blake3: entry.content_hash.clone(),
@@ -981,7 +993,7 @@ impl<S: ContextStore> CodeIndexer<S> {
                     summary: file_summary,
                     node_type: NODE_FILE.to_owned(),
                     kind: None,
-                },
+                }),
             );
 
             let local_keys: BTreeSet<&str> = entry
@@ -1030,7 +1042,7 @@ impl<S: ContextStore> CodeIndexer<S> {
 
                 citations.insert(
                     nid_str,
-                    SymbolCitation {
+                    Arc::new(SymbolCitation {
                         repo_id: self.config.repo_id.clone(),
                         path: rel_path.clone(),
                         blake3: entry.content_hash.clone(),
@@ -1045,7 +1057,7 @@ impl<S: ContextStore> CodeIndexer<S> {
                         summary,
                         node_type: node.node_type.to_owned(),
                         kind: node.symbol_kind.map(|k| k.as_str().to_owned()),
-                    },
+                    }),
                 );
             }
 
@@ -2100,6 +2112,14 @@ fn collect_repo_files(
         path: root_dir.display().to_string(),
         source,
     })?;
+    collect_repo_files_in_canonical(&canonical_root, enabled_languages, plugins)
+}
+
+fn collect_repo_files_in_canonical(
+    canonical_root: &Path,
+    enabled_languages: &[String],
+    plugins: &[ExternalGrammarPluginSpec],
+) -> Result<BTreeMap<String, (DiscoveredFileLang, PathBuf)>, CodeNgcError> {
     let allow_filter: Option<BTreeSet<Language>> = if enabled_languages.is_empty() {
         None
     } else {
@@ -2113,8 +2133,8 @@ fn collect_repo_files(
     };
     let mut out = BTreeMap::new();
     walk_dir(
-        &canonical_root,
-        &canonical_root,
+        canonical_root,
+        canonical_root,
         allow_filter.as_ref(),
         enabled_languages,
         plugins,

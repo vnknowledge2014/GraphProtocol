@@ -1,6 +1,6 @@
 {
   "schema_version": "gapbench-m22/v1",
-  "git_commit": "e5e0e87",
+  "git_commit": "5709eee",
   "g_m22_1_pass": true,
   "g_m22_2_pass": true,
   "g_m22_3_pass": true,

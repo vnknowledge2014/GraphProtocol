@@ -252,11 +252,11 @@ pub struct StructuralSearchHit {
 
 #[derive(Debug, Clone)]
 struct TenantTree {
-    nodes: BTreeMap<String, TreeNode>,
-    roots: Vec<String>,
-    node_to_doc: HashMap<String, usize>,
-    centrality: HashMap<String, f32>,
-    breadcrumbs: HashMap<String, Vec<String>>,
+    nodes: BTreeMap<String, Arc<TreeNode>>,
+    roots: Arc<Vec<String>>,
+    node_to_doc: Arc<HashMap<String, usize>>,
+    centrality: Arc<HashMap<String, f32>>,
+    breadcrumbs: Arc<HashMap<String, Vec<String>>>,
 }
 
 /// Deterministic, ML-free, tenant-partitioned hierarchical tree index fusing Block-Max WAND BM25,
@@ -464,14 +464,16 @@ impl HierarchicalTreeIndex {
             let t_edges = grouped_edges.remove(&tenant).unwrap_or_default();
             let centrality = compute_two_hop_centrality(&nodes, &t_edges);
 
+            let arc_nodes: BTreeMap<String, Arc<TreeNode>> =
+                nodes.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
             by_tenant.insert(
                 tenant,
                 TenantTree {
-                    nodes,
-                    roots,
-                    node_to_doc,
-                    centrality,
-                    breadcrumbs,
+                    nodes: arc_nodes,
+                    roots: Arc::new(roots),
+                    node_to_doc: Arc::new(node_to_doc),
+                    centrality: Arc::new(centrality),
+                    breadcrumbs: Arc::new(breadcrumbs),
                 },
             );
         }
@@ -511,34 +513,42 @@ impl HierarchicalTreeIndex {
         patches: &[(String, Option<TextSpan>, BTreeMap<String, String>)],
     ) -> Option<Self> {
         let orig_tree = self.by_tenant.get(tenant)?;
-        let mut next_tree = orig_tree.clone();
+        let mut next_nodes = orig_tree.nodes.clone();
         let mut affected_parents: BTreeSet<String> = BTreeSet::new();
 
         for (node_id, new_span, new_meta) in patches {
-            let existing = next_tree.nodes.get_mut(node_id)?;
+            let existing_arc = next_nodes.get_mut(node_id)?;
             for bm25_key in ["signature", "file", "tags"] {
-                if existing.metadata.get(bm25_key) != new_meta.get(bm25_key) {
+                if existing_arc.metadata.get(bm25_key) != new_meta.get(bm25_key) {
                     return None;
                 }
             }
-            if existing.span.map(|s| s.start_line) != new_span.map(|s| s.start_line)
-                && let Some(pid) = &existing.parent_id
+            if existing_arc.span.map(|s| s.start_line) != new_span.map(|s| s.start_line)
+                && let Some(pid) = &existing_arc.parent_id
             {
                 affected_parents.insert(pid.clone());
             }
+            let existing = Arc::make_mut(existing_arc);
             existing.span = *new_span;
             existing.metadata = new_meta.clone();
         }
 
         for pid in affected_parents {
-            let parent = next_tree.nodes.get(&pid)?;
+            let parent = next_nodes.get(&pid)?;
             if parent.children.windows(2).any(|pair| {
-                compare_nodes_canonically(&next_tree.nodes, &pair[0], &pair[1]) == Ordering::Greater
+                compare_arc_nodes_canonically(&next_nodes, &pair[0], &pair[1]) == Ordering::Greater
             }) {
                 return None;
             }
         }
 
+        let next_tree = TenantTree {
+            nodes: next_nodes,
+            roots: Arc::clone(&orig_tree.roots),
+            node_to_doc: Arc::clone(&orig_tree.node_to_doc),
+            centrality: Arc::clone(&orig_tree.centrality),
+            breadcrumbs: Arc::clone(&orig_tree.breadcrumbs),
+        };
         let mut by_tenant = self.by_tenant.clone();
         by_tenant.insert(tenant.clone(), next_tree);
         Some(Self {
@@ -565,7 +575,11 @@ impl HierarchicalTreeIndex {
     /// Looks up a single node strictly within `tenant` (`INV-09`).
     #[must_use]
     pub fn get_node(&self, tenant: &TenantScope, node_id: &str) -> Option<&TreeNode> {
-        self.by_tenant.get(tenant.tenant())?.nodes.get(node_id)
+        self.by_tenant
+            .get(tenant.tenant())?
+            .nodes
+            .get(node_id)
+            .map(Arc::as_ref)
     }
 
     /// Returns root nodes for `tenant` in canonical order.
@@ -576,7 +590,7 @@ impl HierarchicalTreeIndex {
         };
         tree.roots
             .iter()
-            .filter_map(|id| tree.nodes.get(id))
+            .filter_map(|id| tree.nodes.get(id).map(Arc::as_ref))
             .collect()
     }
 
@@ -591,7 +605,7 @@ impl HierarchicalTreeIndex {
         };
         node.children
             .iter()
-            .filter_map(|cid| tree.nodes.get(cid))
+            .filter_map(|cid| tree.nodes.get(cid).map(Arc::as_ref))
             .collect()
     }
 
@@ -615,7 +629,7 @@ impl HierarchicalTreeIndex {
             let Some(parent) = tree.nodes.get(pid) else {
                 break;
             };
-            out.push(parent);
+            out.push(parent.as_ref());
             cur = parent.parent_id.as_deref();
         }
         out.reverse();
@@ -648,7 +662,7 @@ impl HierarchicalTreeIndex {
             let Some(node) = tree.nodes.get(nid) else {
                 continue;
             };
-            out.push(node);
+            out.push(node.as_ref());
             if rel_depth < capped_depth {
                 for cid in node.children.iter().rev() {
                     if !seen.contains(cid.as_str()) {
@@ -802,7 +816,7 @@ impl HierarchicalTreeIndex {
             None => VisibilityBitset::new_all_visible(self.doc_ids.len()),
         };
         if hooks.allowed_kinds.is_some() || hooks.allowed_languages.is_some() {
-            for (nid, &doc_idx) in &tree.node_to_doc {
+            for (nid, &doc_idx) in tree.node_to_doc.iter() {
                 if !visibility.is_visible(doc_idx) {
                     continue;
                 }
@@ -1010,6 +1024,22 @@ pub fn truncate_summary_bytes(text: &str, max_bytes: usize) -> String {
         .map_or(slice, |pos| &slice[..pos])
         .trim_end();
     format!("{trimmed}...")
+}
+
+fn compare_arc_nodes_canonically(
+    nodes: &BTreeMap<String, Arc<TreeNode>>,
+    a_id: &str,
+    b_id: &str,
+) -> Ordering {
+    let a_line = nodes
+        .get(a_id)
+        .and_then(|n| n.span)
+        .map_or(usize::MAX, |s| s.start_line);
+    let b_line = nodes
+        .get(b_id)
+        .and_then(|n| n.span)
+        .map_or(usize::MAX, |s| s.start_line);
+    a_line.cmp(&b_line).then_with(|| a_id.cmp(b_id))
 }
 
 fn compare_nodes_canonically(

@@ -6,10 +6,10 @@
   "byte_reduction_pct": 99.9187624430765,
   "artifact_ref_hash_latency": {
     "samples": 20,
-    "p50_ms": 1.2945389999999999,
-    "p95_ms": 1.711682,
-    "p99_ms": 1.711682,
-    "max_ms": 1.711682
+    "p50_ms": 1.217547,
+    "p95_ms": 1.357154,
+    "p99_ms": 1.357154,
+    "max_ms": 1.357154
   },
   "matrix_total_cases": 6,
   "matrix_passed_cases": 6,

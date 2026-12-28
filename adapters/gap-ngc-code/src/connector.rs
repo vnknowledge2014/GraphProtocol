@@ -200,6 +200,8 @@ type Query {
 }
 "#;
 
+type CitationMap = BTreeMap<String, Arc<SymbolCitation>>;
+
 /// Async [`Connector`] adapter over a [`ContextStore`] and [`HierarchicalTreeIndex`]
 /// populated by [`crate::CodeIndexer`] (`ING-060`..`ING-064`, `KGR-002`, `KGR-007`).
 pub struct CodeGraphConnector<S: ContextStore> {
@@ -209,7 +211,7 @@ pub struct CodeGraphConnector<S: ContextStore> {
     description: ConnectorDescription,
     strict_tenant: bool,
     tree_index: Arc<RwLock<Arc<HierarchicalTreeIndex>>>,
-    citations: Arc<RwLock<Arc<BTreeMap<String, SymbolCitation>>>>,
+    citations: Arc<RwLock<Arc<CitationMap>>>,
     repo_id: Option<String>,
     repo_root: Option<PathBuf>,
     default_retrieval_mode: RetrievalMode,
@@ -280,7 +282,7 @@ impl<S: ContextStore> CodeGraphConnector<S> {
 
     /// Attaches verifiable citation metadata backing `KGR-011` fields on `code_symbol_slice`.
     #[must_use]
-    pub fn with_citations(self, citations: Arc<BTreeMap<String, SymbolCitation>>) -> Self {
+    pub fn with_citations(self, citations: Arc<BTreeMap<String, Arc<SymbolCitation>>>) -> Self {
         if let Ok(mut guard) = self.citations.write() {
             *guard = citations;
         }
@@ -310,7 +312,7 @@ impl<S: ContextStore> CodeGraphConnector<S> {
     pub fn attach_indexer_state(
         &self,
         tree: Arc<HierarchicalTreeIndex>,
-        citations: Arc<BTreeMap<String, SymbolCitation>>,
+        citations: Arc<BTreeMap<String, Arc<SymbolCitation>>>,
     ) {
         if let Ok(mut guard) = self.tree_index.write() {
             *guard = tree;
@@ -333,7 +335,7 @@ impl<S: ContextStore> CodeGraphConnector<S> {
             .unwrap_or_else(|_| Arc::new(HierarchicalTreeIndex::empty()))
     }
 
-    fn snapshot_citations(&self) -> Arc<BTreeMap<String, SymbolCitation>> {
+    fn snapshot_citations(&self) -> Arc<BTreeMap<String, Arc<SymbolCitation>>> {
         self.citations
             .read()
             .map(|g| Arc::clone(&g))
@@ -581,7 +583,7 @@ impl<S: ContextStore + 'static> Connector for CodeGraphConnector<S> {
 struct ExecContext<'a, S: ContextStore> {
     store: &'a S,
     tree: &'a HierarchicalTreeIndex,
-    citations: &'a BTreeMap<String, SymbolCitation>,
+    citations: &'a BTreeMap<String, Arc<SymbolCitation>>,
     repo_id: Option<&'a str>,
     repo_root: Option<&'a Path>,
     default_mode: RetrievalMode,
