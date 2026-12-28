@@ -156,7 +156,7 @@ jobs:
   build-and-test:
     name: Build, Lint & Test (${{ matrix.os }})
     needs: changes
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
