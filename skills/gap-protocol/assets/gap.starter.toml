@@ -1,4 +1,4 @@
-# GAP v2.0.1 Starter Configuration (M20 r7–r12 Hardening + M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
+# GAP v2.1.0 Starter Configuration (M22 18 Protocols & Vectorless Docs/AST/LSP/Media + M21 Adaptive Engine `[engine]` + System-1 Decision v2 + LMAX Disruptor + Multi-Mode Transports + PQC Hybrid TLS + SurrealDB v4 + Embeddings Ready)
 # Development key example (replace with Vault/env SecretRef before staging/prod).
 profile = "dev"
 
@@ -152,6 +152,47 @@ scopes = ["read"]
 # semi_join_selectivity_threshold = 0.20
 # bloom_fpr = 0.01
 # max_bloom_bytes = 262144
+#
+# Optional v2.1.0 (M22) A2A Dual-Tier Runtime Profile & Opt-In T0/T1 Fleet Introspection (`spec/21`, `ADR-060`)
+# Default: runtime_profile = "lite", fleet_introspection.enabled = false (fail-closed).
+# [a2a]
+# runtime_profile = "lite" # "lite" | "enterprise"
+# [a2a.fleet_introspection]
+# enabled = false
+# require_mtls_or_ipc = true # MUST stay true when profile = "prod"
+# max_trust_tier = "T1"      # rejects T2 ceiling
+# max_entries = 64
+#
+# Optional v2.1.0 (M22) Vectorless Code AST, LSP, Docs/Obsidian/PDF/Office & Media (`spec/22`..`23`, `ADR-061`..`064`)
+# [[branches]]
+# id = "docs"
+# protocol = "docs"
+# trust = "T1"
+# [branches.docs]
+# kind = "obsidian" # "obsidian" | "docs" | "pdf" | "office"
+# root_dir = "/path/to/vault"
+# retrieval_mode = "vectorless"
+# denied_globs = ["private/**", "**/*.secret.md"]
+# denied_tags = ["private", "confidential"]
+# allow_office_write = false
+#
+# [[branches]]
+# id = "lsp"
+# protocol = "lsp"
+# trust = "T1"
+# [branches.lsp]
+# root_dir = "/path/to/repo"
+# allow_writes = false
+# idle_ttl_ms = 300000
+#
+# [[branches]]
+# id = "media"
+# protocol = "media"
+# trust = "T1"
+# [branches.media]
+# workspace_dir = "/path/to/media-workspace"
+# max_cost_micros = 5000000
+# require_approval_above_micros = 1000000
 #
 # Optional Declarative Local/IPC/SSH Peer Subgraphs (`FED-020`..`022`, `FED-025`, `FED-027`, `SEC-062`)
 # Mount local child subgraphs into one Supergraph `gap-server` without child HTTP/TCP servers.

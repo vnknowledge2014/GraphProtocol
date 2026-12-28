@@ -1,4 +1,4 @@
-# All 15 Branch Protocols, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.0.1`)
+# All 18 Branch Protocols, `[a2a]` Profiles, `[engine]`, Multi-Mode Transports, LMAX Scale & `[router]` Config (`v2.1.0`)
 
 GAP unifies `13` runtime `BranchProtocol` variants under `[[branches]]` plus `[transport_modes]`, `[server.runtime]`, `[gateway.fast_path]`, `[gateway.response_cache]`, `[exec.micro_batch]`, `[limits.cluster_quota]`, and `[router]` in `gap.toml` (inspect live JSON Schema anytime via `gap config schema`).
 
@@ -415,4 +415,23 @@ In `v2.0.1`, `gap-server/src/assemble.rs` propagates the gateway's configured `[
 
 - **MCP (`adapters/gap-mcp/src/inbound/mod.rs`):** `McpFacade::builder(...).limits(cfg.limits.clone())` enforces configured request, variable, fragment, and embedded GAP-QL pre-validation bounds on MCP tool calls.
 - **AG-UI (`adapters/gap-agui/src/facade.rs`):** `AgUiFacade::new(...).with_limits(cfg.limits.clone())` runs `gap_ql::check_raw_gapql_with_vars_pre_validation_limits_at_depth` (and embedded-GAP-QL variable scanning) before emitting execution tool calls, returning `run_error` on limit violations.
-- **A2A (`crates/gap-server/src/runtime_m8/a2a_wiring.rs`):** `ServerA2aTaskBackend::new(...).with_limits(cfg.limits.clone())` pre-validates `submit_gapql` documents and variables with `check_raw_gapql_with_vars_pre_validation_limits_at_depth`; `adapters/gap-a2a/src/inbound.rs` maps `ErrorCode::ComplexityExceeded` and `ErrorCode::DepthExceeded` to HTTP `400` (`INVALID_ARGUMENT`).
+- **`LimitsConfig` Propagation (`assemble.rs`):** Propagated configured `LimitsConfig` to MCP `McpFacade::builder().limits(...)`, AG-UI `AgUiFacade::with_limits(...)`, and A2A `ServerA2aTaskBackend::with_limits(...)`, mapping A2A `ComplexityExceeded`/`DepthExceeded` to HTTP `400 INVALID_ARGUMENT`.
+
+## 13. GAP `v2.1.0` (`M22`): `[a2a]` Dual-Tier Profiles & Protocols #16–#18 (`lsp`, `docs`, `media`)
+
+`v2.1.0` expands the gateway to **`18` unified protocols** (`16` NGC adapter crates + MCP + A2A) across **`43/43` `#![forbid(unsafe_code)]`** crates (`64` ADRs, `spec/21`..`spec/23`, `ADR-060`..`ADR-064`):
+
+- **A2A Dual-Tier Runtime Profiles & Fleet Introspection (`[a2a]`, `spec/21-agent-profiles.md`, `ADR-060`):**
+  - Default `runtime_profile = "lite"` suppresses all fleet endpoints and profile-gated `AgentCard` extensions.
+  - Opt-in `runtime_profile = "enterprise"` + `[a2a.fleet_introspection] enabled = true` requires `require_mtls_or_ipc = true` (mandatory when `profile = "prod"`), caps `max_trust_tier` at `T1` (`T2` rejected), enforces Cedar `AdminSchema` + `TenantId` scoping (`INV-04`, `INV-09`), scrubs secrets via shared `Arc<Redactor>` (`INV-15`), spotlights `T1` descriptions once (`SEC-083`), and applies `INV-20` hop/loop guards.
+- **Tree-Sitter 0.27 AST & Vectorless Hierarchical Code Graph (`gap-ngc-code`, `spec/22` §1, `ADR-061`):**
+  - Feature-gated ABI-14/15 grammars (`lang-core` default, `lang-extended` opt-in) plus pure-Rust JSON/TOML/Markdown/YAML extractors and sha256-pinned `external_grammar_plugins`.
+  - Default `retrieval_mode = "vectorless"` (`HierarchicalTreeIndex`: L0 outline, L1 structural search, L2 symbol slice with verifiable `BLAKE3` citations) and incremental body-only topology patching (`try_patch_same_topology`).
+- **Protocol #16 — `lsp` (`gap-ngc-lsp`, `spec/22` §2, `ADR-062`):**
+  - Layer `L4` (`no_ml`), lazy per-language subprocess spawn with idle TTL reaping, absolute sha256-pinned binaries (fixed argv, scrubbed env, zero shell), canonical `root_dir` `file://` confinement, bounded `Content-Length` JSON-RPC framing, read-only default (`allow_writes = false`), and `gap-approval-v2` + bounded replay-guarded symbolic refactoring.
+- **Protocol #17 — `docs` (`gap-ngc-docs`, `spec/22` §3, `ADR-063`):**
+  - Layer `L4` (`no_ml`), `kind = "obsidian" | "docs" | "pdf" | "office"`, default `retrieval_mode = "vectorless"`.
+  - Pure-Rust Tier-1 PDF (`lopdf`, explicit `needs_ocr`) and Office (`DOCX`/`XLSX`/`PPTX` via `zip`, `quick-xml`, `calamine`, `rust_xlsxwriter`; opt-in sandboxed `libreoffice_bin`, `allow_office_write = false`).
+  - Hardened symlink-ancestor checks, `max_file_bytes` / `max_zip_ratio` / zip-slip / XXE guards, case-insensitive `denied_globs` & `denied_tags` pre-index omission (including `.canvas` graphs), and `Connector::mutate` gating for all 6 mutating ops (`ADR-015`).
+- **Protocol #18 — `media` (`gap-ngc-media`, `spec/23-media-artifacts.md`, `ADR-064`):**
+  - Layer `L4` (`no_ml`), typed `ArtifactRef` envelopes (rejecting `data:`/`javascript:`/`about:`/`@`/`?`/`#`/`%2e`/`%00`/`%5c`/`..`, tenant-scoped TTL + `BLAKE3` check), resumable `MediaProgressCheckpoint` with server-authoritative `cost_spent_micros`, `CostBudgetCap` (`max_cost_micros`, `require_approval_above_micros <= max_cost_micros`), and fixed-argv scrubbed `ffmpeg`/`ffprobe`/`remotion` rendering under `renders/{t-blake3[..16]}/{project}/{job}/`.
